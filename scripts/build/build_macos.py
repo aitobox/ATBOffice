@@ -140,6 +140,82 @@ def _get_bundle_main_executable(app_path: Path) -> Path | None:
     return None
 
 
+def _merge_into_resources(src: Path, dst: Path, *, src_root: Path, dst_root: Path) -> None:
+    """Move src into dst under Contents/Resources, preserving relative symlinks."""
+    if src.is_symlink():
+        raw_target = os.readlink(src)
+        if os.path.isabs(raw_target):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists() and not dst.is_symlink():
+                dst.symlink_to(raw_target)
+            src.unlink()
+            return
+
+        resolved = Path(os.path.normpath(os.path.join(src.parent, raw_target)))
+        if resolved == dst:
+            # Nuitka already relocated this subtree to dst under Contents/Resources.
+            src.unlink()
+            return
+
+        try:
+            rel_to_src_root = resolved.relative_to(src_root)
+            target_after_move = dst_root / rel_to_src_root
+        except ValueError:
+            target_after_move = resolved
+
+        new_rel_target = os.path.relpath(target_after_move, start=dst.parent)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists() and not dst.is_symlink():
+            dst.symlink_to(new_rel_target)
+        src.unlink()
+        return
+
+    if src.is_dir():
+        if dst.is_symlink():
+            dst.unlink()
+        dst.mkdir(parents=True, exist_ok=True)
+        for child in sorted(src.iterdir()):
+            _merge_into_resources(
+                child,
+                dst / child.name,
+                src_root=src_root,
+                dst_root=dst_root,
+            )
+        src.rmdir()
+        return
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    src.rename(dst)
+
+
+def relocate_macos_bundle_resources(app_path: Path) -> None:
+    """Relocate non-executable directories and data files from Contents/MacOS to Contents/Resources.
+
+    macOS codesign rejects any non-Mach-O file or subdirectory under Contents/MacOS/
+    as an unsigned subcomponent unless relocated to Contents/Resources/ and symlinked.
+    """
+    macos_dir = app_path / "Contents" / "MacOS"
+    resources_dir = app_path / "Contents" / "Resources"
+    if not macos_dir.is_dir():
+        return
+
+    main_exec = _get_bundle_main_executable(app_path)
+    for entry in sorted(macos_dir.iterdir()):
+        if entry.is_symlink():
+            continue
+        if main_exec is not None and entry == main_exec:
+            continue
+        if entry.is_file() and _is_macho_file(entry):
+            continue
+
+        resources_dir.mkdir(parents=True, exist_ok=True)
+        dst = resources_dir / entry.name
+        _merge_into_resources(entry, dst, src_root=entry, dst_root=dst)
+        entry.symlink_to(Path("..") / "Resources" / entry.name)
+
+
 def _discover_signing_targets(app_path: Path) -> tuple[list[Path], list[Path]]:
     """Discover nested Mach-O binaries and sub-bundles sorted deepest-first."""
     main_exec = _get_bundle_main_executable(app_path)
@@ -358,6 +434,7 @@ def sign_app_bundle(
 
     print(f"Signing app bundle inside-out with identity '{identity}'...", flush=True)
     subprocess.run([_xattr_bin(), "-cr", str(app_path)], check=True)
+    relocate_macos_bundle_resources(app_path)
 
     macho_files, nested_bundles = _discover_signing_targets(app_path)
     print(
