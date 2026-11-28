@@ -1,7 +1,11 @@
 # tests/test_build_macos.py
 import json
+import os
 import plistlib
+import shutil
 import stat
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +17,7 @@ from scripts.build.build_macos import (
     _resolve_macos_bundle_version,
     build_macos,
     notarize_and_staple,
+    relocate_macos_bundle_resources,
     run_nuitka_build,
     setup_temp_keychain,
     sign_app_bundle,
@@ -34,15 +39,30 @@ def _build_mock_app(tmp_path: Path) -> dict[str, Path]:
     contents = app_path / "Contents"
     _write_file(
         contents / "Info.plist",
-        plistlib.dumps({"CFBundleExecutable": "ATBOffice"}),
+        plistlib.dumps({"CFBundleExecutable": "__main__"}),
     )
 
-    main_exec = _write_file(contents / "MacOS" / "ATBOffice", MACHO_64_LE)
+    main_exec = _write_file(contents / "MacOS" / "__main__", MACHO_64_LE)
+    top_so = _write_file(contents / "MacOS" / "zlib.so", MACHO_64_LE)
+    qt_conf = _write_file(contents / "MacOS" / "qt6.conf", b"[Paths]\nPrefix = .\n")
+    ru_json = _write_file(
+        contents / "MacOS" / "atboffice" / "resources" / "locale" / "ru.json",
+        b"{}",
+    )
+
     qt_so = _write_file(contents / "MacOS" / "PySide6" / "QtCore.abi3.so", MACHO_64_LE)
     qt_so.chmod(0o444)
     qt_dylib = _write_file(
         contents / "MacOS" / "PySide6" / "qt-plugins" / "platforms" / "libqcocoa.dylib",
         MACHO_64_LE,
+    )
+
+    # Simulate a dot-named QML directory that Nuitka already moved to Contents/Resources.
+    qml_dir = contents / "Resources" / "PySide6" / "qml" / "QtQuick.2"
+    qmldir_file = _write_file(qml_dir / "qmldir", b"module QtQuick\n")
+    (contents / "MacOS" / "PySide6" / "qml").mkdir(parents=True, exist_ok=True)
+    (contents / "MacOS" / "PySide6" / "qml" / "QtQuick.2").symlink_to(
+        "../../../Resources/PySide6/qml/QtQuick.2"
     )
 
     fw_root = contents / "Frameworks" / "QtWebEngineCore.framework"
@@ -55,13 +75,31 @@ def _build_mock_app(tmp_path: Path) -> dict[str, Path]:
     (fw_root / "Versions" / "Current").symlink_to("A")
     (fw_root / "Helpers").symlink_to("Versions/Current/Helpers")
 
+    # Simulate Nuitka's framework symlink inside Contents/MacOS/PySide6/Qt/lib/.
+    (contents / "MacOS" / "PySide6" / "Qt" / "lib").mkdir(parents=True, exist_ok=True)
+    (contents / "MacOS" / "PySide6" / "Qt" / "lib" / "QtWebEngineCore.framework").symlink_to(
+        "../../../../Frameworks/QtWebEngineCore.framework"
+    )
+
     json_file = _write_file(contents / "Resources" / "locale" / "en.json", b"{}")
 
     return {
         "app": app_path,
         "main_exec": main_exec,
+        "top_so": top_so,
+        "qt_conf": qt_conf,
+        "relocated_qt_conf": contents / "Resources" / "qt6.conf",
+        "ru_json": ru_json,
+        "relocated_ru_json": (
+            contents / "Resources" / "atboffice" / "resources" / "locale" / "ru.json"
+        ),
         "qt_so": qt_so,
+        "relocated_qt_so": contents / "Resources" / "PySide6" / "QtCore.abi3.so",
         "qt_dylib": qt_dylib,
+        "relocated_qt_dylib": (
+            contents / "Resources" / "PySide6" / "qt-plugins" / "platforms" / "libqcocoa.dylib"
+        ),
+        "qmldir_file": qmldir_file,
         "fw_root": fw_root,
         "fw_bin": fw_bin,
         "helper_app": helper_app,
@@ -154,22 +192,47 @@ def test_sign_app_bundle_inside_out_with_developer_id(mock_run, tmp_path):
     assert sign_calls, "Expected codesign invocations"
 
     signed_targets = [cmd[-1] for cmd in sign_calls]
-    assert str(paths["qt_so"]) in signed_targets
-    assert str(paths["qt_dylib"]) in signed_targets
+    assert str(paths["top_so"]) in signed_targets
+    assert str(paths["relocated_qt_so"]) in signed_targets
+    assert str(paths["relocated_qt_dylib"]) in signed_targets
     assert str(paths["fw_bin"]) in signed_targets
     assert str(paths["helper_exec"]) in signed_targets
     assert str(paths["helper_app"]) in signed_targets
     assert str(paths["fw_root"]) in signed_targets
     assert signed_targets[-1] == str(paths["app"])
 
-    # Symlinks, main_exec (signed via outer app bundle), and JSON must not be signed directly.
+    # Relocated symlinks under Contents/MacOS must remain valid and point into ../Resources.
+    assert (paths["app"] / "Contents" / "MacOS" / "atboffice").is_symlink()
+    assert (paths["app"] / "Contents" / "MacOS" / "PySide6").is_symlink()
+    assert (paths["app"] / "Contents" / "MacOS" / "qt6.conf").is_symlink()
+    assert paths["ru_json"].is_file()
+    assert paths["qt_conf"].is_file()
+    assert (
+        paths["app"] / "Contents" / "MacOS" / "PySide6" / "qml" / "QtQuick.2" / "qmldir"
+    ).is_file()
+    assert (
+        paths["app"]
+        / "Contents"
+        / "MacOS"
+        / "PySide6"
+        / "Qt"
+        / "lib"
+        / "QtWebEngineCore.framework"
+        / "Versions"
+        / "A"
+        / "QtWebEngineCore"
+    ).is_file()
+
+    # Symlinks, main_exec (signed via outer app bundle), and JSON/conf must not be signed directly.
     assert str(paths["json_file"]) not in signed_targets
+    assert str(paths["relocated_ru_json"]) not in signed_targets
+    assert str(paths["relocated_qt_conf"]) not in signed_targets
     assert str(paths["main_exec"]) not in signed_targets
     assert all("Current" not in t for t in signed_targets)
     assert all(not t.endswith("/Helpers") for t in signed_targets)
 
     # Read-only .so must have been made user-writable before signing.
-    assert bool(paths["qt_so"].stat().st_mode & stat.S_IWUSR)
+    assert bool(paths["relocated_qt_so"].stat().st_mode & stat.S_IWUSR)
 
     # Inside-out ordering: leaf Mach-O -> helper app -> framework -> outer app.
     idx = {target: i for i, target in enumerate(signed_targets)}
@@ -177,8 +240,9 @@ def test_sign_app_bundle_inside_out_with_developer_id(mock_run, tmp_path):
     assert idx[str(paths["helper_app"])] < idx[str(paths["fw_root"])]
     assert idx[str(paths["fw_bin"])] < idx[str(paths["fw_root"])]
     assert idx[str(paths["fw_root"])] < idx[str(paths["app"])]
-    assert idx[str(paths["qt_so"])] < idx[str(paths["app"])]
-    assert idx[str(paths["qt_dylib"])] < idx[str(paths["app"])]
+    assert idx[str(paths["top_so"])] < idx[str(paths["app"])]
+    assert idx[str(paths["relocated_qt_so"])] < idx[str(paths["app"])]
+    assert idx[str(paths["relocated_qt_dylib"])] < idx[str(paths["app"])]
 
     for cmd in sign_calls:
         target = cmd[-1]
@@ -189,7 +253,12 @@ def test_sign_app_bundle_inside_out_with_developer_id(mock_run, tmp_path):
         assert "--options" in cmd and "runtime" in cmd
         assert "--keychain" in cmd and str(keychain) in cmd
 
-        if target in {str(paths["qt_so"]), str(paths["qt_dylib"]), str(paths["fw_root"])}:
+        if target in {
+            str(paths["top_so"]),
+            str(paths["relocated_qt_so"]),
+            str(paths["relocated_qt_dylib"]),
+            str(paths["fw_root"]),
+        }:
             assert "--entitlements" not in cmd
         elif target in {
             str(paths["helper_exec"]),
@@ -342,3 +411,105 @@ def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(mo
     assert app_path == tmp_path / "ATBOffice.app"
     assert app_path.is_dir()
     assert not (tmp_path / "__main__.app").exists()
+
+
+def test_relocate_macos_bundle_resources_merges_nuitka_symlinks_idempotently(tmp_path):
+    paths = _build_mock_app(tmp_path)
+
+    relocate_macos_bundle_resources(paths["app"])
+    # Second invocation must be a safe no-op.
+    relocate_macos_bundle_resources(paths["app"])
+
+    macos_dir = paths["app"] / "Contents" / "MacOS"
+    assert paths["main_exec"].is_file() and not paths["main_exec"].is_symlink()
+    assert paths["top_so"].is_file() and not paths["top_so"].is_symlink()
+
+    assert os.readlink(macos_dir / "atboffice") == str(Path("..") / "Resources" / "atboffice")
+    assert os.readlink(macos_dir / "PySide6") == str(Path("..") / "Resources" / "PySide6")
+    assert os.readlink(macos_dir / "qt6.conf") == str(Path("..") / "Resources" / "qt6.conf")
+    assert paths["relocated_ru_json"].is_file()
+    assert paths["ru_json"].is_file()
+    assert paths["qmldir_file"].is_file()
+    assert (macos_dir / "PySide6" / "qml" / "QtQuick.2" / "qmldir").is_file()
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or not shutil.which("clang") or not Path("/usr/bin/codesign").exists(),
+    reason="Requires macOS clang and /usr/bin/codesign",
+)
+def test_sign_app_bundle_real_codesign_strict_on_macos(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    contents = app_path / "Contents"
+    macos = contents / "MacOS"
+    resources = contents / "Resources"
+    fw_ver = contents / "Frameworks" / "Dummy.framework" / "Versions" / "A"
+    macos.mkdir(parents=True)
+    resources.mkdir(parents=True)
+    fw_ver.mkdir(parents=True)
+
+    c_exe = tmp_path / "main.c"
+    c_exe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+    c_lib = tmp_path / "lib.c"
+    c_lib.write_text("int foo(void) { return 42; }\n", encoding="utf-8")
+
+    subprocess.run(
+        ["clang", "-arch", "arm64", str(c_exe), "-o", str(macos / "__main__")],
+        check=True,
+    )
+    subprocess.run(
+        ["clang", "-arch", "arm64", "-dynamiclib", str(c_lib), "-o", str(macos / "zlib.so")],
+        check=True,
+    )
+    (macos / "PySide6").mkdir(parents=True)
+    subprocess.run(
+        [
+            "clang",
+            "-arch",
+            "arm64",
+            "-dynamiclib",
+            str(c_lib),
+            "-o",
+            str(macos / "PySide6" / "QtCore.abi3.so"),
+        ],
+        check=True,
+    )
+    _write_file(macos / "atboffice" / "resources" / "locale" / "ru.json", b"{}")
+    _write_file(macos / "qt6.conf", b"[Paths]\nPrefix = .\n")
+
+    subprocess.run(
+        ["clang", "-arch", "arm64", "-dynamiclib", str(c_lib), "-o", str(fw_ver / "Dummy")],
+        check=True,
+    )
+    _write_file(
+        fw_ver / "Resources" / "Info.plist",
+        plistlib.dumps(
+            {
+                "CFBundleIdentifier": "com.aitobox.dummy",
+                "CFBundleExecutable": "Dummy",
+                "CFBundlePackageType": "FMWK",
+            }
+        ),
+    )
+    (fw_ver.parent / "Current").symlink_to("A")
+    (fw_ver.parent.parent / "Dummy").symlink_to("Versions/Current/Dummy")
+    (fw_ver.parent.parent / "Resources").symlink_to("Versions/Current/Resources")
+
+    _write_file(
+        contents / "Info.plist",
+        plistlib.dumps(
+            {
+                "CFBundleDisplayName": "ATBOffice",
+                "CFBundleName": "ATBOffice",
+                "CFBundleIdentifier": "com.aitobox.atboffice",
+                "CFBundleExecutable": "__main__",
+                "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": "0.4.0",
+            }
+        ),
+    )
+
+    sign_app_bundle(app_path, identity="-")
+
+    assert (macos / "atboffice" / "resources" / "locale" / "ru.json").is_file()
+    assert (macos / "PySide6" / "QtCore.abi3.so").is_file()
+    assert (macos / "qt6.conf").is_file()
