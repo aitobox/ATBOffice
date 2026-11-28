@@ -340,7 +340,7 @@ class TestTableListContextMenuActions:
 
 
 class TestSparseBoundsCopyClearPerformance:
-    """Test that selecting 1,048,576 rows executes copy and clear in milliseconds."""
+    """Test that selecting 1,048,576 rows executes copy and clear via sparse bounds."""
 
     def test_sparse_bounds_full_column_copy_and_clear(self, viewport: GridViewport) -> None:
         # Populate only 3 cells in column 0
@@ -354,22 +354,31 @@ class TestSparseBoundsCopyClearPerformance:
         assert pr.min_r == 0
         assert pr.max_r == viewport.selection.max_rows - 1
 
-        # Copy should finish quickly (< 0.5s)
-        t0 = time.perf_counter()
-        viewport.copy()
-        t1 = time.perf_counter()
-        assert (t1 - t0) < 0.5
+        # Copy should iterate only the sparse effective range (21 rows) and finish within CI budget
+        with patch.object(
+            viewport.model, "get_cell_value", wraps=viewport.model.get_cell_value
+        ) as mock_get_val:
+            t0 = time.perf_counter()
+            viewport.copy()
+            t1 = time.perf_counter()
+        copy_elapsed = t1 - t0
+        assert mock_get_val.call_count == 21
+        assert copy_elapsed < 3.0, f"Copy took {copy_elapsed:.3f}s, exceeding 3.0s budget"
 
         # Clipboard buffer should have bounded data, not 1 million elements
         buf = viewport._internal_clipboard
         assert buf is not None
+        assert buf["effective_range"] == SelectionRange(0, 0, 20, 0)
         assert len(buf["cells"]) == 21  # 0 to 20 rows
 
-        # Clear contents should also finish quickly (< 0.5s)
-        t2 = time.perf_counter()
-        viewport.clear_contents()
-        t3 = time.perf_counter()
-        assert (t3 - t2) < 0.5
+        # Clear contents should use the sparse cells dict without scanning 1M rows
+        with patch.object(viewport.model, "get_cell", wraps=viewport.model.get_cell) as mock_get:
+            t2 = time.perf_counter()
+            viewport.clear_contents()
+            t3 = time.perf_counter()
+        clear_elapsed = t3 - t2
+        assert mock_get.call_count == 0
+        assert clear_elapsed < 3.0, f"Clear took {clear_elapsed:.3f}s, exceeding 3.0s budget"
 
         # All cells in column 0 should now be cleared
         assert viewport.model.get_cell(0, 0).value is None
