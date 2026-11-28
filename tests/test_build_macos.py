@@ -13,6 +13,7 @@ from scripts.build.build_macos import (
     _resolve_macos_bundle_version,
     build_macos,
     notarize_and_staple,
+    run_nuitka_build,
     setup_temp_keychain,
     sign_app_bundle,
 )
@@ -320,3 +321,24 @@ def test_notarize_and_staple_nonzero_returncode_fails_without_secret_leak(
     captured = capsys.readouterr()
     assert secret not in captured.out
     assert secret not in captured.err
+
+
+@patch("subprocess.run")
+def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(mock_run, tmp_path):
+    def _fake_nuitka(cmd, check=True, env=None):
+        (tmp_path / "__main__.app" / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+        return MagicMock(returncode=0)
+
+    mock_run.side_effect = _fake_nuitka
+
+    app_path = run_nuitka_build(tmp_path, version="v0.4.0")
+
+    cmd = mock_run.call_args.args[0]
+    assert "--macos-signed-app-name=com.aitobox.atboffice" in cmd
+    assert "--macos-app-version=0.4.0" in cmd
+    for arg in cmd:
+        if arg.startswith("--output-filename="):
+            assert arg.split("=", 1)[1].lower() != "atboffice"
+    assert app_path == tmp_path / "ATBOffice.app"
+    assert app_path.is_dir()
+    assert not (tmp_path / "__main__.app").exists()
