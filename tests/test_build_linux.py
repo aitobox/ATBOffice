@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from scripts.build.build_linux import build_linux, prepare_appdir
+from scripts.build.build_linux import build_linux, prepare_appdir, run_nuitka_build
 from scripts.build.common import get_icon_path
 
 
@@ -39,10 +39,11 @@ def test_prepare_appdir(tmp_path):
         assert icon_path.read_bytes() == expected_icon
 
 
-def test_prepare_appdir_avoids_package_data_dir_collision(tmp_path):
+@pytest.mark.parametrize("binary_name", ["atboffice_launcher.bin", "__main__.bin"])
+def test_prepare_appdir_avoids_package_data_dir_collision(tmp_path, binary_name):
     dist_dir = tmp_path / "dist_nuitka"
     dist_dir.mkdir()
-    (dist_dir / "__main__.bin").write_text(
+    (dist_dir / binary_name).write_text(
         "#!/bin/sh\nprintf 'ran:%s\\n' \"$*\"\n",
         encoding="utf-8",
     )
@@ -59,7 +60,7 @@ def test_prepare_appdir_avoids_package_data_dir_collision(tmp_path):
     apprun = appdir / "AppRun"
 
     assert app_bin.is_file()
-    assert not (app_lib / "__main__.bin").exists()
+    assert not (app_lib / binary_name).exists()
     assert (app_lib / "atboffice" / "resources" / "locale" / "zh-CN.json").is_file()
     assert (app_lib / "libQt6Core.so.6").is_file()
     assert launcher.is_file()
@@ -77,6 +78,19 @@ def test_prepare_appdir_avoids_package_data_dir_collision(tmp_path):
                 text=True,
             )
             assert res.stdout == "ran:--version\n"
+
+
+@patch("subprocess.run")
+def test_run_nuitka_build_resolves_launcher_dist_dir(mock_run, tmp_path):
+    mock_run.return_value = MagicMock(returncode=0)
+    expected_dist = tmp_path / "atboffice_launcher.dist"
+    expected_dist.mkdir()
+
+    dist_dir = run_nuitka_build(tmp_path)
+
+    assert dist_dir == expected_dist
+    cmd = mock_run.call_args.args[0]
+    assert cmd[-1].endswith("atboffice_launcher.py")
 
 
 def test_prepare_appdir_raises_when_executable_missing(tmp_path):

@@ -73,14 +73,20 @@ def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     print(f"Running Nuitka Windows build:\n{' '.join(cmd)}", flush=True)
     subprocess.run(cmd, check=True, env=env)
 
-    dist_dir = output_dir / "__main__.dist"
-    if not dist_dir.exists():
-        dist_dir = output_dir / "atboffice.dist"
+    dist_dir = output_dir / "atboffice_launcher.dist"
+    for dist_name in ("atboffice_launcher.dist", "__main__.dist", "atboffice.dist"):
+        candidate = output_dir / dist_name
+        if candidate.exists():
+            dist_dir = candidate
+            break
 
-    main_exe = dist_dir / "__main__.exe"
     atb_exe = dist_dir / "atboffice.exe"
-    if main_exe.exists() and not atb_exe.exists():
-        main_exe.rename(atb_exe)
+    if not atb_exe.is_file():
+        for exe_name in ("atboffice_launcher.exe", "__main__.exe"):
+            candidate_exe = dist_dir / exe_name
+            if candidate_exe.is_file():
+                candidate_exe.rename(atb_exe)
+                break
 
     return dist_dir
 

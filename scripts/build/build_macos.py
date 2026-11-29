@@ -387,7 +387,7 @@ def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     """Run Nuitka to build the standalone macOS app bundle."""
     base_args = get_base_nuitka_args(output_dir)
     bundle_version = _resolve_macos_bundle_version(version)
-    # Keep Nuitka's default executable name (__main__) inside Contents/MacOS/:
+    # Keep Nuitka's default executable name (atboffice_launcher) inside Contents/MacOS/:
     # setting --output-filename=ATBOffice collides with Contents/MacOS/atboffice
     # package data on case-insensitive APFS volumes.
     macos_args = [
@@ -406,9 +406,11 @@ def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
 
     app_path = output_dir / "ATBOffice.app"
     if not app_path.exists():
-        alt_app = output_dir / "__main__.app"
-        if alt_app.exists():
-            alt_app.rename(app_path)
+        for bundle_name in ("atboffice_launcher.app", "__main__.app"):
+            alt_app = output_dir / bundle_name
+            if alt_app.exists():
+                alt_app.rename(app_path)
+                break
     return app_path
 
 

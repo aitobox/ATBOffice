@@ -1,9 +1,14 @@
 # tests/test_build_common.py
+import subprocess
+import sys
+from pathlib import Path
+
 from scripts.build.common import (
     ensure_clean_dir,
     get_app_version,
     get_artifact_name,
     get_base_nuitka_args,
+    get_nuitka_entry_script,
     get_nuitka_env,
     get_project_root,
 )
@@ -40,6 +45,27 @@ def test_get_base_nuitka_args(tmp_path):
     assert "--standalone" in args
     assert "--enable-plugin=pyside6" in args
     assert "--include-package-data=atboffice" in args
+
+    entry_script = get_nuitka_entry_script()
+    assert Path(args[-1]) == entry_script
+    assert entry_script.name == "atboffice_launcher.py"
+    assert not entry_script.is_relative_to(get_project_root() / "src" / "atboffice")
+    assert not (entry_script.parent / "platform").exists()
+    assert not (entry_script.parent / "platform.py").exists()
+    assert not (entry_script.parent / "__init__.py").exists()
+
+
+def test_nuitka_entry_dir_does_not_shadow_stdlib_platform():
+    entry_script = get_nuitka_entry_script()
+    src_dir = get_project_root() / "src"
+    code = (
+        "import sys; "
+        f"sys.path.insert(0, {str(src_dir)!r}); "
+        f"sys.path.insert(0, {str(entry_script.parent)!r}); "
+        "import platform, uuid, atboffice.__main__; "
+        "assert hasattr(platform, 'system'), f'shadowed: {platform.__file__}'"
+    )
+    subprocess.run([sys.executable, "-I", "-c", code], check=True)
 
 
 def test_get_nuitka_env():
