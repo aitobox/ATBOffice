@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="600" height="400">
+  <defs>
+    <linearGradient id="dmgBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6FAFF"/>
+      <stop offset="100%" stop-color="#DCE9FC"/>
+    </linearGradient>
+    <linearGradient id="topBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#4D8BE8"/>
+      <stop offset="50%" stop-color="#2B66C5"/>
+      <stop offset="100%" stop-color="#4D8BE8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Clean Luna Blue backdrop -->
+  <rect x="0" y="0" width="600" height="400" fill="url(#dmgBg)"/>
+  <rect x="0" y="0" width="600" height="6" fill="url(#topBar)"/>
+
+  <!-- Brand title -->
+  <text
+    x="300"
+    y="70"
+    font-family="Carlito, sans-serif"
+    font-size="34"
+    font-weight="bold"
+    letter-spacing="1"
+    fill="#1D4F9E"
+    text-anchor="middle"
+  >ATBOffice</text>
+
+  <!-- Subtle placement guides behind ATBOffice.app (165, 200) and Applications (435, 200) -->
+  <rect
+    x="87"
+    y="122"
+    width="156"
+    height="156"
+    rx="30"
+    fill="#FFFFFF"
+    fill-opacity="0.55"
+    stroke="#AFC9F3"
+    stroke-width="2"
+  />
+  <rect
+    x="357"
+    y="122"
+    width="156"
+    height="156"
+    rx="30"
+    fill="#FFFFFF"
+    fill-opacity="0.45"
+    stroke="#AFC9F3"
+    stroke-width="2"
+    stroke-dasharray="7 7"
+  />
+
+  <!-- Minimalist drag-to-install line-art arrow -->
+  <line
+    x1="264"
+    y1="200"
+    x2="332"
+    y2="200"
+    stroke="#2B67C9"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-dasharray="10 10"
+  />
+  <path
+    d="M 316 184 L 336 200 L 316 216"
+    fill="none"
+    stroke="#2B67C9"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Subtle bottom accent -->
+  <line x1="252" y1="354" x2="348" y2="354" stroke="#A6C2EE" stroke-width="3" stroke-linecap="round"/>
+</svg>

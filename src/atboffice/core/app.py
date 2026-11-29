@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import ctypes
+import logging
 import sys
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QFileOpenEvent, QGuiApplication
 from PySide6.QtWidgets import QApplication
+
+logger = logging.getLogger(__name__)
+
+
+def _set_windows_app_user_model_id(app_id: str = "com.aitobox.atboffice") -> None:
+    """Set explicit Windows AppUserModelID so taskbar pins use the app's own icon."""
+    if sys.platform != "win32":
+        return
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return
+    try:
+        windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except Exception:
+        logger.debug("Failed to set Windows AppUserModelID", exc_info=True)
 
 
 class ATBApplication(QApplication):
@@ -16,6 +33,7 @@ class ATBApplication(QApplication):
     file_open_requested = Signal(str)
 
     def __init__(self, argv: list[str] | None = None) -> None:
+        _set_windows_app_user_model_id()
         # Configure High DPI scaling policy before Qt constructs display surfaces
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -23,6 +41,12 @@ class ATBApplication(QApplication):
         super().__init__(argv if argv is not None else sys.argv)
         self.setApplicationName("ATBOffice")
         self.setOrganizationName("ATBOffice")
+
+        from atboffice.resources.icons import get_app_icon
+
+        app_icon = get_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
 
         self._pending_files: list[str] = []
         self._main_window: Any | None = None

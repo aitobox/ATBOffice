@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # Ensure repository root is in sys.path for direct script execution
 _project_root = Path(__file__).resolve().parent.parent.parent
@@ -27,6 +27,8 @@ from scripts.build.common import (  # noqa: E402
     get_app_version,
     get_artifact_name,
     get_base_nuitka_args,
+    get_build_asset_path,
+    get_icon_path,
     get_nuitka_env,
     get_project_root,
 )
@@ -395,6 +397,7 @@ def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
         f"--macos-app-version={bundle_version}",
         "--macos-app-mode=gui",
         "--macos-target-arch=arm64",
+        f"--macos-app-icon={get_icon_path('atboffice.icns')}",
     ]
     cmd = base_args + macos_args
     env = get_nuitka_env()
@@ -469,40 +472,58 @@ def sign_app_bundle(
     )
 
 
-def create_dmg(app_path: Path, dmg_output_path: Path) -> Path:
-    """Package the .app bundle into a .dmg image using hdiutil."""
-    temp_dmg_dir = Path(tempfile.mkdtemp(prefix="atb_dmg_"))
+def build_dmg_settings(app_path: Path) -> dict[str, Any]:
+    """Build headless dmgbuild settings for a styled drag-to-Applications DMG."""
+    return {
+        "format": "UDZO",
+        "files": [str(app_path)],
+        "symlinks": {"Applications": "/Applications"},
+        "icon": str(get_icon_path("atboffice.icns")),
+        "background": str(get_build_asset_path("dmg_background.png")),
+        "window_rect": ((200, 120), (600, 400)),
+        "default_view": "icon-view",
+        "icon_size": 128,
+        "text_size": 13,
+        "icon_locations": {
+            app_path.name: (165, 200),
+            "Applications": (435, 200),
+        },
+        "hide_extensions": [app_path.name],
+    }
+
+
+def _invoke_dmgbuild(dmg_output_path: Path, volume_name: str, settings: dict[str, Any]) -> None:
+    """Invoke dmgbuild lazily so non-macOS test environments can import build_macos."""
     try:
-        target_app = temp_dmg_dir / app_path.name
-        shutil.copytree(app_path, target_app, symlinks=True)
+        import dmgbuild
+    except ImportError as exc:
+        raise RuntimeError(
+            "dmgbuild is required to create the styled macOS DMG. "
+            "Install it with: pip install dmgbuild"
+        ) from exc
 
-        apps_link = temp_dmg_dir / "Applications"
-        if not apps_link.exists():
-            try:
-                os.symlink("/Applications", str(apps_link))
-            except OSError:
-                pass
+    dmgbuild.build_dmg(
+        filename=str(dmg_output_path),
+        volume_name=volume_name,
+        settings_file=None,
+        settings=settings,
+        lookForHiDPI=True,
+    )
 
-        if dmg_output_path.exists():
-            dmg_output_path.unlink()
 
-        hdiutil_cmd = [
-            "hdiutil",
-            "create",
-            "-volname",
-            "ATBOffice",
-            "-srcfolder",
-            str(temp_dmg_dir),
-            "-ov",
-            "-format",
-            "UDZO",
-            str(dmg_output_path),
-        ]
-        print(f"Creating DMG at {dmg_output_path}...", flush=True)
-        subprocess.run(hdiutil_cmd, check=True)
-        return dmg_output_path
-    finally:
-        shutil.rmtree(temp_dmg_dir, ignore_errors=True)
+def create_dmg(app_path: Path, dmg_output_path: Path) -> Path:
+    """Package the .app bundle into a styled .dmg image using dmgbuild."""
+    dmg_output_path.parent.mkdir(parents=True, exist_ok=True)
+    if dmg_output_path.exists():
+        dmg_output_path.unlink()
+
+    settings = build_dmg_settings(app_path)
+    print(f"Creating styled DMG at {dmg_output_path}...", flush=True)
+    _invoke_dmgbuild(dmg_output_path, "ATBOffice", settings)
+
+    if not dmg_output_path.is_file() or dmg_output_path.stat().st_size == 0:
+        raise RuntimeError(f"DMG creation produced missing or empty file: {dmg_output_path}")
+    return dmg_output_path
 
 
 def notarize_and_staple(dmg_path: Path) -> None:
