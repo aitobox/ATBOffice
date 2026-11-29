@@ -89,10 +89,17 @@ def get_nuitka_env() -> dict[str, str]:
     return env
 
 
+def get_nuitka_entry_script() -> Path:
+    """Return the isolated Nuitka entry script outside ``src/atboffice``."""
+    path = get_project_root() / "scripts" / "build" / "entrypoint" / "atboffice_launcher.py"
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing Nuitka entry script: {path}")
+    return path
+
+
 def get_base_nuitka_args(output_dir: Path) -> list[str]:
     """Return base Nuitka flags common to all platforms."""
-    project_root = get_project_root()
-    main_script = project_root / "src" / "atboffice" / "__main__.py"
+    main_script = get_nuitka_entry_script()
 
     return [
         sys.executable,

@@ -33,10 +33,11 @@ def run_nuitka_build(output_dir: Path) -> Path:
     print(f"Running Nuitka Linux build:\n{' '.join(base_args)}")
     subprocess.run(base_args, check=True, env=env)
 
-    dist_dir = output_dir / "__main__.dist"
-    if not dist_dir.exists():
-        dist_dir = output_dir / "atboffice.dist"
-    return dist_dir
+    for dist_name in ("atboffice_launcher.dist", "__main__.dist", "atboffice.dist"):
+        candidate = output_dir / dist_name
+        if candidate.exists():
+            return candidate
+    return output_dir / "atboffice_launcher.dist"
 
 
 def prepare_appdir(dist_dir: Path, appdir: Path) -> Path:
@@ -62,7 +63,12 @@ def prepare_appdir(dist_dir: Path, appdir: Path) -> Path:
     # collides with the atboffice/ package-data directory in the same bundle.
     atb_bin = app_lib_dir / "atboffice.bin"
     if not atb_bin.is_file():
-        for candidate_name in ("__main__.bin", "__main__"):
+        for candidate_name in (
+            "atboffice_launcher.bin",
+            "atboffice_launcher",
+            "__main__.bin",
+            "__main__",
+        ):
             candidate = app_lib_dir / candidate_name
             if candidate.is_file():
                 candidate.rename(atb_bin)
@@ -71,7 +77,8 @@ def prepare_appdir(dist_dir: Path, appdir: Path) -> Path:
     if not atb_bin.is_file():
         raise FileNotFoundError(
             f"Could not locate standalone executable in {dist_dir} "
-            "(expected atboffice.bin, __main__.bin, or __main__)"
+            "(expected atboffice.bin, atboffice_launcher.bin, "
+            "atboffice_launcher, __main__.bin, or __main__)"
         )
 
     atb_bin.chmod(atb_bin.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)

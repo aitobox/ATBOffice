@@ -401,10 +401,13 @@ def test_notarize_and_staple_nonzero_returncode_fails_without_secret_leak(
     assert secret not in captured.err
 
 
+@pytest.mark.parametrize("bundle_name", ["atboffice_launcher.app", "__main__.app"])
 @patch("subprocess.run")
-def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(mock_run, tmp_path):
+def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(
+    mock_run, tmp_path, bundle_name
+):
     def _fake_nuitka(cmd, check=True, env=None):
-        (tmp_path / "__main__.app" / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+        (tmp_path / bundle_name / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
         return MagicMock(returncode=0)
 
     mock_run.side_effect = _fake_nuitka
@@ -422,7 +425,7 @@ def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(mo
             assert arg.split("=", 1)[1].lower() != "atboffice"
     assert app_path == tmp_path / "ATBOffice.app"
     assert app_path.is_dir()
-    assert not (tmp_path / "__main__.app").exists()
+    assert not (tmp_path / bundle_name).exists()
 
 
 def test_relocate_macos_bundle_resources_merges_nuitka_symlinks_idempotently(tmp_path):
