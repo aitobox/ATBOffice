@@ -1,5 +1,9 @@
 # tests/test_build_linux.py
+import os
+import subprocess
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from scripts.build.build_linux import build_linux, prepare_appdir
 from scripts.build.common import get_icon_path
@@ -11,9 +15,19 @@ def test_prepare_appdir(tmp_path):
     (dist_dir / "atboffice.bin").touch()
     appdir = prepare_appdir(dist_dir, tmp_path / "AppDir")
 
-    assert (appdir / "AppRun").exists()
-    assert (appdir / "atboffice.desktop").exists()
-    assert (appdir / "usr/bin").exists()
+    apprun = appdir / "AppRun"
+    assert apprun.is_file()
+    apprun_text = apprun.read_text(encoding="utf-8")
+    assert "usr/lib/atboffice/atboffice.bin" in apprun_text
+    assert "LD_LIBRARY_PATH" not in apprun_text
+
+    assert (appdir / "atboffice.desktop").is_file()
+
+    launcher = appdir / "usr/bin/atboffice"
+    assert launcher.is_file()
+    assert "../lib/atboffice/atboffice.bin" in launcher.read_text(encoding="utf-8")
+
+    assert (appdir / "usr/lib/atboffice/atboffice.bin").is_file()
 
     expected_icon = get_icon_path("atboffice-256.png").read_bytes()
     for icon_path in (
@@ -25,14 +39,67 @@ def test_prepare_appdir(tmp_path):
         assert icon_path.read_bytes() == expected_icon
 
 
+def test_prepare_appdir_avoids_package_data_dir_collision(tmp_path):
+    dist_dir = tmp_path / "dist_nuitka"
+    dist_dir.mkdir()
+    (dist_dir / "__main__.bin").write_text(
+        "#!/bin/sh\nprintf 'ran:%s\\n' \"$*\"\n",
+        encoding="utf-8",
+    )
+    (dist_dir / "libQt6Core.so.6").touch()
+    locale_dir = dist_dir / "atboffice" / "resources" / "locale"
+    locale_dir.mkdir(parents=True)
+    (locale_dir / "zh-CN.json").write_text("{}", encoding="utf-8")
+
+    appdir = prepare_appdir(dist_dir, tmp_path / "AppDir")
+
+    app_lib = appdir / "usr" / "lib" / "atboffice"
+    app_bin = app_lib / "atboffice.bin"
+    launcher = appdir / "usr" / "bin" / "atboffice"
+    apprun = appdir / "AppRun"
+
+    assert app_bin.is_file()
+    assert not (app_lib / "__main__.bin").exists()
+    assert (app_lib / "atboffice" / "resources" / "locale" / "zh-CN.json").is_file()
+    assert (app_lib / "libQt6Core.so.6").is_file()
+    assert launcher.is_file()
+
+    if os.name == "posix":
+        assert os.access(apprun, os.X_OK)
+        assert os.access(launcher, os.X_OK)
+        assert os.access(app_bin, os.X_OK)
+
+        for entry in (apprun, launcher):
+            res = subprocess.run(
+                [str(entry), "--version"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert res.stdout == "ran:--version\n"
+
+
+def test_prepare_appdir_raises_when_executable_missing(tmp_path):
+    dist_dir = tmp_path / "dist_missing_bin"
+    locale_dir = dist_dir / "atboffice" / "resources" / "locale"
+    locale_dir.mkdir(parents=True)
+    (locale_dir / "zh-CN.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(FileNotFoundError):
+        prepare_appdir(dist_dir, tmp_path / "AppDir")
+
+
 @patch("subprocess.run")
 def test_build_linux_invokes_appimagetool(mock_run, tmp_path):
     mock_run.return_value = MagicMock(returncode=0)
     fake_tool = tmp_path / "appimagetool"
     fake_tool.touch()
 
-    with patch("scripts.build.build_linux.run_nuitka_build", return_value=tmp_path / "dist"):
-        (tmp_path / "dist").mkdir()
+    fake_dist = tmp_path / "dist"
+    (fake_dist / "atboffice" / "resources").mkdir(parents=True)
+    (fake_dist / "__main__.bin").touch()
+
+    with patch("scripts.build.build_linux.run_nuitka_build", return_value=fake_dist):
         img_path = build_linux(output_dir=tmp_path, appimagetool_path=fake_tool)
         assert img_path.name.endswith(".AppImage")
         assert "linux-x86_64" in img_path.name

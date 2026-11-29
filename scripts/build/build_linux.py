@@ -45,34 +45,52 @@ def prepare_appdir(dist_dir: Path, appdir: Path) -> Path:
 
     usr_bin = appdir / "usr" / "bin"
     usr_bin.mkdir(parents=True, exist_ok=True)
+    app_lib_dir = appdir / "usr" / "lib" / "atboffice"
+    app_lib_dir.mkdir(parents=True, exist_ok=True)
 
     if dist_dir.is_dir():
         for item in dist_dir.iterdir():
-            target = usr_bin / item.name
+            target = app_lib_dir / item.name
             if item.is_dir():
                 shutil.copytree(item, target, symlinks=True)
             else:
                 shutil.copy2(item, target)
     else:
-        shutil.copy2(dist_dir, usr_bin / "atboffice")
+        shutil.copy2(dist_dir, app_lib_dir / "atboffice.bin")
 
-    main_bin = usr_bin / "__main__.bin"
-    atb_bin = usr_bin / "atboffice"
-    if main_bin.exists() and not atb_bin.exists():
-        main_bin.rename(atb_bin)
-    elif (usr_bin / "__main__").exists() and not atb_bin.exists():
-        (usr_bin / "__main__").rename(atb_bin)
+    # Rename Nuitka's compiled entry binary to atboffice.bin so it never
+    # collides with the atboffice/ package-data directory in the same bundle.
+    atb_bin = app_lib_dir / "atboffice.bin"
+    if not atb_bin.is_file():
+        for candidate_name in ("__main__.bin", "__main__"):
+            candidate = app_lib_dir / candidate_name
+            if candidate.is_file():
+                candidate.rename(atb_bin)
+                break
 
-    if atb_bin.exists():
-        atb_bin.chmod(atb_bin.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+    if not atb_bin.is_file():
+        raise FileNotFoundError(
+            f"Could not locate standalone executable in {dist_dir} "
+            "(expected atboffice.bin, __main__.bin, or __main__)"
+        )
+
+    atb_bin.chmod(atb_bin.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+
+    launcher = usr_bin / "atboffice"
+    launcher.write_text(
+        "#!/bin/sh\n"
+        'HERE="$(dirname "$(readlink -f "${0}")")"\n'
+        'exec "${HERE}/../lib/atboffice/atboffice.bin" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
     apprun = appdir / "AppRun"
     apprun.write_text(
         "#!/bin/sh\n"
         'HERE="$(dirname "$(readlink -f "${0}")")"\n'
         'export PATH="${HERE}/usr/bin:${PATH}"\n'
-        'export LD_LIBRARY_PATH="${HERE}/usr/bin:${LD_LIBRARY_PATH}"\n'
-        'exec "${HERE}/usr/bin/atboffice" "$@"\n',
+        'exec "${HERE}/usr/lib/atboffice/atboffice.bin" "$@"\n',
         encoding="utf-8",
     )
     apprun.chmod(apprun.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
