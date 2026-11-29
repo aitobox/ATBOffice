@@ -2,6 +2,28 @@
 
 ATBOffice 是一个基于 PySide6 的跨平台桌面办公套件项目，目标平台为 Windows、macOS 和 Linux，包含文字处理、电子表格和演示文稿三个应用模块。
 
+## 界面预览
+
+### 启动中心（最近文档）
+
+![ATBOffice 启动中心 - 最近文档](docs/images/start-center-recent.png)
+
+### 启动中心（模板库）
+
+![ATBOffice 启动中心 - 模板库](docs/images/start-center-templates.png)
+
+### Quire — 文字处理
+
+![ATBOffice Quire 文字处理](docs/images/quire.png)
+
+### Ledger — 电子表格
+
+![ATBOffice Ledger 电子表格](docs/images/ledger.jpg)
+
+### Lectern — 演示文稿
+
+![ATBOffice Lectern 演示文稿](docs/images/lectern.png)
+
 ## 环境要求
 
 - Python 3.12 或更高版本
@@ -84,3 +106,7 @@ python scripts/build/build_windows.py
 - **预发布标记**：以 `test` 开头的 Tag 自动发布为 GitHub **Pre-release**，其余为正式 Release。
 - **构建矩阵**：macOS (ARM64 Apple Silicon)、Linux (x86_64)、Windows (x64) 三平台并行打包。
 - **macOS 公证**：自动接入 GitHub Secrets（`APPLE_*`、`MAC_*`），完成代码签名、DMG 制作与 Apple Notary Service 自动公证装订。
+
+## 许可证
+
+本项目基于 [GNU General Public License v3.0 (GPLv3)](LICENSE) 开源。
