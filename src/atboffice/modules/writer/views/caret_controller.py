@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import bisect
 import copy
 import functools
+import inspect
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -29,6 +31,7 @@ from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
     Story,
+    Table,
     TextItem,
     all_paragraphs,
     ilen,
@@ -41,6 +44,27 @@ from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
 )
+
+_PAGINATE_SIG_FN: Any = None
+_PAGINATE_SUPPORTS_INCREMENTAL: bool = False
+
+
+def _supports_incremental_pagination(fn: Any) -> bool:
+    """Return True if ``fn`` accepts ``prev_result`` and ``dirty_para_ids`` kwargs."""
+    global _PAGINATE_SIG_FN, _PAGINATE_SUPPORTS_INCREMENTAL
+    if fn is _PAGINATE_SIG_FN:
+        return _PAGINATE_SUPPORTS_INCREMENTAL
+    try:
+        sig = inspect.signature(fn)
+        params = sig.parameters
+        supported = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()) or (
+            "prev_result" in params and "dirty_para_ids" in params
+        )
+    except (TypeError, ValueError):
+        supported = False
+    _PAGINATE_SIG_FN = fn
+    _PAGINATE_SUPPORTS_INCREMENTAL = supported
+    return supported
 
 
 @dataclass(frozen=True)
@@ -209,13 +233,13 @@ def split_paragraph(p: Paragraph, offset: int) -> Paragraph:
 _F = TypeVar("_F", bound=Callable[..., Any])
 
 
-def _text_edit(label: str) -> Callable[[_F], _F]:
+def _text_edit(label: str, *, in_place: bool = False) -> Callable[[_F], _F]:
     """Record the decorated editing method as one undo step (see ``edit_scope``)."""
 
     def deco(fn: _F) -> _F:
         @functools.wraps(fn)
         def wrapper(self: CaretController, *args: Any, **kwargs: Any) -> Any:
-            with self.edit_scope(label):
+            with self.edit_scope(label, in_place=in_place):
                 return fn(self, *args, **kwargs)
 
         return wrapper  # type: ignore[return-value]
@@ -252,6 +276,14 @@ class CaretController(QObject):
         self.autocorrect: AutoCorrectEngine = AutoCorrectEngine()
         # Undo recorder (``TextEditRecorder``) installed by the canvas view.
         self.edit_recorder: Any | None = None
+        # Tracks whether the most recent repagination was structural (used by listeners).
+        self._last_edit_structural: bool = True
+
+        # Fallback O(1) para_id -> page indices cache when PaginationResult has no index.
+        self._idx_pagination: PaginationResult | None = None
+        self._idx_pages: list[Any] = []
+        self._idx_page_paras: list[set[int]] = []
+        self._idx_para_pages: dict[int, list[int]] = {}
 
         # Blinking timer (500 ms)
         self._blink_timer = QTimer(self)
@@ -260,7 +292,13 @@ class CaretController(QObject):
         self._blink_timer.start()
 
     @contextmanager
-    def edit_scope(self, label: str, parts: tuple[str, ...] = ()) -> Iterator[None]:
+    def edit_scope(
+        self,
+        label: str,
+        parts: tuple[str, ...] = (),
+        *,
+        in_place: bool = False,
+    ) -> Iterator[None]:
         """Record every text edit made inside the block as one undo step.
 
         Scopes nest: only the outermost one records, under its own label, so a
@@ -272,7 +310,7 @@ class CaretController(QObject):
         if recorder is None:
             yield
             return
-        recorder.begin(label, parts)
+        recorder.begin(label, parts, in_place=in_place)
         try:
             yield
         finally:
@@ -282,8 +320,115 @@ class CaretController(QObject):
         """Update active document model and pagination result."""
         self.doc = doc
         self.pagination = pagination
+        self._last_edit_structural = True
+        self._invalidate_local_para_index()
         self._ensure_valid_pos()
         self.caret_changed.emit()
+
+    def _invalidate_local_para_index(self) -> None:
+        """Clear cached fallback paragraph-to-page index."""
+        self._idx_pagination = None
+        self._idx_pages = []
+        self._idx_page_paras = []
+        self._idx_para_pages = {}
+
+    @staticmethod
+    def _collect_table_para_ids(table: Table, out: set[int]) -> None:
+        for row in table.rows:
+            for cell in row.cells:
+                for blk in cell.blocks:
+                    if isinstance(blk, Paragraph):
+                        out.add(blk.id)
+                    elif isinstance(blk, Table):
+                        CaretController._collect_table_para_ids(blk, out)
+
+    @staticmethod
+    def _collect_page_para_ids(page: Any) -> set[int]:
+        pids: set[int] = set()
+        for reg in page.regions:
+            for col in reg.columns:
+                for frag in col.fragments:
+                    if frag.paragraph is not None:
+                        pids.add(frag.paragraph.id)
+                    elif frag.table_layout is not None:
+                        for rl in frag.table_layout.rows:
+                            for cl in rl.cells:
+                                for blk in cl.cell.blocks:
+                                    if isinstance(blk, Paragraph):
+                                        pids.add(blk.id)
+                                    elif isinstance(blk, Table):
+                                        CaretController._collect_table_para_ids(blk, pids)
+        return pids
+
+    def _ensure_local_para_index(self) -> dict[int, list[int]]:
+        """Maintain a lazy, incrementally-updated para_id -> sorted page_idx map."""
+        pag = self.pagination
+        pages = pag.pages if pag else []
+        n_pages = len(pages)
+        if self._idx_pagination is pag and len(self._idx_pages) == n_pages:
+            return self._idx_para_pages
+
+        if self._idx_pages and len(self._idx_pages) == n_pages:
+            changed = [i for i, pg in enumerate(pages) if pg is not self._idx_pages[i]]
+            if not changed:
+                self._idx_pagination = pag
+                return self._idx_para_pages
+            if len(changed) <= max(4, n_pages // 8):
+                para_pages = self._idx_para_pages
+                for i in changed:
+                    old_pids = self._idx_page_paras[i]
+                    new_pids = self._collect_page_para_ids(pages[i])
+                    for pid in old_pids - new_pids:
+                        plist = para_pages.get(pid)
+                        if plist is not None:
+                            pos = bisect.bisect_left(plist, i)
+                            if pos < len(plist) and plist[pos] == i:
+                                plist.pop(pos)
+                            if not plist:
+                                del para_pages[pid]
+                    for pid in new_pids - old_pids:
+                        plist = para_pages.get(pid)
+                        if plist is None:
+                            para_pages[pid] = [i]
+                        else:
+                            pos = bisect.bisect_left(plist, i)
+                            if pos == len(plist) or plist[pos] != i:
+                                plist.insert(pos, i)
+                    self._idx_pages[i] = pages[i]
+                    self._idx_page_paras[i] = new_pids
+                self._idx_pagination = pag
+                return para_pages
+
+        # Full rebuild (first query, page count changed, or bulk repagination)
+        page_paras: list[set[int]] = []
+        para_pages = {}
+        for i, pg in enumerate(pages):
+            pids = self._collect_page_para_ids(pg)
+            page_paras.append(pids)
+            for pid in pids:
+                plist = para_pages.get(pid)
+                if plist is None:
+                    para_pages[pid] = [i]
+                else:
+                    plist.append(i)
+        self._idx_pagination = pag
+        self._idx_pages = list(pages)
+        self._idx_page_paras = page_paras
+        self._idx_para_pages = para_pages
+        return para_pages
+
+    def _find_para_pages(self, para_id: int) -> list[int] | tuple[int, ...]:
+        """Return sorted 0-based page indices containing ``para_id`` in O(1)."""
+        pag = self.pagination
+        if not pag or not pag.pages:
+            return ()
+        find_fn = getattr(pag, "find_para_pages", None)
+        if callable(find_fn):
+            return find_fn(para_id)
+        para_map = getattr(pag, "para_page_map", None)
+        if isinstance(para_map, dict):
+            return para_map.get(para_id, ())
+        return self._ensure_local_para_index().get(para_id, ())
 
     def _first_paragraph(self) -> Paragraph | None:
         paras = all_paragraphs(self.doc)
@@ -315,10 +460,14 @@ class CaretController(QObject):
         self.caret_visible = not self.caret_visible
         self.caret_changed.emit()
 
-    def reset_blink(self) -> None:
-        """Reset blink cycle so caret is instantly visible upon user activity."""
+    def _restart_blink(self) -> None:
+        """Restart blink cycle so caret is visible without emitting ``caret_changed``."""
         self.caret_visible = True
         self._blink_timer.start()
+
+    def reset_blink(self) -> None:
+        """Reset blink cycle so caret is instantly visible upon user activity."""
+        self._restart_blink()
         self.caret_changed.emit()
 
     # -----------------------------------------------------------------------
@@ -332,8 +481,15 @@ class CaretController(QObject):
 
         target_pid = pos.para_id
         target_off = pos.offset
+        pages = self.pagination.pages
+        n_pages = len(pages)
+        candidate_pages = self._find_para_pages(target_pid)
+        last_fallback: tuple[int, QPointF, float] | None = None
 
-        for p_idx, page in enumerate(self.pagination.pages):
+        for p_idx in candidate_pages:
+            if not (0 <= p_idx < n_pages):
+                continue
+            page = pages[p_idx]
             for reg in page.regions:
                 for col in reg.columns:
                     for frag in col.fragments:
@@ -363,10 +519,8 @@ class CaretController(QObject):
                                                 line.portions[-1].char_offset
                                                 + line.portions[-1].length
                                             )
-                                            if (
-                                                l_start <= target_off <= l_end
-                                                or line is playout.lines[-1]
-                                            ):
+                                            is_exact = l_start <= target_off <= l_end
+                                            if is_exact or line is playout.lines[-1]:
                                                 x = cell_inner_x + line.indent_left
                                                 for po in line.portions:
                                                     if target_off >= po.char_offset + po.length:
@@ -382,12 +536,10 @@ class CaretController(QObject):
                                                             bold=is_b,
                                                             italic=is_i,
                                                         )
-                                                        return (
-                                                            p_idx,
-                                                            QPointF(x, line_y),
-                                                            line_h,
-                                                        )
-                                                return p_idx, QPointF(x, line_y), line_h
+                                                        break
+                                                if is_exact:
+                                                    return p_idx, QPointF(x, line_y), line_h
+                                                last_fallback = (p_idx, QPointF(x, line_y), line_h)
                             continue
                         if frag.paragraph.id != target_pid:
                             continue
@@ -409,7 +561,8 @@ class CaretController(QObject):
                             l_start = line.portions[0].char_offset
                             l_end = line.portions[-1].char_offset + line.portions[-1].length
 
-                            if l_start <= target_off <= l_end or line is frag.lines[-1]:
+                            is_exact = l_start <= target_off <= l_end
+                            if is_exact or line is frag.lines[-1]:
                                 x = page.body_left + col.left + line.indent_left
                                 for po in line.portions:
                                     po_start = po.char_offset
@@ -424,11 +577,16 @@ class CaretController(QObject):
                                             substr, po.font_size, po.font_family
                                         )
                                         x += sub_w
-                                        return p_idx, QPointF(x, line_y), line_h
-                                return p_idx, QPointF(x, line_y), line_h
+                                        break
+                                if is_exact:
+                                    return p_idx, QPointF(x, line_y), line_h
+                                last_fallback = (p_idx, QPointF(x, line_y), line_h)
+
+        if last_fallback is not None:
+            return last_fallback
 
         # Fallback to page 0
-        p0 = self.pagination.pages[0]
+        p0 = pages[0]
         return 0, QPointF(p0.body_left, p0.body_top), 15.6
 
     def canvas_to_pos(self, page_idx: int, point_pt: QPointF) -> DocPos:
@@ -440,33 +598,35 @@ class CaretController(QObject):
         clamped_page = max(0, min(page_idx, len(self.pagination.pages) - 1))
         page = self.pagination.pages[clamped_page]
 
-        # Collect all fragments on this page
-        all_frags: list[tuple[ColumnFrame, PageFragment]] = []
+        # Find closest fragment on this single page by vertical position (single pass)
+        target_y = point_pt.y()
+        best_col: ColumnFrame | None = None
+        best_frag: PageFragment | None = None
+        min_y_dist = float("inf")
+        found_exact = False
+
         for reg in page.regions:
             for col in reg.columns:
+                col_base_y = page.body_top + col.top
                 for frag in col.fragments:
-                    all_frags.append((col, frag))
+                    f_top = col_base_y + frag.top
+                    f_bottom = f_top + frag.height
+                    if f_top <= target_y <= f_bottom:
+                        best_col, best_frag = col, frag
+                        found_exact = True
+                        break
+                    dist = min(abs(target_y - f_top), abs(target_y - f_bottom))
+                    if dist < min_y_dist:
+                        min_y_dist = dist
+                        best_col, best_frag = col, frag
+                if found_exact:
+                    break
+            if found_exact:
+                break
 
-        if not all_frags:
+        if best_col is None or best_frag is None:
             first_p = self._first_paragraph()
             return DocPos(first_p.id if first_p else 0, 0)
-
-        # Find closest fragment by vertical position
-        target_y = point_pt.y()
-        best_col, best_frag = all_frags[0]
-        min_y_dist = float("inf")
-
-        for col, frag in all_frags:
-            f_top = page.body_top + col.top + frag.top
-            f_bottom = f_top + frag.height
-            if f_top <= target_y <= f_bottom:
-                best_col, best_frag = col, frag
-                min_y_dist = 0
-                break
-            dist = min(abs(target_y - f_top), abs(target_y - f_bottom))
-            if dist < min_y_dist:
-                min_y_dist = dist
-                best_col, best_frag = col, frag
 
         if best_frag.paragraph is None:
             if best_frag.table_layout is not None:
@@ -600,7 +760,7 @@ class CaretController(QObject):
         if reset_preferred_x:
             self.preferred_x = None
 
-        self.reset_blink()
+        self._restart_blink()
         self.selection_changed.emit()
         self.caret_changed.emit()
 
@@ -622,7 +782,7 @@ class CaretController(QObject):
                 self.selection = Selection(DocPos(p.id, m.start()), DocPos(p.id, m.end()))
                 self.pos = self.selection.focus
                 self.preferred_x = None
-                self.reset_blink()
+                self._restart_blink()
                 self.selection_changed.emit()
                 self.caret_changed.emit()
                 return
@@ -637,7 +797,7 @@ class CaretController(QObject):
         self.selection = Selection(DocPos(p.id, 0), DocPos(p.id, plen(p)))
         self.pos = self.selection.focus
         self.preferred_x = None
-        self.reset_blink()
+        self._restart_blink()
         self.selection_changed.emit()
         self.caret_changed.emit()
 
@@ -650,7 +810,7 @@ class CaretController(QObject):
         self.selection = Selection(DocPos(first_p.id, 0), DocPos(last_p.id, plen(last_p)))
         self.pos = self.selection.focus
         self.preferred_x = None
-        self.reset_blink()
+        self._restart_blink()
         self.selection_changed.emit()
         self.caret_changed.emit()
 
@@ -798,7 +958,8 @@ class CaretController(QObject):
         if not p_start or not p_end:
             return False
 
-        if start.para_id == end.para_id:
+        same_para = start.para_id == end.para_id
+        if same_para:
             delete_range_in_paragraph(p_start, start.offset, end.offset)
         else:
             # Delete across paragraphs
@@ -822,10 +983,13 @@ class CaretController(QObject):
 
         self.pos = start
         self.selection = Selection(start, start)
-        self.repaginate_and_refresh()
+        if same_para:
+            self.repaginate_and_refresh(dirty_para_ids={p_start.id}, structural=False)
+        else:
+            self.repaginate_and_refresh()
         return True
 
-    @_text_edit("键入")
+    @_text_edit("键入", in_place=True)
     def insert_text(self, text: str) -> None:
         """Insert text at caret position, advancing caret."""
         if not text:
@@ -834,6 +998,7 @@ class CaretController(QObject):
         if not self.selection.is_collapsed:
             self.delete_selection()
 
+        created_para = False
         p = self._paragraph_by_id(self.pos.para_id)
         if not p:
             first_p = self._first_paragraph()
@@ -841,6 +1006,7 @@ class CaretController(QObject):
                 first_p = Paragraph()
                 self.doc.main.blocks.append(first_p)
                 reindex(self.doc)
+                created_para = True
             p = first_p
             self.pos = DocPos(p.id, 0)
 
@@ -870,7 +1036,10 @@ class CaretController(QObject):
             self.selection = Selection(self.pos, self.pos)
 
         self.preferred_x = None
-        self.repaginate_and_refresh()
+        if created_para:
+            self.repaginate_and_refresh()
+        else:
+            self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
 
     @_text_edit("删除")
     def delete_backspace(self) -> None:
@@ -888,7 +1057,7 @@ class CaretController(QObject):
             self.pos = DocPos(p.id, self.pos.offset - 1)
             self.selection = Selection(self.pos, self.pos)
             self.preferred_x = None
-            self.repaginate_and_refresh()
+            self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
         else:
             # At offset 0: merge with preceding paragraph
             inf = info(self.doc, p.id)
@@ -927,7 +1096,7 @@ class CaretController(QObject):
         if self.pos.offset < length:
             delete_range_in_paragraph(p, self.pos.offset, self.pos.offset + 1)
             self.preferred_x = None
-            self.repaginate_and_refresh()
+            self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
         else:
             # At offset == plen: merge next paragraph into current
             inf = info(self.doc, p.id)
@@ -972,28 +1141,82 @@ class CaretController(QObject):
 
         p2 = split_paragraph(p, self.pos.offset)
 
-        # Insert p2 after p in main blocks
+        # Insert p2 after p in main blocks (O(1) via document index when available)
         blocks = self.doc.main.blocks
-        for i, b in enumerate(blocks):
-            if isinstance(b, Paragraph) and b.id == p.id:
-                blocks.insert(i + 1, p2)
-                break
+        inf = info(self.doc, p.id)
+        if (
+            inf is not None
+            and inf.get("cont") is self.doc.main
+            and 0 <= inf["i"] < len(blocks)
+            and blocks[inf["i"]] is p
+        ):
+            blocks.insert(inf["i"] + 1, p2)
         else:
-            blocks.append(p2)
+            for i, b in enumerate(blocks):
+                if isinstance(b, Paragraph) and b.id == p.id:
+                    blocks.insert(i + 1, p2)
+                    break
+            else:
+                blocks.append(p2)
 
         self.pos = DocPos(p2.id, 0)
         self.selection = Selection(self.pos, self.pos)
         self.preferred_x = None
         self.repaginate_and_refresh()
 
-    def repaginate_and_refresh(self) -> None:
-        """Reindex document DOM, repaginate, and notify listeners."""
-        reindex(self.doc)
-        self.pagination = paginate_document(self.doc)
+    def repaginate_and_refresh(
+        self,
+        dirty_para_ids: set[int] | None = None,
+        *,
+        structural: bool = True,
+    ) -> None:
+        """Reindex document DOM (if structural), repaginate, and notify listeners.
+
+        When ``structural=False`` and ``dirty_para_ids`` is given (e.g. typing or
+        deleting inside a single paragraph), skips the full-document ``reindex``
+        pass (unless the DOM index is missing/dirty) and delegates incremental
+        repagination via ``prev_result`` + ``dirty_para_ids`` when supported.
+        """
+        self._last_edit_structural = structural
+        if structural:
+            reindex(self.doc)
+        else:
+            idx = self.doc._idx
+            if (
+                self.doc._idx_dirty
+                or not idx
+                or (dirty_para_ids and any(pid not in idx for pid in dirty_para_ids))
+            ):
+                reindex(self.doc)
+
+        prev_pagination = self.pagination
+        if (
+            not structural
+            and dirty_para_ids
+            and prev_pagination is not None
+            and _supports_incremental_pagination(paginate_document)
+        ):
+            self.pagination = paginate_document(
+                self.doc,
+                prev_result=prev_pagination,
+                dirty_para_ids=dirty_para_ids,
+            )
+        elif dirty_para_ids and _supports_incremental_pagination(paginate_document):
+            self.pagination = paginate_document(
+                self.doc,
+                prev_result=None,
+                dirty_para_ids=dirty_para_ids,
+            )
+        else:
+            self.pagination = paginate_document(self.doc)
+
+        # If PaginationResult owns an index, drop any stale local fallback cache.
+        if callable(getattr(self.pagination, "find_para_pages", None)):
+            self._invalidate_local_para_index()
+
         # Restart the blink without reset_blink(): caret_changed is emitted once below,
         # and emitting it here as well doubled every caret-driven UI refresh per edit.
-        self.caret_visible = True
-        self._blink_timer.start()
+        self._restart_blink()
         self.document_modified.emit()
         self.selection_changed.emit()
         self.caret_changed.emit()

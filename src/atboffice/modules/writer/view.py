@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QGridLayout, QStackedWidget, QVBoxLayout, QWidget
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.writer.models.document import Document, Paragraph, all_paragraphs
+from atboffice.modules.writer.models.document import Document, Paragraph, info
 from atboffice.modules.writer.models.mailmerge import MailMergeEngine
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 from atboffice.modules.writer.views.outline_view import OutlineToolbar, OutlineViewWidget
@@ -94,9 +94,13 @@ class WriterView(QWidget):
         self.canvas_view.doc.mailmerge_engine = self.mailmerge_engine
 
         # Wire ruler interactions and canvas attachments
+        self._last_ruler_key: tuple[Any, ...] | None = None
+        self._h_ruler_stale: bool = False
+        self._v_ruler_stale: bool = False
         self.tab_selector.tab_kind_changed.connect(self.h_ruler.set_tab_selector_kind)
         self.h_ruler.attach_canvas(self.canvas_view)
         self.v_ruler.attach_canvas(self.canvas_view)
+        self._last_ruler_key = self._ruler_sync_key()
         self.h_ruler.tabs_dialog_requested.connect(self._on_tabs_dialog_requested)
         self.h_ruler.page_setup_requested.connect(self._on_page_setup_requested)
         self.v_ruler.page_setup_requested.connect(self._on_page_setup_requested)
@@ -146,21 +150,87 @@ class WriterView(QWidget):
 
         self.retranslate_ui()
 
+    def _ruler_sync_key(self) -> tuple[Any, ...]:
+        """Compute an O(1) key capturing all state that affects ruler geometry."""
+        canvas = self.canvas_view
+        ctl = canvas.controller
+        doc = canvas.doc
+        pag = canvas.pagination
+        pages = pag.pages if pag else ()
+        para_id = ctl.pos.para_id
+        page_idx, _, _ = ctl.pos_to_canvas(ctl.pos)
+        p = ctl._paragraph_by_id(para_id)
+        page = pages[page_idx] if 0 <= page_idx < len(pages) else None
+        sect = page.section if page is not None else (doc.sect if doc else None)
+        sect_sig = (
+            (sect.pg_w, sect.pg_h, sect.ml, sect.mr, sect.mt, sect.mb) if sect is not None else None
+        )
+        para_sig = (
+            (
+                p.indent_left,
+                p.indent_first,
+                p.indent_right,
+                tuple((t.pos, t.align) for t in p.p_pr.tabs),
+            )
+            if p is not None
+            else None
+        )
+        return (
+            id(doc),
+            para_id,
+            page_idx,
+            len(pages),
+            round(canvas.zoom, 4),
+            canvas.view_mode,
+            canvas.viewport().width(),
+            canvas.horizontalScrollBar().value(),
+            canvas.verticalScrollBar().value(),
+            sect_sig,
+            para_sig,
+        )
+
+    def _sync_rulers(self, *, force: bool = False) -> None:
+        """Refresh visible rulers only when ruler-relevant geometry changed."""
+        h_hidden = self.h_ruler.isHidden()
+        v_hidden = self.v_ruler.isHidden()
+        if h_hidden and v_hidden:
+            self._h_ruler_stale = True
+            self._v_ruler_stale = True
+            self._last_ruler_key = None
+            return
+
+        key = self._ruler_sync_key()
+        if not force and key == self._last_ruler_key:
+            return
+        self._last_ruler_key = key
+
+        if h_hidden:
+            self._h_ruler_stale = True
+        else:
+            self._h_ruler_stale = False
+            self.h_ruler.update_geometry_from_canvas()
+
+        if v_hidden:
+            self._v_ruler_stale = True
+        else:
+            self._v_ruler_stale = False
+            self.v_ruler.update_geometry_from_canvas()
+
     def _on_outline_structure_changed(self) -> None:
         self.canvas_view.set_document(self.canvas_view.doc)
         self.canvas_view.controller.document_modified.emit()
 
     def _on_zoom_changed(self, zoom: float) -> None:
+        self._last_ruler_key = None
         self.h_ruler.update_zoom(zoom)
         self.v_ruler.update_zoom(zoom)
 
     def _on_caret_moved(self, para_id: int, offset: int) -> None:
-        self.h_ruler.update_geometry_from_canvas()
-        self.v_ruler.update_geometry_from_canvas()
+        self._sync_rulers(force=False)
 
     def _on_document_modified(self) -> None:
-        self.h_ruler.update_geometry_from_canvas()
-        self.v_ruler.update_geometry_from_canvas()
+        structural = getattr(self.canvas_view.controller, "_last_edit_structural", True)
+        self._sync_rulers(force=structural)
         # Rebuilding the review list on every keystroke is wasted work while the
         # pane is hidden; refresh lazily when it is shown again.
         if self.review_pane.isHidden():
@@ -197,6 +267,7 @@ class WriterView(QWidget):
                     }
                 )
                 self.h_ruler.tab_stops_changed.emit(p.p_pr.tabs)
+                self._last_ruler_key = None
                 self.canvas_view.controller.repaginate_and_refresh()
                 self.h_ruler.update_geometry_from_canvas()
 
@@ -221,6 +292,7 @@ class WriterView(QWidget):
                         "after": new_state,
                     }
                 )
+                self._last_ruler_key = None
                 self.canvas_view.controller.repaginate_and_refresh()
                 self.h_ruler.update_geometry_from_canvas()
                 self.v_ruler.update_geometry_from_canvas()
@@ -377,6 +449,10 @@ class WriterView(QWidget):
             self.reading_toolbar.setVisible(False)
             self.center_stack.setCurrentIndex(0)
 
+        if (not self.h_ruler.isHidden() and self._h_ruler_stale) or (
+            not self.v_ruler.isHidden() and self._v_ruler_stale
+        ):
+            self._sync_rulers(force=True)
         self.view_mode_changed.emit(self.view_mode)
 
     def scroll_to_page(self, page_idx: int) -> None:
@@ -386,11 +462,10 @@ class WriterView(QWidget):
     def scroll_to_paragraph(self, para_id: int) -> bool:
         """Scroll document to paragraph with para_id."""
         if self.view_mode == ViewMode.OUTLINE:
-            for p in all_paragraphs(self.canvas_view.doc):
-                if p.id == para_id:
-                    self.outline_widget.selected_para = p
-                    self.outline_widget.update()
-                    break
+            inf = info(self.canvas_view.doc, para_id)
+            if inf and "p" in inf:
+                self.outline_widget.selected_para = inf["p"]
+                self.outline_widget.update()
         return self.canvas_view.scroll_to_paragraph(para_id)
 
     def set_ruler_visible(self, visible: bool) -> None:
@@ -398,6 +473,8 @@ class WriterView(QWidget):
         self.tab_selector.setVisible(visible)
         self.h_ruler.setVisible(visible)
         self.v_ruler.setVisible(visible)
+        if visible and (self._h_ruler_stale or self._v_ruler_stale):
+            self._sync_rulers(force=True)
 
     def set_ruler_unit(self, unit: RulerUnit | str) -> None:
         """Set measurement unit for both horizontal and vertical rulers."""
