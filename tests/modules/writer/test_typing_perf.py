@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import time
+import types
 from typing import Any
 
 import pytest
@@ -413,7 +414,12 @@ class TestIndexedPosToCanvasAndCanvasToPos:
         doc = _make_multipage_doc(num_paras=80, include_table=False)
         pag1 = paginate_document(doc)
         assert len(pag1.pages) >= 3
-        ctl = CaretController(doc, pag1)
+        pag1_stub: Any = types.SimpleNamespace(
+            pages=pag1.pages,
+            total_pages=pag1.total_pages,
+            section_pages=pag1.section_pages,
+        )
+        ctl = CaretController(doc, pag1_stub)
         paras = all_paragraphs(doc)
 
         # Warm local index
@@ -421,16 +427,16 @@ class TestIndexedPosToCanvasAndCanvasToPos:
         p_idx1, _, _ = ctl.pos_to_canvas(DocPos(last_p.id, 0))
         assert p_idx1 == len(pag1.pages) - 1
 
-        # Simulate layout-engine splicing ONLY the last page into a new PaginationResult
+        # Simulate splicing ONLY the last page into an unindexed pagination result
         spliced_pages = list(pag1.pages)
         new_last_page = copy.copy(pag1.pages[-1])
         spliced_pages[-1] = new_last_page
-        pag2 = PaginationResult(
+        pag2_stub: Any = types.SimpleNamespace(
             pages=spliced_pages,
             total_pages=len(spliced_pages),
             section_pages=list(pag1.section_pages),
         )
-        ctl.pagination = pag2
+        ctl.pagination = pag2_stub
 
         # Spy on _collect_page_para_ids to confirm ONLY 1 changed page is re-scanned
         scanned: list[Any] = []
