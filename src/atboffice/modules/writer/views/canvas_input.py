@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QKeyEvent,
     QMouseEvent,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QMenu,
@@ -101,18 +102,33 @@ class CanvasInputMixin:
         return True
 
     def _hit_test_table_divider(self, vp_pt: QPoint) -> dict[str, Any] | None:
-        """Hit test viewport position against table column or row dividers."""
+        """Hit test viewport position against table column or row dividers in O(log N)."""
         if not self.pagination or not self.pagination.pages:
             return None
 
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
         threshold = 4.0
+        pad = threshold + 2.0
 
-        for p_idx, page in enumerate(self.pagination.pages):
-            page_rect = self.page_rect_canvas(p_idx)
+        canvas_y = float(vp_pt.y() + scroll_y)
+        candidate_pages = self.visible_page_indices(canvas_y - pad, canvas_y + pad)
+        if not candidate_pages:
+            return None
+
+        pages = self.pagination.pages
+        slots = self._page_slots_cache
+        vx = float(vp_pt.x())
+        vy = float(vp_pt.y())
+
+        for p_idx in candidate_pages:
+            page = pages[p_idx]
+            page_rect = slots[p_idx][0]
             page_vp_left = page_rect.left() - scroll_x
             page_vp_top = page_rect.top() - scroll_y
+            page_vp_right = page_vp_left + page_rect.width()
+            if vx < page_vp_left - pad or vx > page_vp_right + pad:
+                continue
 
             for reg in page.regions:
                 for col in reg.columns:
@@ -125,8 +141,12 @@ class CanvasInputMixin:
 
                         frag_vp_top = page_vp_top + self.pt_to_px(frag_y)
                         frag_vp_bottom = frag_vp_top + self.pt_to_px(tl.height)
+                        if vy < frag_vp_top - pad or vy > frag_vp_bottom + pad:
+                            continue
                         frag_vp_left = page_vp_left + self.pt_to_px(frag_x)
                         frag_vp_right = frag_vp_left + self.pt_to_px(tl.width)
+                        if vx < frag_vp_left - pad or vx > frag_vp_right + pad:
+                            continue
 
                         # Test vertical column dividers
                         cur_x = frag_x
@@ -134,8 +154,8 @@ class CanvasInputMixin:
                             cur_x += col_w
                             div_vp_x = page_vp_left + self.pt_to_px(cur_x)
                             if (
-                                abs(vp_pt.x() - div_vp_x) <= threshold
-                                and frag_vp_top - 2 <= vp_pt.y() <= frag_vp_bottom + 2
+                                abs(vx - div_vp_x) <= threshold
+                                and frag_vp_top - 2 <= vy <= frag_vp_bottom + 2
                             ):
                                 return {
                                     "table": tl.table,
@@ -146,12 +166,12 @@ class CanvasInputMixin:
                                 }
 
                         # Test horizontal row dividers
-                        for r_idx, rl in enumerate(tl.rows):
+                        for rl in tl.rows:
                             div_y = frag_y + rl.y + rl.height
                             div_vp_y = page_vp_top + self.pt_to_px(div_y)
                             if (
-                                abs(vp_pt.y() - div_vp_y) <= threshold
-                                and frag_vp_left - 2 <= vp_pt.x() <= frag_vp_right + 2
+                                abs(vy - div_vp_y) <= threshold
+                                and frag_vp_left - 2 <= vx <= frag_vp_right + 2
                             ):
                                 return {
                                     "table": tl.table,
@@ -162,6 +182,67 @@ class CanvasInputMixin:
                                 }
 
         return None
+
+    @guard_qt_event("writer_canvas", "wheel")
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Handle mouse wheel, trackpad pixelDelta, Shift horizontal scroll, and Ctrl zoom."""
+        mods = event.modifiers()
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            delta = event.angleDelta().y()
+            if delta == 0:
+                delta = event.pixelDelta().y()
+            if delta > 0:
+                self.zoom_in()
+            elif delta < 0:
+                self.zoom_out()
+            event.accept()
+            return
+
+        v_bar = self.verticalScrollBar()
+        h_bar = self.horizontalScrollBar()
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+
+        pixel_delta = event.pixelDelta()
+        if not pixel_delta.isNull():
+            dx = pixel_delta.x()
+            dy = pixel_delta.y()
+            if shift and dx == 0 and dy != 0:
+                dx, dy = dy, 0
+            if dy != 0 and v_bar.maximum() > v_bar.minimum():
+                v_bar.setValue(max(v_bar.minimum(), min(v_bar.maximum(), v_bar.value() - dy)))
+            if dx != 0 and h_bar.maximum() > h_bar.minimum():
+                h_bar.setValue(max(h_bar.minimum(), min(h_bar.maximum(), h_bar.value() - dx)))
+            event.accept()
+            return
+
+        angle_delta = event.angleDelta()
+        if not angle_delta.isNull():
+            ax = angle_delta.x()
+            ay = angle_delta.y()
+            if shift and ax == 0 and ay != 0:
+                ax, ay = ay, 0
+            if ay != 0:
+                steps_y = ay / 120.0
+                delta_y = int(round(steps_y * v_bar.singleStep() * 3))
+                if delta_y == 0:
+                    delta_y = 1 if ay > 0 else -1
+                if v_bar.maximum() > v_bar.minimum():
+                    v_bar.setValue(
+                        max(v_bar.minimum(), min(v_bar.maximum(), v_bar.value() - delta_y))
+                    )
+            if ax != 0:
+                steps_x = ax / 120.0
+                delta_x = int(round(steps_x * h_bar.singleStep() * 3))
+                if delta_x == 0:
+                    delta_x = 1 if ax > 0 else -1
+                if h_bar.maximum() > h_bar.minimum():
+                    h_bar.setValue(
+                        max(h_bar.minimum(), min(h_bar.maximum(), h_bar.value() - delta_x))
+                    )
+            event.accept()
+            return
+
+        super().wheelEvent(event)
 
     def _event_pos(self, event: QMouseEvent) -> QPoint:
         """Extract integer pixel QPoint from QMouseEvent safely across Qt versions."""
@@ -247,11 +328,12 @@ class CanvasInputMixin:
             self._float_drag.current = pt_doc
             self.viewport().update()
             return
-        if self._float_hover_cursor(pos_pt):
+
+        page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        if self._float_hover_cursor(pos_pt, page_idx=page_idx, pt_doc=pt_doc):
             return
 
         if self._is_dragging and (event.buttons() & Qt.MouseButton.LeftButton):
-            page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
             self.controller.set_pos(pos, extend_selection=True)
             self.viewport().update()
@@ -265,7 +347,6 @@ class CanvasInputMixin:
             else:
                 self.viewport().setCursor(Qt.CursorShape.SplitVCursor)
         else:
-            page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
             p = self.controller._paragraph_by_id(pos.para_id)
             is_link = False
@@ -490,12 +571,20 @@ class CanvasInputMixin:
         self.select_float(None, None)  # typing returns to the text
         return False
 
-    def _float_hover_cursor(self, vp_pt: QPoint) -> bool:
+    def _float_hover_cursor(
+        self,
+        vp_pt: QPoint,
+        page_idx: int | None = None,
+        pt_doc: QPointF | None = None,
+    ) -> bool:
         from atboffice.modules.writer.views import float_edit
 
         if not self.pagination.pages:
             return False
-        page_idx, pt = self.viewport_to_doc_coords(vp_pt)
+        if page_idx is None or pt_doc is None:
+            page_idx, pt = self.viewport_to_doc_coords(vp_pt)
+        else:
+            pt = pt_doc
         found = self._selected_float_box()
         if found is not None and found[0] == page_idx:
             handle = float_edit.handle_at(found[1], pt, self.px_to_pt(5.0))

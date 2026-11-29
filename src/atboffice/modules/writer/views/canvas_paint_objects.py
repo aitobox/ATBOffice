@@ -40,6 +40,7 @@ from atboffice.modules.writer.views.canvas_common import (
     COLOR_SHADOW_DARK,
     COLOR_SHADOW_LIGHT,
 )
+from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
 from atboffice.modules.writer.views.shape_painter import paint_shape
 
 logger = logging.getLogger(__name__)
@@ -332,15 +333,12 @@ class CanvasObjectPaintMixin:
         cur_x = x_pt
         for po in line.portions:
             if po.type == PortionType.TEXT and po.text:
-                font = QFont(po.font_family or "Times New Roman")
+                font = QFont(_resolve_font_family(po.font_family or "Times New Roman"))
                 font.setPointSizeF(po.font_size or 12.0)
                 font.setBold(bool(getattr(po, "bold", False)))
                 font.setItalic(bool(getattr(po, "italic", False)))
                 painter.setFont(font)
-                color_str = getattr(po, "color", None) or "#000000"
-                if color_str == "auto":
-                    color_str = "#000000"
-                painter.setPen(QPen(QColor(color_str)))
+                painter.setPen(QPen(self._resolve_color(getattr(po, "color", None))))
                 painter.drawText(QPointF(cur_x, baseline - po.baseline_shift), po.text)
             cur_x += po.width
 
@@ -379,12 +377,12 @@ class CanvasObjectPaintMixin:
 
                         font_family = po.font_family or "Times New Roman"
                         font_size_pt = po.font_size or 10.0
-                        font = QFont(font_family)
-                        font.setPointSizeF(font_size_pt * self._zoom)
-                        if getattr(po, "bold", False):
-                            font.setBold(True)
-                        if getattr(po, "italic", False):
-                            font.setItalic(True)
+                        font, _fm = self._get_font_and_metrics(
+                            font_family,
+                            font_size_pt,
+                            bool(getattr(po, "bold", False)),
+                            bool(getattr(po, "italic", False)),
+                        )
                         painter.setFont(font)
 
                         x_px = page_rect.left() + self.pt_to_px(cur_x)
@@ -527,19 +525,6 @@ class CanvasObjectPaintMixin:
         if not comments_dict:
             return
 
-        # Compute 1-based document comment order matching RV.commentNumber
-        comment_order: dict[str, int] = {}
-        order_idx = 1
-        for b in getattr(self.doc.main, "blocks", []):
-            if hasattr(b, "runs"):
-                for item in b.runs:
-                    c_id = getattr(item, "comment_id", None)
-                    if c_id is not None:
-                        cid_s = str(c_id)
-                        if cid_s in comments_dict and cid_s not in comment_order:
-                            comment_order[cid_s] = order_idx
-                            order_idx += 1
-
         placed_balloons: list[tuple[str, float]] = []
         placed_set: set[str] = set()
         for reg in page.regions:
@@ -567,6 +552,19 @@ class CanvasObjectPaintMixin:
 
         if not placed_balloons:
             return
+
+        # Compute 1-based document comment order matching RV.commentNumber
+        comment_order: dict[str, int] = {}
+        order_idx = 1
+        for b in getattr(self.doc.main, "blocks", []):
+            if hasattr(b, "runs"):
+                for item in b.runs:
+                    c_id = getattr(item, "comment_id", None)
+                    if c_id is not None:
+                        cid_s = str(c_id)
+                        if cid_s in comments_dict and cid_s not in comment_order:
+                            comment_order[cid_s] = order_idx
+                            order_idx += 1
 
         painter.save()
         balloon_w_px = 200.0 * self._zoom
@@ -608,9 +606,7 @@ class CanvasObjectPaintMixin:
             painter.drawRoundedRect(balloon_rect, 4.0, 4.0)
 
             # Balloon text: Header (initials + 1-based number + reply tag)
-            header_font = QFont("Tahoma")
-            header_font.setPointSizeF(7.5 * self._zoom)
-            header_font.setBold(True)
+            header_font, _ = self._get_font_and_metrics("Tahoma", 7.5, bold=True)
             painter.setFont(header_font)
             painter.setPen(QPen(QColor(0, 0, 0)))
 
@@ -643,8 +639,7 @@ class CanvasObjectPaintMixin:
                     if body_text:
                         break
             if body_text:
-                body_font = QFont("Tahoma")
-                body_font.setPointSizeF(7.5 * self._zoom)
+                body_font, _ = self._get_font_and_metrics("Tahoma", 7.5)
                 painter.setFont(body_font)
                 painter.setPen(QPen(QColor(0, 0, 0)))
                 painter.drawText(
@@ -692,12 +687,12 @@ class CanvasObjectPaintMixin:
                     if po.type == PortionType.TEXT and po.text:
                         font_family = po.font_family or "Times New Roman"
                         font_size_pt = po.font_size or 10.0
-                        font = QFont(font_family)
-                        font.setPointSizeF(font_size_pt * self._zoom)
-                        if getattr(po, "bold", False):
-                            font.setBold(True)
-                        if getattr(po, "italic", False):
-                            font.setItalic(True)
+                        font, _fm = self._get_font_and_metrics(
+                            font_family,
+                            font_size_pt,
+                            bool(getattr(po, "bold", False)),
+                            bool(getattr(po, "italic", False)),
+                        )
                         painter.setFont(font)
 
                         x_px = page_rect.left() + self.pt_to_px(cur_x)
@@ -719,6 +714,11 @@ class CanvasObjectPaintMixin:
         frag_y: float,
     ) -> None:
         """Paint a table, and recursively its nested tables, at origin (frag_x, frag_y) in pt."""
+        should_spell = (
+            not getattr(self, "_printing", False)
+            and not getattr(self.doc, "hide_spelling_errors", False)
+            and self._is_spell_check_enabled()
+        )
         for rl in tl.rows:
             for cl in rl.cells:
                 cell_x_px = page_rect.left() + self.pt_to_px(frag_x + cl.x)
@@ -799,12 +799,12 @@ class CanvasObjectPaintMixin:
                             if po.type == PortionType.TEXT and po.text:
                                 font_family = po.font_family or "Times New Roman"
                                 font_size_pt = po.font_size or 12.0
-                                font = QFont(font_family)
-                                font.setPointSizeF(font_size_pt * self._zoom)
-                                if getattr(po, "bold", False):
-                                    font.setBold(True)
-                                if getattr(po, "italic", False):
-                                    font.setItalic(True)
+                                font, fm = self._get_font_and_metrics(
+                                    font_family,
+                                    font_size_pt,
+                                    bool(getattr(po, "bold", False)),
+                                    bool(getattr(po, "italic", False)),
+                                )
                                 painter.setFont(font)
                                 x_px = page_rect.left() + self.pt_to_px(cur_x)
                                 y_px = page_rect.top() + self.pt_to_px(line_y)
@@ -812,11 +812,7 @@ class CanvasObjectPaintMixin:
                                 painter.setPen(QPen(QColor(0, 0, 0)))
                                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
                                 painter.drawText(QPointF(x_px, po_base_px), po.text)
-                                if (
-                                    self.spell_engine.is_enabled("spelling/check_as_you_type", True)
-                                    and po.text
-                                ):
-                                    fm = self._metrics(font)
+                                if should_spell and po.text:
                                     for (
                                         w,
                                         w_start,

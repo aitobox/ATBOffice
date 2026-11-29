@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QShowEvent
 from PySide6.QtWidgets import (
     QTreeWidget,
     QTreeWidgetItem,
@@ -36,11 +36,14 @@ class DocumentMapPane(QWidget):
         doc: Document | None = None,
         controller: CaretController | None = None,
         parent: QWidget | None = None,
+        *,
+        defer: bool = False,
     ) -> None:
         super().__init__(parent)
         self.doc: Document = doc or Document()
         self.controller = controller
         self._updating: bool = False
+        self._dirty: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -53,16 +56,29 @@ class DocumentMapPane(QWidget):
         self.tree.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.tree)
 
-        self.refresh_headings()
+        if defer:
+            self._dirty = True
+        else:
+            self.refresh_headings()
         self.retranslate_ui()
 
-    def set_document(self, doc: Document) -> None:
-        """Update active document and rebuild headings tree."""
+    def set_document(self, doc: Document, *, defer: bool = False) -> None:
+        """Update active document and rebuild headings tree (or defer until shown)."""
         self.doc = doc
-        self.refresh_headings()
+        if defer:
+            self._dirty = True
+        else:
+            self.refresh_headings()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Populate deferred headings when the pane becomes visible."""
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh_headings()
 
     def refresh_headings(self) -> None:
         """Scan document headings and reconstruct the QTreeWidget hierarchy."""
+        self._dirty = False
         self._updating = True
         self.tree.clear()
 
@@ -122,6 +138,10 @@ class DocumentMapPane(QWidget):
         """Synchronize active tree item with current caret paragraph."""
         if not p or self._updating:
             return
+        if self._dirty:
+            if self.parent() is not None and not self.isVisible():
+                return
+            self.refresh_headings()
 
         target_id = p.id
         # Check if p is a heading or locate closest preceding heading
