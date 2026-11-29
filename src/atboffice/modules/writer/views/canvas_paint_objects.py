@@ -351,8 +351,11 @@ class CanvasObjectPaintMixin:
         is_header: bool,
     ) -> None:
         """Render header or footer text and portions on screen canvas in subdued gray."""
-        if not hf or not hf.fragments:
+        if not hf or (not hf.fragments and not getattr(hf, "float_boxes", None)):
             return
+
+        for fb in getattr(hf, "float_boxes", ()):
+            self._paint_float_box(painter, page_rect, page, fb)
 
         hf_top = hf.y
         for frag in hf.fragments:
