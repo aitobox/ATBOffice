@@ -39,12 +39,18 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     SectionProperties,
 )
-from atboffice.modules.writer.models.styles import merge_r_props, resolve_p_props, resolve_r_props
+from atboffice.modules.writer.models.styles import (
+    merge_r_props,
+    resolve_p_props_readonly,
+    resolve_r_props_readonly,
+    style_resolution_scope,
+)
 from atboffice.utils.font_metrics import (
     compute_font_metrics as calibrated_font_metrics,
 )
 from atboffice.utils.font_metrics import (
     get_calibrated_char_em,
+    get_calibrated_em_tables,
     normalize_font_key,
 )
 from atboffice.utils.font_metrics import (
@@ -145,7 +151,7 @@ SUBSCRIPT_DROP = 0.2
 
 FORBIDDEN_LINE_ENDS: frozenset[str] = frozenset('（《「『‘“【〈｛［([{"“‘«‹')
 
-# CJK character detection regex
+# CJK character detection regex (retained for backwards compatibility)
 CJK_REGEX = re.compile(
     r"[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]"
 )
@@ -153,7 +159,19 @@ CJK_REGEX = re.compile(
 
 def is_cjk_char(ch: str) -> bool:
     """Return True if character belongs to East Asian CJK Unicode blocks."""
-    return bool(CJK_REGEX.match(ch))
+    if not ch:
+        return False
+    code = ord(ch[0])
+    if code < 0x1100:
+        return False
+    return (
+        0x2E80 <= code <= 0x9FFF
+        or 0xFF00 <= code <= 0xFFEF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0x1100 <= code <= 0x11FF
+        or 0xF900 <= code <= 0xFAFF
+        or 0xFE30 <= code <= 0xFE4F
+    )
 
 
 def get_font_key(name: str) -> str:
@@ -330,14 +348,28 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
     """
     from atboffice.modules.writer.layout.pagination import format_number
     from atboffice.modules.writer.models.document import Paragraph, plen
-    from atboffice.modules.writer.models.styles import resolve_p_props
 
     labels: dict[int, dict[str, Any]] = {}
     counters: dict[str, list[int | None]] = {}  # absId -> int[9]
     seen_num: set[str] = set()
+    style_has_num: dict[str, bool] = {}
+
+    def _style_defines_num(sid: str) -> bool:
+        cached = style_has_num.get(sid)
+        if cached is not None:
+            return cached
+        from atboffice.modules.writer.models.styles import style_chain
+
+        has = any(s.p_pr.num is not None for s in style_chain(doc, sid))
+        style_has_num[sid] = has
+        return has
 
     def visit(p: Paragraph) -> None:
-        p_pr = resolve_p_props(doc, p)
+        direct_p = p.p_pr
+        if direct_p.num is None and not _style_defines_num(direct_p.style or "Normal"):
+            p.label = ""
+            return
+        p_pr = resolve_p_props_readonly(doc, p)
         num = getattr(p_pr, "num", None)
         if num is None or getattr(num, "id", None) is None or str(num.id) in ("0", ""):
             p.label = ""
@@ -453,10 +485,11 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
                     for cell in getattr(r, "cells", []):
                         walk_blocks(getattr(cell, "blocks", []))
 
-    walk_blocks(getattr(getattr(doc, "main", None), "blocks", []))
-    if stories:
-        for s in stories:
-            walk_blocks(getattr(s, "blocks", []))
+    with style_resolution_scope(doc):
+        walk_blocks(getattr(getattr(doc, "main", None), "blocks", []))
+        if stories:
+            for s in stories:
+                walk_blocks(getattr(s, "blocks", []))
 
     return labels
 
@@ -648,6 +681,34 @@ def _em_cache_key(
     return (bundled, bool(bold), bool(italic))
 
 
+_QT_GUI_IMPORTS: tuple[Any, Any, Any, Any, Any] | None = None
+_QT_GUI_IMPORT_FAILED = False
+
+
+def _get_qt_gui_imports() -> tuple[Any, Any, Any, Any, Any] | None:
+    global _QT_GUI_IMPORTS, _QT_GUI_IMPORT_FAILED
+    if _QT_GUI_IMPORTS is not None:
+        return _QT_GUI_IMPORTS
+    if _QT_GUI_IMPORT_FAILED:
+        return None
+    try:
+        from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
+
+        from atboffice.utils.font_registry import register_bundled_fonts
+
+        _QT_GUI_IMPORTS = (
+            QFont,
+            QFontDatabase,
+            QFontMetricsF,
+            QGuiApplication,
+            register_bundled_fonts,
+        )
+        return _QT_GUI_IMPORTS
+    except Exception:
+        _QT_GUI_IMPORT_FAILED = True
+        return None
+
+
 def _em_metrics(font_family: str, bold: bool = False, italic: bool = False) -> Any:
     """Unhinted QFontMetricsF at a 1000 px em of the bundled stand-in, or None.
 
@@ -657,14 +718,15 @@ def _em_metrics(font_family: str, bold: bool = False, italic: bool = False) -> A
     key = _em_cache_key(font_family, bold, italic)
     if key is None:
         return None
+    cached = _em_cache.get(key)
+    if cached is not None:
+        return cached
+    qt = _get_qt_gui_imports()
+    if qt is None:
+        return None
+    QFont, QFontDatabase, QFontMetricsF, QGuiApplication, register_bundled_fonts = qt
     bundled = key[0]
-    if key in _em_cache:
-        return _em_cache[key]
     try:
-        from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
-
-        from atboffice.utils.font_registry import register_bundled_fonts
-
         if QGuiApplication.instance() is None or not register_bundled_fonts():
             return None
         if not QFontDatabase.hasFamily(bundled):
@@ -683,12 +745,20 @@ def _em_metrics(font_family: str, bold: bool = False, italic: bool = False) -> A
 
 def _fm_char_em(key: tuple[str, bool, bool], fm: Any, ch: str) -> float:
     """Return cached unhinted em width for ``ch`` keyed by ``(bundled, bold, italic)``."""
-    adv_map = _em_char_cache.setdefault(key, {})
+    adv_map = _em_char_cache.get(key)
+    if adv_map is None:
+        adv_map = {}
+        _em_char_cache[key] = adv_map
     em = adv_map.get(ch)
     if em is None:
         em = fm.horizontalAdvance(ch) / _EM_PX
         adv_map[ch] = em
     return em
+
+
+_NARROW_LATIN = frozenset("ijlI!|;:'.,")
+_WIDE_LATIN = frozenset("mwMW@#%&")
+_DIGITS = frozenset("0123456789")
 
 
 def measure_char_width(
@@ -715,15 +785,15 @@ def measure_char_width(
     if ch in (" ", "\u00a0"):
         return font_size * get_space_em(font_family)
     # Proportional Latin widths
-    key = get_font_key(font_family)
-    if "courier" in key or "console" in key:
+    fkey = get_font_key(font_family)
+    if "courier" in fkey or "console" in fkey:
         return font_size * 0.60
     # Standard variable-width Latin approximations
-    if ch in "ijlI!|;:'.,":
+    if ch in _NARROW_LATIN:
         return font_size * 0.28
-    if ch in "mwMW@#%&":
+    if ch in _WIDE_LATIN:
         return font_size * 0.85
-    if ch.isupper() or ch in "0123456789":
+    if ch.isupper() or ch in _DIGITS:
         return font_size * 0.58
     return font_size * 0.50
 
@@ -741,16 +811,99 @@ def measure_text_width(
             bool(bold),
             bool(italic),
         )
+        adv_map = _em_char_cache.get(key)
+        if adv_map is None:
+            adv_map = {}
+            _em_char_cache[key] = adv_map
         total = 0.0
         for ch in text:
-            if is_cjk_char(ch):
+            code = ord(ch)
+            if code >= 0x1100 and (
+                0x2E80 <= code <= 0x9FFF
+                or 0xFF00 <= code <= 0xFFEF
+                or 0xAC00 <= code <= 0xD7AF
+                or 0x1100 <= code <= 0x11FF
+                or 0xF900 <= code <= 0xFAFF
+                or 0xFE30 <= code <= 0xFE4F
+            ):
                 total += font_size
             elif ch != "\t":
-                total += _fm_char_em(key, fm, ch) * font_size
+                em = adv_map.get(ch)
+                if em is None:
+                    em = fm.horizontalAdvance(ch) / _EM_PX
+                    adv_map[ch] = em
+                total += em * font_size
         return total
-    return sum(
-        measure_char_width(c, font_size, font_family, bold=bold, italic=italic) for c in text
-    )
+
+    cal = get_calibrated_em_tables(font_family, bold=bold, italic=italic)
+    fkey = get_font_key(font_family)
+    is_mono = "courier" in fkey or "console" in fkey
+    space_w = font_size * get_space_em(font_family)
+    w_mono = font_size * 0.60
+    w_narrow = font_size * 0.28
+    w_wide = font_size * 0.85
+    w_upper = font_size * 0.58
+    w_default = font_size * 0.50
+    total = 0.0
+    if cal is not None:
+        ascii_em, extra_em = cal
+        for ch in text:
+            code = ord(ch)
+            if 0x20 <= code <= 0x7E:
+                total += ascii_em[code - 0x20] * font_size
+            elif code >= 0x1100 and (
+                0x2E80 <= code <= 0x9FFF
+                or 0xFF00 <= code <= 0xFFEF
+                or 0xAC00 <= code <= 0xD7AF
+                or 0x1100 <= code <= 0x11FF
+                or 0xF900 <= code <= 0xFAFF
+                or 0xFE30 <= code <= 0xFE4F
+            ):
+                total += font_size
+            elif ch != "\t":
+                em = extra_em.get(ch)
+                if em is not None:
+                    total += em * font_size
+                elif ch == "\u00a0":
+                    total += space_w
+                elif is_mono:
+                    total += w_mono
+                elif ch in _NARROW_LATIN:
+                    total += w_narrow
+                elif ch in _WIDE_LATIN:
+                    total += w_wide
+                elif ch.isupper() or ch in _DIGITS:
+                    total += w_upper
+                else:
+                    total += w_default
+        return total
+
+    for ch in text:
+        code = ord(ch)
+        if code >= 0x1100 and (
+            0x2E80 <= code <= 0x9FFF
+            or 0xFF00 <= code <= 0xFFEF
+            or 0xAC00 <= code <= 0xD7AF
+            or 0x1100 <= code <= 0x11FF
+            or 0xF900 <= code <= 0xFAFF
+            or 0xFE30 <= code <= 0xFE4F
+        ):
+            total += font_size
+        elif ch == "\t":
+            continue
+        elif ch == " " or ch == "\u00a0":
+            total += space_w
+        elif is_mono:
+            total += w_mono
+        elif ch in _NARROW_LATIN:
+            total += w_narrow
+        elif ch in _WIDE_LATIN:
+            total += w_wide
+        elif ch.isupper() or ch in _DIGITS:
+            total += w_upper
+        else:
+            total += w_default
+    return total
 
 
 def compute_font_metrics(
@@ -818,11 +971,13 @@ def decompose_paragraph_to_portions(
     p: Paragraph,
     doc: Document | None = None,
     table_context: dict[str, Any] | None = None,
+    *,
+    _p_pr: Any = None,
 ) -> list[Portion]:
     """Decompose a Paragraph into atomic portions (Text, Blank, Tab, Break, Graphic)."""
     portions: list[Portion] = []
     d = doc or Document()
-    p_pr = resolve_p_props(d, p, context=table_context)
+    p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
     char_offset = 0
     # Sequential fallback counter for footnote/endnote references whose note_id is "0"
     _fn_seq: list[int] = [0]
@@ -847,7 +1002,7 @@ def decompose_paragraph_to_portions(
             # The number takes the paragraph mark's formatting with the level's rPr on top,
             # without underline or highlight (the original's render.js label run).
             lvl_r_pr = lvl.get("r_pr")
-            label_r_pr = resolve_r_props(d, p, None, context=table_context)
+            label_r_pr = resolve_r_props_readonly(d, p, None, context=table_context)
             if getattr(p, "mark", None) is not None:
                 label_r_pr = merge_r_props(label_r_pr, p.mark)
             if isinstance(lvl_r_pr, RunProperties):
@@ -953,8 +1108,14 @@ def decompose_paragraph_to_portions(
 
     # (first portion index, baseline shift) per run, applied once all portions exist
     vert_spans: list[tuple[int, float]] = []
+    append_portion = portions.append
+    _new_obj = object.__new__
+    _Portion = Portion
+    _PT_TEXT = PortionType.TEXT
+    _PT_BLANK = PortionType.BLANK
+    _PT_BREAK = PortionType.BREAK
     for item in p.runs:
-        r_pr = resolve_r_props(d, p, item, context=table_context)
+        r_pr = resolve_r_props_readonly(d, p, item, context=table_context)
         r_pr = revisions.apply(d, item, r_pr)
         if r_pr is revisions.HIDE:
             # Hidden by the Display for Review mode: keep character offsets aligned
@@ -967,7 +1128,7 @@ def decompose_paragraph_to_portions(
             font_family = r_pr.font_cs or font_family
             font_sz = r_pr.sz_cs or font_sz
         base_font_sz = font_sz
-        vert = getattr(r_pr, "vert", "baseline")
+        vert = r_pr.vert
         if vert in ("superscript", "subscript") and not isinstance(item, NoteRefItem):
             # Matches the original's CSS: 65% size, vertical-align super (+1/3) / sub (-1/5).
             font_sz = round(base_font_sz * VERT_SIZE_RATIO, 2)
@@ -981,14 +1142,32 @@ def decompose_paragraph_to_portions(
             if not text:
                 continue
 
+            # Hoist run-invariant attributes and font metrics outside character loops
+            r_bold = bool(r_pr.b)
+            r_italic = bool(r_pr.i)
+            r_color = r_pr.color
+            r_underline = _norm_underline(r_pr)
+            r_strike = bool(r_pr.strike)
+            r_dstrike = bool(r_pr.dstrike)
+            r_caps = bool(r_pr.caps)
+            r_small_caps = bool(r_pr.small_caps)
+            r_highlight = r_pr.highlight
+            r_rtl = bool(r_pr.rtl)
+            r_is_upper = r_caps or r_small_caps
+
+            eff_font_sz = round(font_sz * 0.8, 2) if r_small_caps else font_sz
+            cjk_font_family = r_pr.font_ea or font_family
+            cjk_tpl: dict[str, Any] | None = None
+            latin_metrics: tuple[float, float] | None = None
+
             # Split text by newlines and spaces/words/CJK
             lines = text.split("\n")
             for line_idx, line_str in enumerate(lines):
                 if line_idx > 0:
                     # Explicit line break within text item
-                    portions.append(
-                        Portion(
-                            type=PortionType.BREAK,
+                    append_portion(
+                        _Portion(
+                            type=_PT_BREAK,
                             text="\n",
                             width=0.0,
                             ascent=0.0,
@@ -1004,141 +1183,157 @@ def decompose_paragraph_to_portions(
 
                 # Tokenize line_str into words, blanks, and CJK characters
                 pos = 0
-                while pos < len(line_str):
+                line_len = len(line_str)
+                while pos < line_len:
                     ch = line_str[pos]
-                    if ch in (" ", "\u00a0"):
+                    if ch == " " or ch == "\u00a0":
                         # Accumulate consecutive blanks
                         start = pos
-                        while pos < len(line_str) and line_str[pos] in (" ", "\u00a0"):
+                        pos += 1
+                        while pos < line_len and (
+                            line_str[pos] == " " or line_str[pos] == "\u00a0"
+                        ):
                             pos += 1
                         blanks = line_str[start:pos]
                         w = measure_text_width(
-                            blanks, font_sz, font_family, bold=bool(r_pr.b), italic=bool(r_pr.i)
+                            blanks, font_sz, font_family, bold=r_bold, italic=r_italic
                         )
                         # OpenOffice #i3952: blanks do not count for raising line height
-                        portions.append(
-                            Portion(
-                                type=PortionType.BLANK,
-                                text=blanks,
-                                width=w,
-                                ascent=0.0,
-                                descent=0.0,
-                                font_size=font_sz,
-                                font_family=font_family,
-                                bold=bool(r_pr.b),
-                                italic=bool(r_pr.i),
-                                color=r_pr.color,
-                                underline=_norm_underline(r_pr),
-                                strikethrough=bool(getattr(r_pr, "strike", False)),
-                                dstrike=bool(getattr(r_pr, "dstrike", False)),
-                                caps=bool(getattr(r_pr, "caps", False)),
-                                small_caps=bool(getattr(r_pr, "small_caps", False)),
-                                highlight=getattr(r_pr, "highlight", None),
-                                rtl=bool(getattr(r_pr, "rtl", False)),
-                                counts_for_height=False,
-                                char_offset=char_offset + start,
-                                length=len(blanks),
+                        append_portion(
+                            _Portion(
+                                _PT_BLANK,
+                                blanks,
+                                w,
+                                0.0,
+                                0.0,
+                                font_sz,
+                                font_family,
+                                r_bold,
+                                r_italic,
+                                r_color,
+                                r_underline,
+                                r_highlight,
+                                r_strike,
+                                r_dstrike,
+                                r_caps,
+                                r_small_caps,
+                                r_rtl,
+                                False,
+                                char_offset + start,
+                                pos - start,
                             )
                         )
-                    elif is_cjk_char(ch):
-                        # CJK characters can break individually
-                        _cjk_font_sz = font_sz
-                        if getattr(r_pr, "small_caps", False):
-                            _cjk_font_sz = round(font_sz * 0.8, 2)
-                        ascent, descent = compute_font_metrics(
-                            _cjk_font_sz,
-                            r_pr.font_ea or font_family,
-                            bold=bool(r_pr.b),
-                            italic=bool(r_pr.i),
-                        )
-                        w = _cjk_font_sz
-                        _is_upper = getattr(r_pr, "caps", False) or getattr(
-                            r_pr, "small_caps", False
-                        )
-                        _cjk_ch = ch.upper() if _is_upper else ch
-                        portions.append(
-                            Portion(
-                                type=PortionType.TEXT,
-                                text=_cjk_ch,
-                                width=w,
-                                ascent=ascent,
-                                descent=descent,
-                                font_size=_cjk_font_sz,
-                                font_family=r_pr.font_ea or font_family,
-                                bold=bool(r_pr.b),
-                                italic=bool(r_pr.i),
-                                color=r_pr.color,
-                                underline=_norm_underline(r_pr),
-                                strikethrough=bool(getattr(r_pr, "strike", False)),
-                                dstrike=bool(getattr(r_pr, "dstrike", False)),
-                                caps=bool(getattr(r_pr, "caps", False)),
-                                small_caps=bool(getattr(r_pr, "small_caps", False)),
-                                highlight=getattr(r_pr, "highlight", None),
-                                rtl=bool(getattr(r_pr, "rtl", False)),
-                                counts_for_height=True,
-                                char_offset=char_offset + pos,
-                                length=1,
-                            )
-                        )
-                        pos += 1
                     else:
-                        # Latin / non-CJK word
-                        start = pos
-                        while (
-                            pos < len(line_str)
-                            and line_str[pos] not in (" ", "\u00a0", "\t")
-                            and not is_cjk_char(line_str[pos])
+                        code = ord(ch)
+                        if code >= 0x1100 and (
+                            0x2E80 <= code <= 0x9FFF
+                            or 0xFF00 <= code <= 0xFFEF
+                            or 0xAC00 <= code <= 0xD7AF
+                            or 0x1100 <= code <= 0x11FF
+                            or 0xF900 <= code <= 0xFAFF
+                            or 0xFE30 <= code <= 0xFE4F
                         ):
+                            # CJK characters can break individually
+                            if cjk_tpl is None:
+                                ascent, descent = compute_font_metrics(
+                                    eff_font_sz,
+                                    cjk_font_family,
+                                    bold=r_bold,
+                                    italic=r_italic,
+                                )
+                                cjk_tpl = {
+                                    "type": _PT_TEXT,
+                                    "text": "",
+                                    "width": eff_font_sz,
+                                    "ascent": ascent,
+                                    "descent": descent,
+                                    "font_size": eff_font_sz,
+                                    "font_family": cjk_font_family,
+                                    "bold": r_bold,
+                                    "italic": r_italic,
+                                    "color": r_color,
+                                    "underline": r_underline,
+                                    "highlight": r_highlight,
+                                    "strikethrough": r_strike,
+                                    "dstrike": r_dstrike,
+                                    "caps": r_caps,
+                                    "small_caps": r_small_caps,
+                                    "rtl": r_rtl,
+                                    "counts_for_height": True,
+                                    "char_offset": 0,
+                                    "length": 1,
+                                    "data": None,
+                                    "baseline_shift": 0.0,
+                                }
+                            p_obj = _new_obj(_Portion)
+                            d_obj = cjk_tpl.copy()
+                            d_obj["text"] = ch.upper() if r_is_upper else ch
+                            d_obj["char_offset"] = char_offset + pos
+                            p_obj.__dict__ = d_obj
+                            append_portion(p_obj)
                             pos += 1
-                        if pos == start:
-                            # A tab (or other separator) stored inside a text run: take it
-                            # as one character so the scan always advances.
-                            pos += 1
-                        word = line_str[start:pos]
-                        # Apply caps / small_caps: uppercase the display text only
-                        _latin_caps = bool(getattr(r_pr, "caps", False))
-                        _latin_small_caps = bool(getattr(r_pr, "small_caps", False))
-                        _latin_font_sz = font_sz
-                        display_word = word
-                        if _latin_caps or _latin_small_caps:
-                            display_word = word.upper()
-                        if _latin_small_caps:
-                            _latin_font_sz = round(font_sz * 0.8, 2)
-                        w = measure_text_width(
-                            display_word,
-                            _latin_font_sz,
-                            font_family,
-                            bold=bool(r_pr.b),
-                            italic=bool(r_pr.i),
-                        )
-                        ascent, descent = compute_font_metrics(
-                            _latin_font_sz, font_family, bold=bool(r_pr.b), italic=bool(r_pr.i)
-                        )
-                        portions.append(
-                            Portion(
-                                type=PortionType.TEXT,
-                                text=display_word,
-                                width=w,
-                                ascent=ascent,
-                                descent=descent,
-                                font_size=_latin_font_sz,
-                                font_family=font_family,
-                                bold=bool(r_pr.b),
-                                italic=bool(r_pr.i),
-                                color=r_pr.color,
-                                underline=_norm_underline(r_pr),
-                                strikethrough=bool(getattr(r_pr, "strike", False)),
-                                dstrike=bool(getattr(r_pr, "dstrike", False)),
-                                caps=_latin_caps,
-                                small_caps=_latin_small_caps,
-                                highlight=getattr(r_pr, "highlight", None),
-                                rtl=bool(getattr(r_pr, "rtl", False)),
-                                counts_for_height=True,
-                                char_offset=char_offset + start,
-                                length=len(word),
+                        else:
+                            # Latin / non-CJK word
+                            start = pos
+                            while pos < line_len:
+                                c = line_str[pos]
+                                if c == " " or c == "\u00a0" or c == "\t":
+                                    break
+                                c_code = ord(c)
+                                if c_code >= 0x1100 and (
+                                    0x2E80 <= c_code <= 0x9FFF
+                                    or 0xFF00 <= c_code <= 0xFFEF
+                                    or 0xAC00 <= c_code <= 0xD7AF
+                                    or 0x1100 <= c_code <= 0x11FF
+                                    or 0xF900 <= c_code <= 0xFAFF
+                                    or 0xFE30 <= c_code <= 0xFE4F
+                                ):
+                                    break
+                                pos += 1
+                            if pos == start:
+                                # A tab (or other separator) stored inside a text run: take it
+                                # as one character so the scan always advances.
+                                pos += 1
+                            word = line_str[start:pos]
+                            # Apply caps / small_caps: uppercase the display text only
+                            display_word = word.upper() if r_is_upper else word
+                            w = measure_text_width(
+                                display_word,
+                                eff_font_sz,
+                                font_family,
+                                bold=r_bold,
+                                italic=r_italic,
                             )
-                        )
-                char_offset += len(line_str)
+                            if latin_metrics is None:
+                                latin_metrics = compute_font_metrics(
+                                    eff_font_sz, font_family, bold=r_bold, italic=r_italic
+                                )
+                            ascent, descent = latin_metrics
+                            append_portion(
+                                _Portion(
+                                    _PT_TEXT,
+                                    display_word,
+                                    w,
+                                    ascent,
+                                    descent,
+                                    eff_font_sz,
+                                    font_family,
+                                    r_bold,
+                                    r_italic,
+                                    r_color,
+                                    r_underline,
+                                    r_highlight,
+                                    r_strike,
+                                    r_dstrike,
+                                    r_caps,
+                                    r_small_caps,
+                                    r_rtl,
+                                    True,
+                                    char_offset + start,
+                                    pos - start,
+                                )
+                            )
+                char_offset += line_len
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
@@ -1453,12 +1648,14 @@ def layout_paragraph(
     col_left: float = 0.0,
     start_char_offset: int = 0,
     table_context: dict[str, Any] | None = None,
+    *,
+    _p_pr: Any = None,
 ) -> ParagraphLayout:
     """Layout a paragraph into lines with OpenOffice portions and Word typography rules."""
     d = doc or Document()
-    p_pr = resolve_p_props(d, p, context=table_context)
+    p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
     sect = section_props or SectionProperties()
-    portions = decompose_paragraph_to_portions(p, d, table_context=table_context)
+    portions = decompose_paragraph_to_portions(p, d, table_context=table_context, _p_pr=p_pr)
     if start_char_offset > 0:
         # Rebuild from source metrics when a continuation enters a different-width
         # column. Already justified portions carry expanded spaces and cannot be reused.
@@ -1507,7 +1704,7 @@ def layout_paragraph(
     cur_line_top = 0.0
 
     # Paragraph mark metrics for empty lines & picture minimum heights
-    mark_r_pr = resolve_r_props(d, p, None, context=table_context)
+    mark_r_pr = resolve_r_props_readonly(d, p, None, context=table_context)
     if getattr(p, "mark", None) is not None:
         mark_r_pr = merge_r_props(mark_r_pr, p.mark)
     mark_sz = getattr(mark_r_pr, "sz", 12.0) or 12.0
@@ -1515,13 +1712,24 @@ def layout_paragraph(
     mark_ascent, mark_descent = compute_font_metrics(mark_sz, mark_font)
     mark_line_factor = get_line_factor(mark_font)
     mark_natural_height = mark_sz * mark_line_factor
+    has_floats = bool(float_boxes)
+    is_bidi_p = bool(getattr(p_pr, "bidi", False))
+    p_jc = p_pr.jc
+    sp = p_pr.sp
+    line_rule = sp.line_rule
+    line_mult = sp.line
+    doc_grid_active = (
+        sect.doc_grid.type in ("lines", "linesAndChars", "snapToChars")
+        and sect.doc_grid.line_pitch > 0
+    )
+    doc_grid_pitch = sect.doc_grid.line_pitch
 
     def get_line_constraints() -> tuple[float, float]:
         nonlocal cur_line_top
         base_avail = first_line_available if line_idx == 0 else subsequent_line_available
         base_indent = ind_left + (ind_first if line_idx == 0 else 0.0)
 
-        if not float_boxes:
+        if not has_floats:
             return base_avail, base_indent
 
         est_h = mark_natural_height or 14.0
@@ -1559,61 +1767,94 @@ def layout_paragraph(
         return base_avail, base_indent
 
     def target_available_width() -> float:
+        if not has_floats:
+            return first_line_available if line_idx == 0 else subsequent_line_available
         w, _ = get_line_constraints()
         return w
 
     def target_indent_left() -> float:
+        if not has_floats:
+            return ind_left + (ind_first if line_idx == 0 else 0.0)
         _, ind = get_line_constraints()
         return ind
 
     def finalize_line(is_last: bool, is_hard: bool) -> LayoutLine:
         nonlocal line_idx, cur_line_top
-        avail_w, indent_l = get_line_constraints()
+        if not has_floats:
+            avail_w = first_line_available if line_idx == 0 else subsequent_line_available
+            indent_l = ind_left + (ind_first if line_idx == 0 else 0.0)
+        else:
+            avail_w, indent_l = get_line_constraints()
 
         # Trim trailing blank portions from line width calculation
-        trimmed_portions = list(current_portions)
-        while trimmed_portions and trimmed_portions[-1].type == PortionType.BLANK:
-            trimmed_portions.pop()
+        trim_end = len(current_portions)
+        while trim_end > 0 and current_portions[trim_end - 1].type is PortionType.BLANK:
+            trim_end -= 1
+        trimmed_portions = (
+            current_portions if trim_end == len(current_portions) else current_portions[:trim_end]
+        )
 
-        actual_content_width = sum(p.width for p in trimmed_portions)
+        # Single-pass width, ascent, descent, max_sz, dominant font, and blank collection
+        actual_content_width = 0.0
+        ascent = 0.0
+        descent = 0.0
+        max_sz = 0.0
+        has_counting = False
+        has_only_pictures = True
+        first_counting: Portion | None = None
+        blank_portions: list[Portion] | None = (
+            [] if (p_jc in ("both", "distribute") and not is_last and trimmed_portions) else None
+        )
+
+        for pt_i in trimmed_portions:
+            actual_content_width += pt_i.width
+            if blank_portions is not None and pt_i.type is PortionType.BLANK:
+                blank_portions.append(pt_i)
+            if pt_i.counts_for_height:
+                if not has_counting:
+                    has_counting = True
+                    first_counting = pt_i
+                    ascent = pt_i.ascent
+                    descent = pt_i.descent
+                    max_sz = pt_i.font_size
+                else:
+                    if pt_i.ascent > ascent:
+                        ascent = pt_i.ascent
+                    if pt_i.descent > descent:
+                        descent = pt_i.descent
+                    if pt_i.font_size > max_sz:
+                        max_sz = pt_i.font_size
+                if pt_i.type is not PortionType.GRAPHIC:
+                    has_only_pictures = False
 
         # Handle Justification (jc == 'both') and Horizontal Alignment (center / right)
-        slack = max(0.0, avail_w - actual_content_width)
+        slack = avail_w - actual_content_width
+        if slack < 0.0:
+            slack = 0.0
         extra_per_blank = 0.0
-        is_bidi = bool(getattr(p_pr, "bidi", False))
         resolved_jc = "left"
-        if p_pr.jc in ("both", "distribute") and not is_last and trimmed_portions:
+        if p_jc in ("both", "distribute") and not is_last and trimmed_portions:
             resolved_jc = "both"
-            blank_portions = [pt for pt in trimmed_portions if pt.type == PortionType.BLANK]
             if blank_portions:
                 extra_per_blank = slack / float(len(blank_portions))
-                for pt in blank_portions:
-                    pt.width += extra_per_blank
+                for pt_b in blank_portions:
+                    pt_b.width += extra_per_blank
                 actual_content_width = avail_w
-        elif p_pr.jc == "center":
+        elif p_jc == "center":
             resolved_jc = "center"
             indent_l += slack / 2.0
-        elif p_pr.jc == "right" or (p_pr.jc in ("both", "distribute") and is_last and is_bidi):
+        elif p_jc == "right" or (p_jc in ("both", "distribute") and is_last and is_bidi_p):
             resolved_jc = "right"
             indent_l += slack
 
         # Line height & baseline calculations
-        counting = [pt for pt in trimmed_portions if pt.counts_for_height]
-        if not counting:
+        if not has_counting:
             # Empty paragraph or only blanks/tabs -> OpenOffice EmptyHeight
             ascent = mark_ascent
             descent = mark_descent
             has_only_pictures = False
-        else:
-            ascent = max(pt.ascent for pt in counting)
-            descent = max(pt.descent for pt in counting)
-            has_only_pictures = all(pt.type == PortionType.GRAPHIC for pt in counting)
 
         # Baseline & line height by line rule
-        sp = p_pr.sp
-        line_rule = sp.line_rule
-        line_mult = sp.line
-
         if line_rule == "exact":
             height = line_mult
             baseline = ascent
@@ -1626,25 +1867,22 @@ def layout_paragraph(
             baseline = ascent + half_leading
         else:
             # Auto line spacing
-            if (
-                sect.doc_grid.type in ("lines", "linesAndChars", "snapToChars")
-                and sect.doc_grid.line_pitch > 0
-            ):
+            if doc_grid_active:
                 # East Asian line grid snapping
-                dominant_font = counting[0].font_family if counting else mark_font
-                max_sz = max((pt.font_size for pt in counting), default=mark_sz)
-                pitch = sect.doc_grid.line_pitch
-                height = compute_grid_line_height(pitch, line_mult, max_sz, dominant_font)
+                dominant_font = first_counting.font_family if first_counting else mark_font
+                eff_max_sz = max_sz if has_counting else mark_sz
+                pitch = doc_grid_pitch
+                height = compute_grid_line_height(pitch, line_mult, eff_max_sz, dominant_font)
                 natural_content = ascent + descent
                 if natural_content > height:
                     grid_steps = max(1, int(math.ceil(natural_content / pitch - 0.02)))
                     height = max(height, grid_steps * pitch)
-                natural_line = max_sz * get_line_factor(dominant_font)
+                natural_line = eff_max_sz * get_line_factor(dominant_font)
                 top_padding = max(0.0, (height - natural_line) / 2.0)
                 baseline = top_padding + ascent
             else:
-                dominant_font = counting[0].font_family if counting else mark_font
-                dominant_sz = counting[0].font_size if counting else mark_sz
+                dominant_font = first_counting.font_family if first_counting else mark_font
+                dominant_sz = first_counting.font_size if first_counting else mark_sz
                 factor = get_line_factor(dominant_font)
                 natural_font_line = dominant_sz * factor
                 content_h = ascent + descent
@@ -1672,7 +1910,7 @@ def layout_paragraph(
             indent_left=indent_l,
             indent_right=ind_right,
             extra_space_per_blank=extra_per_blank,
-            is_rtl=bool(getattr(p_pr, "bidi", False)),
+            is_rtl=is_bidi_p,
             jc=resolved_jc,
         )
         cur_line_top += height
@@ -1681,18 +1919,22 @@ def layout_paragraph(
 
     # Word wrap & portion packing loop
     idx = 0
-    while idx < len(portions):
+    num_portions = len(portions)
+    cur_avail_w = first_line_available if not has_floats else 0.0
+    while idx < num_portions:
         pt = portions[idx]
+        pt_type = pt.type
 
-        if pt.type == PortionType.BREAK:
+        if pt_type is PortionType.BREAK:
             # Explicit break ends line immediately
             lines.append(finalize_line(is_last=False, is_hard=True))
             current_portions = []
             current_width = 0.0
+            cur_avail_w = subsequent_line_available
             idx += 1
             continue
 
-        if pt.type == PortionType.TAB:
+        if pt_type is PortionType.TAB:
             # Tab advance. Stops are measured from the column's left edge (Word / the
             # original's render.js): custom stops, the hanging indent, then default stops.
             cur_x = target_indent_left() + current_width
@@ -1726,7 +1968,7 @@ def layout_paragraph(
             align = getattr(tab_obj, "align", "left") if tab_obj else "left"
             if align == "right":
                 rem_w = 0.0
-                for look_idx in range(idx + 1, len(portions)):
+                for look_idx in range(idx + 1, num_portions):
                     look_pt = portions[look_idx]
                     if look_pt.type in (PortionType.TAB, PortionType.BREAK):
                         break
@@ -1734,7 +1976,7 @@ def layout_paragraph(
                 pt.width = max(0.0, next_x - cur_x - rem_w)
             elif align == "center":
                 rem_w = 0.0
-                for look_idx in range(idx + 1, len(portions)):
+                for look_idx in range(idx + 1, num_portions):
                     look_pt = portions[look_idx]
                     if look_pt.type in (PortionType.TAB, PortionType.BREAK):
                         break
@@ -1743,7 +1985,7 @@ def layout_paragraph(
             else:
                 pt.width = max(0.0, next_x - cur_x)
 
-        avail_w = target_available_width()
+        avail_w = target_available_width() if has_floats else cur_avail_w
 
         # Check if adding pt overflows the line
         if current_portions and (current_width + pt.width > avail_w):
@@ -1756,12 +1998,13 @@ def layout_paragraph(
                 lines.append(finalize_line(is_last=False, is_hard=False))
                 current_portions = []
                 current_width = 0.0
+                cur_avail_w = subsequent_line_available
                 continue
 
             # Check for up to 20% justification micro-compression
-            if p_pr.jc in ("both", "distribute"):
+            if p_jc in ("both", "distribute"):
                 blank_portions = [
-                    p_item for p_item in current_portions if p_item.type == PortionType.BLANK
+                    p_item for p_item in current_portions if p_item.type is PortionType.BLANK
                 ]
                 if blank_portions:
                     overflow = (current_width + pt.width) - avail_w
@@ -1778,14 +2021,15 @@ def layout_paragraph(
                         lines.append(finalize_line(is_last=False, is_hard=False))
                         current_portions = []
                         current_width = 0.0
+                        cur_avail_w = subsequent_line_available
                         continue
 
             # Trailing whitespace over margin per Word rules
-            if pt.type == PortionType.BLANK:
+            if pt_type is PortionType.BLANK:
                 all_remaining_blank = all(
-                    rem_pt.type == PortionType.BLANK
+                    rem_pt.type is PortionType.BLANK
                     for rem_pt in portions[idx:]
-                    if rem_pt.type != PortionType.BREAK
+                    if rem_pt.type is not PortionType.BREAK
                 )
                 if all_remaining_blank:
                     # Retain trailing blanks hanging over margin without forcing line wrap
@@ -1796,22 +2040,23 @@ def layout_paragraph(
                 else:
                     # The whole run of spaces before the wrapped word hangs on the current
                     # line over the margin (Word); none of it starts the next line.
-                    while idx < len(portions) and portions[idx].type == PortionType.BLANK:
+                    while idx < num_portions and portions[idx].type is PortionType.BLANK:
                         current_portions.append(portions[idx])
                         idx += 1
                     idx -= 1
                     lines.append(finalize_line(is_last=False, is_hard=False))
                     current_portions = []
                     current_width = 0.0
+                    cur_avail_w = subsequent_line_available
                     idx += 1
                     continue
 
             # Keep contiguous non-CJK word portions atomic across run style changes
             roll_back = 0
-            if pt.type == PortionType.TEXT and pt.text and not is_cjk_char(pt.text[0]):
+            if pt_type is PortionType.TEXT and pt.text and not is_cjk_char(pt.text[0]):
                 for prev in reversed(current_portions):
                     if (
-                        prev.type == PortionType.TEXT
+                        prev.type is PortionType.TEXT
                         and prev.text
                         and not is_cjk_char(prev.text[-1])
                     ):
@@ -1823,6 +2068,7 @@ def layout_paragraph(
                 lines.append(finalize_line(is_last=False, is_hard=False))
                 current_portions = []
                 current_width = 0.0
+                cur_avail_w = subsequent_line_available
                 idx -= roll_back
                 continue
 
@@ -1830,9 +2076,10 @@ def layout_paragraph(
             lines.append(finalize_line(is_last=False, is_hard=False))
             current_portions = []
             current_width = 0.0
+            cur_avail_w = subsequent_line_available
 
             # If wrapped to new line and this portion is just a leading space, drop it
-            if pt.type == PortionType.BLANK:
+            if pt_type is PortionType.BLANK:
                 idx += 1
                 continue
 
@@ -1841,7 +2088,7 @@ def layout_paragraph(
             not current_portions
             and pt.width > avail_w
             and len(pt.text) > 1
-            and pt.type == PortionType.TEXT
+            and pt_type is PortionType.TEXT
         ):
             sub_chars: list[str] = []
             sub_w = 0.0
@@ -1913,6 +2160,7 @@ def layout_paragraph(
             lines.append(finalize_line(is_last=False, is_hard=False))
             current_portions = []
             current_width = 0.0
+            cur_avail_w = subsequent_line_available
             portions[idx] = tail_pt
             continue
 
@@ -1935,7 +2183,9 @@ def layout_paragraph(
     # Word Spacing Collapse
     sp_before, sp_after = resolved_paragraph_spacing(p_pr.sp)
     prev_after = (
-        resolved_paragraph_spacing(resolve_p_props(d, prev_paragraph, context=table_context).sp)[1]
+        resolved_paragraph_spacing(
+            resolve_p_props_readonly(d, prev_paragraph, context=table_context).sp
+        )[1]
         if prev_paragraph
         else 0.0
     )
