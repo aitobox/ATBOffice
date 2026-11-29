@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPaintEvent
+from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtGui import QAction, QColor, QHoverEvent, QIcon, QPainter, QPaintEvent
 from PySide6.QtWidgets import QMenu, QToolBar, QWidget
 
+from atboffice.platform.cursors import handle_toolbar_hover_move
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
     OfficeSplitButton,
@@ -127,6 +128,13 @@ class OfficeToolBar(QToolBar):
         super().setMovable(movable)
         if hasattr(self, "grip_handle"):
             self.grip_handle.setVisible(movable)
+
+    def event(self, event: QEvent) -> bool:
+        """Guard macOS HoverMove on QToolBar so Qt never sets SizeAllCursor."""
+        if event.type() == QEvent.Type.HoverMove and isinstance(event, QHoverEvent):
+            if handle_toolbar_hover_move(self, event):
+                return QWidget.event(self, event)
+        return super().event(event)
 
     def add_office_action(
         self,

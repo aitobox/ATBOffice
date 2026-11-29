@@ -3,9 +3,9 @@
 import sys
 
 import pytest
-from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QMouseEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QHoverEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication, QMainWindow, QStyle, QStyleOptionToolBar, QToolBar
 
 from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
@@ -18,6 +18,7 @@ from atboffice.modules.spreadsheet.views.object_layer import (
     SpreadsheetObjectLayer,
 )
 from atboffice.platform.cursors import get_safe_cursor
+from atboffice.ui.components.toolbar import OfficeToolBar
 
 
 @pytest.fixture
@@ -133,3 +134,103 @@ def test_object_layer_body_safe_cursor(qapp: QApplication) -> None:
     if sys.platform == "darwin":
         assert actual == Qt.CursorShape.OpenHandCursor
         assert actual != Qt.CursorShape.SizeAllCursor
+
+
+def test_office_toolbar_handle_hover_and_drag_safe_cursor(qapp: QApplication) -> None:
+    """Hovering and dragging OfficeToolBar handle must never set SizeAllCursor on macOS."""
+    win = QMainWindow()
+    tb = OfficeToolBar("Test", win)
+    tb.add_office_action("Action1")
+    win.addToolBar(tb)
+    win.resize(400, 300)
+    win.show()
+    qapp.processEvents()
+
+    opt = QStyleOptionToolBar()
+    tb.initStyleOption(opt)
+    hr = tb.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, tb)
+    cx, cy = hr.center().x(), hr.center().y()
+    gcenter = QPointF(tb.mapToGlobal(hr.center()))
+
+    hover_in = QHoverEvent(
+        QEvent.Type.HoverMove,
+        QPointF(cx, cy),
+        gcenter,
+        QPointF(cx, cy),
+    )
+    qapp.sendEvent(tb, hover_in)
+    expected = get_safe_cursor(Qt.CursorShape.SizeAllCursor)
+    assert tb.cursor().shape() == expected
+    if sys.platform == "darwin":
+        assert tb.cursor().shape() == Qt.CursorShape.OpenHandCursor
+        assert tb.cursor().shape() != Qt.CursorShape.SizeAllCursor
+
+    outside = QPointF(hr.right() + 30, cy)
+    goutside = QPointF(tb.mapToGlobal(outside.toPoint()))
+    hover_out = QHoverEvent(QEvent.Type.HoverMove, outside, goutside, outside)
+    qapp.sendEvent(tb, hover_out)
+    assert tb.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+    press = QMouseEvent(
+        QEvent.Type.MouseButtonPress,
+        QPointF(cx, cy),
+        gcenter,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    qapp.sendEvent(tb, press)
+    for dx in (2, 40, 80):
+        pt = QPointF(cx + dx, cy + dx)
+        gpt = QPointF(tb.mapToGlobal(pt.toPoint()))
+        move = QMouseEvent(
+            QEvent.Type.MouseMove,
+            pt,
+            gpt,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        qapp.sendEvent(tb, move)
+        if sys.platform == "darwin":
+            assert tb.cursor().shape() != Qt.CursorShape.SizeAllCursor
+
+    end_pt = QPointF(cx + 80, cy + 80)
+    end_gpt = QPointF(tb.mapToGlobal(end_pt.toPoint()))
+    release = QMouseEvent(
+        QEvent.Type.MouseButtonRelease,
+        end_pt,
+        end_gpt,
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    qapp.sendEvent(tb, release)
+    qapp.processEvents()
+    win.close()
+
+
+def test_plain_qtoolbar_protected_by_app_filter(qapp: QApplication) -> None:
+    """Plain QToolBar must also be protected by ATBApplication's MacOSToolBarCursorFilter."""
+    win = QMainWindow()
+    tb = QToolBar("Plain", win)
+    tb.setMovable(True)
+    tb.addAction("Action1")
+    win.addToolBar(tb)
+    win.resize(400, 300)
+    win.show()
+    qapp.processEvents()
+
+    opt = QStyleOptionToolBar()
+    tb.initStyleOption(opt)
+    hr = tb.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, tb)
+    center = QPointF(hr.center())
+    gcenter = QPointF(tb.mapToGlobal(hr.center()))
+
+    hover_in = QHoverEvent(QEvent.Type.HoverMove, center, gcenter, center)
+    qapp.sendEvent(tb, hover_in)
+    assert tb.cursor().shape() == get_safe_cursor(Qt.CursorShape.SizeAllCursor)
+    if sys.platform == "darwin":
+        assert tb.cursor().shape() == Qt.CursorShape.OpenHandCursor
+        assert tb.cursor().shape() != Qt.CursorShape.SizeAllCursor
+    win.close()
