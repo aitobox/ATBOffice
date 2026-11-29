@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
+import struct
 from pathlib import Path
-
-from PIL import Image
 
 from atboffice.core.app import create_application
 from atboffice.resources.icons import get_app_icon, get_app_icon_path
@@ -12,6 +11,35 @@ from atboffice.resources.icons import get_app_icon, get_app_icon_path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ICONS_DIR = PROJECT_ROOT / "src" / "atboffice" / "resources" / "icons"
 BUILD_ASSETS_DIR = PROJECT_ROOT / "scripts" / "build" / "assets"
+
+
+def _read_png_size(path: Path) -> tuple[int, int]:
+    """Read (width, height) from a PNG IHDR chunk without external image dependencies."""
+    data = path.read_bytes()
+    assert len(data) >= 24
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert data[12:16] == b"IHDR"
+    return struct.unpack(">II", data[16:24])
+
+
+def _read_ico_sizes(path: Path) -> set[tuple[int, int]]:
+    """Read icon directory dimensions from a Windows ICO header."""
+    data = path.read_bytes()
+    assert len(data) >= 6
+    reserved, image_type, count = struct.unpack_from("<HHH", data, 0)
+    assert reserved == 0
+    assert image_type == 1
+    assert len(data) >= 6 + count * 16
+
+    sizes: set[tuple[int, int]] = set()
+    for i in range(count):
+        raw_w, raw_h, _, _, _, _, byte_size, offset = struct.unpack_from(
+            "<BBBBHHII", data, 6 + i * 16
+        )
+        assert byte_size > 0
+        assert offset + byte_size <= len(data)
+        sizes.add((raw_w or 256, raw_h or 256))
+    return sizes
 
 
 def test_committed_icon_assets_exist_and_have_expected_dimensions():
@@ -28,15 +56,13 @@ def test_committed_icon_assets_exist_and_have_expected_dimensions():
 
     for path, expected_size in expected_pngs.items():
         assert path.is_file(), f"Missing asset: {path}"
-        with Image.open(path) as img:
-            assert img.size == expected_size
+        assert _read_png_size(path) == expected_size
 
 
 def test_windows_ico_contains_all_required_sizes():
     ico_path = get_app_icon_path("atboffice.ico")
     assert ico_path.is_file()
-    with Image.open(ico_path) as ico_img:
-        sizes = set(ico_img.ico.sizes())
+    sizes = _read_ico_sizes(ico_path)
     assert {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)}.issubset(
         sizes
     )
