@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+### Added
+- **Branding**: Added ATBOffice app icon and cross-platform packaging assets (`cf98d64`).
+
+### Performance
+- **Quire (writer)**:
+  - Optimized DOCX reader XML tag/attribute lookups and single-pass parsing (`3679fce`).
+  - Optimized layout engine and added incremental page-splice pagination (`706e4a7`).
+  - Optimized canvas scrolling, $O(\log N)$ paint/hover hit-testing, and lazy navigation dock (`84e213a`).
+  - Added incremental typing repagination, $O(1)$ `pos_to_canvas`, and $O(1)$ undo/ruler sync (`3c9e295`).
+
+### Fixed
+- **Platform (macOS)**: Guarded macOS toolbar handle hover against `SizeAllCursor` `SIGTRAP` crash (`703ff1a`).
+- **Quire (writer)**: Improved DOCX layout parity with floating headers/footers, CJK justification, exact baseline alignment, kinsoku line breaking, and tab alignment (`14a7bc1`).
+
+### Maintenance
+- Ignored large test files in `.gitignore` (`4a3311a`).
+- Exercised `CaretController` local fallback index in tests (`b4567ba`) and switched writer performance tests to CPU `process_time` budgets for `pytest-xdist` stability (`e69db93`).
+
 ## [0.4.0] - 2026-11-28
 
 ### Fixed
@@ -158,7 +178,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/aitobox/ATBOffice/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/aitobox/ATBOffice/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/aitobox/ATBOffice/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/aitobox/ATBOffice/releases/tag/v0.2.0
