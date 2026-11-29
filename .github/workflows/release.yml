@@ -102,6 +102,14 @@ jobs:
         run: |
           python scripts/build/build_linux.py --appimagetool build/tools/squashfs-root/AppRun --output-dir dist --version "${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
 
+      - name: Smoke-test Linux AppImage
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(dist/*.AppImage)
+          test "${#appimages[@]}" -eq 1
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "${appimages[0]}" --version
+
       - name: Upload Linux Artifact
         uses: actions/upload-artifact@v4
         with:
