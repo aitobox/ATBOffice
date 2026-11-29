@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
@@ -33,11 +33,14 @@ class ThumbnailsPane(QWidget):
         doc: Document | None = None,
         canvas_view: WriterCanvasView | None = None,
         parent: QWidget | None = None,
+        *,
+        defer: bool = False,
     ) -> None:
         super().__init__(parent)
         self.doc: Document = doc or Document()
         self.canvas_view = canvas_view
         self._updating: bool = False
+        self._dirty: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -49,16 +52,29 @@ class ThumbnailsPane(QWidget):
         self.list_widget.itemClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_widget)
 
-        self.refresh_thumbnails()
+        if defer:
+            self._dirty = True
+        else:
+            self.refresh_thumbnails()
         self.retranslate_ui()
 
-    def set_document(self, doc: Document) -> None:
-        """Update active document and rebuild thumbnails."""
+    def set_document(self, doc: Document, *, defer: bool = False) -> None:
+        """Update active document and rebuild thumbnails (or defer until shown)."""
         self.doc = doc
-        self.refresh_thumbnails()
+        if defer:
+            self._dirty = True
+        else:
+            self.refresh_thumbnails()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Render deferred thumbnails when the pane becomes visible."""
+        super().showEvent(event)
+        if self._dirty:
+            self.refresh_thumbnails()
 
     def refresh_thumbnails(self) -> None:
         """Render thumbnails for each page in pagination."""
+        self._dirty = False
         self._updating = True
         self.list_widget.clear()
 

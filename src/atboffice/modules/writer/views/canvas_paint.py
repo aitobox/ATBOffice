@@ -13,7 +13,9 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontDatabase,
     QFontMetricsF,
+    QGuiApplication,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -51,6 +53,111 @@ from atboffice.modules.writer.views.caret_controller import (
     DocPos,
 )
 from atboffice.modules.writer.views.view_modes import ViewMode
+from atboffice.utils.font_registry import SUBSTITUTES as _FONT_SUBSTITUTES
+
+_CJK_FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "宋体": ("SimSun", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
+    "SimSun": ("宋体", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
+    "新宋体": ("NSimSun", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
+    "NSimSun": ("新宋体", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
+    "黑体": ("SimHei", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
+    "SimHei": ("黑体", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
+    "微软雅黑": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "Microsoft YaHei": ("微软雅黑", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "楷体": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "楷体_GB2312": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "KaiTi": ("楷体", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "仿宋": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "仿宋_GB2312": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "FangSong": ("仿宋", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "等线": ("DengXian", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "DengXian": ("等线", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "华文宋体": ("STSong", "Songti SC", "SimSun", "Noto Serif CJK SC"),
+    "华文黑体": ("STHeiti", "Heiti SC", "PingFang SC", "Noto Sans CJK SC"),
+    "华文楷体": ("STKaiti", "Kaiti SC", "KaiTi"),
+    "华文仿宋": ("STFangsong", "FangSong", "Songti SC"),
+    "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
+}
+
+_GENERIC_CJK_FALLBACKS: tuple[str, ...] = (
+    "Songti SC",
+    "STSong",
+    "PingFang SC",
+    "SimSun",
+    "Noto Serif CJK SC",
+    "Noto Sans CJK SC",
+    "Heiti SC",
+)
+_GENERIC_LATIN_FALLBACKS: tuple[str, ...] = (
+    "Times New Roman",
+    "Tinos",
+    "Liberation Serif",
+    "Arial",
+    "Helvetica",
+    "Arimo",
+)
+
+_AVAILABLE_FONT_FAMILIES: set[str] | None = None
+_AVAILABLE_FONT_FAMILIES_LOWER: dict[str, str] = {}
+_FONT_FAMILY_MAP: dict[str, str] = {}
+
+
+def _resolve_font_family(family: str) -> str:
+    """Resolve a requested font family to an installed family to avoid Qt's slow alias scan."""
+    global _AVAILABLE_FONT_FAMILIES, _AVAILABLE_FONT_FAMILIES_LOWER
+    cached = _FONT_FAMILY_MAP.get(family)
+    if cached is not None:
+        return cached
+    if QGuiApplication.instance() is None:
+        return family
+    if _AVAILABLE_FONT_FAMILIES is None:
+        fams = QFontDatabase.families()
+        if not fams:
+            return family
+        _AVAILABLE_FONT_FAMILIES = set(fams)
+        _AVAILABLE_FONT_FAMILIES_LOWER = {f.lower(): f for f in fams}
+
+    available = _AVAILABLE_FONT_FAMILIES
+    if family in available:
+        _FONT_FAMILY_MAP[family] = family
+        return family
+
+    for table in (_FONT_SUBSTITUTES, _CJK_FONT_FALLBACKS):
+        candidates = table.get(family)
+        if candidates:
+            for cand in candidates:
+                if cand in available:
+                    _FONT_FAMILY_MAP[family] = cand
+                    return cand
+
+    lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.lower())
+    if lower_match is not None:
+        _FONT_FAMILY_MAP[family] = lower_match
+        return lower_match
+
+    is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in family)
+    fallback_list = _GENERIC_CJK_FALLBACKS if is_cjk else _GENERIC_LATIN_FALLBACKS
+    for cand in fallback_list:
+        if cand in available:
+            _FONT_FAMILY_MAP[family] = cand
+            return cand
+
+    _FONT_FAMILY_MAP[family] = family
+    return family
+
+
+def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
+    """Collect unique Paragraph objects rendered inside a TableLayout slice (including nested)."""
+    for rl in getattr(tl, "rows", ()):
+        for cl in getattr(rl, "cells", ()):
+            for item in getattr(cl, "block_layouts", ()):
+                if hasattr(item, "rows"):
+                    _collect_table_paragraphs(item, seen, out)
+                else:
+                    para = getattr(item, "paragraph", None)
+                    if para is not None and para.id not in seen:
+                        seen.add(para.id)
+                        out.append(para)
 
 
 class CanvasPaintMixin:
@@ -60,6 +167,7 @@ class CanvasPaintMixin:
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint workspace background, paper pages, shadow, text portions, selection, and caret."""
         painter = QPainter(self.viewport())
+        self._frame_spell_enabled = self.spell_engine.is_enabled("spelling/check_as_you_type", True)
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
@@ -71,18 +179,26 @@ class CanvasPaintMixin:
                 return
 
             visible_rect = self.viewport().rect()
+            visible_rect_f = QRectF(visible_rect)
             scroll_x = self.horizontalScrollBar().value()
             scroll_y = self.verticalScrollBar().value()
 
             paper_view = self.view_mode in (ViewMode.PRINT, ViewMode.READING)
             if not paper_view:
                 # Normal / Web layout: one continuous white sheet, no paper
-                painter.fillRect(self.viewport().rect(), COLOR_PAGE_PAPER)
-            slots = self.page_slots() if not paper_view else None
+                painter.fillRect(visible_rect, COLOR_PAGE_PAPER)
 
-            # Render each page
-            for p_idx, page in enumerate(self.pagination.pages):
-                rect_canvas = self.page_rect_canvas(p_idx)
+            # O(log N) lookup of pages overlapping the vertical viewport (including drop shadow)
+            vis_top = float(scroll_y) - 8.0
+            vis_bottom = float(scroll_y + visible_rect.height()) + 8.0
+            visible_indices = self.visible_page_indices(vis_top, vis_bottom)
+            slots = self._page_slots_cache
+            pages = self.pagination.pages
+
+            # Render only visible pages
+            for p_idx in visible_indices:
+                page = pages[p_idx]
+                rect_canvas, clip_canvas = slots[p_idx]
                 if rect_canvas.isEmpty():
                     continue
                 rect_vp = QRectF(
@@ -91,15 +207,18 @@ class CanvasPaintMixin:
                     rect_canvas.width(),
                     rect_canvas.height(),
                 )
-                clip_vp = rect_vp
-                if slots is not None:
-                    clip = slots[p_idx][1]
+                if paper_view:
+                    clip_vp = rect_vp
+                else:
                     clip_vp = QRectF(
-                        clip.left() - scroll_x, clip.top() - scroll_y, clip.width(), clip.height()
+                        clip_canvas.left() - scroll_x,
+                        clip_canvas.top() - scroll_y,
+                        clip_canvas.width(),
+                        clip_canvas.height(),
                     )
 
-                # Viewport culling
-                if not clip_vp.intersects(QRectF(visible_rect)):
+                # Viewport culling (horizontal + exact Reading-mode row bounds)
+                if not clip_vp.intersects(visible_rect_f):
                     continue
 
                 painter.save()
@@ -143,7 +262,7 @@ class CanvasPaintMixin:
 
             # 5.2 Formatting marks (¶ at each paragraph end) when toggled on
             if self.show_formatting_marks:
-                self._paint_formatting_marks(painter)
+                self._paint_formatting_marks(painter, visible_indices=visible_indices)
 
             # 6. Paint Blinking Caret
             if self.hasFocus() and self.controller.caret_visible:
@@ -179,6 +298,7 @@ class CanvasPaintMixin:
 
                 paint_table_tool_overlay(self, painter)
         finally:
+            self._frame_spell_enabled = None
             if painter.isActive():
                 painter.end()
 
@@ -212,20 +332,93 @@ class CanvasPaintMixin:
         painter.drawPath(path)
         painter.setPen(old_pen)
 
-    def _build_portion_font(self, po: Any) -> tuple[QFont, QColor]:
-        """Construct styled QFont and QColor for a layout portion under active zoom."""
+    def _is_spell_check_enabled(self) -> bool:
+        """Return whether check-as-you-type spelling is enabled (cached per paintEvent frame)."""
+        cached = getattr(self, "_frame_spell_enabled", None)
+        if cached is not None:
+            return cached
+        return self.spell_engine.is_enabled("spelling/check_as_you_type", True)
+
+    def _resolve_color(self, color_str: str | None) -> QColor:
+        """Resolve and cache QColor objects for CSS/hex color strings."""
+        key = color_str or "#000000"
+        if key == "auto":
+            key = "#000000"
+        cache = getattr(self, "_color_cache", None)
+        if cache is None:
+            cache = {}
+            self._color_cache = cache
+        col = cache.get(key)
+        if col is None:
+            col = QColor(key)
+            if len(cache) >= 512:
+                cache.clear()
+            cache[key] = col
+        return col
+
+    def _get_font_and_metrics(
+        self,
+        font_family: str,
+        font_size_pt: float,
+        bold: bool = False,
+        italic: bool = False,
+    ) -> tuple[QFont, QFontMetricsF]:
+        """Return cached (QFont, QFontMetricsF) for the resolved family, size, style and device."""
+        resolved_family = _resolve_font_family(font_family)
+        pt_size = round(font_size_pt * self._zoom, 3)
+        device = getattr(self, "_print_device", None)
+        if device is not None:
+            pcache = getattr(self, "_print_font_metrics_cache", None)
+            key = (resolved_family, pt_size, bold, italic)
+            if pcache is not None:
+                hit = pcache.get(key)
+                if hit is not None:
+                    return hit
+            font = QFont(resolved_family)
+            font.setPointSizeF(pt_size)
+            if bold:
+                font.setBold(True)
+            if italic:
+                font.setItalic(True)
+            entry = (font, QFontMetricsF(font, device))
+            if pcache is not None:
+                pcache[key] = entry
+            return entry
+
+        cache = getattr(self, "_font_metrics_cache", None)
+        if cache is None:
+            cache = {}
+            self._font_metrics_cache = cache
+        key = (resolved_family, pt_size, bold, italic)
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        font = QFont(resolved_family)
+        font.setPointSizeF(pt_size)
+        if bold:
+            font.setBold(True)
+        if italic:
+            font.setItalic(True)
+        entry = (font, QFontMetricsF(font))
+        if len(cache) >= 512:
+            cache.clear()
+        cache[key] = entry
+        return entry
+
+    def _get_portion_font_and_metrics(self, po: Any) -> tuple[QFont, QFontMetricsF, QColor]:
+        """Return cached (QFont, QFontMetricsF, QColor) for a layout portion under active zoom."""
         font_family = getattr(po, "font_family", None) or "Times New Roman"
         font_size_pt = getattr(po, "font_size", None) or 12.0
-        font = QFont(font_family)
-        font.setPointSizeF(font_size_pt * self._zoom)
-        if getattr(po, "bold", False):
-            font.setBold(True)
-        if getattr(po, "italic", False):
-            font.setItalic(True)
-        color_str = getattr(po, "color", None) or "#000000"
-        if color_str == "auto":
-            color_str = "#000000"
-        return font, QColor(color_str)
+        bold = bool(getattr(po, "bold", False))
+        italic = bool(getattr(po, "italic", False))
+        font, fm = self._get_font_and_metrics(font_family, font_size_pt, bold, italic)
+        color = self._resolve_color(getattr(po, "color", None))
+        return font, fm, color
+
+    def _build_portion_font(self, po: Any) -> tuple[QFont, QColor]:
+        """Construct styled QFont and QColor for a layout portion under active zoom."""
+        font, _fm, color = self._get_portion_font_and_metrics(po)
+        return font, color
 
     def _draw_text_decorations(
         self,
@@ -236,10 +429,11 @@ class CanvasPaintMixin:
         x1_px: float,
         x2_px: float,
         baseline_px: float,
+        fm: QFontMetricsF | None = None,
     ) -> None:
         """Draw a portion's underline and strike over the given horizontal span."""
-        self._draw_underline_decoration(painter, po, font, color, x1_px, x2_px, baseline_px)
-        self._draw_strike_decoration(painter, po, font, color, x1_px, x2_px, baseline_px)
+        self._draw_underline_decoration(painter, po, font, color, x1_px, x2_px, baseline_px, fm=fm)
+        self._draw_strike_decoration(painter, po, font, color, x1_px, x2_px, baseline_px, fm=fm)
 
     def _draw_underline_decoration(
         self,
@@ -250,6 +444,7 @@ class CanvasPaintMixin:
         x1_px: float,
         x2_px: float,
         baseline_px: float,
+        fm: QFontMetricsF | None = None,
     ) -> None:
         """Draw a portion's underline in its Word style; unknown styles draw a single line."""
         style = getattr(po, "underline", None)
@@ -259,7 +454,8 @@ class CanvasPaintMixin:
             return
         font_size_pt = getattr(po, "font_size", None) or 12.0
         y_px = baseline_px + font_size_pt * self._zoom * 0.12
-        thickness = max(0.75 * self._zoom, self._metrics(font).lineWidth())
+        metrics = fm if fm is not None else self._metrics(font)
+        thickness = max(0.75 * self._zoom, metrics.lineWidth())
         if style == "thick" or "Heavy" in style:
             thickness *= 2.0
         if style in _WAVY_UNDERLINES:
@@ -274,7 +470,14 @@ class CanvasPaintMixin:
             painter.drawLine(QPointF(x1_px, second_y), QPointF(x2_px, second_y))
 
     def _paint_highlight(
-        self, painter: QPainter, po: Any, font: QFont, x1: float, x2: float, baseline: float
+        self,
+        painter: QPainter,
+        po: Any,
+        font: QFont,
+        x1: float,
+        x2: float,
+        baseline: float,
+        fm: QFontMetricsF | None = None,
     ) -> None:
         """Fill the text-highlight colour (w:highlight) behind a portion."""
         name = getattr(po, "highlight", None)
@@ -283,10 +486,10 @@ class CanvasPaintMixin:
         hex_color = WORD_HIGHLIGHT_COLORS.get(name, name if str(name).startswith("#") else None)
         if not hex_color:
             return
-        fm = self._metrics(font)
+        metrics = fm if fm is not None else self._metrics(font)
         painter.fillRect(
-            QRectF(x1, baseline - fm.ascent(), x2 - x1, fm.ascent() + fm.descent()),
-            QColor(hex_color),
+            QRectF(x1, baseline - metrics.ascent(), x2 - x1, metrics.ascent() + metrics.descent()),
+            self._resolve_color(hex_color),
         )
 
     def _draw_strike_decoration(
@@ -298,6 +501,7 @@ class CanvasPaintMixin:
         x1_px: float,
         x2_px: float,
         baseline_px: float,
+        fm: QFontMetricsF | None = None,
     ) -> None:
         """Draw a portion's strike; double strike wins when both flags are set."""
         is_double = bool(getattr(po, "dstrike", False))
@@ -305,7 +509,8 @@ class CanvasPaintMixin:
             return
         font_size_pt = getattr(po, "font_size", None) or 12.0
         mid_y = baseline_px - font_size_pt * self._zoom * 0.3
-        thickness = max(0.75 * self._zoom, self._metrics(font).lineWidth())
+        metrics = fm if fm is not None else self._metrics(font)
+        thickness = max(0.75 * self._zoom, metrics.lineWidth())
         pen = QPen(color, thickness)
         pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         painter.setPen(pen)
@@ -320,15 +525,16 @@ class CanvasPaintMixin:
         text: str,
         x_px: float,
         baseline_px: float,
+        fm: QFontMetricsF | None = None,
     ) -> None:
         """Draw wavy red spellcheck underlines for misspelled tokens in text."""
         if getattr(self, "_printing", False):
             return
-        fm = self._metrics(font)
+        metrics = fm if fm is not None else self._metrics(font)
         for w, w_start, w_end in self.spell_engine.tokenize_words(text):
             if not self.spell_engine.is_valid_word(w):
-                w_x1 = x_px + fm.horizontalAdvance(text[:w_start])
-                w_x2 = x_px + fm.horizontalAdvance(text[:w_end])
+                w_x1 = x_px + metrics.horizontalAdvance(text[:w_start])
+                w_x2 = x_px + metrics.horizontalAdvance(text[:w_end])
                 self._draw_wavy_line(painter, w_x1, w_x2, baseline_px + 2.5, QColor(255, 0, 0))
 
     def _paint_line_portions(
@@ -346,7 +552,7 @@ class CanvasPaintMixin:
         should_spell = (
             check_spell
             and not getattr(self.doc, "hide_spelling_errors", False)
-            and self.spell_engine.is_enabled("spelling/check_as_you_type", True)
+            and self._is_spell_check_enabled()
         )
 
         # RTL BiDi lines: draw unified text via QTextLayout for natural Unicode BiDi shaping
@@ -361,7 +567,7 @@ class CanvasPaintMixin:
                     rep_po = next(
                         (po for po in text_pts if po.type == PortionType.TEXT), text_pts[0]
                     )
-                    font, pen_col = self._build_portion_font(rep_po)
+                    font, _fm, pen_col = self._get_portion_font_and_metrics(rep_po)
                     painter.setFont(font)
                     painter.setPen(QPen(pen_col))
                     tl = self._text_layout(full_text, font)
@@ -383,7 +589,7 @@ class CanvasPaintMixin:
                             char_end = char_pos + len(po.text)
                             edge_a = left_px + tline.cursorToX(char_pos)[0]
                             edge_b = left_px + tline.cursorToX(char_end)[0]
-                            po_font, po_col = self._build_portion_font(po)
+                            po_font, po_fm, po_col = self._get_portion_font_and_metrics(po)
                             self._draw_text_decorations(
                                 painter,
                                 po,
@@ -392,6 +598,7 @@ class CanvasPaintMixin:
                                 min(edge_a, edge_b),
                                 max(edge_a, edge_b),
                                 baseline_px,
+                                fm=po_fm,
                             )
                             char_pos = char_end
                         return
@@ -412,42 +619,46 @@ class CanvasPaintMixin:
                 target_w_px = self.pt_to_px(line.width)
                 word_adv_px: list[float] = []
                 blank_indices: list[int] = []
+                resolved_styles: list[tuple[QFont, QFontMetricsF, QColor]] = []
                 for p_i, pt in enumerate(trimmed_j):
+                    style = self._get_portion_font_and_metrics(pt)
+                    resolved_styles.append(style)
                     if pt.type == PortionType.BLANK:
                         blank_indices.append(p_i)
                         word_adv_px.append(0.0)
                     else:
-                        f, _ = self._build_portion_font(pt)
-                        word_adv_px.append(self._metrics(f).horizontalAdvance(pt.text))
+                        word_adv_px.append(style[1].horizontalAdvance(pt.text))
                 total_words_px = sum(word_adv_px)
                 if blank_indices:
                     per_blank_px = max(2.5, (target_w_px - total_words_px) / len(blank_indices))
                     cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
                     for p_i, pt in enumerate(trimmed_j):
+                        font, fm, pen_col = resolved_styles[p_i]
                         if pt.type == PortionType.BLANK:
-                            f, blank_col = self._build_portion_font(pt)
                             self._draw_text_decorations(
                                 painter,
                                 pt,
-                                f,
-                                blank_col,
+                                font,
+                                pen_col,
                                 cur_px,
                                 cur_px + per_blank_px,
                                 baseline_px,
+                                fm=fm,
                             )
                             cur_px += per_blank_px
                         elif pt.text:
-                            font, pen_col = self._build_portion_font(pt)
                             pt_base_px = baseline_px - self.pt_to_px(pt.baseline_shift)
-                            self._paint_highlight(
-                                painter, pt, font, cur_px, cur_px + word_adv_px[p_i], pt_base_px
-                            )
+                            adv_px = word_adv_px[p_i]
+                            if getattr(pt, "highlight", None):
+                                self._paint_highlight(
+                                    painter, pt, font, cur_px, cur_px + adv_px, pt_base_px, fm=fm
+                                )
                             painter.setFont(font)
                             painter.setPen(QPen(pen_col))
                             painter.drawText(QPointF(cur_px, pt_base_px), pt.text)
                             if should_spell:
                                 self._draw_spellcheck_for_text(
-                                    painter, font, pt.text, cur_px, pt_base_px
+                                    painter, font, pt.text, cur_px, pt_base_px, fm=fm
                                 )
                             self._draw_text_decorations(
                                 painter,
@@ -455,10 +666,11 @@ class CanvasPaintMixin:
                                 font,
                                 pen_col,
                                 cur_px,
-                                cur_px + word_adv_px[p_i],
+                                cur_px + adv_px,
                                 pt_base_px,
+                                fm=fm,
                             )
-                            cur_px += word_adv_px[p_i]
+                            cur_px += adv_px
                     return
 
         cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
@@ -473,8 +685,8 @@ class CanvasPaintMixin:
                 qt_w_px = 0.0
                 for pt in trimmed_a:
                     if pt.text:
-                        f, _ = self._build_portion_font(pt)
-                        qt_w_px += self._metrics(f).horizontalAdvance(pt.text)
+                        _f, fm_a, _c = self._get_portion_font_and_metrics(pt)
+                        qt_w_px += fm_a.horizontalAdvance(pt.text)
                 layout_w_px = self.pt_to_px(line.width)
                 if line_jc == "center":
                     cur_px += (layout_w_px - qt_w_px) / 2.0
@@ -487,35 +699,44 @@ class CanvasPaintMixin:
         for po_idx, po in enumerate(portions):
             po_w_px = self.pt_to_px(po.width)
             if po.type == PortionType.TEXT and po.text:
-                font, pen_col = self._build_portion_font(po)
+                font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
-                self._paint_highlight(
-                    painter,
-                    po,
-                    font,
-                    cur_px,
-                    cur_px + self._metrics(font).horizontalAdvance(po.text),
-                    po_base_px,
-                )
+                text_adv_px = fm.horizontalAdvance(po.text)
+                if getattr(po, "highlight", None):
+                    self._paint_highlight(
+                        painter,
+                        po,
+                        font,
+                        cur_px,
+                        cur_px + text_adv_px,
+                        po_base_px,
+                        fm=fm,
+                    )
                 painter.setFont(font)
                 painter.setPen(QPen(pen_col))
                 painter.drawText(QPointF(cur_px, po_base_px), po.text)
                 if should_spell:
-                    self._draw_spellcheck_for_text(painter, font, po.text, cur_px, po_base_px)
-                text_adv_px = self._metrics(font).horizontalAdvance(po.text)
+                    self._draw_spellcheck_for_text(
+                        painter, font, po.text, cur_px, po_base_px, fm=fm
+                    )
                 self._draw_text_decorations(
-                    painter, po, font, pen_col, cur_px, cur_px + text_adv_px, po_base_px
+                    painter, po, font, pen_col, cur_px, cur_px + text_adv_px, po_base_px, fm=fm
                 )
                 cur_px += text_adv_px
                 continue
             if po.type == PortionType.BLANK and po.text:
-                font, pen_col = self._build_portion_font(po)
-                blank_adv_px = (
-                    self._metrics(font).horizontalAdvance(po.text) if can_coalesce else po_w_px
-                )
+                font, fm, pen_col = self._get_portion_font_and_metrics(po)
+                blank_adv_px = fm.horizontalAdvance(po.text) if can_coalesce else po_w_px
                 if po_idx < last_ink_idx:
                     self._draw_text_decorations(
-                        painter, po, font, pen_col, cur_px, cur_px + blank_adv_px, baseline_px
+                        painter,
+                        po,
+                        font,
+                        pen_col,
+                        cur_px,
+                        cur_px + blank_adv_px,
+                        baseline_px,
+                        fm=fm,
                     )
                 cur_px += blank_adv_px
                 continue
@@ -631,6 +852,7 @@ class CanvasPaintMixin:
         self._zoom = 72.0 / dpi
         self._printing = True
         self._print_device = device
+        self._print_font_metrics_cache = {}
         painter.save()
         try:
             painter.translate(origin_x, origin_y)
@@ -639,6 +861,7 @@ class CanvasPaintMixin:
             self._paint_page_content(painter, page_rect, page)
         finally:
             painter.restore()
+            self._print_font_metrics_cache = None
             (self.pt_to_px_ratio, self._zoom, self._printing, self._print_device) = saved
 
     def _paint_selection(
@@ -720,15 +943,48 @@ class CanvasPaintMixin:
                                 COLOR_SELECTION,
                             )
 
-    def _paint_formatting_marks(self, painter: QPainter) -> None:
+    def _paint_formatting_marks(
+        self,
+        painter: QPainter,
+        visible_indices: list[int] | None = None,
+    ) -> None:
         """Draw a pilcrow at the end of every visible paragraph (Show/Hide ¶)."""
+        if not self.pagination or not self.pagination.pages:
+            return
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
         vp_h = self.viewport().height()
+        if visible_indices is None:
+            visible_indices = self.visible_page_indices(
+                float(scroll_y) - 8.0, float(scroll_y + vp_h) + 8.0
+            )
+        if not visible_indices:
+            return
+
+        # Collect only paragraphs laid out on the currently visible pages
+        pages = self.pagination.pages
+        seen: set[int] = set()
+        visible_paras: list[Any] = []
+        for p_idx in visible_indices:
+            if not (0 <= p_idx < len(pages)):
+                continue
+            page = pages[p_idx]
+            for reg in page.regions:
+                for col in reg.columns:
+                    for frag in col.fragments:
+                        if frag.paragraph is not None and frag.paragraph.id not in seen:
+                            seen.add(frag.paragraph.id)
+                            visible_paras.append(frag.paragraph)
+                        elif frag.table_layout is not None:
+                            _collect_table_paragraphs(frag.table_layout, seen, visible_paras)
+
+        if not visible_paras:
+            return
+
         painter.save()
-        mark_font = QFont("Arial")
+        mark_font = QFont(_resolve_font_family("Arial"))
         painter.setPen(QColor(74, 111, 165))
-        for p in self.doc.all_paras():
+        for p in visible_paras:
             end = plen(p)
             try:
                 page_idx, pt_page, h_pt = self.controller.pos_to_canvas(DocPos(p.id, end))

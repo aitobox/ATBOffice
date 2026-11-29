@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -86,10 +87,14 @@ class QuireNavDock(QDockWidget):
 
         self.stack = QStackedWidget(container)
 
-        self.doc_map_pane = DocumentMapPane(doc=doc, controller=controller, parent=self.stack)
+        self.doc_map_pane = DocumentMapPane(
+            doc=doc, controller=controller, parent=self.stack, defer=True
+        )
         self.stack.addWidget(self.doc_map_pane)
 
-        self.thumbnails_pane = ThumbnailsPane(doc=doc, canvas_view=canvas_view, parent=self.stack)
+        self.thumbnails_pane = ThumbnailsPane(
+            doc=doc, canvas_view=canvas_view, parent=self.stack, defer=True
+        )
         self.stack.addWidget(self.thumbnails_pane)
 
         c_layout.addWidget(self.stack)
@@ -97,18 +102,34 @@ class QuireNavDock(QDockWidget):
 
         self.retranslate_ui()
 
+    def showEvent(self, event: QShowEvent) -> None:
+        """Refresh the active subpane on demand when the dock is shown."""
+        super().showEvent(event)
+        if self.stack.currentIndex() == 0:
+            if self.doc_map_pane._dirty:
+                self.doc_map_pane.refresh_headings()
+        else:
+            if self.thumbnails_pane._dirty:
+                self.thumbnails_pane.refresh_thumbnails()
+
     def show_document_map(self) -> None:
         """Switch to Document Map and ensure dock is visible."""
-        self._combo_mode.setCurrentIndex(0)
-        self.stack.setCurrentIndex(0)
-        self.doc_map_pane.refresh_headings()
+        if self._combo_mode.currentIndex() != 0:
+            self._combo_mode.setCurrentIndex(0)
+        else:
+            self.stack.setCurrentIndex(0)
+            if self.doc_map_pane._dirty:
+                self.doc_map_pane.refresh_headings()
         self.show()
 
     def show_thumbnails(self) -> None:
         """Switch to Thumbnails and ensure dock is visible."""
-        self._combo_mode.setCurrentIndex(1)
-        self.stack.setCurrentIndex(1)
-        self.thumbnails_pane.refresh_thumbnails()
+        if self._combo_mode.currentIndex() != 1:
+            self._combo_mode.setCurrentIndex(1)
+        else:
+            self.stack.setCurrentIndex(1)
+            if self.thumbnails_pane._dirty:
+                self.thumbnails_pane.refresh_thumbnails()
         self.show()
 
     def active_mode(self) -> str:
@@ -118,24 +139,34 @@ class QuireNavDock(QDockWidget):
     def _on_mode_changed(self, idx: int) -> None:
         if idx == 0:
             self.stack.setCurrentIndex(0)
-            self.doc_map_pane.refresh_headings()
+            if self.doc_map_pane._dirty:
+                self.doc_map_pane.refresh_headings()
             self.pane_switched.emit("doc_map")
         else:
             self.stack.setCurrentIndex(1)
-            self.thumbnails_pane.refresh_thumbnails()
+            if self.thumbnails_pane._dirty:
+                self.thumbnails_pane.refresh_thumbnails()
             self.pane_switched.emit("thumbnails")
 
     def set_document(self, doc: Document) -> None:
-        """Propagate new document to subpanes."""
-        self.doc_map_pane.set_document(doc)
-        self.thumbnails_pane.set_document(doc)
+        """Propagate new document to subpanes, deferring work for hidden or inactive panes."""
+        is_visible = self.isVisible()
+        active_idx = self.stack.currentIndex()
+        self.doc_map_pane.set_document(doc, defer=not (is_visible and active_idx == 0))
+        self.thumbnails_pane.set_document(doc, defer=not (is_visible and active_idx == 1))
 
     def refresh(self) -> None:
-        """Refresh active pane."""
+        """Refresh active pane when visible, otherwise mark subpanes stale."""
+        if not self.isVisible():
+            self.doc_map_pane._dirty = True
+            self.thumbnails_pane._dirty = True
+            return
         if self.stack.currentIndex() == 0:
             self.doc_map_pane.refresh_headings()
+            self.thumbnails_pane._dirty = True
         else:
             self.thumbnails_pane.refresh_thumbnails()
+            self.doc_map_pane._dirty = True
 
     def retranslate_ui(self) -> None:
         """Update localized UI text."""
