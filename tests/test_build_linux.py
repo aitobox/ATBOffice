@@ -2,6 +2,7 @@
 from unittest.mock import MagicMock, patch
 
 from scripts.build.build_linux import build_linux, prepare_appdir
+from scripts.build.common import get_icon_path
 
 
 def test_prepare_appdir(tmp_path):
@@ -13,6 +14,15 @@ def test_prepare_appdir(tmp_path):
     assert (appdir / "AppRun").exists()
     assert (appdir / "atboffice.desktop").exists()
     assert (appdir / "usr/bin").exists()
+
+    expected_icon = get_icon_path("atboffice-256.png").read_bytes()
+    for icon_path in (
+        appdir / "atboffice.png",
+        appdir / ".DirIcon",
+        appdir / "usr/share/icons/hicolor/256x256/apps/atboffice.png",
+    ):
+        assert icon_path.is_file()
+        assert icon_path.read_bytes() == expected_icon
 
 
 @patch("subprocess.run")

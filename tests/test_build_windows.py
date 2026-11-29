@@ -2,7 +2,23 @@
 import zipfile
 from unittest.mock import MagicMock, patch
 
-from scripts.build.build_windows import build_windows, package_portable_zip
+from scripts.build.build_windows import build_windows, package_portable_zip, run_nuitka_build
+
+
+def test_run_nuitka_build_passes_windows_icon_and_metadata(tmp_path):
+    with patch("subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0)
+        (tmp_path / "__main__.dist").mkdir()
+        (tmp_path / "__main__.dist" / "__main__.exe").write_text("dummy exe")
+
+        dist_dir = run_nuitka_build(tmp_path)
+
+    cmd = mock_run.call_args.args[0]
+    icon_flags = [arg for arg in cmd if arg.startswith("--windows-icon-from-ico=")]
+    assert len(icon_flags) == 1
+    assert icon_flags[0].endswith("atboffice.ico")
+    assert "--windows-product-name=ATBOffice" in cmd
+    assert (dist_dir / "atboffice.exe").exists()
 
 
 def test_package_portable_zip(tmp_path):

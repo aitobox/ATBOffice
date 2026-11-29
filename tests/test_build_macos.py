@@ -1,4 +1,5 @@
 # tests/test_build_macos.py
+import importlib.util
 import json
 import os
 import plistlib
@@ -15,7 +16,9 @@ from scripts.build.build_macos import (
     DEFAULT_ENTITLEMENTS_PATH,
     _is_macho_file,
     _resolve_macos_bundle_version,
+    build_dmg_settings,
     build_macos,
+    create_dmg,
     notarize_and_staple,
     relocate_macos_bundle_resources,
     run_nuitka_build,
@@ -120,16 +123,22 @@ def test_build_macos_strict_signing_raises_without_secrets(tmp_path):
             build_macos(output_dir=tmp_path, strict_signing=True)
 
 
-@patch("subprocess.run")
-def test_build_macos_skip_signing_generates_dmg(mock_run, tmp_path):
-    mock_run.return_value = MagicMock(returncode=0)
+def test_build_macos_skip_signing_generates_dmg(tmp_path):
     app_bundle = tmp_path / "ATBOffice.app"
     app_bundle.mkdir()
 
-    with patch("scripts.build.build_macos.run_nuitka_build", return_value=app_bundle):
+    def _fake_dmgbuild(dmg_output_path: Path, volume_name: str, settings: dict) -> None:
+        assert volume_name == "ATBOffice"
+        dmg_output_path.write_bytes(b"dmg")
+
+    with (
+        patch("scripts.build.build_macos.run_nuitka_build", return_value=app_bundle),
+        patch("scripts.build.build_macos._invoke_dmgbuild", side_effect=_fake_dmgbuild),
+    ):
         dmg_path = build_macos(output_dir=tmp_path, skip_signing=True, skip_notarize=True)
         assert dmg_path.name.endswith(".dmg")
         assert "macos-arm64" in dmg_path.name
+        assert dmg_path.is_file()
 
 
 def test_entitlements_plist_is_valid_and_notarizable():
@@ -405,6 +414,9 @@ def test_run_nuitka_build_avoids_case_insensitive_collision_with_package_data(mo
     cmd = mock_run.call_args.args[0]
     assert "--macos-signed-app-name=com.aitobox.atboffice" in cmd
     assert "--macos-app-version=0.4.0" in cmd
+    icon_flags = [arg for arg in cmd if arg.startswith("--macos-app-icon=")]
+    assert len(icon_flags) == 1
+    assert icon_flags[0].endswith("atboffice.icns")
     for arg in cmd:
         if arg.startswith("--output-filename="):
             assert arg.split("=", 1)[1].lower() != "atboffice"
@@ -513,3 +525,93 @@ def test_sign_app_bundle_real_codesign_strict_on_macos(tmp_path):
     assert (macos / "atboffice" / "resources" / "locale" / "ru.json").is_file()
     assert (macos / "PySide6" / "QtCore.abi3.so").is_file()
     assert (macos / "qt6.conf").is_file()
+
+
+def test_build_dmg_settings_configures_icon_background_and_layout(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    settings = build_dmg_settings(app_path)
+
+    assert settings["format"] == "UDZO"
+    assert settings["files"] == [str(app_path)]
+    assert settings["symlinks"] == {"Applications": "/Applications"}
+    assert settings["icon"].endswith("atboffice.icns")
+    assert settings["background"].endswith("dmg_background.png")
+    assert settings["window_rect"] == ((200, 120), (600, 400))
+    assert settings["icon_size"] == 128
+    assert settings["icon_locations"] == {
+        "ATBOffice.app": (165, 200),
+        "Applications": (435, 200),
+    }
+
+
+def test_create_dmg_raises_when_output_missing_or_empty(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    app_path.mkdir()
+    dmg_path = tmp_path / "out.dmg"
+
+    with patch("scripts.build.build_macos._invoke_dmgbuild"):
+        with pytest.raises(RuntimeError, match="missing or empty"):
+            create_dmg(app_path, dmg_path)
+
+
+def test_create_dmg_raises_helpful_error_without_dmgbuild(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    app_path.mkdir()
+    dmg_path = tmp_path / "out.dmg"
+
+    with patch.dict(sys.modules, {"dmgbuild": None}):
+        with pytest.raises(RuntimeError, match="dmgbuild is required"):
+            create_dmg(app_path, dmg_path)
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or importlib.util.find_spec("dmgbuild") is None,
+    reason="Requires macOS with dmgbuild installed",
+)
+def test_create_dmg_real_macos_preserves_symlinks_and_branding(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    macos_dir = app_path / "Contents" / "MacOS"
+    res_dir = app_path / "Contents" / "Resources"
+    macos_dir.mkdir(parents=True)
+    res_dir.mkdir(parents=True)
+    (macos_dir / "__main__").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (res_dir / "atboffice").mkdir()
+    (res_dir / "atboffice" / "marker.txt").write_text("ok", encoding="utf-8")
+    (macos_dir / "atboffice").symlink_to("../Resources/atboffice")
+
+    dmg_path = tmp_path / "ATBOffice-test-macos-arm64.dmg"
+    create_dmg(app_path, dmg_path)
+    assert dmg_path.is_file() and dmg_path.stat().st_size > 0
+
+    mount_dir = tmp_path / "mnt"
+    mount_dir.mkdir()
+    subprocess.run(
+        [
+            "hdiutil",
+            "attach",
+            "-nobrowse",
+            "-readonly",
+            "-mountpoint",
+            str(mount_dir),
+            str(dmg_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    try:
+        mounted_app = mount_dir / "ATBOffice.app"
+        assert mounted_app.is_dir()
+        assert (mount_dir / "Applications").is_symlink()
+        assert os.readlink(mount_dir / "Applications") == "/Applications"
+        assert (mount_dir / ".VolumeIcon.icns").is_file()
+        assert (mount_dir / ".DS_Store").is_file()
+        assert (mount_dir / ".background.tiff").is_file() or (
+            mount_dir / ".background.png"
+        ).is_file()
+        # Internal relocated symlinks inside ATBOffice.app must remain intact.
+        relocated_link = mounted_app / "Contents" / "MacOS" / "atboffice"
+        assert relocated_link.is_symlink()
+        assert os.readlink(relocated_link) == "../Resources/atboffice"
+        assert (relocated_link / "marker.txt").read_text(encoding="utf-8") == "ok"
+    finally:
+        subprocess.run(["hdiutil", "detach", str(mount_dir)], check=False, capture_output=True)

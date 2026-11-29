@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="lunaBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5393EE"/>
+      <stop offset="55%" stop-color="#2B66C5"/>
+      <stop offset="100%" stop-color="#194692"/>
+    </linearGradient>
+    <linearGradient id="lunaSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Office 2003 Luna Blue rounded tile -->
+  <rect x="32" y="32" width="960" height="960" rx="212" fill="url(#lunaBg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="212" fill="url(#lunaSheen)"/>
+  <rect x="42" y="42" width="940" height="940" rx="202" fill="none" stroke="#CFE0FB" stroke-opacity="0.48" stroke-width="10"/>
+
+  <!-- White folded-corner document sheet (bold uniform line-art) -->
+  <path
+    d="M 254 156 H 644 L 810 322 V 828 A 40 40 0 0 1 770 868 H 254 A 40 40 0 0 1 214 828 V 196 A 40 40 0 0 1 254 156 Z"
+    fill="#FFFFFF"
+    stroke="#163F84"
+    stroke-width="38"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Top-right dog-ear fold -->
+  <path
+    d="M 644 156 V 290 A 32 32 0 0 0 676 322 H 810 Z"
+    fill="#CFE0FB"
+    stroke="#163F84"
+    stroke-width="36"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Quire (Document): bold blue rounded text strokes -->
+  <line x1="286" y1="294" x2="554" y2="294" stroke="#2B5FBF" stroke-width="38" stroke-linecap="round"/>
+  <line x1="286" y1="388" x2="668" y2="388" stroke="#2B5FBF" stroke-width="38" stroke-linecap="round"/>
+
+  <!-- Ledger (Spreadsheet): bold green rounded 2x2 grid -->
+  <rect x="300" y="514" width="160" height="74" rx="12" fill="#D8EEDC"/>
+  <rect x="284" y="498" width="192" height="236" rx="28" fill="none" stroke="#2F8F45" stroke-width="34" stroke-linejoin="round"/>
+  <line x1="284" y1="598" x2="476" y2="598" stroke="#2F8F45" stroke-width="32" stroke-linecap="round"/>
+  <line x1="380" y1="498" x2="380" y2="734" stroke="#2F8F45" stroke-width="32" stroke-linecap="round"/>
+
+  <!-- Lectern (Presentation): bold orange rounded slide card with ascending bars -->
+  <rect x="548" y="498" width="192" height="236" rx="28" fill="#FFF7F1" stroke="#D2602A" stroke-width="34" stroke-linejoin="round"/>
+  <rect x="584" y="622" width="28" height="68" rx="10" fill="#F5C842"/>
+  <rect x="630" y="584" width="28" height="106" rx="10" fill="#D2602A"/>
+  <rect x="676" y="544" width="28" height="146" rx="10" fill="#D2602A"/>
+</svg>

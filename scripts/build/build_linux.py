@@ -20,16 +20,9 @@ from scripts.build.common import (  # noqa: E402
     ensure_clean_dir,
     get_artifact_name,
     get_base_nuitka_args,
+    get_icon_path,
     get_nuitka_env,
     get_project_root,
-)
-
-# Minimal 1x1 or transparent valid PNG as fallback icon
-DEFAULT_PNG_BYTES = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00 \x00\x00\x00 \x08\x06"
-    b"\x00\x00\x00szz\xf4\x00\x00\x00\x19tEXtSoftware\x00Adobe ImageReadyq"
-    b"\xc9e<\x00\x00\x00\x1fIDATx\xdabb\xf8\xcf\xc0\xc0\xc0\x0f\xc4\x10\x10"
-    b"\x10\x02\xa4\x18\x90\x00\x00j\x01\x01\x01\xa8f\x80\xb2\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -97,8 +90,12 @@ def prepare_appdir(dist_dir: Path, appdir: Path) -> Path:
         encoding="utf-8",
     )
 
-    icon = appdir / "atboffice.png"
-    icon.write_bytes(DEFAULT_PNG_BYTES)
+    icon_src = get_icon_path("atboffice-256.png")
+    shutil.copy2(icon_src, appdir / "atboffice.png")
+    shutil.copy2(icon_src, appdir / ".DirIcon")
+    hicolor_dir = appdir / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps"
+    hicolor_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(icon_src, hicolor_dir / "atboffice.png")
 
     return appdir
 

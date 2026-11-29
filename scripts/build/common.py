@@ -14,6 +14,26 @@ def get_project_root() -> Path:
     return current_file.parent.parent.parent
 
 
+def get_icon_path(filename: str) -> Path:
+    """Return the path to a committed icon resource, raising if missing."""
+    path = get_project_root() / "src" / "atboffice" / "resources" / "icons" / filename
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Missing icon asset: {path}. Run 'python scripts/build/generate_icons.py' first."
+        )
+    return path
+
+
+def get_build_asset_path(filename: str) -> Path:
+    """Return the path to a committed packaging asset, raising if missing."""
+    path = get_project_root() / "scripts" / "build" / "assets" / filename
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Missing build asset: {path}. Run 'python scripts/build/generate_icons.py' first."
+        )
+    return path
+
+
 def get_app_version() -> str:
     """Resolve the application version from package or environment fallback."""
     project_root = get_project_root()
