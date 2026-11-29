@@ -35,6 +35,8 @@ from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
     FieldBeginItem,
+    FieldEndItem,
+    FieldSeparateItem,
     NoteRefItem,
     Paragraph,
     Story,
@@ -42,7 +44,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     sections,
 )
-from atboffice.modules.writer.models.drawing import WrapMode
+from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem, WrapMode
 from atboffice.modules.writer.models.properties import (
     SectionProperties,
 )
@@ -174,6 +176,7 @@ class PageHeaderFooter:
     width: float
     height: float
     fragments: list[PageFragment] = field(default_factory=list)
+    float_boxes: list[FloatBox] = field(default_factory=list)
 
 
 @dataclass
@@ -486,6 +489,87 @@ def _evaluate_hf_paragraph(
     return p_clone
 
 
+def _shape_has_dynamic_fields(shape: ShapeItem) -> bool:
+    """Return True if a shape's text box (or nested children) contains dynamic fields."""
+    if shape.story and shape.story.blocks:
+        for blk in shape.story.blocks:
+            if isinstance(blk, Paragraph):
+                for r in blk.runs:
+                    if isinstance(r, (FieldBeginItem, FieldEndItem, FieldSeparateItem)) or (
+                        isinstance(r, TextItem) and r.text in ("PAGE", "NUMPAGES", "SECTIONPAGES")
+                    ):
+                        return True
+    for ch in getattr(shape, "children", ()) or ():
+        ch_item = getattr(ch, "item", None)
+        if isinstance(ch_item, ShapeItem) and _shape_has_dynamic_fields(ch_item):
+            return True
+    return False
+
+
+def _evaluate_hf_shape(
+    shape: ShapeItem,
+    doc: Document,
+    *,
+    page_number: int,
+    total_pages: int,
+    page_number_format: str,
+    section_index: int,
+    section_pages: int,
+) -> ShapeItem:
+    """Return ``shape`` with dynamic fields in its text box story evaluated."""
+    if not _shape_has_dynamic_fields(shape):
+        return shape
+
+    cloned = copy.copy(shape)
+    if hasattr(cloned, "_text_layout_cache"):
+        delattr(cloned, "_text_layout_cache")
+
+    if shape.story and shape.story.blocks:
+        new_blocks: list[Any] = []
+        for blk in shape.story.blocks:
+            if isinstance(blk, Paragraph):
+                new_blocks.append(
+                    _evaluate_hf_paragraph(
+                        blk,
+                        doc,
+                        page_number=page_number,
+                        total_pages=total_pages,
+                        page_number_format=page_number_format,
+                        section_index=section_index,
+                        section_pages=section_pages,
+                    )
+                )
+            else:
+                new_blocks.append(blk)
+        st = copy.copy(shape.story)
+        st.blocks = new_blocks
+        cloned.story = st
+
+    if getattr(shape, "children", None):
+        new_children = []
+        for ch in shape.children:
+            ch_item = getattr(ch, "item", None)
+            if isinstance(ch_item, ShapeItem):
+                ch_eval = _evaluate_hf_shape(
+                    ch_item,
+                    doc,
+                    page_number=page_number,
+                    total_pages=total_pages,
+                    page_number_format=page_number_format,
+                    section_index=section_index,
+                    section_pages=section_pages,
+                )
+                if ch_eval is not ch_item:
+                    ch_copy = copy.copy(ch)
+                    ch_copy.item = ch_eval
+                    new_children.append(ch_copy)
+                    continue
+            new_children.append(ch)
+        cloned.children = new_children
+
+    return cloned
+
+
 def layout_hf_story(
     doc: Document,
     story: Story | None,
@@ -504,9 +588,20 @@ def layout_hf_story(
         return PageHeaderFooter(kind=kind, story=story, y=y, width=body_width, height=0.0)
 
     fragments: list[PageFragment] = []
+    pending_floats: list[tuple[float, Any]] = []
     cur_y = 0.0
     for block in story.blocks:
         if isinstance(block, Paragraph):
+            for run in block.runs:
+                if isinstance(run, (PictureItem, ShapeItem)):
+                    float_pr = getattr(run, "float_pr", None)
+                    if float_pr is not None and float_pr.wrap not in (
+                        WrapMode.INLINE,
+                        "inline",
+                        None,
+                    ):
+                        pending_floats.append((cur_y, run))
+
             p_eval = _evaluate_hf_paragraph(
                 block,
                 doc,
@@ -542,6 +637,39 @@ def layout_hf_story(
     elif kind == "header":
         actual_y = sect.hdr
 
+    hf_floats: list[FloatBox] = []
+    if pending_floats:
+        ml = sect.ml + sect.gutter
+        mr = sect.mr
+        mt = sect.mt
+        mb = sect.mb
+        for anchor_rel_y, run in pending_floats:
+            eval_item = (
+                _evaluate_hf_shape(
+                    run,
+                    doc,
+                    page_number=page_number,
+                    total_pages=total_pages,
+                    page_number_format=page_number_format,
+                    section_index=section_index,
+                    section_pages=section_pages,
+                )
+                if isinstance(run, ShapeItem)
+                else run
+            )
+            anchor_y = actual_y + anchor_rel_y
+            hf_floats.append(
+                resolve_float_box(
+                    item=eval_item,
+                    page_dims=(sect.pg_w, sect.pg_h),
+                    margin_dims=(ml, mr, mt, mb),
+                    col_dims=(ml, body_width),
+                    para_top=anchor_y,
+                    anchor_x=ml,
+                    anchor_y=anchor_y,
+                )
+            )
+
     return PageHeaderFooter(
         kind=kind,
         story=story,
@@ -549,6 +677,7 @@ def layout_hf_story(
         width=body_width,
         height=cur_y,
         fragments=fragments,
+        float_boxes=hf_floats,
     )
 
 
@@ -1049,24 +1178,40 @@ def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
     has_any = False
     dep_total = False
     has_styleref = False
-    for blk in story.blocks:
-        if not isinstance(blk, Paragraph):
-            continue
-        for run in blk.runs:
-            if isinstance(run, FieldBeginItem):
-                instr = run.instr or run.field_type or ""
-                ftype = parse_field_instruction(instr).type
-                if ftype in HF_LAYOUT_FIELD_TYPES:
-                    has_any = True
-                if ftype in _HF_TOTAL_DEP_TYPES:
-                    dep_total = True
-                if ftype == "STYLEREF":
-                    has_styleref = True
-            elif isinstance(run, TextItem):
-                if run.text in _HF_RAW_ANY_TOKENS:
-                    has_any = True
-                    if run.text in _HF_RAW_TOTAL_TOKENS:
-                        dep_total = True
+
+    def _scan_blocks(blocks: list[Any]) -> None:
+        nonlocal has_any, dep_total, has_styleref
+        for blk in blocks:
+            if isinstance(blk, Paragraph):
+                for run in blk.runs:
+                    if isinstance(run, FieldBeginItem):
+                        instr = run.instr or run.field_type or ""
+                        ftype = parse_field_instruction(instr).type
+                        if ftype in HF_LAYOUT_FIELD_TYPES:
+                            has_any = True
+                        if ftype in _HF_TOTAL_DEP_TYPES:
+                            dep_total = True
+                        if ftype == "STYLEREF":
+                            has_styleref = True
+                    elif isinstance(run, TextItem):
+                        if run.text in _HF_RAW_ANY_TOKENS:
+                            has_any = True
+                            if run.text in _HF_RAW_TOTAL_TOKENS:
+                                dep_total = True
+                    elif isinstance(run, ShapeItem):
+                        if run.story and run.story.blocks:
+                            _scan_blocks(run.story.blocks)
+                        for ch in getattr(run, "children", ()) or ():
+                            ch_item = getattr(ch, "item", None)
+                            if ch_item is not None and getattr(ch_item, "story", None):
+                                _scan_blocks(ch_item.story.blocks)
+            elif isinstance(blk, Table):
+                for row in blk.rows:
+                    for cell in row.cells:
+                        if cell.blocks:
+                            _scan_blocks(cell.blocks)
+
+    _scan_blocks(story.blocks)
     return has_any, dep_total, has_styleref
 
 
@@ -1167,7 +1312,8 @@ class _PaginationContext:
         sect_list: list[dict[str, Any]] | None = None,
         block_cache: _BlockLayoutCache | None = None,
         hf_flags: dict[int, tuple[bool, bool, bool]] | None = None,
-        static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float]] | None = None,
+        static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]]
+        | None = None,
         page_index_offset: int = 0,
         reuse_hf_from_pages: list[Page] | None = None,
     ) -> None:
@@ -1175,9 +1321,9 @@ class _PaginationContext:
         self.sect_list = sect_list if sect_list is not None else _web_layout(doc, sections(doc))
         self.block_cache = block_cache
         self.hf_flags: dict[int, tuple[bool, bool, bool]] = hf_flags if hf_flags is not None else {}
-        self.static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float]] = (
-            static_hf_cache if static_hf_cache is not None else {}
-        )
+        self.static_hf_cache: dict[
+            tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]
+        ] = static_hf_cache if static_hf_cache is not None else {}
         self.page_index_offset = page_index_offset
         self.reuse_hf_from_pages = reuse_hf_from_pages
         self.pages: list[Page] = []
@@ -1229,7 +1375,16 @@ class _PaginationContext:
         if not flags[0]:
             cache_key = (
                 sid,
+                kind,
                 round(body_w, 2),
+                round(sect.pg_w, 2),
+                round(sect.pg_h, 2),
+                round(sect.ml, 2),
+                round(sect.mr, 2),
+                round(sect.mt, 2),
+                round(sect.mb, 2),
+                round(sect.hdr, 2),
+                round(sect.ftr, 2),
                 sect.doc_grid.type,
                 round(sect.doc_grid.line_pitch, 4),
             )
@@ -1248,9 +1403,9 @@ class _PaginationContext:
                     section_index=section_index,
                     section_pages=section_pages,
                 )
-                self.static_hf_cache[cache_key] = (hf.fragments, hf.height)
+                self.static_hf_cache[cache_key] = (hf.fragments, hf.height, hf.float_boxes)
                 return hf
-            frags, cur_y = cached
+            frags, cur_y, cached_floats = cached
             actual_y = y
             if kind == "footer":
                 actual_y = max(0.0, sect.pg_h - sect.ftr - cur_y)
@@ -1263,6 +1418,7 @@ class _PaginationContext:
                 width=body_w,
                 height=cur_y,
                 fragments=frags,
+                float_boxes=cached_floats,
             )
 
         return layout_hf_story(
@@ -2237,7 +2393,8 @@ def _execute_single_pagination_pass(
     *,
     block_cache: _BlockLayoutCache | None = None,
     hf_flags: dict[int, tuple[bool, bool, bool]] | None = None,
-    static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float]] | None = None,
+    static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]]
+    | None = None,
     sect_list: list[dict[str, Any]] | None = None,
 ) -> PaginationResult:
     """Execute complete multi-page pagination for a Document without field backfill."""
@@ -2717,7 +2874,9 @@ def paginate_document(
 
         seen_signatures: set[tuple[int, tuple[int, ...]]] = set()
         hf_flags: dict[int, tuple[bool, bool, bool]] = {}
-        static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float]] = {}
+        static_hf_cache: dict[
+            tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]
+        ] = {}
         sect_list = _web_layout(doc, sections(doc))
 
         # Pass 1: Initial layout

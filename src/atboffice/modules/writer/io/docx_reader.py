@@ -66,6 +66,7 @@ from atboffice.modules.writer.models.properties import (
     DocGridProperties,
     IndentProperties,
     NumberingRef,
+    PageNumberProperties,
     ParagraphProperties,
     RevisionStamp,
     RowProperties,
@@ -2457,6 +2458,7 @@ class DocxReader:
         type_elem = None
         title_pg_seen = False
         doc_grid_elem = None
+        pg_num_elem = None
         hdr_refs: list[ET.Element] = []
         ftr_refs: list[ET.Element] = []
 
@@ -2481,6 +2483,8 @@ class DocxReader:
                 ftr_refs.append(child)
             elif local == "docGrid" and doc_grid_elem is None:
                 doc_grid_elem = child
+            elif local == "pgNumType" and pg_num_elem is None:
+                pg_num_elem = child
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
@@ -2529,6 +2533,18 @@ class DocxReader:
 
         if title_pg_seen:
             sect.title_pg = True
+
+        if pg_num_elem is not None:
+            pn_attrs = _local_attrs(pg_num_elem)
+            fmt = pn_attrs.get("fmt") or "decimal"
+            start_raw = pn_attrs.get("start")
+            start_val: int | None = None
+            if start_raw is not None and start_raw != "":
+                try:
+                    start_val = int(start_raw)
+                except ValueError:
+                    start_val = None
+            sect.pg_num = PageNumberProperties(fmt=fmt, start=start_val)
 
         # Header and Footer References
         refs: dict[str, dict[str, str]] = {"hdr": {}, "ftr": {}}

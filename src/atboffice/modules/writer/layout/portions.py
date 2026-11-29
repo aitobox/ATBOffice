@@ -174,6 +174,11 @@ def is_cjk_char(ch: str) -> bool:
     )
 
 
+def _is_cjk_portion(pt: Portion) -> bool:
+    """Return True if ``pt`` is a TEXT portion starting with a CJK character."""
+    return pt.type is PortionType.TEXT and bool(pt.text) and is_cjk_char(pt.text[0])
+
+
 def get_font_key(name: str) -> str:
     """Normalize font family name to lowercase key."""
     return normalize_font_key(name)
@@ -561,6 +566,7 @@ class LayoutLine:
     indent_left: float = 0.0
     indent_right: float = 0.0
     extra_space_per_blank: float = 0.0
+    extra_space_per_cjk_gap: float = 0.0
     is_rtl: bool = False
     jc: str = "left"
 
@@ -1832,10 +1838,34 @@ def layout_paragraph(
         if slack < 0.0:
             slack = 0.0
         extra_per_blank = 0.0
+        extra_per_cjk_gap = 0.0
         resolved_jc = "left"
         if p_jc in ("both", "distribute") and not is_last and trimmed_portions:
             resolved_jc = "both"
-            if blank_portions:
+            has_tab = any(p.type is PortionType.TAB for p in trimmed_portions)
+            has_cjk = any(_is_cjk_portion(p) for p in trimmed_portions)
+            if has_cjk and not has_tab and slack > 0.0:
+                cjk_gaps = sum(
+                    1
+                    for i in range(len(trimmed_portions) - 1)
+                    if trimmed_portions[i].type is PortionType.TEXT
+                    and trimmed_portions[i + 1].type is PortionType.TEXT
+                    and (
+                        _is_cjk_portion(trimmed_portions[i])
+                        or _is_cjk_portion(trimmed_portions[i + 1])
+                    )
+                )
+                n_slots = (len(blank_portions) if blank_portions else 0) + cjk_gaps
+                if n_slots > 0:
+                    per_slot = slack / float(n_slots)
+                    if blank_portions:
+                        for pt_b in blank_portions:
+                            pt_b.width += per_slot
+                        extra_per_blank = per_slot
+                    if cjk_gaps > 0:
+                        extra_per_cjk_gap = per_slot
+                    actual_content_width = avail_w
+            elif blank_portions:
                 extra_per_blank = slack / float(len(blank_portions))
                 for pt_b in blank_portions:
                     pt_b.width += extra_per_blank
@@ -1857,7 +1887,8 @@ def layout_paragraph(
         # Baseline & line height by line rule
         if line_rule == "exact":
             height = line_mult
-            baseline = ascent
+            half_leading = max(0.0, (height - (ascent + descent)) / 2.0)
+            baseline = ascent + half_leading
         elif line_rule == "atLeast":
             natural = ascent + descent
             if has_only_pictures:
@@ -1910,6 +1941,7 @@ def layout_paragraph(
             indent_left=indent_l,
             indent_right=ind_right,
             extra_space_per_blank=extra_per_blank,
+            extra_space_per_cjk_gap=extra_per_cjk_gap,
             is_rtl=is_bidi_p,
             jc=resolved_jc,
         )
@@ -1921,6 +1953,19 @@ def layout_paragraph(
     idx = 0
     num_portions = len(portions)
     cur_avail_w = first_line_available if not has_floats else 0.0
+
+    def _absorb_following_forbidden_starts() -> None:
+        nonlocal idx, current_width
+        while (
+            idx < num_portions
+            and portions[idx].type is PortionType.TEXT
+            and portions[idx].text
+            and portions[idx].text[0] in FORBIDDEN_LINE_STARTS
+        ):
+            current_portions.append(portions[idx])
+            current_width += portions[idx].width
+            idx += 1
+
     while idx < num_portions:
         pt = portions[idx]
         pt_type = pt.type
@@ -1992,9 +2037,7 @@ def layout_paragraph(
             # Kinsoku Shori: check if pt starts with forbidden character
             if pt.text and pt.text[0] in FORBIDDEN_LINE_STARTS:
                 # Keep on current line with preceding portion to avoid forbidden line start
-                current_portions.append(pt)
-                current_width += pt.width
-                idx += 1
+                _absorb_following_forbidden_starts()
                 lines.append(finalize_line(is_last=False, is_hard=False))
                 current_portions = []
                 current_width = 0.0
@@ -2018,6 +2061,7 @@ def layout_paragraph(
                         current_portions.append(pt)
                         current_width = avail_w
                         idx += 1
+                        _absorb_following_forbidden_starts()
                         lines.append(finalize_line(is_last=False, is_hard=False))
                         current_portions = []
                         current_width = 0.0
@@ -2043,12 +2087,11 @@ def layout_paragraph(
                     while idx < num_portions and portions[idx].type is PortionType.BLANK:
                         current_portions.append(portions[idx])
                         idx += 1
-                    idx -= 1
+                    _absorb_following_forbidden_starts()
                     lines.append(finalize_line(is_last=False, is_hard=False))
                     current_portions = []
                     current_width = 0.0
                     cur_avail_w = subsequent_line_available
-                    idx += 1
                     continue
 
             # Keep contiguous non-CJK word portions atomic across run style changes

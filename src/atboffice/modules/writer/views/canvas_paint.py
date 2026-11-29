@@ -31,6 +31,7 @@ from atboffice.modules.writer.layout.pagination import (
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
+    is_cjk_char,
     measure_text_width,
 )
 from atboffice.modules.writer.models.document import (
@@ -605,11 +606,14 @@ class CanvasPaintMixin:
 
         portions = line.portions
         extra_blank = getattr(line, "extra_space_per_blank", 0.0)
+        extra_cjk = getattr(line, "extra_space_per_cjk_gap", 0.0)
         can_coalesce = math.isclose(extra_blank, 0.0, abs_tol=1e-6)
+        is_justified = (not can_coalesce) or (extra_cjk > 1e-6)
 
-        # For justified pure-text lines, distribute actual Qt visual slack across blanks so
-        # font substitution differences (e.g. missing Calibri -> system font) never overlap words.
-        if not can_coalesce and portions:
+        # For justified pure-text lines, distribute actual Qt visual slack across CJK character
+        # gaps + spaces (when CJK text is present) or across spaces (Latin) so font
+        # substitution differences never overlap words or leave giant holes around a lone space.
+        if is_justified and portions:
             trimmed_j = list(portions)
             while trimmed_j and trimmed_j[-1].type == PortionType.BLANK:
                 trimmed_j.pop()
@@ -617,19 +621,96 @@ class CanvasPaintMixin:
                 p.type in (PortionType.TEXT, PortionType.BLANK) for p in trimmed_j
             ):
                 target_w_px = self.pt_to_px(line.width)
-                word_adv_px: list[float] = []
+                adv_px: list[float] = []
                 blank_indices: list[int] = []
                 resolved_styles: list[tuple[QFont, QFontMetricsF, QColor]] = []
+                has_cjk = False
                 for p_i, pt in enumerate(trimmed_j):
                     style = self._get_portion_font_and_metrics(pt)
                     resolved_styles.append(style)
                     if pt.type == PortionType.BLANK:
                         blank_indices.append(p_i)
-                        word_adv_px.append(0.0)
+                        adv_px.append(style[1].horizontalAdvance(pt.text) if pt.text else 0.0)
                     else:
-                        word_adv_px.append(style[1].horizontalAdvance(pt.text))
-                total_words_px = sum(word_adv_px)
+                        if pt.text and is_cjk_char(pt.text[0]):
+                            has_cjk = True
+                        adv_px.append(style[1].horizontalAdvance(pt.text) if pt.text else 0.0)
+
+                if has_cjk:
+                    cjk_gap_indices: set[int] = set()
+                    for p_i in range(len(trimmed_j) - 1):
+                        cur_pt = trimmed_j[p_i]
+                        nxt_pt = trimmed_j[p_i + 1]
+                        if (
+                            cur_pt.type == PortionType.TEXT
+                            and nxt_pt.type == PortionType.TEXT
+                            and (
+                                (cur_pt.text and is_cjk_char(cur_pt.text[0]))
+                                or (nxt_pt.text and is_cjk_char(nxt_pt.text[0]))
+                            )
+                        ):
+                            cjk_gap_indices.add(p_i)
+                    n_slots = len(blank_indices) + len(cjk_gap_indices)
+                    if n_slots > 0:
+                        visual_slack_px = target_w_px - sum(adv_px)
+                        per_slot_px = max(
+                            -0.5,
+                            min(visual_slack_px / float(n_slots), self.pt_to_px(12.0)),
+                        )
+                        cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
+                        for p_i, pt in enumerate(trimmed_j):
+                            font, fm, pen_col = resolved_styles[p_i]
+                            if pt.type == PortionType.BLANK:
+                                step_px = max(2.0, adv_px[p_i] + per_slot_px)
+                                self._draw_text_decorations(
+                                    painter,
+                                    pt,
+                                    font,
+                                    pen_col,
+                                    cur_px,
+                                    cur_px + step_px,
+                                    baseline_px,
+                                    fm=fm,
+                                )
+                                cur_px += step_px
+                            elif pt.text:
+                                pt_base_px = baseline_px - self.pt_to_px(pt.baseline_shift)
+                                w_px = adv_px[p_i]
+                                if getattr(pt, "highlight", None):
+                                    self._paint_highlight(
+                                        painter,
+                                        pt,
+                                        font,
+                                        cur_px,
+                                        cur_px + w_px,
+                                        pt_base_px,
+                                        fm=fm,
+                                    )
+                                painter.setFont(font)
+                                painter.setPen(QPen(pen_col))
+                                painter.drawText(QPointF(cur_px, pt_base_px), pt.text)
+                                if should_spell:
+                                    self._draw_spellcheck_for_text(
+                                        painter, font, pt.text, cur_px, pt_base_px, fm=fm
+                                    )
+                                self._draw_text_decorations(
+                                    painter,
+                                    pt,
+                                    font,
+                                    pen_col,
+                                    cur_px,
+                                    cur_px + w_px,
+                                    pt_base_px,
+                                    fm=fm,
+                                )
+                                cur_px += w_px + (per_slot_px if p_i in cjk_gap_indices else 0.0)
+                        return
+
                 if blank_indices:
+                    blank_set = set(blank_indices)
+                    total_words_px = sum(
+                        w_px for p_i, w_px in enumerate(adv_px) if p_i not in blank_set
+                    )
                     per_blank_px = max(2.5, (target_w_px - total_words_px) / len(blank_indices))
                     cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
                     for p_i, pt in enumerate(trimmed_j):
@@ -648,10 +729,10 @@ class CanvasPaintMixin:
                             cur_px += per_blank_px
                         elif pt.text:
                             pt_base_px = baseline_px - self.pt_to_px(pt.baseline_shift)
-                            adv_px = word_adv_px[p_i]
+                            w_px = adv_px[p_i]
                             if getattr(pt, "highlight", None):
                                 self._paint_highlight(
-                                    painter, pt, font, cur_px, cur_px + adv_px, pt_base_px, fm=fm
+                                    painter, pt, font, cur_px, cur_px + w_px, pt_base_px, fm=fm
                                 )
                             painter.setFont(font)
                             painter.setPen(QPen(pen_col))
@@ -666,11 +747,11 @@ class CanvasPaintMixin:
                                 font,
                                 pen_col,
                                 cur_px,
-                                cur_px + adv_px,
+                                cur_px + w_px,
                                 pt_base_px,
                                 fm=fm,
                             )
-                            cur_px += adv_px
+                            cur_px += w_px
                     return
 
         cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
@@ -740,24 +821,52 @@ class CanvasPaintMixin:
                     )
                 cur_px += blank_adv_px
                 continue
-            if po.type == PortionType.TAB and po.width > 0:
+            if po.type == PortionType.TAB:
                 tab_data = getattr(po, "data", None)
-                leader = getattr(tab_data, "leader", "none") if tab_data else "none"
-                if leader and leader != "none":
-                    p1 = QPointF(cur_px, baseline_px)
-                    p2 = QPointF(cur_px + po_w_px, baseline_px)
-                    if leader == "dot":
-                        painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DotLine))
-                        painter.drawLine(p1, p2)
-                    elif leader == "hyphen":
-                        painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DashLine))
-                        painter.drawLine(p1, p2)
-                    elif leader == "underscore":
-                        painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.SolidLine))
-                        painter.drawLine(
-                            QPointF(cur_px, baseline_px + 2),
-                            QPointF(cur_px + po_w_px, baseline_px + 2),
-                        )
+                tab_pos = getattr(tab_data, "pos", None) if tab_data else None
+                tab_w_px = po_w_px
+                if tab_pos is not None:
+                    col_left_px = page_rect.left() + self.pt_to_px(
+                        start_x_pt - getattr(line, "indent_left", 0.0)
+                    )
+                    target_px = col_left_px + self.pt_to_px(tab_pos)
+                    align = getattr(tab_data, "align", "left") or "left"
+                    if align in ("right", "center"):
+                        seg_px = 0.0
+                        for sp in portions[po_idx + 1 :]:
+                            if sp.type in (PortionType.TAB, PortionType.BREAK):
+                                break
+                            if sp.type in (PortionType.TEXT, PortionType.BLANK) and sp.text:
+                                _f, fm_s, _c = self._get_portion_font_and_metrics(sp)
+                                seg_px += fm_s.horizontalAdvance(sp.text)
+                            else:
+                                seg_px += self.pt_to_px(sp.width)
+                        if align == "right":
+                            tab_w_px = max(0.0, target_px - cur_px - seg_px)
+                        else:
+                            tab_w_px = max(0.0, target_px - cur_px - seg_px / 2.0)
+                    else:
+                        tab_w_px = max(0.0, target_px - cur_px)
+
+                if tab_w_px > 0:
+                    leader = getattr(tab_data, "leader", "none") if tab_data else "none"
+                    if leader and leader != "none":
+                        p1 = QPointF(cur_px, baseline_px)
+                        p2 = QPointF(cur_px + tab_w_px, baseline_px)
+                        if leader == "dot":
+                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DotLine))
+                            painter.drawLine(p1, p2)
+                        elif leader == "hyphen":
+                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DashLine))
+                            painter.drawLine(p1, p2)
+                        elif leader == "underscore":
+                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.SolidLine))
+                            painter.drawLine(
+                                QPointF(cur_px, baseline_px + 2),
+                                QPointF(cur_px + tab_w_px, baseline_px + 2),
+                            )
+                cur_px += tab_w_px
+                continue
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):
                     paint_math(painter, po.data, cur_px, baseline_px, self._zoom)
