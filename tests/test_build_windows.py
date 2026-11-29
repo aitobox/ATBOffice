@@ -65,6 +65,21 @@ def test_run_nuitka_build_passes_windows_icon_and_metadata(tmp_path):
     assert "--windows-product-version=0.5.0" in explicit_cmd
     assert "--windows-file-version=0.5.0" in explicit_cmd
 
+    launcher_dir = tmp_path / "launcher"
+    launcher_dir.mkdir()
+    with patch("subprocess.run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0)
+        (launcher_dir / "atboffice_launcher.dist").mkdir()
+        (launcher_dir / "atboffice_launcher.dist" / "atboffice_launcher.exe").write_text(
+            "dummy exe"
+        )
+
+        launcher_dist = run_nuitka_build(launcher_dir, version="v0.5.0")
+
+    assert launcher_dist == launcher_dir / "atboffice_launcher.dist"
+    assert (launcher_dist / "atboffice.exe").is_file()
+    assert not (launcher_dist / "atboffice_launcher.exe").exists()
+
 
 def test_package_portable_zip(tmp_path):
     dist_dir = tmp_path / "atboffice.dist"
