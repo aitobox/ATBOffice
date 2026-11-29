@@ -51,6 +51,7 @@ src/locale/**/*.mo
 # Test corpora fetched by scripts/fetch_corpora.py
 /tests/docs/full_corpus/
 tests/docs/.corpus*/
+tests/docs/big_files/
 tests/.test_config
 
 # Native bridge binaries
