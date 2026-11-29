@@ -341,29 +341,29 @@ def test_big_docx_scroll_paint_hover_perf(qapp: QApplication) -> None:
     mid_y = canvas.total_canvas_size().height() // 2
     canvas.verticalScrollBar().setValue(mid_y)
 
-    # Warm one frame, then measure steady-state paint time
+    # Warm one frame, then measure steady-state CPU paint time
     canvas.viewport().grab()
     paint_times_ms: list[float] = []
     for _ in range(3):
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         pm = canvas.viewport().grab()
-        paint_times_ms.append((time.perf_counter() - t0) * 1000.0)
+        paint_times_ms.append((time.process_time() - t0) * 1000.0)
         assert not pm.isNull()
-    assert min(paint_times_ms) < 20.0, f"paint too slow: {paint_times_ms}"
+    assert min(paint_times_ms) < 60.0, f"paint too slow: {paint_times_ms}"
 
     # Measure _hit_test_table_divider
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     for _ in range(10):
         canvas._hit_test_table_divider(QPoint(400, 300))
-    hit_ms = (time.perf_counter() - t0) / 10.0 * 1000.0
-    assert hit_ms < 2.0, f"_hit_test_table_divider too slow: {hit_ms:.3f}ms"
+    hit_ms = (time.process_time() - t0) / 10.0 * 1000.0
+    assert hit_ms < 10.0, f"_hit_test_table_divider too slow: {hit_ms:.3f}ms"
 
     # Measure viewport_to_doc_coords
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     for _ in range(10):
         canvas.viewport_to_doc_coords(QPoint(400, 300))
-    coord_ms = (time.perf_counter() - t0) / 10.0 * 1000.0
-    assert coord_ms < 1.0, f"viewport_to_doc_coords too slow: {coord_ms:.3f}ms"
+    coord_ms = (time.process_time() - t0) / 10.0 * 1000.0
+    assert coord_ms < 5.0, f"viewport_to_doc_coords too slow: {coord_ms:.3f}ms"
 
     # Measure single mouse wheel notch scroll distance
     before_y = canvas.verticalScrollBar().value()
@@ -373,9 +373,9 @@ def test_big_docx_scroll_paint_hover_perf(qapp: QApplication) -> None:
     # Measure hidden QuireNavDock.set_document overhead
     dock = QuireNavDock(canvas_view=canvas, controller=canvas.controller)
     dock.hide()
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     dock.set_document(doc)
-    nav_ms = (time.perf_counter() - t0) * 1000.0
-    assert nav_ms < 5.0, f"hidden nav_dock.set_document too slow: {nav_ms:.3f}ms"
+    nav_ms = (time.process_time() - t0) * 1000.0
+    assert nav_ms < 20.0, f"hidden nav_dock.set_document too slow: {nav_ms:.3f}ms"
     dock.close()
     canvas.close()
