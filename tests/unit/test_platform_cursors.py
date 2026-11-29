@@ -2,12 +2,23 @@
 
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt
+from PySide6.QtGui import QCursor, QHoverEvent
+from PySide6.QtWidgets import (
+    QApplication,
+    QMainWindow,
+    QStyle,
+    QStyleOptionToolBar,
+    QToolBar,
+    QWidget,
+)
 
+from atboffice.modules.writer.views import float_edit
 from atboffice.platform.cursors import (
+    MacOSToolBarCursorFilter,
     get_safe_cursor,
+    handle_toolbar_hover_move,
+    install_macos_cursor_guard,
     safe_restore_override_cursor,
     safe_set_override_cursor,
     set_safe_cursor,
@@ -72,3 +83,63 @@ class TestPlatformCursors:
         assert QApplication.overrideCursor().shape() == expected_shape
         safe_restore_override_cursor()
         assert QApplication.overrideCursor() is None
+
+    def test_handle_toolbar_hover_move_darwin_and_non_darwin(self, qapp: QApplication) -> None:
+        win = QMainWindow()
+        tb = QToolBar("Test", win)
+        tb.setMovable(True)
+        tb.addAction("A")
+        win.addToolBar(tb)
+        win.resize(300, 200)
+        win.show()
+        qapp.processEvents()
+
+        opt = QStyleOptionToolBar()
+        tb.initStyleOption(opt)
+        handle_rect = tb.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, tb)
+        center = QPointF(handle_rect.center())
+        gcenter = QPointF(tb.mapToGlobal(handle_rect.center()))
+        inside_ev = QHoverEvent(QEvent.Type.HoverMove, center, gcenter, center)
+        outside = QPointF(handle_rect.right() + 30, center.y())
+        goutside = QPointF(tb.mapToGlobal(outside.toPoint()))
+        outside_ev = QHoverEvent(QEvent.Type.HoverMove, outside, goutside, outside)
+
+        # Non-darwin platforms leave Qt default handling untouched
+        for plat in ("linux", "win32"):
+            assert handle_toolbar_hover_move(tb, inside_ev, platform_name=plat) is False
+
+        # Darwin maps handle hover to OpenHandCursor (never SizeAllCursor)
+        assert handle_toolbar_hover_move(tb, inside_ev, platform_name="darwin") is True
+        assert tb.cursor().shape() == Qt.CursorShape.OpenHandCursor
+
+        # Moving outside handle unsets cursor back to ArrowCursor
+        assert handle_toolbar_hover_move(tb, outside_ev, platform_name="darwin") is True
+        assert tb.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+        # Non-movable toolbar unsets cursor even inside handle rect
+        tb.setCursor(Qt.CursorShape.OpenHandCursor)
+        tb.setMovable(False)
+        assert handle_toolbar_hover_move(tb, inside_ev, platform_name="darwin") is True
+        assert tb.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+        win.close()
+
+    def test_install_macos_cursor_guard(self, qapp: QApplication) -> None:
+        target = QObject()
+        for plat in ("linux", "win32"):
+            assert install_macos_cursor_guard(target, platform_name=plat) is None  # type: ignore[arg-type]
+
+        flt1 = install_macos_cursor_guard(target, platform_name="darwin")  # type: ignore[arg-type]
+        assert isinstance(flt1, MacOSToolBarCursorFilter)
+        flt2 = install_macos_cursor_guard(target, platform_name="darwin")  # type: ignore[arg-type]
+        assert flt2 is flt1
+
+        if sys.platform == "darwin":
+            assert isinstance(
+                getattr(qapp, "_macos_cursor_filter", None),
+                MacOSToolBarCursorFilter,
+            )
+
+    def test_float_edit_cursor_for_safe_on_macos(self) -> None:
+        assert float_edit.cursor_for(None) == get_safe_cursor(Qt.CursorShape.SizeAllCursor)
+        assert float_edit.cursor_for("nw") == Qt.CursorShape.SizeFDiagCursor

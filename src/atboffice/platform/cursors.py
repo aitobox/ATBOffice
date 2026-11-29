@@ -13,9 +13,9 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QCursor, QHoverEvent
+from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionToolBar, QToolBar
 
 # Mappings on macOS to avoid Cocoa trap/segfault
 _MACOS_CURSOR_REPLACEMENTS: dict[Qt.CursorShape, Qt.CursorShape] = {
@@ -86,3 +86,85 @@ def safe_set_override_cursor(shape: Qt.CursorShape | QCursor) -> None:
 def safe_restore_override_cursor() -> None:
     """Restore the application override cursor."""
     QApplication.restoreOverrideCursor()
+
+
+def handle_toolbar_hover_move(
+    toolbar: QToolBar,
+    event: QHoverEvent,
+    *,
+    platform_name: str | None = None,
+) -> bool:
+    """Handle QToolBar HoverMove on macOS without triggering Qt's SizeAllCursor crash.
+
+    Qt's C++ QToolBar::event() sets Qt.CursorShape.SizeAllCursor when hovering over
+    SE_ToolBarHandle, which crashes in libqcocoa on Qt 6.11.0/6.11.1 (QTBUG-147602).
+    """
+    current_platform = platform_name if platform_name is not None else sys.platform
+    if current_platform != "darwin":
+        return False
+
+    opt = QStyleOptionToolBar()
+    toolbar.initStyleOption(opt)
+    handle_rect = toolbar.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, toolbar)
+    if (
+        toolbar.isMovable()
+        and not toolbar.isFloating()
+        and handle_rect.contains(event.position().toPoint())
+    ):
+        safe = get_safe_cursor(Qt.CursorShape.SizeAllCursor, platform_name=current_platform)
+        safe_shape = safe if isinstance(safe, Qt.CursorShape) else safe.shape()
+        if not toolbar.testAttribute(Qt.WidgetAttribute.WA_SetCursor) or (
+            toolbar.cursor().shape() != safe_shape
+        ):
+            toolbar.setCursor(safe)
+    elif toolbar.testAttribute(Qt.WidgetAttribute.WA_SetCursor):
+        toolbar.unsetCursor()
+
+    return True
+
+
+class MacOSToolBarCursorFilter(QObject):
+    """Application event filter intercepting QToolBar HoverMove events on macOS."""
+
+    def __init__(
+        self,
+        parent: QObject | None = None,
+        *,
+        platform_name: str | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._platform_name = platform_name
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Intercept HoverMove on QToolBar instances to prevent SizeAllCursor."""
+        if (
+            event.type() == QEvent.Type.HoverMove
+            and isinstance(watched, QToolBar)
+            and isinstance(event, QHoverEvent)
+        ):
+            return handle_toolbar_hover_move(
+                watched,
+                event,
+                platform_name=self._platform_name,
+            )
+        return False
+
+
+def install_macos_cursor_guard(
+    app: QApplication,
+    *,
+    platform_name: str | None = None,
+) -> MacOSToolBarCursorFilter | None:
+    """Install the macOS toolbar hover cursor guard on ``app`` idempotently."""
+    current_platform = platform_name if platform_name is not None else sys.platform
+    if current_platform != "darwin":
+        return None
+
+    existing = getattr(app, "_macos_cursor_filter", None)
+    if isinstance(existing, MacOSToolBarCursorFilter):
+        return existing
+
+    flt = MacOSToolBarCursorFilter(app, platform_name=current_platform)
+    app.installEventFilter(flt)
+    setattr(app, "_macos_cursor_filter", flt)
+    return flt

@@ -14,6 +14,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.writer.models.drawing import AnchorHandle, drag_handle_resize
+from atboffice.platform.cursors import get_safe_cursor
 
 HANDLE_PT = 3.5  # half size of a sizing handle, in points
 _HANDLES = (
@@ -86,7 +87,9 @@ def handle_at(fb: Any, pt: QPointF, tolerance: float) -> str | None:
 
 
 def cursor_for(handle: str | None) -> Qt.CursorShape:
-    return _CURSORS.get(handle or "", Qt.CursorShape.SizeAllCursor)
+    shape = _CURSORS.get(handle or "", Qt.CursorShape.SizeAllCursor)
+    safe = get_safe_cursor(shape)
+    return safe if isinstance(safe, Qt.CursorShape) else safe.shape()
 
 
 def preview_box(drag: FloatDrag) -> tuple[float, float, float, float]:
