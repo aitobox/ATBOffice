@@ -507,16 +507,43 @@ FONT_ALIASES: dict[str, str] = {
 }
 
 
+_NORMALIZE_KEY_CACHE: dict[str | None, str] = {
+    None: "times new roman",
+    "": "times new roman",
+}
+_FONT_METRIC_CACHE: dict[str | None, FontMetricData] = {}
+_COMPUTED_METRICS_CACHE: dict[tuple[float, str | None], tuple[float, float]] = {}
+_CACHE_LIMIT = 4096
+
+
 def normalize_font_key(name: str | None) -> str:
     """Normalize font family name to canonical lowercase lookup key."""
     if not name:
         return "times new roman"
+    if isinstance(name, str):
+        cached = _NORMALIZE_KEY_CACHE.get(name)
+        if cached is not None:
+            return cached
+        clean = name.replace('"', "").replace("'", "").strip().lower()
+        res = FONT_ALIASES.get(clean, clean)
+        if len(_NORMALIZE_KEY_CACHE) < _CACHE_LIMIT:
+            _NORMALIZE_KEY_CACHE[name] = res
+        return res
     clean = str(name).replace('"', "").replace("'", "").strip().lower()
     return FONT_ALIASES.get(clean, clean)
 
 
 def get_font_metric(font_family: str | None) -> FontMetricData:
     """Retrieve calibrated FontMetricData for a given font family."""
+    if font_family is None or isinstance(font_family, str):
+        cached = _FONT_METRIC_CACHE.get(font_family)
+        if cached is not None:
+            return cached
+        key = normalize_font_key(font_family)
+        metric = FONT_METRICS_CALIBRATION.get(key, DEFAULT_FONT_METRIC)
+        if len(_FONT_METRIC_CACHE) < _CACHE_LIMIT:
+            _FONT_METRIC_CACHE[font_family] = metric
+        return metric
     key = normalize_font_key(font_family)
     return FONT_METRICS_CALIBRATION.get(key, DEFAULT_FONT_METRIC)
 
@@ -547,6 +574,17 @@ def compute_font_metrics(
     Uses precision ratios calibrated to Carlito/Caladea/Gelasio and standard
     OpenOffice/Word typographic models.
     """
+    if font_family is None or isinstance(font_family, str):
+        cache_key = (font_size, font_family)
+        cached = _COMPUTED_METRICS_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+        metric = get_font_metric(font_family)
+        sz = float(font_size)
+        res = (round(sz * metric.ascent_ratio, 2), round(sz * metric.descent_ratio, 2))
+        if len(_COMPUTED_METRICS_CACHE) < _CACHE_LIMIT:
+            _COMPUTED_METRICS_CACHE[cache_key] = res
+        return res
     metric = get_font_metric(font_family)
     ascent = round(float(font_size) * metric.ascent_ratio, 2)
     descent = round(float(font_size) * metric.descent_ratio, 2)
@@ -1002,6 +1040,16 @@ _TINOS_EXTRA_ADVANCES: dict[tuple[bool, bool], dict[str, int]] = {
 }
 
 
+_TINOS_ASCII_EM: dict[tuple[bool, bool], tuple[float, ...]] = {
+    style: tuple(adv / _TINOS_UPEM for adv in advances)
+    for style, advances in _TINOS_ASCII_ADVANCES.items()
+}
+_TINOS_EXTRA_EM: dict[tuple[bool, bool], dict[str, float]] = {
+    style: {ch: adv / _TINOS_UPEM for ch, adv in extra.items()}
+    for style, extra in _TINOS_EXTRA_ADVANCES.items()
+}
+
+
 def get_calibrated_char_em(
     ch: str,
     font_family: str | None,
@@ -1017,8 +1065,18 @@ def get_calibrated_char_em(
     style = (bool(bold), bool(italic))
     code = ord(ch)
     if 0x20 <= code <= 0x7E:
-        return _TINOS_ASCII_ADVANCES[style][code - 0x20] / _TINOS_UPEM
-    extra = _TINOS_EXTRA_ADVANCES[style].get(ch)
-    if extra is not None:
-        return extra / _TINOS_UPEM
-    return None
+        return _TINOS_ASCII_EM[style][code - 0x20]
+    return _TINOS_EXTRA_EM[style].get(ch)
+
+
+def get_calibrated_em_tables(
+    font_family: str | None,
+    bold: bool = False,
+    italic: bool = False,
+) -> tuple[tuple[float, ...], dict[str, float]] | None:
+    """Return precomputed ``(ascii_em_tuple, extra_em_dict)`` for calibrated faces, or None."""
+    key = normalize_font_key(font_family)
+    if key not in _TINOS_FAMILIES:
+        return None
+    style = (bool(bold), bool(italic))
+    return _TINOS_ASCII_EM[style], _TINOS_EXTRA_EM[style]

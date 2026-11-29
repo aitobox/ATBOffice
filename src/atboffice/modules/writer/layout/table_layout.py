@@ -7,8 +7,7 @@ and cross-page splitting with repeated header rows.
 
 from __future__ import annotations
 
-import copy
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,7 +29,12 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     ShadingProperties,
 )
-from atboffice.modules.writer.models.styles import merge_p_props, merge_r_props
+from atboffice.modules.writer.models.styles import (
+    _default_style_id,
+    merge_p_props,
+    merge_r_props,
+    style_resolution_scope,
+)
 from atboffice.modules.writer.models.table import table_map
 
 
@@ -135,14 +139,10 @@ def _table_style_chain(doc: Document, table: Table) -> list[Any]:
     st = styles.get(style_id)
     if st is None or getattr(st, "style_type", "") != "table":
         # Unknown / absent style: fall back to the document's default table style.
-        # Prefer the document's own default over the builtin TableNormal.
-        defaults = [
-            s
-            for s in styles.values()
-            if getattr(s, "style_type", "") == "table" and getattr(s, "is_default", False)
-        ]
-        defaults.sort(key=lambda s: bool(getattr(s, "builtin", True)))
-        st = defaults[0] if defaults else None
+        default_sid = _default_style_id(doc, "table")
+        st = styles.get(default_sid)
+        if st is not None and getattr(st, "style_type", "") != "table":
+            st = None
     chain: list[Any] = []
     seen: set[str] = set()
     while st is not None and st.id not in seen:
@@ -200,12 +200,32 @@ def layout_table(
     container_width: float,
     doc: Document,
     _depth: int = 0,
+    *,
+    para_layout_fn: Callable[..., ParagraphLayout] | None = None,
 ) -> TableLayout:
     """Layout a Table block into geometric coordinates and paragraph portions.
 
     Nested tables inside cells are laid out recursively with the cell's inner
     width as their container width.
     """
+    with style_resolution_scope(doc):
+        return _layout_table_impl(
+            table,
+            container_width,
+            doc,
+            _depth=_depth,
+            para_layout_fn=para_layout_fn,
+        )
+
+
+def _layout_table_impl(
+    table: Table,
+    container_width: float,
+    doc: Document,
+    _depth: int = 0,
+    *,
+    para_layout_fn: Callable[..., ParagraphLayout] | None = None,
+) -> TableLayout:
     container_width = max(20.0, container_width)
     style_props = resolve_table_style_props(doc, table)
     total_raw_grid = sum(table.grid) if table.grid else container_width
@@ -239,6 +259,7 @@ def layout_table(
     mar_t = float(cell_mar.get("t", 0.0))
     mar_b = float(cell_mar.get("b", 0.0))
     tbl_ctx = {"tbl_p_pr": style_props["p_pr"], "tbl_r_pr": style_props["r_pr"]}
+    layout_p = para_layout_fn or layout_paragraph
 
     m = table_map(table)
     num_rows = len(table.rows)
@@ -275,7 +296,7 @@ def layout_table(
             prev_pl: ParagraphLayout | None = None
             for b_idx, block in enumerate(cell_blocks):
                 if isinstance(block, Paragraph):
-                    playout = layout_paragraph(
+                    playout = layout_p(
                         p=block,
                         container_width=inner_w,
                         section_props=doc.sect,
@@ -311,7 +332,13 @@ def layout_table(
                         + playout.effective_space_after
                     )
                 elif isinstance(block, Table) and _depth < _MAX_NESTING_DEPTH:
-                    inner_tl = layout_table(block, inner_w, doc, _depth=_depth + 1)
+                    inner_tl = _layout_table_impl(
+                        block,
+                        inner_w,
+                        doc,
+                        _depth=_depth + 1,
+                        para_layout_fn=para_layout_fn,
+                    )
                     # Keep the nested table inside its cell: clamp its indent so the
                     # table never starts left of, or runs past, the cell's text box.
                     inner_tl.x = min(max(inner_tl.x, 0.0), max(0.0, inner_w - inner_tl.width))
@@ -334,6 +361,7 @@ def layout_table(
                 num_cols=len(resolved_grid),
             )
 
+            src_shd = entry.cell.tc_pr.shd
             cl = CellLayout(
                 cell=entry.cell,
                 col_idx=c0,
@@ -346,7 +374,11 @@ def layout_table(
                 block_layouts=items,
                 block_tops=item_tops,
                 borders=resolved_bds,
-                shd=copy.deepcopy(entry.cell.tc_pr.shd),
+                shd=ShadingProperties(
+                    val=src_shd.val,
+                    color=src_shd.color,
+                    fill=src_shd.fill,
+                ),
                 v_align=entry.cell.tc_pr.v_align or "top",
                 content_height=total_h,
                 mar_t=c_mar_t,
@@ -444,6 +476,52 @@ def layout_table(
     )
 
 
+def _shallow_reposition_row(
+    rl: RowLayout,
+    y: float,
+    *,
+    is_repeated_header: bool = False,
+) -> RowLayout:
+    """Create a shallow copy of ``RowLayout`` and its ``CellLayout``s with updated ``y``.
+
+    Avoids ``copy.deepcopy`` on ``Row``/``Cell``/``Paragraph`` DOM objects and
+    ``ParagraphLayout`` trees while keeping per-slice coordinates independent.
+    """
+    new_cells = [
+        CellLayout(
+            cell=c.cell,
+            col_idx=c.col_idx,
+            row_idx=c.row_idx,
+            x=c.x,
+            y=y,
+            width=c.width,
+            height=c.height,
+            paragraphs_layout=c.paragraphs_layout,
+            block_layouts=c.block_layouts,
+            block_tops=c.block_tops,
+            borders=c.borders,
+            shd=c.shd,
+            v_align=c.v_align,
+            content_offset_y=c.content_offset_y,
+            content_height=c.content_height,
+            mar_t=c.mar_t,
+            mar_b=c.mar_b,
+            mar_l=c.mar_l,
+            mar_r=c.mar_r,
+        )
+        for c in rl.cells
+    ]
+    return RowLayout(
+        row=rl.row,
+        row_idx=rl.row_idx,
+        y=y,
+        height=rl.height,
+        cells=new_cells,
+        is_header=rl.is_header,
+        is_repeated_header=is_repeated_header,
+    )
+
+
 def split_table_for_page(
     table_layout: TableLayout,
     start_row: int,
@@ -476,12 +554,7 @@ def split_table_for_page(
     if not is_first_page and hdr_rows and start_row >= len(hdr_rows):
         if hdr_height < avail_height:
             for hr in hdr_rows:
-                rep_r = copy.deepcopy(hr)
-                rep_r.is_repeated_header = True
-                rep_r.y = accum_h
-                for c in rep_r.cells:
-                    c.y = accum_h
-                page_rows.append(rep_r)
+                page_rows.append(_shallow_reposition_row(hr, accum_h, is_repeated_header=True))
                 accum_h += hr.height
 
     cur_r = start_row
@@ -492,20 +565,12 @@ def split_table_for_page(
             # Row doesn't fit
             if not page_rows:
                 # Force at least one row to avoid infinite loop
-                rep_r = copy.deepcopy(rl)
-                rep_r.y = accum_h
-                for c in rep_r.cells:
-                    c.y = accum_h
-                page_rows.append(rep_r)
+                page_rows.append(_shallow_reposition_row(rl, accum_h))
                 accum_h += rh
                 cur_r += 1
             break
 
-        rep_r = copy.deepcopy(rl)
-        rep_r.y = accum_h
-        for c in rep_r.cells:
-            c.y = accum_h
-        page_rows.append(rep_r)
+        page_rows.append(_shallow_reposition_row(rl, accum_h))
         accum_h += rh
         cur_r += 1
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,6 +14,7 @@ from atboffice.modules.writer.models.properties import (
     ParagraphProperties,
     RunProperties,
     SpacingProperties,
+    TabStop,
 )
 
 
@@ -213,25 +216,49 @@ def builtin_styles() -> dict[str, Style]:
 
 def style_chain(doc: Any, style_id: str) -> list[Style]:
     """Ascend based_on hierarchy and return style list from root ancestor to target style."""
+    cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+    if cache is not None:
+        cached = cache.chains.get(style_id)
+        if cached is not None:
+            return cached
     chain: list[Style] = []
     seen: set[str] = set()
     styles = getattr(doc, "styles", {})
     cur_id: str | None = style_id
     while cur_id and cur_id in styles and cur_id not in seen:
         s = styles[cur_id]
-        chain.insert(0, s)
+        chain.append(s)
         seen.add(cur_id)
         cur_id = s.based_on
+    chain.reverse()
+    if cache is not None:
+        cache.chains[style_id] = chain
     return chain
 
 
 def _clone_p_props(p: ParagraphProperties) -> ParagraphProperties:
     """Fast clone of ``ParagraphProperties`` avoiding generic deepcopy overhead."""
-    res = copy.copy(p)
-    res.ind = copy.copy(p.ind)
-    res.sp = copy.copy(p.sp)
-    res.tabs = [copy.copy(t) for t in p.tabs] if p.tabs else []
-    res.num = copy.copy(p.num) if p.num is not None else None
+    res = object.__new__(ParagraphProperties)
+    res.__dict__ = p.__dict__.copy()
+    ind = object.__new__(IndentProperties)
+    ind.__dict__ = p.ind.__dict__.copy()
+    res.ind = ind
+    sp = object.__new__(SpacingProperties)
+    sp.__dict__ = p.sp.__dict__.copy()
+    res.sp = sp
+    if p.tabs:
+        res.tabs = [
+            TabStop(t.pos, t.align, t.leader) if type(t) is TabStop else copy.copy(t)
+            for t in p.tabs
+        ]
+    else:
+        res.tabs = []
+    if p.num is not None:
+        num = object.__new__(NumberingRef)
+        num.__dict__ = p.num.__dict__.copy()
+        res.num = num
+    else:
+        res.num = None
     res.borders = copy.deepcopy(p.borders) if p.borders else {}
     res.frame_pr = dict(p.frame_pr) if p.frame_pr is not None else None
     res.chg = copy.deepcopy(p.chg) if p.chg is not None else None
@@ -242,15 +269,17 @@ def _clone_p_props(p: ParagraphProperties) -> ParagraphProperties:
 
 def _clone_r_props(r: RunProperties) -> RunProperties:
     """Fast clone of ``RunProperties`` avoiding generic deepcopy overhead."""
-    res = copy.copy(r)
+    res = object.__new__(RunProperties)
+    d = r.__dict__.copy()
     if r.link is not None:
-        res.link = copy.deepcopy(r.link)
+        d["link"] = copy.deepcopy(r.link)
     if r.ins is not None:
-        res.ins = copy.deepcopy(r.ins)
+        d["ins"] = copy.deepcopy(r.ins)
     if r.del_rev is not None:
-        res.del_rev = copy.deepcopy(r.del_rev)
+        d["del_rev"] = copy.deepcopy(r.del_rev)
     if r.chg is not None:
-        res.chg = copy.deepcopy(r.chg)
+        d["chg"] = copy.deepcopy(r.chg)
+    res.__dict__ = d
     return res
 
 
@@ -263,12 +292,12 @@ def _merge_p_props_into(
 
     if over.style != "Normal":
         res.style = over.style
-    if over.jc != "left" or getattr(over, "jc_explicit", False):
+    if over.jc != "left" or over.jc_explicit:
         res.jc = over.jc
         res.jc_explicit = True
-    if getattr(over, "bidi", None) is not None:
+    if over.bidi is not None:
         res.bidi = over.bidi
-    if getattr(over, "contextual", None) is not None:
+    if over.contextual is not None:
         res.contextual = over.contextual
     if over.keep_next:
         res.keep_next = True
@@ -282,35 +311,39 @@ def _merge_p_props_into(
         res.outline_level = over.outline_level
 
     # Indent
-    if over.ind.left != 0.0 or over.ind.left_explicit:
-        res.ind.left = over.ind.left
-        res.ind.left_explicit = True
-    if over.ind.right != 0.0 or over.ind.right_explicit:
-        res.ind.right = over.ind.right
-        res.ind.right_explicit = True
-    if over.ind.first_line != 0.0 or over.ind.first_line_explicit:
-        res.ind.first_line = over.ind.first_line
-        res.ind.first_line_explicit = True
+    o_ind = over.ind
+    r_ind = res.ind
+    if o_ind.left != 0.0 or o_ind.left_explicit:
+        r_ind.left = o_ind.left
+        r_ind.left_explicit = True
+    if o_ind.right != 0.0 or o_ind.right_explicit:
+        r_ind.right = o_ind.right
+        r_ind.right_explicit = True
+    if o_ind.first_line != 0.0 or o_ind.first_line_explicit:
+        r_ind.first_line = o_ind.first_line
+        r_ind.first_line_explicit = True
 
     # Spacing
-    if over.sp.before != 0.0 or getattr(over.sp, "before_explicit", False):
-        res.sp.before = over.sp.before
-        res.sp.before_explicit = True
-    if over.sp.after != 0.0 or getattr(over.sp, "after_explicit", False):
-        res.sp.after = over.sp.after
-        res.sp.after_explicit = True
-    if over.sp.line != 1.0 or getattr(over.sp, "line_explicit", False):
-        res.sp.line = over.sp.line
-        res.sp.line_explicit = True
-    if over.sp.line_rule != "auto" or getattr(over.sp, "line_rule_explicit", False):
-        res.sp.line_rule = over.sp.line_rule
-        res.sp.line_rule_explicit = True
-    if over.sp.before_auto or getattr(over.sp, "before_auto_explicit", False):
-        res.sp.before_auto = over.sp.before_auto
-        res.sp.before_auto_explicit = True
-    if over.sp.after_auto or getattr(over.sp, "after_auto_explicit", False):
-        res.sp.after_auto = over.sp.after_auto
-        res.sp.after_auto_explicit = True
+    o_sp = over.sp
+    r_sp = res.sp
+    if o_sp.before != 0.0 or o_sp.before_explicit:
+        r_sp.before = o_sp.before
+        r_sp.before_explicit = True
+    if o_sp.after != 0.0 or o_sp.after_explicit:
+        r_sp.after = o_sp.after
+        r_sp.after_explicit = True
+    if o_sp.line != 1.0 or o_sp.line_explicit:
+        r_sp.line = o_sp.line
+        r_sp.line_explicit = True
+    if o_sp.line_rule != "auto" or o_sp.line_rule_explicit:
+        r_sp.line_rule = o_sp.line_rule
+        r_sp.line_rule_explicit = True
+    if o_sp.before_auto or o_sp.before_auto_explicit:
+        r_sp.before_auto = o_sp.before_auto
+        r_sp.before_auto_explicit = True
+    if o_sp.after_auto or o_sp.after_auto_explicit:
+        r_sp.after_auto = o_sp.after_auto
+        r_sp.after_auto_explicit = True
 
     # Tabs
     if over.tabs:
@@ -321,7 +354,9 @@ def _merge_p_props_into(
 
     # Numbering
     if over.num is not None:
-        res.num = copy.copy(over.num)
+        num = object.__new__(NumberingRef)
+        num.__dict__ = over.num.__dict__.copy()
+        res.num = num
 
     # Frame properties (framePr)
     if over.frame_pr is not None:
@@ -345,52 +380,55 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
     if not over:
         return res
 
+    res_d = res.__dict__
     if over.style:
-        res.style = over.style
+        res_d["style"] = over.style
     if over.font != "Times New Roman" or over.font_explicit:
-        res.font = over.font
+        res_d["font"] = over.font
     if over.font_ea != "SimSun" or over.font_ea_explicit:
-        res.font_ea = over.font_ea
+        res_d["font_ea"] = over.font_ea
     if over.font_cs != "Times New Roman" or over.font_cs_explicit:
-        res.font_cs = over.font_cs
+        res_d["font_cs"] = over.font_cs
     if over.sz != 12.0 or over.sz_explicit:
-        res.sz = over.sz
+        res_d["sz"] = over.sz
+        if res_d.get("_sz_tracking"):
+            res_d["sz_explicit"] = True
     if over.sz_ea is not None:
-        res.sz_ea = over.sz_ea
+        res_d["sz_ea"] = over.sz_ea
     if over.b:
-        res.b = True
+        res_d["b"] = True
     if over.i:
-        res.i = True
+        res_d["i"] = True
     if over.u != "none":
-        res.u = over.u
+        res_d["u"] = over.u
     if over.color != "auto":
-        res.color = over.color
+        res_d["color"] = over.color
     if over.vert != "baseline":
-        res.vert = over.vert
+        res_d["vert"] = over.vert
     if over.highlight is not None:
-        res.highlight = over.highlight
+        res_d["highlight"] = over.highlight
     if over.strike:
-        res.strike = True
-        res.strike_off = False
+        res_d["strike"] = True
+        res_d["strike_off"] = False
     elif over.strike_off:
-        res.strike = False
-        res.strike_off = True
+        res_d["strike"] = False
+        res_d["strike_off"] = True
     if over.dstrike:
-        res.dstrike = True
-        res.dstrike_off = False
+        res_d["dstrike"] = True
+        res_d["dstrike_off"] = False
     elif over.dstrike_off:
-        res.dstrike = False
-        res.dstrike_off = True
+        res_d["dstrike"] = False
+        res_d["dstrike_off"] = True
     if over.caps:
-        res.caps = True
+        res_d["caps"] = True
     if over.small_caps:
-        res.small_caps = True
+        res_d["small_caps"] = True
     if over.kern is not None:
-        res.kern = over.kern
+        res_d["kern"] = over.kern
     if over.spacing != 0.0:
-        res.spacing = over.spacing
+        res_d["spacing"] = over.spacing
     if getattr(over, "rtl", False):
-        res.rtl = True
+        res_d["rtl"] = True
 
     return res
 
@@ -400,9 +438,66 @@ def merge_r_props(base: RunProperties, over: RunProperties | None) -> RunPropert
     return _merge_r_props_into(_clone_r_props(base), over)
 
 
-def _default_style_id(doc: Any, style_type: str) -> str:
-    """Return the document's default style ID for a given style type."""
-    styles = getattr(doc, "styles", {}) or {}
+class _StyleResolutionCache:
+    """Short-lived per-document style cascade cache scoped to a layout/pagination pass."""
+
+    __slots__ = (
+        "doc",
+        "styles",
+        "default_p",
+        "default_r",
+        "default_para_sid",
+        "default_table_sid",
+        "chains",
+        "p_base_cache",
+        "r_base_cache",
+        "_refs",
+        "depth",
+    )
+
+    def __init__(self, doc: Any) -> None:
+        self.doc = doc
+        self.styles: dict[str, Any] = getattr(doc, "styles", {}) or {}
+        defaults = getattr(doc, "defaults", {}) or {}
+        self.default_p: ParagraphProperties | None = defaults.get("p_pr")
+        self.default_r: RunProperties | None = defaults.get("r_pr")
+        self.default_para_sid: str = _compute_default_style_id(self.styles, "paragraph")
+        self.default_table_sid: str = _compute_default_style_id(self.styles, "table")
+        self.chains: dict[str, list[Style]] = {}
+        self.p_base_cache: dict[tuple[str, int], ParagraphProperties] = {}
+        self.r_base_cache: dict[tuple[str, int, str | None], RunProperties] = {}
+        self._refs: list[Any] = []
+        self.depth: int = 0
+
+
+@contextmanager
+def style_resolution_scope(doc: Any) -> Iterator[None]:
+    """Enable per-document style cascade caching for the duration of a layout pass.
+
+    Nested scopes reuse the outer cache; when the outermost scope exits the cache
+    is cleared so subsequent style mutations are never shadowed by stale entries.
+    """
+    existing: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+    if existing is not None:
+        existing.depth += 1
+        try:
+            yield
+        finally:
+            existing.depth -= 1
+        return
+
+    cache = _StyleResolutionCache(doc)
+    cache.depth = 1
+    doc._style_cache = cache
+    try:
+        yield
+    finally:
+        cache.depth -= 1
+        if cache.depth <= 0 and getattr(doc, "_style_cache", None) is cache:
+            doc._style_cache = None
+
+
+def _compute_default_style_id(styles: dict[str, Any], style_type: str) -> str:
     defaults = [
         s
         for s in styles.values()
@@ -414,8 +509,23 @@ def _default_style_id(doc: Any, style_type: str) -> str:
     return "Normal" if style_type == "paragraph" else "TableNormal"
 
 
+def _default_style_id(doc: Any, style_type: str) -> str:
+    """Return the document's default style ID for a given style type."""
+    cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+    if cache is not None:
+        if style_type == "paragraph":
+            return cache.default_para_sid
+        if style_type == "table":
+            return cache.default_table_sid
+    styles = getattr(doc, "styles", {}) or {}
+    return _compute_default_style_id(styles, style_type)
+
+
 def _is_default_para_style(doc: Any, sid: str) -> bool:
     """Return True if sid is absent or matches the document's default paragraph style."""
+    cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+    if cache is not None:
+        return sid not in cache.styles or sid == cache.default_para_sid
     styles = getattr(doc, "styles", {}) or {}
     return sid not in styles or sid == _default_style_id(doc, "paragraph")
 
@@ -444,8 +554,95 @@ def _get_num_level_def() -> Any:
     return _NUM_LEVEL_DEF
 
 
+def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -> bool:
+    """Return True if direct paragraph properties carry any non-default override."""
+    if over is None:
+        return False
+    if over.style != "Normal" and over.style != base_style:
+        return True
+    if (
+        over.jc != "left"
+        or over.jc_explicit
+        or over.bidi is not None
+        or over.contextual is not None
+        or over.keep_next
+        or over.keep_lines
+        or over.page_break_before
+        or not over.widow_control
+        or over.outline_level is not None
+        or over.tabs
+        or over.num is not None
+        or over.frame_pr is not None
+    ):
+        return True
+    ind = over.ind
+    if (
+        ind.left != 0.0
+        or ind.left_explicit
+        or ind.right != 0.0
+        or ind.right_explicit
+        or ind.first_line != 0.0
+        or ind.first_line_explicit
+    ):
+        return True
+    sp = over.sp
+    if (
+        sp.before != 0.0
+        or sp.before_explicit
+        or sp.after != 0.0
+        or sp.after_explicit
+        or sp.line != 1.0
+        or sp.line_explicit
+        or sp.line_rule != "auto"
+        or sp.line_rule_explicit
+        or sp.before_auto
+        or sp.before_auto_explicit
+        or sp.after_auto
+        or sp.after_auto_explicit
+    ):
+        return True
+    return False
+
+
+def _has_direct_r_overrides(over: RunProperties | None) -> bool:
+    """Return True if direct run properties carry any non-default override (excluding style)."""
+    if over is None:
+        return False
+    return bool(
+        over.font != "Times New Roman"
+        or over.font_explicit
+        or over.font_ea != "SimSun"
+        or over.font_ea_explicit
+        or over.font_cs != "Times New Roman"
+        or over.font_cs_explicit
+        or over.sz != 12.0
+        or over.sz_explicit
+        or over.sz_ea is not None
+        or over.b
+        or over.i
+        or over.u != "none"
+        or over.color != "auto"
+        or over.vert != "baseline"
+        or over.highlight is not None
+        or over.strike
+        or over.strike_off
+        or over.dstrike
+        or over.dstrike_off
+        or over.caps
+        or over.small_caps
+        or over.kern is not None
+        or over.spacing != 0.0
+        or over.rtl
+    )
+
+
 def _apply_numbering_indent(
-    doc: Any, para: Any, chain: list[Style], base: ParagraphProperties
+    doc: Any,
+    para: Any,
+    chain: list[Style],
+    base: ParagraphProperties,
+    *,
+    clone_on_modify: bool = True,
 ) -> ParagraphProperties:
     """Merge the list level's w:ind over the styles (the original's dmodel.js D.pProps).
 
@@ -465,7 +662,7 @@ def _apply_numbering_indent(
     lvl_ind = lvl.get("ind") if isinstance(lvl, dict) else None
     if not lvl_ind:
         return base
-    res = _clone_p_props(base)
+    res = _clone_p_props(base) if clone_on_modify else base
     if lvl_ind.get("l") is not None:
         res.ind.left = float(lvl_ind["l"])
         res.ind.left_explicit = True
@@ -482,19 +679,14 @@ def _apply_numbering_indent(
     return res
 
 
-def resolve_p_props(doc: Any, para: Any, context: Any = None) -> ParagraphProperties:
-    """Resolve full cascading paragraph properties for a paragraph."""
-    defaults = getattr(doc, "defaults", {})
-    default_p = defaults.get("p_pr")
+def _build_p_style_base(
+    doc: Any,
+    sid: str,
+    tbl_p_pr: ParagraphProperties | None,
+    chain: list[Style],
+    default_p: ParagraphProperties | None,
+) -> ParagraphProperties:
     base = _clone_p_props(default_p) if default_p is not None else ParagraphProperties()
-
-    # Apply style chain with Word / LibreOffice table-style precedence:
-    # docDefaults < table style < non-default paragraph style < direct.
-    # For the default paragraph style (e.g. Normal), its own properties sit
-    # below the table style while inherited ancestor properties still win.
-    sid = getattr(para.p_pr, "style", "Normal") or "Normal"
-    chain = style_chain(doc, sid)
-    tbl_p_pr, _ = _extract_tbl_context(context)
     if tbl_p_pr is not None:
         if _is_default_para_style(doc, sid):
             own = chain[-1].p_pr if chain else None
@@ -527,47 +719,157 @@ def resolve_p_props(doc: Any, para: Any, context: Any = None) -> ParagraphProper
     else:
         for s in chain:
             _merge_p_props_into(base, s.p_pr)
+    return base
+
+
+def _resolve_p_props_impl(
+    doc: Any,
+    para: Any,
+    context: Any = None,
+    *,
+    readonly: bool = False,
+) -> ParagraphProperties:
+    direct = getattr(para, "p_pr", None)
+    sid = getattr(direct, "style", "Normal") or "Normal"
+    tbl_p_pr, _ = _extract_tbl_context(context)
+    cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+    chain = style_chain(doc, sid)
+
+    from_cache = False
+    if cache is not None:
+        tbl_key = id(tbl_p_pr) if tbl_p_pr is not None else 0
+        cache_key = (sid, tbl_key)
+        base = cache.p_base_cache.get(cache_key)
+        if base is None:
+            if tbl_p_pr is not None:
+                cache._refs.append(tbl_p_pr)
+            base = _build_p_style_base(doc, sid, tbl_p_pr, chain, cache.default_p)
+            cache.p_base_cache[cache_key] = base
+        from_cache = True
+    else:
+        defaults = getattr(doc, "defaults", {})
+        default_p = defaults.get("p_pr")
+        base = _build_p_style_base(doc, sid, tbl_p_pr, chain, default_p)
+
+    # Check if we can return the cached style base directly (zero allocations)
+    has_direct = _has_direct_p_overrides(direct, base.style)
+    direct_num = getattr(direct, "num", None) if direct is not None else None
+    num = direct_num if direct_num is not None else base.num
+    has_num = (
+        num is not None
+        and str(getattr(num, "id", "0")) not in ("0", "")
+        and bool(getattr(doc, "numbering", None))
+    )
+    needs_bidi_jc = bool(getattr(base, "bidi", False) and not getattr(base, "jc_explicit", False))
+
+    if readonly and from_cache and not has_direct and not has_num and not needs_bidi_jc:
+        return base
+
+    if from_cache:
+        base = _clone_p_props(base)
 
     # Numbering level indents sit between the styles and direct formatting
-    base = _apply_numbering_indent(doc, para, chain, base)
+    if has_num:
+        base = _apply_numbering_indent(doc, para, chain, base, clone_on_modify=False)
 
     # Direct paragraph formatting
-    _merge_p_props_into(base, getattr(para, "p_pr", None))
+    if has_direct:
+        _merge_p_props_into(base, direct)
     if getattr(base, "bidi", False) and not getattr(base, "jc_explicit", False):
         base.jc = "right"
     return base
 
 
-def resolve_r_props(doc: Any, para: Any, item: Any = None, context: Any = None) -> RunProperties:
-    """Resolve full cascading run properties for an inline item or paragraph mark."""
-    defaults = getattr(doc, "defaults", {})
-    default_r = defaults.get("r_pr")
-    base = _clone_r_props(default_r) if default_r is not None else RunProperties()
+def resolve_p_props(doc: Any, para: Any, context: Any = None) -> ParagraphProperties:
+    """Resolve full cascading paragraph properties for a paragraph."""
+    return _resolve_p_props_impl(doc, para, context=context, readonly=False)
 
-    # Apply table style and paragraph style chain run properties
-    sid = getattr(para.p_pr, "style", "Normal") or "Normal"
+
+def resolve_p_props_readonly(doc: Any, para: Any, context: Any = None) -> ParagraphProperties:
+    """Resolve cascading paragraph properties for read-only layout inspection."""
+    return _resolve_p_props_impl(doc, para, context=context, readonly=True)
+
+
+def _build_r_style_base(
+    doc: Any,
+    sid: str,
+    tbl_r_pr: RunProperties | None,
+    char_sid: str | None,
+    default_r: RunProperties | None,
+) -> RunProperties:
+    base = _clone_r_props(default_r) if default_r is not None else RunProperties()
     chain = style_chain(doc, sid)
-    _, tbl_r_pr = _extract_tbl_context(context)
     if tbl_r_pr is not None:
         _merge_r_props_into(base, tbl_r_pr)
         for s in chain:
             _merge_r_props_into(base, s.r_pr)
         if _is_default_para_style(doc, sid) and (tbl_r_pr.sz != 12.0 or tbl_r_pr.sz_explicit):
-            base.sz = tbl_r_pr.sz
+            base.__dict__["sz"] = tbl_r_pr.sz
+            if base.__dict__.get("_sz_tracking"):
+                base.__dict__["sz_explicit"] = True
     else:
         for s in chain:
             _merge_r_props_into(base, s.r_pr)
 
-    rp = item.r_pr if item and hasattr(item, "r_pr") else getattr(para, "r_pr", None)
-
-    # Apply character style chain if specified
-    if rp and getattr(rp, "style", None):
-        for cs in style_chain(doc, rp.style):
+    if char_sid:
+        for cs in style_chain(doc, char_sid):
             if cs.style_type == "character":
                 _merge_r_props_into(base, cs.r_pr)
+        base.__dict__["style"] = char_sid
 
-    # Direct run formatting
-    if rp:
+    return base
+
+
+def _resolve_r_props_impl(
+    doc: Any,
+    para: Any,
+    item: Any = None,
+    context: Any = None,
+    *,
+    readonly: bool = False,
+) -> RunProperties:
+    sid = getattr(para.p_pr, "style", "Normal") or "Normal"
+    _, tbl_r_pr = _extract_tbl_context(context)
+    rp = item.r_pr if item and hasattr(item, "r_pr") else getattr(para, "r_pr", None)
+    char_sid = getattr(rp, "style", None) if rp else None
+    cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
+
+    from_cache = False
+    if cache is not None:
+        tbl_key = id(tbl_r_pr) if tbl_r_pr is not None else 0
+        cache_key = (sid, tbl_key, char_sid)
+        base = cache.r_base_cache.get(cache_key)
+        if base is None:
+            if tbl_r_pr is not None:
+                cache._refs.append(tbl_r_pr)
+            base = _build_r_style_base(doc, sid, tbl_r_pr, char_sid, cache.default_r)
+            cache.r_base_cache[cache_key] = base
+        from_cache = True
+    else:
+        defaults = getattr(doc, "defaults", {})
+        default_r = defaults.get("r_pr")
+        base = _build_r_style_base(doc, sid, tbl_r_pr, char_sid, default_r)
+
+    has_direct = _has_direct_r_overrides(rp)
+    if readonly and from_cache and not has_direct:
+        return base
+
+    if from_cache:
+        base = _clone_r_props(base)
+
+    if has_direct and rp is not None:
         _merge_r_props_into(base, rp)
 
     return base
+
+
+def resolve_r_props(doc: Any, para: Any, item: Any = None, context: Any = None) -> RunProperties:
+    """Resolve full cascading run properties for an inline item or paragraph mark."""
+    return _resolve_r_props_impl(doc, para, item=item, context=context, readonly=False)
+
+
+def resolve_r_props_readonly(
+    doc: Any, para: Any, item: Any = None, context: Any = None
+) -> RunProperties:
+    """Resolve cascading run properties for read-only layout inspection."""
+    return _resolve_r_props_impl(doc, para, item=item, context=context, readonly=True)
