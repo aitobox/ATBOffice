@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -16,6 +17,7 @@ if str(_project_root) not in sys.path:
 
 from scripts.build.common import (  # noqa: E402
     ensure_clean_dir,
+    get_app_version,
     get_artifact_name,
     get_base_nuitka_args,
     get_icon_path,
@@ -23,21 +25,52 @@ from scripts.build.common import (  # noqa: E402
     get_project_root,
 )
 
+_WINDOWS_VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}$")
 
-def run_nuitka_build(output_dir: Path) -> Path:
+
+def _parse_windows_version(raw_version: str) -> str | None:
+    """Parse a Windows numeric version (1-4 dot-separated uint16 values) or return None."""
+    ver = raw_version.strip()
+    if len(ver) > 1 and ver[0] in "vV" and ver[1].isdigit():
+        ver = ver[1:]
+    if not _WINDOWS_VERSION_RE.fullmatch(ver):
+        return None
+    parts = [int(part) for part in ver.split(".")]
+    if any(part < 0 or part > 65535 for part in parts):
+        return None
+    return ".".join(str(part) for part in parts)
+
+
+def _resolve_windows_version(version: str | None) -> str:
+    """Resolve a Nuitka-compatible Windows numeric version string."""
+    if version:
+        parsed = _parse_windows_version(version)
+        if parsed is not None:
+            return parsed
+
+    fallback = _parse_windows_version(get_app_version())
+    if fallback is not None:
+        return fallback
+    return "0.1.0"
+
+
+def run_nuitka_build(output_dir: Path, version: str | None = None) -> Path:
     """Run Nuitka to build the standalone Windows executable and distribution directory."""
     base_args = get_base_nuitka_args(output_dir)
     ico_path = get_icon_path("atboffice.ico")
+    win_version = _resolve_windows_version(version)
     windows_args = [
         "--windows-console-mode=disable",
         f"--windows-icon-from-ico={ico_path}",
         "--windows-product-name=ATBOffice",
         "--windows-company-name=ATBOffice",
         "--windows-file-description=ATBOffice Suite",
+        f"--windows-product-version={win_version}",
+        f"--windows-file-version={win_version}",
     ]
     cmd = base_args + windows_args
     env = get_nuitka_env()
-    print(f"Running Nuitka Windows build:\n{' '.join(cmd)}")
+    print(f"Running Nuitka Windows build:\n{' '.join(cmd)}", flush=True)
     subprocess.run(cmd, check=True, env=env)
 
     dist_dir = output_dir / "__main__.dist"
@@ -81,7 +114,7 @@ def build_windows(
     nuitka_dir = output_dir / "nuitka_windows"
     ensure_clean_dir(nuitka_dir)
 
-    dist_dir = run_nuitka_build(nuitka_dir)
+    dist_dir = run_nuitka_build(nuitka_dir, version=version)
 
     zip_name = get_artifact_name("windows", "x64", "zip", version=version)
     target_zip = output_dir / zip_name
