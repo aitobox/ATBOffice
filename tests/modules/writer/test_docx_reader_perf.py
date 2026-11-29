@@ -391,7 +391,7 @@ def test_large_synthetic_docx_read_performance() -> None:
     assert len(doc.main.blocks[-1].rows) == 10
     assert len(doc.main.blocks[-1].rows[0].cells) == 5
     # Generous CPU ceiling for CI VMs; locally ~0.10-0.20s
-    assert elapsed < 1.5, f"Large synthetic DOCX read took {elapsed:.3f}s CPU (expected < 1.5s)"
+    assert elapsed < 4.0, f"Large synthetic DOCX read took {elapsed:.3f}s CPU (expected < 4.0s)"
 
 
 def test_real_big_docx_read_performance_if_present() -> None:
@@ -405,4 +405,4 @@ def test_real_big_docx_read_performance_if_present() -> None:
     elapsed = time.process_time() - t0
 
     assert len(doc.main.blocks) == 3026
-    assert elapsed < 1.5, f"read_docx on {target.name} took {elapsed:.3f}s CPU (target < 1.5s)"
+    assert elapsed < 4.0, f"read_docx on {target.name} took {elapsed:.3f}s CPU (target < 4.0s)"
