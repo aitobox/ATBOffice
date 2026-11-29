@@ -18,6 +18,7 @@ from scripts.build.common import (  # noqa: E402
     ensure_clean_dir,
     get_artifact_name,
     get_base_nuitka_args,
+    get_icon_path,
     get_nuitka_env,
     get_project_root,
 )
@@ -26,8 +27,13 @@ from scripts.build.common import (  # noqa: E402
 def run_nuitka_build(output_dir: Path) -> Path:
     """Run Nuitka to build the standalone Windows executable and distribution directory."""
     base_args = get_base_nuitka_args(output_dir)
+    ico_path = get_icon_path("atboffice.ico")
     windows_args = [
         "--windows-console-mode=disable",
+        f"--windows-icon-from-ico={ico_path}",
+        "--windows-product-name=ATBOffice",
+        "--windows-company-name=ATBOffice",
+        "--windows-file-description=ATBOffice Suite",
     ]
     cmd = base_args + windows_args
     env = get_nuitka_env()

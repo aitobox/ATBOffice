@@ -39,6 +39,8 @@ scripts/build/
 ```bash
 conda activate ATBOffice
 pip install nuitka zstandard pyside6 cryptography
+# macOS 构建美化 DMG 还需安装:
+pip install dmgbuild
 ```
 
 ### 2. 统一入口 (`package.py`)
@@ -176,3 +178,9 @@ CI 构建环境中通过 GitHub Secrets 实现了完整的苹果官方代码签�
    - `build_windows.py` 配置了 `--windows-console-mode=disable`，双击运行 exe 时直接呈现 Qt 界面，不会弹出多余的命令行黑框。
 4. **编译加速**：
    - Nuitka 支持 `ccache` 缓存。在本地开发机安装 `ccache`（如 `brew install ccache` 或 `apt install ccache`）可将重复打包时间从数分钟缩短至数十秒。
+5. **应用图标与 DMG 美化资产**：
+   - 主图标源码 `src/atboffice/resources/icons/app_icon.svg` 与 DMG 背景源码 `scripts/build/assets/dmg_background.svg` 已连同预生成的 `.png` / `.ico` / `.icns` 资产一并提交入库。
+   - 如需调整矢量稿并重新派生全平台图标，可执行：
+     ```bash
+     python scripts/build/generate_icons.py
+     ```
