@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import copy
 import logging
 import math
@@ -149,6 +150,18 @@ class WriterCanvasView(
         # Inline & floating picture raster pixmap cache
         self._pixmap_cache: dict[str, QPixmap] = {}
 
+        # Cached page layout geometry for O(1) page_rect_canvas and O(log N) lookup/culling
+        self._page_geom_cache_key: tuple[Any, ...] | None = None
+        self._page_slots_cache: list[tuple[QRectF, QRectF]] = []
+        self._page_tops_cache: list[float] = []
+        self._page_bottoms_cache: list[float] = []
+        self._total_canvas_size_cache: QSize = QSize(800, 600)
+
+        # Paint hot-path caches (fonts, metrics, colors, per-frame spell setting)
+        self._font_metrics_cache: dict[tuple[str, float, bool, bool], tuple[Any, Any]] = {}
+        self._color_cache: dict[str, Any] = {}
+        self._frame_spell_enabled: bool | None = None
+
         # Connect controller signals
         self.controller.caret_changed.connect(self._on_caret_changed)
         self.controller.selection_changed.connect(self.viewport().update)
@@ -171,6 +184,8 @@ class WriterCanvasView(
     def set_document(self, doc: Document) -> None:
         """Set a new document and repaginate."""
         self._pixmap_cache.clear()
+        self._font_metrics_cache.clear()
+        self._invalidate_page_geom_cache()
         self.history.clear()
         self._float_sel = None
         self._float_drag = None
@@ -183,6 +198,7 @@ class WriterCanvasView(
         reindex(self.doc)
         self.pagination = paginate_document(self.doc)
         self.controller.set_document_and_pagination(self.doc, self.pagination)
+        self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
 
@@ -201,6 +217,7 @@ class WriterCanvasView(
         # Emits document_modified, which syncs self.pagination and the scroll ranges.
         self.controller.repaginate_and_refresh()
         self.pagination = self.controller.pagination
+        self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
 
@@ -217,6 +234,7 @@ class WriterCanvasView(
 
     def _on_document_modified(self) -> None:
         self.pagination = self.controller.pagination
+        self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
 
@@ -352,6 +370,8 @@ class WriterCanvasView(
         if math.isclose(clamped, self._zoom, abs_tol=1e-4):
             return
         self._zoom = clamped
+        self._font_metrics_cache.clear()
+        self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.zoom_changed.emit(self._zoom)
         self.viewport().update()
@@ -382,31 +402,149 @@ class WriterCanvasView(
             return 230.0 * self._zoom
         return 0.0
 
+    def _invalidate_page_geom_cache(self) -> None:
+        """Invalidate precomputed page rects and total canvas size cache."""
+        self._page_geom_cache_key = None
+
+    def _ensure_page_geom_cache(self) -> None:
+        """Recompute cached page slots, vertical bounds, and total canvas size when stale."""
+        pages = self.pagination.pages if self.pagination else []
+        vp_w = self.viewport().width()
+        gutter_px = self._comment_gutter_px()
+        key = (
+            id(self.pagination),
+            len(pages),
+            id(pages[0]) if pages else 0,
+            self._zoom,
+            self.pt_to_px_ratio,
+            self._printing,
+            self.view_mode,
+            vp_w,
+            gutter_px,
+            self.page_gap_pt,
+        )
+        if self._page_geom_cache_key == key:
+            return
+
+        slots: list[tuple[QRectF, QRectF]] = []
+        tops: list[float] = []
+        bottoms: list[float] = []
+
+        if not pages:
+            self._page_slots_cache = slots
+            self._page_tops_cache = tops
+            self._page_bottoms_cache = bottoms
+            self._total_canvas_size_cache = QSize(800, 600)
+            self._page_geom_cache_key = key
+            return
+
+        mode = self.view_mode
+        if mode == ViewMode.NORMAL:
+            cur_y = 8.0
+            max_right = 0.0
+            for page in pages:
+                w_px = self.pt_to_px(page.width)
+                top_px = self.pt_to_px(page.body_top)
+                left_px = self.pt_to_px(page.body_left)
+                body_px = self.pt_to_px(page.body_height)
+                # The left margin collapses too: text starts near the window edge
+                rect = QRectF(12.0 - left_px, cur_y - top_px, w_px, self.pt_to_px(page.height))
+                clip_w = self.pt_to_px(page.body_width) + 24.0
+                clip = QRectF(0.0, cur_y, clip_w, body_px)
+                slots.append((rect, clip))
+                tops.append(cur_y)
+                bottoms.append(cur_y + body_px)
+                if clip_w > max_right:
+                    max_right = clip_w
+                cur_y += body_px
+            total_size = QSize(int(math.ceil(max_right + 8.0)), int(math.ceil(cur_y + 24.0)))
+        elif mode == ViewMode.WEB:
+            page = pages[0]
+            w_px = self.pt_to_px(page.width)
+            h_px = self.pt_to_px(self._content_height_pt(page))
+            rect = QRectF(0.0, 0.0, w_px, h_px)
+            slots.append((rect, rect))
+            tops.append(0.0)
+            bottoms.append(h_px)
+            for _extra in pages[1:]:
+                slots.append((QRectF(), QRectF()))
+            total_size = QSize(int(math.ceil(w_px + 8.0)), int(math.ceil(h_px + 24.0)))
+        elif mode == ViewMode.READING:
+            gap_px = self.pt_to_px(self.page_gap_pt)
+            vp_w_f = float(vp_w)
+            cur_y = 24.0
+            max_right = 0.0
+            max_bottom = 0.0
+            for i in range(0, len(pages), 2):
+                pair = pages[i : i + 2]
+                widths = [self.pt_to_px(pg.width) for pg in pair]
+                total_w = sum(widths) + gap_px * (len(pair) - 1)
+                x_px = max(24.0, (vp_w_f - total_w) / 2.0)
+                row_h = 0.0
+                for pg, w_px in zip(pair, widths):
+                    h_px = self.pt_to_px(pg.height)
+                    rect = QRectF(x_px, cur_y, w_px, h_px)
+                    slots.append((rect, rect))
+                    if rect.right() > max_right:
+                        max_right = rect.right()
+                    if rect.bottom() > max_bottom:
+                        max_bottom = rect.bottom()
+                    x_px += w_px + gap_px
+                    row_h = max(row_h, h_px)
+                row_bottom = cur_y + row_h
+                for _pg in pair:
+                    tops.append(cur_y)
+                    bottoms.append(row_bottom)
+                cur_y += row_h + gap_px
+            total_size = QSize(int(math.ceil(max_right + 8.0)), int(math.ceil(max_bottom + 24.0)))
+        else:
+            # PRINT (and any fallback paper mode)
+            gap_px = self.pt_to_px(self.page_gap_pt)
+            max_w = 0.0
+            for page in pages:
+                w_px = self.pt_to_px(page.width) + gutter_px
+                if w_px > max_w:
+                    max_w = w_px
+            total_w_int = int(math.ceil(max_w + 48.0))
+            vp_width = max(float(vp_w), float(total_w_int))
+            cur_y = 33.0  # Top padding aligning page top border (y=33) with baseline captures
+            for page in pages:
+                w_px = self.pt_to_px(page.width)
+                h_px = self.pt_to_px(page.height)
+                x_px = max(0.0, (vp_width - gutter_px - w_px) / 2.0)
+                rect = QRectF(x_px, cur_y, w_px, h_px)
+                slots.append((rect, rect))
+                tops.append(cur_y)
+                bottoms.append(cur_y + h_px)
+                cur_y += h_px + gap_px
+            total_size = QSize(total_w_int, int(math.ceil(cur_y + 24.0)))
+
+        self._page_slots_cache = slots
+        self._page_tops_cache = tops
+        self._page_bottoms_cache = bottoms
+        self._total_canvas_size_cache = total_size
+        self._page_geom_cache_key = key
+
+    def visible_page_indices(self, top_y: float, bottom_y: float) -> list[int]:
+        """Return indices of pages whose vertical canvas span overlaps ``[top_y, bottom_y]``."""
+        self._ensure_page_geom_cache()
+        if not self._page_slots_cache:
+            return []
+        if self.view_mode == ViewMode.WEB:
+            clip = self._page_slots_cache[0][1]
+            if not clip.isEmpty() and clip.bottom() >= top_y and clip.top() <= bottom_y:
+                return [0]
+            return []
+        start = bisect.bisect_left(self._page_bottoms_cache, top_y)
+        end = bisect.bisect_right(self._page_tops_cache, bottom_y)
+        if start >= end:
+            return []
+        return list(range(start, end))
+
     def total_canvas_size(self) -> QSize:
         """Compute the total bounding size (in px) of all pages stacked vertically."""
-        if not self.pagination or not self.pagination.pages:
-            return QSize(800, 600)
-        if self.view_mode in (ViewMode.NORMAL, ViewMode.WEB, ViewMode.READING):
-            slots = [clip for _rect, clip in self.page_slots() if not clip.isEmpty()]
-            right = max(c.right() for c in slots) + 8.0
-            bottom = max(c.bottom() for c in slots) + 24.0
-            return QSize(int(math.ceil(right)), int(math.ceil(bottom)))
-
-        max_w = 0.0
-        total_h = 33.0  # Top padding aligning page top border (y=33) with baseline captures
-        gap_px = self.pt_to_px(self.page_gap_pt)
-        gutter_px = self._comment_gutter_px()
-
-        for page in self.pagination.pages:
-            w_px = self.pt_to_px(page.width) + gutter_px
-            h_px = self.pt_to_px(page.height)
-            if w_px > max_w:
-                max_w = w_px
-            total_h += h_px + gap_px
-
-        total_h += 24.0  # Bottom padding
-        max_w += 48.0  # Horizontal padding
-        return QSize(int(math.ceil(max_w)), int(math.ceil(total_h)))
+        self._ensure_page_geom_cache()
+        return QSize(self._total_canvas_size_cache)
 
     def set_view_mode(self, mode: ViewMode | str) -> None:
         """Switch view display mode (print, normal, web, reading, outline)."""
@@ -417,6 +555,7 @@ class WriterCanvasView(
         leaving_web = self.view_mode == ViewMode.WEB
         leaving_reading = self.view_mode == ViewMode.READING
         self.view_mode = mode
+        self._invalidate_page_geom_cache()
         if leaving_reading and getattr(self, "_zoom_before_reading", None) is not None:
             self.set_zoom(self._zoom_before_reading)
             self._zoom_before_reading = None
@@ -430,6 +569,7 @@ class WriterCanvasView(
             if fit < self._zoom:
                 self._zoom_before_reading = self._zoom
                 self.set_zoom(max(0.1, fit))
+        self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
         self.view_mode_changed.emit(self.view_mode)
@@ -488,62 +628,8 @@ class WriterCanvasView(
         * Web: one page as wide as the window, as tall as its text.
         * Reading: two pages side by side.
         """
-        pages = self.pagination.pages if self.pagination else []
-        out: list[tuple[QRectF, QRectF]] = []
-        if not pages:
-            return out
-        mode = self.view_mode
-        if mode == ViewMode.NORMAL:
-            cur_y = 8.0
-            for page in pages:
-                w_px = self.pt_to_px(page.width)
-                top_px = self.pt_to_px(page.body_top)
-                left_px = self.pt_to_px(page.body_left)
-                body_px = self.pt_to_px(page.body_height)
-                # The left margin collapses too: text starts near the window edge
-                rect = QRectF(12.0 - left_px, cur_y - top_px, w_px, self.pt_to_px(page.height))
-                clip_w = self.pt_to_px(page.body_width) + 24.0
-                out.append((rect, QRectF(0.0, cur_y, clip_w, body_px)))
-                cur_y += body_px
-            return out
-        if mode == ViewMode.WEB:
-            page = pages[0]
-            rect = QRectF(
-                0.0, 0.0, self.pt_to_px(page.width), self.pt_to_px(self._content_height_pt(page))
-            )
-            out.append((rect, rect))
-            for _extra in pages[1:]:
-                out.append((QRectF(), QRectF()))
-            return out
-        gap_px = self.pt_to_px(self.page_gap_pt)
-        if mode == ViewMode.READING:
-            vp_w = float(self.viewport().width())
-            cur_y = 24.0
-            for i in range(0, len(pages), 2):
-                pair = pages[i : i + 2]
-                widths = [self.pt_to_px(pg.width) for pg in pair]
-                total_w = sum(widths) + gap_px * (len(pair) - 1)
-                x_px = max(24.0, (vp_w - total_w) / 2.0)
-                row_h = 0.0
-                for pg, w_px in zip(pair, widths):
-                    h_px = self.pt_to_px(pg.height)
-                    rect = QRectF(x_px, cur_y, w_px, h_px)
-                    out.append((rect, rect))
-                    x_px += w_px + gap_px
-                    row_h = max(row_h, h_px)
-                cur_y += row_h + gap_px
-            return out
-        vp_width = max(float(self.viewport().width()), self._print_canvas_width())
-        gutter_px = self._comment_gutter_px()
-        cur_y = 33.0
-        for page in pages:
-            w_px = self.pt_to_px(page.width)
-            h_px = self.pt_to_px(page.height)
-            x_px = max(0.0, (vp_width - gutter_px - w_px) / 2.0)
-            rect = QRectF(x_px, cur_y, w_px, h_px)
-            out.append((rect, rect))
-            cur_y += h_px + gap_px
-        return out
+        self._ensure_page_geom_cache()
+        return list(self._page_slots_cache)
 
     def _print_canvas_width(self) -> float:
         gutter_px = self._comment_gutter_px()
@@ -552,29 +638,15 @@ class WriterCanvasView(
 
     def page_rect_canvas(self, page_idx: int) -> QRectF:
         """Return the physical QRectF bounding box (in canvas px) of page page_idx."""
-        if not self.pagination or not self.pagination.pages:
+        self._ensure_page_geom_cache()
+        slots = self._page_slots_cache
+        if not slots:
             return QRectF(24, 24, 600, 800)
+        if 0 <= page_idx < len(slots):
+            return QRectF(slots[page_idx][0])
         if self.view_mode in (ViewMode.NORMAL, ViewMode.WEB, ViewMode.READING):
-            slots = self.page_slots()
-            if 0 <= page_idx < len(slots):
-                return slots[page_idx][0]
             return QRectF(24, 24, 600, 800)
-
-        vp_width = max(float(self.viewport().width()), float(self.total_canvas_size().width()))
-        gap_px = self.pt_to_px(self.page_gap_pt)
-        gutter_px = self._comment_gutter_px()
-        cur_y = 33.0
-
-        for idx, page in enumerate(self.pagination.pages):
-            w_px = self.pt_to_px(page.width)
-            h_px = self.pt_to_px(page.height)
-            x_px = max(0.0, (vp_width - gutter_px - w_px) / 2.0)
-
-            if idx == page_idx:
-                return QRectF(x_px, cur_y, w_px, h_px)
-            cur_y += h_px + gap_px
-
-        return QRectF(24, cur_y, 600, 800)
+        return QRectF(24, max(33.0, float(self._total_canvas_size_cache.height() - 24)), 600, 800)
 
     def _update_scroll_ranges(self) -> None:
         total = self.total_canvas_size()
@@ -584,10 +656,13 @@ class WriterCanvasView(
         h_bar = self.horizontalScrollBar()
         v_bar = self.verticalScrollBar()
 
+        step_px = max(24, int(round(48.0 * self._zoom)))
         h_bar.setRange(0, max(0, total.width() - vp_w))
         v_bar.setRange(0, max(0, total.height() - vp_h))
         h_bar.setPageStep(vp_w)
         v_bar.setPageStep(vp_h)
+        h_bar.setSingleStep(step_px)
+        v_bar.setSingleStep(step_px)
 
     def viewport_to_canvas(self, vp_pt: QPoint) -> QPointF:
         """Convert viewport pixel coordinates to virtual canvas coordinates."""
@@ -606,39 +681,40 @@ class WriterCanvasView(
     def viewport_to_doc_coords(self, vp_pt: QPoint) -> tuple[int, QPointF]:
         """Convert viewport coordinates to (page_index, page_relative_point_in_points)."""
         canvas_pt = self.viewport_to_canvas(vp_pt)
-        if not self.pagination or not self.pagination.pages:
+        self._ensure_page_geom_cache()
+        slots = self._page_slots_cache
+        if not slots:
             return 0, QPointF(0.0, 0.0)
 
-        # Check which page rect encloses or is closest to canvas_pt.y
-        best_page = 0
-        min_dist = float("inf")
+        if self.view_mode == ViewMode.WEB:
+            best_page = 0
+        else:
+            cy = canvas_pt.y()
+            idx = bisect.bisect_left(self._page_bottoms_cache, cy)
+            cand_start = max(0, idx - 2)
+            cand_end = min(len(slots), idx + 4)
 
-        slots = (
-            self.page_slots()
-            if self.view_mode in (ViewMode.NORMAL, ViewMode.WEB, ViewMode.READING)
-            else None
-        )
-        for idx in range(len(self.pagination.pages)):
-            rect = self.page_rect_canvas(idx)
-            if slots is not None:
-                rect = slots[idx][1]  # the visible part (Normal stacks text areas only)
+            best_page = 0
+            min_dist = float("inf")
+            for p_idx in range(cand_start, cand_end):
+                rect = slots[p_idx][1]
                 if rect.isEmpty():
                     continue
                 if self.view_mode == ViewMode.READING and not (
                     rect.left() <= canvas_pt.x() <= rect.right()
                 ):
-                    if rect.top() <= canvas_pt.y() <= rect.bottom():
+                    if rect.top() <= cy <= rect.bottom():
                         continue
-            if rect.top() <= canvas_pt.y() <= rect.bottom():
-                best_page = idx
-                min_dist = 0
-                break
-            dist = min(abs(canvas_pt.y() - rect.top()), abs(canvas_pt.y() - rect.bottom()))
-            if dist < min_dist:
-                min_dist = dist
-                best_page = idx
+                if rect.top() <= cy <= rect.bottom():
+                    best_page = p_idx
+                    min_dist = 0.0
+                    break
+                dist = min(abs(cy - rect.top()), abs(cy - rect.bottom()))
+                if dist < min_dist:
+                    min_dist = dist
+                    best_page = p_idx
 
-        rect = self.page_rect_canvas(best_page)
+        rect = slots[best_page][0]
         rel_x_px = canvas_pt.x() - rect.left()
         rel_y_px = canvas_pt.y() - rect.top()
 
@@ -697,6 +773,7 @@ class WriterCanvasView(
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Update scroll ranges and repaginate/repaint upon resize."""
         super().resizeEvent(event)
+        self._invalidate_page_geom_cache()
         if self.view_mode == ViewMode.WEB:
             self._apply_web_width()
         self._update_scroll_ranges()
