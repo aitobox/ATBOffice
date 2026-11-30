@@ -716,22 +716,31 @@ class LedgerWindow(
                 self.btn_fill_color = cp
                 self.btn_fill_color.color_applied.connect(self._apply_fill_color)
 
+        from atboffice.ui.components.toolbar_buttons import wire_toolbar_combo
+
         # Connect combos on formatting toolbar
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
             font_combo = fmt_tb.findChild(QComboBox, "Ledger_FontCombo")
             if font_combo:
-                font_combo.currentTextChanged.connect(self._apply_font_family)
+                self.font_combo = font_combo
+                wire_toolbar_combo(
+                    font_combo, self._apply_font_family, refocus_cb=self.focus_document
+                )
             size_combo = fmt_tb.findChild(QComboBox, "Ledger_SizeCombo")
             if size_combo:
-                size_combo.currentTextChanged.connect(self._apply_font_size)
+                self.size_combo = size_combo
+                wire_toolbar_combo(
+                    size_combo, self._apply_font_size, refocus_cb=self.focus_document
+                )
 
         # Connect zoom combo on standard toolbar
         std_tb = self.toolbars.get("standard")
         if std_tb:
             zoom_combo = std_tb.findChild(QComboBox, "Ledger_ZoomCombo")
             if zoom_combo:
-                zoom_combo.currentTextChanged.connect(self._apply_zoom)
+                self.zoom_combo = zoom_combo
+                wire_toolbar_combo(zoom_combo, self._apply_zoom, refocus_cb=self.focus_document)
                 grid = getattr(self.spreadsheet_view, "grid", None)
                 if grid is not None and hasattr(grid, "zoom_changed"):
                     # Show the active sheet's zoom (a file may open at 75%).

@@ -484,6 +484,18 @@ class WriterView(QWidget):
         self.h_ruler.set_unit(unit)
         self.v_ruler.set_unit(unit)
 
+    def cut(self) -> None:
+        """Cut current canvas selection to clipboard."""
+        self.canvas_view.cut()
+
+    def copy(self) -> None:
+        """Copy current canvas selection to clipboard."""
+        self.canvas_view.copy()
+
+    def paste(self) -> None:
+        """Paste clipboard content into the canvas."""
+        self.canvas_view.paste()
+
     def retranslate_ui(self) -> None:
         """Update localized UI strings."""
         self.tab_selector.retranslate_ui()

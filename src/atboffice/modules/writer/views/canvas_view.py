@@ -165,6 +165,11 @@ class WriterCanvasView(
         self._color_cache: dict[str, Any] = {}
         self._frame_spell_enabled: bool | None = None
 
+        # Transient IME composition state (never written to doc/undo until committed)
+        self._ime_preedit: str = ""
+        self._ime_cursor: int = 0
+        self._ime_target_range: tuple[int, int] | None = None
+
         # Connect controller signals
         self.controller.caret_changed.connect(self._on_caret_changed)
         self.controller.selection_changed.connect(self.viewport().update)
@@ -172,6 +177,8 @@ class WriterCanvasView(
 
         # Setup scroll area and viewport attributes
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
         self.viewport().setMouseTracking(True)
         self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -193,6 +200,9 @@ class WriterCanvasView(
         self._float_sel = None
         self._float_drag = None
         self.hf_edit_kind = None
+        self._ime_preedit = ""
+        self._ime_cursor = 0
+        self._ime_target_range = None
         if self._table_tool is not None:
             self.set_table_tool(None)
         self.doc = doc
@@ -357,6 +367,15 @@ class WriterCanvasView(
     def _on_caret_changed(self) -> None:
         self.caret_moved.emit(self.controller.pos.para_id, self.controller.pos.offset)
         self.viewport().update()
+        from PySide6.QtGui import QGuiApplication
+
+        im = QGuiApplication.inputMethod()
+        if im is not None and self.hasFocus():
+            im.update(
+                Qt.InputMethodQuery.ImCursorRectangle
+                | Qt.InputMethodQuery.ImSurroundingText
+                | Qt.InputMethodQuery.ImCursorPosition
+            )
 
     # -----------------------------------------------------------------------
     # Coordinate Conversion Helpers

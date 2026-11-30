@@ -407,36 +407,40 @@ def test_suite_theme_dialog_cards_and_switching(qtbot):
     from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
 
     settings = get_app_settings()
-    dlg = SuiteThemeDialog()
-    qtbot.addWidget(dlg)
+    prev_theme = settings.get_value("theme/active_theme", "blue")
+    try:
+        dlg = SuiteThemeDialog()
+        qtbot.addWidget(dlg)
 
-    # Must contain exactly the 3 VibeOffice suite looks
-    assert len(dlg.cards) == 3
-    for key in ("classic", "paper", "paper2016"):
-        assert key in dlg.cards
-        assert dlg.cards[key].preview is not None
-        assert dlg.cards[key].lbl_title.text() != ""
+        # Must contain exactly the 3 VibeOffice suite looks
+        assert len(dlg.cards) == 3
+        for key in ("classic", "paper", "paper2016"):
+            assert key in dlg.cards
+            assert dlg.cards[key].preview is not None
+            assert dlg.cards[key].lbl_title.text() != ""
 
-    # Select Paper
-    if hasattr(dlg.cards["paper"], "click"):
-        dlg.cards["paper"].click()
-    else:
-        dlg._on_card_selected("paper")
-    assert dlg.selected_theme == "paper"
-    assert dlg.cards["paper"].is_selected is True
-    assert dlg.cards["classic"].is_selected is False
-    assert settings.get_value("theme/active_theme") == "paper"
+        # Select Paper
+        if hasattr(dlg.cards["paper"], "click"):
+            dlg.cards["paper"].click()
+        else:
+            dlg._on_card_selected("paper")
+        assert dlg.selected_theme == "paper"
+        assert dlg.cards["paper"].is_selected is True
+        assert dlg.cards["classic"].is_selected is False
+        assert settings.get_value("theme/active_theme") == "paper"
 
-    # Select Paper 2016 Ribbon
-    dlg._on_card_selected("paper2016")
-    assert dlg.selected_theme == "paper2016"
-    assert dlg.cards["paper2016"].is_selected is True
-    assert settings.get_value("theme/active_theme") == "paper2016"
+        # Select Paper 2016 Ribbon
+        dlg._on_card_selected("paper2016")
+        assert dlg.selected_theme == "paper2016"
+        assert dlg.cards["paper2016"].is_selected is True
+        assert settings.get_value("theme/active_theme") == "paper2016"
 
-    # Verify ThemeDialog(mode="suite") also produces 3 cards
-    suite_dlg = ThemeDialog(mode="suite")
-    qtbot.addWidget(suite_dlg)
-    assert len(suite_dlg.cards) == 3
+        # Verify ThemeDialog(mode="suite") also produces 3 cards
+        suite_dlg = ThemeDialog(mode="suite")
+        qtbot.addWidget(suite_dlg)
+        assert len(suite_dlg.cards) == 3
+    finally:
+        settings.set_value("theme/active_theme", prev_theme)
 
 
 def test_update_dialog_init_and_actions(qtbot):

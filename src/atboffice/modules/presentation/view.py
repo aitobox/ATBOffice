@@ -102,6 +102,18 @@ class PresentationView(QWidget):
         """Access the NotesMasterView instance."""
         return getattr(self.workspace, "notes_master_view", None)
 
+    def cut(self) -> None:
+        """Delegate cut action to the active canvas view."""
+        self.canvas_view.cut()
+
+    def copy(self) -> None:
+        """Delegate copy action to the active canvas view."""
+        self.canvas_view.copy()
+
+    def paste(self) -> None:
+        """Delegate paste action to the active canvas view."""
+        self.canvas_view.paste()
+
     def retranslate_ui(self) -> None:
         """Retranslate presentation UI controls."""
         self.setWindowTitle(safe_tr("演示文稿"))

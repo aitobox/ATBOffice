@@ -1252,6 +1252,8 @@ class RibbonBar(QWidget):
         return True
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if not self.isVisible():
+            return super().eventFilter(obj, event)
         et = event.type()
         if et == QEvent.Type.MouseButtonDblClick and obj in self._tab_buttons.values():
             self.collapse()
@@ -1391,7 +1393,14 @@ def make_mirrored_combo(
     else:
         combo.setEditable(True)
 
-    combo.currentTextChanged.connect(on_change)
+    from atboffice.ui.components.toolbar_buttons import wire_toolbar_combo
+
+    def _refocus() -> None:
+        win = combo.window()
+        if win is not None and hasattr(win, "focus_document"):
+            win.focus_document()
+
+    wire_toolbar_combo(combo, on_change, refocus_cb=_refocus)
     return combo
 
 

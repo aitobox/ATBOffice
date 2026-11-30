@@ -873,22 +873,50 @@ class LecternWindow(BaseOfficeWindow):
         self.set_modified(True)
 
     def toggle_numbering(self) -> None:
-        """Toggle numbering on active text."""
+        """Toggle numbering on active text or selected shapes."""
+        from atboffice.modules.presentation.views.text_editor import PROP_BULLET_TYPE
+
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.set_bullet_type("number")
+                    ed = item._text_editor
+                    cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
+                    ed.set_bullet_type("none" if cur == "num" else "num")
+                elif getattr(item, "model", None) and item.model.text:
+                    paras = item.model.text.paragraphs
+                    all_num = bool(paras) and all(
+                        isinstance(p.props.get("bu"), dict) and p.props["bu"].get("t") == "num"
+                        for p in paras
+                    )
+                    for p in paras:
+                        p.props["bu"] = {"t": "none"} if all_num else {"t": "num"}
+                    item.update()
         self.set_modified(True)
+        self._sync_toolbar_states()
 
     def toggle_bullets(self) -> None:
-        """Toggle bullets on active text."""
+        """Toggle bullets on active text or selected shapes."""
+        from atboffice.modules.presentation.views.text_editor import PROP_BULLET_TYPE
+
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.set_bullet_type("bullet")
+                    ed = item._text_editor
+                    cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
+                    ed.set_bullet_type("none" if cur == "char" else "char")
+                elif getattr(item, "model", None) and item.model.text:
+                    paras = item.model.text.paragraphs
+                    all_char = bool(paras) and all(
+                        isinstance(p.props.get("bu"), dict) and p.props["bu"].get("t") == "char"
+                        for p in paras
+                    )
+                    for p in paras:
+                        p.props["bu"] = {"t": "none"} if all_char else {"t": "char", "ch": "•"}
+                    item.update()
         self.set_modified(True)
+        self._sync_toolbar_states()
 
     def promote_indent(self) -> None:
         """Promote text outline level / decrease indent."""
@@ -910,14 +938,14 @@ class LecternWindow(BaseOfficeWindow):
 
     def set_paragraph_align(self, align_str: str) -> None:
         """Set paragraph alignment on active text."""
+        code_map = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
+        code = code_map.get(align_str, align_str)
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.set_alignment(align_str)
+                    item._text_editor.set_alignment(code)
                 elif getattr(item, "model", None) and item.model.text:
-                    code_map = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
-                    code = code_map.get(align_str, "l")
                     for p in item.model.text.paragraphs:
                         p.props["algn"] = code
                     item.update()
@@ -1230,7 +1258,16 @@ class LecternWindow(BaseOfficeWindow):
     def toggle_picture_crop(self) -> None:
         shape = self._get_active_picture_shape()
         if shape:
-            shape.crop = not getattr(shape, "crop", False)
+            # Keep shape.crop strictly dict[str, float] | None for OOXML round-trip safety.
+            if isinstance(shape.crop, dict) and any(float(v) != 0.0 for v in shape.crop.values()):
+                shape.crop = None
+            else:
+                shape.crop = {"l": 0.05, "t": 0.05, "r": 0.05, "b": 0.05}
+            ws = getattr(self.presentation_view, "workspace", None)
+            if ws and ws.scene:
+                item = ws.scene.get_shape_item(shape.id)
+                if item is not None:
+                    item.update()
             self.show_status_message(safe_tr("裁剪图片"))
             self.set_modified(True)
 
@@ -1804,18 +1841,24 @@ class LecternWindow(BaseOfficeWindow):
 
     def _wire_toolbar_widgets(self) -> None:
         """Connect toolbar combo boxes, color pickers, and menus."""
+        from atboffice.ui.components.toolbar_buttons import wire_toolbar_combo
+
         # 1. Formatting toolbar widgets
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
             font_combo = fmt_tb.findChild(QComboBox, "Lectern_FontCombo")
             if font_combo:
                 self.font_combo = font_combo
-                font_combo.currentTextChanged.connect(self._on_font_combo_changed)
+                wire_toolbar_combo(
+                    font_combo, self._on_font_combo_changed, refocus_cb=self.focus_document
+                )
 
             size_combo = fmt_tb.findChild(QComboBox, "Lectern_SizeCombo")
             if size_combo:
                 self.size_combo = size_combo
-                size_combo.currentTextChanged.connect(self._on_size_combo_changed)
+                wire_toolbar_combo(
+                    size_combo, self._on_size_combo_changed, refocus_cb=self.focus_document
+                )
 
             font_color_btn = fmt_tb.findChild(ColorPickerButton, "Lectern_FontColorBtn")
             if font_color_btn:
@@ -1828,7 +1871,9 @@ class LecternWindow(BaseOfficeWindow):
             zoom_combo = std_tb.findChild(QComboBox, "Lectern_ZoomCombo")
             if zoom_combo:
                 self.zoom_combo = zoom_combo
-                zoom_combo.currentTextChanged.connect(self._on_zoom_combo_changed)
+                wire_toolbar_combo(
+                    zoom_combo, self._on_zoom_combo_changed, refocus_cb=self.focus_document
+                )
 
         # 3. Drawing toolbar color pickers
         draw_tb = self.toolbars.get("drawing")
@@ -2366,6 +2411,18 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         return getattr(ws, "canvas_view", None)
 
+    def focus_document(self) -> None:
+        """Return focus to the active shape text editor if open, else the slide canvas."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        canvas = getattr(ws, "canvas_view", None)
+        if canvas is not None and canvas.isVisible():
+            ed = canvas._active_text_editor() if hasattr(canvas, "_active_text_editor") else None
+            canvas.setFocus()
+            if ed is not None:
+                ed.setFocus()
+            return
+        super().focus_document()
+
     def undo_service(self) -> Any | None:
         history = getattr(self, "history", None)
         return history.service if history is not None else None
@@ -2620,8 +2677,14 @@ class LecternWindow(BaseOfficeWindow):
 
     def add_new_slide(self) -> None:
         """Create and append a blank slide to the active presentation."""
-        new_slide = self.presentation_view.presentation.add_slide()
+        pres = self.presentation_view.presentation
+        new_slide = pres.add_slide()
         self.presentation_view.load_slide(new_slide)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws._refresh_thumbnails()
+            if hasattr(ws, "outline_editor"):
+                ws.outline_editor.reload(pres)
         self.set_modified(True)
 
     def start_slideshow(self) -> None:

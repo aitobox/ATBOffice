@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -111,6 +112,11 @@ class InCellEditor(QLineEdit):
             event.accept()
             return
 
+        if key == Qt.Key.Key_Backtab:
+            self.commit_and_move_requested.emit(0, -1)
+            event.accept()
+            return
+
         if key == Qt.Key.Key_Escape:
             self.cancel_requested.emit()
             event.accept()
@@ -209,6 +215,8 @@ class EditorController(QObject):
         c: int,
         mode: EditorMode = EditorMode.EDIT,
         initial_text: str | None = None,
+        *,
+        focus_in_cell: bool = True,
     ) -> None:
         """Activate editing on cell (r, c)."""
         if self.is_active:
@@ -241,11 +249,9 @@ class EditorController(QObject):
         self.mode = mode
         self.reposition_editor()
         self.in_cell_editor.show()
-        self.in_cell_editor.setFocus()
-        if mode == EditorMode.EDIT:
-            self.in_cell_editor.selectAll()
-        else:
-            self.in_cell_editor.setCursorPosition(len(edit_text))
+        if focus_in_cell:
+            self.in_cell_editor.setFocus()
+        self.in_cell_editor.setCursorPosition(len(edit_text))
 
         self.mode = mode
         if self._is_formula(edit_text) and self._operand_at():
@@ -373,8 +379,8 @@ class EditorController(QObject):
             return self._commit()
 
     def _commit(self) -> bool:
-
-        text = self.in_cell_editor.text().strip()
+        raw_text = self.in_cell_editor.text()
+        text = raw_text.strip()
         r, c = self.active_row, self.active_col
         if not getattr(self, "_array_entry", False):
             arrays = getattr(self.model, "extra", {}).get("_array_formulas")
@@ -420,9 +426,9 @@ class EditorController(QObject):
                 cell.formula = formula_body
                 cell.value = val
         else:
-            # Literal value
-            parsed_val: Any = text
-            if text == "":
+            # Literal value (preserve intentional whitespace on strings)
+            parsed_val: Any = raw_text
+            if raw_text == "":
                 parsed_val = None
             elif text.upper() == "TRUE":
                 parsed_val = True
@@ -435,7 +441,7 @@ class EditorController(QObject):
                     else:
                         parsed_val = int(text)
                 except ValueError:
-                    parsed_val = text
+                    parsed_val = raw_text
 
         # Validate candidate value against active data validation rule
         candidate_val = val if text.startswith("=") else parsed_val
@@ -493,14 +499,27 @@ class EditorController(QObject):
                 # If cell has rich_runs and user commits unchanged text, preserve rich_runs
                 if cell.rich_runs is not None:
                     runs_text = "".join(r.text for r in cell.rich_runs)
-                    if text != runs_text and text != str(cell.value) and text != self.original_text:
+                    if (
+                        raw_text != runs_text
+                        and raw_text != str(cell.value)
+                        and raw_text != self.original_text
+                    ):
                         cell.rich_runs = None
                 cell.value = parsed_val
                 cell.formula = None
                 cell.spill_origin = None  # typed over a spill: blocks it (#SPILL!)
 
+        wb = getattr(self.viewport, "workbook", None)
+        if wb is not None and hasattr(wb, "recalculate"):
+            try:
+                wb.recalculate()
+            except Exception:
+                logging.getLogger(__name__).exception("Workbook recalculate failed after commit")
+        if hasattr(self.viewport, "mark_dirty"):
+            self.viewport.mark_dirty()
+
         self._end_edit()
-        self.cell_committed.emit(r, c, text)
+        self.cell_committed.emit(r, c, raw_text)
         self.viewport.viewport().update()
         return True
 
@@ -670,7 +689,7 @@ class EditorController(QObject):
             return
         if not self.is_active:
             r, c = self.selection.active_cell
-            self.begin_edit(r, c, mode=EditorMode.EDIT, initial_text=text)
+            self.begin_edit(r, c, mode=EditorMode.EDIT, initial_text=text, focus_in_cell=False)
             return
 
         self._point_len = 0

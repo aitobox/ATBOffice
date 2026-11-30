@@ -268,9 +268,12 @@ class CanvasPaintMixin:
             if self.show_formatting_marks:
                 self._paint_formatting_marks(painter, visible_indices=visible_indices)
 
-            # 6. Paint Blinking Caret
-            if self.hasFocus() and self.controller.caret_visible:
-                self._paint_caret(painter)
+            # 6. Paint Blinking Caret or Active IME Preedit Composition
+            if self.hasFocus():
+                if getattr(self, "_ime_preedit", ""):
+                    self._paint_ime_preedit(painter)
+                elif self.controller.caret_visible:
+                    self._paint_caret(painter)
 
             # 7. Paint Table Resize Guide Line
             if self._resizing_table and self._resize_guide_pos and self._resize_info:
@@ -976,84 +979,125 @@ class CanvasPaintMixin:
             self._print_font_metrics_cache = None
             (self.pt_to_px_ratio, self._zoom, self._printing, self._print_device) = saved
 
+    def _paint_para_selection_lines(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        para: Any,
+        lines: list[Any],
+        origin_x_pt: float,
+        origin_y_pt: float,
+        order_s: int,
+        order_e: int,
+        start_offset: int,
+        end_offset: int,
+    ) -> None:
+        inf = info(self.doc, para.id)
+        if not inf or "p" not in inf:
+            return
+        p_order = inf["p"]._o
+        if p_order < order_s or p_order > order_e:
+            return
+        p_len = plen(para)
+        sel_start_in_p = start_offset if p_order == order_s else 0
+        sel_end_in_p = end_offset if p_order == order_e else p_len
+
+        for line in lines:
+            if not line.portions:
+                continue
+            l_start = line.portions[0].char_offset
+            l_end = line.portions[-1].char_offset + line.portions[-1].length
+            inter_start = max(l_start, sel_start_in_p)
+            inter_end = min(l_end, sel_end_in_p)
+            if inter_start < inter_end:
+                x1 = origin_x_pt + line.indent_left
+                for po in line.portions:
+                    if inter_start >= po.char_offset + po.length:
+                        x1 += po.width
+                    else:
+                        sub = max(0, inter_start - po.char_offset)
+                        x1 += measure_text_width(
+                            po.text[:sub],
+                            po.font_size,
+                            po.font_family,
+                            bold=getattr(po, "bold", False),
+                            italic=getattr(po, "italic", False),
+                        )
+                        break
+
+                x2 = origin_x_pt + line.indent_left
+                for po in line.portions:
+                    if inter_end >= po.char_offset + po.length:
+                        x2 += po.width
+                    else:
+                        sub = max(0, inter_end - po.char_offset)
+                        x2 += measure_text_width(
+                            po.text[:sub],
+                            po.font_size,
+                            po.font_family,
+                            bold=getattr(po, "bold", False),
+                            italic=getattr(po, "italic", False),
+                        )
+                        break
+
+                rect_x = page_rect.left() + self.pt_to_px(x1)
+                rect_y = page_rect.top() + self.pt_to_px(origin_y_pt + line.top)
+                rect_w = max(4.0, self.pt_to_px(x2 - x1))
+                rect_h = self.pt_to_px(max(line.height, 14.0))
+                painter.fillRect(QRectF(rect_x, rect_y, rect_w, rect_h), COLOR_SELECTION)
+
     def _paint_selection(
         self, painter: QPainter, page_idx: int, page_rect: QRectF, page: Page
     ) -> None:
-        """Render selection highlight rects for active text selection."""
+        """Render selection highlight rects for active text selection (including tables)."""
         sel = self.controller.selection
         if sel.is_collapsed:
             return
 
         start, end = sel.ordered_range(self.doc)
+        inf_s = info(self.doc, start.para_id)
+        inf_e = info(self.doc, end.para_id)
+        order_s = inf_s["p"]._o if inf_s and "p" in inf_s else 0
+        order_e = inf_e["p"]._o if inf_e and "p" in inf_e else 0
+
+        from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
 
         for reg in page.regions:
             for col in reg.columns:
                 for frag in col.fragments:
-                    if frag.paragraph is None:
-                        continue
-                    pid = frag.paragraph.id
-                    inf = info(self.doc, pid)
-                    if not inf or "p" not in inf:
-                        continue
-                    p_order = inf["p"]._o
-
-                    inf_s = info(self.doc, start.para_id)
-                    inf_e = info(self.doc, end.para_id)
-                    order_s = inf_s["p"]._o if inf_s and "p" in inf_s else 0
-                    order_e = inf_e["p"]._o if inf_e and "p" in inf_e else 0
-
-                    # Check if paragraph is within selection range
-                    if p_order < order_s or p_order > order_e:
-                        continue
-
-                    p_len = plen(frag.paragraph)
-                    sel_start_in_p = start.offset if p_order == order_s else 0
-                    sel_end_in_p = end.offset if p_order == order_e else p_len
-
                     frag_top = page.body_top + col.top + frag.top
-                    for line in frag.lines:
-                        if not line.portions:
-                            continue
-                        l_start = line.portions[0].char_offset
-                        l_end = line.portions[-1].char_offset + line.portions[-1].length
-
-                        # Check line overlap with paragraph selection
-                        inter_start = max(l_start, sel_start_in_p)
-                        inter_end = min(l_end, sel_end_in_p)
-
-                        if inter_start < inter_end:
-                            # Calculate x coordinates of selection on this line
-                            x1 = page.body_left + col.left + line.indent_left
-                            for po in line.portions:
-                                if inter_start >= po.char_offset + po.length:
-                                    x1 += po.width
-                                else:
-                                    sub = max(0, inter_start - po.char_offset)
-                                    x1 += measure_text_width(
-                                        po.text[:sub], po.font_size, po.font_family
-                                    )
-                                    break
-
-                            x2 = page.body_left + col.left + line.indent_left
-                            for po in line.portions:
-                                if inter_end >= po.char_offset + po.length:
-                                    x2 += po.width
-                                else:
-                                    sub = max(0, inter_end - po.char_offset)
-                                    x2 += measure_text_width(
-                                        po.text[:sub], po.font_size, po.font_family
-                                    )
-                                    break
-
-                            rect_x = page_rect.left() + self.pt_to_px(x1)
-                            rect_y = page_rect.top() + self.pt_to_px(frag_top + line.top)
-                            rect_w = max(4.0, self.pt_to_px(x2 - x1))
-                            rect_h = self.pt_to_px(max(line.height, 14.0))
-
-                            painter.fillRect(
-                                QRectF(rect_x, rect_y, rect_w, rect_h),
-                                COLOR_SELECTION,
-                            )
+                    if frag.paragraph is None:
+                        if frag.table_layout is not None:
+                            tl = frag.table_layout
+                            frag_x = page.body_left + col.left + tl.x
+                            for t_para, playout, p_top, cell_inner_x in iter_table_paragraphs(
+                                tl, frag_x, frag_top
+                            ):
+                                self._paint_para_selection_lines(
+                                    painter,
+                                    page_rect,
+                                    t_para,
+                                    playout.lines,
+                                    cell_inner_x,
+                                    p_top,
+                                    order_s,
+                                    order_e,
+                                    start.offset,
+                                    end.offset,
+                                )
+                        continue
+                    self._paint_para_selection_lines(
+                        painter,
+                        page_rect,
+                        frag.paragraph,
+                        frag.lines,
+                        page.body_left + col.left,
+                        frag_top,
+                        order_s,
+                        order_e,
+                        start.offset,
+                        end.offset,
+                    )
 
     def _paint_formatting_marks(
         self,
@@ -1111,6 +1155,54 @@ class CanvasPaintMixin:
             mark_font.setPixelSize(max(6, int(h * 0.8)))
             painter.setFont(mark_font)
             painter.drawText(QPointF(x, y + h * 0.8), "\u00b6")
+        painter.restore()
+
+    def _paint_ime_preedit(self, painter: QPainter) -> None:
+        """Render active IME composition string inline with underlines and sub-caret."""
+        preedit = getattr(self, "_ime_preedit", "")
+        if not preedit:
+            return
+        page_idx, pt_page, h_pt = self.controller.pos_to_canvas(self.controller.pos)
+        page_rect = self.page_rect_canvas(page_idx)
+        scroll_x = self.horizontalScrollBar().value()
+        scroll_y = self.verticalScrollBar().value()
+
+        x = page_rect.left() - scroll_x + self.pt_to_px(pt_page.x())
+        y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
+        h = max(12.0, self.pt_to_px(h_pt))
+
+        font = self._active_ime_font(preedit)
+        fm = QFontMetricsF(font)
+        preedit_w = max(4.0, fm.horizontalAdvance(preedit))
+        box_h = max(h, fm.height())
+
+        painter.save()
+        painter.fillRect(QRectF(x, y, preedit_w + 2.0, box_h), COLOR_PAGE_PAPER)
+        painter.setFont(font)
+        painter.setPen(QColor(20, 20, 20))
+        baseline_y = y + min(box_h - fm.descent(), fm.ascent())
+        painter.drawText(QPointF(x, baseline_y), preedit)
+
+        underline_y = min(y + box_h - 1.0, baseline_y + 2.0)
+        base_pen = QPen(QColor(60, 60, 60), 1.0, Qt.PenStyle.DotLine)
+        painter.setPen(base_pen)
+        painter.drawLine(QPointF(x, underline_y), QPointF(x + preedit_w, underline_y))
+
+        target = getattr(self, "_ime_target_range", None)
+        if target is not None:
+            t_start, t_len = target
+            t_start = max(0, min(len(preedit), t_start))
+            t_end = max(t_start, min(len(preedit), t_start + t_len))
+            if t_end > t_start:
+                tx1 = x + fm.horizontalAdvance(preedit[:t_start])
+                tx2 = x + fm.horizontalAdvance(preedit[:t_end])
+                painter.setPen(QPen(QColor(0, 82, 204), 2.0, Qt.PenStyle.SolidLine))
+                painter.drawLine(QPointF(tx1, underline_y), QPointF(tx2, underline_y))
+
+        cursor_idx = max(0, min(len(preedit), getattr(self, "_ime_cursor", len(preedit))))
+        cx = x + fm.horizontalAdvance(preedit[:cursor_idx])
+        painter.setPen(QPen(COLOR_CARET, 1.5))
+        painter.drawLine(QPointF(cx, y), QPointF(cx, y + box_h))
         painter.restore()
 
     def _paint_caret(self, painter: QPainter) -> None:
