@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Interactive horizontal and vertical rulers facade for Quire word processing.
 
 Splits ruler features into focused components in ``atboffice.modules.writer.views.rulers``:

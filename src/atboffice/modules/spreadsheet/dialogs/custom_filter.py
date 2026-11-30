@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 classic Custom AutoFilter dialog (自定义自动筛选方式)."""
 
 from __future__ import annotations

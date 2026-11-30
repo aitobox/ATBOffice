@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #376: DATE/TIME fields and date controls keep their stored value on load."""
 
 from __future__ import annotations

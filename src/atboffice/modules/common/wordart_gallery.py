@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """WordArt (LettersArt) gallery, 30 classic styles, and curved bezier text deformations."""
 
 from __future__ import annotations

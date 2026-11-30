@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for Quire screen canvas header/footer rendering and dynamic fields (Issue #309)."""
 
 from __future__ import annotations

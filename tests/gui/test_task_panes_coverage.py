@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI coverage tests for Office 2003 Task Panes across Quire, Ledger, and Lectern.
 
 Verifies:

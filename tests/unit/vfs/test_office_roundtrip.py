@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Real Office XLSX Corpus & Roundtrip Suite (Tier 3 Regression).
 
 Reference: .vibeoffice/tests/ledger/roundtrip.js

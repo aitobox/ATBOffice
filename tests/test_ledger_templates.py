@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and GUI tests for Ledger built-in spreadsheet templates.
 
 Verifies alignment with .vibeoffice/public/ledger/js/panes.js for all 8 templates:

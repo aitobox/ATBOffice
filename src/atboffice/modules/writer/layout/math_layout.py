@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Mathematical layout and vector typography engine for Quire word processor.
 
 Calculates bounding boxes, ascents, descents, and baselines for Office Math (OMML)

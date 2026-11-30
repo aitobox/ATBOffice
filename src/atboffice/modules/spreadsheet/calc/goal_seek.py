@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger Goal Seek (单变量求解) numerical solver and reference parser."""
 
 from __future__ import annotations

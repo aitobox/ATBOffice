@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """The status bar shared by Quire, Ledger and Lectern.
 
 It keeps the Office 2003 layout: a message area that stretches on the left and

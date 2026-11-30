@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger spreadsheet formula calculation and parsing subpackage."""
 
 from atboffice.modules.spreadsheet.calc.audit_tracer import (

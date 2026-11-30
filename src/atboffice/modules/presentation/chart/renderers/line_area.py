@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Renderer for Line and Area charts (Standard, Markers, Stacked, 100% Stacked)."""
 
 from __future__ import annotations

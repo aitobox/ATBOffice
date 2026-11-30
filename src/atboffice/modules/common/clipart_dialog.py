@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Clipart gallery dialog and built-in vector drawings (64x64) for Quire, Lectern, and Ledger."""
 
 from __future__ import annotations

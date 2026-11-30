@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 97-2003 (.xls) binary workbook reader for ATBOffice Ledger.
 
 Leverages Python's mature, pure-Python xlrd ecosystem to read multi-worksheet

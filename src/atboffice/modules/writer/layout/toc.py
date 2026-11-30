@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Automated Table of Contents (TOC) generator and updater for Quire (Word 2003 port).
 
 Scans heading paragraphs and outline levels, creates hidden target bookmarks (_Toc...),

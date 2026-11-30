@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for Issue #418: XLS corpus expectations reflect real import results.
 
 23 of the 25 checked-in .xls fixtures import (22 BIFF8 read-only, 1 SpreadsheetML XML

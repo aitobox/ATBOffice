@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """TDD unit and integration tests for three-module toolbar baseline parity and 1:1 control audit.
 
 Verifies:

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI and unit test suite for Phase 9 Office Clipboard Task Pane and Command Search Box.
 
 Tests:

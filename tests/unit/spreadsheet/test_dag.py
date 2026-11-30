@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for DAG dependency tracking, three-color cycle detection, and topological sorting."""
 
 from atboffice.modules.spreadsheet.calc.dag import (

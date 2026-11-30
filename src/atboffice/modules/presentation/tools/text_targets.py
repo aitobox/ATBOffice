@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Walk every editable paragraph of a presentation (shapes, groups, table cells, notes).
 
 Find/Replace and Spelling both address text as ``(slide_idx, owner_key, para_idx)``:

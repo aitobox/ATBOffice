@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger grid zoom: painting, hit testing, editing and drawings honour the view zoom.
 
 Grid geometry stays in unzoomed pixels and is scaled once at the paint/input

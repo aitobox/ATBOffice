@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Modern Dynamic Array and lookup/reference worksheet functions for Ledger."""
 
 from __future__ import annotations

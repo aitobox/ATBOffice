@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Slide Show HUD (全屏放映浮动交互控制条) for Lectern presentations.
 
 Provides:

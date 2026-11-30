@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Background and Fill Effects dialogs for Lectern presentations.
 
 Replicates classic Office 2003 / .vibeoffice background formatting:

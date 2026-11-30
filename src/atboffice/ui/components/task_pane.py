@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unified TaskPaneDock component for Office 2003 suites (Quire, Ledger, Lectern).
 
 Provides a standardized QDockWidget container featuring a classic Office 2003 header

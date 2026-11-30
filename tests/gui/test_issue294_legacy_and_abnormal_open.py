@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for Issue #294:
 - XLS read-only save constraint after import (never overwrite .xls with 0-byte or invalid data)
 - Corrupt .xls accurate error dialog (corrupt critical error instead of unsupported warning)

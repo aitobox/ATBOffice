@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Enhanced Metafile (EMF) 32-bit binary stream parser."""
 
 from __future__ import annotations

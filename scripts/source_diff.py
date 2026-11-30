@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """source_diff.py: AST static scanner for ATBOffice.
 
 Inspects source code under src/atboffice/ for:

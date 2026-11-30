@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for Quire Table models, layout, and multi-page pagination."""
 
 from atboffice.modules.writer.layout.pagination import paginate_document

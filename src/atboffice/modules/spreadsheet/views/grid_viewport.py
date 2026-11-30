@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Virtualized custom-painted spreadsheet grid viewport based on QAbstractScrollArea."""
 
 from __future__ import annotations

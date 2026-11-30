@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for shell window Find & Replace integration."""
 
 from atboffice.modules.spreadsheet.models.sheet_model import CellData

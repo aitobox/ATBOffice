@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Lectern: mc:AlternateContent resolution, OMML math text and AC round trip (issue #377)."""
 
 from __future__ import annotations

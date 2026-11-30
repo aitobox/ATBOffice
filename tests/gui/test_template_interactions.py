@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """End-to-end GUI tests for StartCenter and TaskPane template interactions."""
 
 from unittest.mock import patch

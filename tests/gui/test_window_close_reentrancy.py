@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and integration tests for window close re-entrancy prevention and lifecycle cleanup."""
 
 from __future__ import annotations

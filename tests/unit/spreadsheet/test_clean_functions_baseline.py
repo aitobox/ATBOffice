@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Precision baseline tests for 519 functions against clean-functions.baseline.json."""
 
 from __future__ import annotations

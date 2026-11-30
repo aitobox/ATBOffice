@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Read Excel tables (``xl/tables/table*.xml``) and custom ``<tableStyles>``.
 
 Port of ``ledger/js/xlsx-read.js`` ``readTable`` and the ``tableStyles`` branch of

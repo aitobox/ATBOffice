@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 7 DOCX Strict and complex structure rendering verification.
 
 Covers TASK-705 (Issue #239):

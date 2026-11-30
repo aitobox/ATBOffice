@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Insert Function (fx) Wizard and Function Arguments Dialog.
 
 Excel 2003-style two-step formula authoring wizard:

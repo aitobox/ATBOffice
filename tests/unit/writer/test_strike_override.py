@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """A run can explicitly switch off strike formatting inherited from a style."""
 
 from __future__ import annotations

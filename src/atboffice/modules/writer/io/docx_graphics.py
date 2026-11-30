@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """WordprocessingML graphic frames: charts (``c:chart``) and SmartArt (``dgm:relIds``).
 
 Charts are parsed with the shared presentation chart reader into a :class:`ChartItem`.

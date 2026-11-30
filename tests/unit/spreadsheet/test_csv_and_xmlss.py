@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and GUI tests for CSV / TXT import wizard and XML Spreadsheet 2003 I/O."""
 
 from atboffice.modules.spreadsheet.dialogs.text_import_wizard import TextImportWizard

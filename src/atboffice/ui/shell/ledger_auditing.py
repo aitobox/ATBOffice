@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger window: formula auditing, comments, validation, Watch Window and task panes."""
 
 from __future__ import annotations

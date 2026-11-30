@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Document-model operations behind Quire's dialogs and toolbar commands.
 
 Each function mutates ``canvas.doc`` at the caret. Callers wrap them in

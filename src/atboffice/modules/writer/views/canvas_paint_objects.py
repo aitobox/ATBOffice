@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Writer canvas painting of objects: pictures, charts, shapes, tables, comments, headers."""
 
 from __future__ import annotations

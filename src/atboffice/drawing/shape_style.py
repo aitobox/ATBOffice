@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Qt-free DrawingML shape style resolution shared by the document readers.
 
 Turns a shape's ``spPr`` and its ``style`` references (``a:lnRef``, ``a:fillRef``,

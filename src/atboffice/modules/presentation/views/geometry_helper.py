@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Geometry path and adjustment handle helpers for Lectern AutoShapes."""
 
 from __future__ import annotations

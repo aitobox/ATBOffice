@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Thumbnails (页面缩略图) navigation pane for Quire (Word 2003 port)."""
 
 from __future__ import annotations

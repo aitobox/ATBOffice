@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Slide Transition task pane for Lectern presentation editor.
 
 Ported from PowerPoint 2003 and .vibeoffice/public/lectern/js/panes.js.

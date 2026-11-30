@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and integration tests for MacMenuBar 9-menu Office 2003 system and ActionRegistry sync."""
 
 import pytest

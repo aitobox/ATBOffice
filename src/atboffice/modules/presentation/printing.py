@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Lectern printing: Slides, Handouts (1/2/3/4/6/9), Notes Pages and Outline View."""
 
 from __future__ import annotations

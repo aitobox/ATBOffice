@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Phase 9 Excel Paste Special dialog semantics and execution engine.
 
 Covers Issue #339:

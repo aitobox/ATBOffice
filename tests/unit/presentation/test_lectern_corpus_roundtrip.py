@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tier 3 Regression Suite: Real PPTX Corpus & Lossless Roundtrip Matrix for Lectern.
 
 References:

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Declarative lazy Paper 2016 Ribbon engine for ATBOffice editors.
 
 Provides a strictly lazy Ribbon chrome over ``ActionRegistry`` commands,

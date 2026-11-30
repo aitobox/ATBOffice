@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Lectern dedicated presentation window with PowerPoint 2003 Luna menus and toolbar cluster."""
 
 from __future__ import annotations

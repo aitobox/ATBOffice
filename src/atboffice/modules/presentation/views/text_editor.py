@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """In-place rich text editor, outline list indent, and Text AutoFit for Lectern shapes."""
 
 from __future__ import annotations

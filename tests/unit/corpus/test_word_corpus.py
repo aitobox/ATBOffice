@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Word Corpus Compatibility and Loss-Audit Regression Suite.
 
 Tests roundtrip loading, saving, and ECMA-376 feature preservation across

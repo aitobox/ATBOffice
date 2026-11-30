@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Pure Python Open Packaging Conventions (OPC) XLSX writer for ATBOffice Ledger."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Bundled metric-compatible fonts and Office-face substitutions.
 
 Port of the original's ``public/fonts`` + ``common/core.js`` font stacks: Carlito (Calibri),

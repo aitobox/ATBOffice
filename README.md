@@ -107,6 +107,21 @@ python scripts/build/build_windows.py
 - **构建矩阵**：macOS (ARM64 Apple Silicon)、Linux (x86_64)、Windows (x64) 三平台并行打包。
 - **macOS 公证**：自动接入 GitHub Secrets（`APPLE_*`、`MAC_*`），完成代码签名、DMG 制作与 Apple Notary Service 自动公证装订。
 
-## 许可证
+## 许可证与商业授权 (License)
 
-本项目基于 [GNU General Public License v3.0 (GPLv3)](LICENSE) 开源。
+ATBOffice 采用 **双协议（Dual-License）** 模式发布：
+
+- **开源版 — GNU Affero General Public License v3.0 (AGPLv3)**：个人与遵循 AGPLv3 的开源项目可免费使用、修改与分发。一旦进行分发或通过网络提供在线交互服务（AGPLv3 第 13 条），须按 AGPLv3 开源对应完整源代码。详见 [LICENSE](LICENSE)。
+- **商业版 — Commercial License (`LicenseRef-ATBOffice-Commercial`)**：如需将 ATBOffice 用于**闭源集成 / OEM 嵌入**、**上架应用商店（如 macOS App Store）**，或在**不遵守 AGPLv3 开源义务的前提下用于商业分发与 SaaS 在线服务**，须向版权方 **AiToBox** 购买商业授权。详见 [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)，商务联系：`aitobox@outlook.com`。
+
+### 第三方依赖边界说明
+
+ATBOffice 商业授权**仅覆盖 AiToBox 编写的 ATBOffice 本体代码**，不包含或替代第三方组件的许可：
+
+- **PySide6 / Qt 6（`LGPLv3` / `Qt Commercial License`）**：商业分发或上架 macOS App Store 等受限渠道时，须自行遵守 LGPLv3 合规要求或另行向 The Qt Company 购买 Qt 商业授权。
+- **LibreOfficeKit（LOK，计划引入的核心引擎，`MPL-2.0`）**：可在商业产品中组合使用，但对受 MPL-2.0 覆盖的源文件本身的修改仍须遵循 MPL-2.0 的开源与声明义务。
+- 其余随附开源库、字体（SIL OFL 1.1）与词典仍受各自原始协议约束，详见 [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)。
+
+### 贡献与 CLA
+
+欢迎参与贡献！提交 Pull Request 需同意 [CONTRIBUTING.md](CONTRIBUTING.md) 中的贡献者许可协议（CLA），以支持项目在开源与商业双协议下的持续演进。

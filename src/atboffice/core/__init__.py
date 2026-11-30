@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Core application architecture, configuration, and event processing."""
 
 from atboffice.core.app import ATBApplication, create_application

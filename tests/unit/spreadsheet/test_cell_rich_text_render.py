@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for in-cell rich text runs layout, sub/superscript, and OOXML roundtrip."""
 
 from __future__ import annotations

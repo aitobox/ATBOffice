@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Structured table references (``Table1[Col]``, ``[@Col]``, ``Table1[#All]``) and ``@``."""
 
 from __future__ import annotations

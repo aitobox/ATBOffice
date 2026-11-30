@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """PowerPoint ECMA-376 feature extraction and presentation audit engine.
 
 Ported and refined from .vibeoffice/tests/lectern/loss-audit.py.

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Shared Office 2003 Research & Offline WordNet Thesaurus task pane."""
 
 from __future__ import annotations

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 # ruff: noqa: E402, E501
 """Visual similarity and image difference analysis tool for ATBOffice (TASK-701 / Issue #235).
 

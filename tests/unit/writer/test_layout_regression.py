@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tier 1 Regression Suite: Algorithm & Non-GUI Layout Matrix for Quire.
 
 Covers:

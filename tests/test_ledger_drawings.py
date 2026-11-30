@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger drawing objects: groups, preset geometry, fills, anchors and pictures (#374)."""
 
 from __future__ import annotations

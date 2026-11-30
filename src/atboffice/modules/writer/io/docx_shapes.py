@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """WordprocessingML shape parsing: ``wps:wsp`` shapes, ``wpg:wgp`` groups, VML frames.
 
 Builds :class:`ShapeItem` objects (geometry, fill, outline, text box story) for

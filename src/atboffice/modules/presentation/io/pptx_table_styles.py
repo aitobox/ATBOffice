@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """PowerPoint table styles (``ppt/tableStyles.xml``): catalog, resolution and application.
 
 Port of ``lectern/js/pptx-read.js`` (table styles section). A resolved style is a mapping

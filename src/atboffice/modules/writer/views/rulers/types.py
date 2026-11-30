@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Common types, conversion helpers, and styling constants for Quire rulers."""
 
 from __future__ import annotations

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """parity.py: Feature parity audit and scorecard calculator for ATBOffice.
 
 Reads docs/clone/features.csv and calculates:

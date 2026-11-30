@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Pure operations on a Lectern table shape's ``tbl`` dictionary.
 
 Schema (as read by ``ShapeGraphicsItem._paint_table`` and the PPTX reader/writer)::

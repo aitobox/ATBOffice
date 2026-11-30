@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Excel slicer/timeline part preservation and corrupted workbook recovery.
 
 Ported from .vibeoffice/tests/ledger/slicers.test.js and recovery.test.js.

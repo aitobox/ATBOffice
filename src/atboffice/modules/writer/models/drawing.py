@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """DrawingML and Word 2003 drawing object models for Quire word processing module.
 
 Includes data models for inline and floating pictures, shapes, text boxes,

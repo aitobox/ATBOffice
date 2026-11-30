@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #446: shared Clip Art / WordArt, Office Clipboard, Undo history, Start Center."""
 
 from __future__ import annotations

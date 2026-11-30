@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 9 End-to-End Acceptance and Release Signoff Test Suite (Issue #345).
 
 Verifies the integrated functionality of all Phase 9 milestones:

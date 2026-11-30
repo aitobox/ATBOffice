@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for hard Qt/Python crash vectors and LecternWindow state bugs."""
 
 from __future__ import annotations

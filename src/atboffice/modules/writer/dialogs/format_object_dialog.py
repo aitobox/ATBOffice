@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Luna 2003 Format Object modal dialog for Quire floating pictures, shapes and text boxes."""
 
 from __future__ import annotations

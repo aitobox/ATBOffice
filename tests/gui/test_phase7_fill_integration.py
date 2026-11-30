@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 7 integration tests for spreadsheet autofill handle event lifecycle and protection.
 
 TASK-710 / Issue #244:

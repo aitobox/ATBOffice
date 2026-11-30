@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Metadata catalog for all 519 worksheet functions in Ledger."""
 
 from __future__ import annotations

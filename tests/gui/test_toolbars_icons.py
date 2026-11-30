@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI tests for toolbar 16x16 vector icon bindings and ToolButtonIconOnly styling."""
 
 from PySide6.QtCore import QSize, Qt

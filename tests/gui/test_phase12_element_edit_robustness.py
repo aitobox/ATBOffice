@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 12 Wave 1 gate: open real docx/xlsx/pptx, insert elements, edit, undo, save, reopen."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Platform-specific glue and compatibility adapters for ATBOffice."""
 
 from atboffice.platform.cursors import (

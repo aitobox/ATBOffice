@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Benchmark script for XLS reader performance and memory profiling.
 
 Measures parse time and peak memory for real and synthetic sparse/dense workbooks.

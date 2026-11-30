@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression and fidelity tests for TASK-707 / Issue #241:
 Ledger real workbook rendering, workbook replacement synchronization,
 multi-layer alignment (grid, editor, tabs, object_layer, geometry),

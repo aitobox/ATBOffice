@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Quire canvas scrolling ergonomics, O(log N) geometry/paint, and lazy nav dock."""
 
 from __future__ import annotations

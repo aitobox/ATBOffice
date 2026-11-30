@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for restoring saved sheet view state from XLSX (Issue #378, TASK-DOC-L04).
 
 Covers <sheetView> attributes (activeCell/sqref selection, showGridLines,

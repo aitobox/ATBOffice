@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression and acceptance tests for Issue #360 (TASK-DOC-L01):
 Theme, indexed palette, and tint color resolution in XLSX reading & round-trip writing.
 """

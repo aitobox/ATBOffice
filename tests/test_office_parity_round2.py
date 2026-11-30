@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for the 2026-11-21 VibeOffice parity pass (screenshots/atbffice_docs).
 
 Word: docDefaults size fallback, superscript/subscript, paragraph spacing (space after,

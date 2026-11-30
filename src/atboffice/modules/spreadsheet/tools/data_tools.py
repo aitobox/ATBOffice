@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 Data/Tools menu operations implemented on the sheet model.
 
 Each function mutates ``SheetDataModel`` cells directly and leaves undo recording and

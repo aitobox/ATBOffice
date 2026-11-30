@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """SmartArt Color Palettes, Texture Styles, and Shape Painting.
 
 Supports 13 color palettes and 3 visual style families (Filled, Outlined, Tinted).

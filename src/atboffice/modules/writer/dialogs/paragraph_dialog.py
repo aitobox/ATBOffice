@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Word 2003 classic Paragraph Dialog for Quire writer."""
 
 from __future__ import annotations

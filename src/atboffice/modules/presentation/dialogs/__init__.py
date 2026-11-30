@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Presentation dialogs package for Lectern."""
 
 from atboffice.modules.presentation.dialogs.action_settings_dialog import (

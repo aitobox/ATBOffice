@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Office Math ML (OMML) data models, parser, and serializer for Quire word processor.
 
 Strictly follows OOXML ISO/IEC 29500-1 §22.1 and .vibeoffice/public/quire/js/omml.js.

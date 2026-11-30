@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 Page Setup settings for one worksheet (``sheet.extra["print_setup"]``)."""
 
 from __future__ import annotations

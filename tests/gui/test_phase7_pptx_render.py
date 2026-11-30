@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 7 Lectern PPTX Rendering and Lossless Roundtrip Suite.
 
 Covers TASK-708 (Issue #242):

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for advanced PPTX reader features:
 1. Master and layout placeholder inheritance chain (transforms, fonts, colors).
 2. DrawingML custom geometry (a:custGeom) guide evaluations and QPainterPath rendering.

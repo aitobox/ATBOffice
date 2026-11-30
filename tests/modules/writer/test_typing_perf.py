@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests and benchmarks for Phase 2 typing & editing performance in Quire."""
 
 from __future__ import annotations

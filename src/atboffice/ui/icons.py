@@ -1,3 +1,5 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 # ruff: noqa: E501
 """Pure Python 16x16 Luna Vector Icons Engine for ATBOffice.
 

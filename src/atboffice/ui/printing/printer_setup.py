@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Printer page geometry shared by Quire, Ledger and Lectern.
 
 Every module renders in *points*: the printer resolution is 72 dpi, so device units are

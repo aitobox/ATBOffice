@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Pivot Table model, OOXML OPC preservation engine, and static summary calculation.
 
 Replicates and extends .vibeoffice/public/ledger/js/pivots.js and dialogs2.js:

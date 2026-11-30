@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Outline view and Outline toolbar for Quire (Word 2003 parity).
 
 Provides heading level hierarchy (Levels 1-9), promote, demote, move up/down,

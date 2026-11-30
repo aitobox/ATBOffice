@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Conditional-formatting icon-set catalogue and QPainter drawing.
 
 Ported from ``ledger/js/render.js`` (icon sets section). Each icon set maps

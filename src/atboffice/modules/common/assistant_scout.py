@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Scout the Beagle desktop companion assistant for ATBOffice.
 
 Features procedural vector rendering, idle breathing/tail-wagging/blinking animations,

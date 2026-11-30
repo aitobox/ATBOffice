@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Track Changes display: inline markup for insertions, deletions and formatting changes.
 
 The Reviewing toolbar's Display for Review mode is kept in ``doc.settings``:

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for Office Math ML (OMML) models, parsing, serialization, and layout."""
 
 import xml.etree.ElementTree as ET

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Comprehensive GUI unit tests for Quire view modes, outline view, and navigation panes."""
 
 from __future__ import annotations

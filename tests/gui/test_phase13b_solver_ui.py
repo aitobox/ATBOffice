@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Headless Qt GUI tests for Phase 13B Ledger Constrained Solver dialogs."""
 
 from __future__ import annotations

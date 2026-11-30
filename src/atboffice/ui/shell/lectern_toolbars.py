@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Declarative Office 2003 Luna toolbar cluster for Lectern presentation editor.
 
 Implements all 10 PowerPoint 2003 Luna toolbars with 1:1 action parity against

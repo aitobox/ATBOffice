@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Global Command Search ('Tell me what you want to do' / Search Commands).
 
 Mounted at the top right of the main menu bar across Quire, Ledger, and Lectern.

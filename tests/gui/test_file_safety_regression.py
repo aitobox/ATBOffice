@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Automated regression tests for Issue #191:
 Protect unsaved data on save failure, overwrite cancel, corrupted file open, and close cancel.
 """

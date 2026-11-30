@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for auxiliary components: Clipart, Scout Assistant, and Release Updater."""
 
 from __future__ import annotations

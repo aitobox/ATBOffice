@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unified Qt C++ object lifetime checks, safe single-shot timers, and event/slot fault guards."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Floating Close Full Screen bar for ATBOffice applications (Quire, Ledger, Lectern)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Registry for all 26 SmartArt layouts across 7 categories."""
 
 from __future__ import annotations

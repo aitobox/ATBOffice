@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 5 End-to-End Workflow, Parity, and Stability Acceptance Test Suite.
 
 Issue #201: [Phase 5] 执行三模块端到端与稳定性最终验收.

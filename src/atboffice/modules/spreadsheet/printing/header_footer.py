@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel header/footer codes: &L &C &R sections and &P &N &D &T &F &A fields."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """XML Parsing and Serialization utilities preserving UTF-8 declarations and schemas."""
 
 from __future__ import annotations

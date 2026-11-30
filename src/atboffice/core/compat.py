@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Compatibility Checker: what a save into a given format loses, in plain words.
 
 Only losses with ``notify=True`` are shown to the user (LOSSLESS_SAVE.md); the rest are

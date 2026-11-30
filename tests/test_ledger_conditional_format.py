@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Issue #380 (TASK-DOC-L07): icon-set conditional formatting and
 formula-based rules evaluated relative to the range origin."""
 

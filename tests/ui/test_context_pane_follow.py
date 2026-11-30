@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Wave 3 Task 1: contextual task pane auto-follow (RB.follow)."""
 
 from __future__ import annotations

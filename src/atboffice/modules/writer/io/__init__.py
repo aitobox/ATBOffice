@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire document I/O subsystem: DOCX, DOCM, Markdown (GFM/ZIP), RTF, and HTML."""
 
 from atboffice.modules.writer.io.docx_reader import DocxReader, read_docx

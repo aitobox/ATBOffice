@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Phase 12 Wave 3 Task 4: Ledger CF E2E, Fixed-Width Ruler, and PivotChart."""
 
 from __future__ import annotations

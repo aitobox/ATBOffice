@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Classic Office 2003 Command Bar and custom dotted grip toolbar components."""
 
 from __future__ import annotations

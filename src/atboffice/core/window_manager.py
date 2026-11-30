@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Core window lifecycle manager, extension dispatcher, and coordinator."""
 
 from __future__ import annotations

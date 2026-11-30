@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Calculation engine regression tests ported from .vibeoffice/tests/ledger/calc.test.js.
 
 Verifies cross-sheet references, criteria evaluation, arithmetic, strings,

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Undo for Lectern: each step is the difference between two copies of the deck.
 
 Lectern edits its model from many places (toolbar commands, task panes,

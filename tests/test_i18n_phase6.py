@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests verifying 7-language (and 9-locale) i18n translation completeness."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Classic Customize List (Bulleted / Numbered / Outline) Dialog for Quire.
 
 Ported from Word 2003 / .vibeoffice/public/quire/js/dialogs.js:536 (G.customizeList).
