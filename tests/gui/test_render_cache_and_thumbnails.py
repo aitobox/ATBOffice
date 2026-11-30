@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI tests for render caching, paint bounds guards, and incremental thumbnails."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for issue #438: window lifecycle, save safety and RecoveryService."""
 
 from __future__ import annotations

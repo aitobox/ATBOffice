@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and GUI tests for Lectern slide background dialog and fill effects."""
 
 from __future__ import annotations

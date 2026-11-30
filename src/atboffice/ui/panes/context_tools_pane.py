@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Contextual task pane auto-follow (`.vibeoffice` RB.follow) for ATBOffice."""
 
 from __future__ import annotations

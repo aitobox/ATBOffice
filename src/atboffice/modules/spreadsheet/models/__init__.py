@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Spreadsheet data, selection, and workbook models."""
 
 from atboffice.modules.spreadsheet.models.color_utils import (

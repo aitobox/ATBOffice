@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GitHub Flavored Markdown (GFM) Reader, Writer, and ZIP Package handler for Quire."""
 
 from __future__ import annotations

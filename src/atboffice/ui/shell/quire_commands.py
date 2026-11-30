@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire toolbar command handlers (issue #443).
 
 Header & Footer, Reviewing, Outlining, Standard (marks / Format Painter), Tables and

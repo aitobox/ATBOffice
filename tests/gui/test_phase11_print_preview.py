@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #442: printer geometry, in-window Print Preview and print fidelity (3 modules)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression and acceptance tests for TASK-706 / Issue #240:
 Lossless XLSX/XLSM default save roundtrip, VBA macro preservation (SHA-256 identical),
 and ECMA-376 feature preservation (comments, charts, protection, custom XML).

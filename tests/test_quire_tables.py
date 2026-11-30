@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Quire table layout: nested tables, table indent, style borders (issue #373)."""
 
 from __future__ import annotations

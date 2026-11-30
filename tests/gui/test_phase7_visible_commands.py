@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI verification tests for Phase 7 TASK-712: Visible Commands and Dynamic i18n."""
 
 from __future__ import annotations

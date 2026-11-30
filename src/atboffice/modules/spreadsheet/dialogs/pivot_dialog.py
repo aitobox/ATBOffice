@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 classic PivotTable and PivotChart Wizard Dialog.
 
 Replicates dialogs2.js: D.pivotTable, providing field configuration,

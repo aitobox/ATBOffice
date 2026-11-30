@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Picture decoding and painting shared by the slide canvas and the slideshow renderer."""
 
 from __future__ import annotations

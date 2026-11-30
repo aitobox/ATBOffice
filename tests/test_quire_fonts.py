@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #372: theme fonts, explicit run fonts and bundled metric-compatible typefaces."""
 
 from __future__ import annotations

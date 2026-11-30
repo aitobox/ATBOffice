@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Integration tests for Lectern toolbar wiring, action registration, contextual enablement,
 formatting handlers, and 7-language dynamic retranslation.
 """

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Interactive GUI & calculation tests for Phase 9 PivotTable enhancements (Issue #340).
 
 Covers:

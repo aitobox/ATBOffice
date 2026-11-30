@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Reusable cross-module UI dialogs for ATBOffice."""
 
 from atboffice.ui.dialogs.about_dialog import AboutDialog

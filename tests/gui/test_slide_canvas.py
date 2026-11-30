@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI and interaction tests for Lectern SlideCanvasView, SlideScene, and ShapeGraphicsItem."""
 
 from __future__ import annotations

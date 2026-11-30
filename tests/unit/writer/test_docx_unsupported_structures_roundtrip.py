@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for DOCX Frame Properties (framePr), Strict Math/Picture, and Background Roundtrip.
 
 Tests issue #288:

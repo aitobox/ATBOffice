@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #448: Phase 11 acceptance — prolonged-operation stress across Quire, Ledger, Lectern.
 
 Each cycle opens a real corpus document, edits, formats, copies/pastes, switches

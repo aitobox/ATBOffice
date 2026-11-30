@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Regression tests for the three documents that fell below the 85% parity bar.
 
 - ``libreoffice__totalsRowFunction.xlsx``: Century Gothic workbook columns were ~12% too narrow.

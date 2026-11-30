@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for PowerPoint table styles (tableStyles.xml) in Lectern (issue #370)."""
 
 from __future__ import annotations

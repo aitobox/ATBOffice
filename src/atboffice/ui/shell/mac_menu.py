@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """macOS native system menu bar and HIG-compliant shortcut dispatcher."""
 
 from __future__ import annotations

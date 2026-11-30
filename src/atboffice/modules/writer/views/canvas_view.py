@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Word 2003 high-fidelity paper canvas viewport for Quire word processing."""
 
 from __future__ import annotations

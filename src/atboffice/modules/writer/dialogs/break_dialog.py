@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Break Dialog for Quire Writer.
 
 Allows inserting page, column, text wrapping breaks, and various section breaks.

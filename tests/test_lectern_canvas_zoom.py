@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit and regression tests for Lectern slide canvas auto-fit and zoom controls."""
 
 from PySide6.QtCore import QSize

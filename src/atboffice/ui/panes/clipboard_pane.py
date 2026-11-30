@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Office 24-Item Clipboard Task Pane for ATBOffice suite.
 
 Collects cut/copied items across Quire, Ledger, Lectern, and external apps.

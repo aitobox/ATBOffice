@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 9 DOCX layout drift regression and visual parity tests.
 
 Covers Issue #334 fixes across:

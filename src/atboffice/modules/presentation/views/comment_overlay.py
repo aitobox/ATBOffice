@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Slide comments bubble markers and card overlay widgets for Lectern."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Color palettes, texture styles, and shape painting for SmartArt."""
 
 from __future__ import annotations

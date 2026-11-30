@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire shows charts, SmartArt and their caption lines in the page flow (#379)."""
 
 from __future__ import annotations

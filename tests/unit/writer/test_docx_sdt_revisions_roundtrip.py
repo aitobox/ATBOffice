@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for DOCX Content Controls (SDT) and Revisions (Track Changes) Roundtrip Preservation.
 
 Tests issue #286:

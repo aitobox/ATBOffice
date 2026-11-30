@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 7 Capture Contract and Baseline Verification Tests (TASK-701 / Issue #235).
 
 Verifies:

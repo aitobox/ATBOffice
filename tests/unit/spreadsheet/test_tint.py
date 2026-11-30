@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for Excel theme-color tinting (ECMA-376 Part 1 §18.8.3).
 
 Ported from .vibeoffice/tests/ledger/tint.test.js.

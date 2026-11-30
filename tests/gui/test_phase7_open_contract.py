@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Contract and regression tests for TASK-702 / Issue #236:
 Transactional document open, false-success prevention, legacy format rejection,
 password cancellation, and format reader dispatch.

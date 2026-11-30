@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 # tests/gui/test_crash_replay_diagnostics.py
 """Subprocess GUI replay baseline and crash diagnostics verification tests."""
 

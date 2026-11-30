@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for AutoFill sequence extrapolation engine and fill handle GUI interactions."""
 
 from PySide6.QtCore import QPointF, Qt

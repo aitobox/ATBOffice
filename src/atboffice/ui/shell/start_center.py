@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """ATBOffice Start Center launcher window providing document hub and template gallery."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Design templates, color schemes, and palette resolution for Lectern presentations."""
 
 from __future__ import annotations

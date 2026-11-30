@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Spell checking across a presentation, protocol-compatible with ``SheetSpellChecker``."""
 
 from __future__ import annotations

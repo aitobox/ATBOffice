@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Comprehensive Unit and GUI tests for Phase 9 IntelliArt (SmartArt) 26-Layout Engine.
 
 Covers Issue #341:

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Comprehensive About dialog for ATBOffice matching VibeOffice 008_dialog_about."""
 
 from __future__ import annotations

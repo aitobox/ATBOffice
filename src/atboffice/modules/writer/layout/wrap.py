@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Text wrapping, floating positioning, and linked text box layout engine for Quire.
 
 Implements Word 2003 wrapping modes (inline, square, tight, behind, inFront, topBottom),

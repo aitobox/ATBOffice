@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Slide Show > Rehearse Timings: a timer HUD over the show that records each slide's time.
 
 When the show ends the user is asked whether to keep the new timings; kept timings go

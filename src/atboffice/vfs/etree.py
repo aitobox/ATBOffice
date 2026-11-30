@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """ElementTree-compatible XML API backed by lxml.
 
 All OOXML code imports ``from atboffice.vfs import etree as ET`` instead of

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Lossless Open Packaging Conventions (OPC) Container Engine.
 
 Provides immutable source package inspection and byte-for-byte carry

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 # tests/test_diagnostics.py
 """Unit tests for ATBOffice crash diagnostics and telemetry."""
 

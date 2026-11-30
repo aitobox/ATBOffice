@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger menu & toolbar command bindings (Excel 2003 Edit/Insert/Format/Data/Tools).
 
 ``LedgerWindow`` owns the dialogs; this module reconciles the shared ``MacMenuBar`` IDs

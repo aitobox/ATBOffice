@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Base styling definitions and builders for Ledger spreadsheet templates.
 
 Aligns styling conventions and spec data structures with .vibeoffice/public/ledger/js/panes.js.

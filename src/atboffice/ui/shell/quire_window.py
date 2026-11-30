@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire dedicated word-processing window with Word 2003 Luna menus and toolbars."""
 
 from __future__ import annotations

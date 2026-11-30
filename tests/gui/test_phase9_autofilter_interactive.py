@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Interactive GUI tests for AutoFilter classic column dropdown with checkbox search tree.
 
 Verifies Phase 9 requirements for Issue #338:

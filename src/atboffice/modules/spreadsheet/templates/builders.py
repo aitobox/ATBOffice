@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Concrete template specifications for 8 Ledger business spreadsheet formats.
 
 Faithfully aligned with .vibeoffice/public/ledger/js/panes.js TPL object.
