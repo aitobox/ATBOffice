@@ -140,19 +140,66 @@ class CanvasEditingMixin:
         with self.controller.edit_scope("设置格式"):
             self._format_range(fn)
 
+    def _active_run_props(self) -> RunProperties | None:
+        """Return effective RunProperties at caret (pending -> run at caret -> para)."""
+        pending = getattr(self.controller, "pending_r_pr", None)
+        if pending is not None:
+            return pending
+        start, _ = self.controller.selection.ordered_range(self.doc)
+        pos = self.controller.pos if self.controller.selection.is_collapsed else start
+        p = self.controller._paragraph_by_id(pos.para_id)
+        if p is None:
+            return None
+        cur = 0
+        for it in p.runs:
+            n = len(getattr(it, "text", "")) if getattr(it, "t", "") == "text" else 1
+            if cur <= pos.offset <= cur + n and getattr(it, "t", "") == "text":
+                return it.r_pr or p.r_pr
+            cur += n
+        return p.r_pr
+
     def _format_range(self, fn: Callable[[RunProperties], None]) -> None:
         if self.controller.selection.is_collapsed:
             p = self.controller._paragraph_by_id(self.controller.pos.para_id)
             if p is not None:
-                if p.r_pr is None:
-                    p.r_pr = RunProperties()
-                fn(p.r_pr)
-                for r in p.runs:
-                    if getattr(r, "t", "") == "text":
-                        if r.r_pr is None:
-                            r.r_pr = RunProperties()
-                        fn(r.r_pr)
+                off = self.controller.pos.offset
+                txt = ptext(p)
+
+                # Word behavior: when caret is strictly inside a Latin/digit word, format that word
+                def _is_ascii_word(ch: str) -> bool:
+                    return ch.isascii() and (ch.isalnum() or ch == "_")
+
+                if 0 < off < len(txt) and _is_ascii_word(txt[off - 1]) and _is_ascii_word(txt[off]):
+                    s = off
+                    while s > 0 and _is_ascii_word(txt[s - 1]):
+                        s -= 1
+                    e = off
+                    while e < len(txt) and _is_ascii_word(txt[e]):
+                        e += 1
+                    if s < e:
+                        i0 = split_at(p, s)
+                        i1 = split_at(p, e)
+                        for i in range(i0, i1):
+                            it = p.runs[i]
+                            if getattr(it, "t", "") == "text":
+                                if it.r_pr is None:
+                                    it.r_pr = RunProperties()
+                                fn(it.r_pr)
+                        normalize(p)
+                elif plen(p) == 0:
+                    if p.r_pr is None:
+                        p.r_pr = RunProperties()
+                    fn(p.r_pr)
+                    self.controller.pending_r_pr = copy.deepcopy(p.r_pr)
+                else:
+                    base = self._active_run_props()
+                    pending = copy.deepcopy(base) if base is not None else RunProperties()
+                    fn(pending)
+                    self.controller.pending_r_pr = pending
+                    self.controller.caret_changed.emit()
+                    return
         else:
+            self.controller.pending_r_pr = None
             a, b = self.controller.selection.ordered_range(self.doc)
             pa = self.controller._paragraph_by_id(a.para_id)
             pb = self.controller._paragraph_by_id(b.para_id)
@@ -176,20 +223,20 @@ class CanvasEditingMixin:
     def toggle_character_format(self, attr: str) -> None:
         """Toggle a boolean or choice character formatting attribute."""
         curr_val = False
-        p = self.controller._paragraph_by_id(self.controller.pos.para_id)
-        if p is not None:
+        r_pr = self._active_run_props()
+        if r_pr is not None:
             if attr == "bold":
-                curr_val = bool(p.r_pr and p.r_pr.b)
+                curr_val = bool(r_pr.b)
             elif attr == "italic":
-                curr_val = bool(p.r_pr and p.r_pr.i)
+                curr_val = bool(r_pr.i)
             elif attr == "underline":
-                curr_val = bool(p.r_pr and p.r_pr.u and p.r_pr.u != "none")
+                curr_val = bool(r_pr.u and r_pr.u != "none")
             elif attr == "strike":
-                curr_val = bool(p.r_pr and p.r_pr.strike)
+                curr_val = bool(r_pr.strike)
             elif attr == "superscript":
-                curr_val = bool(p.r_pr and p.r_pr.vert == "superscript")
+                curr_val = bool(r_pr.vert == "superscript")
             elif attr == "subscript":
-                curr_val = bool(p.r_pr and p.r_pr.vert == "subscript")
+                curr_val = bool(r_pr.vert == "subscript")
 
         def _apply(r: RunProperties) -> None:
             if attr == "bold":

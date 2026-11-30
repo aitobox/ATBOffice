@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
 from PySide6.QtCore import (
+    QCoreApplication,
     QEvent,
     QObject,
     QPoint,
@@ -27,6 +28,7 @@ from PySide6.QtGui import (
     QContextMenuEvent,
     QFocusEvent,
     QFont,
+    QInputMethodEvent,
     QKeyEvent,
 )
 from PySide6.QtWidgets import (
@@ -180,6 +182,8 @@ class GridViewport(
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
         self.viewport().installEventFilter(self)
 
         from atboffice.ui.styles.luna_2003 import grid_scrollbar_stylesheet
@@ -1017,8 +1021,44 @@ class GridViewport(
     _COMMENT_GAP = 14
 
     # -------------------------------------------------------------------------
-    # Keyboard Navigation Subsystem
+    # Keyboard Navigation & IME Subsystem
     # -------------------------------------------------------------------------
+    def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
+        """Report IME enablement and active cell rect for OS candidate window placement."""
+        if query == Qt.InputMethodQuery.ImEnabled:
+            return True
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            r, c = self.selection.active_cell
+            rect = self.cell_rect(r, c)
+            if rect.isNull() or rect.width() <= 0 or rect.height() <= 0:
+                rect = QRect(self.header_width, self.header_height, 80, 22)
+            return QRect(rect.left() + 2, rect.top() + 2, 2, max(16, rect.height() - 4)).translated(
+                self.viewport().pos()
+            )
+        return super().inputMethodQuery(query)
+
+    @guard_qt_event("spreadsheet_grid", "input_method")
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        """Start inline editing on the active cell and forward IME composition."""
+        if self.editor_controller is None:
+            super().inputMethodEvent(event)
+            return
+        if not (event.preeditString() or event.commitString()):
+            super().inputMethodEvent(event)
+            return
+        if self.guard_protect(cell_edit=True):
+            event.accept()
+            return
+        from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
+
+        r, c = self.selection.active_cell
+        if not self.editor_controller.is_active:
+            self.editor_controller.begin_edit(r, c, mode=EditorMode.ENTER, initial_text="")
+        editor = self.editor_controller.in_cell_editor
+        editor.setFocus()
+        QCoreApplication.sendEvent(editor, event)
+        event.accept()
+
     @guard_qt_event("spreadsheet_grid", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
@@ -1069,17 +1109,23 @@ class GridViewport(
                 self._open_dv_dropdown()
                 return
 
-        # Delete / Backspace to clear selection
-        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+        # Delete / Backspace to clear selection (undoable, protected, sparse-safe) or start edit
+        if key == Qt.Key.Key_Delete:
             if self.editor_controller is not None and not self.editor_controller.is_active:
-                for rg in self.selection.ranges:
-                    for rr in range(rg.min_r, rg.max_r + 1):
-                        for cc in range(rg.min_c, rg.max_c + 1):
-                            cell = self.model.get_cell(rr, cc)
-                            if cell is not None:
-                                cell.value = None
-                                cell.formula = None
+                self.clear_contents()
+                wb = getattr(self, "workbook", None)
+                if wb is not None and hasattr(wb, "recalculate"):
+                    wb.recalculate()
                 self.viewport().update()
+                return
+
+        if key == Qt.Key.Key_Backspace:
+            if self.editor_controller is not None and not self.editor_controller.is_active:
+                if self.guard_protect(cell_edit=True):
+                    return
+                from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
+
+                self.editor_controller.begin_edit(r, c, mode=EditorMode.ENTER, initial_text="")
                 return
 
         # Printable character starts typing in-cell
@@ -1088,35 +1134,58 @@ class GridViewport(
             text
             and text.isprintable()
             and not (
-                modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+                modifiers
+                & (
+                    Qt.KeyboardModifier.ControlModifier
+                    | Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                )
             )
         ):
             if self.editor_controller is not None and not self.editor_controller.is_active:
-                self.editor_controller.begin_edit(r, c, initial_text=text)
+                if self.guard_protect(cell_edit=True):
+                    return
+                from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
+
+                self.editor_controller.begin_edit(r, c, mode=EditorMode.ENTER, initial_text=text)
                 return
 
-        # Ctrl+A Select All
-        if key == Qt.Key.Key_A and (modifiers & Qt.KeyboardModifier.ControlModifier):
+        # Ctrl+A / Cmd+A Select All
+        if key == Qt.Key.Key_A and (
+            modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        ):
             self.selection.select_all()
             self.viewport().update()
             return
 
-        # Arrow navigation
+        # Arrow / Enter / Tab navigation (Shift+Enter moves up, Shift+Tab/Backtab moves left)
+        shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
         dr, dc = 0, 0
+        extend_sel = False
         if key == Qt.Key.Key_Up:
             dr = -1
-        elif key == Qt.Key.Key_Down or key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            extend_sel = shift
+        elif key == Qt.Key.Key_Down:
             dr = 1
+            extend_sel = shift
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            dr = -1 if shift else 1
         elif key == Qt.Key.Key_Left:
             dc = -1
-        elif key == Qt.Key.Key_Right or key == Qt.Key.Key_Tab:
+            extend_sel = shift
+        elif key == Qt.Key.Key_Right:
             dc = 1
+            extend_sel = shift
+        elif key == Qt.Key.Key_Tab:
+            dc = -1 if shift else 1
+        elif key == Qt.Key.Key_Backtab:
+            dc = -1
 
         if dr != 0 or dc != 0:
             target_r = max(0, min(self.geometry_mapper.max_rows - 1, r + dr))
             target_c = max(0, min(self.geometry_mapper.max_cols - 1, c + dc))
 
-            if modifiers & Qt.KeyboardModifier.ShiftModifier:
+            if extend_sel:
                 self.selection.extend_to(target_r, target_c)
             else:
                 self.selection.select_cell(target_r, target_c)

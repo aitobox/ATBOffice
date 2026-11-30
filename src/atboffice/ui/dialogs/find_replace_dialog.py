@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -78,19 +79,23 @@ class FindReplaceDialog(QDialog):
         btn_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         self.btn_find_next = QPushButton(self)
-        self.btn_find_next.setDefault(True)
+        self.btn_find_next.setAutoDefault(False)
+        self.btn_find_next.setDefault(False)
         self.btn_find_next.clicked.connect(self._do_find_next)
         btn_layout.addWidget(self.btn_find_next)
 
         self.btn_replace = QPushButton(self)
+        self.btn_replace.setAutoDefault(False)
         self.btn_replace.clicked.connect(self._do_replace)
         btn_layout.addWidget(self.btn_replace)
 
         self.btn_replace_all = QPushButton(self)
+        self.btn_replace_all.setAutoDefault(False)
         self.btn_replace_all.clicked.connect(self._do_replace_all)
         btn_layout.addWidget(self.btn_replace_all)
 
         self.btn_close = QPushButton(self)
+        self.btn_close.setAutoDefault(False)
         self.btn_close.clicked.connect(self.close)
         btn_layout.addWidget(self.btn_close)
 
@@ -273,6 +278,19 @@ class FindReplaceDialog(QDialog):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def _refocus_parent_document(self) -> None:
+        parent = self.parentWidget()
+        if parent is not None and hasattr(parent, "focus_document"):
+            parent.focus_document()
+
+    def reject(self) -> None:
+        super().reject()
+        self._refocus_parent_document()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        super().closeEvent(event)
+        self._refocus_parent_document()
 
     def retranslate_ui(self) -> None:
         """Retranslate all UI labels, tabs, and buttons."""

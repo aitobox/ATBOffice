@@ -7,9 +7,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPaintEvent, QPolygon
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFocusEvent,
+    QIcon,
+    QKeyEvent,
+    QPainter,
+    QPaintEvent,
+    QPolygon,
+)
 from PySide6.QtWidgets import (
+    QComboBox,
     QMenu,
     QStyle,
     QStyleOptionToolButton,
@@ -223,3 +233,103 @@ class OfficeDropDownButton(QToolButton):
         ]
         painter.drawPolygon(QPolygon(points))
         painter.end()
+
+
+class _ToolbarComboFilter(QObject):
+    """Event filter supporting Enter-to-commit, Esc-to-revert, and document refocus."""
+
+    def __init__(
+        self,
+        combo: QComboBox,
+        state: dict[str, object],
+        refocus_cb: Callable[[], None] | None,
+    ) -> None:
+        super().__init__(combo)
+        self._combo = combo
+        self._state = state
+        self._refocus_cb = refocus_cb
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        et = event.type()
+        if et == QEvent.Type.FocusIn:
+            self._state["committed"] = self._combo.currentText()
+        elif et == QEvent.Type.FocusOut and isinstance(event, QFocusEvent):
+            if event.reason() != Qt.FocusReason.PopupFocusReason:
+                self._state["typing"] = False
+        elif et == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
+            if event.key() == Qt.Key.Key_Escape:
+                self._state["typing"] = False
+                committed = str(self._state.get("committed", ""))
+                self._combo.blockSignals(True)
+                self._combo.setCurrentText(committed)
+                self._combo.blockSignals(False)
+                if self._refocus_cb is not None:
+                    self._refocus_cb()
+                return True
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._state["typing"] = False
+            elif (event.text() and event.text().isprintable()) or event.key() in (
+                Qt.Key.Key_Backspace,
+                Qt.Key.Key_Delete,
+            ):
+                self._state["typing"] = True
+        return super().eventFilter(obj, event)
+
+
+def wire_toolbar_combo(
+    combo: QComboBox,
+    on_commit: Callable[[str], None],
+    refocus_cb: Callable[[], None] | None = None,
+) -> None:
+    """Bind a toolbar/Ribbon QComboBox without per-keystroke commits or focus traps.
+
+    * Dropdown selection (``activated``) commits and calls ``refocus_cb``.
+    * User typing inside an editable combo waits for ``Enter``/``Return`` before
+      committing and refocusing; ``Escape`` reverts and refocuses.
+    * Programmatic ``setCurrentText(...)`` still commits via ``currentTextChanged``
+      when not actively typing.
+    """
+    state: dict[str, object] = {
+        "committed": combo.currentText(),
+        "typing": False,
+        "just_committed": None,
+    }
+    flt = _ToolbarComboFilter(combo, state, refocus_cb)
+    combo.installEventFilter(flt)
+
+    if combo.isEditable() and combo.lineEdit() is not None:
+        le = combo.lineEdit()
+        le.installEventFilter(flt)
+        le.textEdited.connect(lambda _txt: state.__setitem__("typing", True))
+
+        def _on_return() -> None:
+            state["typing"] = False
+            txt = combo.currentText()
+            state["committed"] = txt
+            state["just_committed"] = None
+            on_commit(txt)
+            if refocus_cb is not None:
+                refocus_cb()
+
+        le.returnPressed.connect(_on_return)
+
+    def _on_text_changed(txt: str) -> None:
+        if state.get("typing"):
+            return
+        state["committed"] = txt
+        state["just_committed"] = txt
+        on_commit(txt)
+
+    def _on_activated(idx: int) -> None:
+        state["typing"] = False
+        txt = combo.itemText(idx)
+        if state.get("just_committed") == txt:
+            state["just_committed"] = None
+        else:
+            state["committed"] = txt
+            on_commit(txt)
+        if refocus_cb is not None:
+            refocus_cb()
+
+    combo.currentTextChanged.connect(_on_text_changed)
+    combo.activated.connect(_on_activated)

@@ -1321,6 +1321,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._editing_cell = editor.cell
         self._text_editor = editor
         self.table_sel = table_ops.span_of(tbl, editor.row, editor.col)
+        sc = self.scene()
+        if sc is not None and sc.views():
+            sc.views()[0].setFocus()
         editor.setFocus()
         self.update()
         return editor
@@ -1340,6 +1343,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._update_handles_visibility(False)
 
         self._text_editor = ShapeTextEditorItem(self)
+        sc = self.scene()
+        if sc is not None and sc.views():
+            sc.views()[0].setFocus()
         self._text_editor.setFocus()
         self.update()
         return self._text_editor
@@ -1542,8 +1548,9 @@ class ShapeGraphicsItem(QGraphicsObject):
     # Handle Drag Operations
     # ------------------------------------------------------------------
     def begin_handle_drag(self, handle: TransformHandleItem, scene_pos: QPointF) -> None:
-        self._drag_start_scene_pos = scene_pos
+        self._drag_start_scene_pos = QPointF(scene_pos)
         self._drag_initial_rect = QRectF(self.model.x, self.model.y, self.model.w, self.model.h)
+        self._drag_initial_pos = QPointF(self.pos())
         self._drag_initial_rot = self.model.rot
         self._drag_initial_adj = dict(self.model.adj or {})
 
@@ -1628,14 +1635,21 @@ class ShapeGraphicsItem(QGraphicsObject):
         scene_pos: QPointF,
         modifiers: Qt.KeyboardModifiers,
     ) -> None:
-        # Convert scene pos delta into local coordinate space
-        p0_local = self.mapFromScene(self._drag_start_scene_pos)
-        p_local = self.mapFromScene(scene_pos)
-        dx = p_local.x() - p0_local.x()
-        dy = p_local.y() - p0_local.y()
+        # Compute delta in the shape's initial (un-moved) local coordinate frame
+        # so multi-step drags never compound self.pos() changes.
+        sdx = scene_pos.x() - self._drag_start_scene_pos.x()
+        sdy = scene_pos.y() - self._drag_start_scene_pos.y()
+        rot_deg = getattr(self, "_drag_initial_rot", self.rotation())
+        rad = math.radians(rot_deg)
+        cos_a = math.cos(rad)
+        sin_a = math.sin(rad)
+        dx = sdx * cos_a + sdy * sin_a
+        dy = -sdx * sin_a + sdy * cos_a
 
         init_r = self._drag_initial_rect
-        left, top, right, bottom = 0.0, 0.0, init_r.width(), init_r.height()
+        init_w = init_r.width()
+        init_h = init_r.height()
+        left, top, right, bottom = 0.0, 0.0, init_w, init_h
 
         if "w" in handle_type:
             left += dx
@@ -1663,38 +1677,56 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # Shift modifier: maintain aspect ratio
         is_shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
-        if is_shift and init_r.height() > 0:
-            scale_w = abs(new_w) / init_r.width()
-            scale_h = abs(new_h) / init_r.height()
+        if is_shift and init_w > 0 and init_h > 0:
+            scale_w = abs(new_w) / init_w
+            scale_h = abs(new_h) / init_h
             scale = max(scale_w, scale_h)
-            nw = init_r.width() * scale
-            nh = init_r.height() * scale
-
-            if "w" in handle_type:
-                left = right - nw
-            else:
-                right = left + nw
-
-            if "n" in handle_type:
-                top = bottom - nh
-            else:
-                bottom = top + nh
+            nw = init_w * scale
+            nh = init_h * scale
 
             if is_center:
-                left = -nw / 2.0
-                right = nw / 2.0
-                top = -nh / 2.0
-                bottom = nh / 2.0
+                cx, cy = init_w / 2.0, init_h / 2.0
+                left = cx - nw / 2.0
+                right = cx + nw / 2.0
+                top = cy - nh / 2.0
+                bottom = cy + nh / 2.0
+            else:
+                if "w" in handle_type:
+                    left = right - nw
+                else:
+                    right = left + nw
+                if "n" in handle_type:
+                    top = bottom - nh
+                else:
+                    bottom = top + nh
 
             new_w = right - left
             new_h = bottom - top
 
-        # Prevent inversion below min size
-        new_w = max(10.0, new_w)
-        new_h = max(10.0, new_h)
+        # Prevent inversion below min size while keeping the opposite edge pinned
+        if new_w < 10.0:
+            if "w" in handle_type and "e" not in handle_type and not is_center:
+                left = right - 10.0
+            elif is_center:
+                cx = (left + right) / 2.0
+                left = cx - 5.0
+                right = cx + 5.0
+            new_w = 10.0
+        if new_h < 10.0:
+            if "n" in handle_type and "s" not in handle_type and not is_center:
+                top = bottom - 10.0
+            elif is_center:
+                cy = (top + bottom) / 2.0
+                top = cy - 5.0
+                bottom = cy + 5.0
+            new_h = 10.0
 
-        # Map top-left back to scene coordinates
-        new_top_left_scene = self.mapToScene(QPointF(left, top))
+        init_pos = getattr(self, "_drag_initial_pos", QPointF(init_r.x(), init_r.y()))
+        dcx = (left + new_w / 2.0) - (init_w / 2.0)
+        dcy = (top + new_h / 2.0) - (init_h / 2.0)
+        new_center_x = init_pos.x() + init_w / 2.0 + (dcx * cos_a - dcy * sin_a)
+        new_center_y = init_pos.y() + init_h / 2.0 + (dcx * sin_a + dcy * cos_a)
+        new_top_left_scene = QPointF(new_center_x - new_w / 2.0, new_center_y - new_h / 2.0)
 
         self.prepareGeometryChange()
         self.model.w = round(new_w, 2)

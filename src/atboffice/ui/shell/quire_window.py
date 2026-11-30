@@ -1187,6 +1187,8 @@ class QuireWindow(BaseOfficeWindow):
 
             if isinstance(result, Document):
                 self.writer_view.canvas_view.set_document(result)
+                if hasattr(self, "search_adapter"):
+                    self.search_adapter.doc = result
 
     def new_file(self) -> bool:
         """Create a new untitled blank document on canvas."""
@@ -1194,7 +1196,10 @@ class QuireWindow(BaseOfficeWindow):
             return False
         from atboffice.modules.writer.models.document import Document
 
-        self.writer_view.canvas_view.set_document(Document())
+        new_doc = Document()
+        self.writer_view.canvas_view.set_document(new_doc)
+        if hasattr(self, "search_adapter"):
+            self.search_adapter.doc = new_doc
         return True
 
     def compat_model_losses(self) -> list[Any]:
@@ -1355,6 +1360,8 @@ class QuireWindow(BaseOfficeWindow):
         old_doc = self.writer_view.canvas_view.doc
         try:
             self.writer_view.canvas_view.set_document(candidate_doc)
+            if hasattr(self, "search_adapter"):
+                self.search_adapter.doc = candidate_doc
             if hasattr(self, "nav_dock") and self.nav_dock is not None:
                 self.nav_dock.set_document(candidate_doc)
         except Exception as bind_err:
@@ -1436,23 +1443,31 @@ class QuireWindow(BaseOfficeWindow):
         """Connect toolbar combo boxes, color pickers, and menus to canvas."""
         canvas = self.writer_view.canvas_view
 
+        from atboffice.ui.components.toolbar_buttons import wire_toolbar_combo
+
         # Formatting toolbar widgets
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
             font_combo = fmt_tb.findChild(QComboBox, "Quire_FontCombo")
             if font_combo:
                 self.font_combo = font_combo
-                font_combo.currentTextChanged.connect(self._on_font_combo_changed)
+                wire_toolbar_combo(
+                    font_combo, self._on_font_combo_changed, refocus_cb=self.focus_document
+                )
 
             size_combo = fmt_tb.findChild(QComboBox, "Quire_SizeCombo")
             if size_combo:
                 self.size_combo = size_combo
-                size_combo.currentTextChanged.connect(self._on_size_combo_changed)
+                wire_toolbar_combo(
+                    size_combo, self._on_size_combo_changed, refocus_cb=self.focus_document
+                )
 
             style_combo = fmt_tb.findChild(QComboBox, "Quire_StyleCombo")
             if style_combo:
                 self.style_combo = style_combo
-                style_combo.currentTextChanged.connect(self._on_style_combo_changed)
+                wire_toolbar_combo(
+                    style_combo, self._on_style_combo_changed, refocus_cb=self.focus_document
+                )
 
         # Standard toolbar zoom combo
         std_tb = self.toolbars.get("standard")
@@ -1460,7 +1475,9 @@ class QuireWindow(BaseOfficeWindow):
             zoom_combo = std_tb.findChild(QComboBox, "Quire_ZoomCombo")
             if zoom_combo:
                 self.zoom_combo = zoom_combo
-                zoom_combo.currentTextChanged.connect(self._on_zoom_combo_changed)
+                wire_toolbar_combo(
+                    zoom_combo, self._on_zoom_combo_changed, refocus_cb=self.focus_document
+                )
 
         # Outline toolbar level combo
         ol_tb = self.toolbars.get("outlining")
@@ -2089,16 +2106,18 @@ class QuireWindow(BaseOfficeWindow):
             if not p:
                 return
 
-            r_pr = p.r_pr
-            if p.runs:
-                cur_off = 0
-                for r in p.runs:
-                    r_len = ilen(r)
-                    if cur_off <= pos.offset <= cur_off + r_len:
-                        if r.r_pr:
-                            r_pr = r.r_pr
-                        break
-                    cur_off += r_len
+            r_pr = getattr(canvas.controller, "pending_r_pr", None)
+            if r_pr is None:
+                r_pr = p.r_pr
+                if p.runs:
+                    cur_off = 0
+                    for r in p.runs:
+                        r_len = ilen(r)
+                        if cur_off <= pos.offset <= cur_off + r_len:
+                            if r.r_pr:
+                                r_pr = r.r_pr
+                            break
+                        cur_off += r_len
 
             # 1. Bold, Italic, Underline
             act_b = self.action_registry.get_action("bold")

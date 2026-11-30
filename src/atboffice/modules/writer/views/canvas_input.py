@@ -10,11 +10,16 @@ from typing import Any
 from PySide6.QtCore import (
     QPoint,
     QPointF,
+    QRect,
     Qt,
 )
 from PySide6.QtGui import (
     QContextMenuEvent,
+    QFocusEvent,
+    QFont,
+    QFontMetricsF,
     QGuiApplication,
+    QInputMethodEvent,
     QKeyEvent,
     QMouseEvent,
     QWheelEvent,
@@ -28,6 +33,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import (
     Paragraph,
     paras_between,
+    plen,
     ptext,
 )
 from atboffice.modules.writer.models.properties import (
@@ -289,6 +295,7 @@ class CanvasInputMixin:
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
             if self._float_press(page_idx, pt_doc):
                 return
+            self._commit_ime_if_composing()
             self.setFocus()
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
 
@@ -601,6 +608,176 @@ class CanvasInputMixin:
             return True
         return False
 
+    # ------------------------------------------------------------ IME & focus
+    def _active_ime_font(self, sample_text: str = "") -> QFont:
+        """Build the zoomed QFont matching the active run / pending format at caret."""
+        from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
+
+        r_pr = getattr(self.controller, "pending_r_pr", None)
+        p = self.controller._paragraph_by_id(self.controller.pos.para_id)
+        if r_pr is None and p is not None:
+            cur = 0
+            offset = self.controller.pos.offset
+            for it in p.runs:
+                n = len(getattr(it, "text", "")) if getattr(it, "t", "") == "text" else 1
+                if cur <= offset <= cur + n and getattr(it, "t", "") == "text":
+                    r_pr = it.r_pr
+                    break
+                cur += n
+            if r_pr is None:
+                r_pr = p.r_pr
+
+        has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in sample_text)
+        family = (getattr(r_pr, "font_ea", None) if has_cjk else None) or getattr(
+            r_pr, "font", None
+        )
+        if not family:
+            family = "SimSun" if has_cjk else "Times New Roman"
+        sz_pt = float(getattr(r_pr, "sz", None) or 10.5)
+        font = QFont(_resolve_font_family(str(family)))
+        font.setPixelSize(max(6, int(round(self.pt_to_px(sz_pt)))))
+        font.setBold(bool(getattr(r_pr, "b", False)))
+        font.setItalic(bool(getattr(r_pr, "i", False)))
+        return font
+
+    def _caret_viewport_rect(self) -> QRect:
+        """Return caret (or IME preedit cursor) rect in viewport coordinates."""
+        page_idx, pt_page, h_pt = self.controller.pos_to_canvas(self.controller.pos)
+        page_rect = self.page_rect_canvas(page_idx)
+        scroll_x = self.horizontalScrollBar().value()
+        scroll_y = self.verticalScrollBar().value()
+        x = page_rect.left() - scroll_x + self.pt_to_px(pt_page.x())
+        y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
+        h = max(12.0, self.pt_to_px(h_pt))
+
+        preedit = getattr(self, "_ime_preedit", "")
+        if preedit:
+            cursor_idx = max(0, min(len(preedit), getattr(self, "_ime_cursor", len(preedit))))
+            if cursor_idx > 0:
+                fm = QFontMetricsF(self._active_ime_font(preedit))
+                x += fm.horizontalAdvance(preedit[:cursor_idx])
+
+        return QRect(int(round(x)), int(round(y)), 2, max(12, int(round(h))))
+
+    def _commit_ime_if_composing(self) -> None:
+        """Commit or clear active IME composition before caret jumps elsewhere."""
+        if not getattr(self, "_ime_preedit", ""):
+            return
+        im = QGuiApplication.inputMethod()
+        if im is not None:
+            im.commit()
+        if getattr(self, "_ime_preedit", ""):
+            self._ime_preedit = ""
+            self._ime_cursor = 0
+            self._ime_target_range = None
+            self.viewport().update()
+
+    @guard_qt_event("writer_canvas", "input_method")
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        """Handle IME preedit composition and committed CJK / dead-key text."""
+        if self._float_sel is not None:
+            self.select_float(None, None)
+
+        commit_str = event.commitString()
+        preedit_str = event.preeditString()
+        rep_start = event.replacementStart()
+        rep_len = event.replacementLength()
+
+        if rep_len > 0:
+            p = self.controller._paragraph_by_id(self.controller.pos.para_id)
+            if p is not None:
+                p_len = plen(p)
+                start_off = max(0, min(p_len, self.controller.pos.offset + rep_start))
+                end_off = max(start_off, min(p_len, start_off + rep_len))
+                if end_off > start_off:
+                    with self.controller.edit_scope("键入"):
+                        delete_range_in_paragraph(p, start_off, end_off)
+                        self.controller.pos = DocPos(p.id, start_off)
+                        self.controller.selection = Selection(
+                            self.controller.pos, self.controller.pos
+                        )
+                        self.controller.repaginate_and_refresh(
+                            dirty_para_ids={p.id}, structural=False
+                        )
+
+        if commit_str:
+            self._ime_preedit = ""
+            self._ime_cursor = 0
+            self._ime_target_range = None
+            self.controller.insert_text(commit_str)
+
+        self._ime_preedit = preedit_str
+        self._ime_cursor = len(preedit_str)
+        self._ime_target_range = None
+
+        for attr in event.attributes():
+            if attr.type == QInputMethodEvent.AttributeType.Cursor:
+                if attr.length > 0:
+                    self._ime_cursor = max(0, min(len(preedit_str), int(attr.start)))
+            elif attr.type == QInputMethodEvent.AttributeType.TextFormat:
+                if attr.length > 0 and attr.start >= 0:
+                    self._ime_target_range = (int(attr.start), int(attr.length))
+
+        event.accept()
+        self.scroll_to_caret()
+        self.viewport().update()
+        im = QGuiApplication.inputMethod()
+        if im is not None:
+            im.update(
+                Qt.InputMethodQuery.ImCursorRectangle
+                | Qt.InputMethodQuery.ImSurroundingText
+                | Qt.InputMethodQuery.ImCursorPosition
+            )
+
+    def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
+        """Report caret geometry, active font, and surrounding text to OS IME."""
+        if query == Qt.InputMethodQuery.ImEnabled:
+            return True
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            vp_rect = self._caret_viewport_rect()
+            return vp_rect.translated(self.viewport().pos())
+        if query == Qt.InputMethodQuery.ImFont:
+            return self._active_ime_font(getattr(self, "_ime_preedit", ""))
+        if query == Qt.InputMethodQuery.ImSurroundingText:
+            p = self.controller._paragraph_by_id(self.controller.pos.para_id)
+            return ptext(p) if p is not None else ""
+        if query == Qt.InputMethodQuery.ImCursorPosition:
+            return self.controller.pos.offset
+        if query == Qt.InputMethodQuery.ImAnchorPosition:
+            anchor = self.controller.selection.anchor
+            if anchor.para_id == self.controller.pos.para_id:
+                return anchor.offset
+            return self.controller.pos.offset
+        if query == Qt.InputMethodQuery.ImCurrentSelection:
+            return self.controller.get_selected_text()
+        if query == Qt.InputMethodQuery.ImHints:
+            return Qt.InputMethodHint.ImhNone
+        return super().inputMethodQuery(query)
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        self.controller.caret_visible = True
+        if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
+            self.controller._blink_timer.start()
+        self.viewport().update()
+        im = QGuiApplication.inputMethod()
+        if im is not None:
+            im.update(
+                Qt.InputMethodQuery.ImCursorRectangle
+                | Qt.InputMethodQuery.ImSurroundingText
+                | Qt.InputMethodQuery.ImCursorPosition
+            )
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        if hasattr(self.controller, "_blink_timer"):
+            self.controller._blink_timer.stop()
+        if event.reason() != Qt.FocusReason.PopupFocusReason and getattr(self, "_ime_preedit", ""):
+            self._ime_preedit = ""
+            self._ime_cursor = 0
+            self._ime_target_range = None
+        self.viewport().update()
+
     @guard_qt_event("writer_canvas", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Dispatch keyboard events to CaretController or trigger F7 spelling dialog."""
@@ -763,6 +940,18 @@ class CanvasInputMixin:
             segments.append((para, a, b))
         return selection_html(segments)
 
+    def cut(self) -> None:
+        """Cut selection to clipboard (BaseOfficeWindow command hook)."""
+        self.cut_selection()
+
+    def copy(self) -> None:
+        """Copy selection to clipboard (BaseOfficeWindow command hook)."""
+        self.copy_selection()
+
+    def paste(self) -> None:
+        """Paste clipboard content into document (BaseOfficeWindow command hook)."""
+        self.paste_from_clipboard()
+
     def cut_selection(self) -> None:
         """Cut selected text to system clipboard."""
         self.copy_selection()
@@ -770,10 +959,48 @@ class CanvasInputMixin:
             self.controller.delete_selection()
 
     def paste_from_clipboard(self) -> None:
-        """Paste plain text from system clipboard."""
+        """Paste image, formatted HTML, or multiline plain text from system clipboard."""
         cb = QGuiApplication.clipboard()
-        if cb:
-            text = cb.text()
-            if text:
+        if not cb:
+            return
+        mime = cb.mimeData()
+        if mime is not None and mime.hasImage():
+            from PySide6.QtCore import QBuffer, QIODevice
+            from PySide6.QtGui import QImage
+
+            img = cb.image()
+            if not img.isNull() and isinstance(img, QImage):
+                buf = QBuffer()
+                if buf.open(QIODevice.OpenModeFlag.WriteOnly):
+                    img.save(buf, "PNG")
+                    data = bytes(buf.data())
+                    if data:
+                        from atboffice.ui.shell.quire_commands import insert_picture_bytes
+
+                        if insert_picture_bytes(self, data, "clipboard.png", "png"):
+                            return
+
+        if mime is not None and mime.hasHtml():
+            from atboffice.modules.writer.io.clipboard_html import html_to_paragraphs
+
+            styled_paras = html_to_paragraphs(mime.html())
+            if styled_paras:
                 with self.controller.edit_scope("粘贴"):
-                    self.controller.insert_text(text)
+                    if not self.controller.selection.is_collapsed:
+                        self.controller.delete_selection()
+                    for idx, runs in enumerate(styled_paras):
+                        if idx > 0:
+                            self.controller.insert_paragraph_break()
+                        for run_text, run_pr in runs:
+                            if run_text:
+                                self.controller.insert_text(run_text, r_pr_override=run_pr)
+                self.scroll_to_caret()
+                self.viewport().update()
+                return
+
+        text = cb.text()
+        if text:
+            with self.controller.edit_scope("粘贴"):
+                self.controller.insert_multiline_text(text)
+            self.scroll_to_caret()
+            self.viewport().update()

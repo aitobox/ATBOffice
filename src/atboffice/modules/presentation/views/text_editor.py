@@ -1230,14 +1230,16 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.formatChanged.emit()
 
     def set_alignment(self, align: str) -> None:
-        """Set paragraph alignment ('l', 'ctr', 'r', 'just')."""
+        """Set paragraph alignment ('l', 'ctr', 'r', 'just' or long names)."""
+        alias = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
+        code = alias.get(align, align)
         cursor = self.textCursor()
         block_fmt = cursor.blockFormat()
-        if align == "ctr":
+        if code == "ctr":
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        elif align == "r":
+        elif code == "r":
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
-        elif align == "just":
+        elif code == "just":
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
         else:
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
@@ -1246,15 +1248,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def set_bullet_type(self, bu_type: str, char: str | None = None) -> None:
         """Toggle or set bullet formatting ('none', 'char', 'num')."""
+        alias = {"bullet": "char", "number": "num"}
+        bu_code = alias.get(bu_type, bu_type)
         cursor = self.textCursor()
         block = cursor.block()
         level = clamp_outline_level(block.userState())
 
         block_fmt = block.blockFormat()
-        block_fmt.setProperty(PROP_BULLET_TYPE, bu_type)
+        block_fmt.setProperty(PROP_BULLET_TYPE, bu_code)
         if char:
             block_fmt.setProperty(PROP_BULLET_CHAR, char)
-        elif bu_type == "char":
+        elif bu_code == "char":
             block_fmt.setProperty(PROP_BULLET_CHAR, BODY_BULLETS[level])
 
         cursor.setBlockFormat(block_fmt)
@@ -1399,10 +1403,18 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         key = event.key()
         modifiers = event.modifiers()
 
-        # 1. Escape: Cancel and rollback
+        # 1. Escape: Commit edit, exit text editing, and keep shape selected
         if key == Qt.Key.Key_Escape:
+            import shiboken6
+
             event.accept()
-            self.cancel_editing()
+            parent_item = self.shape_item
+            sc = self.scene()
+            self.commit_and_finish()
+            if shiboken6.isValid(parent_item):
+                parent_item.setSelected(True)
+            if sc is not None and sc.views():
+                sc.views()[0].setFocus()
             return
 
         # 2. Tab & Shift+Tab: Demote / Promote
@@ -1462,14 +1474,18 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     @staticmethod
     def _focus_moved_to_formatting_control(event: QFocusEvent) -> bool:
-        """Return True when focus left for a popup or a toolbar control."""
+        """Return True when focus left for a popup, toolbar, or Ribbon formatting control."""
         if event.reason() == Qt.FocusReason.PopupFocusReason:
             return True
         from PySide6.QtWidgets import QApplication, QToolBar
 
+        from atboffice.ui.components.ribbon_bar import RibbonBar
+
         widget = QApplication.focusWidget()
         while widget is not None:
-            if isinstance(widget, QToolBar):
+            if isinstance(widget, (QToolBar, RibbonBar)):
+                return True
+            if widget.objectName() == "ribbonToolbarHost":
                 return True
             widget = widget.parentWidget()
         return False
