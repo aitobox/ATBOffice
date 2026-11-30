@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+### Added
+- **IME & Editor Interactions**: Added full-suite native IME support across Quire, Ledger, and Lectern, and fixed P0 editor interaction issues (`86e6174`).
+
+### Documentation
+- Added README screenshots (`37cb7de`) and updated GitHub issue templates (`99f5319`, `045e9ac`).
+
+### Changed
+- Adopted AGPLv3 + commercial dual-licensing with CLA and SPDX headers across the repository (`687d7dc`).
+
 ## [0.5.0] - 2026-11-29
 
 ### Added
@@ -178,7 +189,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/aitobox/ATBOffice/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/aitobox/ATBOffice/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/aitobox/ATBOffice/compare/v0.2.0...v0.3.0
