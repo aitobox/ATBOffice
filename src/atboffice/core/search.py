@@ -135,9 +135,17 @@ class WriterSearchAdapter(SearchAdapter):
         self.caret_controller = caret_controller
         self.writer_view = writer_view
 
+    def _active_doc(self) -> Document:
+        if self.writer_view is not None and hasattr(self.writer_view, "canvas_view"):
+            cv_doc = getattr(self.writer_view.canvas_view, "doc", None)
+            if cv_doc is not None:
+                self.doc = cv_doc
+        return self.doc
+
     def _get_paragraphs(self) -> list[Paragraph]:
-        reindex(self.doc)
-        return all_paragraphs(self.doc)
+        doc = self._active_doc()
+        reindex(doc)
+        return all_paragraphs(doc)
 
     def find_all(self, options: SearchOptions) -> list[SearchMatch]:
         if not options.text:
@@ -198,8 +206,13 @@ class WriterSearchAdapter(SearchAdapter):
             self.caret_controller.set_pos(pos_end, extend_selection=True)
 
         if self.writer_view is not None:
-            if hasattr(self.writer_view, "canvas_view"):
-                self.writer_view.canvas_view.update()
+            cv = getattr(self.writer_view, "canvas_view", None)
+            if cv is not None:
+                if hasattr(cv, "select_float") and getattr(cv, "_float_sel", None) is not None:
+                    cv.select_float(None, None)
+                if hasattr(cv, "scroll_to_caret"):
+                    cv.scroll_to_caret()
+                cv.viewport().update()
             elif hasattr(self.writer_view, "update"):
                 self.writer_view.update()
 
@@ -209,14 +222,18 @@ class WriterSearchAdapter(SearchAdapter):
         if p is None:
             return None
 
-        delete_range_in_paragraph(p, match.start, match.end)
-        insert_text_in_paragraph(p, match.start, options.replace_text)
-        reindex(self.doc)
-
+        doc = self._active_doc()
         if self.caret_controller is not None:
-            self.caret_controller.document_modified.emit()
-            if hasattr(self.caret_controller, "repaginate_and_refresh"):
-                self.caret_controller.repaginate_and_refresh()
+            with self.caret_controller.edit_scope("替换"):
+                delete_range_in_paragraph(p, match.start, match.end)
+                insert_text_in_paragraph(p, match.start, options.replace_text)
+                reindex(doc)
+                if hasattr(self.caret_controller, "repaginate_and_refresh"):
+                    self.caret_controller.repaginate_and_refresh()
+        else:
+            delete_range_in_paragraph(p, match.start, match.end)
+            insert_text_in_paragraph(p, match.start, options.replace_text)
+            reindex(doc)
 
         # Find next match after the replaced location
         new_match = SearchMatch(
@@ -234,31 +251,43 @@ class WriterSearchAdapter(SearchAdapter):
         pattern = options.compile_regex()
         total_count = 0
         paras = self._get_paragraphs()
+        doc = self._active_doc()
 
-        for p in paras:
-            txt = ptext(p)
-            matches = list(pattern.finditer(txt))
-            if not matches:
-                continue
+        def _apply_all() -> int:
+            count = 0
+            for p in paras:
+                txt = ptext(p)
+                matches = list(pattern.finditer(txt))
+                if not matches:
+                    continue
+                count += len(matches)
+                # Replace backwards so earlier character indices remain valid
+                for m in reversed(matches):
+                    delete_range_in_paragraph(p, m.start(), m.end())
+                    rep_text = (
+                        m.expand(options.replace_text)
+                        if options.use_regex
+                        else options.replace_text
+                    )
+                    insert_text_in_paragraph(p, m.start(), rep_text)
+            return count
 
-            total_count += len(matches)
-            # Replace backwards so earlier character indices remain valid
-            for m in reversed(matches):
-                delete_range_in_paragraph(p, m.start(), m.end())
-                # Handle regex groups if use_regex
-                rep_text = (
-                    m.expand(options.replace_text) if options.use_regex else options.replace_text
-                )
-                insert_text_in_paragraph(p, m.start(), rep_text)
-
-        reindex(self.doc)
         if self.caret_controller is not None:
-            self.caret_controller.document_modified.emit()
-            if hasattr(self.caret_controller, "repaginate_and_refresh"):
-                self.caret_controller.repaginate_and_refresh()
+            with self.caret_controller.edit_scope("全部替换"):
+                total_count = _apply_all()
+                reindex(doc)
+                if hasattr(self.caret_controller, "repaginate_and_refresh"):
+                    self.caret_controller.repaginate_and_refresh()
+        else:
+            total_count = _apply_all()
+            reindex(doc)
 
-        if self.writer_view is not None and hasattr(self.writer_view, "update"):
-            self.writer_view.update()
+        if self.writer_view is not None:
+            cv = getattr(self.writer_view, "canvas_view", None)
+            if cv is not None:
+                cv.viewport().update()
+            elif hasattr(self.writer_view, "update"):
+                self.writer_view.update()
 
         return total_count
 

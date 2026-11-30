@@ -40,12 +40,18 @@ class GridDataMixin:
             action = menu.addAction(str(item))
 
             def on_triggered(checked: bool = False, val=item) -> None:
-                self.model.set_cell_value(ar, ac, val)
+                if hasattr(self, "undoable_edit"):
+                    with self.undoable_edit("edit"):
+                        self.model.set_cell_value(ar, ac, val)
+                else:
+                    self.model.set_cell_value(ar, ac, val)
                 if (
                     self.editor_controller is not None
                     and self.editor_controller.formula_bar is not None
                 ):
-                    self.editor_controller.formula_bar.set_cell_value(val)
+                    self.editor_controller.formula_bar.set_text(str(val) if val is not None else "")
+                if hasattr(self, "mark_dirty"):
+                    self.mark_dirty()
                 self.viewport().update()
 
             action.triggered.connect(on_triggered)

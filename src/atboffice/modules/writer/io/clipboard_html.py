@@ -73,3 +73,130 @@ def selection_html(segments: list[tuple[Any, int, int | None]]) -> str:
     """``segments`` = [(paragraph, start, end)] in document order."""
     body = "".join(f"<p>{paragraph_html(p, a, b)}</p>" for p, a, b in segments)
     return f"<html><body><!--StartFragment-->{body}<!--EndFragment--></body></html>"
+
+
+def _parse_css_props(style_str: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for decl in style_str.split(";"):
+        if ":" not in decl:
+            continue
+        k, v = decl.split(":", 1)
+        out[k.strip().lower()] = v.strip()
+    return out
+
+
+def _apply_html_style(r_pr: Any, tag: str, attrs: dict[str, str]) -> Any:
+    import copy
+
+    nxt = copy.deepcopy(r_pr)
+    if tag in ("b", "strong"):
+        nxt.b = True
+    elif tag in ("i", "em"):
+        nxt.i = True
+    elif tag == "u":
+        nxt.u = "single"
+    elif tag in ("s", "del", "strike"):
+        nxt.strike = True
+    elif tag == "sup":
+        nxt.vert = "superscript"
+    elif tag == "sub":
+        nxt.vert = "subscript"
+
+    style = _parse_css_props(attrs.get("style", ""))
+    if "font-family" in style:
+        fam = style["font-family"].split(",")[0].strip().strip("'\"")
+        if fam:
+            nxt.font = fam
+    if "font-size" in style:
+        sz_s = style["font-size"].lower().strip()
+        try:
+            if sz_s.endswith("pt"):
+                nxt.sz = float(sz_s[:-2])
+            elif sz_s.endswith("px"):
+                nxt.sz = round(float(sz_s[:-2]) * 0.75, 1)
+        except ValueError:
+            pass
+    if "color" in style:
+        col = style["color"].strip()
+        if col.startswith("#") and len(col) in (4, 7):
+            nxt.color = col[1:]
+    if "background-color" in style:
+        bg = style["background-color"].strip()
+        if bg and bg not in ("transparent", "none"):
+            nxt.highlight = bg
+    if "font-weight" in style and style["font-weight"] in ("bold", "700", "800", "900"):
+        nxt.b = True
+    if "font-style" in style and style["font-style"] == "italic":
+        nxt.i = True
+    if "text-decoration" in style:
+        if "underline" in style["text-decoration"]:
+            nxt.u = "single"
+        if "line-through" in style["text-decoration"]:
+            nxt.strike = True
+    return nxt
+
+
+def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
+    """Parse HTML clipboard fragment into paragraphs of ``(text, RunProperties)`` runs."""
+    import re
+
+    from lxml import html as lxml_html
+
+    from atboffice.modules.writer.models.properties import RunProperties
+
+    if not html_text or not html_text.strip():
+        return []
+
+    frag_m = re.search(
+        r"<!--StartFragment-->(.*?)<!--EndFragment-->",
+        html_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    snippet = frag_m.group(1) if frag_m else html_text
+    if not snippet.strip():
+        return []
+
+    try:
+        root = lxml_html.fragment_fromstring(snippet, create_parent="div")
+    except Exception:
+        return []
+
+    paragraphs: list[list[tuple[str, Any]]] = [[]]
+    block_tags = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
+    skip_tags = {"style", "script", "head", "meta", "title"}
+
+    def _append_text(txt: str | None, r_pr: Any) -> None:
+        if not txt:
+            return
+        cleaned = txt.replace("\r\n", "\n").replace("\r", "\n")
+        cleaned = re.sub(r"[ \t]*\n[ \t]*", " ", cleaned)
+        if cleaned == "" or (cleaned == " " and not paragraphs[-1]):
+            return
+        cleaned = cleaned.replace("\u2003", "\t")
+        if paragraphs[-1] and paragraphs[-1][-1][1] == r_pr:
+            prev_t, prev_p = paragraphs[-1][-1]
+            paragraphs[-1][-1] = (prev_t + cleaned, prev_p)
+        else:
+            paragraphs[-1].append((cleaned, r_pr))
+
+    def _walk(node: Any, cur_pr: Any) -> None:
+        tag = node.tag.lower() if isinstance(node.tag, str) else ""
+        if tag in skip_tags:
+            return
+        if tag == "br":
+            paragraphs.append([])
+            return
+        nxt_pr = _apply_html_style(cur_pr, tag, dict(node.attrib)) if tag else cur_pr
+        if tag in block_tags and node is not root and paragraphs[-1]:
+            paragraphs.append([])
+        _append_text(node.text, nxt_pr)
+        for child in node:
+            _walk(child, nxt_pr)
+            _append_text(child.tail, nxt_pr)
+        if tag in block_tags and node is not root and paragraphs[-1]:
+            paragraphs.append([])
+
+    _walk(root, RunProperties())
+    while len(paragraphs) > 1 and not paragraphs[-1]:
+        paragraphs.pop()
+    return [runs for runs in paragraphs if runs] if any(paragraphs) else []

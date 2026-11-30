@@ -5,14 +5,18 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import uuid
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QFocusEvent,
+    QGuiApplication,
+    QInputMethodEvent,
     QKeyEvent,
     QPainter,
     QPen,
@@ -916,9 +920,21 @@ class SlideCanvasView(QGraphicsView):
         self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.show_rulers: bool = False
+        self._shape_clipboard: list[Shape] = []
         self.retranslate_ui()
+
+    def _sync_ime_attribute(self, *_args: Any) -> None:
+        """Keep IME enabled on the view even when QGraphicsView clears it on focusItem=None."""
+        if not shiboken6.isValid(self):
+            return
+        self.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
+        vp = self.viewport()
+        if vp is not None:
+            vp.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
 
     RULER_SIZE = 18
 
@@ -994,12 +1010,24 @@ class SlideCanvasView(QGraphicsView):
             self._scene.set_drawing_tool(tool)
         self.update_tool_cursor()
 
+    def _sync_scrollbar_policy(self) -> None:
+        policy = (
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            if self._auto_fit
+            else Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        if self.horizontalScrollBarPolicy() != policy:
+            self.setHorizontalScrollBarPolicy(policy)
+        if self.verticalScrollBarPolicy() != policy:
+            self.setVerticalScrollBarPolicy(policy)
+
     def set_zoom(self, zoom: float, auto_fit: bool = False) -> None:
         """Set zoom scale (clamped between 0.1 and 4.0)."""
         if not auto_fit and self._auto_fit:
             self._auto_fit = False
             self.auto_fit_changed.emit(False)
 
+        self._sync_scrollbar_policy()
         clamped = max(0.1, min(zoom, 4.0))
         changed = abs(self.zoom - clamped) > 1e-4
         self.zoom = clamped
@@ -1019,6 +1047,7 @@ class SlideCanvasView(QGraphicsView):
         if not self._auto_fit:
             self._auto_fit = True
             self.auto_fit_changed.emit(True)
+        self._sync_scrollbar_policy()
 
         vw = float(self.viewport().width())
         vh = float(self.viewport().height())
@@ -1040,6 +1069,7 @@ class SlideCanvasView(QGraphicsView):
         super().showEvent(event)
         if self._auto_fit:
             self.zoom_fit()
+        self._sync_ime_attribute()
 
     def retranslate_ui(self) -> None:
         """Update internationalized tooltip and accessible descriptions."""
@@ -1077,10 +1107,128 @@ class SlideCanvasView(QGraphicsView):
         card.raise_()
         card.text_edit.setFocus()
 
+    def _active_text_editor(self) -> Any | None:
+        """Return the active ShapeTextEditorItem if a shape or table cell is editing."""
+        if self._scene is None:
+            return None
+        for item in self._scene._items_by_id.values():
+            if shiboken6.isValid(item) and getattr(item, "is_editing_text", False):
+                ed = getattr(item, "_text_editor", None)
+                if ed is not None and shiboken6.isValid(ed):
+                    return ed
+        return None
+
+    def _can_start_direct_text_edit(self, item: Any) -> bool:
+        """Return True when a selected shape can enter inline text editing on typing."""
+        model = getattr(item, "model", None)
+        if model is None:
+            return False
+        if getattr(model, "type", "") in ("pic", "line", "chart", "media", "group", "table"):
+            return False
+        if getattr(model, "tbl", None) is not None:
+            return False
+        return hasattr(item, "start_text_editing")
+
+    def cut(self) -> None:
+        """Cut active text selection or selected shapes to clipboard."""
+        ed = self._active_text_editor()
+        if ed is not None:
+            cursor = ed.textCursor()
+            if cursor.hasSelection():
+                cb = QGuiApplication.clipboard()
+                if cb is not None:
+                    cb.setText(cursor.selectedText().replace("\u2029", "\n"))
+                cursor.removeSelectedText()
+                ed.setTextCursor(cursor)
+            return
+        selected = self._scene.selected_shape_items() if self._scene is not None else []
+        if not selected:
+            return
+        self.copy()
+        self._scene.delete_selected()
+        self._scene.contentEdited.emit()
+
+    def copy(self) -> None:
+        """Copy active text selection or selected shapes to clipboard."""
+        ed = self._active_text_editor()
+        if ed is not None:
+            cursor = ed.textCursor()
+            if cursor.hasSelection():
+                cb = QGuiApplication.clipboard()
+                if cb is not None:
+                    cb.setText(cursor.selectedText().replace("\u2029", "\n"))
+            return
+        selected = self._scene.selected_shape_items() if self._scene is not None else []
+        if not selected:
+            return
+        self._shape_clipboard = [copy.deepcopy(it.model) for it in selected]
+        texts = [
+            it.model.text.to_plain_text()
+            for it in selected
+            if getattr(it.model, "text", None) is not None
+        ]
+        cb = QGuiApplication.clipboard()
+        if cb is not None and any(texts):
+            cb.setText("\n".join(t for t in texts if t))
+
+    def paste(self) -> None:
+        """Paste text into active editor or clone copied shapes onto the current slide."""
+        ed = self._active_text_editor()
+        cb = QGuiApplication.clipboard()
+        if ed is not None:
+            if cb is not None:
+                txt = cb.text()
+                if txt:
+                    cursor = ed.textCursor()
+                    cursor.insertText(txt)
+                    ed.setTextCursor(cursor)
+            return
+        if self._scene is None or self._scene.slide is None:
+            return
+        if self._shape_clipboard:
+            new_ids: list[str] = []
+            for src in self._shape_clipboard:
+                cloned = copy.deepcopy(src)
+                cloned.id = f"sh_{uuid.uuid4().hex[:8]}"
+                cloned.x = round(float(cloned.x) + 12.0, 2)
+                cloned.y = round(float(cloned.y) + 12.0, 2)
+                self._scene.slide.add_shape(cloned)
+                new_ids.append(cloned.id)
+            self._scene.load_slide(self._scene.slide)
+            for nid in new_ids:
+                item = self._scene.get_shape_item(nid)
+                if item is not None:
+                    item.setSelected(True)
+            self._scene.contentEdited.emit()
+            return
+        if cb is not None and cb.text():
+            new_sh = Shape(
+                id=f"sh_{uuid.uuid4().hex[:8]}",
+                type="text",
+                geom="rect",
+                name="TextBox",
+                x=72.0,
+                y=72.0,
+                w=320.0,
+                h=60.0,
+                fill=Fill.none(),
+                line=Line.none(),
+                text=TextBody.from_text(cb.text()),
+            )
+            self._scene.slide.add_shape(new_sh)
+            self._scene.load_slide(self._scene.slide)
+            item = self._scene.get_shape_item(new_sh.id)
+            if item is not None:
+                item.setSelected(True)
+            self._scene.contentEdited.emit()
+
     # ------------------------------------------------------------------
     # Context Menu
     # ------------------------------------------------------------------
     def contextMenuEvent(self, event: Any) -> None:
+        if self._scene is not None and self._scene.has_active_text_editing():
+            super().contextMenuEvent(event)
+            return
         menu = QMenu(self)
 
         act_comment = menu.addAction(safe_tr("插入批注"))
@@ -1153,8 +1301,43 @@ class SlideCanvasView(QGraphicsView):
             v.viewport().update()
 
     # ------------------------------------------------------------------
-    # Keyboard & Wheel events
+    # Keyboard, IME & Wheel events
     # ------------------------------------------------------------------
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        self._sync_ime_attribute()
+
+    def inputMethodQuery(self, query: Qt.InputMethodQuery) -> Any:
+        if self._scene is not None and not self._scene.has_active_text_editing():
+            if query == Qt.InputMethodQuery.ImEnabled:
+                return True
+            if query == Qt.InputMethodQuery.ImCursorRectangle:
+                selected = self._scene.selected_shape_items()
+                if len(selected) == 1 and self._can_start_direct_text_edit(selected[0]):
+                    pt = self.mapFromScene(selected[0].sceneBoundingRect().topLeft())
+                    return QRect(pt.x() + 6, pt.y() + 6, 2, 20).translated(self.viewport().pos())
+        return super().inputMethodQuery(query)
+
+    @guard_qt_event("lectern_canvas_view", "input_method")
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        if (
+            self._scene is not None
+            and not self._scene.has_active_text_editing()
+            and (event.preeditString() or event.commitString())
+        ):
+            selected = self._scene.selected_shape_items()
+            if len(selected) == 1 and self._can_start_direct_text_edit(selected[0]):
+                editor = selected[0].start_text_editing()
+                if editor is not None:
+                    self.setFocus()
+                    editor.setFocus()
+                    cursor = editor.textCursor()
+                    cursor.movePosition(cursor.MoveOperation.End)
+                    editor.setTextCursor(cursor)
+                    super().inputMethodEvent(event)
+                    return
+        super().inputMethodEvent(event)
+
     @guard_qt_event("lectern_canvas_view", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
         # While a shape's text is edited in place, every key belongs to the editor:
@@ -1168,7 +1351,10 @@ class SlideCanvasView(QGraphicsView):
                 self._scene.set_drawing_tool(None)
                 event.accept()
                 return
-        ctrl_held = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        ctrl_held = bool(
+            event.modifiers()
+            & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        )
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self._scene.delete_selected()
             self._scene.contentEdited.emit()
@@ -1203,6 +1389,33 @@ class SlideCanvasView(QGraphicsView):
                 self._scene.contentEdited.emit()
             event.accept()
             return
+
+        # Typing a printable character on a single selected shape enters inline editing
+        text = event.text()
+        if (
+            text
+            and text.isprintable()
+            and not (
+                event.modifiers()
+                & (
+                    Qt.KeyboardModifier.ControlModifier
+                    | Qt.KeyboardModifier.AltModifier
+                    | Qt.KeyboardModifier.MetaModifier
+                )
+            )
+            and self._scene is not None
+        ):
+            selected = self._scene.selected_shape_items()
+            if len(selected) == 1 and self._can_start_direct_text_edit(selected[0]):
+                editor = selected[0].start_text_editing()
+                if editor is not None:
+                    self.setFocus()
+                    editor.setFocus()
+                    cursor = editor.textCursor()
+                    cursor.movePosition(cursor.MoveOperation.End)
+                    editor.setTextCursor(cursor)
+                    super().keyPressEvent(event)
+                    return
 
         super().keyPressEvent(event)
 

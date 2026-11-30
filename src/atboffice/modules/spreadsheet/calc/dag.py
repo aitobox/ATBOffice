@@ -5,12 +5,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any
 
-from atboffice.modules.spreadsheet.calc.parser import parse
+from atboffice.modules.spreadsheet.calc.parser import ParseError, parse
 from atboffice.modules.spreadsheet.calc.references import cell_name, walk
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
@@ -547,7 +548,18 @@ class DependencyGraph:
             for (r, c), cell in cells_dict.items():
                 formula = getattr(cell, "formula", None)
                 if formula:
-                    self.set_cell_formula(sh_name, r, c, formula)
+                    try:
+                        self.set_cell_formula(sh_name, r, c, formula)
+                    except ParseError:
+                        logging.getLogger(__name__).warning(
+                            "Skipping unparseable formula at %s!(%d,%d): %r",
+                            sh_name,
+                            r,
+                            c,
+                            formula,
+                        )
+                        if getattr(cell, "value", None) is None:
+                            cell.value = "#VALUE!"
 
         # 2. Cycle detection across all registered formula cells
         cycle_report = self.detect_cycles()

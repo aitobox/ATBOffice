@@ -324,6 +324,13 @@ class GridMouseMixin:
         self._drag_moved = False
 
         if hit.zone == HitZone.CORNER:
+            if (
+                self.editor_controller is not None
+                and self.editor_controller.is_active
+                and self.editor_controller.mode.name.lower() != "point"
+            ):
+                if not self.editor_controller.commit():
+                    return
             self._drag_mode = HitZone.CORNER
             self._drag_snapshot = DragSnapshot(
                 zone=HitZone.CORNER,
@@ -372,6 +379,13 @@ class GridMouseMixin:
             )
 
         elif hit.zone == HitZone.COL_HEADER and hit.col is not None:
+            if (
+                self.editor_controller is not None
+                and self.editor_controller.is_active
+                and self.editor_controller.mode.name.lower() != "point"
+            ):
+                if not self.editor_controller.commit():
+                    return
             self._drag_mode = HitZone.COL_HEADER
             self._header_drag_anchor = hit.col
             self._drag_snapshot = DragSnapshot(
@@ -397,6 +411,13 @@ class GridMouseMixin:
             self.viewport().update()
 
         elif hit.zone == HitZone.ROW_HEADER and hit.row is not None:
+            if (
+                self.editor_controller is not None
+                and self.editor_controller.is_active
+                and self.editor_controller.mode.name.lower() != "point"
+            ):
+                if not self.editor_controller.commit():
+                    return
             self._drag_mode = HitZone.ROW_HEADER
             self._header_drag_anchor = hit.row
             self._drag_snapshot = DragSnapshot(
@@ -491,8 +512,12 @@ class GridMouseMixin:
                 self.viewport().update()
                 return
 
+            if self.editor_controller is not None and self.editor_controller.is_active:
+                if not self.editor_controller.commit():
+                    return
+
             self._drag_mode = HitZone.CELL
-            if modifiers & Qt.KeyboardModifier.ControlModifier:
+            if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
                 self.selection.add_range(SelectionRange(hit.row, hit.col, hit.row, hit.col))
             elif modifiers & Qt.KeyboardModifier.ShiftModifier:
                 self.selection.extend_to(hit.row, hit.col)

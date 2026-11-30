@@ -10,6 +10,7 @@ import copy
 import functools
 import inspect
 import re
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,9 +32,10 @@ from atboffice.modules.writer.layout.portions import (
 )
 from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
 from atboffice.modules.writer.models.document import (
+    BreakItem,
     Document,
     Paragraph,
-    Story,
+    TabItem,
     Table,
     TextItem,
     all_paragraphs,
@@ -46,10 +48,17 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
+    RunProperties,
 )
 
 _PAGINATE_SIG_FN: Any = None
 _PAGINATE_SUPPORTS_INCREMENTAL: bool = False
+_WORD_TOKEN_RE = re.compile(
+    r"[A-Za-z0-9_]+|[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]|[^\w\s]+|\s+"
+)
+_NON_WS_WORD_RE = re.compile(
+    r"[A-Za-z0-9_]+|[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]|[^\w\s]+"
+)
 
 
 def _supports_incremental_pagination(fn: Any) -> bool:
@@ -119,14 +128,19 @@ class Selection:
 # ---------------------------------------------------------------------------
 
 
-def insert_text_in_paragraph(p: Paragraph, offset: int, text: str) -> None:
+def insert_text_in_paragraph(
+    p: Paragraph,
+    offset: int,
+    text: str,
+    r_pr: RunProperties | None = None,
+) -> None:
     """Insert text at the specified character offset within paragraph runs."""
     if not text:
         return
 
     if not p.runs:
-        r_pr = copy.deepcopy(p.r_pr)
-        p.runs.append(TextItem(text, r_pr))
+        chosen_pr = copy.deepcopy(r_pr if r_pr is not None else p.r_pr)
+        p.runs.append(TextItem(text, chosen_pr))
         return
 
     cur_offset = 0
@@ -137,24 +151,37 @@ def insert_text_in_paragraph(p: Paragraph, offset: int, text: str) -> None:
             if it.t == "text":
                 local_off = offset - cur_offset
                 txt = getattr(it, "text", "")
-                it.text = txt[:local_off] + text + txt[local_off:]
+                if r_pr is not None and it.r_pr != r_pr:
+                    new_item = TextItem(text, copy.deepcopy(r_pr))
+                    if local_off == 0:
+                        p.runs.insert(i, new_item)
+                    elif local_off == len(txt):
+                        p.runs.insert(i + 1, new_item)
+                    else:
+                        left = TextItem(txt[:local_off], copy.deepcopy(it.r_pr))
+                        right = TextItem(txt[local_off:], copy.deepcopy(it.r_pr))
+                        p.runs[i : i + 1] = [left, new_item, right]
+                else:
+                    it.text = txt[:local_off] + text + txt[local_off:]
                 inserted = True
                 break
             if offset == cur_offset:
                 # Insert before non-text run
-                r_pr = copy.deepcopy(it.r_pr)
-                p.runs.insert(i, TextItem(text, r_pr))
+                chosen_pr = copy.deepcopy(r_pr if r_pr is not None else it.r_pr)
+                p.runs.insert(i, TextItem(text, chosen_pr))
                 inserted = True
                 break
         cur_offset += item_len
 
     if not inserted:
         # Append to the end
-        if p.runs and p.runs[-1].t == "text":
+        if p.runs and p.runs[-1].t == "text" and (r_pr is None or p.runs[-1].r_pr == r_pr):
             p.runs[-1].text += text
         else:
-            r_pr = copy.deepcopy(p.runs[-1].r_pr if p.runs else p.r_pr)
-            p.runs.append(TextItem(text, r_pr))
+            chosen_pr = copy.deepcopy(
+                r_pr if r_pr is not None else (p.runs[-1].r_pr if p.runs else p.r_pr)
+            )
+            p.runs.append(TextItem(text, chosen_pr))
 
 
 def delete_range_in_paragraph(p: Paragraph, start_off: int, end_off: int) -> None:
@@ -276,6 +303,7 @@ class CaretController(QObject):
         # Visual state
         self.caret_visible: bool = True
         self.preferred_x: float | None = None
+        self.pending_r_pr: RunProperties | None = None
         self.autocorrect: AutoCorrectEngine = AutoCorrectEngine()
         # Undo recorder (``TextEditRecorder``) installed by the canvas view.
         self.edit_recorder: Any | None = None
@@ -323,6 +351,7 @@ class CaretController(QObject):
         """Update active document model and pagination result."""
         self.doc = doc
         self.pagination = pagination
+        self.pending_r_pr = None
         self._last_edit_structural = True
         self._invalidate_local_para_index()
         self._ensure_valid_pos()
@@ -637,6 +666,9 @@ class CaretController(QObject):
                 frag_x = page.body_left + best_col.left + tl.x
                 frag_y = page.body_top + best_col.top + best_frag.top
                 target_x = point_pt.x()
+
+                # Find the hit cell (or closest cell), then locate exact line & char offset
+                hit_cell = None
                 for rl in tl.rows:
                     for cl in rl.cells:
                         cell_left = frag_x + cl.x
@@ -647,9 +679,62 @@ class CaretController(QObject):
                             cell_left <= target_x <= cell_right
                             and cell_top <= target_y <= cell_bottom
                         ):
-                            for block in cl.cell.blocks:
-                                if isinstance(block, Paragraph):
-                                    return DocPos(block.id, 0)
+                            hit_cell = cl.cell
+                            break
+                    if hit_cell is not None:
+                        break
+
+                cell_paras = (
+                    {b.id for b in hit_cell.blocks if isinstance(b, Paragraph)}
+                    if hit_cell is not None
+                    else set()
+                )
+                best_tbl_pos: DocPos | None = None
+                best_tbl_dist = float("inf")
+                for para, playout, p_top, cell_inner_x in iter_table_paragraphs(tl, frag_x, frag_y):
+                    if cell_paras and para.id not in cell_paras:
+                        continue
+                    for line in playout.lines:
+                        l_top = p_top + line.top
+                        l_bottom = l_top + max(line.height, 14.0)
+                        dy = (
+                            0.0
+                            if l_top <= target_y <= l_bottom
+                            else min(abs(target_y - l_top), abs(target_y - l_bottom))
+                        )
+                        if dy < best_tbl_dist:
+                            best_tbl_dist = dy
+                            if not line.portions:
+                                best_tbl_pos = DocPos(para.id, 0)
+                            else:
+                                line_start_x = cell_inner_x + line.indent_left
+                                if target_x <= line_start_x:
+                                    best_tbl_pos = DocPos(para.id, line.portions[0].char_offset)
+                                else:
+                                    cur_x = line_start_x
+                                    chosen_off = (
+                                        line.portions[-1].char_offset + line.portions[-1].length
+                                    )
+                                    for po in line.portions:
+                                        po_end_x = cur_x + po.width
+                                        if target_x <= po_end_x or po is line.portions[-1]:
+                                            chosen_off = self._binary_search_char_offset(
+                                                po, cur_x, target_x
+                                            )
+                                            break
+                                        cur_x = po_end_x
+                                    best_tbl_pos = DocPos(para.id, chosen_off)
+                        if dy == 0.0:
+                            break
+                    if best_tbl_dist == 0.0 and best_tbl_pos is not None:
+                        return best_tbl_pos
+                if best_tbl_pos is not None:
+                    return best_tbl_pos
+
+                if hit_cell is not None:
+                    for block in hit_cell.blocks:
+                        if isinstance(block, Paragraph):
+                            return DocPos(block.id, 0)
                 if tl.rows and tl.rows[0].cells and tl.rows[0].cells[0].cell.blocks:
                     fb = tl.rows[0].cells[0].cell.blocks[0]
                     if isinstance(fb, Paragraph):
@@ -754,6 +839,8 @@ class CaretController(QObject):
         p = self._paragraph_by_id(pos.para_id)
         if p:
             pos = DocPos(p.id, max(0, min(pos.offset, plen(p))))
+        if pos != self.pos:
+            self.pending_r_pr = None
         self.pos = pos
         if extend_selection:
             self.selection.focus = pos
@@ -768,7 +855,7 @@ class CaretController(QObject):
         self.caret_changed.emit()
 
     def select_word_at(self, pos: DocPos) -> None:
-        """Select the word around pos."""
+        """Select the word (or CJK character) around pos."""
         p = self._paragraph_by_id(pos.para_id)
         if not p:
             return
@@ -778,10 +865,12 @@ class CaretController(QObject):
             self.set_pos(pos)
             return
 
-        # Find word boundaries using regex
-        matches = list(re.finditer(r"\w+|[^\w\s]+|\s+", txt))
+        # Separate Latin/digit words from individual CJK characters so double-clicking
+        # Chinese text selects a single CJK character instead of the whole sentence.
+        matches = list(_WORD_TOKEN_RE.finditer(txt))
         for m in matches:
-            if m.start() <= off <= m.end():
+            if m.start() <= off < m.end() or (off == len(txt) and m.end() == off):
+                self.pending_r_pr = None
                 self.selection = Selection(DocPos(p.id, m.start()), DocPos(p.id, m.end()))
                 self.pos = self.selection.focus
                 self.preferred_x = None
@@ -797,6 +886,7 @@ class CaretController(QObject):
         p = self._paragraph_by_id(pos.para_id)
         if not p:
             return
+        self.pending_r_pr = None
         self.selection = Selection(DocPos(p.id, 0), DocPos(p.id, plen(p)))
         self.pos = self.selection.focus
         self.preferred_x = None
@@ -810,6 +900,7 @@ class CaretController(QObject):
         last_p = self._last_paragraph()
         if not first_p or not last_p:
             return
+        self.pending_r_pr = None
         self.selection = Selection(DocPos(first_p.id, 0), DocPos(last_p.id, plen(last_p)))
         self.pos = self.selection.focus
         self.preferred_x = None
@@ -894,6 +985,74 @@ class CaretController(QObject):
         new_pos = self.canvas_to_pos(target_page, target_pt)
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
+    def _word_pos_left(self, pos: DocPos) -> DocPos:
+        """Find the previous word boundary for Ctrl/Option+Left."""
+        p = self._paragraph_by_id(pos.para_id)
+        if not p:
+            return pos
+        if pos.offset == 0:
+            inf = info(self.doc, p.id)
+            if inf and "p" in inf:
+                paras = all_paragraphs(self.doc)
+                idx = inf["p"]._o
+                if idx > 0:
+                    prev_p = paras[idx - 1]
+                    return DocPos(prev_p.id, plen(prev_p))
+            return pos
+        txt = ptext(p)[: pos.offset]
+        tokens = list(_NON_WS_WORD_RE.finditer(txt))
+        if tokens:
+            return DocPos(p.id, tokens[-1].start())
+        return DocPos(p.id, 0)
+
+    def _word_pos_right(self, pos: DocPos) -> DocPos:
+        """Find the next word boundary for Ctrl/Option+Right."""
+        p = self._paragraph_by_id(pos.para_id)
+        if not p:
+            return pos
+        txt = ptext(p)
+        if pos.offset >= len(txt):
+            inf = info(self.doc, p.id)
+            if inf and "p" in inf:
+                paras = all_paragraphs(self.doc)
+                idx = inf["p"]._o
+                if idx + 1 < len(paras):
+                    next_p = paras[idx + 1]
+                    return DocPos(next_p.id, 0)
+            return pos
+        m = _NON_WS_WORD_RE.search(txt[pos.offset :])
+        if m:
+            return DocPos(p.id, pos.offset + m.end())
+        return DocPos(p.id, len(txt))
+
+    def move_word_left(self, extend: bool = False) -> None:
+        self.set_pos(self._word_pos_left(self.pos), extend_selection=extend)
+
+    def move_word_right(self, extend: bool = False) -> None:
+        self.set_pos(self._word_pos_right(self.pos), extend_selection=extend)
+
+    @_text_edit("删除")
+    def delete_word_backward(self) -> None:
+        if not self.selection.is_collapsed:
+            self.delete_selection()
+            return
+        target = self._word_pos_left(self.pos)
+        if target == self.pos:
+            return
+        self.selection = Selection(self.pos, target)
+        self.delete_selection()
+
+    @_text_edit("删除")
+    def delete_word_forward(self) -> None:
+        if not self.selection.is_collapsed:
+            self.delete_selection()
+            return
+        target = self._word_pos_right(self.pos)
+        if target == self.pos:
+            return
+        self.selection = Selection(self.pos, target)
+        self.delete_selection()
+
     def move_line_start(self, extend: bool = False) -> None:
         """Move caret to the beginning of the current layout line."""
         page_idx, pt, _ = self.pos_to_canvas(self.pos)
@@ -950,7 +1109,7 @@ class CaretController(QObject):
 
     @_text_edit("删除")
     def delete_selection(self) -> bool:
-        """Delete active selection range if non-collapsed."""
+        """Delete active selection range if non-collapsed (container-safe for tables)."""
         if self.selection.is_collapsed:
             return False
 
@@ -965,24 +1124,39 @@ class CaretController(QObject):
         if same_para:
             delete_range_in_paragraph(p_start, start.offset, end.offset)
         else:
-            # Delete across paragraphs
             delete_range_in_paragraph(p_start, start.offset, plen(p_start))
             delete_range_in_paragraph(p_end, 0, end.offset)
 
-            # Intermediate paragraphs
+            inf_s = info(self.doc, p_start.id)
+            inf_e = info(self.doc, p_end.id)
             paras = all_paragraphs(self.doc)
             idx_s = p_start._o
             idx_e = p_end._o
 
-            # Append remaining runs of p_end into p_start
-            p_start.runs.extend(p_end.runs)
-
-            # Remove p_end and intermediate paragraphs from story
-            story: Story = self.doc.main
-            remove_ids = {paras[k].id for k in range(min(idx_s + 1, idx_e), idx_e + 1)}
-            story.blocks = [
-                b for b in story.blocks if not (isinstance(b, Paragraph) and b.id in remove_ids)
-            ]
+            if inf_s is not None and inf_e is not None and inf_s.get("cont") is inf_e.get("cont"):
+                p_start.runs.extend(p_end.runs)
+                cont = inf_s["cont"]
+                remove_ids = {paras[k].id for k in range(min(idx_s + 1, idx_e), idx_e + 1)}
+                cont.blocks = [
+                    b for b in cont.blocks if not (isinstance(b, Paragraph) and b.id in remove_ids)
+                ]
+            else:
+                # Cross-container (e.g. table boundary or cross-cell): clear intermediate cells
+                # without removing cell paragraphs; remove spanned main-story paragraphs.
+                main_remove_ids: set[int] = set()
+                for k in range(idx_s + 1, idx_e):
+                    mid_p = paras[k]
+                    mid_inf = info(self.doc, mid_p.id)
+                    if mid_inf and mid_inf.get("cont") is self.doc.main:
+                        main_remove_ids.add(mid_p.id)
+                    else:
+                        mid_p.runs = []
+                if main_remove_ids:
+                    self.doc.main.blocks = [
+                        b
+                        for b in self.doc.main.blocks
+                        if not (isinstance(b, Paragraph) and b.id in main_remove_ids)
+                    ]
 
         self.pos = start
         self.selection = Selection(start, start)
@@ -993,7 +1167,7 @@ class CaretController(QObject):
         return True
 
     @_text_edit("键入", in_place=True)
-    def insert_text(self, text: str) -> None:
+    def insert_text(self, text: str, *, r_pr_override: RunProperties | None = None) -> None:
         """Insert text at caret position, advancing caret."""
         if not text:
             return
@@ -1022,7 +1196,8 @@ class CaretController(QObject):
                     prev_ch = full_t[self.pos.offset - 1]
             text = self.autocorrect.smart_char(text, prev_ch)
 
-        insert_text_in_paragraph(p, self.pos.offset, text)
+        effective_pr = r_pr_override if r_pr_override is not None else self.pending_r_pr
+        insert_text_in_paragraph(p, self.pos.offset, text, r_pr=effective_pr)
         self.pos = DocPos(p.id, self.pos.offset + len(text))
         self.selection = Selection(self.pos, self.pos)
 
@@ -1033,7 +1208,7 @@ class CaretController(QObject):
         if match is not None:
             rep_start, rep_end, replacement = match
             delete_range_in_paragraph(p, rep_start, rep_end)
-            insert_text_in_paragraph(p, rep_start, replacement)
+            insert_text_in_paragraph(p, rep_start, replacement, r_pr=effective_pr)
             new_offset = rep_start + len(replacement)
             self.pos = DocPos(p.id, new_offset)
             self.selection = Selection(self.pos, self.pos)
@@ -1043,6 +1218,150 @@ class CaretController(QObject):
             self.repaginate_and_refresh()
         else:
             self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
+
+    @_text_edit("粘贴")
+    def insert_multiline_text(self, text: str) -> None:
+        """Insert plain text, splitting newlines into separate paragraphs."""
+        if not text:
+            return
+        if not self.selection.is_collapsed:
+            self.delete_selection()
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for idx, line in enumerate(lines):
+            if idx > 0:
+                self.insert_paragraph_break()
+            if line:
+                parts = line.split("\t")
+                for t_idx, part in enumerate(parts):
+                    if t_idx > 0:
+                        self.insert_tab()
+                    if part:
+                        self.insert_text(part)
+
+    def _insert_run_item_at(self, p: Paragraph, offset: int, item: Any) -> None:
+        """Insert a non-text RunItem (TabItem/BreakItem) at character offset."""
+        cur = 0
+        for i, it in enumerate(p.runs):
+            item_len = ilen(it)
+            if cur <= offset <= cur + item_len:
+                if it.t == "text":
+                    local_off = offset - cur
+                    txt = getattr(it, "text", "")
+                    if local_off == 0:
+                        p.runs.insert(i, item)
+                    elif local_off == len(txt):
+                        p.runs.insert(i + 1, item)
+                    else:
+                        left = TextItem(txt[:local_off], copy.deepcopy(it.r_pr))
+                        right = TextItem(txt[local_off:], copy.deepcopy(it.r_pr))
+                        p.runs[i : i + 1] = [left, item, right]
+                    return
+                if offset == cur:
+                    p.runs.insert(i, item)
+                    return
+            cur += item_len
+        p.runs.append(item)
+
+    @_text_edit("制表符")
+    def insert_tab(self) -> None:
+        """Insert a TabItem at the caret."""
+        if not self.selection.is_collapsed:
+            self.delete_selection()
+        p = self._paragraph_by_id(self.pos.para_id)
+        if not p:
+            return
+        r_pr = copy.deepcopy(self.pending_r_pr if self.pending_r_pr is not None else p.r_pr)
+        self._insert_run_item_at(p, self.pos.offset, TabItem(r_pr=r_pr))
+        self.pos = DocPos(p.id, self.pos.offset + 1)
+        self.selection = Selection(self.pos, self.pos)
+        self.preferred_x = None
+        self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
+
+    @_text_edit("分隔符")
+    def insert_break(self, break_type: str = "line") -> None:
+        """Insert a line, page, or column BreakItem at the caret."""
+        if not self.selection.is_collapsed:
+            self.delete_selection()
+        p = self._paragraph_by_id(self.pos.para_id)
+        if not p:
+            return
+        r_pr = copy.deepcopy(self.pending_r_pr if self.pending_r_pr is not None else p.r_pr)
+        self._insert_run_item_at(p, self.pos.offset, BreakItem(break_type=break_type, r_pr=r_pr))
+        self.pos = DocPos(p.id, self.pos.offset + 1)
+        self.selection = Selection(self.pos, self.pos)
+        self.preferred_x = None
+        self.repaginate_and_refresh()
+
+    def handle_tab(self, backward: bool = False) -> bool:
+        """Handle Tab / Shift+Tab: navigate table cells, indent lists, or insert tab."""
+        p = self._paragraph_by_id(self.pos.para_id)
+        if not p:
+            return False
+        inf = info(self.doc, p.id)
+        if inf and inf.get("parents"):
+            for parent in inf["parents"]:
+                if isinstance(parent, dict) and "tbl" in parent:
+                    tbl = parent["tbl"]
+                    cur_cell = parent.get("cell")
+                    ordered_cells: list[Any] = []
+                    seen_ids: set[int] = set()
+                    for row in tbl.rows:
+                        for cell in row.cells:
+                            if id(cell) not in seen_ids:
+                                seen_ids.add(id(cell))
+                                ordered_cells.append(cell)
+                    cur_idx = next(
+                        (i for i, c in enumerate(ordered_cells) if c is cur_cell),
+                        0,
+                    )
+                    if backward:
+                        if cur_idx > 0:
+                            target_cell = ordered_cells[cur_idx - 1]
+                        else:
+                            return True
+                    else:
+                        if cur_idx + 1 < len(ordered_cells):
+                            target_cell = ordered_cells[cur_idx + 1]
+                        else:
+                            from atboffice.modules.writer.models.table import insert_rows
+
+                            with self.edit_scope("插入行"):
+                                insert_rows(tbl, len(tbl.rows) - 1, count=1, above=False)
+                                reindex(self.doc)
+                                target_cell = tbl.rows[-1].cells[0]
+                                target_p = next(
+                                    (b for b in target_cell.blocks if isinstance(b, Paragraph)),
+                                    None,
+                                )
+                                if target_p is None:
+                                    target_p = Paragraph()
+                                    target_cell.blocks.append(target_p)
+                                    reindex(self.doc)
+                                self.pos = DocPos(target_p.id, 0)
+                                self.selection = Selection(self.pos, self.pos)
+                                self.repaginate_and_refresh()
+                            return True
+                    target_p = next(
+                        (b for b in target_cell.blocks if isinstance(b, Paragraph)),
+                        None,
+                    )
+                    if target_p is not None:
+                        self.set_pos(DocPos(target_p.id, 0), extend_selection=False)
+                    return True
+
+        if p.p_pr is not None and p.p_pr.num is not None and self.pos.offset == 0:
+            lvl = p.p_pr.num.lvl
+            new_lvl = max(0, lvl - 1) if backward else min(8, lvl + 1)
+            if new_lvl != lvl:
+                with self.edit_scope("列表缩进"):
+                    p.p_pr.num.lvl = new_lvl
+                    self.repaginate_and_refresh()
+            return True
+
+        if not backward:
+            self.insert_tab()
+            return True
+        return True
 
     @_text_edit("删除")
     def delete_backspace(self) -> None:
@@ -1062,7 +1381,7 @@ class CaretController(QObject):
             self.preferred_x = None
             self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
         else:
-            # At offset 0: merge with preceding paragraph
+            # At offset 0: merge with preceding paragraph ONLY within the same container
             inf = info(self.doc, p.id)
             if not inf or "p" not in inf:
                 return
@@ -1070,14 +1389,15 @@ class CaretController(QObject):
             idx = inf["p"]._o
             if idx > 0:
                 prev_p = paras[idx - 1]
+                prev_inf = info(self.doc, prev_p.id)
+                cont = inf.get("cont")
+                if prev_inf is None or prev_inf.get("cont") is not cont or cont is None:
+                    return
                 target_offset = plen(prev_p)
                 prev_p.runs.extend(p.runs)
 
-                # Remove current paragraph
-                self.doc.main.blocks = [
-                    b
-                    for b in self.doc.main.blocks
-                    if not (isinstance(b, Paragraph) and b.id == p.id)
+                cont.blocks = [
+                    b for b in cont.blocks if not (isinstance(b, Paragraph) and b.id == p.id)
                 ]
                 self.pos = DocPos(prev_p.id, target_offset)
                 self.selection = Selection(self.pos, self.pos)
@@ -1101,7 +1421,7 @@ class CaretController(QObject):
             self.preferred_x = None
             self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
         else:
-            # At offset == plen: merge next paragraph into current
+            # At offset == plen: merge next paragraph ONLY within the same container
             inf = info(self.doc, p.id)
             if not inf or "p" not in inf:
                 return
@@ -1109,20 +1429,21 @@ class CaretController(QObject):
             idx = inf["p"]._o
             if idx + 1 < len(paras):
                 next_p = paras[idx + 1]
+                next_inf = info(self.doc, next_p.id)
+                cont = inf.get("cont")
+                if next_inf is None or next_inf.get("cont") is not cont or cont is None:
+                    return
                 p.runs.extend(next_p.runs)
 
-                # Remove next paragraph
-                self.doc.main.blocks = [
-                    b
-                    for b in self.doc.main.blocks
-                    if not (isinstance(b, Paragraph) and b.id == next_p.id)
+                cont.blocks = [
+                    b for b in cont.blocks if not (isinstance(b, Paragraph) and b.id == next_p.id)
                 ]
                 self.preferred_x = None
                 self.repaginate_and_refresh()
 
     @_text_edit("键入")
     def insert_paragraph_break(self) -> None:
-        """Handle Enter / Return key: split paragraph into two."""
+        """Handle Enter / Return key: split paragraph into two in its owning container."""
         if not self.selection.is_collapsed:
             self.delete_selection()
 
@@ -1144,15 +1465,11 @@ class CaretController(QObject):
 
         p2 = split_paragraph(p, self.pos.offset)
 
-        # Insert p2 after p in main blocks (O(1) via document index when available)
-        blocks = self.doc.main.blocks
+        # Insert p2 after p in its owning container (main story, table cell, hf, etc.)
         inf = info(self.doc, p.id)
-        if (
-            inf is not None
-            and inf.get("cont") is self.doc.main
-            and 0 <= inf["i"] < len(blocks)
-            and blocks[inf["i"]] is p
-        ):
+        cont = inf["cont"] if inf and inf.get("cont") is not None else self.doc.main
+        blocks = cont.blocks
+        if inf is not None and 0 <= inf["i"] < len(blocks) and blocks[inf["i"]] is p:
             blocks.insert(inf["i"] + 1, p2)
         else:
             for i, b in enumerate(blocks):
@@ -1229,21 +1546,39 @@ class CaretController(QObject):
         key = event.key()
         modifiers = event.modifiers()
         shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
         ctrl = bool(
             modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
         )
+        is_mac = sys.platform == "darwin"
 
         if key == Qt.Key.Key_Left:
-            self.move_left(extend=shift)
+            if is_mac and ctrl and not alt:
+                self.move_line_start(extend=shift)
+            elif (alt if is_mac else ctrl) or (ctrl and alt):
+                self.move_word_left(extend=shift)
+            else:
+                self.move_left(extend=shift)
             return True
         if key == Qt.Key.Key_Right:
-            self.move_right(extend=shift)
+            if is_mac and ctrl and not alt:
+                self.move_line_end(extend=shift)
+            elif (alt if is_mac else ctrl) or (ctrl and alt):
+                self.move_word_right(extend=shift)
+            else:
+                self.move_right(extend=shift)
             return True
         if key == Qt.Key.Key_Up:
-            self.move_up(extend=shift)
+            if is_mac and ctrl:
+                self.move_doc_start(extend=shift)
+            else:
+                self.move_up(extend=shift)
             return True
         if key == Qt.Key.Key_Down:
-            self.move_down(extend=shift)
+            if is_mac and ctrl:
+                self.move_doc_end(extend=shift)
+            else:
+                self.move_down(extend=shift)
             return True
         if key == Qt.Key.Key_Home:
             if ctrl:
@@ -1258,14 +1593,31 @@ class CaretController(QObject):
                 self.move_line_end(extend=shift)
             return True
         if key == Qt.Key.Key_Backspace:
-            self.delete_backspace()
+            if alt or (not is_mac and ctrl):
+                self.delete_word_backward()
+            else:
+                self.delete_backspace()
             return True
         if key == Qt.Key.Key_Delete:
-            self.delete_forward()
+            if alt or (not is_mac and ctrl):
+                self.delete_word_forward()
+            else:
+                self.delete_forward()
             return True
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.insert_paragraph_break()
+            if ctrl and shift:
+                self.insert_break("column")
+            elif ctrl:
+                self.insert_break("page")
+            elif shift:
+                self.insert_break("line")
+            else:
+                self.insert_paragraph_break()
             return True
+        if key == Qt.Key.Key_Tab:
+            return self.handle_tab(backward=shift)
+        if key == Qt.Key.Key_Backtab:
+            return self.handle_tab(backward=True)
         if ctrl and key == Qt.Key.Key_A:
             self.select_all()
             return True
@@ -1278,7 +1630,7 @@ class CaretController(QObject):
             return False
 
         text = event.text()
-        if text and text.isprintable():
+        if text and text.isprintable() and not ctrl:
             self.insert_text(text)
             return True
 
