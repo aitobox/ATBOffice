@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Classic Excel 2003 4-step Chart Wizard Dialog."""
 
 from __future__ import annotations

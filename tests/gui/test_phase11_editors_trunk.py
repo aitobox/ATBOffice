@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #447: editor trunk gaps across Quire, Ledger and Lectern."""
 
 from __future__ import annotations

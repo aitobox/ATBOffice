@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """High-performance presentation background rendering engine for Lectern.
 
 Supports painting solid, gradient, pattern (54 Office presets), procedural textures

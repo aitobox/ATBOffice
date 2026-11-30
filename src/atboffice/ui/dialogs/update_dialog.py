@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Software update dialog for ATBOffice matching VibeOffice updater UI specifications."""
 
 from __future__ import annotations

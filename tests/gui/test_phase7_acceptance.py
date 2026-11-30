@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 7 Final Comprehensive Acceptance Test Suite.
 
 TASK-713 / Issue #247:

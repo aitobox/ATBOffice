@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Ledger bidirectional text spill, merged cell blocks, and line breaks."""
 
 from __future__ import annotations

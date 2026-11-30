@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Benchmark regression tests for Word document line grid spacing (Issue #11).
 
 Validates compute_grid_line_height against all 90 Microsoft Word PDF rasterized line heights

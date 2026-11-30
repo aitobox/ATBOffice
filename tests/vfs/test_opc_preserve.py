@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Lossless OPC Container Engine & Part-level Byte Preservation.
 
 Tests ECMA-376 Open Packaging Conventions (OPC) relationship resolution,

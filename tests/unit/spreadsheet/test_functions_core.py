@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Comprehensive unit tests for Ledger core worksheet functions and calculation engine."""
 
 import pytest

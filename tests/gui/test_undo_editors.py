@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Undo / redo in the three editors (shared undo service, phase 2 of the review)."""
 
 from __future__ import annotations

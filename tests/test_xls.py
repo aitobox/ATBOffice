@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Comprehensive unit and integration test suite for Excel 97-2003 (.xls) support."""
 
 from __future__ import annotations

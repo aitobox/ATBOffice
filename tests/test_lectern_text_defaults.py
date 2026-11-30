@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Lectern text defaults, no-wrap, and column layout (Issue #368)."""
 
 from __future__ import annotations

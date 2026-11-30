@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Quire Missing Dialog Clusters (Phase 6, Task 603).
 
 Covers:

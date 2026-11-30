@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Real handlers for Lectern commands that used to be toast-only stubs or unbound IDs."""
 
 from __future__ import annotations

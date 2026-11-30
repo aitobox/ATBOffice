@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Custom Animation Engine and catalogue for Lectern presentations.
 
 Ported from PowerPoint 2003 and .vibeoffice/public/lectern/js/slideshow.js.

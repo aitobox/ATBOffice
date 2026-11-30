@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for the 54 ECMA-376 / Office 2003 pattern definitions and pixmap generation."""
 
 from PySide6.QtGui import QBrush, QPixmap

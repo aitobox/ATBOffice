@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 12 Wave 2 regression tests for Ledger scrollbar/tabbar chrome and tooltips."""
 
 from __future__ import annotations

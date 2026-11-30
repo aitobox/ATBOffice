@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Core loss-audit abstractions, XML text decoding, isolated runner, and expectations contracts."""
 
 from __future__ import annotations

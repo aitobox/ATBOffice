@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Declarative Paper 2016 Ribbon specification for Lectern presentation editor."""
 
 from __future__ import annotations

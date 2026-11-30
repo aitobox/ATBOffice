@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """XML and OpenXML DrawingML utilities for PresentationML serialization."""
 
 from __future__ import annotations

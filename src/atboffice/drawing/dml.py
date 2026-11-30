@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Qt-free DrawingML helpers shared by the document readers.
 
 Resolves DrawingML color elements (``a:srgbClr``, ``a:schemeClr`` ...) and fill

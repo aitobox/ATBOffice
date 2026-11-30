@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Type coercion, criteria compilation, wildcard pattern matching, and date serial math."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire table layout engine (Word 2003 port).
 
 Computes table geometry, column widths, multi-paragraph cell layout,

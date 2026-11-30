@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Spreadsheet view component containing the FormulaBar, GridViewport, and EditorController."""
 
 from __future__ import annotations

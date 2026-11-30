@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire line portions layout engine and line height calculation.
 
 Derived from Apache OpenOffice Writer main/sw/source/core/text/porlay.cxx

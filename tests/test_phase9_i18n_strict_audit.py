@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Strict i18n audit and verification test suite for Phase 9 UI components and dialogs.
 
 Ensures 100% user-facing string internationalization compliance across all Phase 9

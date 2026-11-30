@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Metafile package for Windows Metafile (WMF) and Enhanced Metafile (EMF) rendering."""
 
 from __future__ import annotations

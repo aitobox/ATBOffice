@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Cascading placeholder resolver for Lectern presentation slides.
 
 Resolves visual shapes, frames, and text styles following the hierarchy:

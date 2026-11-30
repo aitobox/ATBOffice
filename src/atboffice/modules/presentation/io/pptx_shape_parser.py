@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """PPTX reader: shapes, pictures, graphic frames, tables, groups, geometry, fills and lines."""
 
 from __future__ import annotations

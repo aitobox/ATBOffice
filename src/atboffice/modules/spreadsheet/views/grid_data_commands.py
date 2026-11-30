@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Data commands of the spreadsheet grid: filters, sort, tables, pivots, charts, lists."""
 
 from __future__ import annotations

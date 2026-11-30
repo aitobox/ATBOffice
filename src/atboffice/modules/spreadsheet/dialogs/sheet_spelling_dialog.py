@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 style Spelling dialog for worksheet text cells."""
 
 from __future__ import annotations

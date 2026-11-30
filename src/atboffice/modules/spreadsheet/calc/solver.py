@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Ledger Constrained Solver (规划求解): Simplex LP, MIP B&B, GRG Nonlinear, Evolutionary DE."""
 
 from __future__ import annotations

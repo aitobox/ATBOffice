@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Outline gutter beside the grid headers: level buttons (1, 2, 3 …) and +/- buttons."""
 
 from __future__ import annotations

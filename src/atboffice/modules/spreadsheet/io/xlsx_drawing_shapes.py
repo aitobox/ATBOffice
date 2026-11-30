@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """SpreadsheetML drawing content parsing: pictures, shapes, connectors and groups.
 
 Turns the content element of an ``xdr:*Anchor`` (``xdr:pic``, ``xdr:sp``,

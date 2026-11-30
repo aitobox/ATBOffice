@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI automation test suite for Layer 2 of the Pyramid Regression Suite:
 GridViewport selections, In-place EditorController, AutoFill handle drag,
 and keyboard navigation shortcuts.

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Origin-relative formula evaluation for conditional formatting rules.
 
 Excel stores a conditional-format formula as if it were written in the anchor

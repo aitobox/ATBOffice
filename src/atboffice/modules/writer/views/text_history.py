@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Undo recording for typing and deleting in Quire.
 
 Copying the whole document for every keystroke would make typing slow in long

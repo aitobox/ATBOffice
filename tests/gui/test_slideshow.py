@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI tests for Lectern fullscreen SlideShowView, navigation, transitions, and context menu."""
 
 from __future__ import annotations

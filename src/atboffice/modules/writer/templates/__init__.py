@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Quire built-in document template system.
 
 Provides template definitions, metadata, and builders for 10 canonical document formats

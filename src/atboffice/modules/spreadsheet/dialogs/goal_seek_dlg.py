@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel 2003 classic Goal Seek input and status dialogs."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """IntelliArt Outline Text Pane Widget with keyboard shortcuts and two-way sync."""
 
 from __future__ import annotations

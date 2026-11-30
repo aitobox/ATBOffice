@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Spill dynamic-array results (SEQUENCE, FILTER, SORT, UNIQUE, …) into the sheet grid.
 
 The anchor cell keeps the formula and shows the top-left value; the other cells of the

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Deliverable report synthesizer and remediation task generator for office document diffs."""
 # ruff: noqa: E402, E501
 

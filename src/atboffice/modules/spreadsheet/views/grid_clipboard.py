@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Cut, copy, paste, Paste Special and moving ranges in the spreadsheet grid."""
 
 from __future__ import annotations

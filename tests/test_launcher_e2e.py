@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """End-to-end integration tests for launcher lifecycle, document coordination, and resurrection."""
 
 from __future__ import annotations

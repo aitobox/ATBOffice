@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #445: Lectern toast-only stubs, ID collisions and broken insertion are wired."""
 
 from __future__ import annotations

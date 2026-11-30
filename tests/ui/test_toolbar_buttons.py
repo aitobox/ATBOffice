@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit tests for Office 2003 toolbar buttons (OfficeSplitButton, OfficeDropDownButton)."""
 
 from __future__ import annotations

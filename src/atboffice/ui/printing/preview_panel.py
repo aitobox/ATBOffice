@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Office 2003 style in-window Print Preview (replaces the modal QPrintPreviewDialog)."""
 
 from __future__ import annotations

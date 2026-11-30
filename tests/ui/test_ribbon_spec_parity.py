@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tests for Phase 12 Wave 3 Task 2: Lazy Paper 2016 Ribbon Mode & Spec Parity."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Open Source Licenses credits dialog for ATBOffice matching VibeOffice oss-licenses.html."""
 
 from __future__ import annotations

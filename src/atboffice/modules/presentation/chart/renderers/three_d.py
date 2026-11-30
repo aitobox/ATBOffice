@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Oblique 3-D geometry for column and bar charts (``c:bar3DChart``).
 
 The chart is seen obliquely: depth is a 2-D offset ``(dx, dy)`` derived from

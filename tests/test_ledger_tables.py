@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Issue #361 (TASK-DOC-L02): Excel tables, table styles and table filter buttons."""
 
 from __future__ import annotations

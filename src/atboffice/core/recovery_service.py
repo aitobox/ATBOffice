@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Document auto-recovery and draft persistence service.
 
 Manages periodic background snapshots and crash-recovery drafts for active documents.

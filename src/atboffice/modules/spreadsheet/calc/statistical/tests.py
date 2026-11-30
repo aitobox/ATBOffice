@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Statistical hypothesis tests and distribution functions (Chi-sq, T, F, Z)."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Named capture regions shared by the baseline (CDP) and candidate (Qt) engines.
 
 ``regions.json`` is the single source of truth: the Node baseline script reads the

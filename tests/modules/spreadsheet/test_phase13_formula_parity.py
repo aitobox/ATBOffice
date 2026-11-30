@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Phase 13A tests for Ledger ENCODEURL, offline FILTERXML/EUROCONVERT, and 520-function parity."""
 
 from __future__ import annotations

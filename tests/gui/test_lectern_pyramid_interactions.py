@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Tier 2 Regression Suite: PySide6 GUI & Canvas Viewport Interactions for Lectern.
 
 Covers:

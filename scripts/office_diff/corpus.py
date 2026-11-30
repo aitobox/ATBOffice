@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Corpus parsing, expectation loading, and target partitioning utilities."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Office document encryption: detection, decryption and encryption.
 
 Detection of OLE Compound File containers (legacy binary 97-2003 documents and

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Drawing-toolbar presets: dash style, arrow style, shadow style and line weight."""
 
 from __future__ import annotations

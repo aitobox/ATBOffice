@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Excel table (ListObject) styles.
 
 Port of ``ledger/js/styles.js``: the built-in Light / Medium / Dark table styles

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Thin Nuitka standalone entry point outside the ``atboffice`` package tree.
 
 Compiling ``src/atboffice/__main__.py`` directly causes Nuitka to add

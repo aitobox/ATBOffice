@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Theme fonts of a WordprocessingML package (port of quire/js/docx-read.js:155-182).
 
 A run's ``w:rFonts`` may name a theme slot (``asciiTheme="minorHAnsi"``) instead of a face. The

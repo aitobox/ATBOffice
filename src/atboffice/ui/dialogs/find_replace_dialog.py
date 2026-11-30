@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Classic Office 2003 styled modeless Find and Replace dialog."""
 
 from __future__ import annotations

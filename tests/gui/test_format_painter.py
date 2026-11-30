@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """GUI tests for Format Painter state machine (single-click vs sticky double-click).
 
 Ported from .vibeoffice/tests/ui/painter.test.mjs.

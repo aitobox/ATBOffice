@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Unit test suite for Global Font Metrics Calibration and Western/CJK Baseline Alignment."""
 
 from __future__ import annotations

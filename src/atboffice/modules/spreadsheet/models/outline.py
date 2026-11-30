@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Row / column outline grouping (Data > Group and Outline), Excel 2003 semantics.
 
 Levels live in ``sheet.extra["outline_rows"]`` / ``["outline_cols"]`` ({index: level},
