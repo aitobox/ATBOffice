@@ -507,36 +507,43 @@ def _shallow_reposition_row(
     y: float,
     *,
     is_repeated_header: bool = False,
+    max_bottom_y: float | None = None,
 ) -> RowLayout:
     """Create a shallow copy of ``RowLayout`` and its ``CellLayout``s with updated ``y``.
 
     Avoids ``copy.deepcopy`` on ``Row``/``Cell``/``Paragraph`` DOM objects and
     ``ParagraphLayout`` trees while keeping per-slice coordinates independent.
+    When ``max_bottom_y`` is provided, cell heights extending past ``max_bottom_y``
+    (e.g. a repeated header cell or bisected oversized ``vMerge`` cell) are clamped.
     """
-    new_cells = [
-        CellLayout(
-            cell=c.cell,
-            col_idx=c.col_idx,
-            row_idx=c.row_idx,
-            x=c.x,
-            y=y,
-            width=c.width,
-            height=c.height,
-            paragraphs_layout=c.paragraphs_layout,
-            block_layouts=c.block_layouts,
-            block_tops=c.block_tops,
-            borders=c.borders,
-            shd=c.shd,
-            v_align=c.v_align,
-            content_offset_y=c.content_offset_y,
-            content_height=c.content_height,
-            mar_t=c.mar_t,
-            mar_b=c.mar_b,
-            mar_l=c.mar_l,
-            mar_r=c.mar_r,
+    new_cells: list[CellLayout] = []
+    for c in rl.cells:
+        ch = c.height
+        if max_bottom_y is not None and y + ch > max_bottom_y:
+            ch = max(rl.height, max_bottom_y - y)
+        new_cells.append(
+            CellLayout(
+                cell=c.cell,
+                col_idx=c.col_idx,
+                row_idx=c.row_idx,
+                x=c.x,
+                y=y,
+                width=c.width,
+                height=ch,
+                paragraphs_layout=c.paragraphs_layout,
+                block_layouts=c.block_layouts,
+                block_tops=c.block_tops,
+                borders=c.borders,
+                shd=c.shd,
+                v_align=c.v_align,
+                content_offset_y=c.content_offset_y,
+                content_height=c.content_height,
+                mar_t=c.mar_t,
+                mar_b=c.mar_b,
+                mar_l=c.mar_l,
+                mar_r=c.mar_r,
+            )
         )
-        for c in rl.cells
-    ]
     return RowLayout(
         row=rl.row,
         row_idx=rl.row_idx,
@@ -548,23 +555,71 @@ def _shallow_reposition_row(
     )
 
 
+def _compute_vmerge_groups(table: Table) -> list[tuple[int, int]]:
+    """Partition row indices into atomic ``(start, end)`` groups respecting ``vMerge``.
+
+    No active vertical merge span crosses a boundary between two groups.
+    Chained overlapping merges (e.g. col 0 merges rows 1-2 and col 1 merges rows 2-3)
+    are coalesced into a single atomic group ``(1, 4)``.
+    """
+    num_rows = len(table.rows)
+    if num_rows == 0:
+        return []
+    m = table_map(table)
+    row_reach = list(range(num_rows))
+    for r_idx in range(num_rows):
+        for entry in m[r_idx]:
+            if not entry.is_hidden and entry.rowspan > 1:
+                end_r = min(num_rows - 1, r_idx + entry.rowspan - 1)
+                if end_r > row_reach[r_idx]:
+                    row_reach[r_idx] = end_r
+    groups: list[tuple[int, int]] = []
+    r = 0
+    while r < num_rows:
+        end = row_reach[r]
+        k = r
+        while k <= end:
+            if row_reach[k] > end:
+                end = row_reach[k]
+            k += 1
+        groups.append((r, end + 1))
+        r = end + 1
+    return groups
+
+
+def _group_end_for_row(groups: list[tuple[int, int]], row_idx: int, num_rows: int) -> int:
+    """Return the exclusive end row index of the atomic vMerge group containing ``row_idx``."""
+    for g_start, g_end in groups:
+        if g_start <= row_idx < g_end:
+            return g_end
+    return min(row_idx + 1, num_rows)
+
+
 def split_table_for_page(
     table_layout: TableLayout,
     start_row: int,
     avail_height: float,
     is_first_page: bool = True,
+    *,
+    is_page_empty: bool = True,
 ) -> tuple[TableLayout | None, int | None]:
-    """Slice a TableLayout into rows that fit within avail_height.
+    """Slice a TableLayout into rows that fit within ``avail_height``.
 
-    Repeats header rows automatically when is_first_page is False.
-    Returns (sliced_table_layout, next_row_index_or_None).
+    Protects atomic ``vMerge`` row groups from being bisected across pages unless
+    the entire group exceeds a full empty page. Repeats leading ``tblHeader`` rows
+    on continuation pages when space allows. When ``is_page_empty`` is ``False``
+    and the first row/group (or header + first data group) does not fit, returns
+    ``(None, start_row)`` so the caller moves the table cleanly to the next page.
+
+    Returns ``(sliced_table_layout_or_None, next_row_index_or_None)``.
     """
-    if start_row >= len(table_layout.rows):
+    num_rows = len(table_layout.rows)
+    if start_row >= num_rows:
         return None, None
 
-    num_rows = len(table_layout.rows)
+    groups = _compute_vmerge_groups(table_layout.table)
 
-    # Detect repeating header rows
+    # Detect leading repeating header rows
     hdr_rows: list[RowLayout] = []
     hdr_height = 0.0
     hdr_idx = 0
@@ -573,32 +628,92 @@ def split_table_for_page(
         hdr_height += table_layout.rows[hdr_idx].height
         hdr_idx += 1
 
+    # On the first page of a table that already has preceding content on the page,
+    # keep leading header rows together with at least the first data vMerge group.
+    if is_first_page and start_row == 0 and not is_page_empty:
+        if hdr_rows and len(hdr_rows) < num_rows:
+            first_data_end = _group_end_for_row(groups, len(hdr_rows), num_rows)
+            min_init_h = sum(table_layout.rows[r].height for r in range(0, first_data_end))
+        else:
+            first_end = _group_end_for_row(groups, 0, num_rows)
+            min_init_h = sum(table_layout.rows[r].height for r in range(0, first_end))
+        if min_init_h > avail_height + 0.5:
+            return None, start_row
+
     page_rows: list[RowLayout] = []
     accum_h = 0.0
 
-    # Repeat headers on subsequent pages
+    # Repeat headers on subsequent pages only when they leave room for at least
+    # the next atomic group (or, on an empty page with an oversized group, at least
+    # one data row).
     if not is_first_page and hdr_rows and start_row >= len(hdr_rows):
-        if hdr_height < avail_height:
+        first_g_end = _group_end_for_row(groups, start_row, num_rows)
+        first_g_h = sum(table_layout.rows[r].height for r in range(start_row, first_g_end))
+        first_row_h = table_layout.rows[start_row].height
+        can_fit_with_hdr = hdr_height + first_g_h <= avail_height + 0.5
+        if not can_fit_with_hdr and not is_page_empty:
+            return None, start_row
+        if can_fit_with_hdr or (is_page_empty and hdr_height + first_row_h <= avail_height + 0.5):
             for hr in hdr_rows:
-                page_rows.append(_shallow_reposition_row(hr, accum_h, is_repeated_header=True))
+                page_rows.append(
+                    _shallow_reposition_row(
+                        hr,
+                        accum_h,
+                        is_repeated_header=True,
+                        max_bottom_y=hdr_height,
+                    )
+                )
                 accum_h += hr.height
 
+    data_rows_start_idx = len(page_rows)
+    data_rows_placed = 0
     cur_r = start_row
+    bisected_oversized_group = False
+
     while cur_r < num_rows:
-        rl = table_layout.rows[cur_r]
-        rh = rl.height
-        if accum_h + rh > avail_height + 0.5:
-            # Row doesn't fit
-            if not page_rows:
-                # Force at least one row to avoid infinite loop
+        g_end = _group_end_for_row(groups, cur_r, num_rows)
+        group_h = sum(table_layout.rows[r].height for r in range(cur_r, g_end))
+
+        if accum_h + group_h <= avail_height + 0.5:
+            for r in range(cur_r, g_end):
+                rl = table_layout.rows[r]
                 page_rows.append(_shallow_reposition_row(rl, accum_h))
-                accum_h += rh
-                cur_r += 1
+                accum_h += rl.height
+            data_rows_placed += g_end - cur_r
+            cur_r = g_end
+            continue
+
+        # Group does not fit in remaining space
+        if data_rows_placed > 0:
             break
 
-        page_rows.append(_shallow_reposition_row(rl, accum_h))
-        accum_h += rh
-        cur_r += 1
+        if not is_page_empty:
+            return None, start_row
+
+        # Empty page and even this single atomic group exceeds avail_height:
+        # bisect row-by-row while forcing at least one row to guarantee progress.
+        bisected_oversized_group = True
+        while cur_r < g_end:
+            rl = table_layout.rows[cur_r]
+            if data_rows_placed > 0 and accum_h + rl.height > avail_height + 0.5:
+                break
+            page_rows.append(_shallow_reposition_row(rl, accum_h))
+            accum_h += rl.height
+            data_rows_placed += 1
+            cur_r += 1
+        break
+
+    if data_rows_placed == 0:
+        return None, start_row
+
+    # If an oversized vMerge group had to be bisected on an empty page, clamp any
+    # vertical-merge cell heights in the data rows so they never overflow the slice.
+    if bisected_oversized_group:
+        for idx in range(data_rows_start_idx, len(page_rows)):
+            rl = page_rows[idx]
+            for cl in rl.cells:
+                if cl.y + cl.height > accum_h:
+                    cl.height = max(rl.height, accum_h - cl.y)
 
     next_r = cur_r if cur_r < num_rows else None
     sliced = TableLayout(

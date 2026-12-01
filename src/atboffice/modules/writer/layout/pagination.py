@@ -32,6 +32,7 @@ from atboffice.modules.writer.layout.portions import (
 from atboffice.modules.writer.layout.table_layout import (
     TableLayout,
     layout_table,
+    resolve_table_style_props,
     split_table_for_page,
 )
 from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box, resolve_frame_box
@@ -1859,6 +1860,43 @@ def _reset_page_start_state_for_col(ctx: _PaginationContext, kcol: ColumnFrame) 
             break
 
 
+def _table_has_first_cell_page_break_before(doc: Document, table: Table) -> bool:
+    """Return True if the first paragraph of the table's first cell sets pageBreakBefore."""
+    if not table.rows or not table.rows[0].cells:
+        return False
+    first_blocks = table.rows[0].cells[0].blocks
+    if not first_blocks or not isinstance(first_blocks[0], Paragraph):
+        return False
+    style_props = resolve_table_style_props(doc, table)
+    tbl_ctx = {"tbl_p_pr": style_props["p_pr"], "tbl_r_pr": style_props["r_pr"]}
+    p0_pr = resolve_p_props_readonly(doc, first_blocks[0], context=tbl_ctx)
+    return bool(p0_pr.page_break_before)
+
+
+def _rollback_keep_chain_if_safe(
+    ctx: _PaginationContext, si: int, sect: SectionProperties
+) -> int | None:
+    """Roll back ``ctx.keep_chain`` onto a fresh column/page if it will not empty a column.
+
+    Returns the restarted block index if rolled back, or ``None`` if no rollback occurred.
+    """
+    if not ctx.keep_chain:
+        return None
+    first_b_idx, _, first_frag, first_col = ctx.keep_chain[0]
+    if not first_col.fragments or first_col.fragments[0] is first_frag:
+        # Rolling back would empty the column/page; keep the chain on the current page.
+        ctx.keep_chain.clear()
+        return None
+    for _, _, kfrag, kcol in reversed(ctx.keep_chain):
+        if kfrag in kcol.fragments:
+            kcol.fragments.remove(kfrag)
+            kcol.used_height = max(0.0, kcol.used_height - (kfrag.height + kfrag.space_before))
+            _reset_page_start_state_for_col(ctx, kcol)
+    ctx.keep_chain.clear()
+    ctx.advance_column_or_page(si, sect)
+    return first_b_idx
+
+
 def _flow_section_blocks(
     ctx: _PaginationContext,
     si: int,
@@ -1915,6 +1953,16 @@ def _flow_section_blocks(
         block = blocks[b_idx]
         if isinstance(block, Table):
             col = ctx.current_column()
+            if col and col.fragments and _table_has_first_cell_page_break_before(doc, block):
+                ctx.keep_chain.clear()
+                ctx.advance_column_or_page(si, sect)
+                aborted, synced = _check_sync(b_idx)
+                if aborted:
+                    return True, None
+                if synced is not None:
+                    return False, synced
+                col = ctx.current_column()
+
             col_w = col.width if col else ctx.current_page.body_width
             if block_cache is not None:
                 t_layout = block_cache.get_table(
@@ -1928,37 +1976,49 @@ def _flow_section_blocks(
 
             start_row: int | None = 0
             is_first_slice = True
+            rolled_back = False
             while start_row is not None and start_row < len(t_layout.rows):
                 col = ctx.current_column()
+                is_col_empty = not bool(col.fragments)
                 space_left = col.height - col.used_height
-                if space_left < 20.0 and col.fragments:
-                    ctx.advance_column_or_page(si, sect)
-                    if start_row == 0 and is_first_slice:
-                        aborted, synced = _check_sync(b_idx)
-                        if aborted:
-                            return True, None
-                        if synced is not None:
-                            return False, synced
-                    col = ctx.current_column()
-                    space_left = col.height - col.used_height
-                if is_first_slice and col.fragments and col.used_height > 0.0:
+                gap = 0.0
+                if is_first_slice and not is_col_empty and col.used_height > 0.0:
                     # The paragraph above keeps its space after
                     prev_frag = col.fragments[-1]
-                    gap = prev_frag.space_after if prev_frag.table_layout is None else 0.0
-                    if 0.0 < gap < space_left:
-                        col.used_height += gap
-                        space_left -= gap
+                    if prev_frag.table_layout is None and prev_frag.space_after > 0.0:
+                        gap = prev_frag.space_after
 
+                avail_for_table = max(0.0, space_left - gap)
                 sliced_tbl, next_row = split_table_for_page(
                     t_layout,
                     start_row=start_row,
-                    avail_height=space_left,
+                    avail_height=avail_for_table,
                     is_first_page=is_first_slice,
+                    is_page_empty=is_col_empty,
                 )
                 if sliced_tbl is None or not sliced_tbl.rows:
+                    if not is_col_empty:
+                        if start_row == 0 and is_first_slice and ctx.keep_chain:
+                            restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
+                            if restarted is not None:
+                                b_idx = restarted
+                                rolled_back = True
+                                break
+                        ctx.keep_chain.clear()
+                        ctx.advance_column_or_page(si, sect)
+                        if start_row == 0 and is_first_slice:
+                            aborted, synced = _check_sync(b_idx)
+                            if aborted:
+                                return True, None
+                            if synced is not None:
+                                return False, synced
+                        continue
                     break
 
-                if not col.fragments:
+                if gap > 0.0 and gap < space_left:
+                    col.used_height += gap
+
+                if is_col_empty:
                     ctx.mark_page_first_block(b_idx, is_clean=(start_row == 0 and is_first_slice))
 
                 frag = PageFragment(
@@ -1969,12 +2029,15 @@ def _flow_section_blocks(
                 )
                 col.fragments.append(frag)
                 col.used_height += sliced_tbl.height
+                ctx.keep_chain.clear()
 
                 start_row = next_row
                 is_first_slice = False
                 if start_row is not None:
                     ctx.advance_column_or_page(si, sect)
 
+            if rolled_back:
+                continue
             b_idx += 1
             continue
 
