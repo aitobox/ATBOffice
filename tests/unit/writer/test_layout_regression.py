@@ -48,7 +48,7 @@ from atboffice.modules.writer.models.properties import (
     SectionProperties,
     SpacingProperties,
 )
-from atboffice.modules.writer.views.caret_controller import CaretController
+from atboffice.modules.writer.views.line_geometry import layout_metrics_geometry
 
 
 class TestPortionsSegmentationAndMeasuring:
@@ -451,11 +451,15 @@ class TestInheritedListNumbering:
 
     def test_click_on_marker_resolves_to_paragraph_start(self) -> None:
         doc = self._numbered_doc("Text")
-        marker = self._body_fragments(paginate_document(doc))[0].lines[0].portions[0]
+        line = self._body_fragments(paginate_document(doc))[0].lines[0]
+        marker = line.portions[0]
+        geom = layout_metrics_geometry(line)
 
-        offset = CaretController._binary_search_char_offset(None, marker, 0.0, marker.width)
-
-        assert offset == 0
+        assert geom.pt_to_offset(marker.width / 2.0) == 0
+        assert geom.pt_to_offset(marker.width) == 0
+        # The caret at offset 0 sits after the marker and its tab, before "Text".
+        assert geom.offset_to_pt(0) == pytest.approx(geom.slots[2].x)
+        assert geom.slots[2].x > 0
 
 
 class TestIEEEHeadingFrameWrapping:

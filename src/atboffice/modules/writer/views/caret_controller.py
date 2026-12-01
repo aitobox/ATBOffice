@@ -26,10 +26,6 @@ from atboffice.modules.writer.layout.pagination import (
     PaginationResult,
     paginate_document,
 )
-from atboffice.modules.writer.layout.portions import (
-    Portion,
-    measure_text_width,
-)
 from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
 from atboffice.modules.writer.models.document import (
     BreakItem,
@@ -49,6 +45,10 @@ from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
     RunProperties,
+)
+from atboffice.modules.writer.views.line_geometry import (
+    LineVisualGeometry,
+    layout_metrics_geometry,
 )
 
 _PAGINATE_SIG_FN: Any = None
@@ -293,6 +293,9 @@ class CaretController(QObject):
         super().__init__(parent)
         self.doc: Document = doc or Document()
         self.pagination: PaginationResult = pagination or paginate_document(self.doc)
+        # Visual geometry of a laid-out line; the canvas installs its Qt-metric version
+        # so caret, hit-testing and painting share one coordinate model (#472).
+        self.line_geometry: Callable[[Any], LineVisualGeometry] = layout_metrics_geometry
 
         # Initialize position to first paragraph
         first_p = self._first_paragraph()
@@ -553,22 +556,13 @@ class CaretController(QObject):
                                             )
                                             is_exact = l_start <= target_off <= l_end
                                             if is_exact or line is playout.lines[-1]:
-                                                x = cell_inner_x + line.indent_left
-                                                for po in line.portions:
-                                                    if target_off >= po.char_offset + po.length:
-                                                        x += po.width
-                                                    else:
-                                                        sub = max(0, target_off - po.char_offset)
-                                                        is_b = getattr(po, "bold", False)
-                                                        is_i = getattr(po, "italic", False)
-                                                        x += measure_text_width(
-                                                            po.text[:sub],
-                                                            po.font_size,
-                                                            po.font_family,
-                                                            bold=is_b,
-                                                            italic=is_i,
-                                                        )
-                                                        break
+                                                x = (
+                                                    cell_inner_x
+                                                    + line.indent_left
+                                                    + self.line_geometry(line).offset_to_pt(
+                                                        target_off
+                                                    )
+                                                )
                                                 if is_exact:
                                                     return p_idx, QPointF(x, line_y), line_h
                                                 last_fallback = (p_idx, QPointF(x, line_y), line_h)
@@ -595,21 +589,12 @@ class CaretController(QObject):
 
                             is_exact = l_start <= target_off <= l_end
                             if is_exact or line is frag.lines[-1]:
-                                x = page.body_left + col.left + line.indent_left
-                                for po in line.portions:
-                                    po_start = po.char_offset
-                                    po_end = po_start + po.length
-                                    if target_off >= po_end:
-                                        x += po.width
-                                    else:
-                                        # Inside this portion
-                                        char_cnt = max(0, target_off - po_start)
-                                        substr = po.text[:char_cnt]
-                                        sub_w = measure_text_width(
-                                            substr, po.font_size, po.font_family
-                                        )
-                                        x += sub_w
-                                        break
+                                x = (
+                                    page.body_left
+                                    + col.left
+                                    + line.indent_left
+                                    + self.line_geometry(line).offset_to_pt(target_off)
+                                )
                                 if is_exact:
                                     return p_idx, QPointF(x, line_y), line_h
                                 last_fallback = (p_idx, QPointF(x, line_y), line_h)
@@ -711,18 +696,9 @@ class CaretController(QObject):
                                 if target_x <= line_start_x:
                                     best_tbl_pos = DocPos(para.id, line.portions[0].char_offset)
                                 else:
-                                    cur_x = line_start_x
-                                    chosen_off = (
-                                        line.portions[-1].char_offset + line.portions[-1].length
+                                    chosen_off = self.line_geometry(line).pt_to_offset(
+                                        target_x - line_start_x
                                     )
-                                    for po in line.portions:
-                                        po_end_x = cur_x + po.width
-                                        if target_x <= po_end_x or po is line.portions[-1]:
-                                            chosen_off = self._binary_search_char_offset(
-                                                po, cur_x, target_x
-                                            )
-                                            break
-                                        cur_x = po_end_x
                                     best_tbl_pos = DocPos(para.id, chosen_off)
                         if dy == 0.0:
                             break
@@ -771,50 +747,10 @@ class CaretController(QObject):
         if target_x <= line_start_x:
             return DocPos(best_frag.paragraph.id, best_line.portions[0].char_offset)
 
-        cur_x = line_start_x
-        for po in best_line.portions:
-            po_end_x = cur_x + po.width
-            if target_x <= po_end_x or po is best_line.portions[-1]:
-                # Binary search within this portion
-                return DocPos(
-                    best_frag.paragraph.id,
-                    self._binary_search_char_offset(po, cur_x, target_x),
-                )
-            cur_x = po_end_x
-
-        last_po = best_line.portions[-1]
-        return DocPos(best_frag.paragraph.id, last_po.char_offset + last_po.length)
-
-    def _binary_search_char_offset(
-        self, portion: Portion, portion_start_x: float, target_x: float
-    ) -> int:
-        """Find character offset within portion closest to target_x using binary search."""
-        text = portion.text
-        length = len(text)
-        if length == 0 or portion.length == 0:
-            return portion.char_offset
-
-        low = 0
-        high = length
-        rel_target = target_x - portion_start_x
-
-        # Precompute character cumulative widths or bisect
-        while low < high:
-            mid = (low + high) // 2
-            w = measure_text_width(text[:mid], portion.font_size, portion.font_family)
-            if w < rel_target:
-                low = mid + 1
-            else:
-                high = mid
-
-        # Check between low-1 and low to see which boundary is closer
-        idx1 = max(0, low - 1)
-        idx2 = min(length, low)
-        w1 = measure_text_width(text[:idx1], portion.font_size, portion.font_family)
-        w2 = measure_text_width(text[:idx2], portion.font_size, portion.font_family)
-
-        chosen = idx2 if abs(rel_target - w2) < abs(rel_target - w1) else idx1
-        return portion.char_offset + chosen
+        return DocPos(
+            best_frag.paragraph.id,
+            self.line_geometry(best_line).pt_to_offset(target_x - line_start_x),
+        )
 
     # -----------------------------------------------------------------------
     # Selection & Navigation Methods

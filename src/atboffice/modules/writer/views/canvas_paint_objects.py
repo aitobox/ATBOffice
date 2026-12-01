@@ -728,11 +728,7 @@ class CanvasObjectPaintMixin:
         frag_y: float,
     ) -> None:
         """Paint a table, and recursively its nested tables, at origin (frag_x, frag_y) in pt."""
-        should_spell = (
-            not getattr(self, "_printing", False)
-            and not getattr(self.doc, "hide_spelling_errors", False)
-            and self._is_spell_check_enabled()
-        )
+        check_spell = not getattr(self, "_printing", False)
         for rl in tl.rows:
             for cl in rl.cells:
                 cell_x_px = page_rect.left() + self.pt_to_px(frag_x + cl.x)
@@ -806,68 +802,14 @@ class CanvasObjectPaintMixin:
                     playout = item
                     p_top = content_y + item_top + playout.effective_space_before
                     for line in playout.lines:
-                        line_y = p_top + line.top
-                        cur_x = cell_inner_x + line.indent_left
-                        for po in line.portions:
-                            po_w = po.width
-                            if po.type == PortionType.TEXT and po.text:
-                                font_family = po.font_family or "Times New Roman"
-                                font_size_pt = po.font_size or 12.0
-                                font, fm = self._get_font_and_metrics(
-                                    font_family,
-                                    font_size_pt,
-                                    bool(getattr(po, "bold", False)),
-                                    bool(getattr(po, "italic", False)),
-                                )
-                                painter.setFont(font)
-                                x_px = page_rect.left() + self.pt_to_px(cur_x)
-                                y_px = page_rect.top() + self.pt_to_px(line_y)
-                                baseline_px = y_px + self.pt_to_px(line.baseline_offset)
-                                painter.setPen(QPen(QColor(0, 0, 0)))
-                                po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
-                                painter.drawText(QPointF(x_px, po_base_px), po.text)
-                                if should_spell and po.text:
-                                    for (
-                                        w,
-                                        w_start,
-                                        w_end,
-                                    ) in self.spell_engine.tokenize_words(po.text):
-                                        if not self.spell_engine.is_valid_word(w):
-                                            w_x1 = x_px + fm.horizontalAdvance(po.text[:w_start])
-                                            w_x2 = x_px + fm.horizontalAdvance(po.text[:w_end])
-                                            self._draw_wavy_line(
-                                                painter,
-                                                w_x1,
-                                                w_x2,
-                                                baseline_px + 2.5,
-                                                QColor(255, 0, 0),
-                                            )
-                            elif po.type == PortionType.GRAPHIC:
-                                x_px = page_rect.left() + self.pt_to_px(cur_x)
-                                y_px = page_rect.top() + self.pt_to_px(line_y)
-                                baseline_px = y_px + self.pt_to_px(line.baseline_offset)
-                                if isinstance(po.data, OfficeMathItem):
-                                    paint_math(
-                                        painter,
-                                        po.data,
-                                        x_px,
-                                        baseline_px,
-                                        self._zoom,
-                                        self._font_dpi_scale(),
-                                    )
-                                elif isinstance(po.data, PictureItem) or getattr(
-                                    po.data, "t", ""
-                                ) in ("picture", "img"):
-                                    pic_w_px = self.pt_to_px(po.width)
-                                    pic_h_px = self.pt_to_px(po.ascent)
-                                    dest_rect = QRectF(
-                                        x_px,
-                                        baseline_px - pic_h_px,
-                                        pic_w_px,
-                                        pic_h_px,
-                                    )
-                                    self._paint_picture(painter, po.data, dest_rect, self._zoom)
-                            cur_x += po_w
+                        self._paint_line_portions(
+                            painter,
+                            page_rect,
+                            line,
+                            cell_inner_x + line.indent_left,
+                            p_top + line.top,
+                            check_spell=check_spell,
+                        )
 
     def _paint_hf_edit_overlay(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         body = QRectF(

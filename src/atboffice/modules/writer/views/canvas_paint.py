@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from PySide6.QtCore import (
@@ -34,8 +33,6 @@ from atboffice.modules.writer.layout.pagination import (
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
-    is_cjk_char,
-    measure_text_width,
 )
 from atboffice.modules.writer.models.document import (
     info,
@@ -55,6 +52,10 @@ from atboffice.modules.writer.views.canvas_common import (
 )
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
+)
+from atboffice.modules.writer.views.line_geometry import (
+    LineVisualGeometry,
+    trim_trailing_blanks,
 )
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import SUBSTITUTES as _FONT_SUBSTITUTES
@@ -162,6 +163,26 @@ def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
                     if para is not None and para.id not in seen:
                         seen.add(para.id)
                         out.append(para)
+
+
+class _QtRtlLine:
+    """A laid-out RTL QTextLine that keeps its owning QTextLayout alive."""
+
+    def __init__(self, layout: QTextLayout, line: Any) -> None:
+        self._layout = layout
+        self._line = line
+
+    def cursorToX(self, cursor_pos: int) -> Any:  # noqa: N802 - Qt API name
+        return self._line.cursorToX(cursor_pos)
+
+    def xToCursor(self, x: float) -> int:  # noqa: N802 - Qt API name
+        return int(self._line.xToCursor(x))
+
+    def ascent(self) -> float:
+        return float(self._line.ascent())
+
+    def draw(self, painter: QPainter, pos: QPointF) -> None:
+        self._line.draw(painter, pos)
 
 
 class CanvasPaintMixin:
@@ -592,242 +613,55 @@ class CanvasPaintMixin:
             and self._is_spell_check_enabled()
         )
 
-        # RTL BiDi lines: draw unified text via QTextLayout for natural Unicode BiDi shaping
-        if getattr(line, "is_rtl", False):
-            trimmed = list(line.portions)
-            while trimmed and trimmed[-1].type == PortionType.BLANK:
-                trimmed.pop()
-            text_pts = [po for po in trimmed if po.type in (PortionType.TEXT, PortionType.BLANK)]
-            if text_pts and len(text_pts) == len(trimmed):
-                full_text = "".join(po.text for po in text_pts)
-                if full_text:
-                    rep_po = next(
-                        (po for po in text_pts if po.type == PortionType.TEXT), text_pts[0]
-                    )
-                    font, _fm, pen_col = self._get_portion_font_and_metrics(rep_po)
-                    painter.setFont(font)
-                    painter.setPen(QPen(pen_col))
-                    tl = self._text_layout(full_text, font)
-                    opt = QTextOption(Qt.AlignmentFlag.AlignRight)
-                    opt.setTextDirection(Qt.LayoutDirection.RightToLeft)
-                    tl.setTextOption(opt)
-                    tl.beginLayout()
-                    box_w_px = max(20.0, self.pt_to_px(max(line.width, 10.0)) + 8.0)
-                    tline = tl.createLine()
-                    if tline.isValid():
-                        tline.setLineWidth(box_w_px)
-                    tl.endLayout()
-                    if tline.isValid():
-                        right_px = page_rect.left() + self.pt_to_px(start_x_pt + line.width)
-                        left_px = right_px - box_w_px
-                        tline.draw(painter, QPointF(left_px, baseline_px - tline.ascent()))
-                        char_pos = 0
-                        for po in text_pts:
-                            char_end = char_pos + len(po.text)
-                            edge_a = left_px + tline.cursorToX(char_pos)[0]
-                            edge_b = left_px + tline.cursorToX(char_end)[0]
-                            po_font, po_fm, po_col = self._get_portion_font_and_metrics(po)
-                            self._draw_text_decorations(
-                                painter,
-                                po,
-                                po_font,
-                                po_col,
-                                min(edge_a, edge_b),
-                                max(edge_a, edge_b),
-                                baseline_px,
-                                fm=po_fm,
-                            )
-                            char_pos = char_end
-                        return
+        geom = self._line_geometry(line)
+        line_left_px = page_rect.left() + self.pt_to_px(start_x_pt)
 
+        if geom.mode == "rtl":
+            rtl = geom.rtl_line
+            rep_po = next(
+                (po for po in geom.rtl_portions if po.type == PortionType.TEXT),
+                geom.rtl_portions[0],
+            )
+            font, _fm, pen_col = self._get_portion_font_and_metrics(rep_po)
+            painter.setFont(font)
+            painter.setPen(QPen(pen_col))
+            left_px = line_left_px + geom.rtl_left
+            rtl.draw(painter, QPointF(left_px, baseline_px - rtl.ascent()))
+            for slot in geom.slots:
+                po_font, po_fm, po_col = self._get_portion_font_and_metrics(slot.portion)
+                x1 = line_left_px + slot.x
+                self._draw_text_decorations(
+                    painter,
+                    slot.portion,
+                    po_font,
+                    po_col,
+                    x1,
+                    x1 + slot.advance,
+                    baseline_px,
+                    fm=po_fm,
+                )
+            return
+
+        justified = geom.mode in ("justify_cjk", "justify_latin")
+        drawn = geom.slots
+        if justified:
+            # Trailing blanks of a justified line keep caret offsets but are not drawn.
+            n_ink = len(trim_trailing_blanks(line.portions))
+            drawn = geom.slots[:n_ink]
         portions = line.portions
-        extra_blank = getattr(line, "extra_space_per_blank", 0.0)
-        extra_cjk = getattr(line, "extra_space_per_cjk_gap", 0.0)
-        can_coalesce = math.isclose(extra_blank, 0.0, abs_tol=1e-6)
-        is_justified = (not can_coalesce) or (extra_cjk > 1e-6)
-
-        # For justified pure-text lines, distribute actual Qt visual slack across CJK character
-        # gaps + spaces (when CJK text is present) or across spaces (Latin) so font
-        # substitution differences never overlap words or leave giant holes around a lone space.
-        if is_justified and portions:
-            trimmed_j = list(portions)
-            while trimmed_j and trimmed_j[-1].type == PortionType.BLANK:
-                trimmed_j.pop()
-            if trimmed_j and all(
-                p.type in (PortionType.TEXT, PortionType.BLANK) for p in trimmed_j
-            ):
-                target_w_px = self.pt_to_px(line.width)
-                adv_px: list[float] = []
-                blank_indices: list[int] = []
-                resolved_styles: list[tuple[QFont, QFontMetricsF, QColor]] = []
-                has_cjk = False
-                for p_i, pt in enumerate(trimmed_j):
-                    style = self._get_portion_font_and_metrics(pt)
-                    resolved_styles.append(style)
-                    if pt.type == PortionType.BLANK:
-                        blank_indices.append(p_i)
-                        adv_px.append(style[1].horizontalAdvance(pt.text) if pt.text else 0.0)
-                    else:
-                        if pt.text and is_cjk_char(pt.text[0]):
-                            has_cjk = True
-                        adv_px.append(style[1].horizontalAdvance(pt.text) if pt.text else 0.0)
-
-                if has_cjk:
-                    cjk_gap_indices: set[int] = set()
-                    for p_i in range(len(trimmed_j) - 1):
-                        cur_pt = trimmed_j[p_i]
-                        nxt_pt = trimmed_j[p_i + 1]
-                        if (
-                            cur_pt.type == PortionType.TEXT
-                            and nxt_pt.type == PortionType.TEXT
-                            and (
-                                (cur_pt.text and is_cjk_char(cur_pt.text[0]))
-                                or (nxt_pt.text and is_cjk_char(nxt_pt.text[0]))
-                            )
-                        ):
-                            cjk_gap_indices.add(p_i)
-                    n_slots = len(blank_indices) + len(cjk_gap_indices)
-                    if n_slots > 0:
-                        visual_slack_px = target_w_px - sum(adv_px)
-                        per_slot_px = max(
-                            -0.5,
-                            min(visual_slack_px / float(n_slots), self.pt_to_px(12.0)),
-                        )
-                        cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
-                        for p_i, pt in enumerate(trimmed_j):
-                            font, fm, pen_col = resolved_styles[p_i]
-                            if pt.type == PortionType.BLANK:
-                                step_px = max(2.0, adv_px[p_i] + per_slot_px)
-                                self._draw_text_decorations(
-                                    painter,
-                                    pt,
-                                    font,
-                                    pen_col,
-                                    cur_px,
-                                    cur_px + step_px,
-                                    baseline_px,
-                                    fm=fm,
-                                )
-                                cur_px += step_px
-                            elif pt.text:
-                                pt_base_px = baseline_px - self.pt_to_px(pt.baseline_shift)
-                                w_px = adv_px[p_i]
-                                if getattr(pt, "highlight", None):
-                                    self._paint_highlight(
-                                        painter,
-                                        pt,
-                                        font,
-                                        cur_px,
-                                        cur_px + w_px,
-                                        pt_base_px,
-                                        fm=fm,
-                                    )
-                                painter.setFont(font)
-                                painter.setPen(QPen(pen_col))
-                                painter.drawText(QPointF(cur_px, pt_base_px), pt.text)
-                                if should_spell:
-                                    self._draw_spellcheck_for_text(
-                                        painter, font, pt.text, cur_px, pt_base_px, fm=fm
-                                    )
-                                self._draw_text_decorations(
-                                    painter,
-                                    pt,
-                                    font,
-                                    pen_col,
-                                    cur_px,
-                                    cur_px + w_px,
-                                    pt_base_px,
-                                    fm=fm,
-                                )
-                                cur_px += w_px + (per_slot_px if p_i in cjk_gap_indices else 0.0)
-                        return
-
-                if blank_indices:
-                    blank_set = set(blank_indices)
-                    total_words_px = sum(
-                        w_px for p_i, w_px in enumerate(adv_px) if p_i not in blank_set
-                    )
-                    per_blank_px = max(2.5, (target_w_px - total_words_px) / len(blank_indices))
-                    cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
-                    for p_i, pt in enumerate(trimmed_j):
-                        font, fm, pen_col = resolved_styles[p_i]
-                        if pt.type == PortionType.BLANK:
-                            self._draw_text_decorations(
-                                painter,
-                                pt,
-                                font,
-                                pen_col,
-                                cur_px,
-                                cur_px + per_blank_px,
-                                baseline_px,
-                                fm=fm,
-                            )
-                            cur_px += per_blank_px
-                        elif pt.text:
-                            pt_base_px = baseline_px - self.pt_to_px(pt.baseline_shift)
-                            w_px = adv_px[p_i]
-                            if getattr(pt, "highlight", None):
-                                self._paint_highlight(
-                                    painter, pt, font, cur_px, cur_px + w_px, pt_base_px, fm=fm
-                                )
-                            painter.setFont(font)
-                            painter.setPen(QPen(pen_col))
-                            painter.drawText(QPointF(cur_px, pt_base_px), pt.text)
-                            if should_spell:
-                                self._draw_spellcheck_for_text(
-                                    painter, font, pt.text, cur_px, pt_base_px, fm=fm
-                                )
-                            self._draw_text_decorations(
-                                painter,
-                                pt,
-                                font,
-                                pen_col,
-                                cur_px,
-                                cur_px + w_px,
-                                pt_base_px,
-                                fm=fm,
-                            )
-                            cur_px += w_px
-                    return
-
-        cur_px = page_rect.left() + self.pt_to_px(start_x_pt)
-        line_jc = getattr(line, "jc", "left")
-        if can_coalesce and line_jc in ("center", "right") and portions:
-            trimmed_a = list(portions)
-            while trimmed_a and trimmed_a[-1].type == PortionType.BLANK:
-                trimmed_a.pop()
-            if trimmed_a and all(
-                p.type in (PortionType.TEXT, PortionType.BLANK) for p in trimmed_a
-            ):
-                qt_w_px = 0.0
-                for pt in trimmed_a:
-                    if pt.text:
-                        _f, fm_a, _c = self._get_portion_font_and_metrics(pt)
-                        qt_w_px += fm_a.horizontalAdvance(pt.text)
-                layout_w_px = self.pt_to_px(line.width)
-                if line_jc == "center":
-                    cur_px += (layout_w_px - qt_w_px) / 2.0
-                else:
-                    cur_px += layout_w_px - qt_w_px
-
         last_ink_idx = max(
             (i for i, po in enumerate(portions) if po.type != PortionType.BLANK), default=-1
         )
-        for po_idx, po in enumerate(portions):
-            po_w_px = self.pt_to_px(po.width)
+        for po_idx, slot in enumerate(drawn):
+            po = slot.portion
+            cur_px = line_left_px + slot.x
+            adv_px = slot.advance
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
-                text_adv_px = fm.horizontalAdvance(po.text)
                 if getattr(po, "highlight", None):
                     self._paint_highlight(
-                        painter,
-                        po,
-                        font,
-                        cur_px,
-                        cur_px + text_adv_px,
-                        po_base_px,
-                        fm=fm,
+                        painter, po, font, cur_px, cur_px + adv_px, po_base_px, fm=fm
                     )
                 painter.setFont(font)
                 painter.setPen(QPen(pen_col))
@@ -837,72 +671,31 @@ class CanvasPaintMixin:
                         painter, font, po.text, cur_px, po_base_px, fm=fm
                     )
                 self._draw_text_decorations(
-                    painter, po, font, pen_col, cur_px, cur_px + text_adv_px, po_base_px, fm=fm
+                    painter, po, font, pen_col, cur_px, cur_px + adv_px, po_base_px, fm=fm
                 )
-                cur_px += text_adv_px
-                continue
-            if po.type == PortionType.BLANK and po.text:
-                font, fm, pen_col = self._get_portion_font_and_metrics(po)
-                blank_adv_px = fm.horizontalAdvance(po.text) if can_coalesce else po_w_px
-                if po_idx < last_ink_idx:
+            elif po.type == PortionType.BLANK and (po.text or justified):
+                if justified or po_idx < last_ink_idx:
+                    font, fm, pen_col = self._get_portion_font_and_metrics(po)
                     self._draw_text_decorations(
-                        painter,
-                        po,
-                        font,
-                        pen_col,
-                        cur_px,
-                        cur_px + blank_adv_px,
-                        baseline_px,
-                        fm=fm,
+                        painter, po, font, pen_col, cur_px, cur_px + adv_px, baseline_px, fm=fm
                     )
-                cur_px += blank_adv_px
-                continue
-            if po.type == PortionType.TAB:
+            elif po.type == PortionType.TAB and adv_px > 0:
                 tab_data = getattr(po, "data", None)
-                tab_pos = getattr(tab_data, "pos", None) if tab_data else None
-                tab_w_px = po_w_px
-                if tab_pos is not None:
-                    col_left_px = page_rect.left() + self.pt_to_px(
-                        start_x_pt - getattr(line, "indent_left", 0.0)
+                leader = getattr(tab_data, "leader", "none") if tab_data else "none"
+                p1 = QPointF(cur_px, baseline_px)
+                p2 = QPointF(cur_px + adv_px, baseline_px)
+                if leader == "dot":
+                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DotLine))
+                    painter.drawLine(p1, p2)
+                elif leader == "hyphen":
+                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DashLine))
+                    painter.drawLine(p1, p2)
+                elif leader == "underscore":
+                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.SolidLine))
+                    painter.drawLine(
+                        QPointF(cur_px, baseline_px + 2),
+                        QPointF(cur_px + adv_px, baseline_px + 2),
                     )
-                    target_px = col_left_px + self.pt_to_px(tab_pos)
-                    align = getattr(tab_data, "align", "left") or "left"
-                    if align in ("right", "center"):
-                        seg_px = 0.0
-                        for sp in portions[po_idx + 1 :]:
-                            if sp.type in (PortionType.TAB, PortionType.BREAK):
-                                break
-                            if sp.type in (PortionType.TEXT, PortionType.BLANK) and sp.text:
-                                _f, fm_s, _c = self._get_portion_font_and_metrics(sp)
-                                seg_px += fm_s.horizontalAdvance(sp.text)
-                            else:
-                                seg_px += self.pt_to_px(sp.width)
-                        if align == "right":
-                            tab_w_px = max(0.0, target_px - cur_px - seg_px)
-                        else:
-                            tab_w_px = max(0.0, target_px - cur_px - seg_px / 2.0)
-                    else:
-                        tab_w_px = max(0.0, target_px - cur_px)
-
-                if tab_w_px > 0:
-                    leader = getattr(tab_data, "leader", "none") if tab_data else "none"
-                    if leader and leader != "none":
-                        p1 = QPointF(cur_px, baseline_px)
-                        p2 = QPointF(cur_px + tab_w_px, baseline_px)
-                        if leader == "dot":
-                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DotLine))
-                            painter.drawLine(p1, p2)
-                        elif leader == "hyphen":
-                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DashLine))
-                            painter.drawLine(p1, p2)
-                        elif leader == "underscore":
-                            painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.SolidLine))
-                            painter.drawLine(
-                                QPointF(cur_px, baseline_px + 2),
-                                QPointF(cur_px + tab_w_px, baseline_px + 2),
-                            )
-                cur_px += tab_w_px
-                continue
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):
                     paint_math(
@@ -913,10 +706,30 @@ class CanvasPaintMixin:
                     "img",
                 ):
                     pic_h_px = self.pt_to_px(po.ascent)
-                    dest_rect = QRectF(cur_px, baseline_px - pic_h_px, po_w_px, pic_h_px)
+                    dest_rect = QRectF(cur_px, baseline_px - pic_h_px, adv_px, pic_h_px)
                     self._paint_picture(painter, po.data, dest_rect, self._zoom)
 
-            cur_px += po_w_px
+    def _line_geometry(self, line: Any) -> LineVisualGeometry:
+        """Visual geometry of ``line`` in device units with the fonts painting uses."""
+
+        def measure(po: Any, text: str) -> float:
+            _font, fm, _color = self._get_portion_font_and_metrics(po)
+            return fm.horizontalAdvance(text)
+
+        def rtl_layout(text: str, rep_po: Any, box_w: float) -> _QtRtlLine | None:
+            font, _fm, _color = self._get_portion_font_and_metrics(rep_po)
+            tl = self._text_layout(text, font)
+            opt = QTextOption(Qt.AlignmentFlag.AlignRight)
+            opt.setTextDirection(Qt.LayoutDirection.RightToLeft)
+            tl.setTextOption(opt)
+            tl.beginLayout()
+            tline = tl.createLine()
+            if tline.isValid():
+                tline.setLineWidth(box_w)
+            tl.endLayout()
+            return _QtRtlLine(tl, tline) if tline.isValid() else None
+
+        return LineVisualGeometry(line, measure, self.pt_to_px(1.0), rtl_layout)
 
     def _paint_page_content(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Render lines, formatted portions, and table structures on a single page."""
@@ -1042,35 +855,12 @@ class CanvasPaintMixin:
             inter_start = max(l_start, sel_start_in_p)
             inter_end = min(l_end, sel_end_in_p)
             if inter_start < inter_end:
-                x1 = origin_x_pt + line.indent_left
-                for po in line.portions:
-                    if inter_start >= po.char_offset + po.length:
-                        x1 += po.width
-                    else:
-                        sub = max(0, inter_start - po.char_offset)
-                        x1 += measure_text_width(
-                            po.text[:sub],
-                            po.font_size,
-                            po.font_family,
-                            bold=getattr(po, "bold", False),
-                            italic=getattr(po, "italic", False),
-                        )
-                        break
-
-                x2 = origin_x_pt + line.indent_left
-                for po in line.portions:
-                    if inter_end >= po.char_offset + po.length:
-                        x2 += po.width
-                    else:
-                        sub = max(0, inter_end - po.char_offset)
-                        x2 += measure_text_width(
-                            po.text[:sub],
-                            po.font_size,
-                            po.font_family,
-                            bold=getattr(po, "bold", False),
-                            italic=getattr(po, "italic", False),
-                        )
-                        break
+                geom = self._line_geometry(line)
+                line_left_pt = origin_x_pt + line.indent_left
+                x1 = line_left_pt + self.px_to_pt(geom.offset_to_x(inter_start))
+                x2 = line_left_pt + self.px_to_pt(geom.offset_to_x(inter_end))
+                if x2 < x1:
+                    x1, x2 = x2, x1
 
                 rect_x = page_rect.left() + self.pt_to_px(x1)
                 rect_y = page_rect.top() + self.pt_to_px(origin_y_pt + line.top)
