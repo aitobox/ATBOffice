@@ -119,6 +119,7 @@ class WriterCanvasView(
         self.page_gap_pt: float = 20.0
         # View options driven by the Standard / Reviewing toolbars (issue #443).
         self.show_formatting_marks: bool = False
+        self.show_crop_marks: bool = True
         # Review display mode: final_markup | final | original_markup | original
         self.revision_view: str = "final_markup"
         self.show_comments: bool = True

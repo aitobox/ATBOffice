@@ -359,13 +359,20 @@ def flow_linked_text_boxes(
     sorted_boxes = sorted(boxes, key=lambda b: b.chain.seq if b.chain else 0)
 
     placed_blocks: dict[int, list[Paragraph]] = {b.id: [] for b in sorted_boxes}
-    remaining_paras: list[Paragraph] = [copy.deepcopy(p) for p in story.paras]
+    src_paras = (
+        story.paras
+        if story.paras
+        else [blk for blk in getattr(story, "blocks", ()) if isinstance(blk, Paragraph)]
+    )
+    remaining_paras: list[Paragraph] = [copy.deepcopy(p) for p in src_paras]
 
     for box in sorted_boxes:
         if not remaining_paras:
             break
 
-        ins_l, ins_t, ins_r, ins_b = box.internal_margins
+        ins_l, ins_t, ins_r, ins_b = getattr(
+            box, "internal_margins", getattr(box, "insets", (7.2, 3.6, 7.2, 3.6))
+        )
         usable_w = max(10.0, box.width - ins_l - ins_r)
         usable_h = max(0.0, box.height - ins_t - ins_b)
         used_h = 0.0

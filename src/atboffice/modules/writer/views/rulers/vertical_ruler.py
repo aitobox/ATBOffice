@@ -31,6 +31,7 @@ from atboffice.modules.writer.views.rulers.types import (
     PT_PER_CM,
     PT_PER_INCH,
     RulerUnit,
+    default_ruler_unit,
     snap_to_grid,
 )
 
@@ -51,7 +52,7 @@ class VerticalRuler(QWidget):
         self.setFixedWidth(24)
         self.setMouseTracking(True)
 
-        self._unit: RulerUnit = RulerUnit.INCH
+        self._unit: RulerUnit = default_ruler_unit()
         self._zoom: float = 1.0
         self._scroll_y: float = 0.0
         self._pt_to_px_ratio: float = 96.0 / 72.0

@@ -354,6 +354,7 @@ class PaginationResult:
     _sect_ranges: list[tuple[int, int]] = field(default_factory=list, repr=False, compare=False)
     _sect_list: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
     _has_hf_styleref: bool = field(default=False, repr=False, compare=False)
+    linked_textbox_flows: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def para_page_map(self) -> dict[int, list[int]]:
@@ -417,6 +418,9 @@ def _evaluate_hf_paragraph(
     page_number_format: str = "decimal",
     section_index: int = 0,
     section_pages: int = 1,
+    *,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> Paragraph:
     """Clone and evaluate dynamic fields for a header/footer paragraph on the active page."""
     import copy
@@ -450,27 +454,26 @@ def _evaluate_hf_paragraph(
         section_index=section_index,
         section_pages=section_pages,
         page_number_format=page_number_format,
+        page=page,
+        pagination_result=pagination_result,
     )
 
     p_clone = copy.copy(p)
     runs_copy = copy.deepcopy(p.runs)
-    fb_idx = -1
-    fs_idx = -1
+    fstack: list[list[int]] = []
     i = 0
     while i < len(runs_copy):
         it = runs_copy[i]
         if isinstance(it, FieldBeginItem):
-            fb_idx = i
-            fs_idx = -1
-        elif isinstance(it, FieldSeparateItem) and fb_idx >= 0:
-            fs_idx = i
-        elif isinstance(it, FieldEndItem) and fb_idx >= 0:
+            fstack.append([i, -1])
+        elif isinstance(it, FieldSeparateItem) and fstack:
+            fstack[-1][1] = i
+        elif isinstance(it, FieldEndItem) and fstack:
+            fb_idx, fs_idx = fstack.pop()
             fb_item = runs_copy[fb_idx]
             instr = fb_item.instr or fb_item.field_type or ""
             if parse_field_instruction(instr).type not in HF_LAYOUT_FIELD_TYPES:
-                # Non-layout fields (DATE, AUTHOR, ...) keep their stored result
-                fb_idx = -1
-                fs_idx = -1
+                # Non-layout fields (DATE, AUTHOR, HYPERLINK, ...) keep their stored result
                 i += 1
                 continue
             eval_res = evaluate_field(instr, doc, ctx)
@@ -481,9 +484,7 @@ def _evaluate_hf_paragraph(
             res_r_pr = field_result_r_pr(runs_copy, start_repl, end_repl, fb_item.r_pr)
             runs_copy[start_repl:end_repl] = [TextItem(text=eval_res, r_pr=res_r_pr)]
             i = start_repl + 1
-            fb_idx = -1
-            fs_idx = -1
-        elif isinstance(it, TextItem) and fb_idx < 0:
+        elif isinstance(it, TextItem) and not fstack:
             if it.text == "PAGE":
                 eval_res = evaluate_field("PAGE", doc, ctx)
                 runs_copy[i] = TextItem(text=eval_res, r_pr=it.r_pr)
@@ -525,6 +526,8 @@ def _evaluate_hf_shape(
     page_number_format: str,
     section_index: int,
     section_pages: int,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> ShapeItem:
     """Return ``shape`` with dynamic fields in its text box story evaluated."""
     if not _shape_has_dynamic_fields(shape):
@@ -547,6 +550,8 @@ def _evaluate_hf_shape(
                         page_number_format=page_number_format,
                         section_index=section_index,
                         section_pages=section_pages,
+                        page=page,
+                        pagination_result=pagination_result,
                     )
                 )
             else:
@@ -568,6 +573,8 @@ def _evaluate_hf_shape(
                     page_number_format=page_number_format,
                     section_index=section_index,
                     section_pages=section_pages,
+                    page=page,
+                    pagination_result=pagination_result,
                 )
                 if ch_eval is not ch_item:
                     ch_copy = copy.copy(ch)
@@ -592,6 +599,9 @@ def layout_hf_story(
     page_number_format: str = "decimal",
     section_index: int = 0,
     section_pages: int = 1,
+    *,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> PageHeaderFooter:
     """Layout header or footer story and return PageHeaderFooter with computed height."""
     if not story or not story.blocks:
@@ -612,6 +622,8 @@ def layout_hf_story(
             page_number_format=page_number_format,
             section_index=section_index,
             section_pages=section_pages,
+            page=page,
+            pagination_result=pagination_result,
         )
         kw["section_props"] = hf_sect
         return layout_paragraph(p=p_eval, **kw)
@@ -671,6 +683,8 @@ def layout_hf_story(
                     page_number_format=page_number_format,
                     section_index=section_index,
                     section_pages=section_pages,
+                    page=page,
+                    pagination_result=pagination_result,
                 )
                 if isinstance(run, ShapeItem)
                 else run
@@ -1280,6 +1294,8 @@ def _refresh_headers_footers_in_place(
                     page_number_format=pg.page_number_format,
                     section_index=sec_idx,
                     section_pages=sec_pgs,
+                    page=pg,
+                    pagination_result=res,
                 )
                 hdr_changed = True
 
@@ -1302,6 +1318,8 @@ def _refresh_headers_footers_in_place(
                     page_number_format=pg.page_number_format,
                     section_index=sec_idx,
                     section_pages=sec_pgs,
+                    page=pg,
+                    pagination_result=res,
                 )
                 ftr_changed = True
 
@@ -2064,6 +2082,7 @@ def _flow_section_blocks(
                 t_layout = layout_table(block, container_width=col_w, doc=doc)
 
             start_row: int | None = 0
+            row_cell_state: dict[int, tuple[int, int]] | None = None
             is_first_slice = True
             rolled_back = False
             while start_row is not None and start_row < len(t_layout.rows):
@@ -2084,6 +2103,8 @@ def _flow_section_blocks(
                     avail_height=avail_for_table,
                     is_first_page=is_first_slice,
                     is_page_empty=is_col_empty,
+                    start_cell_state=row_cell_state,
+                    allow_row_split=True,
                 )
                 if sliced_tbl is None or not sliced_tbl.rows:
                     if not is_col_empty:
@@ -2108,7 +2129,10 @@ def _flow_section_blocks(
                     col.used_height += gap
 
                 if is_col_empty:
-                    ctx.mark_page_first_block(b_idx, is_clean=(start_row == 0 and is_first_slice))
+                    ctx.mark_page_first_block(
+                        b_idx,
+                        is_clean=(start_row == 0 and row_cell_state is None and is_first_slice),
+                    )
 
                 frag = PageFragment(
                     paragraph=None,
@@ -2121,6 +2145,7 @@ def _flow_section_blocks(
                 ctx.keep_chain.clear()
 
                 start_row = next_row
+                row_cell_state = sliced_tbl.continuation_cell_state
                 is_first_slice = False
                 if start_row is not None:
                     ctx.advance_column_or_page(si, sect)
@@ -2622,6 +2647,53 @@ def _flow_section_blocks(
     return False, None
 
 
+def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
+    """Flow linked TextBoxItem/ShapeItem chains in ``doc`` via ``flow_linked_text_boxes``."""
+    from atboffice.modules.writer.layout.wrap import flow_linked_text_boxes
+    from atboffice.modules.writer.models.drawing import TextBoxItem
+
+    chains: dict[str, list[Any]] = {}
+
+    def _scan_blocks(blocks: list[Any]) -> None:
+        for blk in blocks:
+            if isinstance(blk, Paragraph):
+                for run in blk.runs:
+                    if isinstance(run, (TextBoxItem, ShapeItem)):
+                        ch = getattr(run, "chain", None)
+                        if ch is not None and getattr(ch, "chain_id", ""):
+                            chains.setdefault(str(ch.chain_id), []).append(run)
+            elif isinstance(blk, Table):
+                for row in blk.rows:
+                    for cell in row.cells:
+                        _scan_blocks(cell.blocks)
+
+    _scan_blocks(doc.main.blocks)
+    for st in (doc.hf or {}).values():
+        _scan_blocks(st.blocks)
+
+    results: dict[str, Any] = {}
+    for cid, boxes in chains.items():
+        if len(boxes) < 2:
+            continue
+        ordered = sorted(boxes, key=lambda b: b.chain.seq if b.chain else 0)
+        head = ordered[0]
+        src_story = getattr(head, "story", None)
+        if src_story is None:
+            continue
+
+        def _layout_fn(p: Paragraph, w: float) -> ParagraphLayout:
+            return layout_paragraph(p=p, container_width=w, doc=doc)
+
+        flow_res = flow_linked_text_boxes(ordered, src_story, line_layout_fn=_layout_fn)
+        results[cid] = flow_res
+        for box in ordered:
+            placed = flow_res.placed_blocks.get(box.id, [])
+            box._linked_flow_story = Story(kind="textbox", blocks=list(placed))  # type: ignore[attr-defined]
+            if hasattr(box, "_text_layout_cache"):
+                delattr(box, "_text_layout_cache")
+    return results
+
+
 def _execute_single_pagination_pass(
     doc: Document,
     *,
@@ -2634,6 +2706,7 @@ def _execute_single_pagination_pass(
     """Execute complete multi-page pagination for a Document without field backfill."""
     t0 = time.perf_counter()
     with style_resolution_scope(doc):
+        linked_flows = _flow_linked_text_boxes_for_doc(doc)
         ctx = _PaginationContext(
             doc,
             sect_list=sect_list,
@@ -2733,6 +2806,7 @@ def _execute_single_pagination_pass(
         _sect_ranges=[(s["from"], s["to"]) for s in ctx.sect_list],
         _sect_list=ctx.sect_list,
         _has_hf_styleref=has_hf_styleref,
+        linked_textbox_flows=linked_flows,
     )
 
 
@@ -3131,7 +3205,10 @@ def paginate_document(
             body_changed = changed and (_snapshot_body_field_runs(doc) != body_snap_before)
 
             has_hf = bool(doc.hf)
-            needs_hf_stabilization = has_hf and res.total_pages > 1 and current_pass == 1
+            has_styleref_hf = any(fl[2] for fl in hf_flags.values())
+            needs_hf_stabilization = (
+                has_hf and (res.total_pages > 1 or has_styleref_hf) and current_pass == 1
+            )
 
             if not body_changed:
                 if needs_hf_stabilization:
@@ -3172,6 +3249,8 @@ def paginate_document(
                 )
                 res = res_next
                 if not body_changed_final:
+                    if has_hf and any(fl[2] for fl in hf_flags.values()):
+                        _refresh_headers_footers_in_place(doc, res, hf_flags)
                     break
             else:
                 res = res_next
