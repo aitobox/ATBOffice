@@ -106,9 +106,15 @@ def handle_toolbar_hover_move(
     if current_platform != "darwin":
         return False
 
-    opt = QStyleOptionToolBar()
-    toolbar.initStyleOption(opt)
-    handle_rect = toolbar.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, toolbar)
+    drag_rect_fn = getattr(toolbar, "drag_handle_rect", None)
+    if callable(drag_rect_fn):
+        handle_rect = drag_rect_fn()
+    else:
+        opt = QStyleOptionToolBar()
+        toolbar.initStyleOption(opt)
+        handle_rect = toolbar.style().subElementRect(
+            QStyle.SubElement.SE_ToolBarHandle, opt, toolbar
+        )
     if (
         toolbar.isMovable()
         and not toolbar.isFloating()

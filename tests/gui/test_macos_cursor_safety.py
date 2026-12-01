@@ -168,6 +168,14 @@ def test_office_toolbar_handle_hover_and_drag_safe_cursor(qapp: QApplication) ->
         assert tb.cursor().shape() == Qt.CursorShape.OpenHandCursor
         assert tb.cursor().shape() != Qt.CursorShape.SizeAllCursor
 
+    grip_center = tb.grip_handle.geometry().center()
+    ggrip = QPointF(tb.mapToGlobal(grip_center))
+    hover_grip = QHoverEvent(
+        QEvent.Type.HoverMove, QPointF(grip_center), ggrip, QPointF(grip_center)
+    )
+    qapp.sendEvent(tb, hover_grip)
+    assert tb.cursor().shape() == expected
+
     outside = QPointF(hr.right() + 30, cy)
     goutside = QPointF(tb.mapToGlobal(outside.toPoint()))
     hover_out = QHoverEvent(QEvent.Type.HoverMove, outside, goutside, outside)
