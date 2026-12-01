@@ -680,7 +680,30 @@ class CanvasPaintMixin:
                     )
                 painter.setFont(font)
                 painter.setPen(QPen(pen_col))
-                painter.drawText(QPointF(cur_px, po_base_px), po.text)
+                h_scale = float(getattr(po, "h_scale", 1.0) or 1.0)
+                ruby_txt = getattr(po, "ruby_text", "") or ""
+                if ruby_txt:
+                    base_w_px = fm.horizontalAdvance(po.text)
+                    base_x_px = cur_px + max(0.0, (adv_px - base_w_px) / 2.0)
+                    painter.drawText(QPointF(base_x_px, po_base_px), po.text)
+                    rt_sz = float(
+                        getattr(po, "ruby_font_size", 0.0) or max(5.0, po.font_size * 0.5)
+                    )
+                    rt_font, rt_fm = self._get_font_and_metrics(po.font_family, rt_sz)
+                    rt_w_px = rt_fm.horizontalAdvance(ruby_txt)
+                    rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
+                    rt_base_px = po_base_px - fm.ascent() - rt_fm.descent()
+                    painter.setFont(rt_font)
+                    painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
+                    painter.setFont(font)
+                elif abs(h_scale - 1.0) > 0.005:
+                    painter.save()
+                    painter.translate(cur_px, po_base_px)
+                    painter.scale(h_scale, 1.0)
+                    painter.drawText(QPointF(0.0, 0.0), po.text)
+                    painter.restore()
+                else:
+                    painter.drawText(QPointF(cur_px, po_base_px), po.text)
                 if should_spell:
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm

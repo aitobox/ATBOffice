@@ -23,8 +23,9 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
-from atboffice.modules.writer.models.document import Story
-from atboffice.modules.writer.models.drawing import ShapeChild, ShapeItem
+from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
+from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
+from atboffice.modules.writer.models.properties import RunProperties
 from atboffice.vfs import etree as ET
 
 EMU_PER_PT = 12700.0
@@ -112,6 +113,21 @@ def _text_story(txbx: ET.Element | None, collect: CollectBlocks) -> Story | None
     return Story(kind="textbox", blocks=blocks)
 
 
+def _parse_wsp_chain(wsp: ET.Element) -> LinkedTextBoxChain | None:
+    """Parse ``wps:txbx/@id`` or ``wps:linkedTxbx/@id,@seq`` into ``LinkedTextBoxChain``."""
+    txbx = child(wsp, "txbx")
+    if txbx is not None and txbx.get("id"):
+        return LinkedTextBoxChain(chain_id=str(txbx.get("id")), seq=0)
+    linked = child(wsp, "linkedTxbx")
+    if linked is not None and linked.get("id"):
+        try:
+            seq = int(linked.get("seq", "0") or "0")
+        except ValueError:
+            seq = 0
+        return LinkedTextBoxChain(chain_id=str(linked.get("id")), seq=seq)
+    return None
+
+
 def parse_wsp(
     wsp: ET.Element,
     width: float,
@@ -127,6 +143,7 @@ def parse_wsp(
     xf = parse_xfrm(sp_pr)
     body_pr = child(wsp, "bodyPr")
     c_nv_pr = child(wsp, "cNvPr")
+    text_dir = (body_pr.get("vert", "horz") if body_pr is not None else "horz") or "horz"
     return ShapeItem(
         name=(c_nv_pr.get("name", "") if c_nv_pr is not None else ""),
         width=width,
@@ -145,6 +162,8 @@ def parse_wsp(
         text_color=font_ref_color(style, theme),
         text_wrap=(body_pr.get("wrap", "square") if body_pr is not None else "square") or "square",
         autofit=_body_autofit(body_pr),
+        text_dir=text_dir,
+        chain=_parse_wsp_chain(wsp),
     )
 
 
@@ -241,8 +260,27 @@ def parse_group(
 # VML
 # ---------------------------------------------------------------------------
 
-_VML_GEOMETRY = {"rect": "rect", "roundrect": "roundRect", "oval": "ellipse"}
+_VML_GEOMETRY = {
+    "rect": "rect",
+    "roundrect": "roundRect",
+    "oval": "ellipse",
+    "line": "line",
+    "polyline": "custom",
+    "shape": "rect",
+    "group": "rect",
+}
+_VML_SPT_TO_GEOM = {
+    "1": "rect",
+    "2": "roundRect",
+    "3": "ellipse",
+    "5": "triangle",
+    "20": "line",
+    "32": "line",
+    "75": "rect",
+    "202": "rect",
+}
 _VML_COLOR_RE = re.compile(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+_VML_PATH_TOKEN_RE = re.compile(r"([a-zA-Z]+|-?\d+(?:\.\d+)?)")
 _VML_NAMED = {
     "black": "#000000",
     "white": "#FFFFFF",
@@ -311,11 +349,205 @@ def _vml_inset(raw: str | None) -> tuple[float, float, float, float]:
     return vals[0], vals[1], vals[2], vals[3]
 
 
+def _vml_opacity(raw: str | None) -> float:
+    """Parse VML opacity (``0.5``, ``50%``, ``32768f``) into ``0.0..1.0``."""
+    if not raw:
+        return 1.0
+    s = raw.strip().lower()
+    try:
+        if s.endswith("%"):
+            return max(0.0, min(1.0, float(s[:-1]) / 100.0))
+        if s.endswith("f"):
+            return max(0.0, min(1.0, float(s[:-1]) / 65536.0))
+        val = float(s)
+        return max(0.0, min(1.0, val / 100.0 if val > 1.0 else val))
+    except ValueError:
+        return 1.0
+
+
+def _parse_vml_css(style_str: str | None) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not style_str:
+        return out
+    for part in style_str.split(";"):
+        if ":" not in part:
+            continue
+        k, v = part.split(":", 1)
+        out[k.strip().lower()] = v.strip()
+    return out
+
+
+def _parse_vml_pair(raw: str | None, default: tuple[float, float]) -> tuple[float, float]:
+    if not raw:
+        return default
+    parts = [p.strip() for p in raw.replace(" ", ",").split(",") if p.strip()]
+    if len(parts) < 2:
+        return default
+    return (
+        _vml_length_pt(parts[0], default[0])
+        if any(parts[0].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
+        else _safe_float(parts[0], default[0]),
+        _vml_length_pt(parts[1], default[1])
+        if any(parts[1].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
+        else _safe_float(parts[1], default[1]),
+    )
+
+
+def _safe_float(raw: str | None, default: float = 0.0) -> float:
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+def _parse_vml_path(path_str: str, coord_w: float, coord_h: float) -> dict[str, Any] | None:
+    """Convert a VML ``path`` / ``v:path/@v`` command string into DrawingML ``custom_path``."""
+    tokens = _VML_PATH_TOKEN_RE.findall(path_str or "")
+    if not tokens:
+        return None
+    cmds: list[list[Any]] = []
+    i = 0
+    cx = cy = 0.0
+
+    def take(n: int) -> list[float] | None:
+        nonlocal i
+        if i + n > len(tokens):
+            return None
+        vals: list[float] = []
+        for k in range(n):
+            try:
+                vals.append(float(tokens[i + k]))
+            except ValueError:
+                return None
+        i += n
+        return vals
+
+    while i < len(tokens):
+        tok = tokens[i]
+        if not tok[0].isalpha():
+            i += 1
+            continue
+        i += 1
+        cmd = tok.lower()
+        if cmd == "m":
+            pts = take(2)
+            if pts:
+                cx, cy = pts
+                cmds.append(["M", cx, cy])
+        elif cmd == "l":
+            while i + 1 < len(tokens) and not tokens[i][0].isalpha():
+                pts = take(2)
+                if not pts:
+                    break
+                cx, cy = pts
+                cmds.append(["L", cx, cy])
+        elif cmd == "r":
+            while i + 1 < len(tokens) and not tokens[i][0].isalpha():
+                pts = take(2)
+                if not pts:
+                    break
+                cx += pts[0]
+                cy += pts[1]
+                cmds.append(["L", cx, cy])
+        elif cmd == "c":
+            while i + 5 < len(tokens) and not tokens[i][0].isalpha():
+                pts = take(6)
+                if not pts:
+                    break
+                cx, cy = pts[4], pts[5]
+                cmds.append(["C", pts[0], pts[1], pts[2], pts[3], cx, cy])
+        elif cmd == "x":
+            cmds.append(["Z"])
+        elif cmd == "e":
+            break
+    if not cmds:
+        return None
+    return {"paths": [{"w": max(1.0, coord_w), "h": max(1.0, coord_h), "cmds": cmds}]}
+
+
+def _parse_vml_polyline_path(points_str: str) -> tuple[float, float, dict[str, Any]] | None:
+    """Parse ``v:polyline/@points`` into ``(width, height, custom_path)``."""
+    raw_tokens = [p for p in re.split(r"[\s,]+", (points_str or "").strip()) if p]
+    if len(raw_tokens) < 4:
+        return None
+    coords: list[tuple[float, float]] = []
+    for k in range(0, len(raw_tokens) - 1, 2):
+        x = (
+            _vml_length_pt(raw_tokens[k], 0.0)
+            if any(raw_tokens[k].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
+            else _safe_float(raw_tokens[k], 0.0)
+        )
+        y = (
+            _vml_length_pt(raw_tokens[k + 1], 0.0)
+            if any(raw_tokens[k + 1].endswith(u) for u in ("pt", "in", "px", "cm", "mm", "emu"))
+            else _safe_float(raw_tokens[k + 1], 0.0)
+        )
+        coords.append((x, y))
+    xs = [c[0] for c in coords]
+    ys = [c[1] for c in coords]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    w = max(1.0, max_x - min_x)
+    h = max(1.0, max_y - min_y)
+    cmds: list[list[Any]] = [["M", coords[0][0] - min_x, coords[0][1] - min_y]]
+    for px, py in coords[1:]:
+        cmds.append(["L", px - min_x, py - min_y])
+    return w, h, {"paths": [{"w": w, "h": h, "cmds": cmds}]}
+
+
 def is_vml_shape(shape: ET.Element) -> bool:
     """True for a VML shape that should paint as a :class:`ShapeItem` (not an image)."""
-    if local_name(shape.tag) not in _VML_GEOMETRY:
+    tag = local_name(shape.tag)
+    if tag not in _VML_GEOMETRY:
         return False
-    return not any(local_name(c.tag) == "imagedata" for c in shape.iter())
+    if tag == "group":
+        return True
+    has_img = any(local_name(c.tag) == "imagedata" for c in shape.iter())
+    if has_img:
+        return False
+    return True
+
+
+def _parse_vml_textpath_story(
+    textpath: ET.Element,
+    fill_color: str,
+    attr: Callable[[ET.Element, str], str | None],
+) -> Story | None:
+    """Synthesize a text Story for VML WordArt / watermark ``<v:textpath>``."""
+    text = attr(textpath, "string") or ""
+    if not text:
+        return None
+    css = _parse_vml_css(attr(textpath, "style"))
+    font_family = css.get("font-family", "Times New Roman").strip("'\"") or "Times New Roman"
+    sz = _vml_length_pt(css.get("font-size"), 36.0)
+    bold = css.get("font-weight", "").lower() in ("bold", "700", "800", "900")
+    italic = css.get("font-style", "").lower() == "italic"
+    r_pr = RunProperties(
+        font=font_family,
+        font_ea=font_family,
+        sz=sz,
+        b=bold,
+        i=italic,
+        color=fill_color.lstrip("#") if fill_color else "808080",
+    )
+    return Story(kind="textbox", blocks=[Paragraph(runs=[TextItem(text=text, r_pr=r_pr)])])
+
+
+def _vml_text_dir(textbox: ET.Element | None, attr: Callable[[ET.Element, str], str | None]) -> str:
+    if textbox is None:
+        return "horz"
+    css = _parse_vml_css(attr(textbox, "style"))
+    flow = css.get("layout-flow", "").lower()
+    alt = css.get("mso-layout-flow-alt", "").lower()
+    if alt == "bottom-to-top":
+        return "vert270"
+    if "vertical-ideographic" in flow:
+        return "eaVert"
+    if "vertical" in flow:
+        return "vert"
+    return "horz"
 
 
 def parse_vml_shape(
@@ -325,12 +557,60 @@ def parse_vml_shape(
     collect: CollectBlocks,
     attr: Callable[[ET.Element, str], str | None],
 ) -> ShapeItem:
-    """Parse ``v:rect`` / ``v:roundrect`` / ``v:oval`` with fill, stroke and text box."""
-    filled = (attr(shape, "filled") or "t").lower() not in ("f", "false")
+    """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``."""
+    tag = local_name(shape.tag)
+    css = _parse_vml_css(attr(shape, "style"))
+    rot_raw = css.get("rotation", "")
+    rot = 0.0
+    if rot_raw:
+        rot = _safe_float(rot_raw.replace("deg", "").replace("fd", "").strip(), 0.0)
+    flip_raw = css.get("flip", "").lower()
+    flip_h = "x" in flip_raw
+    flip_v = "y" in flip_raw
+
+    if tag == "group":
+        ox, oy = _parse_vml_pair(attr(shape, "coordorigin"), (0.0, 0.0))
+        cw, ch = _parse_vml_pair(attr(shape, "coordsize"), (1000.0, 1000.0))
+        cw = max(1.0, cw)
+        ch = max(1.0, ch)
+        sx = width / cw
+        sy = height / ch
+        group = ShapeItem(
+            name=attr(shape, "id") or "",
+            width=width,
+            height=height,
+            rotation=rot,
+            flip_h=flip_h,
+            flip_v=flip_v,
+            fill=DmlFill(kind="none"),
+            line=DmlLine(visible=False),
+        )
+        for child_el in shape:
+            ctag = local_name(child_el.tag)
+            if ctag not in _VML_GEOMETRY or not is_vml_shape(child_el):
+                continue
+            ccss = _parse_vml_css(attr(child_el, "style"))
+            cx = _safe_float(ccss.get("left", "0").rstrip("ptpx"), 0.0)
+            cy = _safe_float(ccss.get("top", "0").rstrip("ptpx"), 0.0)
+            c_w = _safe_float(ccss.get("width", str(cw)).rstrip("ptpx"), cw) * sx
+            c_h = _safe_float(ccss.get("height", str(ch)).rstrip("ptpx"), ch) * sy
+            sub = parse_vml_shape(child_el, max(1.0, c_w), max(1.0, c_h), collect, attr)
+            group.children.append(ShapeChild(item=sub, x=(cx - ox) * sx, y=(cy - oy) * sy))
+        return group
+
+    filled = (
+        attr(shape, "filled") or ("f" if tag in ("line", "polyline") else "t")
+    ).lower() not in (
+        "f",
+        "false",
+    )
     stroked = (attr(shape, "stroked") or "t").lower() not in ("f", "false")
     fill_color = vml_color(attr(shape, "fillcolor")) or "#FFFFFF"
+    fill_alpha = 1.0
     stroke_color = vml_color(attr(shape, "strokecolor")) or "#000000"
     stroke_w = _vml_length_pt(attr(shape, "strokeweight"), 0.75)
+    vml_path_str = attr(shape, "path") or ""
+    textpath_el: ET.Element | None = None
     for c in shape:
         name = local_name(c.tag)
         if name == "fill":
@@ -338,23 +618,86 @@ def parse_vml_shape(
             if on in ("f", "false"):
                 filled = False
             fill_color = vml_color(attr(c, "color")) or fill_color
+            if attr(c, "opacity"):
+                fill_alpha = _vml_opacity(attr(c, "opacity"))
         elif name == "stroke":
             on = (attr(c, "on") or "t").lower()
             if on in ("f", "false"):
                 stroked = False
             stroke_color = vml_color(attr(c, "color")) or stroke_color
             stroke_w = _vml_length_pt(attr(c, "weight"), stroke_w)
+        elif name == "path":
+            v_attr = attr(c, "v")
+            if v_attr:
+                vml_path_str = v_attr
+        elif name == "textpath":
+            textpath_el = c
+
+    geometry = _VML_GEOMETRY.get(tag, "rect")
+    custom_path: dict[str, Any] | None = None
+
+    if tag == "line":
+        fx, fy = _parse_vml_pair(attr(shape, "from"), (0.0, 0.0))
+        tx, ty = _parse_vml_pair(attr(shape, "to"), (width, height))
+        dx, dy = tx - fx, ty - fy
+        width = max(1.0, abs(dx)) if (attr(shape, "from") or attr(shape, "to")) else width
+        height = max(1.0, abs(dy)) if (attr(shape, "from") or attr(shape, "to")) else height
+        if dx < 0:
+            flip_h = not flip_h
+        if dy < 0:
+            flip_v = not flip_v
+        geometry = "line"
+        filled = False
+    elif tag == "polyline":
+        parsed_poly = _parse_vml_polyline_path(attr(shape, "points") or "")
+        if parsed_poly is not None:
+            pw, ph, custom_path = parsed_poly
+            if "width" not in css:
+                width = pw
+            if "height" not in css:
+                height = ph
+        geometry = "custom"
+    elif tag == "shape":
+        spt = attr(shape, "spt")
+        if spt and spt in _VML_SPT_TO_GEOM:
+            geometry = _VML_SPT_TO_GEOM[spt]
+        if vml_path_str and textpath_el is None:
+            cw, ch = _parse_vml_pair(attr(shape, "coordsize"), (21600.0, 21600.0))
+            custom_path = _parse_vml_path(vml_path_str, cw, ch)
+            if custom_path is not None:
+                geometry = "custom"
 
     textbox = next((c for c in shape if local_name(c.tag) == "textbox"), None)
     story = _text_story(textbox, collect) if textbox is not None else None
     insets = _vml_inset(attr(textbox, "inset")) if textbox is not None else DEFAULT_INSETS
+    text_dir = _vml_text_dir(textbox, attr)
+
+    if textpath_el is not None and story is None:
+        story = _parse_vml_textpath_story(textpath_el, fill_color, attr)
+        # Watermark / WordArt paints the text itself rather than a solid rectangle box
+        filled = False
+        stroked = False
+        v_anchor = "ctr"
+    else:
+        v_anchor = "t"
+
     return ShapeItem(
         name=attr(shape, "id") or "",
         width=width,
         height=height,
-        geometry=_VML_GEOMETRY[local_name(shape.tag)],
-        fill=DmlFill(kind="solid", color=fill_color) if filled else DmlFill(kind="none"),
+        rotation=rot,
+        geometry=geometry,
+        custom_path=custom_path,
+        fill=(
+            DmlFill(kind="solid", color=fill_color, alpha=fill_alpha)
+            if filled
+            else DmlFill(kind="none")
+        ),
         line=DmlLine(visible=stroked, color=stroke_color, width=stroke_w),
+        flip_h=flip_h,
+        flip_v=flip_v,
         story=story,
         insets=insets,
+        v_anchor=v_anchor,
+        text_dir=text_dir,
     )

@@ -108,18 +108,24 @@ def _left_aligned(p: Paragraph) -> Paragraph:
 
 
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
-    """Lay out the text box story inside the shape insets, honoring the vertical anchor.
+    """Lay out the text box story inside the shape insets, honoring the vertical anchor
+    and vertical text direction (``vert`` / ``eaVert`` / ``vert270``).
 
     The result is cached on the shape and recomputed when its size changes.
     """
-    if shape.story is None or not shape.story.blocks:
+    active_story = getattr(shape, "_linked_flow_story", None) or shape.story
+    if active_story is None or not active_story.blocks:
         return []
+    text_dir = getattr(shape, "text_dir", "horz") or "horz"
+    is_vert = text_dir in ("vert", "eaVert", "vert270")
     key = (
         round(shape.width, 2),
         round(shape.height, 2),
         tuple(shape.insets),
         shape.v_anchor,
         shape.text_wrap,
+        text_dir,
+        id(active_story),
     )
     cached = getattr(shape, "_text_layout_cache", None)
     if cached is not None and cached[0] == key:
@@ -129,11 +135,13 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     from atboffice.modules.writer.layout.table_layout import layout_table
 
     left, top, right, bottom = shape.insets
-    avail_w = max(1.0, shape.width - left - right)
+    box_w = shape.height if is_vert else shape.width
+    box_h = shape.width if is_vert else shape.height
+    avail_w = max(1.0, box_w - left - right)
     blocks: list[TextBlock] = []
     y = 0.0
     prev: Paragraph | None = None
-    for i, block in enumerate(shape.story.blocks):
+    for i, block in enumerate(active_story.blocks):
         try:
             if isinstance(block, Paragraph):
                 para_w = avail_w
@@ -168,7 +176,7 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
         except Exception:
             continue
 
-    avail_h = shape.height - top - bottom
+    avail_h = box_h - top - bottom
     if shape.v_anchor == "ctr":
         dy = top + max(0.0, (avail_h - y) / 2.0)
     elif shape.v_anchor == "b":
@@ -237,8 +245,30 @@ def paint_shape(
         _paint_geometry(painter, shape, rect, scale)
         if paint_line is None:
             return
+        text_dir = getattr(shape, "text_dir", "horz") or "horz"
+        text_blocks = layout_shape_text(shape, doc)
+        if not text_blocks:
+            return
+        if text_dir in ("vert", "eaVert", "vert270"):
+            painter.save()
+            try:
+                if text_dir == "vert270":
+                    painter.translate(rect.left(), rect.bottom())
+                    painter.rotate(-90.0)
+                else:
+                    painter.translate(rect.right(), rect.top())
+                    painter.rotate(90.0)
+                origin = QPointF(0.0, 0.0)
+                for tb in text_blocks:
+                    if tb.kind == "line":
+                        paint_line(painter, origin, tb.layout, tb.x, tb.y)
+                    elif paint_table is not None:
+                        paint_table(painter, origin, tb.layout, tb.x, tb.y)
+            finally:
+                painter.restore()
+            return
         origin = rect.topLeft()
-        for tb in layout_shape_text(shape, doc):
+        for tb in text_blocks:
             if tb.kind == "line":
                 paint_line(painter, origin, tb.layout, tb.x, tb.y)
             elif paint_table is not None:

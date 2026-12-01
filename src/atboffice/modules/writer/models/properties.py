@@ -293,6 +293,9 @@ class RunProperties:
     small_caps: bool = False
     kern: float | None = None
     spacing: float = 0.0
+    w_scale: int = 100  # w:rPr/w:w horizontal text scaling percentage (100 = normal)
+    position: float = 0.0  # w:rPr/w:position vertical offset in pt (positive = raised)
+    vanish: bool = False  # w:rPr/w:vanish hidden text
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
     rtl: bool = False
@@ -305,6 +308,7 @@ class RunProperties:
     font_explicit: bool = field(default=False, repr=False, compare=False)
     font_ea_explicit: bool = field(default=False, repr=False, compare=False)
     font_cs_explicit: bool = field(default=False, repr=False, compare=False)
+    w_scale_explicit: bool = field(default=False, repr=False, compare=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run
     # clears the value inherited from a style.
     # These take part in equality so normalize() keeps such runs apart from unset neighbors.
@@ -314,6 +318,7 @@ class RunProperties:
     i_off: bool = field(default=False, repr=False)
     caps_off: bool = field(default=False, repr=False)
     small_caps_off: bool = field(default=False, repr=False)
+    vanish_off: bool = field(default=False, repr=False)
     # True once sz is assigned after construction (w:sz, the font dialog, the toolbar), so an
     # explicit 12pt still overrides an inherited size — 12.0 above doubles as "unset".
     sz_explicit: bool = field(default=False, repr=False, compare=False)

@@ -38,6 +38,7 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     Row,
+    RubyItem,
     RunItem,
     SdtEndItem,
     SdtStartItem,
@@ -2081,6 +2082,9 @@ class DocxReader:
                 elif c_tag == "pict":
                     if not self._in_field_instr():
                         self._parse_vml_pict(child, runs, r_pr)
+                elif c_tag == "ruby":
+                    if not self._in_field_instr():
+                        runs.append(self._parse_ruby(child, r_pr))
                 elif c_tag == "footnoteReference":
                     n_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(NoteRefItem(kind="fn", note_id=n_id, r_pr=r_pr))
@@ -2169,6 +2173,10 @@ class DocxReader:
 
         elif tag == "pict":
             self._parse_vml_pict(elem, runs, inherited_r_pr)
+
+        elif tag == "ruby":
+            if not self._in_field_instr():
+                runs.append(self._parse_ruby(elem, inherited_r_pr))
 
         elif tag == "footnoteReference":
             n_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
@@ -2555,6 +2563,25 @@ class DocxReader:
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":
                 d["spacing"] = _twips_to_pt(_get_w_attr(child, "val", _W_VAL))
+            elif tag == "w":
+                raw_w = _get_w_attr(child, "val", _W_VAL)
+                if raw_w:
+                    try:
+                        d["w_scale"] = max(1, int(float(str(raw_w).rstrip("%"))))
+                        d["w_scale_explicit"] = True
+                    except ValueError:
+                        pass
+            elif tag == "position":
+                raw_pos = _get_w_attr(child, "val", _W_VAL)
+                if raw_pos is not None:
+                    try:
+                        d["position"] = float(raw_pos) / 2.0
+                    except ValueError:
+                        pass
+            elif tag == "vanish":
+                v_val = _bool_val(child, True)
+                d["vanish"] = v_val
+                d["vanish_off"] = not v_val
             elif tag == "highlight":
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":
@@ -3618,6 +3645,48 @@ class DocxReader:
             behind=behind,
         )
 
+    def _parse_ruby(
+        self,
+        ruby_elem: ET.Element,
+        r_pr: RunProperties | None = None,
+    ) -> RubyItem:
+        """Parse ``<w:ruby>`` phonetic guide into a :class:`RubyItem`."""
+        pr_dict: dict[str, str] = {}
+        ruby_pr = _find_elem(ruby_elem, "rubyPr", W_NAMESPACES)
+        if ruby_pr is not None:
+            for c in ruby_pr:
+                lname = _local_tag_str(c.tag)
+                val = _get_w_attr(c, "val", _W_VAL)
+                if val is not None:
+                    pr_dict[lname] = str(val)
+
+        def _extract_part(part_tag: str) -> tuple[str, RunProperties]:
+            part = _find_elem(ruby_elem, part_tag, W_NAMESPACES)
+            if part is None:
+                return "", _new_r_pr()
+            texts: list[str] = []
+            part_r_pr: RunProperties | None = None
+            for node in part.iter():
+                ntag = _local_tag_str(node.tag)
+                if ntag == "r" and part_r_pr is None:
+                    rp = _find_elem(node, "rPr", W_NAMESPACES)
+                    if rp is not None:
+                        part_r_pr = self._parse_r_pr(rp)
+                elif ntag == "t" and node.text:
+                    texts.append(node.text)
+            return "".join(texts), part_r_pr or _new_r_pr()
+
+        rt_text, rt_r_pr = _extract_part("rt")
+        base_text, base_r_pr = _extract_part("rubyBase")
+        return RubyItem(
+            base=base_text,
+            rt=rt_text,
+            base_r_pr=base_r_pr,
+            rt_r_pr=rt_r_pr,
+            pr=pr_dict,
+            r_pr=r_pr if r_pr is not None else _new_r_pr(),
+        )
+
     def _parse_vml_pict(
         self,
         elem: ET.Element,
@@ -3668,11 +3737,13 @@ class DocxReader:
                     pos_h = PositionH(rel="column", offset=props.get("margin-left", 0.0))
                     pos_v = PositionV(rel="paragraph", offset=props.get("margin-top", 0.0))
                     z_index = int(props.get("z-index", 0))
+                    behind = z_index < 0
                     float_pr = FloatProperties(
-                        wrap=WrapMode.SQUARE,
+                        wrap=WrapMode.BEHIND if behind else WrapMode.SQUARE,
                         pos_h=pos_h,
                         pos_v=pos_v,
                         z_index=z_index,
+                        behind=behind,
                     )
 
                 if is_vml_shape(shape):
@@ -3680,7 +3751,7 @@ class DocxReader:
                         shape,
                         props.get("width", 72.0),
                         props.get("height", 72.0),
-                        self._collect_blocks,
+                        self._collect_story_blocks,
                         _get_attr,
                     )
                     vml_shape.float_pr = float_pr

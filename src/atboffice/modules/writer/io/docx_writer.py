@@ -26,6 +26,7 @@ from atboffice.modules.writer.models.document import (
     FieldSeparateItem,
     NoteRefItem,
     Paragraph,
+    RubyItem,
     RunItem,
     SdtEndItem,
     SdtStartItem,
@@ -962,6 +963,37 @@ class DocxWriter:
             ref = ET.SubElement(r_elem, _w("commentReference"))
             ref.set(_w("id"), str(item.comment_id))
 
+        elif isinstance(item, RubyItem):
+            ruby_el = ET.SubElement(r_elem, _w("ruby"))
+            ruby_pr = ET.SubElement(ruby_el, _w("rubyPr"))
+            pr_map = item.pr or {}
+            if pr_map:
+                for k, v in pr_map.items():
+                    sub = ET.SubElement(ruby_pr, _w(k))
+                    sub.set(_w("val"), str(v))
+            else:
+                ET.SubElement(ruby_pr, _w("rubyAlign")).set(_w("val"), "distributeSpace")
+            rt_el = ET.SubElement(ruby_el, _w("rt"))
+            rt_r = ET.SubElement(rt_el, _w("r"))
+            rt_rpr = ET.Element(_w("rPr"))
+            if item.rt_r_pr:
+                self._populate_r_pr(rt_rpr, item.rt_r_pr)
+            if len(rt_rpr) > 0:
+                enforce_schema_order(rt_rpr, "wordprocessingml_rpr")
+                rt_r.append(rt_rpr)
+            rt_t = ET.SubElement(rt_r, _w("t"))
+            rt_t.text = item.rt or ""
+            base_el = ET.SubElement(ruby_el, _w("rubyBase"))
+            base_r = ET.SubElement(base_el, _w("r"))
+            base_rpr = ET.Element(_w("rPr"))
+            if item.base_r_pr:
+                self._populate_r_pr(base_rpr, item.base_r_pr)
+            if len(base_rpr) > 0:
+                enforce_schema_order(base_rpr, "wordprocessingml_rpr")
+                base_r.append(base_rpr)
+            base_t = ET.SubElement(base_r, _w("t"))
+            base_t.text = item.base or ""
+
     def _serialize_ff_data(self, fc_elem: ET.Element, ff: dict[str, Any]) -> None:
         """Serialize form-field ``<w:ffData>`` inside ``<w:fldChar w:fldCharType="begin">``."""
         ffd = ET.SubElement(fc_elem, _w("ffData"))
@@ -1066,6 +1098,21 @@ class DocxWriter:
         if r_pr.spacing:
             sp_elem = ET.SubElement(r_pr_elem, _w("spacing"))
             sp_elem.set(_w("val"), str(pt_to_dxa(r_pr.spacing)))
+
+        w_scale = getattr(r_pr, "w_scale", 100)
+        if w_scale != 100 or getattr(r_pr, "w_scale_explicit", False):
+            w_elem = ET.SubElement(r_pr_elem, _w("w"))
+            w_elem.set(_w("val"), str(int(w_scale)))
+
+        pos_pt = getattr(r_pr, "position", 0.0)
+        if pos_pt:
+            pos_elem = ET.SubElement(r_pr_elem, _w("position"))
+            pos_elem.set(_w("val"), str(int(round(pos_pt * 2.0))))
+
+        if getattr(r_pr, "vanish", False):
+            ET.SubElement(r_pr_elem, _w("vanish"))
+        elif getattr(r_pr, "vanish_off", False):
+            ET.SubElement(r_pr_elem, _w("vanish")).set(_w("val"), "0")
 
         if r_pr.kern:
             kern_elem = ET.SubElement(r_pr_elem, _w("kern"))

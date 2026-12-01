@@ -247,6 +247,33 @@ class SdtEndItem(RunItem):
         self.key = key
 
 
+@dataclass
+class RubyItem(RunItem):
+    """East Asian phonetic guide (``w:ruby``): base text with annotation above."""
+
+    base: str = ""
+    rt: str = ""
+    base_r_pr: RunProperties = field(default_factory=RunProperties)
+    rt_r_pr: RunProperties = field(default_factory=RunProperties)
+    pr: dict[str, str] = field(default_factory=dict)
+
+    def __init__(
+        self,
+        base: str = "",
+        rt: str = "",
+        base_r_pr: RunProperties | None = None,
+        rt_r_pr: RunProperties | None = None,
+        pr: dict[str, str] | None = None,
+        r_pr: RunProperties | None = None,
+    ) -> None:
+        super().__init__(t="ruby", r_pr=r_pr or RunProperties())
+        self.base = base
+        self.rt = rt
+        self.base_r_pr = base_r_pr or RunProperties()
+        self.rt_r_pr = rt_r_pr or RunProperties()
+        self.pr = dict(pr) if pr else {}
+
+
 def ilen(item: RunItem) -> int:
     """Character position length of an inline run item."""
     if item.t == "text":
@@ -337,6 +364,8 @@ def plain_text(p: Paragraph, skip_deleted: bool = True) -> str:
                 buf.append("\n")
         elif it.t == "sym":
             buf.append(getattr(it, "char", ""))
+        elif it.t == "ruby":
+            buf.append(getattr(it, "base", ""))
     return "".join(buf)
 
 

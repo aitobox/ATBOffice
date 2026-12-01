@@ -354,6 +354,7 @@ class PaginationResult:
     _sect_ranges: list[tuple[int, int]] = field(default_factory=list, repr=False, compare=False)
     _sect_list: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
     _has_hf_styleref: bool = field(default=False, repr=False, compare=False)
+    linked_textbox_flows: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def para_page_map(self) -> dict[int, list[int]]:
@@ -2646,6 +2647,53 @@ def _flow_section_blocks(
     return False, None
 
 
+def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
+    """Flow linked TextBoxItem/ShapeItem chains in ``doc`` via ``flow_linked_text_boxes``."""
+    from atboffice.modules.writer.layout.wrap import flow_linked_text_boxes
+    from atboffice.modules.writer.models.drawing import TextBoxItem
+
+    chains: dict[str, list[Any]] = {}
+
+    def _scan_blocks(blocks: list[Any]) -> None:
+        for blk in blocks:
+            if isinstance(blk, Paragraph):
+                for run in blk.runs:
+                    if isinstance(run, (TextBoxItem, ShapeItem)):
+                        ch = getattr(run, "chain", None)
+                        if ch is not None and getattr(ch, "chain_id", ""):
+                            chains.setdefault(str(ch.chain_id), []).append(run)
+            elif isinstance(blk, Table):
+                for row in blk.rows:
+                    for cell in row.cells:
+                        _scan_blocks(cell.blocks)
+
+    _scan_blocks(doc.main.blocks)
+    for st in (doc.hf or {}).values():
+        _scan_blocks(st.blocks)
+
+    results: dict[str, Any] = {}
+    for cid, boxes in chains.items():
+        if len(boxes) < 2:
+            continue
+        ordered = sorted(boxes, key=lambda b: b.chain.seq if b.chain else 0)
+        head = ordered[0]
+        src_story = getattr(head, "story", None)
+        if src_story is None:
+            continue
+
+        def _layout_fn(p: Paragraph, w: float) -> ParagraphLayout:
+            return layout_paragraph(p=p, container_width=w, doc=doc)
+
+        flow_res = flow_linked_text_boxes(ordered, src_story, line_layout_fn=_layout_fn)
+        results[cid] = flow_res
+        for box in ordered:
+            placed = flow_res.placed_blocks.get(box.id, [])
+            box._linked_flow_story = Story(kind="textbox", blocks=list(placed))  # type: ignore[attr-defined]
+            if hasattr(box, "_text_layout_cache"):
+                delattr(box, "_text_layout_cache")
+    return results
+
+
 def _execute_single_pagination_pass(
     doc: Document,
     *,
@@ -2658,6 +2706,7 @@ def _execute_single_pagination_pass(
     """Execute complete multi-page pagination for a Document without field backfill."""
     t0 = time.perf_counter()
     with style_resolution_scope(doc):
+        linked_flows = _flow_linked_text_boxes_for_doc(doc)
         ctx = _PaginationContext(
             doc,
             sect_list=sect_list,
@@ -2757,6 +2806,7 @@ def _execute_single_pagination_pass(
         _sect_ranges=[(s["from"], s["to"]) for s in ctx.sect_list],
         _sect_list=ctx.sect_list,
         _has_hf_styleref=has_hf_styleref,
+        linked_textbox_flows=linked_flows,
     )
 
 

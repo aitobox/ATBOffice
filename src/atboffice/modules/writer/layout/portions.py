@@ -31,6 +31,7 @@ from atboffice.modules.writer.models.document import (
     Document,
     NoteRefItem,
     Paragraph,
+    RubyItem,
     SymbolItem,
     TabItem,
     TextItem,
@@ -567,6 +568,12 @@ class Portion:
     letter_spacing: float = 0.0
     # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
     shading: str | None = None
+    # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
+    h_scale: float = 1.0
+    # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
+    ruby_text: str = ""
+    ruby_font_size: float = 0.0
+    ruby_align: str = "distributeSpace"
 
     @property
     def height(self) -> float:
@@ -1166,6 +1173,10 @@ def decompose_paragraph_to_portions(
             # Hidden by the Display for Review mode: keep character offsets aligned
             char_offset += ilen(item)
             continue
+        if getattr(r_pr, "vanish", False):
+            # Hidden text (w:rPr/w:vanish): omit from visible portions, keep offsets aligned
+            char_offset += ilen(item)
+            continue
         font_sz = r_pr.sz
         font_family = r_pr.font
         if _uses_complex_script(r_pr, item):
@@ -1174,13 +1185,17 @@ def decompose_paragraph_to_portions(
             font_sz = r_pr.sz_cs or font_sz
         base_font_sz = font_sz
         vert = r_pr.vert
+        pos_shift = float(getattr(r_pr, "position", 0.0) or 0.0)
         if vert in ("superscript", "subscript") and not isinstance(item, NoteRefItem):
             # Matches the original's CSS: 65% size, vertical-align super (+1/3) / sub (-1/5).
             font_sz = round(base_font_sz * VERT_SIZE_RATIO, 2)
-            shift = base_font_sz * (SUPERSCRIPT_RISE if vert == "superscript" else -SUBSCRIPT_DROP)
+            shift = (
+                base_font_sz * (SUPERSCRIPT_RISE if vert == "superscript" else -SUBSCRIPT_DROP)
+                + pos_shift
+            )
             vert_spans.append((len(portions), shift))
         else:
-            vert_spans.append((len(portions), 0.0))
+            vert_spans.append((len(portions), pos_shift))
 
         if isinstance(item, TextItem):
             text = item.text or ""
@@ -1303,6 +1318,12 @@ def decompose_paragraph_to_portions(
                                     "length": 1,
                                     "data": None,
                                     "baseline_shift": 0.0,
+                                    "letter_spacing": 0.0,
+                                    "shading": None,
+                                    "h_scale": 1.0,
+                                    "ruby_text": "",
+                                    "ruby_font_size": 0.0,
+                                    "ruby_align": "distributeSpace",
                                 }
                             p_obj = _new_obj(_Portion)
                             d_obj = cjk_tpl.copy()
@@ -1379,6 +1400,13 @@ def decompose_paragraph_to_portions(
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.letter_spacing = r_spacing
                         po.width += r_spacing * len(po.text)
+            r_w_scale = getattr(r_pr, "w_scale", 100)
+            if r_w_scale and r_w_scale != 100:
+                h_scale = max(0.01, float(r_w_scale) / 100.0)
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        po.h_scale = h_scale
+                        po.width *= h_scale
             run_bg = r_pr.shd.effective_fill() if r_pr.shd is not None else None
             # Automatic text colour turns white on a dark run or paragraph background.
             auto_white = r_pr.color in (None, "", "auto") and is_dark_color(run_bg or para_bg)
@@ -1389,6 +1417,54 @@ def decompose_paragraph_to_portions(
                             po.shading = run_bg
                         if auto_white:
                             po.color = "#FFFFFF"
+
+        elif isinstance(item, RubyItem):
+            base_txt = item.base or ""
+            rt_txt = item.rt or ""
+            base_sz = (
+                item.base_r_pr.sz
+                if getattr(item.base_r_pr, "sz_explicit", False) or item.base_r_pr.sz != 12.0
+                else font_sz
+            )
+            base_fam = item.base_r_pr.font_ea or item.base_r_pr.font or font_family
+            rt_sz_hps = (item.pr or {}).get("hps")
+            if rt_sz_hps:
+                try:
+                    rt_sz = max(4.0, float(rt_sz_hps) / 2.0)
+                except ValueError:
+                    rt_sz = max(5.0, round(base_sz * 0.5, 2))
+            elif getattr(item.rt_r_pr, "sz_explicit", False) or item.rt_r_pr.sz != 12.0:
+                rt_sz = item.rt_r_pr.sz
+            else:
+                rt_sz = max(5.0, round(base_sz * 0.5, 2))
+            base_w = measure_text_width(base_txt, base_sz, base_fam, bold=bool(r_pr.b))
+            rt_w = measure_text_width(rt_txt, rt_sz, base_fam) if rt_txt else 0.0
+            base_asc, base_desc = compute_font_metrics(base_sz, base_fam, bold=bool(r_pr.b))
+            rt_asc, rt_desc = compute_font_metrics(rt_sz, base_fam) if rt_txt else (0.0, 0.0)
+            ruby_align = (item.pr or {}).get("rubyAlign", "distributeSpace")
+            portions.append(
+                Portion(
+                    type=PortionType.TEXT,
+                    text=base_txt,
+                    width=max(base_w, rt_w),
+                    ascent=base_asc + (rt_asc + rt_desc if rt_txt else 0.0),
+                    descent=base_desc,
+                    font_size=base_sz,
+                    font_family=base_fam,
+                    bold=bool(r_pr.b),
+                    italic=bool(r_pr.i),
+                    color=r_pr.color,
+                    underline=_norm_underline(r_pr),
+                    counts_for_height=True,
+                    char_offset=char_offset,
+                    length=1,
+                    data=item,
+                    ruby_text=rt_txt,
+                    ruby_font_size=rt_sz,
+                    ruby_align=ruby_align,
+                )
+            )
+            char_offset += 1
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
