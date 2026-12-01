@@ -160,13 +160,14 @@ _DEFAULT_CELL_MAR: dict[str, float] = {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
 
 
 def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
-    """Resolve effective table borders, indent, cell margins, and style pPr/rPr.
+    """Resolve effective table borders, indent, jc, cell margins, and style pPr/rPr.
 
     Style values cascade along ``basedOn``; direct ``w:tblPr`` values override
-    the style per border side, indent, and cell margin side.
+    the style per border side, indent, alignment, and cell margin side.
     """
     borders: dict[str, BorderProperties] = {}
     ind = 0.0
+    jc = "left"
     cell_mar: dict[str, float] = dict(_DEFAULT_CELL_MAR)
     p_pr = ParagraphProperties()
     r_pr = RunProperties()
@@ -175,6 +176,8 @@ def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
         borders.update(st_tbl_pr.get("borders") or {})
         if st_tbl_pr.get("ind") is not None:
             ind = float(st_tbl_pr["ind"])
+        if st_tbl_pr.get("jc"):
+            jc = str(st_tbl_pr["jc"])
         if st_tbl_pr.get("cell_mar"):
             cell_mar.update(st_tbl_pr["cell_mar"])
         if getattr(st, "p_pr", None) is not None:
@@ -185,6 +188,9 @@ def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
     direct_ind = getattr(table.tbl_pr, "ind", None)
     if direct_ind is not None:
         ind = float(direct_ind)
+    direct_jc = getattr(table.tbl_pr, "jc", "left") or "left"
+    if getattr(table.tbl_pr, "jc_explicit", False) or direct_jc != "left":
+        jc = direct_jc
     direct_mar = table.tbl_pr.cell_mar
     if direct_mar and (
         getattr(table.tbl_pr, "cell_mar_explicit", False) or direct_mar != _DEFAULT_CELL_MAR
@@ -193,6 +199,7 @@ def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
     return {
         "borders": borders,
         "ind": ind,
+        "jc": jc,
         "cell_mar": cell_mar,
         "p_pr": p_pr,
         "r_pr": r_pr,
@@ -237,13 +244,17 @@ def _layout_table_impl(
         total_raw_grid = container_width
 
     # Resolve grid scaling
+    jc = style_props["jc"]
+    allow_overhang = _depth == 0 and jc in ("center", "right", "end")
     w_type = getattr(table.tbl_pr, "w_type", "auto")
     tbl_w = getattr(table.tbl_pr, "w", 0.0) or 0.0
     if w_type == "pct" and tbl_w > 0:
-        target_w = container_width * (tbl_w / 5000.0 if tbl_w > 100 else tbl_w / 100.0)
+        target_w = container_width * (tbl_w / 5000.0)
+        if _depth > 0:
+            target_w = min(target_w, container_width)
     elif w_type == "dxa" and tbl_w > 0:
-        target_w = min(tbl_w, container_width)
-    elif total_raw_grid > container_width:
+        target_w = tbl_w if allow_overhang else min(tbl_w, container_width)
+    elif total_raw_grid > container_width and not allow_overhang:
         target_w = container_width
     else:
         target_w = total_raw_grid
@@ -292,6 +303,10 @@ def _layout_table_impl(
 
             inner_w = max(10.0, cell_w - c_mar_l - c_mar_r)
 
+            src_shd = entry.cell.tc_pr.shd
+            cell_bg = src_shd.effective_fill() if src_shd is not None else None
+            cell_ctx = {**tbl_ctx, "cell_bg": cell_bg} if cell_bg else tbl_ctx
+
             p_layouts: list[ParagraphLayout] = []
             items: list[ParagraphLayout | TableLayout] = []
             item_tops: list[float] = []
@@ -305,7 +320,7 @@ def _layout_table_impl(
                         container_width=inner_w,
                         section_props=doc.sect,
                         doc=doc,
-                        table_context=tbl_ctx,
+                        table_context=cell_ctx,
                     )
                     # Word drops Auto spacing at the cell's edges, and adjacent paragraphs
                     # are separated by the larger of space after / space before.
@@ -468,9 +483,16 @@ def _layout_table_impl(
         row_layouts.append(rl)
         cur_y += rh
 
+    if jc == "center":
+        table_x = (container_width - table_width) / 2.0
+    elif jc in ("right", "end"):
+        table_x = container_width - table_width
+    else:
+        table_x = style_props["ind"]
+
     return TableLayout(
         table=table,
-        x=style_props["ind"],
+        x=table_x,
         y=0.0,
         width=table_width,
         height=cur_y,
