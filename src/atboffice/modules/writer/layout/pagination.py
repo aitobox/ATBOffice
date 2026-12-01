@@ -17,6 +17,7 @@ This module implements:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -49,6 +50,7 @@ from atboffice.modules.writer.models.document import (
 )
 from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem, WrapMode
 from atboffice.modules.writer.models.properties import (
+    DocGridProperties,
     SectionProperties,
 )
 from atboffice.modules.writer.models.styles import (
@@ -593,8 +595,30 @@ def layout_hf_story(
     fragments: list[PageFragment] = []
     pending_floats: list[tuple[float, Any]] = []
     cur_y = 0.0
+    # Headers and footers never snap to the body's East Asian line grid.
+    hf_sect = dataclasses.replace(sect, doc_grid=DocGridProperties(type="none", line_pitch=0.0))
+
+    def _hf_para_layout(p: Paragraph, **kw: Any) -> ParagraphLayout:
+        p_eval = _evaluate_hf_paragraph(
+            p,
+            doc,
+            page_number=page_number,
+            total_pages=total_pages,
+            page_number_format=page_number_format,
+            section_index=section_index,
+            section_pages=section_pages,
+        )
+        kw["section_props"] = hf_sect
+        return layout_paragraph(p=p_eval, **kw)
+
     for block in story.blocks:
-        if isinstance(block, Paragraph):
+        if isinstance(block, Table):
+            t_layout = layout_table(
+                block, container_width=body_width, doc=doc, para_layout_fn=_hf_para_layout
+            )
+            fragments.append(PageFragment(top=cur_y, height=t_layout.height, table_layout=t_layout))
+            cur_y += t_layout.height
+        elif isinstance(block, Paragraph):
             for run in block.runs:
                 if isinstance(run, (PictureItem, ShapeItem)):
                     float_pr = getattr(run, "float_pr", None)
@@ -605,21 +629,7 @@ def layout_hf_story(
                     ):
                         pending_floats.append((cur_y, run))
 
-            p_eval = _evaluate_hf_paragraph(
-                block,
-                doc,
-                page_number=page_number,
-                total_pages=total_pages,
-                page_number_format=page_number_format,
-                section_index=section_index,
-                section_pages=section_pages,
-            )
-            p_layout = layout_paragraph(
-                p=p_eval,
-                container_width=body_width,
-                section_props=sect,
-                doc=doc,
-            )
+            p_layout = _hf_para_layout(block, container_width=body_width, doc=doc)
             h = p_layout.height + p_layout.space_before + p_layout.space_after
             frag = PageFragment(
                 paragraph=block,
@@ -730,6 +740,11 @@ def _r_pr_fp(r_pr: Any) -> Any:
         r_pr.dstrike,
         r_pr.strike_off,
         r_pr.dstrike_off,
+        r_pr.shd.effective_fill() if r_pr.shd is not None else None,
+        r_pr.b_off,
+        r_pr.i_off,
+        r_pr.caps_off,
+        r_pr.small_caps_off,
         r_pr.caps,
         r_pr.small_caps,
         r_pr.kern,
@@ -766,6 +781,8 @@ def _p_pr_fp(p_pr: Any) -> Any:
         p_pr.widow_control,
         p_pr.bidi,
         p_pr.contextual,
+        p_pr.snap_to_grid,
+        p_pr.shd.effective_fill() if p_pr.shd is not None else None,
         ind.left,
         ind.right,
         ind.first_line,

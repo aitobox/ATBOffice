@@ -632,6 +632,65 @@ def _twips_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 
 _TBL_BORDER_SIDES = ("top", "left", "bottom", "right", "insideH", "insideV")
 _CELL_BORDER_SIDES = ("top", "left", "bottom", "right")
+_PARA_BORDER_SIDES = ("top", "left", "bottom", "right", "between", "bar")
+
+# WordprocessingML theme colour names -> DrawingML theme slots
+_W_THEME_SLOTS = {
+    "background1": "lt1",
+    "text1": "dk1",
+    "background2": "lt2",
+    "text2": "dk2",
+    "light1": "lt1",
+    "dark1": "dk1",
+    "light2": "lt2",
+    "dark2": "dk2",
+    "followedHyperlink": "folHlink",
+    "hyperlink": "hlink",
+}
+_SHD_THEME_ATTRS = (
+    "themeFill",
+    "themeFillTint",
+    "themeFillShade",
+    "themeColor",
+    "themeTint",
+    "themeShade",
+)
+
+
+def _parse_shd(elem: ET.Element, theme: dict[str, str]) -> ShadingProperties:
+    """Parse ``w:shd`` (paragraph or run); a themeFill resolves through the theme."""
+    attrs = _local_attrs(elem)
+    fill = attrs.get("fill") or "auto"
+    theme_attrs = {k: attrs[k] for k in _SHD_THEME_ATTRS if attrs.get(k)}
+    theme_fill = theme_attrs.get("themeFill")
+    if theme_fill:
+        base = theme.get(_W_THEME_SLOTS.get(theme_fill, theme_fill))
+        if base:
+            fill = _apply_theme_tint(
+                base, theme_attrs.get("themeFillTint"), theme_attrs.get("themeFillShade")
+            )
+    color = attrs.get("color") or "auto"
+    return ShadingProperties(
+        val=attrs.get("val") or "clear",
+        color=color if color.lower() == "auto" else f"#{color.lstrip('#').upper()}",
+        fill=fill if fill.lower() == "auto" else f"#{fill.lstrip('#').upper()}",
+        theme_attrs=theme_attrs,
+    )
+
+
+def _apply_theme_tint(base: str, tint: str | None, shade: str | None) -> str:
+    """Apply w:themeFillTint / w:themeFillShade (hex 00-FF) to ``#RRGGBB``."""
+    rgb = [int(base.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
+    try:
+        if tint:
+            t = int(tint, 16) / 255.0
+            rgb = [round(c * t + 255 * (1 - t)) for c in rgb]
+        if shade:
+            s = int(shade, 16) / 255.0
+            rgb = [round(c * s) for c in rgb]
+    except ValueError:
+        pass
+    return "".join(f"{c:02X}" for c in rgb)
 
 
 def _parse_border_set(bds_elem: ET.Element, sides: tuple[str, ...]) -> dict[str, BorderProperties]:
@@ -660,10 +719,15 @@ def _parse_border_set(bds_elem: ET.Element, sides: tuple[str, ...]) -> dict[str,
                 b_elem = found.get("end")
         if b_elem is not None:
             attrs = _local_attrs(b_elem)
+            try:
+                space = float(attrs.get("space") or 0.0)
+            except ValueError:
+                space = 0.0
             out[b_tag] = BorderProperties(
                 val=attrs.get("val") or "none",
                 sz=_eighths_to_pt(attrs.get("sz", "4")),
                 color=attrs.get("color") or "auto",
+                space=space,
             )
     return out
 
@@ -753,6 +817,10 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
         return float(val) / 12700.0
     except (ValueError, TypeError):
         return default
+
+
+# settings.xml elements whose w:val is an ST_OnOff toggle.
+_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
 
 
 class DocxReader:
@@ -1407,7 +1475,11 @@ class DocxReader:
                 if tag is None:
                     tag = _local_tag_str(ctag)
                 val = _get_w_attr(child, "val", _W_VAL)
-                settings[tag] = val if val is not None else True
+                if tag in _ON_OFF_SETTINGS:
+                    # ST_OnOff: an omitted w:val means on; "0"/"false"/"off" mean off.
+                    settings[tag] = val is None or val not in ("0", "false", "off")
+                else:
+                    settings[tag] = val if val is not None else True
             self.doc.settings = settings
         except Exception:
             pass
@@ -1804,6 +1876,9 @@ class DocxReader:
         ind: IndentProperties | None = None
         keep_next = False
         contextual: bool | None = None
+        snap_to_grid: bool | None = None
+        p_borders: dict[str, BorderProperties] = {}
+        p_shd: ShadingProperties | None = None
         keep_lines = False
         page_break_before = False
         frame_pr: dict[str, str] | None = None
@@ -1986,6 +2061,12 @@ class DocxReader:
                 bidi = _bool_val(child, True)
             elif tag == "contextualSpacing":
                 contextual = _bool_val(child, True)
+            elif tag == "snapToGrid":
+                snap_to_grid = _bool_val(child, True)
+            elif tag == "pBdr":
+                p_borders = _parse_border_set(child, _PARA_BORDER_SIDES)
+            elif tag == "shd":
+                p_shd = _parse_shd(child, self.theme_colors)
             elif tag == "pageBreakBefore":
                 page_break_before = _bool_val(child, True)
             elif tag == "framePr":
@@ -2016,6 +2097,9 @@ class DocxReader:
             frame_pr=frame_pr,
             bidi=bidi,
             contextual=contextual,
+            snap_to_grid=snap_to_grid,
+            borders=p_borders,
+            shd=p_shd,
             jc_explicit=jc_explicit,
         )
         return p_pr, r_pr_elem, sect_elem
@@ -2080,7 +2164,9 @@ class DocxReader:
                 if ea_lang:
                     d["lang_ea"] = ea_lang
             elif tag == "b":
-                d["b"] = _bool_val(child, True)
+                b_val = _bool_val(child, True)
+                d["b"] = b_val
+                d["b_off"] = not b_val
             elif tag == "color":
                 c_val = _get_w_attr(child, "val", _W_VAL)
                 if c_val:
@@ -2088,7 +2174,9 @@ class DocxReader:
             elif tag == "rStyle":
                 d["style"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "i":
-                d["i"] = _bool_val(child, True)
+                i_val = _bool_val(child, True)
+                d["i"] = i_val
+                d["i_off"] = not i_val
             elif tag == "u":
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
@@ -2098,6 +2186,8 @@ class DocxReader:
                 d["spacing"] = _twips_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "highlight":
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
+            elif tag == "shd":
+                d["shd"] = _parse_shd(child, self.theme_colors)
             elif tag == "strike":
                 s_val = _bool_val(child, True)
                 d["strike"] = s_val
@@ -2107,9 +2197,13 @@ class DocxReader:
                 d["dstrike"] = ds_val
                 d["dstrike_off"] = not ds_val
             elif tag == "caps":
-                d["caps"] = _bool_val(child, True)
+                caps_val = _bool_val(child, True)
+                d["caps"] = caps_val
+                d["caps_off"] = not caps_val
             elif tag == "smallCaps":
-                d["small_caps"] = _bool_val(child, True)
+                sc_val = _bool_val(child, True)
+                d["small_caps"] = sc_val
+                d["small_caps_off"] = not sc_val
             elif tag == "vertAlign":
                 d["vert"] = _get_w_attr(child, "val", _W_VAL, "baseline")
             elif tag == "rtl":

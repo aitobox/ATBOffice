@@ -23,6 +23,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     reindex,
 )
+from atboffice.modules.writer.models.properties import RunProperties
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 
 
@@ -45,8 +46,8 @@ class RecordingPainter(QPainter):
         super().drawText(*args)
 
 
-def test_canvas_view_paints_header_and_footer_in_subdued_gray(qapp: QApplication) -> None:
-    """Verify that WriterCanvasView paints header and footer text on screen in subdued gray."""
+def test_canvas_view_paints_header_and_footer_in_resolved_run_colors(qapp: QApplication) -> None:
+    """Header/footer text paints in its resolved run colour, not a hard-coded gray (#476)."""
     doc = Document()
     doc.sect.pg_w = 612.0
     doc.sect.pg_h = 792.0
@@ -59,7 +60,13 @@ def test_canvas_view_paints_header_and_footer_in_subdued_gray(qapp: QApplication
     doc.sect.refs["ftr"]["default"] = "ftr_def"
     doc.hf["hdr_def"] = Story(
         kind="header",
-        blocks=[Paragraph(runs=[TextItem(text="Confidential Screen Header")])],
+        blocks=[
+            Paragraph(
+                runs=[
+                    TextItem(text="Confidential Screen Header", r_pr=RunProperties(color="#C00000"))
+                ]
+            )
+        ],
     )
     doc.hf["ftr_def"] = Story(
         kind="footer",
@@ -90,10 +97,11 @@ def test_canvas_view_paints_header_and_footer_in_subdued_gray(qapp: QApplication
     assert "Internal" in texts and "Footer" in texts
     assert "Body" in texts and "paragraph" in texts
 
-    # Verify header and footer are drawn in subdued gray #666666
     for pt, txt, col, sz in painter.drawn_texts:
-        if txt in ("Confidential", "Screen", "Header", "Internal", "Use", "Only", "Footer"):
-            assert col.name().lower() == "#666666"
+        if txt in ("Confidential", "Screen", "Header"):
+            assert col.name().lower() == "#c00000"
+        elif txt in ("Internal", "Use", "Only", "Footer"):
+            assert col.name().lower() == "#000000"
 
 
 def test_dynamic_page_number_fields_in_header_footer(qapp: QApplication) -> None:

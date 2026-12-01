@@ -34,6 +34,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import (
     _default_style_id,
+    canonical_style_id,
     merge_p_props,
     merge_r_props,
     style_resolution_scope,
@@ -138,7 +139,7 @@ _MAX_NESTING_DEPTH = 16
 def _table_style_chain(doc: Document, table: Table) -> list[Any]:
     """Return the table style chain, most-derived first, following basedOn (cycle-safe)."""
     styles = getattr(doc, "styles", None) or {}
-    style_id = getattr(table.tbl_pr, "style", "") or ""
+    style_id = canonical_style_id(doc, getattr(table.tbl_pr, "style", "") or "")
     st = styles.get(style_id)
     if st is None or getattr(st, "style_type", "") != "table":
         # Unknown / absent style: fall back to the document's default table style.
@@ -151,7 +152,7 @@ def _table_style_chain(doc: Document, table: Table) -> list[Any]:
     while st is not None and st.id not in seen:
         seen.add(st.id)
         chain.append(st)
-        st = styles.get(st.based_on) if st.based_on else None
+        st = styles.get(canonical_style_id(doc, st.based_on)) if st.based_on else None
     return chain
 
 
