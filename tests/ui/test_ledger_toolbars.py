@@ -164,3 +164,25 @@ def test_zoom_combo_drives_and_follows_grid_zoom(qtbot) -> None:
     grid.set_zoom(1.5)
     assert combo.currentText() == "150%"
     assert abs(grid.zoom - 1.5) < 1e-9
+
+
+def test_context_menu_toggle_persists_across_context_updates(qtbot) -> None:
+    """Toggling toolbars from Qt's context menu updates toolbar_modes."""
+    win = LedgerWindow()
+    qtbot.addWidget(win)
+    win.show()
+
+    std_tb = win.toolbars["standard"]
+    draw_tb = win.toolbars["drawing"]
+
+    assert std_tb.isVisible()
+    assert not draw_tb.isVisible()
+
+    std_tb.toggleViewAction().trigger()
+    draw_tb.toggleViewAction().trigger()
+    assert win.toolbar_modes["standard"] is False
+    assert win.toolbar_modes["drawing"] is True
+
+    win.update_context_toolbars({"is_chart": True})
+    assert not std_tb.isVisible()
+    assert draw_tb.isVisible()
