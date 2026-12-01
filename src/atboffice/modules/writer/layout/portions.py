@@ -156,7 +156,8 @@ FORBIDDEN_LINE_ENDS: frozenset[str] = frozenset('（《「『‘“【〈｛［(
 
 # CJK character detection regex (retained for backwards compatibility)
 CJK_REGEX = re.compile(
-    r"[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]"
+    r"[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f"
+    r"\uff00-\uff60\uffdd-\uffe7\uffef]"
 )
 
 
@@ -169,11 +170,27 @@ def is_cjk_char(ch: str) -> bool:
         return False
     return (
         0x2E80 <= code <= 0x9FFF
-        or 0xFF00 <= code <= 0xFFEF
+        or (0xFF00 <= code <= 0xFFEF and not _is_halfwidth_form(code))
         or 0xAC00 <= code <= 0xD7AF
         or 0x1100 <= code <= 0x11FF
         or 0xF900 <= code <= 0xFAFF
         or 0xFE30 <= code <= 0xFE4F
+    )
+
+
+def _is_halfwidth_form(code: int) -> bool:
+    """Halfwidth katakana/hangul and halfwidth symbols are narrow, not 1em CJK glyphs."""
+    return 0xFF61 <= code <= 0xFFDC or 0xFFE8 <= code <= 0xFFEE
+
+
+def _is_ideograph_em(code: int) -> bool:
+    """Ideographs, kana and hangul syllables: always one em, no need to measure."""
+    return (
+        0x3040 <= code <= 0x30FF
+        or 0x3400 <= code <= 0x9FFF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0x1100 <= code <= 0x11FF
+        or 0xF900 <= code <= 0xFAFF
     )
 
 
@@ -667,7 +684,8 @@ _EM_PX = 1000
 _em_cache: dict[tuple[str, bool, bool], Any] = {}
 _em_char_cache: dict[tuple[str, bool, bool], dict[str, float]] = {}
 # Faces measured from the bundled metric-compatible font (same advances as the Office face).
-# Every other face keeps the calibrated estimates so layout is identical on every machine.
+# Every other face is measured with the face Qt paints; calibrated estimates apply only
+# when no GUI application exists.
 _BUNDLED_METRICS = {
     "calibri": "Carlito",
     "carlito": "Carlito",
@@ -680,14 +698,42 @@ _BUNDLED_METRICS = {
 }
 
 
+_measured_family_cache: dict[str, str] = {}
+
+
+def _measured_family(font_family: str) -> str | None:
+    """Family whose advances layout measures: the bundled stand-in, else what Qt paints.
+
+    Unbundled faces resolve exactly as the canvas resolves them, so layout and paint
+    measure the same glyphs. ``None`` when there is no stand-in and no GUI application.
+    """
+    bundled = _BUNDLED_METRICS.get(get_font_key(font_family))
+    if bundled is not None:
+        return bundled
+    cached = _measured_family_cache.get(font_family)
+    if cached is not None:
+        return cached
+    qt = _get_qt_gui_imports()
+    if qt is None:
+        return None
+    _QFont, _QFontDatabase, _QFontMetricsF, QGuiApplication, register_bundled_fonts = qt
+    if QGuiApplication.instance() is None or not register_bundled_fonts():
+        return None
+    from atboffice.utils.font_registry import resolve_font_family
+
+    resolved = resolve_font_family(font_family)
+    _measured_family_cache[font_family] = resolved
+    return resolved
+
+
 def _em_cache_key(
     font_family: str, bold: bool = False, italic: bool = False
 ) -> tuple[str, bool, bool] | None:
-    """Return ``(bundled_family, bold, italic)`` cache key or ``None`` if unbundled."""
-    bundled = _BUNDLED_METRICS.get(get_font_key(font_family))
-    if bundled is None:
+    """Return ``(measured_family, bold, italic)`` or ``None`` when Qt cannot measure it."""
+    family = _measured_family(font_family)
+    if family is None:
         return None
-    return (bundled, bool(bold), bool(italic))
+    return (family, bool(bold), bool(italic))
 
 
 _QT_GUI_IMPORTS: tuple[Any, Any, Any, Any, Any] | None = None
@@ -719,10 +765,10 @@ def _get_qt_gui_imports() -> tuple[Any, Any, Any, Any, Any] | None:
 
 
 def _em_metrics(font_family: str, bold: bool = False, italic: bool = False) -> Any:
-    """Unhinted QFontMetricsF at a 1000 px em of the bundled stand-in, or None.
+    """Unhinted QFontMetricsF at a 1000 px em of the measured family, or None.
 
-    None when the face has no bundled stand-in or no GUI application exists. Advances divided
-    by 1000 are em fractions, independent of screen DPI and hinting.
+    None when no GUI application exists. Advances divided by 1000 are em fractions,
+    independent of screen DPI and hinting.
     """
     key = _em_cache_key(font_family, bold, italic)
     if key is None:
@@ -738,7 +784,7 @@ def _em_metrics(font_family: str, bold: bool = False, italic: bool = False) -> A
     try:
         if QGuiApplication.instance() is None or not register_bundled_fonts():
             return None
-        if not QFontDatabase.hasFamily(bundled):
+        if bundled in _BUNDLED_METRICS.values() and not QFontDatabase.hasFamily(bundled):
             return None
         f = QFont(bundled)
         f.setPixelSize(_EM_PX)
@@ -773,14 +819,16 @@ _DIGITS = frozenset("0123456789")
 def measure_char_width(
     ch: str, font_size: float, font_family: str, bold: bool = False, italic: bool = False
 ) -> float:
-    """Character width in points: bundled-font advances when available, else estimates."""
-    if is_cjk_char(ch):
-        # East Asian CJK full-width glyph is 1.0 em
-        return font_size
+    """Character width in points: Qt font advances when available, else estimates."""
     if ch == "\t":
         # Tabs are handled by tab-stop calculation
         return 0.0
+    if _is_ideograph_em(ord(ch[0])):
+        return font_size
     fm = _em_metrics(font_family, bold, italic)
+    if fm is None and is_cjk_char(ch):
+        # Without Qt, CJK punctuation and fullwidth forms are estimated at 1.0 em
+        return font_size
     if fm is not None:
         key = _em_cache_key(font_family, bold, italic) or (
             get_font_key(font_family),
@@ -827,14 +875,7 @@ def measure_text_width(
         total = 0.0
         for ch in text:
             code = ord(ch)
-            if code >= 0x1100 and (
-                0x2E80 <= code <= 0x9FFF
-                or 0xFF00 <= code <= 0xFFEF
-                or 0xAC00 <= code <= 0xD7AF
-                or 0x1100 <= code <= 0x11FF
-                or 0xF900 <= code <= 0xFAFF
-                or 0xFE30 <= code <= 0xFE4F
-            ):
+            if code >= 0x1100 and _is_ideograph_em(code):
                 total += font_size
             elif ch != "\t":
                 em = adv_map.get(ch)
@@ -860,14 +901,7 @@ def measure_text_width(
             code = ord(ch)
             if 0x20 <= code <= 0x7E:
                 total += ascii_em[code - 0x20] * font_size
-            elif code >= 0x1100 and (
-                0x2E80 <= code <= 0x9FFF
-                or 0xFF00 <= code <= 0xFFEF
-                or 0xAC00 <= code <= 0xD7AF
-                or 0x1100 <= code <= 0x11FF
-                or 0xF900 <= code <= 0xFAFF
-                or 0xFE30 <= code <= 0xFE4F
-            ):
+            elif code >= 0x1100 and is_cjk_char(ch):
                 total += font_size
             elif ch != "\t":
                 em = extra_em.get(ch)
@@ -889,14 +923,7 @@ def measure_text_width(
 
     for ch in text:
         code = ord(ch)
-        if code >= 0x1100 and (
-            0x2E80 <= code <= 0x9FFF
-            or 0xFF00 <= code <= 0xFFEF
-            or 0xAC00 <= code <= 0xD7AF
-            or 0x1100 <= code <= 0x11FF
-            or 0xF900 <= code <= 0xFAFF
-            or 0xFE30 <= code <= 0xFE4F
-        ):
+        if code >= 0x1100 and is_cjk_char(ch):
             total += font_size
         elif ch == "\t":
             continue
@@ -1234,14 +1261,7 @@ def decompose_paragraph_to_portions(
                         )
                     else:
                         code = ord(ch)
-                        if code >= 0x1100 and (
-                            0x2E80 <= code <= 0x9FFF
-                            or 0xFF00 <= code <= 0xFFEF
-                            or 0xAC00 <= code <= 0xD7AF
-                            or 0x1100 <= code <= 0x11FF
-                            or 0xF900 <= code <= 0xFAFF
-                            or 0xFE30 <= code <= 0xFE4F
-                        ):
+                        if code >= 0x1100 and is_cjk_char(ch):
                             # CJK characters can break individually
                             if cjk_tpl is None:
                                 ascent, descent = compute_font_metrics(

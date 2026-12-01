@@ -59,3 +59,94 @@ def register_bundled_fonts() -> bool:
             QFont.insertSubstitutions(office, found)
     _registered = True
     return True
+
+
+_CJK_FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "宋体": ("SimSun", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
+    "SimSun": ("宋体", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
+    "新宋体": ("NSimSun", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
+    "NSimSun": ("新宋体", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
+    "黑体": ("SimHei", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
+    "SimHei": ("黑体", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
+    "微软雅黑": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "Microsoft YaHei": ("微软雅黑", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "楷体": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "楷体_GB2312": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "KaiTi": ("楷体", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
+    "仿宋": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "仿宋_GB2312": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "FangSong": ("仿宋", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
+    "等线": ("DengXian", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "DengXian": ("等线", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "华文宋体": ("STSong", "Songti SC", "SimSun", "Noto Serif CJK SC"),
+    "华文黑体": ("STHeiti", "Heiti SC", "PingFang SC", "Noto Sans CJK SC"),
+    "华文楷体": ("STKaiti", "Kaiti SC", "KaiTi"),
+    "华文仿宋": ("STFangsong", "FangSong", "Songti SC"),
+    "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
+}
+
+_GENERIC_CJK_FALLBACKS: tuple[str, ...] = (
+    "Songti SC",
+    "STSong",
+    "PingFang SC",
+    "SimSun",
+    "Noto Serif CJK SC",
+    "Noto Sans CJK SC",
+    "Heiti SC",
+)
+_GENERIC_LATIN_FALLBACKS: tuple[str, ...] = (
+    "Times New Roman",
+    "Tinos",
+    "Liberation Serif",
+    "Arial",
+    "Helvetica",
+    "Arimo",
+)
+
+_AVAILABLE_FONT_FAMILIES: set[str] | None = None
+_AVAILABLE_FONT_FAMILIES_LOWER: dict[str, str] = {}
+_FONT_FAMILY_MAP: dict[str, str] = {}
+
+
+def resolve_font_family(family: str) -> str:
+    """Resolve a requested font family to an installed family to avoid Qt's slow alias scan."""
+    global _AVAILABLE_FONT_FAMILIES, _AVAILABLE_FONT_FAMILIES_LOWER
+    cached = _FONT_FAMILY_MAP.get(family)
+    if cached is not None:
+        return cached
+    if QGuiApplication.instance() is None:
+        return family
+    if _AVAILABLE_FONT_FAMILIES is None:
+        fams = QFontDatabase.families()
+        if not fams:
+            return family
+        _AVAILABLE_FONT_FAMILIES = set(fams)
+        _AVAILABLE_FONT_FAMILIES_LOWER = {f.lower(): f for f in fams}
+
+    available = _AVAILABLE_FONT_FAMILIES
+    if family in available:
+        _FONT_FAMILY_MAP[family] = family
+        return family
+
+    for table in (SUBSTITUTES, _CJK_FONT_FALLBACKS):
+        candidates = table.get(family)
+        if candidates:
+            for cand in candidates:
+                if cand in available:
+                    _FONT_FAMILY_MAP[family] = cand
+                    return cand
+
+    lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.lower())
+    if lower_match is not None:
+        _FONT_FAMILY_MAP[family] = lower_match
+        return lower_match
+
+    is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in family)
+    fallback_list = _GENERIC_CJK_FALLBACKS if is_cjk else _GENERIC_LATIN_FALLBACKS
+    for cand in fallback_list:
+        if cand in available:
+            _FONT_FAMILY_MAP[family] = cand
+            return cand
+
+    _FONT_FAMILY_MAP[family] = family
+    return family

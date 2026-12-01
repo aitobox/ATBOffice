@@ -106,6 +106,7 @@ class WriterCanvasView(
 
         self.pagination: PaginationResult = paginate_document(self.doc)
         self.controller = CaretController(self.doc, self.pagination, self)
+        self.controller.line_geometry = self._line_geometry
         self.spell_engine: SpellEngine = SpellEngine.get_instance()
 
         # Zoom settings: 50% to 400%
