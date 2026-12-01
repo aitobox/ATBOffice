@@ -19,12 +19,14 @@ from __future__ import annotations
 import copy
 import dataclasses
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
+    PortionType,
     compute_lists,
     layout_paragraph,
     spacing_between,
@@ -32,6 +34,7 @@ from atboffice.modules.writer.layout.portions import (
 from atboffice.modules.writer.layout.table_layout import (
     TableLayout,
     layout_table,
+    resolve_table_style_props,
     split_table_for_page,
 )
 from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box, resolve_frame_box
@@ -46,11 +49,13 @@ from atboffice.modules.writer.models.document import (
     Story,
     Table,
     TextItem,
+    plen,
     sections,
 )
 from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem, WrapMode
 from atboffice.modules.writer.models.properties import (
     DocGridProperties,
+    ParagraphProperties,
     SectionProperties,
 )
 from atboffice.modules.writer.models.styles import (
@@ -1722,19 +1727,67 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
     return sub_paras
 
 
+def _make_line_slack_fn(
+    p_pr: ParagraphProperties,
+    sect: SectionProperties,
+) -> Callable[[LayoutLine], float] | None:
+    """Return Word's bottom-margin slack for the last line on a column/page.
+
+    Matches Word / .vibeoffice layout.js:
+    - Exact / atLeast line spacing: no bottom-margin slack.
+    - Active docGrid (when ``snapToGrid`` is not False): only the space below the
+      centered text (``height - (baseline_offset + descent)``) may extend into the margin.
+    - Multiple line spacing (``line_rule == "auto"``, ``line > 1.0``): the extra leading
+      ``height * (1 - 1 / mult)`` may extend into the margin, capped so inline graphics
+      never dip into the bottom margin.
+    """
+    sp = p_pr.sp
+    line_rule = getattr(sp, "line_rule", "auto") or "auto"
+    if line_rule in ("exact", "atLeast"):
+        return None
+    on_grid = (
+        p_pr.snap_to_grid is not False
+        and sect.doc_grid.type in ("lines", "linesAndChars", "snapToChars")
+        and sect.doc_grid.line_pitch > 0
+    )
+    if on_grid:
+
+        def _grid_slack(ln: LayoutLine) -> float:
+            text_bottom = (ln.baseline - ln.top) + ln.descent
+            return max(0.0, ln.height - text_bottom)
+
+        return _grid_slack
+
+    mult = float(getattr(sp, "line", 1.0) or 1.0)
+    if mult > 1.0:
+        slack_ratio = 1.0 - 1.0 / mult
+
+        def _mult_slack(ln: LayoutLine) -> float:
+            slack = ln.height * slack_ratio
+            if any(po.type is PortionType.GRAPHIC for po in ln.portions):
+                obj_slack = max(0.0, ln.height - (ln.baseline - ln.top))
+                slack = min(slack, obj_slack)
+            return max(0.0, slack)
+
+        return _mult_slack
+    return None
+
+
 def _apply_widow_orphan_rules(
     lines: list[LayoutLine],
     space_left: float,
     widow_control: bool,
     column_has_fragments: bool,
+    line_slack_fn: Callable[[LayoutLine], float] | None = None,
 ) -> int:
-    """Calculate line cutoff k respecting widow/orphan rules."""
+    """Calculate line cutoff k respecting widow/orphan rules and bottom-margin slack."""
     nl = len(lines)
     accum_h = 0.0
     k = 0
     while k < nl:
         lh = lines[k].height
-        if accum_h + lh > space_left + 0.5:
+        slack = line_slack_fn(lines[k]) if line_slack_fn is not None else 0.0
+        if accum_h + lh - slack > space_left + 0.5:
             break
         accum_h += lh
         k += 1
@@ -1859,6 +1912,80 @@ def _reset_page_start_state_for_col(ctx: _PaginationContext, kcol: ColumnFrame) 
             break
 
 
+def _compat_version(doc: Document) -> int:
+    """Return Word compatibilityMode integer (e.g. 14, 15) from doc.settings, or 0."""
+    val = getattr(doc, "settings", {}).get("compat")
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _next_section_starts_page(ctx: _PaginationContext, si: int) -> bool:
+    """Return True when section ``si + 1`` exists and starts on a new physical page."""
+    if si + 1 >= len(ctx.sect_list):
+        return False
+    cur_sect = ctx.sect_list[si]["sect"]
+    nxt_sect = ctx.sect_list[si + 1]["sect"]
+    nxt_type = (
+        getattr(nxt_sect, "sect_type", None) or getattr(nxt_sect, "type", "nextPage") or "nextPage"
+    )
+    same_geom = (
+        abs(nxt_sect.pg_w - cur_sect.pg_w) < 1.0 and abs(nxt_sect.pg_h - cur_sect.pg_h) < 1.0
+    )
+    num_cols = len(ctx.current_region.columns) if ctx.current_region else 1
+    return not (
+        (nxt_type == "continuous" or (nxt_type == "nextColumn" and num_cols > 1)) and same_geom
+    )
+
+
+def _is_trailing_break_segment(segments: list[tuple[Paragraph, str | None]], seg_idx: int) -> bool:
+    """Return True if ``seg_idx`` is the last non-empty break segment of a paragraph."""
+    for rem_p, rem_brk in segments[seg_idx + 1 :]:
+        if rem_brk is not None or plen(rem_p) > 0:
+            return False
+    return True
+
+
+def _table_has_first_cell_page_break_before(doc: Document, table: Table) -> bool:
+    """Return True if the first paragraph of the table's first cell sets pageBreakBefore."""
+    if not table.rows or not table.rows[0].cells:
+        return False
+    first_blocks = table.rows[0].cells[0].blocks
+    if not first_blocks or not isinstance(first_blocks[0], Paragraph):
+        return False
+    style_props = resolve_table_style_props(doc, table)
+    tbl_ctx = {"tbl_p_pr": style_props["p_pr"], "tbl_r_pr": style_props["r_pr"]}
+    p0_pr = resolve_p_props_readonly(doc, first_blocks[0], context=tbl_ctx)
+    return bool(p0_pr.page_break_before)
+
+
+def _rollback_keep_chain_if_safe(
+    ctx: _PaginationContext, si: int, sect: SectionProperties
+) -> int | None:
+    """Roll back ``ctx.keep_chain`` onto a fresh column/page if it will not empty a column.
+
+    Returns the restarted block index if rolled back, or ``None`` if no rollback occurred.
+    """
+    if not ctx.keep_chain:
+        return None
+    first_b_idx, _, first_frag, first_col = ctx.keep_chain[0]
+    if not first_col.fragments or first_col.fragments[0] is first_frag:
+        # Rolling back would empty the column/page; keep the chain on the current page.
+        ctx.keep_chain.clear()
+        return None
+    for _, _, kfrag, kcol in reversed(ctx.keep_chain):
+        if kfrag in kcol.fragments:
+            kcol.fragments.remove(kfrag)
+            kcol.used_height = max(0.0, kcol.used_height - (kfrag.height + kfrag.space_before))
+            _reset_page_start_state_for_col(ctx, kcol)
+    ctx.keep_chain.clear()
+    ctx.advance_column_or_page(si, sect)
+    return first_b_idx
+
+
 def _flow_section_blocks(
     ctx: _PaginationContext,
     si: int,
@@ -1915,6 +2042,16 @@ def _flow_section_blocks(
         block = blocks[b_idx]
         if isinstance(block, Table):
             col = ctx.current_column()
+            if col and col.fragments and _table_has_first_cell_page_break_before(doc, block):
+                ctx.keep_chain.clear()
+                ctx.advance_column_or_page(si, sect)
+                aborted, synced = _check_sync(b_idx)
+                if aborted:
+                    return True, None
+                if synced is not None:
+                    return False, synced
+                col = ctx.current_column()
+
             col_w = col.width if col else ctx.current_page.body_width
             if block_cache is not None:
                 t_layout = block_cache.get_table(
@@ -1928,37 +2065,49 @@ def _flow_section_blocks(
 
             start_row: int | None = 0
             is_first_slice = True
+            rolled_back = False
             while start_row is not None and start_row < len(t_layout.rows):
                 col = ctx.current_column()
+                is_col_empty = not bool(col.fragments)
                 space_left = col.height - col.used_height
-                if space_left < 20.0 and col.fragments:
-                    ctx.advance_column_or_page(si, sect)
-                    if start_row == 0 and is_first_slice:
-                        aborted, synced = _check_sync(b_idx)
-                        if aborted:
-                            return True, None
-                        if synced is not None:
-                            return False, synced
-                    col = ctx.current_column()
-                    space_left = col.height - col.used_height
-                if is_first_slice and col.fragments and col.used_height > 0.0:
+                gap = 0.0
+                if is_first_slice and not is_col_empty and col.used_height > 0.0:
                     # The paragraph above keeps its space after
                     prev_frag = col.fragments[-1]
-                    gap = prev_frag.space_after if prev_frag.table_layout is None else 0.0
-                    if 0.0 < gap < space_left:
-                        col.used_height += gap
-                        space_left -= gap
+                    if prev_frag.table_layout is None and prev_frag.space_after > 0.0:
+                        gap = prev_frag.space_after
 
+                avail_for_table = max(0.0, space_left - gap)
                 sliced_tbl, next_row = split_table_for_page(
                     t_layout,
                     start_row=start_row,
-                    avail_height=space_left,
+                    avail_height=avail_for_table,
                     is_first_page=is_first_slice,
+                    is_page_empty=is_col_empty,
                 )
                 if sliced_tbl is None or not sliced_tbl.rows:
+                    if not is_col_empty:
+                        if start_row == 0 and is_first_slice and ctx.keep_chain:
+                            restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
+                            if restarted is not None:
+                                b_idx = restarted
+                                rolled_back = True
+                                break
+                        ctx.keep_chain.clear()
+                        ctx.advance_column_or_page(si, sect)
+                        if start_row == 0 and is_first_slice:
+                            aborted, synced = _check_sync(b_idx)
+                            if aborted:
+                                return True, None
+                            if synced is not None:
+                                return False, synced
+                        continue
                     break
 
-                if not col.fragments:
+                if gap > 0.0 and gap < space_left:
+                    col.used_height += gap
+
+                if is_col_empty:
                     ctx.mark_page_first_block(b_idx, is_clean=(start_row == 0 and is_first_slice))
 
                 frag = PageFragment(
@@ -1969,12 +2118,15 @@ def _flow_section_blocks(
                 )
                 col.fragments.append(frag)
                 col.used_height += sliced_tbl.height
+                ctx.keep_chain.clear()
 
                 start_row = next_row
                 is_first_slice = False
                 if start_row is not None:
                     ctx.advance_column_or_page(si, sect)
 
+            if rolled_back:
+                continue
             b_idx += 1
             continue
 
@@ -1984,6 +2136,7 @@ def _flow_section_blocks(
 
         segments = _split_paragraph_by_hard_breaks(block)
         restarted_b_idx = False
+        is_empty_sect_para = bool(block.sect is not None and plen(block) == 0)
 
         for seg_idx, (p_seg, hard_break) in enumerate(segments):
             p_pr = resolve_p_props_readonly(doc, p_seg)
@@ -1994,7 +2147,9 @@ def _flow_section_blocks(
                 )
 
             col = ctx.current_column()
-            if p_pr.page_break_before and col and col.fragments:
+            # Word ignores pageBreakBefore on an empty paragraph that only carries a section break.
+            if p_pr.page_break_before and col and col.fragments and not is_empty_sect_para:
+                ctx.keep_chain.clear()
                 ctx.advance_column_or_page(si, sect)
                 if seg_idx == 0:
                     aborted, synced = _check_sync(b_idx)
@@ -2217,21 +2372,20 @@ def _flow_section_blocks(
                         sp_before = max(sp_before, prev_frag.space_after)
 
                 avail_h = space_left - sp_before
+                line_slack_fn = _make_line_slack_fn(p_pr, sect)
 
                 # keep_lines rule
                 if p_pr.keep_lines and col.fragments:
                     total_p_h = sum(ln.height for ln in lines_to_place)
-                    if total_p_h > avail_h + 0.5:
-                        if ctx.keep_chain:
-                            first_b_idx = ctx.keep_chain[0][0]
-                            for _, _, kfrag, kcol in reversed(ctx.keep_chain):
-                                if kfrag in kcol.fragments:
-                                    kcol.fragments.remove(kfrag)
-                                    kcol.used_height -= kfrag.height + kfrag.space_before
-                                    _reset_page_start_state_for_col(ctx, kcol)
-                            ctx.keep_chain.clear()
-                            ctx.advance_column_or_page(si, sect)
-                            b_idx = first_b_idx
+                    last_slack = (
+                        line_slack_fn(lines_to_place[-1])
+                        if (line_slack_fn is not None and lines_to_place)
+                        else 0.0
+                    )
+                    if total_p_h - last_slack > avail_h + 0.5:
+                        restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
+                        if restarted is not None:
+                            b_idx = restarted
                             restarted_b_idx = True
                             break
                         ctx.advance_column_or_page(si, sect)
@@ -2243,29 +2397,38 @@ def _flow_section_blocks(
                                 return False, synced
                         continue
 
-                # Widow / Orphan cutoff
+                # Widow / Orphan cutoff (with Word multiple-spacing / docGrid bottom slack)
                 k = _apply_widow_orphan_rules(
                     lines_to_place,
                     avail_h,
                     p_pr.widow_control,
                     bool(col.fragments),
+                    line_slack_fn=line_slack_fn,
                 )
 
                 if k == 0:
+                    is_last_col = ctx.current_region is None or ctx.current_col_idx + 1 >= len(
+                        ctx.current_region.columns
+                    )
                     if not col.fragments:
                         k = 1
+                    elif (
+                        is_empty_sect_para
+                        and b_idx == num_blocks - 1
+                        and seg_idx == 0
+                        and line_offset == 0
+                        and is_last_col
+                        and _next_section_starts_page(ctx, si)
+                    ):
+                        # Keep a trailing empty section-break paragraph at the foot of the
+                        # current page instead of creating a spurious blank page when the
+                        # next section starts on a new page anyway.
+                        k = len(lines_to_place)
                     else:
-                        # KeepWithNext rollback check
-                        if ctx.keep_chain:
-                            first_b_idx = ctx.keep_chain[0][0]
-                            for _, _, kfrag, kcol in reversed(ctx.keep_chain):
-                                if kfrag in kcol.fragments:
-                                    kcol.fragments.remove(kfrag)
-                                    kcol.used_height -= kfrag.height + kfrag.space_before
-                                    _reset_page_start_state_for_col(ctx, kcol)
-                            ctx.keep_chain.clear()
-                            ctx.advance_column_or_page(si, sect)
-                            b_idx = first_b_idx
+                        # Guarded KeepWithNext rollback check
+                        restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
+                        if restarted is not None:
+                            b_idx = restarted
                             restarted_b_idx = True
                             break
 
@@ -2395,10 +2558,61 @@ def _flow_section_blocks(
             if restarted_b_idx:
                 break
 
-            if hard_break == "page":
-                ctx.start_page(si, sect, first_of_section=False)
-            elif hard_break == "column":
-                ctx.advance_column_or_page(si, sect)
+            if hard_break in ("page", "column"):
+                ctx.keep_chain.clear()
+                is_last_col = ctx.current_region is None or ctx.current_col_idx + 1 >= len(
+                    ctx.current_region.columns
+                )
+                suppress_break = False
+
+                # Word 2010+ (compat >= 14): a trailing page (or last-column) break ending the
+                # section's last paragraph does not create a blank page when the document ends
+                # or the next section starts on a new page anyway.
+                if (
+                    _compat_version(doc) >= 14
+                    and b_idx == num_blocks - 1
+                    and _is_trailing_break_segment(segments, seg_idx)
+                    and (hard_break == "page" or (hard_break == "column" and is_last_col))
+                ):
+                    if si + 1 >= len(ctx.sect_list):
+                        suppress_break = True
+                    else:
+                        nxt_sect = ctx.sect_list[si + 1]["sect"]
+                        nxt_type = (
+                            getattr(nxt_sect, "sect_type", None)
+                            or getattr(nxt_sect, "type", "nextPage")
+                            or "nextPage"
+                        )
+                        if nxt_type not in ("continuous", "nextColumn"):
+                            suppress_break = True
+
+                # Trailing empty section-break paragraph immediately after a hard page break
+                # (when it has no pageBreakBefore of its own and next section starts a new page)
+                # stays on the current page rather than creating a blank page of its own.
+                if (
+                    not suppress_break
+                    and hard_break == "page"
+                    and b_idx == num_blocks - 2
+                    and _is_trailing_break_segment(segments, seg_idx)
+                    and _next_section_starts_page(ctx, si)
+                ):
+                    nxt_blk = blocks[num_blocks - 1]
+                    if (
+                        isinstance(nxt_blk, Paragraph)
+                        and nxt_blk.sect is not None
+                        and plen(nxt_blk) == 0
+                    ):
+                        nxt_p_pr = resolve_p_props_readonly(doc, nxt_blk)
+                        if not nxt_p_pr.page_break_before:
+                            suppress_break = True
+
+                if suppress_break:
+                    if b_idx == num_blocks - 1:
+                        break
+                elif hard_break == "page":
+                    ctx.start_page(si, sect, first_of_section=False)
+                elif hard_break == "column":
+                    ctx.advance_column_or_page(si, sect)
 
         if restarted_b_idx:
             continue
