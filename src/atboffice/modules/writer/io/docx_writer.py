@@ -586,6 +586,20 @@ class DocxWriter:
             num_id = ET.SubElement(num_pr, _w("numId"))
             num_id.set(_w("val"), str(p_pr.num.id))
 
+        if p_pr.borders:
+            bdr_elem = ET.SubElement(p_pr_elem, _w("pBdr"))
+            for side in ("top", "left", "bottom", "right", "between", "bar"):
+                bp = p_pr.borders.get(side)
+                if bp is not None:
+                    b_el = ET.SubElement(bdr_elem, _w(side))
+                    b_el.set(_w("val"), bp.val)
+                    b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
+                    b_el.set(_w("space"), str(int(round(bp.space))))
+                    b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
+        if p_pr.shd is not None:
+            _write_shd(p_pr_elem, p_pr.shd)
+
         if p_pr.tabs:
             tabs_elem = ET.SubElement(p_pr_elem, _w("tabs"))
             for t in sorted(p_pr.tabs, key=lambda x: x.pos):
@@ -594,6 +608,11 @@ class DocxWriter:
                 tab.set(_w("pos"), str(pt_to_dxa(t.pos)))
                 if t.leader and t.leader != "none":
                     tab.set(_w("leader"), t.leader)
+
+        if p_pr.snap_to_grid is not None:
+            snap_elem = ET.SubElement(p_pr_elem, _w("snapToGrid"))
+            if not p_pr.snap_to_grid:
+                snap_elem.set(_w("val"), "0")
 
         # Spacing
         sp = p_pr.sp
@@ -943,17 +962,16 @@ class DocxWriter:
             if r_pr.font_cs:
                 r_fonts.set(_w("cs"), r_pr.font_cs)
 
-        if r_pr.b:
-            ET.SubElement(r_pr_elem, _w("b"))
-
-        if r_pr.i:
-            ET.SubElement(r_pr_elem, _w("i"))
-
-        if r_pr.caps:
-            ET.SubElement(r_pr_elem, _w("caps"))
-
-        if r_pr.small_caps:
-            ET.SubElement(r_pr_elem, _w("smallCaps"))
+        for on, off, tag in (
+            (r_pr.b, r_pr.b_off, "b"),
+            (r_pr.i, r_pr.i_off, "i"),
+            (r_pr.caps, r_pr.caps_off, "caps"),
+            (r_pr.small_caps, r_pr.small_caps_off, "smallCaps"),
+        ):
+            if on:
+                ET.SubElement(r_pr_elem, _w(tag))
+            elif off:
+                ET.SubElement(r_pr_elem, _w(tag)).set(_w("val"), "0")
 
         if r_pr.strike:
             ET.SubElement(r_pr_elem, _w("strike"))
@@ -993,6 +1011,9 @@ class DocxWriter:
         if r_pr.u and r_pr.u != "none":
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
+
+        if r_pr.shd is not None:
+            _write_shd(r_pr_elem, r_pr.shd)
 
         if r_pr.vert and r_pr.vert != "baseline":
             vert_elem = ET.SubElement(r_pr_elem, _w("vertAlign"))
@@ -1549,6 +1570,12 @@ class DocxWriter:
         body_pr.set("rIns", _pt_to_emu(insets[2]))
         body_pr.set("bIns", _pt_to_emu(insets[3]))
         body_pr.set("anchor", item.v_anchor or "t")
+        if item.text_wrap == "none":
+            body_pr.set("wrap", "none")
+        if item.autofit == "shape":
+            ET.SubElement(body_pr, _a("spAutoFit"))
+        elif item.autofit == "norm":
+            ET.SubElement(body_pr, _a("normAutofit"))
 
         return drawing_el
 
@@ -1658,6 +1685,16 @@ class DocxWriter:
             self._serialize_block_sequence(cm_el, blocks)
 
         return serialize_xml(root, standalone=True)
+
+
+def _write_shd(parent: ET.Element, shd: Any) -> None:
+    """Append ``w:shd`` for paragraph/run shading, keeping theme attributes."""
+    el = ET.SubElement(parent, _w("shd"))
+    el.set(_w("val"), shd.val or "clear")
+    el.set(_w("color"), _clean_hex(shd.color) or "auto")
+    el.set(_w("fill"), _clean_hex(shd.fill) or "auto")
+    for key, value in (getattr(shd, "theme_attrs", None) or {}).items():
+        el.set(_w(key), value)
 
 
 def write_docx(doc: Document, target: str | Path | io.BytesIO | None = None) -> bytes:

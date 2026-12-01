@@ -41,6 +41,7 @@ from atboffice.modules.writer.models.omml import OfficeMathItem
 from atboffice.modules.writer.models.properties import (
     RunProperties,
     SectionProperties,
+    is_dark_color,
 )
 from atboffice.modules.writer.models.styles import (
     merge_r_props,
@@ -562,6 +563,10 @@ class Portion:
     data: Any = None
     # Points the glyphs are drawn above (+) or below (-) the line baseline (super/subscript).
     baseline_shift: float = 0.0
+    # w:spacing character spacing in points, added after every character (may be negative).
+    letter_spacing: float = 0.0
+    # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
+    shading: str | None = None
 
     @property
     def height(self) -> float:
@@ -1014,6 +1019,8 @@ def decompose_paragraph_to_portions(
     portions: list[Portion] = []
     d = doc or Document()
     p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
+    p_shd = getattr(p_pr, "shd", None)
+    para_bg = p_shd.effective_fill() if p_shd is not None else None
     char_offset = 0
     # Sequential fallback counter for footnote/endnote references whose note_id is "0"
     _fn_seq: list[int] = [0]
@@ -1177,6 +1184,7 @@ def decompose_paragraph_to_portions(
             text = item.text or ""
             if not text:
                 continue
+            run_start = len(portions)
 
             # Hoist run-invariant attributes and font metrics outside character loops
             r_bold = bool(r_pr.b)
@@ -1363,6 +1371,22 @@ def decompose_paragraph_to_portions(
                                 )
                             )
                 char_offset += line_len
+            r_spacing = r_pr.spacing
+            if r_spacing:
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        po.letter_spacing = r_spacing
+                        po.width += r_spacing * len(po.text)
+            run_bg = r_pr.shd.effective_fill() if r_pr.shd is not None else None
+            # Automatic text colour turns white on a dark run or paragraph background.
+            auto_white = r_pr.color in (None, "", "auto") and is_dark_color(run_bg or para_bg)
+            if run_bg or auto_white:
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        if run_bg:
+                            po.shading = run_bg
+                        if auto_white:
+                            po.color = "#FFFFFF"
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
@@ -1701,7 +1725,7 @@ def layout_paragraph(
                 first.font_family,
                 bold=first.bold,
                 italic=first.italic,
-            )
+            ) + first.letter_spacing * len(first.text)
 
     # Tab stops: the document's default pitch and the list level's own number tab
     tab_pitch = default_tab_pitch(d)
@@ -1748,7 +1772,8 @@ def layout_paragraph(
     line_rule = sp.line_rule
     line_mult = sp.line
     doc_grid_active = (
-        sect.doc_grid.type in ("lines", "linesAndChars", "snapToChars")
+        p_pr.snap_to_grid is not False
+        and sect.doc_grid.type in ("lines", "linesAndChars", "snapToChars")
         and sect.doc_grid.line_pitch > 0
     )
     doc_grid_pitch = sect.doc_grid.line_pitch
@@ -2159,8 +2184,11 @@ def layout_paragraph(
             sub_chars: list[str] = []
             sub_w = 0.0
             for c in pt.text:
-                cw = measure_text_width(
-                    c, pt.font_size, pt.font_family, bold=pt.bold, italic=pt.italic
+                cw = (
+                    measure_text_width(
+                        c, pt.font_size, pt.font_family, bold=pt.bold, italic=pt.italic
+                    )
+                    + pt.letter_spacing
                 )
                 if sub_chars and (sub_w + cw > avail_w):
                     break
@@ -2168,8 +2196,11 @@ def layout_paragraph(
                 sub_w += cw
             if not sub_chars:
                 sub_chars = [pt.text[0]]
-                sub_w = measure_text_width(
-                    pt.text[0], pt.font_size, pt.font_family, bold=pt.bold, italic=pt.italic
+                sub_w = (
+                    measure_text_width(
+                        pt.text[0], pt.font_size, pt.font_family, bold=pt.bold, italic=pt.italic
+                    )
+                    + pt.letter_spacing
                 )
 
             head_text = "".join(sub_chars)
@@ -2196,13 +2227,16 @@ def layout_paragraph(
                 counts_for_height=pt.counts_for_height,
                 char_offset=pt.char_offset,
                 length=len(head_text),
+                letter_spacing=pt.letter_spacing,
+                shading=pt.shading,
             )
             tail_pt = Portion(
                 type=pt.type,
                 text=tail_text,
                 width=measure_text_width(
                     tail_text, pt.font_size, pt.font_family, bold=pt.bold, italic=pt.italic
-                ),
+                )
+                + pt.letter_spacing * len(tail_text),
                 ascent=pt.ascent,
                 descent=pt.descent,
                 font_size=pt.font_size,
@@ -2220,6 +2254,8 @@ def layout_paragraph(
                 counts_for_height=pt.counts_for_height,
                 char_offset=pt.char_offset + len(head_text),
                 length=len(tail_text),
+                letter_spacing=pt.letter_spacing,
+                shading=pt.shading,
             )
             current_portions.append(head_pt)
             current_width += sub_w

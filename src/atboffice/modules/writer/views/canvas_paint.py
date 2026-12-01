@@ -39,6 +39,10 @@ from atboffice.modules.writer.models.document import (
 )
 from atboffice.modules.writer.models.drawing import PictureItem
 from atboffice.modules.writer.models.omml import OfficeMathItem
+from atboffice.modules.writer.models.styles import (
+    resolve_p_props_readonly,
+    style_resolution_scope,
+)
 from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -56,6 +60,7 @@ from atboffice.modules.writer.views.line_geometry import (
     LineVisualGeometry,
     trim_trailing_blanks,
 )
+from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
 
@@ -379,8 +384,17 @@ class CanvasPaintMixin:
         bold = bool(getattr(po, "bold", False))
         italic = bool(getattr(po, "italic", False))
         font, fm = self._get_font_and_metrics(font_family, font_size_pt, bold, italic)
+        spacing_pt = getattr(po, "letter_spacing", 0.0)
+        if spacing_pt:
+            font, fm = self._spaced_font(font, spacing_pt)
         color = self._resolve_color(getattr(po, "color", None))
         return font, fm, color
+
+    def _spaced_font(self, font: QFont, spacing_pt: float) -> tuple[QFont, QFontMetricsF]:
+        """``font`` with w:spacing character spacing, so measuring and drawing agree."""
+        spaced = QFont(font)
+        spaced.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, self.pt_to_px(spacing_pt))
+        return spaced, self._metrics(spaced)
 
     def _build_portion_font(self, po: Any) -> tuple[QFont, QColor]:
         """Construct styled QFont and QColor for a layout portion under active zoom."""
@@ -435,6 +449,96 @@ class CanvasPaintMixin:
         if style == "double":
             second_y = y_px + max(1.5 * self._zoom, thickness * 2.0)
             painter.drawLine(QPointF(x1_px, second_y), QPointF(x2_px, second_y))
+
+    def _paint_run_shading(
+        self,
+        painter: QPainter,
+        po: Any,
+        x_px: float,
+        adv_px: float,
+        baseline_px: float,
+        fm: QFontMetricsF,
+    ) -> None:
+        """Fill run shading (w:rPr/w:shd) behind a portion."""
+        if adv_px <= 0:
+            return
+        painter.fillRect(
+            QRectF(x_px, baseline_px - fm.ascent(), adv_px, fm.ascent() + fm.descent()),
+            self._resolve_color(po.shading),
+        )
+
+    def _paint_paragraph_frames(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        fragments: list[Any],
+        x_pt: float,
+        width_pt: float,
+        y_pt: float,
+    ) -> None:
+        """Paint paragraph shading and borders (w:pBdr) behind a run of fragments.
+
+        ``x_pt`` / ``width_pt`` are the column (or story) bounds and ``y_pt`` the
+        origin that fragment tops are relative to.
+        """
+        entries: list[FrameEntry | None] = []
+        with style_resolution_scope(self.doc):
+            for frag in fragments:
+                para = frag.paragraph
+                if frag.table_layout is not None or para is None or not frag.lines:
+                    entries.append(None)  # a table breaks a bordered group
+                    continue
+                p_pr = resolve_p_props_readonly(self.doc, para)
+                if not p_pr.borders and p_pr.shd is None:
+                    entries.append(None)
+                    continue
+                ind = p_pr.ind
+                frag_top = y_pt + frag.top
+                p_layout = getattr(frag, "p_layout", None)
+                entries.append(
+                    FrameEntry(
+                        p_pr=p_pr,
+                        left=x_pt + ind.left + min(0.0, ind.first_line),
+                        right=x_pt + width_pt - ind.right,
+                        top=frag_top + frag.lines[0].top,
+                        bottom=frag_top + frag.lines[-1].bottom,
+                        starts_paragraph=frag.line_start_idx == 0,
+                        ends_paragraph=p_layout is None or frag.line_end_idx >= len(p_layout.lines),
+                    )
+                )
+        if not any(entries):
+            return
+
+        runs: list[list[FrameEntry]] = [[]]
+        for e in entries:
+            if e is None:
+                runs.append([])
+            else:
+                runs[-1].append(e)
+        left, top = page_rect.left(), page_rect.top()
+        for run in runs:
+            if not run:
+                continue
+            fills, lines = paragraph_frame_ops(run)
+            for f in fills:
+                painter.fillRect(
+                    QRectF(
+                        left + self.pt_to_px(f.x),
+                        top + self.pt_to_px(f.y),
+                        self.pt_to_px(f.w),
+                        self.pt_to_px(f.h),
+                    ),
+                    self._resolve_color(f.color),
+                )
+            for ln in lines:
+                pen = self._get_border_pen(ln.border, self._zoom)
+                if pen is None:
+                    continue
+                painter.setPen(pen)
+                painter.drawLine(
+                    QPointF(left + self.pt_to_px(ln.x1), top + self.pt_to_px(ln.y1)),
+                    QPointF(left + self.pt_to_px(ln.x2), top + self.pt_to_px(ln.y2)),
+                )
 
     def _paint_highlight(
         self,
@@ -568,6 +672,8 @@ class CanvasPaintMixin:
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
+                if getattr(po, "shading", None):
+                    self._paint_run_shading(painter, po, cur_px, adv_px, po_base_px, fm)
                 if getattr(po, "highlight", None):
                     self._paint_highlight(
                         painter, po, font, cur_px, cur_px + adv_px, po_base_px, fm=fm
@@ -585,6 +691,8 @@ class CanvasPaintMixin:
             elif po.type == PortionType.BLANK and (po.text or justified):
                 if justified or po_idx < last_ink_idx:
                     font, fm, pen_col = self._get_portion_font_and_metrics(po)
+                    if getattr(po, "shading", None):
+                        self._paint_run_shading(painter, po, cur_px, adv_px, baseline_px, fm)
                     self._draw_text_decorations(
                         painter, po, font, pen_col, cur_px, cur_px + adv_px, baseline_px, fm=fm
                     )
@@ -654,6 +762,14 @@ class CanvasPaintMixin:
         # 2. Render Page Regions and Paragraphs/Tables
         for reg in page.regions:
             for col in reg.columns:
+                self._paint_paragraph_frames(
+                    painter,
+                    page_rect,
+                    col.fragments,
+                    page.body_left + col.left,
+                    col.width,
+                    page.body_top + col.top,
+                )
                 for frag in col.fragments:
                     if frag.table_layout is not None:
                         tl = frag.table_layout

@@ -143,7 +143,20 @@ def parse_wsp(
         insets=_body_insets(body_pr),
         v_anchor=(body_pr.get("anchor", "t") if body_pr is not None else "t") or "t",
         text_color=font_ref_color(style, theme),
+        text_wrap=(body_pr.get("wrap", "square") if body_pr is not None else "square") or "square",
+        autofit=_body_autofit(body_pr),
     )
+
+
+def _body_autofit(body_pr: ET.Element | None) -> str:
+    """Return ``"shape"`` for ``a:spAutoFit``, ``"norm"`` for ``a:normAutofit``, else ``"none"``."""
+    if body_pr is None:
+        return "none"
+    if child(body_pr, "spAutoFit") is not None:
+        return "shape"
+    if child(body_pr, "normAutofit") is not None:
+        return "norm"
+    return "none"
 
 
 def _parse_pic_child(

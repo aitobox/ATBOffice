@@ -241,8 +241,10 @@ class CanvasEditingMixin:
         def _apply(r: RunProperties) -> None:
             if attr == "bold":
                 r.b = not curr_val
+                r.b_off = curr_val
             elif attr == "italic":
                 r.i = not curr_val
+                r.i_off = curr_val
             elif attr == "underline":
                 r.u = "none" if curr_val else "single"
             elif attr == "strike":
