@@ -948,6 +948,109 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 _ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
 
 
+def _parse_hyper_instr(instr: str) -> dict[str, Any] | None:
+    """Parse a complex/simple ``HYPERLINK`` field instruction into an ``r_pr.link`` dict."""
+    import re
+
+    link: dict[str, Any] = {}
+    m = re.search(r'HYPERLINK\s+(?:"([^"]*)"|(\S+))?', instr, re.IGNORECASE)
+    if m:
+        raw_target = m.group(1) if m.group(1) is not None else (m.group(2) or "")
+        if raw_target and not raw_target.startswith("\\"):
+            link["url"] = raw_target
+    m_l = re.search(r'\\l\s+(?:"([^"]*)"|(\S+))', instr)
+    if m_l:
+        anchor = m_l.group(1) if m_l.group(1) is not None else (m_l.group(2) or "")
+        if anchor:
+            link["anchor"] = anchor
+    m_o = re.search(r'\\o\s+"([^"]*)"', instr)
+    if m_o:
+        link["tip"] = m_o.group(1)
+    if not link.get("url") and not link.get("anchor"):
+        return None
+    link["from_field"] = True
+    return link
+
+
+def _field_type_from_instr(instr: str) -> str:
+    """Extract uppercase primary field keyword from an instruction string."""
+    s = (instr or "").strip()
+    if not s:
+        return ""
+    if s.startswith("="):
+        return "="
+    return s.split(None, 1)[0].upper()
+
+
+def _parse_ff_data(ffd_elem: ET.Element) -> dict[str, Any]:
+    """Parse ``<w:ffData>`` form-field metadata (checkbox, textInput, ddList)."""
+    ff: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in ffd_elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "name":
+            ff["name"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "helpText":
+            ff["help"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "statusText":
+            ff["status"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "checkBox":
+            ff["type"] = "checkbox"
+            default_val = False
+            checked_val: bool | None = None
+            size_val: float | None = None
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "default":
+                    default_val = _bool_val(sub, False)
+                elif slocal == "checked":
+                    checked_val = _bool_val(sub, True)
+                elif slocal == "size":
+                    size_val = _hp_to_pt(_get_w_attr(sub, "val", _W_VAL, "20"), 10.0)
+            ff["default"] = default_val
+            ff["checked"] = default_val if checked_val is None else checked_val
+            if size_val is not None:
+                ff["size"] = size_val
+        elif local == "textInput":
+            ff["type"] = "text"
+            ff["default"] = ""
+            ff["max_length"] = 0
+            ff["format"] = ""
+            ff["text_type"] = "regular"
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "default":
+                    ff["default"] = _get_w_attr(sub, "val", _W_VAL, "") or ""
+                elif slocal == "maxLength":
+                    try:
+                        ff["max_length"] = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
+                    except ValueError:
+                        pass
+                elif slocal == "format":
+                    ff["format"] = _get_w_attr(sub, "val", _W_VAL, "") or ""
+                elif slocal == "type":
+                    ff["text_type"] = _get_w_attr(sub, "val", _W_VAL, "regular") or "regular"
+        elif local == "ddList":
+            ff["type"] = "dropdown"
+            entries: list[str] = []
+            result_idx = 0
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "listEntry":
+                    entries.append(_get_w_attr(sub, "val", _W_VAL, "") or "")
+                elif slocal == "result":
+                    try:
+                        result_idx = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
+                    except ValueError:
+                        pass
+            ff["entries"] = entries
+            ff["result"] = result_idx
+    return ff
+
+
 class DocxReader:
     """Reads ECMA-376 WordprocessingML (.docx, .docm) into Quire Document."""
 
@@ -961,6 +1064,8 @@ class DocxReader:
         self.rels: dict[str, Relationship] = {}
         self.cur_rels: dict[str, Relationship] = {}
         self._sdt_controls_map: dict[str, dict[str, Any]] = {}
+        self._fstack: list[dict[str, Any]] = []
+        self._fid_seq: int = 0
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fonts = ThemeFonts()
         self._settings_root: ET.Element | None = None
@@ -1672,11 +1777,31 @@ class DocxReader:
             )
 
         blocks: list[Paragraph | Table] = []
-        self._collect_blocks(body, blocks)
+        self._collect_story_blocks(body, blocks)
         if not blocks:
             blocks.append(Paragraph())
 
         self.doc.main = Story(kind="main", blocks=blocks)
+
+    def _in_field_instr(self) -> bool:
+        """True when any open frame on the active complex-field stack is in instruction phase."""
+        return any(f.get("phase") == "instr" for f in self._fstack)
+
+    def _active_field_link(self) -> dict[str, Any] | None:
+        """Return innermost active complex HYPERLINK field's link dict during result phase."""
+        for frame in reversed(self._fstack):
+            if frame.get("phase") == "result" and frame.get("link"):
+                return frame["link"]
+        return None
+
+    def _collect_story_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
+        """Collect blocks for an independent story with an isolated field stack."""
+        saved_fstack = self._fstack
+        self._fstack = []
+        try:
+            self._collect_blocks(parent, blocks)
+        finally:
+            self._fstack = saved_fstack
 
     def _collect_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Recursively collect paragraph and table blocks from a container element."""
@@ -1817,6 +1942,10 @@ class DocxReader:
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
             if link_info:
                 r_pr.link = link_info  # type: ignore[attr-defined]
+            else:
+                fl = self._active_field_link()
+                if fl is not None:
+                    r_pr.link = dict(fl)  # type: ignore[attr-defined]
 
             it = iter(elem)
             if first_is_rpr:
@@ -1827,45 +1956,131 @@ class DocxReader:
                 if c_tag is None:
                     c_tag = _local_tag_str(ctag)
                 if c_tag == "t" or c_tag == "delText":
-                    runs.append(TextItem(text=child.text or "", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text=child.text or "", r_pr=r_pr))
                 elif c_tag == "rPr":
                     continue
                 elif c_tag == "tab":
-                    runs.append(TabItem(r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TabItem(r_pr=r_pr))
+                elif c_tag == "ptab":
+                    if not self._in_field_instr():
+                        pt_attrs = _local_attrs(child)
+                        runs.append(
+                            TabItem(
+                                r_pr=r_pr,
+                                ptab={
+                                    "alignment": pt_attrs.get("alignment", "left"),
+                                    "relativeTo": pt_attrs.get("relativeTo", "margin"),
+                                    "leader": pt_attrs.get("leader", "none"),
+                                },
+                            )
+                        )
                 elif c_tag == "br" or c_tag == "cr":
-                    br_type = _get_w_attr(child, "type", _W_TYPE, "line")
-                    runs.append(BreakItem(break_type=br_type, r_pr=r_pr))
+                    if not self._in_field_instr():
+                        br_type = _get_w_attr(child, "type", _W_TYPE, "line")
+                        runs.append(BreakItem(break_type=br_type, r_pr=r_pr))
                 elif c_tag == "drawing":
-                    self._parse_drawing(child, runs, r_pr)
+                    if not self._in_field_instr():
+                        self._parse_drawing(child, runs, r_pr)
                 elif c_tag == "fldChar":
-                    fld_type = _get_w_attr(child, "fldCharType", _W_FLD_CHAR_TYPE, "")
+                    fc_attrs = _local_attrs(child)
+                    fld_type = fc_attrs.get("fldCharType", "")
                     if fld_type == "begin":
-                        runs.append(FieldBeginItem(r_pr=r_pr))
+                        if self._in_field_instr():
+                            self._fstack.append({"nested": True, "phase": "instr"})
+                        else:
+                            self._fid_seq += 1
+                            fid = f"f{self._fid_seq}"
+                            locked = str(fc_attrs.get("fldLock", "")).lower() in ("1", "true", "on")
+                            dirty = str(fc_attrs.get("dirty", "")).lower() in ("1", "true", "on")
+                            ffd_elem = _find_elem(child, "ffData", W_NAMESPACES)
+                            ff_data = _parse_ff_data(ffd_elem) if ffd_elem is not None else None
+                            fb_item = FieldBeginItem(
+                                locked=locked,
+                                r_pr=r_pr,
+                                fid=fid,
+                                dirty=dirty,
+                                ff_data=ff_data,
+                            )
+                            runs.append(fb_item)
+                            self._fstack.append(
+                                {
+                                    "fid": fid,
+                                    "item": fb_item,
+                                    "phase": "instr",
+                                    "nested": False,
+                                    "link": None,
+                                }
+                            )
                     elif fld_type == "separate":
-                        runs.append(FieldSeparateItem(r_pr=r_pr))
+                        if self._fstack:
+                            top = self._fstack[-1]
+                            if top.get("nested"):
+                                top["phase"] = "result"
+                            else:
+                                top["phase"] = "result"
+                                fb_item = top["item"]
+                                fty = _field_type_from_instr(fb_item.instr)
+                                if fty:
+                                    fb_item.field_type = fty
+                                if fty == "HYPERLINK":
+                                    top["link"] = _parse_hyper_instr(fb_item.instr)
+                                runs.append(FieldSeparateItem(r_pr=r_pr))
+                                # Update r_pr for any subsequent children in the same <w:r>
+                                if not link_info and top.get("link"):
+                                    r_pr = copy.copy(r_pr)
+                                    r_pr.link = dict(top["link"])  # type: ignore[attr-defined]
                     elif fld_type == "end":
-                        runs.append(FieldEndItem(r_pr=r_pr))
-                elif c_tag == "instrText":
+                        if self._fstack:
+                            top = self._fstack.pop()
+                            if not top.get("nested"):
+                                fb_item = top["item"]
+                                if not fb_item.field_type and fb_item.instr:
+                                    fb_item.field_type = _field_type_from_instr(fb_item.instr)
+                                runs.append(FieldEndItem(r_pr=r_pr))
+                elif c_tag == "instrText" or c_tag == "delInstrText":
                     text = child.text or ""
-                    if runs and isinstance(runs[-1], FieldBeginItem):
+                    if self._fstack:
+                        top = self._fstack[-1]
+                        instr_depth = sum(1 for f in self._fstack if f.get("phase") == "instr")
+                        if (
+                            top.get("phase") == "instr"
+                            and not top.get("nested")
+                            and (c_tag == "delInstrText" or instr_depth == 1)
+                        ):
+                            top["item"].instr += text
+                    elif runs and isinstance(runs[-1], FieldBeginItem):
                         runs[-1].instr += text
-                    else:
-                        runs.append(TextItem(text=text, r_pr=r_pr))
+                elif c_tag == "pgNum":
+                    if not self._in_field_instr():
+                        self._fid_seq += 1
+                        fid = f"f{self._fid_seq}"
+                        runs.append(
+                            FieldBeginItem(field_type="PAGE", instr=" PAGE ", r_pr=r_pr, fid=fid)
+                        )
+                        runs.append(FieldSeparateItem(r_pr=r_pr))
+                        runs.append(TextItem(text="1", r_pr=r_pr))
+                        runs.append(FieldEndItem(r_pr=r_pr))
                 elif c_tag == "sym":
-                    s_attrs = _local_attrs(child)
-                    font = s_attrs.get("font", "Symbol")
-                    char_code = s_attrs.get("char", "")
-                    try:
-                        char = chr(int(char_code, 16)) if char_code else ""
-                    except Exception:
-                        char = ""
-                    runs.append(SymbolItem(font=font, char=char, r_pr=r_pr))
+                    if not self._in_field_instr():
+                        s_attrs = _local_attrs(child)
+                        font = s_attrs.get("font", "Symbol")
+                        char_code = s_attrs.get("char", "")
+                        try:
+                            char = chr(int(char_code, 16)) if char_code else ""
+                        except Exception:
+                            char = ""
+                        runs.append(SymbolItem(font=font, char=char, r_pr=r_pr))
                 elif c_tag == "noBreakHyphen":
-                    runs.append(TextItem(text="‑", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text="‑", r_pr=r_pr))
                 elif c_tag == "softHyphen":
-                    runs.append(TextItem(text="­", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text="­", r_pr=r_pr))
                 elif c_tag == "pict":
-                    self._parse_vml_pict(child, runs, r_pr)
+                    if not self._in_field_instr():
+                        self._parse_vml_pict(child, runs, r_pr)
                 elif c_tag == "footnoteReference":
                     n_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(NoteRefItem(kind="fn", note_id=n_id, r_pr=r_pr))
@@ -1989,10 +2204,15 @@ class DocxReader:
 
         elif tag == "fldSimple":
             instr = _get_w_attr(elem, "instr", _W_INSTR, "")
-            runs.append(FieldBeginItem(instr=instr, r_pr=_new_r_pr()))
+            fty = _field_type_from_instr(instr)
+            self._fid_seq += 1
+            fid = f"f{self._fid_seq}"
+            h_link = _parse_hyper_instr(instr) if fty == "HYPERLINK" else None
+            eff_link = h_link or link_info
+            runs.append(FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid))
             runs.append(FieldSeparateItem(r_pr=_new_r_pr()))
             for child in elem:
-                self._parse_inline_element(child, runs)
+                self._parse_inline_element(child, runs, inherited_r_pr, eff_link)
             runs.append(FieldEndItem(r_pr=_new_r_pr()))
 
         elif tag in ("oMath", "oMathPara"):
@@ -2879,7 +3099,7 @@ class DocxReader:
                         try:
                             root = ET.fromstring(self.pkg.read_part(part_path))
                             hf_blocks: list[Paragraph | Table] = []
-                            self._collect_blocks(root, hf_blocks)
+                            self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
                                 hf_blocks.append(Paragraph(r_pr=_new_r_pr()))
                             self.doc.hf[r_id] = Story(
@@ -2909,7 +3129,7 @@ class DocxReader:
                 if not fn_id:
                     continue
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(fn, blocks)
+                self._collect_story_blocks(fn, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 self.doc.fn[fn_id] = Story(kind="footnote", blocks=blocks)
@@ -2934,7 +3154,7 @@ class DocxReader:
                 if not en_id:
                     continue
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(en, blocks)
+                self._collect_story_blocks(en, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 self.doc.en[en_id] = Story(kind="endnote", blocks=blocks)
@@ -2986,7 +3206,7 @@ class DocxReader:
                 comment_para_ids[cid_str] = pids
 
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(cm, blocks)
+                self._collect_story_blocks(cm, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 story = Story(

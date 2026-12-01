@@ -759,7 +759,12 @@ class DocxWriter:
                     pass
 
             # 3. Group consecutive items sharing link, ins, del_rev
-            link_info = getattr(item.r_pr, "link", None) if hasattr(item, "r_pr") else None
+            raw_link = getattr(item.r_pr, "link", None) if hasattr(item, "r_pr") else None
+            # Links derived from complex HYPERLINK fields keep their original fldChar
+            # structure rather than also being wrapped in <w:hyperlink>.
+            link_info = (
+                None if (isinstance(raw_link, dict) and raw_link.get("from_field")) else raw_link
+            )
             ins_info = getattr(item.r_pr, "ins", None) if hasattr(item, "r_pr") else None
             del_info = getattr(item.r_pr, "del_rev", None) if hasattr(item, "r_pr") else None
 
@@ -774,7 +779,12 @@ class DocxWriter:
                     if isinstance(next_item, PictureItem) and next_item.raw_xml:
                         break
                     n_r = getattr(next_item, "r_pr", None)
-                    n_link = getattr(n_r, "link", None) if n_r else None
+                    n_raw_link = getattr(n_r, "link", None) if n_r else None
+                    n_link = (
+                        None
+                        if (isinstance(n_raw_link, dict) and n_raw_link.get("from_field"))
+                        else n_raw_link
+                    )
                     n_ins = getattr(n_r, "ins", None) if n_r else None
                     n_del = getattr(n_r, "del_rev", None) if n_r else None
                     if n_link != link_info or n_ins != ins_info or n_del != del_info:
@@ -895,7 +905,14 @@ class DocxWriter:
                 t_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
         elif isinstance(item, TabItem):
-            ET.SubElement(r_elem, _w("tab"))
+            ptab = getattr(item, "ptab", None)
+            if ptab:
+                pt_el = ET.SubElement(r_elem, _w("ptab"))
+                pt_el.set(_w("alignment"), str(ptab.get("alignment") or "left"))
+                pt_el.set(_w("relativeTo"), str(ptab.get("relativeTo") or "margin"))
+                pt_el.set(_w("leader"), str(ptab.get("leader") or "none"))
+            else:
+                ET.SubElement(r_elem, _w("tab"))
 
         elif isinstance(item, BreakItem):
             br_elem = ET.SubElement(r_elem, _w("br"))
@@ -911,6 +928,13 @@ class DocxWriter:
         elif isinstance(item, FieldBeginItem):
             fc = ET.SubElement(r_elem, _w("fldChar"))
             fc.set(_w("fldCharType"), "begin")
+            if getattr(item, "locked", False):
+                fc.set(_w("fldLock"), "1")
+            if getattr(item, "dirty", False):
+                fc.set(_w("dirty"), "1")
+            ff_data = getattr(item, "ff_data", None)
+            if isinstance(ff_data, dict) and ff_data:
+                self._serialize_ff_data(fc, ff_data)
             if item.instr:
                 r_instr = ET.SubElement(parent, _w("r"))
                 instr_elem = ET.SubElement(r_instr, _w("instrText"))
@@ -937,6 +961,57 @@ class DocxWriter:
         elif isinstance(item, CommentRefItem):
             ref = ET.SubElement(r_elem, _w("commentReference"))
             ref.set(_w("id"), str(item.comment_id))
+
+    def _serialize_ff_data(self, fc_elem: ET.Element, ff: dict[str, Any]) -> None:
+        """Serialize form-field ``<w:ffData>`` inside ``<w:fldChar w:fldCharType="begin">``."""
+        ffd = ET.SubElement(fc_elem, _w("ffData"))
+        if ff.get("name"):
+            nm = ET.SubElement(ffd, _w("name"))
+            nm.set(_w("val"), str(ff["name"]))
+        ET.SubElement(ffd, _w("enabled"))
+        if ff.get("help"):
+            hlp = ET.SubElement(ffd, _w("helpText"))
+            hlp.set(_w("type"), "text")
+            hlp.set(_w("val"), str(ff["help"]))
+        if ff.get("status"):
+            st = ET.SubElement(ffd, _w("statusText"))
+            st.set(_w("type"), "text")
+            st.set(_w("val"), str(ff["status"]))
+        ff_type = ff.get("type")
+        if ff_type == "checkbox":
+            cb = ET.SubElement(ffd, _w("checkBox"))
+            if ff.get("size") is not None:
+                sz = ET.SubElement(cb, _w("size"))
+                sz.set(_w("val"), str(int(round(float(ff["size"]) * 2.0))))
+            else:
+                ET.SubElement(cb, _w("sizeAuto"))
+            df = ET.SubElement(cb, _w("default"))
+            df.set(_w("val"), "1" if ff.get("default") else "0")
+            if "checked" in ff:
+                ck = ET.SubElement(cb, _w("checked"))
+                ck.set(_w("val"), "1" if ff.get("checked") else "0")
+        elif ff_type == "text":
+            ti = ET.SubElement(ffd, _w("textInput"))
+            if ff.get("text_type") and ff["text_type"] != "regular":
+                ty = ET.SubElement(ti, _w("type"))
+                ty.set(_w("val"), str(ff["text_type"]))
+            if ff.get("default"):
+                df = ET.SubElement(ti, _w("default"))
+                df.set(_w("val"), str(ff["default"]))
+            if ff.get("max_length"):
+                ml = ET.SubElement(ti, _w("maxLength"))
+                ml.set(_w("val"), str(int(ff["max_length"])))
+            if ff.get("format"):
+                fm = ET.SubElement(ti, _w("format"))
+                fm.set(_w("val"), str(ff["format"]))
+        elif ff_type == "dropdown":
+            dd = ET.SubElement(ffd, _w("ddList"))
+            if ff.get("result") is not None:
+                res = ET.SubElement(dd, _w("result"))
+                res.set(_w("val"), str(int(ff["result"])))
+            for entry in ff.get("entries") or ():
+                le = ET.SubElement(dd, _w("listEntry"))
+                le.set(_w("val"), str(entry))
 
     def _populate_r_pr(self, r_pr_elem: ET.Element, r_pr: RunProperties) -> None:
         """Add child formatting elements to <w:rPr>."""

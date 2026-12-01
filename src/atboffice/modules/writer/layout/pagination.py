@@ -417,6 +417,9 @@ def _evaluate_hf_paragraph(
     page_number_format: str = "decimal",
     section_index: int = 0,
     section_pages: int = 1,
+    *,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> Paragraph:
     """Clone and evaluate dynamic fields for a header/footer paragraph on the active page."""
     import copy
@@ -450,27 +453,26 @@ def _evaluate_hf_paragraph(
         section_index=section_index,
         section_pages=section_pages,
         page_number_format=page_number_format,
+        page=page,
+        pagination_result=pagination_result,
     )
 
     p_clone = copy.copy(p)
     runs_copy = copy.deepcopy(p.runs)
-    fb_idx = -1
-    fs_idx = -1
+    fstack: list[list[int]] = []
     i = 0
     while i < len(runs_copy):
         it = runs_copy[i]
         if isinstance(it, FieldBeginItem):
-            fb_idx = i
-            fs_idx = -1
-        elif isinstance(it, FieldSeparateItem) and fb_idx >= 0:
-            fs_idx = i
-        elif isinstance(it, FieldEndItem) and fb_idx >= 0:
+            fstack.append([i, -1])
+        elif isinstance(it, FieldSeparateItem) and fstack:
+            fstack[-1][1] = i
+        elif isinstance(it, FieldEndItem) and fstack:
+            fb_idx, fs_idx = fstack.pop()
             fb_item = runs_copy[fb_idx]
             instr = fb_item.instr or fb_item.field_type or ""
             if parse_field_instruction(instr).type not in HF_LAYOUT_FIELD_TYPES:
-                # Non-layout fields (DATE, AUTHOR, ...) keep their stored result
-                fb_idx = -1
-                fs_idx = -1
+                # Non-layout fields (DATE, AUTHOR, HYPERLINK, ...) keep their stored result
                 i += 1
                 continue
             eval_res = evaluate_field(instr, doc, ctx)
@@ -481,9 +483,7 @@ def _evaluate_hf_paragraph(
             res_r_pr = field_result_r_pr(runs_copy, start_repl, end_repl, fb_item.r_pr)
             runs_copy[start_repl:end_repl] = [TextItem(text=eval_res, r_pr=res_r_pr)]
             i = start_repl + 1
-            fb_idx = -1
-            fs_idx = -1
-        elif isinstance(it, TextItem) and fb_idx < 0:
+        elif isinstance(it, TextItem) and not fstack:
             if it.text == "PAGE":
                 eval_res = evaluate_field("PAGE", doc, ctx)
                 runs_copy[i] = TextItem(text=eval_res, r_pr=it.r_pr)
@@ -525,6 +525,8 @@ def _evaluate_hf_shape(
     page_number_format: str,
     section_index: int,
     section_pages: int,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> ShapeItem:
     """Return ``shape`` with dynamic fields in its text box story evaluated."""
     if not _shape_has_dynamic_fields(shape):
@@ -547,6 +549,8 @@ def _evaluate_hf_shape(
                         page_number_format=page_number_format,
                         section_index=section_index,
                         section_pages=section_pages,
+                        page=page,
+                        pagination_result=pagination_result,
                     )
                 )
             else:
@@ -568,6 +572,8 @@ def _evaluate_hf_shape(
                     page_number_format=page_number_format,
                     section_index=section_index,
                     section_pages=section_pages,
+                    page=page,
+                    pagination_result=pagination_result,
                 )
                 if ch_eval is not ch_item:
                     ch_copy = copy.copy(ch)
@@ -592,6 +598,9 @@ def layout_hf_story(
     page_number_format: str = "decimal",
     section_index: int = 0,
     section_pages: int = 1,
+    *,
+    page: Page | None = None,
+    pagination_result: PaginationResult | None = None,
 ) -> PageHeaderFooter:
     """Layout header or footer story and return PageHeaderFooter with computed height."""
     if not story or not story.blocks:
@@ -612,6 +621,8 @@ def layout_hf_story(
             page_number_format=page_number_format,
             section_index=section_index,
             section_pages=section_pages,
+            page=page,
+            pagination_result=pagination_result,
         )
         kw["section_props"] = hf_sect
         return layout_paragraph(p=p_eval, **kw)
@@ -671,6 +682,8 @@ def layout_hf_story(
                     page_number_format=page_number_format,
                     section_index=section_index,
                     section_pages=section_pages,
+                    page=page,
+                    pagination_result=pagination_result,
                 )
                 if isinstance(run, ShapeItem)
                 else run
@@ -1280,6 +1293,8 @@ def _refresh_headers_footers_in_place(
                     page_number_format=pg.page_number_format,
                     section_index=sec_idx,
                     section_pages=sec_pgs,
+                    page=pg,
+                    pagination_result=res,
                 )
                 hdr_changed = True
 
@@ -1302,6 +1317,8 @@ def _refresh_headers_footers_in_place(
                     page_number_format=pg.page_number_format,
                     section_index=sec_idx,
                     section_pages=sec_pgs,
+                    page=pg,
+                    pagination_result=res,
                 )
                 ftr_changed = True
 
@@ -3138,7 +3155,10 @@ def paginate_document(
             body_changed = changed and (_snapshot_body_field_runs(doc) != body_snap_before)
 
             has_hf = bool(doc.hf)
-            needs_hf_stabilization = has_hf and res.total_pages > 1 and current_pass == 1
+            has_styleref_hf = any(fl[2] for fl in hf_flags.values())
+            needs_hf_stabilization = (
+                has_hf and (res.total_pages > 1 or has_styleref_hf) and current_pass == 1
+            )
 
             if not body_changed:
                 if needs_hf_stabilization:
@@ -3179,6 +3199,8 @@ def paginate_document(
                 )
                 res = res_next
                 if not body_changed_final:
+                    if has_hf and any(fl[2] for fl in hf_flags.values()):
+                        _refresh_headers_footers_in_place(doc, res, hf_flags)
                     break
             else:
                 res = res_next

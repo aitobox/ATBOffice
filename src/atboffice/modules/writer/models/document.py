@@ -51,10 +51,17 @@ class TextItem(RunItem):
 
 @dataclass
 class TabItem(RunItem):
-    """Inline tab character."""
+    """Inline tab character (or positional tab ``w:ptab``)."""
 
-    def __init__(self, r_pr: RunProperties | None = None) -> None:
+    ptab: dict[str, str] | None = None
+
+    def __init__(
+        self,
+        r_pr: RunProperties | None = None,
+        ptab: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(t="tab", r_pr=r_pr or RunProperties())
+        self.ptab = ptab
 
 
 @dataclass
@@ -122,6 +129,9 @@ class FieldBeginItem(RunItem):
     field_type: str = ""
     instr: str = ""
     locked: bool = False
+    fid: str = ""
+    dirty: bool = False
+    ff_data: dict[str, Any] | None = None
 
     def __init__(
         self,
@@ -129,11 +139,18 @@ class FieldBeginItem(RunItem):
         instr: str = "",
         locked: bool = False,
         r_pr: RunProperties | None = None,
+        *,
+        fid: str = "",
+        dirty: bool = False,
+        ff_data: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(t="fb", r_pr=r_pr or RunProperties())
         self.field_type = field_type
         self.instr = instr
         self.locked = locked
+        self.fid = fid
+        self.dirty = dirty
+        self.ff_data = ff_data
 
 
 @dataclass
