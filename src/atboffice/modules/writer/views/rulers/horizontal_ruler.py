@@ -36,6 +36,7 @@ from atboffice.modules.writer.views.rulers.types import (
     PT_PER_INCH,
     RulerUnit,
     TabKind,
+    default_ruler_unit,
     draw_tab_glyph,
     snap_to_grid,
 )
@@ -61,7 +62,7 @@ class HorizontalRuler(QWidget):
         self.setMouseTracking(True)
 
         # Active display metrics
-        self._unit: RulerUnit = RulerUnit.INCH
+        self._unit: RulerUnit = default_ruler_unit()
         self._zoom: float = 1.0
         self._scroll_x: float = 0.0
         self._pt_to_px_ratio: float = 96.0 / 72.0

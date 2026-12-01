@@ -34,6 +34,7 @@ class Style:
     r_pr: RunProperties = field(default_factory=RunProperties)
     tbl_pr: dict[str, Any] = field(default_factory=dict)
     tc_pr: dict[str, Any] = field(default_factory=dict)
+    cond: dict[str, dict[str, Any]] = field(default_factory=dict)
     builtin: bool = True
     is_default: bool = False
 
@@ -485,6 +486,17 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["kern"] = over.kern
     if over.spacing != 0.0:
         res_d["spacing"] = over.spacing
+    if getattr(over, "w_scale", 100) != 100 or getattr(over, "w_scale_explicit", False):
+        res_d["w_scale"] = over.w_scale
+        res_d["w_scale_explicit"] = True
+    if getattr(over, "position", 0.0) != 0.0:
+        res_d["position"] = over.position
+    if getattr(over, "vanish", False):
+        res_d["vanish"] = True
+        res_d["vanish_off"] = False
+    elif getattr(over, "vanish_off", False):
+        res_d["vanish"] = False
+        res_d["vanish_off"] = True
     if getattr(over, "rtl", False):
         res_d["rtl"] = True
 
@@ -701,6 +713,11 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.small_caps_off
         or over.kern is not None
         or over.spacing != 0.0
+        or getattr(over, "w_scale", 100) != 100
+        or getattr(over, "w_scale_explicit", False)
+        or getattr(over, "position", 0.0) != 0.0
+        or getattr(over, "vanish", False)
+        or getattr(over, "vanish_off", False)
         or over.rtl
     )
 

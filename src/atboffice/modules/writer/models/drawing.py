@@ -333,6 +333,8 @@ class ShapeItem(PictureItem):
     children: list[ShapeChild] = field(default_factory=list)
     text_wrap: str = "square"  # bodyPr/@wrap: "square" wraps at the inset box, "none" never wraps
     autofit: str = "none"  # "none", "shape" (a:spAutoFit) or "norm" (a:normAutofit)
+    text_dir: str = "horz"  # "horz", "vert", "eaVert", "vert270"
+    chain: LinkedTextBoxChain | None = None
 
     def __init__(self, **kwargs: Any) -> None:
         own = {
@@ -352,6 +354,8 @@ class ShapeItem(PictureItem):
                 "children",
                 "text_wrap",
                 "autofit",
+                "text_dir",
+                "chain",
             )
             if k in kwargs
         }
@@ -371,6 +375,8 @@ class ShapeItem(PictureItem):
         self.children = list(own.get("children") or [])
         self.text_wrap = own.get("text_wrap", "square") or "square"
         self.autofit = own.get("autofit", "none") or "none"
+        self.text_dir = own.get("text_dir", "horz") or "horz"
+        self.chain = own.get("chain")
 
     @property
     def is_group(self) -> bool:

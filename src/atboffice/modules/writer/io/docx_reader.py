@@ -38,6 +38,7 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     Row,
+    RubyItem,
     RunItem,
     SdtEndItem,
     SdtStartItem,
@@ -631,8 +632,110 @@ def _twips_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 
 
 _TBL_BORDER_SIDES = ("top", "left", "bottom", "right", "insideH", "insideV")
-_CELL_BORDER_SIDES = ("top", "left", "bottom", "right")
+_CELL_BORDER_SIDES = (
+    "top",
+    "left",
+    "bottom",
+    "right",
+    "insideH",
+    "insideV",
+    "tl2br",
+    "tr2bl",
+)
 _PARA_BORDER_SIDES = ("top", "left", "bottom", "right", "between", "bar")
+
+
+def _parse_tbl_look(elem: ET.Element) -> dict[str, bool]:
+    """Parse ``w:tblLook`` hex bitmask and OOXML 2007+ boolean attributes."""
+    attrs = _local_attrs(elem)
+    look: dict[str, bool] = {}
+    val = attrs.get("val", "")
+    if val:
+        try:
+            bits = int(val, 16)
+            look["firstRow"] = bool(bits & 0x0020)
+            look["lastRow"] = bool(bits & 0x0040)
+            look["firstCol"] = bool(bits & 0x0080)
+            look["lastCol"] = bool(bits & 0x0100)
+            look["noHBand"] = bool(bits & 0x0200)
+            look["noVBand"] = bool(bits & 0x0400)
+        except ValueError:
+            pass
+    for xml_key, model_key in (
+        ("firstRow", "firstRow"),
+        ("lastRow", "lastRow"),
+        ("firstColumn", "firstCol"),
+        ("lastColumn", "lastCol"),
+        ("noHBand", "noHBand"),
+        ("noVBand", "noVBand"),
+    ):
+        if xml_key in attrs:
+            v = str(attrs[xml_key]).lower()
+            look[model_key] = v not in ("0", "false", "off")
+    return look
+
+
+def _parse_style_tbl_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, Any]:
+    """Parse table-style ``w:tblPr`` into a dictionary for Style.tbl_pr or Style.cond."""
+    out: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "tblBorders" and "borders" not in out:
+            out["borders"] = _parse_border_set(child, _TBL_BORDER_SIDES)
+        elif local == "tblInd" and "ind" not in out:
+            st_ind = _parse_tbl_ind_elem(child)
+            if st_ind is not None:
+                out["ind"] = st_ind
+        elif local == "tblCellMar" and "cell_mar" not in out:
+            st_mar = _parse_cell_mar(child)
+            if st_mar:
+                out["cell_mar"] = st_mar
+        elif local == "jc" and "jc" not in out:
+            st_jc = _get_w_attr(child, "val", _W_VAL)
+            if st_jc:
+                out["jc"] = st_jc
+        elif local == "shd" and "shd" not in out:
+            out["shd"] = _parse_shd(child, theme)
+        elif local == "tblStyleRowBandSize" and "row_band" not in out:
+            try:
+                out["row_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
+            except ValueError:
+                pass
+        elif local == "tblStyleColBandSize" and "col_band" not in out:
+            try:
+                out["col_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
+            except ValueError:
+                pass
+    return out
+
+
+def _parse_style_tc_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, Any]:
+    """Parse table-style ``w:tcPr`` into a dictionary for Style.tc_pr or Style.cond."""
+    out: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "tcBorders" and "borders" not in out:
+            out["borders"] = _parse_border_set(child, _CELL_BORDER_SIDES)
+        elif local == "shd" and "shd" not in out:
+            out["shd"] = _parse_shd(child, theme)
+        elif local == "vAlign" and "v_align" not in out:
+            va = _get_w_attr(child, "val", _W_VAL)
+            if va:
+                out["v_align"] = "center" if va == "both" else va
+        elif local == "tcMar" and "tc_mar" not in out:
+            mar = _parse_cell_mar(child)
+            if mar:
+                out["tc_mar"] = mar
+    return out
+
 
 # WordprocessingML theme colour names -> DrawingML theme slots
 _W_THEME_SLOTS = {
@@ -846,6 +949,109 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 _ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
 
 
+def _parse_hyper_instr(instr: str) -> dict[str, Any] | None:
+    """Parse a complex/simple ``HYPERLINK`` field instruction into an ``r_pr.link`` dict."""
+    import re
+
+    link: dict[str, Any] = {}
+    m = re.search(r'HYPERLINK\s+(?:"([^"]*)"|(\S+))?', instr, re.IGNORECASE)
+    if m:
+        raw_target = m.group(1) if m.group(1) is not None else (m.group(2) or "")
+        if raw_target and not raw_target.startswith("\\"):
+            link["url"] = raw_target
+    m_l = re.search(r'\\l\s+(?:"([^"]*)"|(\S+))', instr)
+    if m_l:
+        anchor = m_l.group(1) if m_l.group(1) is not None else (m_l.group(2) or "")
+        if anchor:
+            link["anchor"] = anchor
+    m_o = re.search(r'\\o\s+"([^"]*)"', instr)
+    if m_o:
+        link["tip"] = m_o.group(1)
+    if not link.get("url") and not link.get("anchor"):
+        return None
+    link["from_field"] = True
+    return link
+
+
+def _field_type_from_instr(instr: str) -> str:
+    """Extract uppercase primary field keyword from an instruction string."""
+    s = (instr or "").strip()
+    if not s:
+        return ""
+    if s.startswith("="):
+        return "="
+    return s.split(None, 1)[0].upper()
+
+
+def _parse_ff_data(ffd_elem: ET.Element) -> dict[str, Any]:
+    """Parse ``<w:ffData>`` form-field metadata (checkbox, textInput, ddList)."""
+    ff: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in ffd_elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "name":
+            ff["name"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "helpText":
+            ff["help"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "statusText":
+            ff["status"] = _get_w_attr(child, "val", _W_VAL, "") or ""
+        elif local == "checkBox":
+            ff["type"] = "checkbox"
+            default_val = False
+            checked_val: bool | None = None
+            size_val: float | None = None
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "default":
+                    default_val = _bool_val(sub, False)
+                elif slocal == "checked":
+                    checked_val = _bool_val(sub, True)
+                elif slocal == "size":
+                    size_val = _hp_to_pt(_get_w_attr(sub, "val", _W_VAL, "20"), 10.0)
+            ff["default"] = default_val
+            ff["checked"] = default_val if checked_val is None else checked_val
+            if size_val is not None:
+                ff["size"] = size_val
+        elif local == "textInput":
+            ff["type"] = "text"
+            ff["default"] = ""
+            ff["max_length"] = 0
+            ff["format"] = ""
+            ff["text_type"] = "regular"
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "default":
+                    ff["default"] = _get_w_attr(sub, "val", _W_VAL, "") or ""
+                elif slocal == "maxLength":
+                    try:
+                        ff["max_length"] = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
+                    except ValueError:
+                        pass
+                elif slocal == "format":
+                    ff["format"] = _get_w_attr(sub, "val", _W_VAL, "") or ""
+                elif slocal == "type":
+                    ff["text_type"] = _get_w_attr(sub, "val", _W_VAL, "regular") or "regular"
+        elif local == "ddList":
+            ff["type"] = "dropdown"
+            entries: list[str] = []
+            result_idx = 0
+            for sub in child:
+                slocal = _w_local_tag(sub.tag)
+                if slocal == "listEntry":
+                    entries.append(_get_w_attr(sub, "val", _W_VAL, "") or "")
+                elif slocal == "result":
+                    try:
+                        result_idx = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
+                    except ValueError:
+                        pass
+            ff["entries"] = entries
+            ff["result"] = result_idx
+    return ff
+
+
 class DocxReader:
     """Reads ECMA-376 WordprocessingML (.docx, .docm) into Quire Document."""
 
@@ -859,6 +1065,8 @@ class DocxReader:
         self.rels: dict[str, Relationship] = {}
         self.cur_rels: dict[str, Relationship] = {}
         self._sdt_controls_map: dict[str, dict[str, Any]] = {}
+        self._fstack: list[dict[str, Any]] = []
+        self._fid_seq: int = 0
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fonts = ThemeFonts()
         self._settings_root: ET.Element | None = None
@@ -1067,6 +1275,8 @@ class DocxReader:
             p_pr_elem = None
             r_pr_elem = None
             st_tbl_pr_elem = None
+            st_tc_pr_elem = None
+            tbl_style_pr_elems: list[ET.Element] = []
             for child in style_elem:
                 ctag = child.tag
                 local = w_cache.get(ctag)
@@ -1086,6 +1296,10 @@ class DocxReader:
                     r_pr_elem = child
                 elif local == "tblPr" and st_tbl_pr_elem is None:
                     st_tbl_pr_elem = child
+                elif local == "tcPr" and st_tc_pr_elem is None:
+                    st_tc_pr_elem = child
+                elif local == "tblStylePr":
+                    tbl_style_pr_elems.append(child)
 
             s_name = _get_w_attr(name_elem, "val", _W_VAL, s_id) if name_elem is not None else s_id
             based_on = (
@@ -1097,40 +1311,35 @@ class DocxReader:
             p_pr = self._parse_p_pr(p_pr_elem) if p_pr_elem is not None else None
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else None
 
-            # Table style tblPr: borders, indent, jc, and cell margins (resolved along basedOn)
+            # Table style tblPr, tcPr, and conditional tblStylePr (resolved along basedOn)
             style_tbl_pr: dict[str, Any] = {}
-            if s_type == "table" and st_tbl_pr_elem is not None:
-                st_bds_elem = None
-                st_ind_elem = None
-                st_mar_elem = None
-                st_jc_elem = None
-                for child in st_tbl_pr_elem:
-                    ctag = child.tag
-                    local = w_cache.get(ctag)
-                    if local is None:
-                        local = _w_local_tag(ctag)
-                    if local == "tblBorders" and st_bds_elem is None:
-                        st_bds_elem = child
-                    elif local == "tblInd" and st_ind_elem is None:
-                        st_ind_elem = child
-                    elif local == "tblCellMar" and st_mar_elem is None:
-                        st_mar_elem = child
-                    elif local == "jc" and st_jc_elem is None:
-                        st_jc_elem = child
-                if st_bds_elem is not None:
-                    style_tbl_pr["borders"] = _parse_border_set(st_bds_elem, _TBL_BORDER_SIDES)
-                if st_ind_elem is not None:
-                    st_ind = _parse_tbl_ind_elem(st_ind_elem)
-                    if st_ind is not None:
-                        style_tbl_pr["ind"] = st_ind
-                if st_mar_elem is not None:
-                    st_mar = _parse_cell_mar(st_mar_elem)
-                    if st_mar:
-                        style_tbl_pr["cell_mar"] = st_mar
-                if st_jc_elem is not None:
-                    st_jc = _get_w_attr(st_jc_elem, "val", _W_VAL)
-                    if st_jc:
-                        style_tbl_pr["jc"] = st_jc
+            style_tc_pr: dict[str, Any] = {}
+            style_cond: dict[str, dict[str, Any]] = {}
+            if s_type == "table":
+                if st_tbl_pr_elem is not None:
+                    style_tbl_pr = _parse_style_tbl_pr(st_tbl_pr_elem, self.theme_colors)
+                if st_tc_pr_elem is not None:
+                    style_tc_pr = _parse_style_tc_pr(st_tc_pr_elem, self.theme_colors)
+                for cond_elem in tbl_style_pr_elems:
+                    cond_type = _local_attrs(cond_elem).get("type")
+                    if not cond_type:
+                        continue
+                    cond_entry: dict[str, Any] = {}
+                    for c_child in cond_elem:
+                        ctag = c_child.tag
+                        clocal = w_cache.get(ctag)
+                        if clocal is None:
+                            clocal = _w_local_tag(ctag)
+                        if clocal == "pPr" and "p_pr" not in cond_entry:
+                            cond_entry["p_pr"] = self._parse_p_pr(c_child)
+                        elif clocal == "rPr" and "r_pr" not in cond_entry:
+                            cond_entry["r_pr"] = self._parse_r_pr(c_child)
+                        elif clocal == "tcPr" and "tc_pr" not in cond_entry:
+                            cond_entry["tc_pr"] = _parse_style_tc_pr(c_child, self.theme_colors)
+                        elif clocal == "tblPr" and "tbl_pr" not in cond_entry:
+                            cond_entry["tbl_pr"] = _parse_style_tbl_pr(c_child, self.theme_colors)
+                    if cond_entry:
+                        style_cond[cond_type] = cond_entry
 
             styles[s_id] = Style(
                 id=s_id,
@@ -1141,6 +1350,8 @@ class DocxReader:
                 p_pr=p_pr or ParagraphProperties(),
                 r_pr=r_pr or _new_r_pr(),
                 tbl_pr=style_tbl_pr,
+                tc_pr=style_tc_pr,
+                cond=style_cond,
                 builtin=False,
                 is_default=is_default,
             )
@@ -1567,11 +1778,31 @@ class DocxReader:
             )
 
         blocks: list[Paragraph | Table] = []
-        self._collect_blocks(body, blocks)
+        self._collect_story_blocks(body, blocks)
         if not blocks:
             blocks.append(Paragraph())
 
         self.doc.main = Story(kind="main", blocks=blocks)
+
+    def _in_field_instr(self) -> bool:
+        """True when any open frame on the active complex-field stack is in instruction phase."""
+        return any(f.get("phase") == "instr" for f in self._fstack)
+
+    def _active_field_link(self) -> dict[str, Any] | None:
+        """Return innermost active complex HYPERLINK field's link dict during result phase."""
+        for frame in reversed(self._fstack):
+            if frame.get("phase") == "result" and frame.get("link"):
+                return frame["link"]
+        return None
+
+    def _collect_story_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
+        """Collect blocks for an independent story with an isolated field stack."""
+        saved_fstack = self._fstack
+        self._fstack = []
+        try:
+            self._collect_blocks(parent, blocks)
+        finally:
+            self._fstack = saved_fstack
 
     def _collect_blocks(self, parent: ET.Element, blocks: list[Paragraph | Table]) -> None:
         """Recursively collect paragraph and table blocks from a container element."""
@@ -1712,6 +1943,10 @@ class DocxReader:
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
             if link_info:
                 r_pr.link = link_info  # type: ignore[attr-defined]
+            else:
+                fl = self._active_field_link()
+                if fl is not None:
+                    r_pr.link = dict(fl)  # type: ignore[attr-defined]
 
             it = iter(elem)
             if first_is_rpr:
@@ -1722,45 +1957,134 @@ class DocxReader:
                 if c_tag is None:
                     c_tag = _local_tag_str(ctag)
                 if c_tag == "t" or c_tag == "delText":
-                    runs.append(TextItem(text=child.text or "", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text=child.text or "", r_pr=r_pr))
                 elif c_tag == "rPr":
                     continue
                 elif c_tag == "tab":
-                    runs.append(TabItem(r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TabItem(r_pr=r_pr))
+                elif c_tag == "ptab":
+                    if not self._in_field_instr():
+                        pt_attrs = _local_attrs(child)
+                        runs.append(
+                            TabItem(
+                                r_pr=r_pr,
+                                ptab={
+                                    "alignment": pt_attrs.get("alignment", "left"),
+                                    "relativeTo": pt_attrs.get("relativeTo", "margin"),
+                                    "leader": pt_attrs.get("leader", "none"),
+                                },
+                            )
+                        )
                 elif c_tag == "br" or c_tag == "cr":
-                    br_type = _get_w_attr(child, "type", _W_TYPE, "line")
-                    runs.append(BreakItem(break_type=br_type, r_pr=r_pr))
+                    if not self._in_field_instr():
+                        br_type = _get_w_attr(child, "type", _W_TYPE, "line")
+                        runs.append(BreakItem(break_type=br_type, r_pr=r_pr))
                 elif c_tag == "drawing":
-                    self._parse_drawing(child, runs, r_pr)
+                    if not self._in_field_instr():
+                        self._parse_drawing(child, runs, r_pr)
                 elif c_tag == "fldChar":
-                    fld_type = _get_w_attr(child, "fldCharType", _W_FLD_CHAR_TYPE, "")
+                    fc_attrs = _local_attrs(child)
+                    fld_type = fc_attrs.get("fldCharType", "")
                     if fld_type == "begin":
-                        runs.append(FieldBeginItem(r_pr=r_pr))
+                        if self._in_field_instr():
+                            self._fstack.append({"nested": True, "phase": "instr"})
+                        else:
+                            self._fid_seq += 1
+                            fid = f"f{self._fid_seq}"
+                            locked = str(fc_attrs.get("fldLock", "")).lower() in ("1", "true", "on")
+                            dirty = str(fc_attrs.get("dirty", "")).lower() in ("1", "true", "on")
+                            ffd_elem = _find_elem(child, "ffData", W_NAMESPACES)
+                            ff_data = _parse_ff_data(ffd_elem) if ffd_elem is not None else None
+                            fb_item = FieldBeginItem(
+                                locked=locked,
+                                r_pr=r_pr,
+                                fid=fid,
+                                dirty=dirty,
+                                ff_data=ff_data,
+                            )
+                            runs.append(fb_item)
+                            self._fstack.append(
+                                {
+                                    "fid": fid,
+                                    "item": fb_item,
+                                    "phase": "instr",
+                                    "nested": False,
+                                    "link": None,
+                                }
+                            )
                     elif fld_type == "separate":
-                        runs.append(FieldSeparateItem(r_pr=r_pr))
+                        if self._fstack:
+                            top = self._fstack[-1]
+                            if top.get("nested"):
+                                top["phase"] = "result"
+                            else:
+                                top["phase"] = "result"
+                                fb_item = top["item"]
+                                fty = _field_type_from_instr(fb_item.instr)
+                                if fty:
+                                    fb_item.field_type = fty
+                                if fty == "HYPERLINK":
+                                    top["link"] = _parse_hyper_instr(fb_item.instr)
+                                runs.append(FieldSeparateItem(r_pr=r_pr))
+                                # Update r_pr for any subsequent children in the same <w:r>
+                                if not link_info and top.get("link"):
+                                    r_pr = copy.copy(r_pr)
+                                    r_pr.link = dict(top["link"])  # type: ignore[attr-defined]
                     elif fld_type == "end":
-                        runs.append(FieldEndItem(r_pr=r_pr))
-                elif c_tag == "instrText":
+                        if self._fstack:
+                            top = self._fstack.pop()
+                            if not top.get("nested"):
+                                fb_item = top["item"]
+                                if not fb_item.field_type and fb_item.instr:
+                                    fb_item.field_type = _field_type_from_instr(fb_item.instr)
+                                runs.append(FieldEndItem(r_pr=r_pr))
+                elif c_tag == "instrText" or c_tag == "delInstrText":
                     text = child.text or ""
-                    if runs and isinstance(runs[-1], FieldBeginItem):
+                    if self._fstack:
+                        top = self._fstack[-1]
+                        instr_depth = sum(1 for f in self._fstack if f.get("phase") == "instr")
+                        if (
+                            top.get("phase") == "instr"
+                            and not top.get("nested")
+                            and (c_tag == "delInstrText" or instr_depth == 1)
+                        ):
+                            top["item"].instr += text
+                    elif runs and isinstance(runs[-1], FieldBeginItem):
                         runs[-1].instr += text
-                    else:
-                        runs.append(TextItem(text=text, r_pr=r_pr))
+                elif c_tag == "pgNum":
+                    if not self._in_field_instr():
+                        self._fid_seq += 1
+                        fid = f"f{self._fid_seq}"
+                        runs.append(
+                            FieldBeginItem(field_type="PAGE", instr=" PAGE ", r_pr=r_pr, fid=fid)
+                        )
+                        runs.append(FieldSeparateItem(r_pr=r_pr))
+                        runs.append(TextItem(text="1", r_pr=r_pr))
+                        runs.append(FieldEndItem(r_pr=r_pr))
                 elif c_tag == "sym":
-                    s_attrs = _local_attrs(child)
-                    font = s_attrs.get("font", "Symbol")
-                    char_code = s_attrs.get("char", "")
-                    try:
-                        char = chr(int(char_code, 16)) if char_code else ""
-                    except Exception:
-                        char = ""
-                    runs.append(SymbolItem(font=font, char=char, r_pr=r_pr))
+                    if not self._in_field_instr():
+                        s_attrs = _local_attrs(child)
+                        font = s_attrs.get("font", "Symbol")
+                        char_code = s_attrs.get("char", "")
+                        try:
+                            char = chr(int(char_code, 16)) if char_code else ""
+                        except Exception:
+                            char = ""
+                        runs.append(SymbolItem(font=font, char=char, r_pr=r_pr))
                 elif c_tag == "noBreakHyphen":
-                    runs.append(TextItem(text="‑", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text="‑", r_pr=r_pr))
                 elif c_tag == "softHyphen":
-                    runs.append(TextItem(text="­", r_pr=r_pr))
+                    if not self._in_field_instr():
+                        runs.append(TextItem(text="­", r_pr=r_pr))
                 elif c_tag == "pict":
-                    self._parse_vml_pict(child, runs, r_pr)
+                    if not self._in_field_instr():
+                        self._parse_vml_pict(child, runs, r_pr)
+                elif c_tag == "ruby":
+                    if not self._in_field_instr():
+                        runs.append(self._parse_ruby(child, r_pr))
                 elif c_tag == "footnoteReference":
                     n_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(NoteRefItem(kind="fn", note_id=n_id, r_pr=r_pr))
@@ -1850,6 +2174,10 @@ class DocxReader:
         elif tag == "pict":
             self._parse_vml_pict(elem, runs, inherited_r_pr)
 
+        elif tag == "ruby":
+            if not self._in_field_instr():
+                runs.append(self._parse_ruby(elem, inherited_r_pr))
+
         elif tag == "footnoteReference":
             n_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
             runs.append(NoteRefItem(kind="fn", note_id=n_id, r_pr=inherited_r_pr or _new_r_pr()))
@@ -1884,10 +2212,15 @@ class DocxReader:
 
         elif tag == "fldSimple":
             instr = _get_w_attr(elem, "instr", _W_INSTR, "")
-            runs.append(FieldBeginItem(instr=instr, r_pr=_new_r_pr()))
+            fty = _field_type_from_instr(instr)
+            self._fid_seq += 1
+            fid = f"f{self._fid_seq}"
+            h_link = _parse_hyper_instr(instr) if fty == "HYPERLINK" else None
+            eff_link = h_link or link_info
+            runs.append(FieldBeginItem(field_type=fty, instr=instr, r_pr=_new_r_pr(), fid=fid))
             runs.append(FieldSeparateItem(r_pr=_new_r_pr()))
             for child in elem:
-                self._parse_inline_element(child, runs)
+                self._parse_inline_element(child, runs, inherited_r_pr, eff_link)
             runs.append(FieldEndItem(r_pr=_new_r_pr()))
 
         elif tag in ("oMath", "oMathPara"):
@@ -2230,6 +2563,25 @@ class DocxReader:
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":
                 d["spacing"] = _twips_to_pt(_get_w_attr(child, "val", _W_VAL))
+            elif tag == "w":
+                raw_w = _get_w_attr(child, "val", _W_VAL)
+                if raw_w:
+                    try:
+                        d["w_scale"] = max(1, int(float(str(raw_w).rstrip("%"))))
+                        d["w_scale_explicit"] = True
+                    except ValueError:
+                        pass
+            elif tag == "position":
+                raw_pos = _get_w_attr(child, "val", _W_VAL)
+                if raw_pos is not None:
+                    try:
+                        d["position"] = float(raw_pos) / 2.0
+                    except ValueError:
+                        pass
+            elif tag == "vanish":
+                v_val = _bool_val(child, True)
+                d["vanish"] = v_val
+                d["vanish_off"] = not v_val
             elif tag == "highlight":
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":
@@ -2366,6 +2718,10 @@ class DocxReader:
             tbl_cell_mar_elem = None
             tbl_bds_elem = None
             tbl_ind_elem = None
+            tbl_shd_elem = None
+            tbl_look_elem = None
+            row_band_elem = None
+            col_band_elem = None
             for child in tbl_pr_elem:
                 ctag = child.tag
                 local = w_cache.get(ctag)
@@ -2383,6 +2739,14 @@ class DocxReader:
                     tbl_bds_elem = child
                 elif local == "tblInd" and tbl_ind_elem is None:
                     tbl_ind_elem = child
+                elif local == "shd" and tbl_shd_elem is None:
+                    tbl_shd_elem = child
+                elif local == "tblLook" and tbl_look_elem is None:
+                    tbl_look_elem = child
+                elif local == "tblStyleRowBandSize" and row_band_elem is None:
+                    row_band_elem = child
+                elif local == "tblStyleColBandSize" and col_band_elem is None:
+                    col_band_elem = child
 
             if style_elem is not None:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")
@@ -2402,6 +2766,24 @@ class DocxReader:
                 tbl_pr.borders = _parse_border_set(tbl_bds_elem, _TBL_BORDER_SIDES)
             if tbl_ind_elem is not None:
                 tbl_pr.ind = _parse_tbl_ind_elem(tbl_ind_elem)
+            if tbl_shd_elem is not None:
+                tbl_pr.shd = _parse_shd(tbl_shd_elem, self.theme_colors)
+            if tbl_look_elem is not None:
+                tbl_pr.look = _parse_tbl_look(tbl_look_elem)
+            if row_band_elem is not None:
+                try:
+                    tbl_pr.row_band = max(
+                        1, int(_get_w_attr(row_band_elem, "val", _W_VAL, "1") or "1")
+                    )
+                except ValueError:
+                    pass
+            if col_band_elem is not None:
+                try:
+                    tbl_pr.col_band = max(
+                        1, int(_get_w_attr(col_band_elem, "val", _W_VAL, "1") or "1")
+                    )
+                except ValueError:
+                    pass
 
         # Table Grid
         grid: list[float] = []
@@ -2468,9 +2850,23 @@ class DocxReader:
                     if local == "trHeight" and h_elem is None:
                         h_elem = child
                     elif local == "tblHeader":
-                        tr_pr.tbl_header = True
+                        tr_pr.tbl_header = _bool_val(child, True)
                     elif local == "cantSplit":
-                        tr_pr.cant_split = True
+                        tr_pr.cant_split = _bool_val(child, True)
+                    elif local == "gridBefore":
+                        try:
+                            tr_pr.grid_before = max(
+                                0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
+                            )
+                        except ValueError:
+                            pass
+                    elif local == "gridAfter":
+                        try:
+                            tr_pr.grid_after = max(
+                                0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
+                            )
+                        except ValueError:
+                            pass
                 if h_elem is not None:
                     h_attrs = _local_attrs(h_elem)
                     h_val = h_attrs.get("val")
@@ -2549,15 +2945,11 @@ class DocxReader:
                         vm_val = _get_w_attr(vm_elem, "val", _W_VAL)
                         tc_pr.v_merge = vm_val if vm_val else "continue"
                     if va_elem is not None:
-                        tc_pr.v_align = _get_w_attr(va_elem, "val", _W_VAL, "top")
+                        va_val = _get_w_attr(va_elem, "val", _W_VAL, "top")
+                        tc_pr.v_align = "center" if va_val == "both" else va_val
+                        tc_pr.v_align_explicit = True
                     if shd_elem is not None:
-                        shd_attrs = _local_attrs(shd_elem)
-                        fill = shd_attrs.get("fill", "auto")
-                        tc_pr.shd = ShadingProperties(
-                            val=shd_attrs.get("val", "clear"),
-                            color=shd_attrs.get("color", "auto"),
-                            fill=f"#{fill.upper()}" if fill and fill.lower() != "auto" else "auto",
-                        )
+                        tc_pr.shd = _parse_shd(shd_elem, self.theme_colors)
                     if tc_mar_elem is not None:
                         tc_pr.tc_mar = _parse_cell_mar(tc_mar_elem)
                     if tc_bds_elem is not None:
@@ -2734,7 +3126,7 @@ class DocxReader:
                         try:
                             root = ET.fromstring(self.pkg.read_part(part_path))
                             hf_blocks: list[Paragraph | Table] = []
-                            self._collect_blocks(root, hf_blocks)
+                            self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
                                 hf_blocks.append(Paragraph(r_pr=_new_r_pr()))
                             self.doc.hf[r_id] = Story(
@@ -2764,7 +3156,7 @@ class DocxReader:
                 if not fn_id:
                     continue
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(fn, blocks)
+                self._collect_story_blocks(fn, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 self.doc.fn[fn_id] = Story(kind="footnote", blocks=blocks)
@@ -2789,7 +3181,7 @@ class DocxReader:
                 if not en_id:
                     continue
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(en, blocks)
+                self._collect_story_blocks(en, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 self.doc.en[en_id] = Story(kind="endnote", blocks=blocks)
@@ -2841,7 +3233,7 @@ class DocxReader:
                 comment_para_ids[cid_str] = pids
 
                 blocks: list[Paragraph | Table] = []
-                self._collect_blocks(cm, blocks)
+                self._collect_story_blocks(cm, blocks)
                 if not blocks:
                     blocks.append(Paragraph())
                 story = Story(
@@ -3253,6 +3645,48 @@ class DocxReader:
             behind=behind,
         )
 
+    def _parse_ruby(
+        self,
+        ruby_elem: ET.Element,
+        r_pr: RunProperties | None = None,
+    ) -> RubyItem:
+        """Parse ``<w:ruby>`` phonetic guide into a :class:`RubyItem`."""
+        pr_dict: dict[str, str] = {}
+        ruby_pr = _find_elem(ruby_elem, "rubyPr", W_NAMESPACES)
+        if ruby_pr is not None:
+            for c in ruby_pr:
+                lname = _local_tag_str(c.tag)
+                val = _get_w_attr(c, "val", _W_VAL)
+                if val is not None:
+                    pr_dict[lname] = str(val)
+
+        def _extract_part(part_tag: str) -> tuple[str, RunProperties]:
+            part = _find_elem(ruby_elem, part_tag, W_NAMESPACES)
+            if part is None:
+                return "", _new_r_pr()
+            texts: list[str] = []
+            part_r_pr: RunProperties | None = None
+            for node in part.iter():
+                ntag = _local_tag_str(node.tag)
+                if ntag == "r" and part_r_pr is None:
+                    rp = _find_elem(node, "rPr", W_NAMESPACES)
+                    if rp is not None:
+                        part_r_pr = self._parse_r_pr(rp)
+                elif ntag == "t" and node.text:
+                    texts.append(node.text)
+            return "".join(texts), part_r_pr or _new_r_pr()
+
+        rt_text, rt_r_pr = _extract_part("rt")
+        base_text, base_r_pr = _extract_part("rubyBase")
+        return RubyItem(
+            base=base_text,
+            rt=rt_text,
+            base_r_pr=base_r_pr,
+            rt_r_pr=rt_r_pr,
+            pr=pr_dict,
+            r_pr=r_pr if r_pr is not None else _new_r_pr(),
+        )
+
     def _parse_vml_pict(
         self,
         elem: ET.Element,
@@ -3303,11 +3737,13 @@ class DocxReader:
                     pos_h = PositionH(rel="column", offset=props.get("margin-left", 0.0))
                     pos_v = PositionV(rel="paragraph", offset=props.get("margin-top", 0.0))
                     z_index = int(props.get("z-index", 0))
+                    behind = z_index < 0
                     float_pr = FloatProperties(
-                        wrap=WrapMode.SQUARE,
+                        wrap=WrapMode.BEHIND if behind else WrapMode.SQUARE,
                         pos_h=pos_h,
                         pos_v=pos_v,
                         z_index=z_index,
+                        behind=behind,
                     )
 
                 if is_vml_shape(shape):
@@ -3315,7 +3751,7 @@ class DocxReader:
                         shape,
                         props.get("width", 72.0),
                         props.get("height", 72.0),
-                        self._collect_blocks,
+                        self._collect_story_blocks,
                         _get_attr,
                     )
                     vml_shape.float_pr = float_pr

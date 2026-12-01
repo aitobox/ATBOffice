@@ -69,7 +69,7 @@ def table_map(table: Table) -> list[list[CellMapEntry]]:
     mapped_rows: list[list[CellMapEntry]] = []
 
     for r_idx, row in enumerate(table.rows):
-        cur_c = 0
+        cur_c = max(0, int(getattr(row.tr_pr, "grid_before", 0) or 0))
         entry_list: list[CellMapEntry] = []
         for cell in row.cells:
             span = max(1, getattr(cell.tc_pr, "grid_span", 1) or 1)

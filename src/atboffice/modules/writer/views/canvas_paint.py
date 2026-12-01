@@ -173,6 +173,12 @@ class CanvasPaintMixin:
                     painter.setPen(QPen(COLOR_PAGE_BORDER, 1.0))
                     painter.drawRect(rect_vp)
 
+                    # 3.1 Classic Word 2003 Page Margin Crop Marks at text-area corners
+                    if getattr(self, "show_crop_marks", True) and not getattr(
+                        self, "_printing", False
+                    ):
+                        self._paint_page_crop_marks(painter, rect_vp, page)
+
                 # 4. Paint Selection Highlights on this page
                 self._paint_selection(painter, p_idx, rect_vp, page)
 
@@ -243,6 +249,82 @@ class CanvasPaintMixin:
             self._frame_spell_enabled = None
             if painter.isActive():
                 painter.end()
+
+    def _paint_page_crop_marks(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        page: Page,
+    ) -> None:
+        """Draw subtle Word 2003 corner crop marks around the page's text margin area."""
+        sect = getattr(page, "section", None)
+        mt = float(getattr(sect, "mt", page.body_top)) if sect is not None else page.body_top
+        mb = (
+            float(getattr(sect, "mb", page.body_bottom_gap))
+            if sect is not None
+            else page.body_bottom_gap
+        )
+        left_x = page_rect.left() + self.pt_to_px(page.body_left)
+        right_x = left_x + self.pt_to_px(page.body_width)
+        top_y = page_rect.top() + self.pt_to_px(abs(mt))
+        bottom_y = page_rect.bottom() - self.pt_to_px(abs(mb))
+        if right_x <= left_x or bottom_y <= top_y:
+            return
+
+        arm = max(6.0, 14.0 * float(getattr(self, "_zoom", 1.0) or 1.0))
+        try:
+            from atboffice.core.settings import get_app_settings
+            from atboffice.ui.styles.luna_2003 import theme_tokens
+
+            theme_name = get_app_settings().get_value("ui/theme", "blue")
+            crop_color = QColor(theme_tokens(theme_name).tb_border)
+            if not crop_color.isValid():
+                crop_color = QColor(COLOR_PAGE_BORDER)
+            crop_color.setAlpha(150)
+        except Exception:
+            crop_color = QColor(COLOR_PAGE_BORDER)
+
+        painter.save()
+        try:
+            painter.setPen(QPen(crop_color, 1.0))
+            # Top-left corner (┘ pointing outward into margin)
+            painter.drawLine(
+                QPointF(max(page_rect.left(), left_x - arm), top_y),
+                QPointF(left_x, top_y),
+            )
+            painter.drawLine(
+                QPointF(left_x, max(page_rect.top(), top_y - arm)),
+                QPointF(left_x, top_y),
+            )
+            # Top-right corner (└)
+            painter.drawLine(
+                QPointF(right_x, top_y),
+                QPointF(min(page_rect.right(), right_x + arm), top_y),
+            )
+            painter.drawLine(
+                QPointF(right_x, max(page_rect.top(), top_y - arm)),
+                QPointF(right_x, top_y),
+            )
+            # Bottom-left corner (┐)
+            painter.drawLine(
+                QPointF(max(page_rect.left(), left_x - arm), bottom_y),
+                QPointF(left_x, bottom_y),
+            )
+            painter.drawLine(
+                QPointF(left_x, bottom_y),
+                QPointF(left_x, min(page_rect.bottom(), bottom_y + arm)),
+            )
+            # Bottom-right corner (┌)
+            painter.drawLine(
+                QPointF(right_x, bottom_y),
+                QPointF(min(page_rect.right(), right_x + arm), bottom_y),
+            )
+            painter.drawLine(
+                QPointF(right_x, bottom_y),
+                QPointF(right_x, min(page_rect.bottom(), bottom_y + arm)),
+            )
+        finally:
+            painter.restore()
 
     def _draw_wavy_line(
         self,
@@ -680,7 +762,30 @@ class CanvasPaintMixin:
                     )
                 painter.setFont(font)
                 painter.setPen(QPen(pen_col))
-                painter.drawText(QPointF(cur_px, po_base_px), po.text)
+                h_scale = float(getattr(po, "h_scale", 1.0) or 1.0)
+                ruby_txt = getattr(po, "ruby_text", "") or ""
+                if ruby_txt:
+                    base_w_px = fm.horizontalAdvance(po.text)
+                    base_x_px = cur_px + max(0.0, (adv_px - base_w_px) / 2.0)
+                    painter.drawText(QPointF(base_x_px, po_base_px), po.text)
+                    rt_sz = float(
+                        getattr(po, "ruby_font_size", 0.0) or max(5.0, po.font_size * 0.5)
+                    )
+                    rt_font, rt_fm = self._get_font_and_metrics(po.font_family, rt_sz)
+                    rt_w_px = rt_fm.horizontalAdvance(ruby_txt)
+                    rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
+                    rt_base_px = po_base_px - fm.ascent() - rt_fm.descent()
+                    painter.setFont(rt_font)
+                    painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
+                    painter.setFont(font)
+                elif abs(h_scale - 1.0) > 0.005:
+                    painter.save()
+                    painter.translate(cur_px, po_base_px)
+                    painter.scale(h_scale, 1.0)
+                    painter.drawText(QPointF(0.0, 0.0), po.text)
+                    painter.restore()
+                else:
+                    painter.drawText(QPointF(cur_px, po_base_px), po.text)
                 if should_spell:
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm

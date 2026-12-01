@@ -293,6 +293,9 @@ class RunProperties:
     small_caps: bool = False
     kern: float | None = None
     spacing: float = 0.0
+    w_scale: int = 100  # w:rPr/w:w horizontal text scaling percentage (100 = normal)
+    position: float = 0.0  # w:rPr/w:position vertical offset in pt (positive = raised)
+    vanish: bool = False  # w:rPr/w:vanish hidden text
     lang: str = "en-US"
     lang_ea: str = "zh-CN"
     rtl: bool = False
@@ -305,6 +308,7 @@ class RunProperties:
     font_explicit: bool = field(default=False, repr=False, compare=False)
     font_ea_explicit: bool = field(default=False, repr=False, compare=False)
     font_cs_explicit: bool = field(default=False, repr=False, compare=False)
+    w_scale_explicit: bool = field(default=False, repr=False, compare=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run
     # clears the value inherited from a style.
     # These take part in equality so normalize() keeps such runs apart from unset neighbors.
@@ -314,6 +318,7 @@ class RunProperties:
     i_off: bool = field(default=False, repr=False)
     caps_off: bool = field(default=False, repr=False)
     small_caps_off: bool = field(default=False, repr=False)
+    vanish_off: bool = field(default=False, repr=False)
     # True once sz is assigned after construction (w:sz, the font dialog, the toolbar), so an
     # explicit 12pt still overrides an inherited size — 12.0 above doubles as "unset".
     sz_explicit: bool = field(default=False, repr=False, compare=False)
@@ -468,6 +473,10 @@ class TableProperties:
     w_type: str = "auto"  # "auto", "dxa", "pct"
     ind: float | None = None  # w:tblInd (pt); None = inherit from table style
     borders: dict[str, BorderProperties] = field(default_factory=dict)
+    shd: ShadingProperties = field(default_factory=ShadingProperties)
+    look: dict[str, bool] = field(default_factory=dict)
+    row_band: int = 1
+    col_band: int = 1
     cell_mar: dict[str, float] = field(
         default_factory=lambda: {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
     )
@@ -484,6 +493,8 @@ class RowProperties:
     h_rule: str = "auto"  # "auto", "exact", "atLeast"
     tbl_header: bool = False
     cant_split: bool = False
+    grid_before: int = 0
+    grid_after: int = 0
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 
@@ -497,6 +508,7 @@ class CellProperties:
     grid_span: int = 1
     v_merge: str | None = None  # "restart", "continue", None
     v_align: str = "top"  # "top", "center", "bottom"
+    v_align_explicit: bool = field(default=False, repr=False, compare=False)
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     tc_mar: dict[str, float] = field(default_factory=dict)

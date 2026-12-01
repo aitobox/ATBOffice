@@ -51,10 +51,17 @@ class TextItem(RunItem):
 
 @dataclass
 class TabItem(RunItem):
-    """Inline tab character."""
+    """Inline tab character (or positional tab ``w:ptab``)."""
 
-    def __init__(self, r_pr: RunProperties | None = None) -> None:
+    ptab: dict[str, str] | None = None
+
+    def __init__(
+        self,
+        r_pr: RunProperties | None = None,
+        ptab: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(t="tab", r_pr=r_pr or RunProperties())
+        self.ptab = ptab
 
 
 @dataclass
@@ -122,6 +129,9 @@ class FieldBeginItem(RunItem):
     field_type: str = ""
     instr: str = ""
     locked: bool = False
+    fid: str = ""
+    dirty: bool = False
+    ff_data: dict[str, Any] | None = None
 
     def __init__(
         self,
@@ -129,11 +139,18 @@ class FieldBeginItem(RunItem):
         instr: str = "",
         locked: bool = False,
         r_pr: RunProperties | None = None,
+        *,
+        fid: str = "",
+        dirty: bool = False,
+        ff_data: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(t="fb", r_pr=r_pr or RunProperties())
         self.field_type = field_type
         self.instr = instr
         self.locked = locked
+        self.fid = fid
+        self.dirty = dirty
+        self.ff_data = ff_data
 
 
 @dataclass
@@ -230,6 +247,33 @@ class SdtEndItem(RunItem):
         self.key = key
 
 
+@dataclass
+class RubyItem(RunItem):
+    """East Asian phonetic guide (``w:ruby``): base text with annotation above."""
+
+    base: str = ""
+    rt: str = ""
+    base_r_pr: RunProperties = field(default_factory=RunProperties)
+    rt_r_pr: RunProperties = field(default_factory=RunProperties)
+    pr: dict[str, str] = field(default_factory=dict)
+
+    def __init__(
+        self,
+        base: str = "",
+        rt: str = "",
+        base_r_pr: RunProperties | None = None,
+        rt_r_pr: RunProperties | None = None,
+        pr: dict[str, str] | None = None,
+        r_pr: RunProperties | None = None,
+    ) -> None:
+        super().__init__(t="ruby", r_pr=r_pr or RunProperties())
+        self.base = base
+        self.rt = rt
+        self.base_r_pr = base_r_pr or RunProperties()
+        self.rt_r_pr = rt_r_pr or RunProperties()
+        self.pr = dict(pr) if pr else {}
+
+
 def ilen(item: RunItem) -> int:
     """Character position length of an inline run item."""
     if item.t == "text":
@@ -320,6 +364,8 @@ def plain_text(p: Paragraph, skip_deleted: bool = True) -> str:
                 buf.append("\n")
         elif it.t == "sym":
             buf.append(getattr(it, "char", ""))
+        elif it.t == "ruby":
+            buf.append(getattr(it, "base", ""))
     return "".join(buf)
 
 
