@@ -627,89 +627,107 @@ class CanvasObjectPaintMixin:
         frag_x: float,
         frag_y: float,
     ) -> None:
-        """Paint a table, and recursively its nested tables, at origin (frag_x, frag_y) in pt."""
+        """Paint a table, and recursively its nested tables, at origin (frag_x, frag_y) in pt.
+
+        Renders in three passes (shading -> cell content -> borders) so neighboring
+        cell fills and text never clip or paint over table borders.
+        """
         check_spell = not getattr(self, "_printing", False)
+
+        # Precompute per-cell geometry once for all three passes.
+        cell_entries: list[tuple[Any, Any, QRectF]] = []
         for rl in tl.rows:
             for cl in rl.cells:
                 cell_x_px = page_rect.left() + self.pt_to_px(frag_x + cl.x)
                 cell_y_px = page_rect.top() + self.pt_to_px(frag_y + cl.y)
                 cell_w_px = self.pt_to_px(cl.width)
                 cell_h_px = self.pt_to_px(cl.height)
-                cell_rect = QRectF(cell_x_px, cell_y_px, cell_w_px, cell_h_px)
+                cell_entries.append((rl, cl, QRectF(cell_x_px, cell_y_px, cell_w_px, cell_h_px)))
 
-                # Shading
-                fill_val = getattr(cl.shd, "fill", "auto")
-                if fill_val and fill_val not in ("auto", "clear", "none"):
-                    hex_fill = fill_val if fill_val.startswith("#") else f"#{fill_val}"
-                    painter.fillRect(cell_rect, QColor(hex_fill))
+        # Pass 1: Cell background shading.
+        for _rl, cl, cell_rect in cell_entries:
+            shd = getattr(cl, "shd", None)
+            fill_val = shd.effective_fill() if shd is not None else None
+            if fill_val:
+                hex_fill = fill_val if fill_val.startswith("#") else f"#{fill_val}"
+                painter.fillRect(cell_rect, QColor(hex_fill))
 
-                # Borders
-                bds = getattr(cl, "borders", {}) or {}
-                has_explicit_borders = any(
-                    getattr(b, "val", "none") not in ("none", "nil", "hidden", "", None)
-                    for b in bds.values()
-                )
-                if has_explicit_borders:
-                    top_p = self._get_border_pen(bds.get("top"), self._zoom)
-                    if top_p:
-                        painter.setPen(top_p)
-                        painter.drawLine(
-                            QPointF(cell_rect.left(), cell_rect.top()),
-                            QPointF(cell_rect.right(), cell_rect.top()),
-                        )
-                    bot_p = self._get_border_pen(bds.get("bottom"), self._zoom)
-                    if bot_p:
-                        painter.setPen(bot_p)
-                        painter.drawLine(
-                            QPointF(cell_rect.left(), cell_rect.bottom()),
-                            QPointF(cell_rect.right(), cell_rect.bottom()),
-                        )
-                    left_p = self._get_border_pen(bds.get("left"), self._zoom)
-                    if left_p:
-                        painter.setPen(left_p)
-                        painter.drawLine(
-                            QPointF(cell_rect.left(), cell_rect.top()),
-                            QPointF(cell_rect.left(), cell_rect.bottom()),
-                        )
-                    right_p = self._get_border_pen(bds.get("right"), self._zoom)
-                    if right_p:
-                        painter.setPen(right_p)
-                        painter.drawLine(
-                            QPointF(cell_rect.right(), cell_rect.top()),
-                            QPointF(cell_rect.right(), cell_rect.bottom()),
-                        )
-                else:
-                    # Fallback default subtle table grid boundary
-                    painter.setPen(QPen(QColor(180, 180, 180), 1.0))
-                    painter.drawRect(cell_rect)
+        # Pass 2: Cell text content and nested tables.
+        for rl, cl, cell_rect in cell_entries:
+            mar_l = getattr(cl, "mar_l", 5.4)
+            mar_t = getattr(cl, "mar_t", 0.0)
+            cell_inner_x = frag_x + cl.x + mar_l
+            content_y = frag_y + cl.y + cl.content_offset_y + mar_t
+            clip_cell = getattr(rl.row.tr_pr, "h_rule", "auto") == "exact"
+            if clip_cell:
+                painter.save()
+                painter.setClipRect(cell_rect, Qt.ClipOperation.IntersectClip)
 
-                # Cell text content with margins and multi-paragraph layout
-                mar_l = getattr(cl, "mar_l", 5.4)
-                mar_t = getattr(cl, "mar_t", 0.0)
-                cell_inner_x = frag_x + cl.x + mar_l
-                content_y = frag_y + cl.y + cl.content_offset_y + mar_t
+            for item, item_top in zip(cl.block_layouts, cl.block_tops):
+                if isinstance(item, TableLayout):
+                    # Nested table: recurse, clipped to the parent cell.
+                    painter.save()
+                    painter.setClipRect(cell_rect, Qt.ClipOperation.IntersectClip)
+                    self._paint_table_layout(
+                        painter, page_rect, item, cell_inner_x + item.x, content_y + item_top
+                    )
+                    painter.restore()
+                    continue
+                playout = item
+                p_top = content_y + item_top + playout.effective_space_before
+                for line in playout.lines:
+                    self._paint_line_portions(
+                        painter,
+                        page_rect,
+                        line,
+                        cell_inner_x + line.indent_left,
+                        p_top + line.top,
+                        check_spell=check_spell,
+                    )
 
-                for item, item_top in zip(cl.block_layouts, cl.block_tops):
-                    if isinstance(item, TableLayout):
-                        # Nested table: recurse, clipped to the parent cell.
-                        painter.save()
-                        painter.setClipRect(cell_rect, Qt.ClipOperation.IntersectClip)
-                        self._paint_table_layout(
-                            painter, page_rect, item, cell_inner_x + item.x, content_y + item_top
-                        )
-                        painter.restore()
-                        continue
-                    playout = item
-                    p_top = content_y + item_top + playout.effective_space_before
-                    for line in playout.lines:
-                        self._paint_line_portions(
-                            painter,
-                            page_rect,
-                            line,
-                            cell_inner_x + line.indent_left,
-                            p_top + line.top,
-                            check_spell=check_spell,
-                        )
+            if clip_cell:
+                painter.restore()
+
+        # Pass 3: Cell borders drawn on top of fills and text.
+        for _rl, cl, cell_rect in cell_entries:
+            bds = getattr(cl, "borders", {}) or {}
+            has_explicit_borders = any(
+                getattr(b, "val", "none") not in ("none", "nil", "hidden", "", None)
+                for b in bds.values()
+            )
+            if has_explicit_borders:
+                top_p = self._get_border_pen(bds.get("top"), self._zoom)
+                if top_p:
+                    painter.setPen(top_p)
+                    painter.drawLine(
+                        QPointF(cell_rect.left(), cell_rect.top()),
+                        QPointF(cell_rect.right(), cell_rect.top()),
+                    )
+                bot_p = self._get_border_pen(bds.get("bottom"), self._zoom)
+                if bot_p:
+                    painter.setPen(bot_p)
+                    painter.drawLine(
+                        QPointF(cell_rect.left(), cell_rect.bottom()),
+                        QPointF(cell_rect.right(), cell_rect.bottom()),
+                    )
+                left_p = self._get_border_pen(bds.get("left"), self._zoom)
+                if left_p:
+                    painter.setPen(left_p)
+                    painter.drawLine(
+                        QPointF(cell_rect.left(), cell_rect.top()),
+                        QPointF(cell_rect.left(), cell_rect.bottom()),
+                    )
+                right_p = self._get_border_pen(bds.get("right"), self._zoom)
+                if right_p:
+                    painter.setPen(right_p)
+                    painter.drawLine(
+                        QPointF(cell_rect.right(), cell_rect.top()),
+                        QPointF(cell_rect.right(), cell_rect.bottom()),
+                    )
+            else:
+                # Fallback default subtle table grid boundary
+                painter.setPen(QPen(QColor(180, 180, 180), 1.0))
+                painter.drawRect(cell_rect)
 
     def _paint_hf_edit_overlay(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         body = QRectF(

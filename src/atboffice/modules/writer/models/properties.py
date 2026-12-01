@@ -463,6 +463,7 @@ class TableProperties:
 
     style: str = "TableNormal"
     jc: str = "left"  # "left", "center", "right"
+    jc_explicit: bool = field(default=False, repr=False, compare=False)
     w: float = 0.0
     w_type: str = "auto"  # "auto", "dxa", "pct"
     ind: float | None = None  # w:tblInd (pt); None = inherit from table style
