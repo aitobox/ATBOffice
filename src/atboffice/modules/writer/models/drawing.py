@@ -331,6 +331,8 @@ class ShapeItem(PictureItem):
     v_anchor: str = "t"  # t, ctr, b
     text_color: str | None = None
     children: list[ShapeChild] = field(default_factory=list)
+    text_wrap: str = "square"  # bodyPr/@wrap: "square" wraps at the inset box, "none" never wraps
+    autofit: str = "none"  # "none", "shape" (a:spAutoFit) or "norm" (a:normAutofit)
 
     def __init__(self, **kwargs: Any) -> None:
         own = {
@@ -348,6 +350,8 @@ class ShapeItem(PictureItem):
                 "v_anchor",
                 "text_color",
                 "children",
+                "text_wrap",
+                "autofit",
             )
             if k in kwargs
         }
@@ -365,6 +369,8 @@ class ShapeItem(PictureItem):
         self.v_anchor = own.get("v_anchor", "t") or "t"
         self.text_color = own.get("text_color")
         self.children = list(own.get("children") or [])
+        self.text_wrap = own.get("text_wrap", "square") or "square"
+        self.autofit = own.get("autofit", "none") or "none"
 
     @property
     def is_group(self) -> bool:
