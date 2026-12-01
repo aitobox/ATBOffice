@@ -586,6 +586,20 @@ class DocxWriter:
             num_id = ET.SubElement(num_pr, _w("numId"))
             num_id.set(_w("val"), str(p_pr.num.id))
 
+        if p_pr.borders:
+            bdr_elem = ET.SubElement(p_pr_elem, _w("pBdr"))
+            for side in ("top", "left", "bottom", "right", "between", "bar"):
+                bp = p_pr.borders.get(side)
+                if bp is not None:
+                    b_el = ET.SubElement(bdr_elem, _w(side))
+                    b_el.set(_w("val"), bp.val)
+                    b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
+                    b_el.set(_w("space"), str(int(round(bp.space))))
+                    b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
+        if p_pr.shd is not None:
+            _write_shd(p_pr_elem, p_pr.shd)
+
         if p_pr.tabs:
             tabs_elem = ET.SubElement(p_pr_elem, _w("tabs"))
             for t in sorted(p_pr.tabs, key=lambda x: x.pos):
@@ -997,6 +1011,9 @@ class DocxWriter:
         if r_pr.u and r_pr.u != "none":
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
+
+        if r_pr.shd is not None:
+            _write_shd(r_pr_elem, r_pr.shd)
 
         if r_pr.vert and r_pr.vert != "baseline":
             vert_elem = ET.SubElement(r_pr_elem, _w("vertAlign"))
@@ -1668,6 +1685,16 @@ class DocxWriter:
             self._serialize_block_sequence(cm_el, blocks)
 
         return serialize_xml(root, standalone=True)
+
+
+def _write_shd(parent: ET.Element, shd: Any) -> None:
+    """Append ``w:shd`` for paragraph/run shading, keeping theme attributes."""
+    el = ET.SubElement(parent, _w("shd"))
+    el.set(_w("val"), shd.val or "clear")
+    el.set(_w("color"), _clean_hex(shd.color) or "auto")
+    el.set(_w("fill"), _clean_hex(shd.fill) or "auto")
+    for key, value in (getattr(shd, "theme_attrs", None) or {}).items():
+        el.set(_w(key), value)
 
 
 def write_docx(doc: Document, target: str | Path | io.BytesIO | None = None) -> bytes:

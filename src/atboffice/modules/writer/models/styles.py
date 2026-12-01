@@ -334,6 +334,11 @@ def _merge_p_props_into(
         res.contextual = over.contextual
     if over.snap_to_grid is not None:
         res.snap_to_grid = over.snap_to_grid
+    if over.borders:
+        # Each w:pBdr side inherits on its own.
+        res.borders = {**res.borders, **over.borders}
+    if over.shd is not None:
+        res.shd = over.shd
     if over.keep_next:
         res.keep_next = True
     if over.keep_lines:
@@ -450,6 +455,8 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["vert"] = over.vert
     if over.highlight is not None:
         res_d["highlight"] = over.highlight
+    if over.shd is not None:
+        res_d["shd"] = over.shd
     if over.strike:
         res_d["strike"] = True
         res_d["strike_off"] = False
@@ -620,6 +627,8 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or over.bidi is not None
         or over.contextual is not None
         or over.snap_to_grid is not None
+        or over.borders
+        or over.shd is not None
         or over.keep_next
         or over.keep_lines
         or over.page_break_before
@@ -681,6 +690,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.color != "auto"
         or over.vert != "baseline"
         or over.highlight is not None
+        or over.shd is not None
         or over.strike
         or over.strike_off
         or over.dstrike

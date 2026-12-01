@@ -358,6 +358,9 @@ class CanvasObjectPaintMixin:
         for fb in getattr(hf, "float_boxes", ()):
             self._paint_float_box(painter, page_rect, page, fb)
 
+        self._paint_paragraph_frames(
+            painter, page_rect, hf.fragments, page.body_left, hf.width, hf.y
+        )
         for frag in hf.fragments:
             frag_top = hf.y + frag.top
             if frag.table_layout is not None:

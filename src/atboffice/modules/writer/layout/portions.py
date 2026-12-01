@@ -41,6 +41,7 @@ from atboffice.modules.writer.models.omml import OfficeMathItem
 from atboffice.modules.writer.models.properties import (
     RunProperties,
     SectionProperties,
+    is_dark_color,
 )
 from atboffice.modules.writer.models.styles import (
     merge_r_props,
@@ -564,6 +565,8 @@ class Portion:
     baseline_shift: float = 0.0
     # w:spacing character spacing in points, added after every character (may be negative).
     letter_spacing: float = 0.0
+    # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
+    shading: str | None = None
 
     @property
     def height(self) -> float:
@@ -1016,6 +1019,8 @@ def decompose_paragraph_to_portions(
     portions: list[Portion] = []
     d = doc or Document()
     p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
+    p_shd = getattr(p_pr, "shd", None)
+    para_bg = p_shd.effective_fill() if p_shd is not None else None
     char_offset = 0
     # Sequential fallback counter for footnote/endnote references whose note_id is "0"
     _fn_seq: list[int] = [0]
@@ -1372,6 +1377,16 @@ def decompose_paragraph_to_portions(
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.letter_spacing = r_spacing
                         po.width += r_spacing * len(po.text)
+            run_bg = r_pr.shd.effective_fill() if r_pr.shd is not None else None
+            # Automatic text colour turns white on a dark run or paragraph background.
+            auto_white = r_pr.color in (None, "", "auto") and is_dark_color(run_bg or para_bg)
+            if run_bg or auto_white:
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        if run_bg:
+                            po.shading = run_bg
+                        if auto_white:
+                            po.color = "#FFFFFF"
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
@@ -2213,6 +2228,7 @@ def layout_paragraph(
                 char_offset=pt.char_offset,
                 length=len(head_text),
                 letter_spacing=pt.letter_spacing,
+                shading=pt.shading,
             )
             tail_pt = Portion(
                 type=pt.type,
@@ -2239,6 +2255,7 @@ def layout_paragraph(
                 char_offset=pt.char_offset + len(head_text),
                 length=len(tail_text),
                 letter_spacing=pt.letter_spacing,
+                shading=pt.shading,
             )
             current_portions.append(head_pt)
             current_width += sub_w

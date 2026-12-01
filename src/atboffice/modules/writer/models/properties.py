@@ -221,7 +221,9 @@ class ParagraphProperties:
     outline_level: int | None = None
     tabs: list[TabStop] = field(default_factory=list)
     num: NumberingRef | None = None
+    # w:pBdr sides (top, left, bottom, right, between, bar) -> BorderProperties
     borders: dict[str, Any] = field(default_factory=dict)
+    shd: ShadingProperties | None = None
     frame_pr: dict[str, str] | None = None
     bidi: bool | None = None
     # w:contextualSpacing: no space between paragraphs of the same style (None = unset)
@@ -284,6 +286,7 @@ class RunProperties:
     color: str = "auto"  # "RRGGBB" or "auto"
     vert: str = "baseline"  # "baseline", "superscript", "subscript"
     highlight: str | None = None
+    shd: ShadingProperties | None = None
     strike: bool = False
     dstrike: bool = False
     caps: bool = False
@@ -384,19 +387,74 @@ class BorderProperties:
 
 @dataclass
 class ShadingProperties:
-    """Table / Cell background shading properties."""
+    """Background shading (w:shd) of a table cell, paragraph or run."""
 
     val: str = "clear"
     color: str = "auto"
     fill: str = "auto"
+    # Theme attributes (themeFill, themeFillTint, ...) kept verbatim for round-trip.
+    theme_attrs: dict[str, str] = field(default_factory=dict)
 
     def get(self, key: str, default: Any = None) -> Any:
         return getattr(self, key, default)
+
+    def effective_fill(self) -> str | None:
+        """Painted background as ``#RRGGBB``, or None when the shading is transparent.
+
+        ``clear`` shows the fill, ``solid`` the pattern colour, and ``pctN`` blends the
+        pattern colour over the fill by N percent (auto pattern = black, auto fill = white).
+        Other patterns are approximated by their fill.
+        """
+        val = (self.val or "clear").lower()
+        if val in ("nil", "none"):
+            return None
+        fill = _hex_or_none(self.fill)
+        if val == "clear":
+            return fill
+        pattern = _hex_or_none(self.color) or "#000000"
+        if val == "solid":
+            return pattern
+        if val.startswith("pct"):
+            try:
+                pct = max(0.0, min(100.0, float(val[3:]))) / 100.0
+            except ValueError:
+                return fill
+            return _blend(pattern, fill or "#FFFFFF", pct)
+        return fill
 
     def __getitem__(self, key: str) -> Any:
         if hasattr(self, key):
             return getattr(self, key)
         raise KeyError(key)
+
+
+def _hex_or_none(value: str | None) -> str | None:
+    if not value or value.lower() == "auto":
+        return None
+    v = value.lstrip("#")
+    if len(v) != 6:
+        return None
+    try:
+        int(v, 16)
+    except ValueError:
+        return None
+    return f"#{v.upper()}"
+
+
+def _blend(top: str, base: str, amount: float) -> str:
+    t = [int(top[i : i + 2], 16) for i in (1, 3, 5)]
+    b = [int(base[i : i + 2], 16) for i in (1, 3, 5)]
+    mixed = [round(bc + (tc - bc) * amount) for tc, bc in zip(t, b)]
+    return "#" + "".join(f"{c:02X}" for c in mixed)
+
+
+def is_dark_color(hex_color: str | None) -> bool:
+    """True when ``#RRGGBB`` is dark enough that automatic text turns white (Word rule)."""
+    h = _hex_or_none(hex_color)
+    if h is None:
+        return False
+    r, g, b = (int(h[i : i + 2], 16) for i in (1, 3, 5))
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128
 
 
 @dataclass
