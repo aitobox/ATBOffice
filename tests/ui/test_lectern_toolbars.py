@@ -165,6 +165,35 @@ def test_contextual_toolbar_visibility(qtbot) -> None:
     assert win.toolbars["outlining"].isVisible()
 
 
+def test_context_menu_toggle_persists_across_context_updates(qtbot) -> None:
+    """Toggling toolbars via Qt's context menu or toggle_tables_toolbar persists."""
+    win = LecternWindow()
+    qtbot.addWidget(win)
+    win.show()
+
+    draw_tb = win.toolbars["drawing"]
+    std_tb = win.toolbars["standard"]
+    tables_tb = win.toolbars["tables"]
+
+    assert draw_tb.isVisible()
+    assert std_tb.isVisible()
+    assert not tables_tb.isVisible()
+
+    draw_tb.toggleViewAction().trigger()
+    std_tb.toggleViewAction().trigger()
+    assert win.toolbar_modes["drawing"] is False
+    assert win.toolbar_modes["standard"] is False
+
+    win.update_context_toolbars({"is_picture": True})
+    assert not draw_tb.isVisible()
+    assert not std_tb.isVisible()
+
+    win.toggle_tables_toolbar()
+    assert win.toolbar_modes["tables"] is True
+    win.update_context_toolbars({"is_table": False})
+    assert tables_tb.isVisible()
+
+
 def test_retranslate_ui(qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)

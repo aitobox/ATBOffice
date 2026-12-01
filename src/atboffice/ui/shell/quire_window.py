@@ -1435,6 +1435,7 @@ class QuireWindow(BaseOfficeWindow):
 
         # Apply initial contextual visibility
         self.update_context_toolbars({})
+        self.connect_toolbar_toggle_actions()
 
         # Wire special widgets (combos, color pickers, dropdown menus)
         self._wire_toolbar_widgets()
@@ -1627,8 +1628,9 @@ class QuireWindow(BaseOfficeWindow):
 
             if self.is_ribbon_mode():
                 self._classic_toolbar_visibility[name] = target_visible
-                tb.setVisible(False)
-            else:
+                if not tb.isHidden():
+                    tb.setVisible(False)
+            elif tb.isHidden() == target_visible:
                 tb.setVisible(target_visible)
 
         ribbon = getattr(self, "_ribbon_bar", None)

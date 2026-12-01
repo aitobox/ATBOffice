@@ -8,9 +8,18 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QHoverEvent, QIcon, QPainter, QPaintEvent
-from PySide6.QtWidgets import QMenu, QToolBar, QWidget
+from PySide6.QtCore import QEvent, QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QColor,
+    QHoverEvent,
+    QIcon,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+)
+from PySide6.QtWidgets import QMenu, QStyle, QStyleOptionToolBar, QToolBar, QWidget
 
 from atboffice.platform.cursors import handle_toolbar_hover_move
 from atboffice.ui.components.toolbar_buttons import (
@@ -103,6 +112,8 @@ class OfficeToolBarSeparator(QWidget):
 class OfficeToolBar(QToolBar):
     """Office 2003 styled toolbar with custom dotted grip handle and mnemonic actions."""
 
+    user_closed = Signal()
+
     def __init__(self, title: str = "", parent: QWidget | None = None) -> None:
         super().__init__(title, parent)
         self.setObjectName(f"OfficeToolBar_{title}")
@@ -132,12 +143,85 @@ class OfficeToolBar(QToolBar):
         if hasattr(self, "grip_handle"):
             self.grip_handle.setVisible(movable)
 
+    def drag_handle_rect(self) -> QRect:
+        """Return the full leftmost drag handle area including the visible dotted grip.
+
+        Qt's ``QToolBar`` only treats ``SE_ToolBarHandle`` as draggable, whereas
+        ``OfficeToolBar`` renders its visible ``DottedGrip`` widget immediately
+        beside ``SE_ToolBarHandle``. Unifying both (plus the leading border
+        padding up to the grip) makes clicking directly on the dotted grip float
+        and drag the toolbar reliably.
+        """
+        opt = QStyleOptionToolBar()
+        self.initStyleOption(opt)
+        handle_rect = self.style().subElementRect(QStyle.SubElement.SE_ToolBarHandle, opt, self)
+        if not self.isMovable() or self.isFloating():
+            return handle_rect
+        rect = QRect(handle_rect)
+        if hasattr(self, "grip_handle") and self.grip_handle.isVisible():
+            rect = rect.united(self.grip_handle.geometry())
+        if rect.isValid():
+            if self.orientation() == Qt.Orientation.Horizontal:
+                rect.setLeft(0)
+                rect.setTop(0)
+                rect.setBottom(max(rect.bottom(), self.height() - 1))
+            else:
+                rect.setLeft(0)
+                rect.setTop(0)
+                rect.setRight(max(rect.right(), self.width() - 1))
+        return rect
+
     def event(self, event: QEvent) -> bool:
-        """Guard macOS HoverMove on QToolBar so Qt never sets SizeAllCursor."""
+        """Handle macOS HoverMove cursor guard and remap grip clicks into Qt's handle."""
         if event.type() == QEvent.Type.HoverMove and isinstance(event, QHoverEvent):
             if handle_toolbar_hover_move(self, event):
                 return QWidget.event(self, event)
+            if self.isMovable() and not self.isFloating():
+                pos = event.position().toPoint()
+                if self.drag_handle_rect().contains(pos):
+                    self.setCursor(Qt.CursorShape.SizeAllCursor)
+                    return QWidget.event(self, event)
+        elif (
+            event.type() == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.LeftButton
+            and self.isMovable()
+            and not self.isFloating()
+        ):
+            opt = QStyleOptionToolBar()
+            self.initStyleOption(opt)
+            native_handle = self.style().subElementRect(
+                QStyle.SubElement.SE_ToolBarHandle, opt, self
+            )
+            pos = event.position().toPoint()
+            if (
+                native_handle.isValid()
+                and not native_handle.contains(pos)
+                and self.drag_handle_rect().contains(pos)
+            ):
+                clamped = QPointF(
+                    float(max(native_handle.left(), min(pos.x(), native_handle.right()))),
+                    float(max(native_handle.top(), min(pos.y(), native_handle.bottom()))),
+                )
+                remapped = QMouseEvent(
+                    event.type(),
+                    clamped,
+                    event.scenePosition(),
+                    event.globalPosition(),
+                    event.button(),
+                    event.buttons(),
+                    event.modifiers(),
+                )
+                handled = super().event(remapped)
+                if remapped.isAccepted():
+                    event.accept()
+                return handled
         return super().event(event)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Notify the owning window when a floating toolbar is closed by the user."""
+        self.user_closed.emit()
+        super().closeEvent(event)
 
     def add_office_action(
         self,

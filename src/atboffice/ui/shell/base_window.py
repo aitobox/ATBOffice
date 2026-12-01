@@ -214,6 +214,40 @@ class BaseOfficeWindow(QMainWindow):
         """Subclass hook returning the editor's declarative ``RibbonSpec``."""
         return None
 
+    def connect_toolbar_toggle_actions(self) -> None:
+        """Keep ``toolbar_modes`` in sync with Qt toolbar context menu and close events.
+
+        ``QMainWindow.createPopupMenu()`` uses each toolbar's ``toggleViewAction()``,
+        which toggles ``QToolBar.setVisible()`` directly without updating
+        ``toolbar_modes``. Syncing ``triggered`` (and floating-toolbar ``user_closed``)
+        into ``set_toolbar_mode()`` prevents subsequent ``update_context_toolbars()``
+        refreshes from reverting the user's choice.
+        """
+        toolbars = getattr(self, "toolbars", None)
+        set_mode = getattr(self, "set_toolbar_mode", None)
+        if not isinstance(toolbars, dict) or not callable(set_mode):
+            return
+        for name, tb in toolbars.items():
+            action = tb.toggleViewAction()
+            action.triggered.connect(
+                lambda checked=False, tb_name=name: self._on_user_toolbar_toggled(
+                    tb_name, bool(checked)
+                )
+            )
+            user_closed = getattr(tb, "user_closed", None)
+            if user_closed is not None:
+                user_closed.connect(
+                    lambda tb_name=name: self._on_user_toolbar_toggled(tb_name, False)
+                )
+
+    def _on_user_toolbar_toggled(self, name: str, visible: bool) -> None:
+        """Persist a user-initiated toolbar toggle into ``toolbar_modes``."""
+        if getattr(self, "_is_closed", False):
+            return
+        set_mode = getattr(self, "set_toolbar_mode", None)
+        if callable(set_mode):
+            set_mode(name, visible)
+
     def _sync_theme_chrome(self, theme_key: str) -> None:
         """Switch between classic toolbars and the lazily constructed Paper 2016 Ribbon."""
         key = normalize_theme(theme_key)
