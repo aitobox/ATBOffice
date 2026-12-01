@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
+### Fixed
+- **Quire (documents)**:
+  - Unified caret, screen DPI, and line visual geometry (Epic #470 / #489, fixes #471, #472, #473, #474; `9734929`).
+  - Improved header/footer layout, style inheritance, and paragraph decoration parity (Epic #475 / #490, fixes #476, #477, #478, #479; `0ec53d7`).
+  - Improved table rendering fidelity and multi-section pagination parity (Epic #480 / #491, fixes #481, #482, #483; `8223d91`).
+  - Improved advanced OOXML layout and visual polish parity (Epic #484 / #492, fixes #485, #486, #487, #488; `4fb1539`).
+- **UI**:
+  - Made the suite "Classic" theme card apply Luna blue (`a003a68`).
+  - Synced toolbar context-menu visibility and expanded grip drag area (`c6f703e`).
+
 ## [0.6.0] - 2026-11-30
 
 ### Added
@@ -189,7 +201,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/aitobox/ATBOffice/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/aitobox/ATBOffice/compare/v0.3.0...v0.4.0
