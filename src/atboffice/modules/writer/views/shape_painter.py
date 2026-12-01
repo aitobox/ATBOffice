@@ -92,6 +92,10 @@ def outline_pen(line: Any, scale: float) -> QPen:
     return pen
 
 
+# Container width used to measure text that must not wrap (bodyPr wrap="none").
+_NO_WRAP_WIDTH = 100000.0
+
+
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     """Lay out the text box story inside the shape insets, honoring the vertical anchor.
 
@@ -99,7 +103,13 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     """
     if shape.story is None or not shape.story.blocks:
         return []
-    key = (round(shape.width, 2), round(shape.height, 2), tuple(shape.insets), shape.v_anchor)
+    key = (
+        round(shape.width, 2),
+        round(shape.height, 2),
+        tuple(shape.insets),
+        shape.v_anchor,
+        shape.text_wrap,
+    )
     cached = getattr(shape, "_text_layout_cache", None)
     if cached is not None and cached[0] == key:
         return cached[1]
@@ -115,16 +125,26 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     for i, block in enumerate(shape.story.blocks):
         try:
             if isinstance(block, Paragraph):
+                para_w = avail_w
+                if shape.text_wrap == "none":
+                    # bodyPr wrap="none": lines never break; measure their natural width first.
+                    probe = layout_paragraph(p=block, container_width=_NO_WRAP_WIDTH, doc=doc)
+                    natural = max((ln.width for ln in probe.lines), default=0.0)
+                    para_w = max(avail_w, natural + 0.01)
                 pl = layout_paragraph(
                     p=block,
-                    container_width=avail_w,
+                    container_width=para_w,
                     doc=doc,
                     prev_paragraph=prev,
                     is_page_top=i == 0,
                 )
                 y += pl.effective_space_before if i else 0.0
+                overflow = para_w - avail_w
                 for line in pl.lines:
-                    blocks.append(TextBlock("line", line, left + line.indent_left, y + line.top))
+                    # Overflowing unwrapped text grows from the alignment point, as in Word.
+                    shift = {"center": overflow / 2.0, "right": overflow}.get(line.jc, 0.0)
+                    x = left + line.indent_left - shift
+                    blocks.append(TextBlock("line", line, x, y + line.top))
                 y += pl.height + pl.space_after
                 prev = block
             elif getattr(block, "rows", None) is not None:

@@ -1549,6 +1549,12 @@ class DocxWriter:
         body_pr.set("rIns", _pt_to_emu(insets[2]))
         body_pr.set("bIns", _pt_to_emu(insets[3]))
         body_pr.set("anchor", item.v_anchor or "t")
+        if item.text_wrap == "none":
+            body_pr.set("wrap", "none")
+        if item.autofit == "shape":
+            ET.SubElement(body_pr, _a("spAutoFit"))
+        elif item.autofit == "norm":
+            ET.SubElement(body_pr, _a("normAutofit"))
 
         return drawing_el
 
