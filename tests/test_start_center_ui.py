@@ -443,6 +443,44 @@ def test_suite_theme_dialog_cards_and_switching(qtbot):
         settings.set_value("theme/active_theme", prev_theme)
 
 
+def test_suite_classic_card_applies_luna_blue_not_windows_classic(qtbot):
+    """The "Classic" suite card ("classic blue toolbars") must apply Luna blue.
+
+    Regression: it stored the "classic" key, which is the grey Windows 2000 look.
+    Since editor windows started honouring the saved theme (v0.6.0), every window
+    opened grey after picking "Classic".
+    """
+    from atboffice.core.settings import get_app_settings
+    from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
+
+    settings = get_app_settings()
+    prev_theme = settings.get_value("theme/active_theme", "blue")
+    try:
+        settings.set_value("theme/active_theme", "paper")
+        dlg = SuiteThemeDialog()
+        qtbot.addWidget(dlg)
+        dlg._on_card_selected("classic")
+        assert dlg.cards["classic"].is_selected is True
+        assert settings.get_value("theme/active_theme") == "blue"
+
+        # A Luna variant picked elsewhere (silver/olive) is kept by the Classic card.
+        settings.set_value("theme/active_theme", "silver")
+        dlg = SuiteThemeDialog()
+        qtbot.addWidget(dlg)
+        assert dlg.cards["classic"].is_selected is True
+        dlg._on_card_selected("classic")
+        assert settings.get_value("theme/active_theme") == "silver"
+
+        settings.set_value("theme/active_theme", "paper")
+        suite_dlg = ThemeDialog(mode="suite")
+        qtbot.addWidget(suite_dlg)
+        suite_dlg._on_card_selected("classic")
+        suite_dlg._on_accept()
+        assert settings.get_value("theme/active_theme") == "blue"
+    finally:
+        settings.set_value("theme/active_theme", prev_theme)
+
+
 def test_update_dialog_init_and_actions(qtbot):
     """Verify UpdateDialog release notes display and download action."""
     from atboffice.core.updater import VersionInfo

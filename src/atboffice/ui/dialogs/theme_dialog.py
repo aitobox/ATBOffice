@@ -231,7 +231,9 @@ class ThemeDialog(QDialog):
             for t_key, t_title, t_desc, layout_type in SUITE_THEMES:
                 card = SuiteThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), layout_type, self)
                 card.clicked.connect(self._on_card_selected)
-                if t_key == self.selected_theme:
+                if t_key == self.selected_theme or (
+                    t_key == "classic" and self.selected_theme in _LUNA_THEMES
+                ):
                     card.set_selected(True)
                 self.cards[t_key] = card
                 cards_layout.addWidget(card)
@@ -307,9 +309,11 @@ class ThemeDialog(QDialog):
             apply_theme_globally(self.initial_theme)
 
     def _on_card_selected(self, theme_key: str) -> None:
-        self.selected_theme = theme_key
         for k, card in self.cards.items():
             card.set_selected(k == theme_key)
+        if self.mode == "suite":
+            theme_key = suite_card_theme(theme_key, self.initial_theme)
+        self.selected_theme = theme_key
 
         if self.live_preview:
             apply_theme_globally(theme_key)
@@ -377,6 +381,20 @@ SUITE_THEMES: list[tuple[str, str, str, str]] = [
         "ribbon",
     ),
 ]
+
+_LUNA_THEMES = ("blue", "silver", "olive")
+
+
+def suite_card_theme(card_key: str, current_theme: str | None) -> str:
+    """The theme key a Suite card applies.
+
+    The "Classic" card is the Office 2003 Luna look, not the grey Windows 2000
+    "classic" theme: it keeps the current Luna variant and otherwise uses Luna blue.
+    """
+    if card_key != "classic":
+        return card_key
+    current = (current_theme or "").lower().strip()
+    return current if current in _LUNA_THEMES else "blue"
 
 
 class SuiteThemePreviewCanvas(QWidget):
@@ -629,8 +647,9 @@ class SuiteThemeDialog(QDialog):
         self.selected_theme = theme_key
         for k, card in self.cards.items():
             card.set_selected(k == theme_key)
-        self.settings.set_value("theme/active_theme", theme_key)
-        apply_theme_globally(theme_key)
+        applied = suite_card_theme(theme_key, self.initial_theme)
+        self.settings.set_value("theme/active_theme", applied)
+        apply_theme_globally(applied)
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(safe_tr("主题 — ATBOffice"))
