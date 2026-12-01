@@ -42,9 +42,9 @@ def default_ruler_unit(
 
     if locale is None:
         try:
-            from atboffice.core.settings import get_settings_manager
+            from atboffice.core.settings import get_app_settings
 
-            saved = get_settings_manager().get_value("writer/ruler_unit", None)
+            saved = get_app_settings().get_value("writer/ruler_unit", None)
             if saved is not None and str(saved).strip():
                 return default_ruler_unit(locale="", explicit_unit=str(saved))
         except Exception:

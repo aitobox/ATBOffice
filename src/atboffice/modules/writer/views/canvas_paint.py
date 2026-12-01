@@ -273,9 +273,11 @@ class CanvasPaintMixin:
 
         arm = max(6.0, 14.0 * float(getattr(self, "_zoom", 1.0) or 1.0))
         try:
-            from atboffice.ui.styles.luna_2003 import current_tokens
+            from atboffice.core.settings import get_app_settings
+            from atboffice.ui.styles.luna_2003 import theme_tokens
 
-            crop_color = QColor(current_tokens().tb_border)
+            theme_name = get_app_settings().get_value("ui/theme", "blue")
+            crop_color = QColor(theme_tokens(theme_name).tb_border)
             if not crop_color.isValid():
                 crop_color = QColor(COLOR_PAGE_BORDER)
             crop_color.setAlpha(150)
