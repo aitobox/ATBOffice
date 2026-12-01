@@ -2156,6 +2156,20 @@ def layout_paragraph(
                         roll_back += 1
                     else:
                         break
+            # Kinsoku Shori: do not strand forbidden line-end characters (e.g. （ 《 「 “)
+            # at the end of a wrapped line; pull them onto the next line with the following text.
+            if roll_back < len(current_portions):
+                rem_len = len(current_portions) - roll_back
+                for i in range(rem_len - 1, -1, -1):
+                    prev = current_portions[i]
+                    if (
+                        prev.type is PortionType.TEXT
+                        and prev.text
+                        and prev.text[-1] in FORBIDDEN_LINE_ENDS
+                    ):
+                        roll_back += 1
+                    else:
+                        break
             if 0 < roll_back < len(current_portions):
                 current_portions = current_portions[:-roll_back]
                 lines.append(finalize_line(is_last=False, is_hard=False))

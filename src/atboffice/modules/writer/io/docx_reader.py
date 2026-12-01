@@ -1508,6 +1508,22 @@ class DocxReader:
                 if tag in _ON_OFF_SETTINGS:
                     # ST_OnOff: an omitted w:val means on; "0"/"false"/"off" mean off.
                     settings[tag] = val is None or val not in ("0", "false", "off")
+                elif tag == "compat":
+                    compat_ver: int | None = None
+                    for cs in child:
+                        cs_tag = l_cache.get(cs.tag)
+                        if cs_tag is None:
+                            cs_tag = _local_tag_str(cs.tag)
+                        if cs_tag == "compatSetting":
+                            cs_name = _get_w_attr(cs, "name", _W_NAME)
+                            if cs_name == "compatibilityMode":
+                                cs_val = _get_w_attr(cs, "val", _W_VAL)
+                                if cs_val:
+                                    try:
+                                        compat_ver = int(cs_val)
+                                    except ValueError:
+                                        pass
+                    settings["compat"] = compat_ver if compat_ver is not None else True
                 else:
                     settings[tag] = val if val is not None else True
             self.doc.settings = settings
