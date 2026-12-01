@@ -765,6 +765,29 @@ def _parse_cell_mar(mar_elem: ET.Element) -> dict[str, float]:
     return margins
 
 
+def _parse_tbl_width(raw_w: str | None, w_type: str) -> float:
+    """Parse OOXML w:tblW / w:tcW value respecting type ('pct' vs 'dxa'/'auto').
+
+    For ``type="pct"``, OOXML stores width in fiftieths of a percent (5000 = 100%),
+    or occasionally as a trailing-percent string like ``"100%"`` (normalized to 5000.0).
+    For ``dxa`` (and other lengths), values are twips converted to points.
+    """
+    if not raw_w:
+        return 0.0
+    if w_type == "pct":
+        s = str(raw_w).strip()
+        if s.endswith("%"):
+            try:
+                return float(s[:-1]) * 50.0
+            except ValueError:
+                return 0.0
+        try:
+            return float(s)
+        except ValueError:
+            return 0.0
+    return _twips_to_pt(raw_w)
+
+
 def _parse_tbl_ind_elem(ind_elem: ET.Element) -> float | None:
     """Parse a single w:tblInd element into points, or None if not dxa."""
     attrs = _local_attrs(ind_elem)
@@ -1074,12 +1097,13 @@ class DocxReader:
             p_pr = self._parse_p_pr(p_pr_elem) if p_pr_elem is not None else None
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else None
 
-            # Table style tblPr: borders, indent, and cell margins (resolved along basedOn)
+            # Table style tblPr: borders, indent, jc, and cell margins (resolved along basedOn)
             style_tbl_pr: dict[str, Any] = {}
             if s_type == "table" and st_tbl_pr_elem is not None:
                 st_bds_elem = None
                 st_ind_elem = None
                 st_mar_elem = None
+                st_jc_elem = None
                 for child in st_tbl_pr_elem:
                     ctag = child.tag
                     local = w_cache.get(ctag)
@@ -1091,6 +1115,8 @@ class DocxReader:
                         st_ind_elem = child
                     elif local == "tblCellMar" and st_mar_elem is None:
                         st_mar_elem = child
+                    elif local == "jc" and st_jc_elem is None:
+                        st_jc_elem = child
                 if st_bds_elem is not None:
                     style_tbl_pr["borders"] = _parse_border_set(st_bds_elem, _TBL_BORDER_SIDES)
                 if st_ind_elem is not None:
@@ -1101,6 +1127,10 @@ class DocxReader:
                     st_mar = _parse_cell_mar(st_mar_elem)
                     if st_mar:
                         style_tbl_pr["cell_mar"] = st_mar
+                if st_jc_elem is not None:
+                    st_jc = _get_w_attr(st_jc_elem, "val", _W_VAL)
+                    if st_jc:
+                        style_tbl_pr["jc"] = st_jc
 
             styles[s_id] = Style(
                 id=s_id,
@@ -1478,6 +1508,22 @@ class DocxReader:
                 if tag in _ON_OFF_SETTINGS:
                     # ST_OnOff: an omitted w:val means on; "0"/"false"/"off" mean off.
                     settings[tag] = val is None or val not in ("0", "false", "off")
+                elif tag == "compat":
+                    compat_ver: int | None = None
+                    for cs in child:
+                        cs_tag = l_cache.get(cs.tag)
+                        if cs_tag is None:
+                            cs_tag = _local_tag_str(cs.tag)
+                        if cs_tag == "compatSetting":
+                            cs_name = _get_w_attr(cs, "name", _W_NAME)
+                            if cs_name == "compatibilityMode":
+                                cs_val = _get_w_attr(cs, "val", _W_VAL)
+                                if cs_val:
+                                    try:
+                                        compat_ver = int(cs_val)
+                                    except ValueError:
+                                        pass
+                    settings["compat"] = compat_ver if compat_ver is not None else True
                 else:
                     settings[tag] = val if val is not None else True
             self.doc.settings = settings
@@ -2342,10 +2388,11 @@ class DocxReader:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")
             if jc_elem is not None:
                 tbl_pr.jc = _get_w_attr(jc_elem, "val", _W_VAL, "left")
+                tbl_pr.jc_explicit = True
             if w_elem is not None:
                 w_attrs = _local_attrs(w_elem)
                 tbl_pr.w_type = w_attrs.get("type", "auto")
-                tbl_pr.w = _twips_to_pt(w_attrs.get("w", "0"))
+                tbl_pr.w = _parse_tbl_width(w_attrs.get("w", "0"), tbl_pr.w_type)
             if tbl_cell_mar_elem is not None:
                 cell_mar = _parse_cell_mar(tbl_cell_mar_elem)
                 if cell_mar:
@@ -2494,8 +2541,8 @@ class DocxReader:
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)
-                        tc_pr.w = _twips_to_pt(w_attrs.get("w", "0"))
                         tc_pr.w_type = w_attrs.get("type", "dxa")
+                        tc_pr.w = _parse_tbl_width(w_attrs.get("w", "0"), tc_pr.w_type)
                     if gs_elem is not None:
                         tc_pr.grid_span = int(_get_w_attr(gs_elem, "val", _W_VAL, "1") or "1")
                     if vm_elem is not None:
@@ -2512,21 +2559,7 @@ class DocxReader:
                             fill=f"#{fill.upper()}" if fill and fill.lower() != "auto" else "auto",
                         )
                     if tc_mar_elem is not None:
-                        tc_mar: dict[str, float] = {}
-                        for mar_child in tc_mar_elem:
-                            mtag = mar_child.tag
-                            mlocal = w_cache.get(mtag)
-                            if mlocal is None:
-                                mlocal = _w_local_tag(mtag)
-                            if mlocal == "top" and "t" not in tc_mar:
-                                tc_mar["t"] = _twips_to_pt(_get_w_attr(mar_child, "w", _W_W, "0"))
-                            elif mlocal == "bottom" and "b" not in tc_mar:
-                                tc_mar["b"] = _twips_to_pt(_get_w_attr(mar_child, "w", _W_W, "0"))
-                            elif mlocal == "left" and "l" not in tc_mar:
-                                tc_mar["l"] = _twips_to_pt(_get_w_attr(mar_child, "w", _W_W, "0"))
-                            elif mlocal == "right" and "r" not in tc_mar:
-                                tc_mar["r"] = _twips_to_pt(_get_w_attr(mar_child, "w", _W_W, "0"))
-                        tc_pr.tc_mar = tc_mar
+                        tc_pr.tc_mar = _parse_cell_mar(tc_mar_elem)
                     if tc_bds_elem is not None:
                         tc_pr.borders = _parse_border_set(tc_bds_elem, _CELL_BORDER_SIDES)
 

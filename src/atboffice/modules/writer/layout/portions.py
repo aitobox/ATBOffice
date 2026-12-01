@@ -1020,7 +1020,9 @@ def decompose_paragraph_to_portions(
     d = doc or Document()
     p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
     p_shd = getattr(p_pr, "shd", None)
-    para_bg = p_shd.effective_fill() if p_shd is not None else None
+    para_bg = (p_shd.effective_fill() if p_shd is not None else None) or (
+        table_context.get("cell_bg") if table_context else None
+    )
     char_offset = 0
     # Sequential fallback counter for footnote/endnote references whose note_id is "0"
     _fn_seq: list[int] = [0]
@@ -2150,6 +2152,20 @@ def layout_paragraph(
                         prev.type is PortionType.TEXT
                         and prev.text
                         and not is_cjk_char(prev.text[-1])
+                    ):
+                        roll_back += 1
+                    else:
+                        break
+            # Kinsoku Shori: do not strand forbidden line-end characters (e.g. （ 《 「 “)
+            # at the end of a wrapped line; pull them onto the next line with the following text.
+            if roll_back < len(current_portions):
+                rem_len = len(current_portions) - roll_back
+                for i in range(rem_len - 1, -1, -1):
+                    prev = current_portions[i]
+                    if (
+                        prev.type is PortionType.TEXT
+                        and prev.text
+                        and prev.text[-1] in FORBIDDEN_LINE_ENDS
                     ):
                         roll_back += 1
                     else:

@@ -145,7 +145,7 @@ class CanvasInputMixin:
                         if frag.table_layout is None:
                             continue
                         tl = frag.table_layout
-                        frag_x = page.body_left + col.left
+                        frag_x = page.body_left + col.left + tl.x
                         frag_y = page.body_top + col.top + frag.top
 
                         frag_vp_top = page_vp_top + self.pt_to_px(frag_y)

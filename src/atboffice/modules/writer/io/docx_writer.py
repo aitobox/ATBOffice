@@ -1041,7 +1041,12 @@ class DocxWriter:
 
         if tbl.tbl_pr.w:
             w_elem = ET.SubElement(tbl_pr_elem, _w("tblW"))
-            w_elem.set(_w("w"), str(pt_to_dxa(tbl.tbl_pr.w)))
+            w_val = (
+                str(int(round(tbl.tbl_pr.w)))
+                if tbl.tbl_pr.w_type == "pct"
+                else str(pt_to_dxa(tbl.tbl_pr.w))
+            )
+            w_elem.set(_w("w"), w_val)
             w_elem.set(_w("type"), tbl.tbl_pr.w_type)
 
         # Table Indent (w:tblInd)
@@ -1138,7 +1143,12 @@ class DocxWriter:
 
                 if tc_pr.w:
                     tc_w = ET.SubElement(tc_pr_elem, _w("tcW"))
-                    tc_w.set(_w("w"), str(pt_to_dxa(tc_pr.w)))
+                    tc_w_val = (
+                        str(int(round(tc_pr.w)))
+                        if tc_pr.w_type == "pct"
+                        else str(pt_to_dxa(tc_pr.w))
+                    )
+                    tc_w.set(_w("w"), tc_w_val)
                     tc_w.set(_w("type"), tc_pr.w_type)
 
                 if tc_pr.grid_span > 1:
