@@ -472,6 +472,8 @@ class FontDialog(QDialog):
         st_idx = self.combo_style.currentIndex()
         res.b = st_idx in (2, 3)
         res.i = st_idx in (1, 3)
+        res.b_off = not res.b and (self.props.b or self.props.b_off)
+        res.i_off = not res.i and (self.props.i or self.props.i_off)
 
         # Size
         data_sz = self.combo_size.currentData()
@@ -502,6 +504,10 @@ class FontDialog(QDialog):
 
         res.small_caps = self.check_small_caps.isChecked()
         res.caps = self.check_all_caps.isChecked()
+        res.small_caps_off = not res.small_caps and (
+            self.props.small_caps or self.props.small_caps_off
+        )
+        res.caps_off = not res.caps and (self.props.caps or self.props.caps_off)
 
         # Spacing
         sp_type = self.combo_spacing.currentData()

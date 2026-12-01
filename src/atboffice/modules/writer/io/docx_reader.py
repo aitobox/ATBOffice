@@ -1812,6 +1812,7 @@ class DocxReader:
         ind: IndentProperties | None = None
         keep_next = False
         contextual: bool | None = None
+        snap_to_grid: bool | None = None
         keep_lines = False
         page_break_before = False
         frame_pr: dict[str, str] | None = None
@@ -1994,6 +1995,8 @@ class DocxReader:
                 bidi = _bool_val(child, True)
             elif tag == "contextualSpacing":
                 contextual = _bool_val(child, True)
+            elif tag == "snapToGrid":
+                snap_to_grid = _bool_val(child, True)
             elif tag == "pageBreakBefore":
                 page_break_before = _bool_val(child, True)
             elif tag == "framePr":
@@ -2024,6 +2027,7 @@ class DocxReader:
             frame_pr=frame_pr,
             bidi=bidi,
             contextual=contextual,
+            snap_to_grid=snap_to_grid,
             jc_explicit=jc_explicit,
         )
         return p_pr, r_pr_elem, sect_elem
@@ -2088,7 +2092,9 @@ class DocxReader:
                 if ea_lang:
                     d["lang_ea"] = ea_lang
             elif tag == "b":
-                d["b"] = _bool_val(child, True)
+                b_val = _bool_val(child, True)
+                d["b"] = b_val
+                d["b_off"] = not b_val
             elif tag == "color":
                 c_val = _get_w_attr(child, "val", _W_VAL)
                 if c_val:
@@ -2096,7 +2102,9 @@ class DocxReader:
             elif tag == "rStyle":
                 d["style"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "i":
-                d["i"] = _bool_val(child, True)
+                i_val = _bool_val(child, True)
+                d["i"] = i_val
+                d["i_off"] = not i_val
             elif tag == "u":
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
@@ -2115,9 +2123,13 @@ class DocxReader:
                 d["dstrike"] = ds_val
                 d["dstrike_off"] = not ds_val
             elif tag == "caps":
-                d["caps"] = _bool_val(child, True)
+                caps_val = _bool_val(child, True)
+                d["caps"] = caps_val
+                d["caps_off"] = not caps_val
             elif tag == "smallCaps":
-                d["small_caps"] = _bool_val(child, True)
+                sc_val = _bool_val(child, True)
+                d["small_caps"] = sc_val
+                d["small_caps_off"] = not sc_val
             elif tag == "vertAlign":
                 d["vert"] = _get_w_attr(child, "val", _W_VAL, "baseline")
             elif tag == "rtl":

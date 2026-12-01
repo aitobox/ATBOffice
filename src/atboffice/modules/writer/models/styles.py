@@ -228,7 +228,10 @@ def style_chain(doc: Any, style_id: str) -> list[Style]:
     seen: set[str] = set()
     styles = getattr(doc, "styles", {})
     cur_id: str | None = style_id
-    while cur_id and cur_id in styles and cur_id not in seen:
+    while cur_id:
+        cur_id = canonical_style_id(doc, cur_id)
+        if cur_id not in styles or cur_id in seen:
+            break
         s = styles[cur_id]
         chain.append(s)
         seen.add(cur_id)
@@ -237,6 +240,33 @@ def style_chain(doc: Any, style_id: str) -> list[Style]:
     if cache is not None:
         cache.chains[style_id] = chain
     return chain
+
+
+# Built-in style IDs that stand for "the document's default style" of their type.
+_BUILTIN_DEFAULT_IDS = {
+    "Normal": "paragraph",
+    "DefaultParagraphFont": "character",
+    "TableNormal": "table",
+}
+
+
+def canonical_style_id(doc: Any, style_id: str) -> str:
+    """Map a built-in default style ID onto the document's own ``w:default="1"`` style.
+
+    WPS and localized Word exports name their defaults ``"1"``, ``"2"``, ... instead of
+    ``Normal``; paragraphs without ``w:pStyle`` (stored as ``"Normal"``) and styles based
+    on ``Normal`` must still pick up that document default. A ``Normal`` the document
+    itself defines is left alone, and the stored ``styleId`` is never rewritten.
+    """
+    style_type = _BUILTIN_DEFAULT_IDS.get(style_id)
+    if style_type is None:
+        return style_id
+    styles = getattr(doc, "styles", {}) or {}
+    own = styles.get(style_id)
+    if own is not None and not getattr(own, "builtin", True):
+        return style_id
+    default_id = _default_style_id(doc, style_type)
+    return default_id if default_id in styles else style_id
 
 
 def _clone_p_props(p: ParagraphProperties) -> ParagraphProperties:
@@ -302,6 +332,8 @@ def _merge_p_props_into(
         res.bidi = over.bidi
     if over.contextual is not None:
         res.contextual = over.contextual
+    if over.snap_to_grid is not None:
+        res.snap_to_grid = over.snap_to_grid
     if over.keep_next:
         res.keep_next = True
     if over.keep_lines:
@@ -400,8 +432,16 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["sz_ea"] = over.sz_ea
     if over.b:
         res_d["b"] = True
+        res_d["b_off"] = False
+    elif over.b_off:
+        res_d["b"] = False
+        res_d["b_off"] = True
     if over.i:
         res_d["i"] = True
+        res_d["i_off"] = False
+    elif over.i_off:
+        res_d["i"] = False
+        res_d["i_off"] = True
     if over.u != "none":
         res_d["u"] = over.u
     if over.color != "auto":
@@ -424,8 +464,16 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["dstrike_off"] = True
     if over.caps:
         res_d["caps"] = True
+        res_d["caps_off"] = False
+    elif over.caps_off:
+        res_d["caps"] = False
+        res_d["caps_off"] = True
     if over.small_caps:
         res_d["small_caps"] = True
+        res_d["small_caps_off"] = False
+    elif over.small_caps_off:
+        res_d["small_caps"] = False
+        res_d["small_caps_off"] = True
     if over.kern is not None:
         res_d["kern"] = over.kern
     if over.spacing != 0.0:
@@ -509,7 +557,9 @@ def _compute_default_style_id(styles: dict[str, Any], style_type: str) -> str:
     defaults.sort(key=lambda s: bool(getattr(s, "builtin", True)))
     if defaults:
         return defaults[0].id
-    return "Normal" if style_type == "paragraph" else "TableNormal"
+    return {"paragraph": "Normal", "character": "DefaultParagraphFont"}.get(
+        style_type, "TableNormal"
+    )
 
 
 def _default_style_id(doc: Any, style_type: str) -> str:
@@ -526,6 +576,7 @@ def _default_style_id(doc: Any, style_type: str) -> str:
 
 def _is_default_para_style(doc: Any, sid: str) -> bool:
     """Return True if sid is absent or matches the document's default paragraph style."""
+    sid = canonical_style_id(doc, sid)
     cache: _StyleResolutionCache | None = getattr(doc, "_style_cache", None)
     if cache is not None:
         return sid not in cache.styles or sid == cache.default_para_sid
@@ -568,6 +619,7 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or over.jc_explicit
         or over.bidi is not None
         or over.contextual is not None
+        or over.snap_to_grid is not None
         or over.keep_next
         or over.keep_lines
         or over.page_break_before
@@ -622,7 +674,9 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.sz_explicit
         or over.sz_ea is not None
         or over.b
+        or over.b_off
         or over.i
+        or over.i_off
         or over.u != "none"
         or over.color != "auto"
         or over.vert != "baseline"
@@ -632,7 +686,9 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.dstrike
         or over.dstrike_off
         or over.caps
+        or over.caps_off
         or over.small_caps
+        or over.small_caps_off
         or over.kern is not None
         or over.spacing != 0.0
         or over.rtl

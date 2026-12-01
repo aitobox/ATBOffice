@@ -226,6 +226,8 @@ class ParagraphProperties:
     bidi: bool | None = None
     # w:contextualSpacing: no space between paragraphs of the same style (None = unset)
     contextual: bool | None = None
+    # w:snapToGrid: False keeps the paragraph off the section's docGrid (None = unset)
+    snap_to_grid: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
     chg: RevisionStamp | None = None
     sdts: list[dict[str, Any]] = field(default_factory=list)
@@ -300,10 +302,15 @@ class RunProperties:
     font_explicit: bool = field(default=False, repr=False, compare=False)
     font_ea_explicit: bool = field(default=False, repr=False, compare=False)
     font_cs_explicit: bool = field(default=False, repr=False, compare=False)
-    # True when strike is explicitly off, so the run clears a strike inherited from a style.
+    # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run
+    # clears the value inherited from a style.
     # These take part in equality so normalize() keeps such runs apart from unset neighbors.
     strike_off: bool = field(default=False, repr=False)
     dstrike_off: bool = field(default=False, repr=False)
+    b_off: bool = field(default=False, repr=False)
+    i_off: bool = field(default=False, repr=False)
+    caps_off: bool = field(default=False, repr=False)
+    small_caps_off: bool = field(default=False, repr=False)
     # True once sz is assigned after construction (w:sz, the font dialog, the toolbar), so an
     # explicit 12pt still overrides an inherited size — 12.0 above doubles as "unset".
     sz_explicit: bool = field(default=False, repr=False, compare=False)

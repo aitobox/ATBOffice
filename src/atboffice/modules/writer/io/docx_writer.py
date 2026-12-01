@@ -595,6 +595,11 @@ class DocxWriter:
                 if t.leader and t.leader != "none":
                     tab.set(_w("leader"), t.leader)
 
+        if p_pr.snap_to_grid is not None:
+            snap_elem = ET.SubElement(p_pr_elem, _w("snapToGrid"))
+            if not p_pr.snap_to_grid:
+                snap_elem.set(_w("val"), "0")
+
         # Spacing
         sp = p_pr.sp
         if sp.before or sp.after or sp.line != 1.0 or sp.line_rule != "auto":
@@ -943,17 +948,16 @@ class DocxWriter:
             if r_pr.font_cs:
                 r_fonts.set(_w("cs"), r_pr.font_cs)
 
-        if r_pr.b:
-            ET.SubElement(r_pr_elem, _w("b"))
-
-        if r_pr.i:
-            ET.SubElement(r_pr_elem, _w("i"))
-
-        if r_pr.caps:
-            ET.SubElement(r_pr_elem, _w("caps"))
-
-        if r_pr.small_caps:
-            ET.SubElement(r_pr_elem, _w("smallCaps"))
+        for on, off, tag in (
+            (r_pr.b, r_pr.b_off, "b"),
+            (r_pr.i, r_pr.i_off, "i"),
+            (r_pr.caps, r_pr.caps_off, "caps"),
+            (r_pr.small_caps, r_pr.small_caps_off, "smallCaps"),
+        ):
+            if on:
+                ET.SubElement(r_pr_elem, _w(tag))
+            elif off:
+                ET.SubElement(r_pr_elem, _w(tag)).set(_w("val"), "0")
 
         if r_pr.strike:
             ET.SubElement(r_pr_elem, _w("strike"))

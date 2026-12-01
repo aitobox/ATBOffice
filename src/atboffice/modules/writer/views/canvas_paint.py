@@ -379,8 +379,17 @@ class CanvasPaintMixin:
         bold = bool(getattr(po, "bold", False))
         italic = bool(getattr(po, "italic", False))
         font, fm = self._get_font_and_metrics(font_family, font_size_pt, bold, italic)
+        spacing_pt = getattr(po, "letter_spacing", 0.0)
+        if spacing_pt:
+            font, fm = self._spaced_font(font, spacing_pt)
         color = self._resolve_color(getattr(po, "color", None))
         return font, fm, color
+
+    def _spaced_font(self, font: QFont, spacing_pt: float) -> tuple[QFont, QFontMetricsF]:
+        """``font`` with w:spacing character spacing, so measuring and drawing agree."""
+        spaced = QFont(font)
+        spaced.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, self.pt_to_px(spacing_pt))
+        return spaced, self._metrics(spaced)
 
     def _build_portion_font(self, po: Any) -> tuple[QFont, QColor]:
         """Construct styled QFont and QColor for a layout portion under active zoom."""
