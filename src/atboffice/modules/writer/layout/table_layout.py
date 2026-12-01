@@ -11,10 +11,11 @@ and cross-page splitting with repeated header rows.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from atboffice.modules.writer.layout.portions import (
+    LayoutLine,
     ParagraphLayout,
     layout_paragraph,
     spacing_between,
@@ -58,6 +59,7 @@ class CellLayout:
     # relative to the cell's content origin (before the paragraph's space-before).
     block_layouts: list[ParagraphLayout | TableLayout] = field(default_factory=list)
     block_tops: list[float] = field(default_factory=list)
+    block_indices: list[int] | None = None
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     v_align: str = "top"
@@ -78,31 +80,42 @@ def resolve_cell_borders(
     span: int,
     num_rows: int,
     num_cols: int,
+    cond_borders: dict[str, BorderProperties] | None = None,
 ) -> dict[str, BorderProperties]:
     """Resolve cascading borders for a cell.
 
-    Handles outer borders vs insideH/insideV and cell-level overrides.
+    Precedence: direct ``tcBorders`` > conditional ``tblStylePr`` borders >
+    table-level ``tblBorders`` (outer vs insideH/insideV). Also preserves diagonal
+    borders ``tl2br`` and ``tr2bl``.
     """
     tb = tbl_borders or {}
+    cb = cond_borders or {}
     own = cell_borders or {}
 
     def pick(side: str, outer_key: str, inner_key: str, is_outer: bool) -> BorderProperties:
         if side in own:
             return own[side]
-        if is_outer:
-            if outer_key in tb:
-                return tb[outer_key]
-        else:
-            if inner_key in tb:
-                return tb[inner_key]
+        if side in cb:
+            return cb[side]
+        key = outer_key if is_outer else inner_key
+        if key in cb:
+            return cb[key]
+        if key in tb:
+            return tb[key]
         return BorderProperties(val="none")
 
-    return {
+    out: dict[str, BorderProperties] = {
         "top": pick("top", "top", "insideH", row_idx == 0),
         "bottom": pick("bottom", "bottom", "insideH", row_idx + rowspan >= num_rows),
         "left": pick("left", "left", "insideV", col_idx == 0),
         "right": pick("right", "right", "insideV", col_idx + span >= num_cols),
     }
+    for diag in ("tl2br", "tr2bl"):
+        if diag in own:
+            out[diag] = own[diag]
+        elif diag in cb:
+            out[diag] = cb[diag]
+    return out
 
 
 @dataclass
@@ -130,6 +143,7 @@ class TableLayout:
     rows: list[RowLayout] = field(default_factory=list)
     grid: list[float] = field(default_factory=list)
     total_grid_width: float = 0.0
+    continuation_cell_state: dict[int, tuple[int, int]] | None = None
 
 
 # Guard against pathological nesting depth in malformed documents.
@@ -157,20 +171,38 @@ def _table_style_chain(doc: Document, table: Table) -> list[Any]:
 
 
 _DEFAULT_CELL_MAR: dict[str, float] = {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
+_DEFAULT_TBL_LOOK: dict[str, bool] = {"firstRow": True, "firstCol": True, "noVBand": True}
+
+
+def _shd_is_explicit(shd: ShadingProperties | None) -> bool:
+    """True when ``shd`` carries an explicit shading fill, pattern, or theme."""
+    if shd is None:
+        return False
+    return (
+        (shd.fill or "auto").lower() != "auto"
+        or (shd.val or "clear").lower() != "clear"
+        or bool(getattr(shd, "theme_attrs", None))
+    )
 
 
 def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
-    """Resolve effective table borders, indent, jc, cell margins, and style pPr/rPr.
+    """Resolve effective table borders, shading, band sizes, indent, jc, cell margins,
+    style pPr/rPr/tcPr, and conditional ``tblStylePr`` map along ``basedOn``.
 
     Style values cascade along ``basedOn``; direct ``w:tblPr`` values override
-    the style per border side, indent, alignment, and cell margin side.
+    the style per border side, shading, band size, indent, alignment, and cell margin.
     """
     borders: dict[str, BorderProperties] = {}
     ind = 0.0
     jc = "left"
     cell_mar: dict[str, float] = dict(_DEFAULT_CELL_MAR)
+    shd: ShadingProperties | None = None
+    row_band = 1
+    col_band = 1
     p_pr = ParagraphProperties()
     r_pr = RunProperties()
+    tc_pr: dict[str, Any] = {}
+    cond: dict[str, dict[str, Any]] = {}
     for st in reversed(_table_style_chain(doc, table)):
         st_tbl_pr = getattr(st, "tbl_pr", None) or {}
         borders.update(st_tbl_pr.get("borders") or {})
@@ -180,11 +212,75 @@ def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
             jc = str(st_tbl_pr["jc"])
         if st_tbl_pr.get("cell_mar"):
             cell_mar.update(st_tbl_pr["cell_mar"])
+        if _shd_is_explicit(st_tbl_pr.get("shd")):
+            shd = st_tbl_pr["shd"]
+        if st_tbl_pr.get("row_band"):
+            row_band = max(1, int(st_tbl_pr["row_band"]))
+        if st_tbl_pr.get("col_band"):
+            col_band = max(1, int(st_tbl_pr["col_band"]))
         if getattr(st, "p_pr", None) is not None:
             p_pr = merge_p_props(p_pr, st.p_pr)
         if getattr(st, "r_pr", None) is not None:
             r_pr = merge_r_props(r_pr, st.r_pr)
+        st_tc_pr = getattr(st, "tc_pr", None) or {}
+        if st_tc_pr:
+            merged_tc = dict(tc_pr)
+            if st_tc_pr.get("borders"):
+                merged_tc["borders"] = {**(tc_pr.get("borders") or {}), **st_tc_pr["borders"]}
+            for k, v in st_tc_pr.items():
+                if k != "borders":
+                    merged_tc[k] = v
+            tc_pr = merged_tc
+        st_cond = getattr(st, "cond", None) or {}
+        for k, entry in st_cond.items():
+            if not entry:
+                continue
+            prev = cond.get(k)
+            if prev is None:
+                cond[k] = dict(entry)
+            else:
+                merged = dict(prev)
+                if entry.get("p_pr") is not None:
+                    merged["p_pr"] = (
+                        merge_p_props(prev["p_pr"], entry["p_pr"])
+                        if prev.get("p_pr") is not None
+                        else entry["p_pr"]
+                    )
+                if entry.get("r_pr") is not None:
+                    merged["r_pr"] = (
+                        merge_r_props(prev["r_pr"], entry["r_pr"])
+                        if prev.get("r_pr") is not None
+                        else entry["r_pr"]
+                    )
+                if entry.get("tc_pr"):
+                    prev_tc = prev.get("tc_pr") or {}
+                    mtc = {**prev_tc, **entry["tc_pr"]}
+                    if prev_tc.get("borders") or entry["tc_pr"].get("borders"):
+                        mtc["borders"] = {
+                            **(prev_tc.get("borders") or {}),
+                            **(entry["tc_pr"].get("borders") or {}),
+                        }
+                    merged["tc_pr"] = mtc
+                if entry.get("tbl_pr"):
+                    prev_tbl = prev.get("tbl_pr") or {}
+                    mtbl = {**prev_tbl, **entry["tbl_pr"]}
+                    if prev_tbl.get("borders") or entry["tbl_pr"].get("borders"):
+                        mtbl["borders"] = {
+                            **(prev_tbl.get("borders") or {}),
+                            **(entry["tbl_pr"].get("borders") or {}),
+                        }
+                    merged["tbl_pr"] = mtbl
+                cond[k] = merged
+
     borders.update(table.tbl_pr.borders or {})
+    if _shd_is_explicit(getattr(table.tbl_pr, "shd", None)):
+        shd = table.tbl_pr.shd
+    direct_rb = getattr(table.tbl_pr, "row_band", 1) or 1
+    if direct_rb != 1:
+        row_band = max(1, int(direct_rb))
+    direct_cb = getattr(table.tbl_pr, "col_band", 1) or 1
+    if direct_cb != 1:
+        col_band = max(1, int(direct_cb))
     direct_ind = getattr(table.tbl_pr, "ind", None)
     if direct_ind is not None:
         ind = float(direct_ind)
@@ -198,11 +294,134 @@ def resolve_table_style_props(doc: Document, table: Table) -> dict[str, Any]:
         cell_mar.update(direct_mar)
     return {
         "borders": borders,
+        "shd": shd,
+        "row_band": row_band,
+        "col_band": col_band,
         "ind": ind,
         "jc": jc,
         "cell_mar": cell_mar,
         "p_pr": p_pr,
         "r_pr": r_pr,
+        "tc_pr": tc_pr,
+        "cond": cond,
+    }
+
+
+def cell_conds(
+    table: Table,
+    row_idx: int,
+    col_idx: int,
+    num_rows: int,
+    num_cols: int,
+    look: dict[str, bool] | None = None,
+    row_band: int = 1,
+    col_band: int = 1,
+) -> list[str]:
+    """Return ordered conditional ``w:tblStylePr`` keys applying to cell ``(row_idx, col_idx)``.
+
+    Matches Word / ``.vibeoffice`` precedence:
+    ``wholeTable`` -> vertical bands -> horizontal bands -> ``firstCol``/``lastCol`` ->
+    ``firstRow`` (including all leading consecutive ``tblHeader`` rows) -> ``lastRow`` ->
+    corner cells (``nwCell``, ``neCell``, ``swCell``, ``seCell``).
+    """
+    lk = look if look else _DEFAULT_TBL_LOOK
+    out: list[str] = ["wholeTable"]
+    hdr_rows = 0
+    if lk.get("firstRow"):
+        hdr_rows = 1
+        rows = table.rows
+        while (
+            hdr_rows < len(rows)
+            and rows[hdr_rows - 1].tr_pr.tbl_header
+            and rows[hdr_rows].tr_pr.tbl_header
+        ):
+            hdr_rows += 1
+    body_r = row_idx - hdr_rows
+    band_r = max(1, int(row_band or 1))
+    band_c = max(1, int(col_band or 1))
+    if not lk.get("noVBand"):
+        cc = col_idx - (1 if lk.get("firstCol") else 0)
+        if cc >= 0 and not (lk.get("lastCol") and col_idx == num_cols - 1):
+            out.append("band2Vert" if (cc // band_c) % 2 else "band1Vert")
+    if (
+        not lk.get("noHBand")
+        and body_r >= 0
+        and not (lk.get("lastRow") and row_idx == num_rows - 1)
+    ):
+        out.append("band2Horz" if (body_r // band_r) % 2 else "band1Horz")
+    if lk.get("firstCol") and col_idx == 0:
+        out.append("firstCol")
+    if lk.get("lastCol") and col_idx == num_cols - 1:
+        out.append("lastCol")
+    if lk.get("firstRow") and row_idx < hdr_rows:
+        out.append("firstRow")
+    if lk.get("lastRow") and row_idx == num_rows - 1:
+        out.append("lastRow")
+    if lk.get("firstRow") and lk.get("firstCol") and row_idx < hdr_rows and col_idx == 0:
+        out.append("nwCell")
+    if lk.get("firstRow") and lk.get("lastCol") and row_idx < hdr_rows and col_idx == num_cols - 1:
+        out.append("neCell")
+    if lk.get("lastRow") and lk.get("firstCol") and row_idx == num_rows - 1 and col_idx == 0:
+        out.append("swCell")
+    if (
+        lk.get("lastRow")
+        and lk.get("lastCol")
+        and row_idx == num_rows - 1
+        and col_idx == num_cols - 1
+    ):
+        out.append("seCell")
+    return out
+
+
+def resolve_cell_style(
+    table: Table,
+    style_props: dict[str, Any],
+    row_idx: int,
+    col_idx: int,
+    num_rows: int,
+    num_cols: int,
+) -> dict[str, Any]:
+    """Resolve effective conditional ``tcPr``, ``borders``, ``rPr``, and ``pPr`` for a cell."""
+    look = getattr(table.tbl_pr, "look", None) or _DEFAULT_TBL_LOOK
+    conds = cell_conds(
+        table,
+        row_idx,
+        col_idx,
+        num_rows,
+        num_cols,
+        look=look,
+        row_band=style_props.get("row_band", 1),
+        col_band=style_props.get("col_band", 1),
+    )
+    tc_pr: dict[str, Any] = dict(style_props.get("tc_pr") or {})
+    borders: dict[str, BorderProperties] = dict(tc_pr.get("borders") or {})
+    r_pr: RunProperties = style_props["r_pr"]
+    p_pr: ParagraphProperties = style_props["p_pr"]
+    cond_map = style_props.get("cond") or {}
+    for c_key in conds:
+        cf = cond_map.get(c_key)
+        if not cf:
+            continue
+        cf_tc = cf.get("tc_pr")
+        if cf_tc:
+            for k, v in cf_tc.items():
+                if k == "borders":
+                    borders.update(v)
+                else:
+                    tc_pr[k] = v
+        cf_tbl = cf.get("tbl_pr")
+        if cf_tbl and cf_tbl.get("borders"):
+            borders.update(cf_tbl["borders"])
+        if cf.get("r_pr") is not None:
+            r_pr = merge_r_props(r_pr, cf["r_pr"])
+        if cf.get("p_pr") is not None:
+            p_pr = merge_p_props(p_pr, cf["p_pr"])
+    return {
+        "tc_pr": tc_pr,
+        "borders": borders,
+        "r_pr": r_pr,
+        "p_pr": p_pr,
+        "conds": conds,
     }
 
 
@@ -262,6 +481,22 @@ def _layout_table_impl(
     scale = target_w / total_raw_grid
     resolved_grid = [round(g * scale, 2) for g in table.grid] if table.grid else [target_w]
 
+    m = table_map(table)
+    num_rows = len(table.rows)
+    row_max_cols = max(
+        (
+            max(0, int(getattr(row.tr_pr, "grid_before", 0) or 0))
+            + sum(max(1, getattr(c.tc_pr, "grid_span", 1) or 1) for c in row.cells)
+            + max(0, int(getattr(row.tr_pr, "grid_after", 0) or 0))
+            for row in table.rows
+        ),
+        default=len(resolved_grid),
+    )
+    num_cols = max(len(resolved_grid), row_max_cols, 1)
+    if len(resolved_grid) < num_cols:
+        pad_w = round(resolved_grid[-1] if resolved_grid else target_w / num_cols, 2)
+        resolved_grid.extend([pad_w] * (num_cols - len(resolved_grid)))
+
     # Precalculate column X boundaries
     col_xs = [0.0]
     for w in resolved_grid:
@@ -273,16 +508,11 @@ def _layout_table_impl(
     mar_r = float(cell_mar.get("r", 5.4))
     mar_t = float(cell_mar.get("t", 0.0))
     mar_b = float(cell_mar.get("b", 0.0))
-    tbl_ctx = {"tbl_p_pr": style_props["p_pr"], "tbl_r_pr": style_props["r_pr"]}
+    tbl_shd: ShadingProperties | None = style_props.get("shd")
     layout_p = para_layout_fn or layout_paragraph
 
-    m = table_map(table)
-    num_rows = len(table.rows)
-
     # 1. Compute paragraph layouts and content height for each cell
-    cell_layouts_grid: list[list[CellLayout | None]] = [
-        [None] * len(resolved_grid) for _ in range(num_rows)
-    ]
+    cell_layouts_grid: list[list[CellLayout | None]] = [[None] * num_cols for _ in range(num_rows)]
     cell_content_heights: dict[int, float] = {}  # id(cell) -> height
 
     for r_idx, row in enumerate(table.rows):
@@ -294,18 +524,38 @@ def _layout_table_impl(
             c1 = min(len(col_xs) - 1, c0 + entry.span)
             cell_w = col_xs[c1] - col_xs[c0]
 
-            # Cascade per-cell margin: tc_mar overrides tbl_cell_mar
+            cs = resolve_cell_style(table, style_props, r_idx, c0, num_rows, num_cols)
+            cs_tc = cs["tc_pr"]
+
+            # Cascade per-cell margin: direct tc_mar > conditional tc_mar > tbl_cell_mar
+            cs_mar = cs_tc.get("tc_mar") or {}
             tc_mar = entry.cell.tc_pr.tc_mar or {}
-            c_mar_l = float(tc_mar.get("l", mar_l))
-            c_mar_r = float(tc_mar.get("r", mar_r))
-            c_mar_t = float(tc_mar.get("t", mar_t))
-            c_mar_b = float(tc_mar.get("b", mar_b))
+            c_mar_l = float(tc_mar.get("l", cs_mar.get("l", mar_l)))
+            c_mar_r = float(tc_mar.get("r", cs_mar.get("r", mar_r)))
+            c_mar_t = float(tc_mar.get("t", cs_mar.get("t", mar_t)))
+            c_mar_b = float(tc_mar.get("b", cs_mar.get("b", mar_b)))
 
             inner_w = max(10.0, cell_w - c_mar_l - c_mar_r)
 
-            src_shd = entry.cell.tc_pr.shd
-            cell_bg = src_shd.effective_fill() if src_shd is not None else None
-            cell_ctx = {**tbl_ctx, "cell_bg": cell_bg} if cell_bg else tbl_ctx
+            # Shading precedence: direct cell > conditional style > table/style shading
+            own_shd = entry.cell.tc_pr.shd
+            if _shd_is_explicit(own_shd):
+                eff_shd = own_shd
+            elif _shd_is_explicit(cs_tc.get("shd")):
+                eff_shd = cs_tc["shd"]
+            elif _shd_is_explicit(tbl_shd):
+                eff_shd = tbl_shd
+            else:
+                eff_shd = ShadingProperties()
+            assert eff_shd is not None
+            cell_bg = eff_shd.effective_fill()
+
+            cell_ctx: dict[str, Any] = {
+                "tbl_p_pr": cs["p_pr"],
+                "tbl_r_pr": cs["r_pr"],
+            }
+            if cell_bg:
+                cell_ctx["cell_bg"] = cell_bg
 
             p_layouts: list[ParagraphLayout] = []
             items: list[ParagraphLayout | TableLayout] = []
@@ -377,10 +627,16 @@ def _layout_table_impl(
                 rowspan=entry.rowspan,
                 span=entry.span,
                 num_rows=num_rows,
-                num_cols=len(resolved_grid),
+                num_cols=num_cols,
+                cond_borders=cs["borders"],
             )
 
-            src_shd = entry.cell.tc_pr.shd
+            own_va = entry.cell.tc_pr.v_align or "top"
+            if getattr(entry.cell.tc_pr, "v_align_explicit", False) or own_va != "top":
+                eff_va = own_va
+            else:
+                eff_va = str(cs_tc.get("v_align") or "top")
+
             cl = CellLayout(
                 cell=entry.cell,
                 col_idx=c0,
@@ -394,11 +650,12 @@ def _layout_table_impl(
                 block_tops=item_tops,
                 borders=resolved_bds,
                 shd=ShadingProperties(
-                    val=src_shd.val,
-                    color=src_shd.color,
-                    fill=src_shd.fill,
+                    val=eff_shd.val,
+                    color=eff_shd.color,
+                    fill=eff_shd.fill,
+                    theme_attrs=dict(eff_shd.theme_attrs),
                 ),
-                v_align=entry.cell.tc_pr.v_align or "top",
+                v_align=eff_va,
                 content_height=total_h,
                 mar_t=c_mar_t,
                 mar_b=c_mar_b,
@@ -470,7 +727,7 @@ def _layout_table_impl(
             cl.height = total_cell_h
 
             # Vertical Alignment
-            valign = getattr(cl.cell.tc_pr, "v_align", "top") or "top"
+            valign = cl.v_align or "top"
             if valign == "center" and total_cell_h > cl.content_height:
                 cl.content_offset_y = (total_cell_h - cl.content_height) / 2.0
             elif valign == "bottom" and total_cell_h > cl.content_height:
@@ -533,6 +790,7 @@ def _shallow_reposition_row(
                 paragraphs_layout=c.paragraphs_layout,
                 block_layouts=c.block_layouts,
                 block_tops=c.block_tops,
+                block_indices=c.block_indices,
                 borders=c.borders,
                 shd=c.shd,
                 v_align=c.v_align,
@@ -595,6 +853,237 @@ def _group_end_for_row(groups: list[tuple[int, int]], row_idx: int, num_rows: in
     return min(row_idx + 1, num_rows)
 
 
+def _slice_para_layout(
+    pl: ParagraphLayout,
+    start_line: int,
+    end_line: int,
+    *,
+    sp_before: float,
+    sp_after: float,
+) -> ParagraphLayout:
+    """Create a shallow sliced ``ParagraphLayout`` for lines ``[start_line, end_line)``."""
+    new_lines: list[LayoutLine] = []
+    cur_y = 0.0
+    for ln in pl.lines[start_line:end_line]:
+        base_off = ln.baseline - ln.top
+        new_lines.append(replace(ln, top=cur_y, baseline=cur_y + base_off))
+        cur_y += ln.height
+    return ParagraphLayout(
+        lines=new_lines,
+        width=pl.width,
+        height=cur_y,
+        space_before=pl.space_before,
+        space_after=pl.space_after,
+        effective_space_before=sp_before,
+        effective_space_after=sp_after,
+        before_auto=pl.before_auto,
+        after_auto=pl.after_auto,
+        contextual=pl.contextual,
+        style_id=pl.style_id,
+    )
+
+
+def _row_can_mid_split(rl: RowLayout, g_end: int, cur_r: int) -> bool:
+    """True when ``rl`` is eligible for mid-row cross-page splitting."""
+    if g_end != cur_r + 1:
+        return False
+    tr_pr = rl.row.tr_pr
+    if tr_pr.cant_split or tr_pr.tbl_header:
+        return False
+    if (tr_pr.h_rule or "auto") == "exact":
+        return False
+    # Only rows with multiple lines or blocks in at least one cell can split meaningfully.
+    for cl in rl.cells:
+        total_lines = 0
+        for item in cl.block_layouts:
+            if isinstance(item, ParagraphLayout):
+                total_lines += max(1, len(item.lines))
+            else:
+                total_lines += 1
+        if total_lines > 1:
+            return True
+    return False
+
+
+def _split_row_for_height(
+    rl: RowLayout,
+    avail_height: float,
+    y: float,
+    start_cell_state: dict[int, tuple[int, int]] | None,
+    *,
+    force_one_line: bool = False,
+) -> tuple[RowLayout | None, dict[int, tuple[int, int]] | None]:
+    """Slice a single row across a page break within ``avail_height``.
+
+    Returns ``(sliced_row_or_None, next_cell_state_or_None)``. When ``next_cell_state``
+    is ``None``, all remaining content of the row fit in this slice.
+    """
+    any_content = False
+    any_remaining = False
+    next_state: dict[int, tuple[int, int]] = {}
+    built_cells: list[CellLayout] = []
+    max_cell_h = 0.0
+
+    for cl in rl.cells:
+        st = start_cell_state.get(cl.col_idx, (0, 0)) if start_cell_state is not None else (0, 0)
+        if st == (-1, 0):
+            next_state[cl.col_idx] = (-1, 0)
+            built_cells.append(
+                CellLayout(
+                    cell=cl.cell,
+                    col_idx=cl.col_idx,
+                    row_idx=cl.row_idx,
+                    x=cl.x,
+                    y=y,
+                    width=cl.width,
+                    height=0.0,
+                    paragraphs_layout=[],
+                    block_layouts=[],
+                    block_tops=[],
+                    block_indices=[],
+                    borders=cl.borders,
+                    shd=cl.shd,
+                    v_align="top",
+                    content_offset_y=0.0,
+                    content_height=0.0,
+                    mar_t=0.0,
+                    mar_b=cl.mar_b,
+                    mar_l=cl.mar_l,
+                    mar_r=cl.mar_r,
+                )
+            )
+            continue
+
+        start_b, start_l = st
+        eff_mar_t = cl.mar_t if (start_b == 0 and start_l == 0) else 0.0
+        inner_limit = max(0.0, avail_height - eff_mar_t - cl.mar_b)
+        new_items: list[ParagraphLayout | TableLayout] = []
+        new_p_layouts: list[ParagraphLayout] = []
+        new_tops: list[float] = []
+        new_indices: list[int] = []
+        cur_y = 0.0
+        placed_in_cell = False
+        cell_rem: tuple[int, int] | None = None
+
+        src_indices = (
+            cl.block_indices if cl.block_indices is not None else list(range(len(cl.block_layouts)))
+        )
+
+        for b_idx in range(start_b, len(cl.block_layouts)):
+            item = cl.block_layouts[b_idx]
+            orig_b_idx = src_indices[b_idx] if b_idx < len(src_indices) else b_idx
+            if isinstance(item, ParagraphLayout):
+                lines = item.lines
+                l0 = start_l if b_idx == start_b else 0
+                if l0 >= len(lines):
+                    continue
+                sp_b = (
+                    item.effective_space_before
+                    if (l0 == 0 and (b_idx == 0 or cur_y > 0.0))
+                    else 0.0
+                )
+                end_li = l0
+                line_y = cur_y
+                for li in range(l0, len(lines)):
+                    lh = lines[li].height
+                    need = (sp_b if li == l0 else 0.0) + lh
+                    if line_y + need <= inner_limit + 0.5 or (
+                        force_one_line and not placed_in_cell
+                    ):
+                        line_y += need
+                        end_li = li + 1
+                        placed_in_cell = True
+                    else:
+                        break
+                if end_li > l0:
+                    finished_para = end_li >= len(lines)
+                    sp_a = item.effective_space_after if finished_para else 0.0
+                    sliced_pl = _slice_para_layout(
+                        item,
+                        l0,
+                        end_li,
+                        sp_before=sp_b,
+                        sp_after=sp_a,
+                    )
+                    new_items.append(sliced_pl)
+                    new_p_layouts.append(sliced_pl)
+                    new_tops.append(cur_y)
+                    new_indices.append(orig_b_idx)
+                    cur_y = line_y + sp_a
+                    any_content = True
+                    if not finished_para:
+                        cell_rem = (b_idx, end_li)
+                        any_remaining = True
+                        break
+                else:
+                    cell_rem = (b_idx, l0)
+                    any_remaining = True
+                    break
+            else:
+                if cur_y + item.height <= inner_limit + 0.5 or (
+                    force_one_line and not placed_in_cell
+                ):
+                    new_items.append(item)
+                    new_tops.append(cur_y)
+                    new_indices.append(orig_b_idx)
+                    cur_y += item.height
+                    placed_in_cell = True
+                    any_content = True
+                else:
+                    cell_rem = (b_idx, 0)
+                    any_remaining = True
+                    break
+
+        next_state[cl.col_idx] = cell_rem if cell_rem is not None else (-1, 0)
+        cell_total_h = eff_mar_t + cur_y + cl.mar_b
+        if cell_total_h > max_cell_h:
+            max_cell_h = cell_total_h
+        built_cells.append(
+            CellLayout(
+                cell=cl.cell,
+                col_idx=cl.col_idx,
+                row_idx=cl.row_idx,
+                x=cl.x,
+                y=y,
+                width=cl.width,
+                height=cell_total_h,
+                paragraphs_layout=new_p_layouts,
+                block_layouts=new_items,
+                block_tops=new_tops,
+                block_indices=new_indices,
+                borders=cl.borders,
+                shd=cl.shd,
+                v_align="top",
+                content_offset_y=0.0,
+                content_height=cell_total_h,
+                mar_t=eff_mar_t,
+                mar_b=cl.mar_b,
+                mar_l=cl.mar_l,
+                mar_r=cl.mar_r,
+            )
+        )
+
+    if not any_content:
+        return None, start_cell_state
+
+    slice_h = max(max_cell_h, 12.0)
+    for bc in built_cells:
+        bc.height = slice_h
+
+    return (
+        RowLayout(
+            row=rl.row,
+            row_idx=rl.row_idx,
+            y=y,
+            height=slice_h,
+            cells=built_cells,
+            is_header=rl.is_header,
+            is_repeated_header=False,
+        ),
+        next_state if any_remaining else None,
+    )
+
+
 def split_table_for_page(
     table_layout: TableLayout,
     start_row: int,
@@ -602,14 +1091,16 @@ def split_table_for_page(
     is_first_page: bool = True,
     *,
     is_page_empty: bool = True,
+    start_cell_state: dict[int, tuple[int, int]] | None = None,
+    allow_row_split: bool = True,
 ) -> tuple[TableLayout | None, int | None]:
     """Slice a TableLayout into rows that fit within ``avail_height``.
 
     Protects atomic ``vMerge`` row groups from being bisected across pages unless
-    the entire group exceeds a full empty page. Repeats leading ``tblHeader`` rows
-    on continuation pages when space allows. When ``is_page_empty`` is ``False``
-    and the first row/group (or header + first data group) does not fit, returns
-    ``(None, start_row)`` so the caller moves the table cleanly to the next page.
+    the entire group exceeds a full empty page. Supports splitting tall single rows
+    across page boundaries when ``w:cantSplit`` is not set (returning the remaining
+    per-cell cursor on ``sliced.continuation_cell_state`` with ``next_row == cur_r``).
+    Repeats leading ``tblHeader`` rows on continuation pages when space allows.
 
     Returns ``(sliced_table_layout_or_None, next_row_index_or_None)``.
     """
@@ -629,31 +1120,58 @@ def split_table_for_page(
         hdr_idx += 1
 
     # On the first page of a table that already has preceding content on the page,
-    # keep leading header rows together with at least the first data vMerge group.
-    if is_first_page and start_row == 0 and not is_page_empty:
+    # keep leading header rows together with at least the first data vMerge group
+    # (unless the first data row is splittable and at least header + 1 line fits).
+    if is_first_page and start_row == 0 and not is_page_empty and start_cell_state is None:
         if hdr_rows and len(hdr_rows) < num_rows:
-            first_data_end = _group_end_for_row(groups, len(hdr_rows), num_rows)
+            first_data_r = len(hdr_rows)
+            first_data_end = _group_end_for_row(groups, first_data_r, num_rows)
             min_init_h = sum(table_layout.rows[r].height for r in range(0, first_data_end))
+            first_splittable = allow_row_split and _row_can_mid_split(
+                table_layout.rows[first_data_r], first_data_end, first_data_r
+            )
         else:
-            first_end = _group_end_for_row(groups, 0, num_rows)
-            min_init_h = sum(table_layout.rows[r].height for r in range(0, first_end))
+            first_data_r = 0
+            first_data_end = _group_end_for_row(groups, 0, num_rows)
+            min_init_h = sum(table_layout.rows[r].height for r in range(0, first_data_end))
+            first_splittable = allow_row_split and _row_can_mid_split(
+                table_layout.rows[0], first_data_end, 0
+            )
         if min_init_h > avail_height + 0.5:
-            return None, start_row
+            if not first_splittable:
+                return None, start_row
+            rem_after_hdr = avail_height - (hdr_height if first_data_r > 0 else 0.0)
+            if rem_after_hdr <= 8.0:
+                return None, start_row
+            probe, _ = _split_row_for_height(
+                table_layout.rows[first_data_r], rem_after_hdr, 0.0, None
+            )
+            if probe is None:
+                return None, start_row
 
     page_rows: list[RowLayout] = []
     accum_h = 0.0
 
     # Repeat headers on subsequent pages only when they leave room for at least
-    # the next atomic group (or, on an empty page with an oversized group, at least
+    # the next atomic group (or splittable row slice, or on an empty page at least
     # one data row).
     if not is_first_page and hdr_rows and start_row >= len(hdr_rows):
         first_g_end = _group_end_for_row(groups, start_row, num_rows)
         first_g_h = sum(table_layout.rows[r].height for r in range(start_row, first_g_end))
         first_row_h = table_layout.rows[start_row].height
         can_fit_with_hdr = hdr_height + first_g_h <= avail_height + 0.5
-        if not can_fit_with_hdr and not is_page_empty:
+        can_split_with_hdr = (
+            allow_row_split
+            and _row_can_mid_split(table_layout.rows[start_row], first_g_end, start_row)
+            and avail_height - hdr_height > 8.0
+        )
+        if not can_fit_with_hdr and not can_split_with_hdr and not is_page_empty:
             return None, start_row
-        if can_fit_with_hdr or (is_page_empty and hdr_height + first_row_h <= avail_height + 0.5):
+        if (
+            can_fit_with_hdr
+            or can_split_with_hdr
+            or (is_page_empty and hdr_height + first_row_h <= avail_height + 0.5)
+        ):
             for hr in hdr_rows:
                 page_rows.append(
                     _shallow_reposition_row(
@@ -669,6 +1187,38 @@ def split_table_for_page(
     data_rows_placed = 0
     cur_r = start_row
     bisected_oversized_group = False
+    out_cell_state: dict[int, tuple[int, int]] | None = None
+
+    # Handle continuation of a row split from the previous page
+    if start_cell_state is not None and cur_r < num_rows:
+        rem_h = max(0.0, avail_height - accum_h)
+        cont_rl, next_cs = _split_row_for_height(
+            table_layout.rows[cur_r],
+            rem_h,
+            accum_h,
+            start_cell_state,
+            force_one_line=is_page_empty,
+        )
+        if cont_rl is None:
+            return None, start_row
+        page_rows.append(cont_rl)
+        accum_h += cont_rl.height
+        data_rows_placed += 1
+        if next_cs is not None:
+            out_cell_state = next_cs
+            sliced = TableLayout(
+                table=table_layout.table,
+                x=table_layout.x,
+                y=0.0,
+                width=table_layout.width,
+                height=accum_h,
+                rows=page_rows,
+                grid=list(table_layout.grid),
+                total_grid_width=table_layout.total_grid_width,
+                continuation_cell_state=out_cell_state,
+            )
+            return sliced, cur_r
+        cur_r += 1
 
     while cur_r < num_rows:
         g_end = _group_end_for_row(groups, cur_r, num_rows)
@@ -682,6 +1232,27 @@ def split_table_for_page(
             data_rows_placed += g_end - cur_r
             cur_r = g_end
             continue
+
+        # Try mid-row cross-page splitting for tall splittable single rows without cantSplit
+        if allow_row_split and _row_can_mid_split(table_layout.rows[cur_r], g_end, cur_r):
+            rem_h = avail_height - accum_h
+            if rem_h > 8.0 or (data_rows_placed == 0 and is_page_empty):
+                top_rl, next_cs = _split_row_for_height(
+                    table_layout.rows[cur_r],
+                    rem_h,
+                    accum_h,
+                    None,
+                    force_one_line=(data_rows_placed == 0 and is_page_empty),
+                )
+                if top_rl is not None:
+                    page_rows.append(top_rl)
+                    accum_h += top_rl.height
+                    data_rows_placed += 1
+                    if next_cs is not None:
+                        out_cell_state = next_cs
+                        break
+                    cur_r += 1
+                    continue
 
         # Group does not fit in remaining space
         if data_rows_placed > 0:
@@ -715,7 +1286,7 @@ def split_table_for_page(
                 if cl.y + cl.height > accum_h:
                     cl.height = max(rl.height, accum_h - cl.y)
 
-    next_r = cur_r if cur_r < num_rows else None
+    next_r = cur_r if (out_cell_state is not None or cur_r < num_rows) else None
     sliced = TableLayout(
         table=table_layout.table,
         x=table_layout.x,
@@ -725,6 +1296,7 @@ def split_table_for_page(
         rows=page_rows,
         grid=list(table_layout.grid),
         total_grid_width=table_layout.total_grid_width,
+        continuation_cell_state=out_cell_state,
     )
     return sliced, next_r
 
@@ -744,6 +1316,23 @@ def iter_table_paragraphs(
         for cl in rl.cells:
             inner_x = origin_x + cl.x + cl.mar_l
             content_y = origin_y + cl.y + cl.content_offset_y + cl.mar_t
+            if cl.block_indices is not None:
+                for item, item_top, b_idx in zip(cl.block_layouts, cl.block_tops, cl.block_indices):
+                    if isinstance(item, TableLayout):
+                        yield from iter_table_paragraphs(
+                            item, inner_x + item.x, content_y + item_top
+                        )
+                        continue
+                    if 0 <= b_idx < len(cl.cell.blocks):
+                        blk = cl.cell.blocks[b_idx]
+                        if isinstance(blk, Paragraph):
+                            yield (
+                                blk,
+                                item,
+                                content_y + item_top + item.effective_space_before,
+                                inner_x,
+                            )
+                continue
             paras = iter([b for b in cl.cell.blocks if isinstance(b, Paragraph)])
             for item, item_top in zip(cl.block_layouts, cl.block_tops):
                 if isinstance(item, TableLayout):

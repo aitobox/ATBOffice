@@ -34,6 +34,7 @@ class Style:
     r_pr: RunProperties = field(default_factory=RunProperties)
     tbl_pr: dict[str, Any] = field(default_factory=dict)
     tc_pr: dict[str, Any] = field(default_factory=dict)
+    cond: dict[str, dict[str, Any]] = field(default_factory=dict)
     builtin: bool = True
     is_default: bool = False
 

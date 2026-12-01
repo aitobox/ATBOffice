@@ -631,8 +631,110 @@ def _twips_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 
 
 _TBL_BORDER_SIDES = ("top", "left", "bottom", "right", "insideH", "insideV")
-_CELL_BORDER_SIDES = ("top", "left", "bottom", "right")
+_CELL_BORDER_SIDES = (
+    "top",
+    "left",
+    "bottom",
+    "right",
+    "insideH",
+    "insideV",
+    "tl2br",
+    "tr2bl",
+)
 _PARA_BORDER_SIDES = ("top", "left", "bottom", "right", "between", "bar")
+
+
+def _parse_tbl_look(elem: ET.Element) -> dict[str, bool]:
+    """Parse ``w:tblLook`` hex bitmask and OOXML 2007+ boolean attributes."""
+    attrs = _local_attrs(elem)
+    look: dict[str, bool] = {}
+    val = attrs.get("val", "")
+    if val:
+        try:
+            bits = int(val, 16)
+            look["firstRow"] = bool(bits & 0x0020)
+            look["lastRow"] = bool(bits & 0x0040)
+            look["firstCol"] = bool(bits & 0x0080)
+            look["lastCol"] = bool(bits & 0x0100)
+            look["noHBand"] = bool(bits & 0x0200)
+            look["noVBand"] = bool(bits & 0x0400)
+        except ValueError:
+            pass
+    for xml_key, model_key in (
+        ("firstRow", "firstRow"),
+        ("lastRow", "lastRow"),
+        ("firstColumn", "firstCol"),
+        ("lastColumn", "lastCol"),
+        ("noHBand", "noHBand"),
+        ("noVBand", "noVBand"),
+    ):
+        if xml_key in attrs:
+            v = str(attrs[xml_key]).lower()
+            look[model_key] = v not in ("0", "false", "off")
+    return look
+
+
+def _parse_style_tbl_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, Any]:
+    """Parse table-style ``w:tblPr`` into a dictionary for Style.tbl_pr or Style.cond."""
+    out: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "tblBorders" and "borders" not in out:
+            out["borders"] = _parse_border_set(child, _TBL_BORDER_SIDES)
+        elif local == "tblInd" and "ind" not in out:
+            st_ind = _parse_tbl_ind_elem(child)
+            if st_ind is not None:
+                out["ind"] = st_ind
+        elif local == "tblCellMar" and "cell_mar" not in out:
+            st_mar = _parse_cell_mar(child)
+            if st_mar:
+                out["cell_mar"] = st_mar
+        elif local == "jc" and "jc" not in out:
+            st_jc = _get_w_attr(child, "val", _W_VAL)
+            if st_jc:
+                out["jc"] = st_jc
+        elif local == "shd" and "shd" not in out:
+            out["shd"] = _parse_shd(child, theme)
+        elif local == "tblStyleRowBandSize" and "row_band" not in out:
+            try:
+                out["row_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
+            except ValueError:
+                pass
+        elif local == "tblStyleColBandSize" and "col_band" not in out:
+            try:
+                out["col_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
+            except ValueError:
+                pass
+    return out
+
+
+def _parse_style_tc_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, Any]:
+    """Parse table-style ``w:tcPr`` into a dictionary for Style.tc_pr or Style.cond."""
+    out: dict[str, Any] = {}
+    w_cache = _W_TAG_LOCAL_CACHE
+    for child in elem:
+        ctag = child.tag
+        local = w_cache.get(ctag)
+        if local is None:
+            local = _w_local_tag(ctag)
+        if local == "tcBorders" and "borders" not in out:
+            out["borders"] = _parse_border_set(child, _CELL_BORDER_SIDES)
+        elif local == "shd" and "shd" not in out:
+            out["shd"] = _parse_shd(child, theme)
+        elif local == "vAlign" and "v_align" not in out:
+            va = _get_w_attr(child, "val", _W_VAL)
+            if va:
+                out["v_align"] = "center" if va == "both" else va
+        elif local == "tcMar" and "tc_mar" not in out:
+            mar = _parse_cell_mar(child)
+            if mar:
+                out["tc_mar"] = mar
+    return out
+
 
 # WordprocessingML theme colour names -> DrawingML theme slots
 _W_THEME_SLOTS = {
@@ -1067,6 +1169,8 @@ class DocxReader:
             p_pr_elem = None
             r_pr_elem = None
             st_tbl_pr_elem = None
+            st_tc_pr_elem = None
+            tbl_style_pr_elems: list[ET.Element] = []
             for child in style_elem:
                 ctag = child.tag
                 local = w_cache.get(ctag)
@@ -1086,6 +1190,10 @@ class DocxReader:
                     r_pr_elem = child
                 elif local == "tblPr" and st_tbl_pr_elem is None:
                     st_tbl_pr_elem = child
+                elif local == "tcPr" and st_tc_pr_elem is None:
+                    st_tc_pr_elem = child
+                elif local == "tblStylePr":
+                    tbl_style_pr_elems.append(child)
 
             s_name = _get_w_attr(name_elem, "val", _W_VAL, s_id) if name_elem is not None else s_id
             based_on = (
@@ -1097,40 +1205,35 @@ class DocxReader:
             p_pr = self._parse_p_pr(p_pr_elem) if p_pr_elem is not None else None
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else None
 
-            # Table style tblPr: borders, indent, jc, and cell margins (resolved along basedOn)
+            # Table style tblPr, tcPr, and conditional tblStylePr (resolved along basedOn)
             style_tbl_pr: dict[str, Any] = {}
-            if s_type == "table" and st_tbl_pr_elem is not None:
-                st_bds_elem = None
-                st_ind_elem = None
-                st_mar_elem = None
-                st_jc_elem = None
-                for child in st_tbl_pr_elem:
-                    ctag = child.tag
-                    local = w_cache.get(ctag)
-                    if local is None:
-                        local = _w_local_tag(ctag)
-                    if local == "tblBorders" and st_bds_elem is None:
-                        st_bds_elem = child
-                    elif local == "tblInd" and st_ind_elem is None:
-                        st_ind_elem = child
-                    elif local == "tblCellMar" and st_mar_elem is None:
-                        st_mar_elem = child
-                    elif local == "jc" and st_jc_elem is None:
-                        st_jc_elem = child
-                if st_bds_elem is not None:
-                    style_tbl_pr["borders"] = _parse_border_set(st_bds_elem, _TBL_BORDER_SIDES)
-                if st_ind_elem is not None:
-                    st_ind = _parse_tbl_ind_elem(st_ind_elem)
-                    if st_ind is not None:
-                        style_tbl_pr["ind"] = st_ind
-                if st_mar_elem is not None:
-                    st_mar = _parse_cell_mar(st_mar_elem)
-                    if st_mar:
-                        style_tbl_pr["cell_mar"] = st_mar
-                if st_jc_elem is not None:
-                    st_jc = _get_w_attr(st_jc_elem, "val", _W_VAL)
-                    if st_jc:
-                        style_tbl_pr["jc"] = st_jc
+            style_tc_pr: dict[str, Any] = {}
+            style_cond: dict[str, dict[str, Any]] = {}
+            if s_type == "table":
+                if st_tbl_pr_elem is not None:
+                    style_tbl_pr = _parse_style_tbl_pr(st_tbl_pr_elem, self.theme_colors)
+                if st_tc_pr_elem is not None:
+                    style_tc_pr = _parse_style_tc_pr(st_tc_pr_elem, self.theme_colors)
+                for cond_elem in tbl_style_pr_elems:
+                    cond_type = _local_attrs(cond_elem).get("type")
+                    if not cond_type:
+                        continue
+                    cond_entry: dict[str, Any] = {}
+                    for c_child in cond_elem:
+                        ctag = c_child.tag
+                        clocal = w_cache.get(ctag)
+                        if clocal is None:
+                            clocal = _w_local_tag(ctag)
+                        if clocal == "pPr" and "p_pr" not in cond_entry:
+                            cond_entry["p_pr"] = self._parse_p_pr(c_child)
+                        elif clocal == "rPr" and "r_pr" not in cond_entry:
+                            cond_entry["r_pr"] = self._parse_r_pr(c_child)
+                        elif clocal == "tcPr" and "tc_pr" not in cond_entry:
+                            cond_entry["tc_pr"] = _parse_style_tc_pr(c_child, self.theme_colors)
+                        elif clocal == "tblPr" and "tbl_pr" not in cond_entry:
+                            cond_entry["tbl_pr"] = _parse_style_tbl_pr(c_child, self.theme_colors)
+                    if cond_entry:
+                        style_cond[cond_type] = cond_entry
 
             styles[s_id] = Style(
                 id=s_id,
@@ -1141,6 +1244,8 @@ class DocxReader:
                 p_pr=p_pr or ParagraphProperties(),
                 r_pr=r_pr or _new_r_pr(),
                 tbl_pr=style_tbl_pr,
+                tc_pr=style_tc_pr,
+                cond=style_cond,
                 builtin=False,
                 is_default=is_default,
             )
@@ -2366,6 +2471,10 @@ class DocxReader:
             tbl_cell_mar_elem = None
             tbl_bds_elem = None
             tbl_ind_elem = None
+            tbl_shd_elem = None
+            tbl_look_elem = None
+            row_band_elem = None
+            col_band_elem = None
             for child in tbl_pr_elem:
                 ctag = child.tag
                 local = w_cache.get(ctag)
@@ -2383,6 +2492,14 @@ class DocxReader:
                     tbl_bds_elem = child
                 elif local == "tblInd" and tbl_ind_elem is None:
                     tbl_ind_elem = child
+                elif local == "shd" and tbl_shd_elem is None:
+                    tbl_shd_elem = child
+                elif local == "tblLook" and tbl_look_elem is None:
+                    tbl_look_elem = child
+                elif local == "tblStyleRowBandSize" and row_band_elem is None:
+                    row_band_elem = child
+                elif local == "tblStyleColBandSize" and col_band_elem is None:
+                    col_band_elem = child
 
             if style_elem is not None:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")
@@ -2402,6 +2519,24 @@ class DocxReader:
                 tbl_pr.borders = _parse_border_set(tbl_bds_elem, _TBL_BORDER_SIDES)
             if tbl_ind_elem is not None:
                 tbl_pr.ind = _parse_tbl_ind_elem(tbl_ind_elem)
+            if tbl_shd_elem is not None:
+                tbl_pr.shd = _parse_shd(tbl_shd_elem, self.theme_colors)
+            if tbl_look_elem is not None:
+                tbl_pr.look = _parse_tbl_look(tbl_look_elem)
+            if row_band_elem is not None:
+                try:
+                    tbl_pr.row_band = max(
+                        1, int(_get_w_attr(row_band_elem, "val", _W_VAL, "1") or "1")
+                    )
+                except ValueError:
+                    pass
+            if col_band_elem is not None:
+                try:
+                    tbl_pr.col_band = max(
+                        1, int(_get_w_attr(col_band_elem, "val", _W_VAL, "1") or "1")
+                    )
+                except ValueError:
+                    pass
 
         # Table Grid
         grid: list[float] = []
@@ -2468,9 +2603,23 @@ class DocxReader:
                     if local == "trHeight" and h_elem is None:
                         h_elem = child
                     elif local == "tblHeader":
-                        tr_pr.tbl_header = True
+                        tr_pr.tbl_header = _bool_val(child, True)
                     elif local == "cantSplit":
-                        tr_pr.cant_split = True
+                        tr_pr.cant_split = _bool_val(child, True)
+                    elif local == "gridBefore":
+                        try:
+                            tr_pr.grid_before = max(
+                                0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
+                            )
+                        except ValueError:
+                            pass
+                    elif local == "gridAfter":
+                        try:
+                            tr_pr.grid_after = max(
+                                0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
+                            )
+                        except ValueError:
+                            pass
                 if h_elem is not None:
                     h_attrs = _local_attrs(h_elem)
                     h_val = h_attrs.get("val")
@@ -2549,15 +2698,11 @@ class DocxReader:
                         vm_val = _get_w_attr(vm_elem, "val", _W_VAL)
                         tc_pr.v_merge = vm_val if vm_val else "continue"
                     if va_elem is not None:
-                        tc_pr.v_align = _get_w_attr(va_elem, "val", _W_VAL, "top")
+                        va_val = _get_w_attr(va_elem, "val", _W_VAL, "top")
+                        tc_pr.v_align = "center" if va_val == "both" else va_val
+                        tc_pr.v_align_explicit = True
                     if shd_elem is not None:
-                        shd_attrs = _local_attrs(shd_elem)
-                        fill = shd_attrs.get("fill", "auto")
-                        tc_pr.shd = ShadingProperties(
-                            val=shd_attrs.get("val", "clear"),
-                            color=shd_attrs.get("color", "auto"),
-                            fill=f"#{fill.upper()}" if fill and fill.lower() != "auto" else "auto",
-                        )
+                        tc_pr.shd = _parse_shd(shd_elem, self.theme_colors)
                     if tc_mar_elem is not None:
                         tc_pr.tc_mar = _parse_cell_mar(tc_mar_elem)
                     if tc_bds_elem is not None:

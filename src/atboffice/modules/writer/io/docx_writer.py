@@ -1081,6 +1081,55 @@ class DocxWriter:
                     b_el.set(_w("space"), "0")
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
 
+        # Table Shading (w:shd)
+        tbl_shd = getattr(tbl.tbl_pr, "shd", None)
+        if tbl_shd and (tbl_shd.fill != "auto" or tbl_shd.val != "clear" or tbl_shd.theme_attrs):
+            shd_el = ET.SubElement(tbl_pr_elem, _w("shd"))
+            shd_el.set(_w("val"), tbl_shd.val)
+            shd_el.set(_w("color"), _clean_hex(tbl_shd.color) or "auto")
+            shd_el.set(_w("fill"), _clean_hex(tbl_shd.fill) or "auto")
+            for k, v in (tbl_shd.theme_attrs or {}).items():
+                shd_el.set(_w(k), str(v))
+
+        # Band sizes (w:tblStyleRowBandSize / w:tblStyleColBandSize)
+        row_band = int(getattr(tbl.tbl_pr, "row_band", 1) or 1)
+        if row_band != 1:
+            rb_el = ET.SubElement(tbl_pr_elem, _w("tblStyleRowBandSize"))
+            rb_el.set(_w("val"), str(row_band))
+        col_band = int(getattr(tbl.tbl_pr, "col_band", 1) or 1)
+        if col_band != 1:
+            cb_el = ET.SubElement(tbl_pr_elem, _w("tblStyleColBandSize"))
+            cb_el.set(_w("val"), str(col_band))
+
+        # Table Look (w:tblLook)
+        tbl_look = getattr(tbl.tbl_pr, "look", None)
+        if tbl_look:
+            look_el = ET.SubElement(tbl_pr_elem, _w("tblLook"))
+            bits = 0
+            if tbl_look.get("firstRow"):
+                bits |= 0x0020
+            if tbl_look.get("lastRow"):
+                bits |= 0x0040
+            if tbl_look.get("firstCol"):
+                bits |= 0x0080
+            if tbl_look.get("lastCol"):
+                bits |= 0x0100
+            if tbl_look.get("noHBand"):
+                bits |= 0x0200
+            if tbl_look.get("noVBand"):
+                bits |= 0x0400
+            look_el.set(_w("val"), f"{bits:04X}")
+            for model_key, xml_key in (
+                ("firstRow", "firstRow"),
+                ("lastRow", "lastRow"),
+                ("firstCol", "firstColumn"),
+                ("lastCol", "lastColumn"),
+                ("noHBand", "noHBand"),
+                ("noVBand", "noVBand"),
+            ):
+                if model_key in tbl_look:
+                    look_el.set(_w(xml_key), "1" if tbl_look[model_key] else "0")
+
         # Table Grid
         if tbl.grid:
             grid_elem = ET.SubElement(tbl_elem, _w("tblGrid"))
@@ -1108,8 +1157,22 @@ class DocxWriter:
 
             _, curr_row_container, _ = row_stack[-1]
             tr_elem = ET.SubElement(curr_row_container, _w("tr"))
-            if tr_pr.h is not None or tr_pr.tbl_header or tr_pr.cant_split:
+            grid_before = int(getattr(tr_pr, "grid_before", 0) or 0)
+            grid_after = int(getattr(tr_pr, "grid_after", 0) or 0)
+            if (
+                tr_pr.h is not None
+                or tr_pr.tbl_header
+                or tr_pr.cant_split
+                or grid_before > 0
+                or grid_after > 0
+            ):
                 tr_pr_elem = ET.SubElement(tr_elem, _w("trPr"))
+                if grid_before > 0:
+                    gb_el = ET.SubElement(tr_pr_elem, _w("gridBefore"))
+                    gb_el.set(_w("val"), str(grid_before))
+                if grid_after > 0:
+                    ga_el = ET.SubElement(tr_pr_elem, _w("gridAfter"))
+                    ga_el.set(_w("val"), str(grid_after))
                 if tr_pr.h is not None:
                     h_elem = ET.SubElement(tr_pr_elem, _w("trHeight"))
                     h_elem.set(_w("val"), str(pt_to_dxa(tr_pr.h)))
@@ -1187,7 +1250,16 @@ class DocxWriter:
                 # Cell Borders (w:tcBorders)
                 if tc_pr.borders:
                     bds_elem = ET.SubElement(tc_pr_elem, _w("tcBorders"))
-                    for b_tag in ("top", "left", "bottom", "right"):
+                    for b_tag in (
+                        "top",
+                        "left",
+                        "bottom",
+                        "right",
+                        "insideH",
+                        "insideV",
+                        "tl2br",
+                        "tr2bl",
+                    ):
                         if b_tag in tc_pr.borders:
                             bp = tc_pr.borders[b_tag]
                             b_el = ET.SubElement(bds_elem, _w(b_tag))
@@ -1329,7 +1401,137 @@ class DocxWriter:
         if len(r_pr_elem) > 0:
             enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
             s_elem.append(r_pr_elem)
+
+        if st.style_type == "table":
+            st_tbl_pr = self._serialize_style_tbl_pr(st.tbl_pr)
+            if st_tbl_pr is not None:
+                s_elem.append(st_tbl_pr)
+            st_tc_pr = self._serialize_style_tc_pr(st.tc_pr)
+            if st_tc_pr is not None:
+                s_elem.append(st_tc_pr)
+            for cond_type, cond_entry in (getattr(st, "cond", None) or {}).items():
+                if not cond_entry:
+                    continue
+                cond_el = ET.Element(_w("tblStylePr"))
+                cond_el.set(_w("type"), str(cond_type))
+                if cond_entry.get("p_pr") is not None:
+                    cp = ET.Element(_w("pPr"))
+                    self._populate_p_pr(cp, cond_entry["p_pr"])
+                    if len(cp) > 0:
+                        enforce_schema_order(cp, "wordprocessingml_ppr")
+                        cond_el.append(cp)
+                if cond_entry.get("r_pr") is not None:
+                    cr = ET.Element(_w("rPr"))
+                    self._populate_r_pr(cr, cond_entry["r_pr"])
+                    if len(cr) > 0:
+                        enforce_schema_order(cr, "wordprocessingml_rpr")
+                        cond_el.append(cr)
+                if cond_entry.get("tbl_pr"):
+                    ctbl = self._serialize_style_tbl_pr(cond_entry["tbl_pr"])
+                    if ctbl is not None:
+                        cond_el.append(ctbl)
+                if cond_entry.get("tc_pr"):
+                    ctc = self._serialize_style_tc_pr(cond_entry["tc_pr"])
+                    if ctc is not None:
+                        cond_el.append(ctc)
+                if len(cond_el) > 0:
+                    s_elem.append(cond_el)
         return s_elem
+
+    def _serialize_style_tbl_pr(self, tbl_pr: dict[str, Any] | None) -> ET.Element | None:
+        """Serialize a table-style ``tbl_pr`` dict into ``<w:tblPr>``."""
+        if not tbl_pr:
+            return None
+        el = ET.Element(_w("tblPr"))
+        row_band = tbl_pr.get("row_band")
+        if row_band and int(row_band) != 1:
+            rb = ET.SubElement(el, _w("tblStyleRowBandSize"))
+            rb.set(_w("val"), str(int(row_band)))
+        col_band = tbl_pr.get("col_band")
+        if col_band and int(col_band) != 1:
+            cb = ET.SubElement(el, _w("tblStyleColBandSize"))
+            cb.set(_w("val"), str(int(col_band)))
+        if tbl_pr.get("jc"):
+            jc = ET.SubElement(el, _w("jc"))
+            jc.set(_w("val"), str(tbl_pr["jc"]))
+        if tbl_pr.get("ind") is not None:
+            ind = ET.SubElement(el, _w("tblInd"))
+            ind.set(_w("w"), str(pt_to_dxa(float(tbl_pr["ind"]))))
+            ind.set(_w("type"), "dxa")
+        bds = tbl_pr.get("borders") or {}
+        if bds:
+            bds_el = ET.SubElement(el, _w("tblBorders"))
+            for b_tag in ("top", "left", "bottom", "right", "insideH", "insideV"):
+                if b_tag in bds:
+                    bp = bds[b_tag]
+                    b_el = ET.SubElement(bds_el, _w(b_tag))
+                    b_el.set(_w("val"), bp.val)
+                    b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
+                    b_el.set(_w("space"), "0")
+                    b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+        shd = tbl_pr.get("shd")
+        if shd and (shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs):
+            shd_el = ET.SubElement(el, _w("shd"))
+            shd_el.set(_w("val"), shd.val)
+            shd_el.set(_w("color"), _clean_hex(shd.color) or "auto")
+            shd_el.set(_w("fill"), _clean_hex(shd.fill) or "auto")
+            for k, v in (shd.theme_attrs or {}).items():
+                shd_el.set(_w(k), str(v))
+        mar = tbl_pr.get("cell_mar") or {}
+        if mar:
+            mar_el = ET.SubElement(el, _w("tblCellMar"))
+            for side, tag_name in (("t", "top"), ("l", "left"), ("b", "bottom"), ("r", "right")):
+                if side in mar:
+                    s_el = ET.SubElement(mar_el, _w(tag_name))
+                    s_el.set(_w("w"), str(pt_to_dxa(float(mar[side]))))
+                    s_el.set(_w("type"), "dxa")
+        return el if len(el) > 0 else None
+
+    def _serialize_style_tc_pr(self, tc_pr: dict[str, Any] | None) -> ET.Element | None:
+        """Serialize a table-style ``tc_pr`` dict into ``<w:tcPr>``."""
+        if not tc_pr:
+            return None
+        el = ET.Element(_w("tcPr"))
+        bds = tc_pr.get("borders") or {}
+        if bds:
+            bds_el = ET.SubElement(el, _w("tcBorders"))
+            for b_tag in (
+                "top",
+                "left",
+                "bottom",
+                "right",
+                "insideH",
+                "insideV",
+                "tl2br",
+                "tr2bl",
+            ):
+                if b_tag in bds:
+                    bp = bds[b_tag]
+                    b_el = ET.SubElement(bds_el, _w(b_tag))
+                    b_el.set(_w("val"), bp.val)
+                    b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
+                    b_el.set(_w("space"), "0")
+                    b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+        shd = tc_pr.get("shd")
+        if shd and (shd.fill != "auto" or shd.val != "clear" or shd.theme_attrs):
+            shd_el = ET.SubElement(el, _w("shd"))
+            shd_el.set(_w("val"), shd.val)
+            shd_el.set(_w("color"), _clean_hex(shd.color) or "auto")
+            shd_el.set(_w("fill"), _clean_hex(shd.fill) or "auto")
+            for k, v in (shd.theme_attrs or {}).items():
+                shd_el.set(_w(k), str(v))
+        mar = tc_pr.get("tc_mar") or {}
+        if mar:
+            mar_el = ET.SubElement(el, _w("tcMar"))
+            for side, tag_name in (("t", "top"), ("l", "left"), ("b", "bottom"), ("r", "right")):
+                if side in mar:
+                    s_el = ET.SubElement(mar_el, _w(tag_name))
+                    s_el.set(_w("w"), str(pt_to_dxa(float(mar[side]))))
+                    s_el.set(_w("type"), "dxa")
+        if tc_pr.get("v_align"):
+            va = ET.SubElement(el, _w("vAlign"))
+            va.set(_w("val"), str(tc_pr["v_align"]))
+        return el if len(el) > 0 else None
 
     def _patch_styles_xml(self, original: bytes) -> bytes:
         """Apply style edits to the original styles.xml.

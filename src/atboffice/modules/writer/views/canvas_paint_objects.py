@@ -724,6 +724,14 @@ class CanvasObjectPaintMixin:
                         QPointF(cell_rect.right(), cell_rect.top()),
                         QPointF(cell_rect.right(), cell_rect.bottom()),
                     )
+                tl2br_p = self._get_border_pen(bds.get("tl2br"), self._zoom)
+                if tl2br_p:
+                    painter.setPen(tl2br_p)
+                    painter.drawLine(cell_rect.topLeft(), cell_rect.bottomRight())
+                tr2bl_p = self._get_border_pen(bds.get("tr2bl"), self._zoom)
+                if tr2bl_p:
+                    painter.setPen(tr2bl_p)
+                    painter.drawLine(cell_rect.topRight(), cell_rect.bottomLeft())
             else:
                 # Fallback default subtle table grid boundary
                 painter.setPen(QPen(QColor(180, 180, 180), 1.0))

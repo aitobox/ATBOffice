@@ -468,6 +468,10 @@ class TableProperties:
     w_type: str = "auto"  # "auto", "dxa", "pct"
     ind: float | None = None  # w:tblInd (pt); None = inherit from table style
     borders: dict[str, BorderProperties] = field(default_factory=dict)
+    shd: ShadingProperties = field(default_factory=ShadingProperties)
+    look: dict[str, bool] = field(default_factory=dict)
+    row_band: int = 1
+    col_band: int = 1
     cell_mar: dict[str, float] = field(
         default_factory=lambda: {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
     )
@@ -484,6 +488,8 @@ class RowProperties:
     h_rule: str = "auto"  # "auto", "exact", "atLeast"
     tbl_header: bool = False
     cant_split: bool = False
+    grid_before: int = 0
+    grid_after: int = 0
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 
@@ -497,6 +503,7 @@ class CellProperties:
     grid_span: int = 1
     v_merge: str | None = None  # "restart", "continue", None
     v_align: str = "top"  # "top", "center", "bottom"
+    v_align_explicit: bool = field(default=False, repr=False, compare=False)
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     tc_mar: dict[str, float] = field(default_factory=dict)

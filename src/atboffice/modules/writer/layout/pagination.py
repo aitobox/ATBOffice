@@ -2064,6 +2064,7 @@ def _flow_section_blocks(
                 t_layout = layout_table(block, container_width=col_w, doc=doc)
 
             start_row: int | None = 0
+            row_cell_state: dict[int, tuple[int, int]] | None = None
             is_first_slice = True
             rolled_back = False
             while start_row is not None and start_row < len(t_layout.rows):
@@ -2084,6 +2085,8 @@ def _flow_section_blocks(
                     avail_height=avail_for_table,
                     is_first_page=is_first_slice,
                     is_page_empty=is_col_empty,
+                    start_cell_state=row_cell_state,
+                    allow_row_split=True,
                 )
                 if sliced_tbl is None or not sliced_tbl.rows:
                     if not is_col_empty:
@@ -2108,7 +2111,10 @@ def _flow_section_blocks(
                     col.used_height += gap
 
                 if is_col_empty:
-                    ctx.mark_page_first_block(b_idx, is_clean=(start_row == 0 and is_first_slice))
+                    ctx.mark_page_first_block(
+                        b_idx,
+                        is_clean=(start_row == 0 and row_cell_state is None and is_first_slice),
+                    )
 
                 frag = PageFragment(
                     paragraph=None,
@@ -2121,6 +2127,7 @@ def _flow_section_blocks(
                 ctx.keep_chain.clear()
 
                 start_row = next_row
+                row_cell_state = sliced_tbl.continuation_cell_state
                 is_first_slice = False
                 if start_row is not None:
                     ctx.advance_column_or_page(si, sect)
