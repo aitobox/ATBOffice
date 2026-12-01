@@ -145,3 +145,13 @@ def test_wrap_and_autofit_round_trip() -> None:
     # The loaded shape keeps its XML on a second save.
     xml = _document_xml(write_docx(doc))
     assert 'wrap="none"' in xml and "spAutoFit" in xml
+
+
+def test_wrap_none_justified_text_is_measured_unstretched() -> None:
+    doc = Document()
+    # A line ending in a manual break is justified; the probe must not stretch it.
+    shape = _narrow_shape([TextItem(text="1 2\n3 4")])
+    shape.story.blocks[0].p_pr.jc = "both"
+    tbs = layout_shape_text(shape, doc)
+    assert len(tbs) == 2
+    assert all(abs(tb.x) < 100.0 and tb.layout.width < 100.0 for tb in tbs)

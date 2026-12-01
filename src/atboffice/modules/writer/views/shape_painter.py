@@ -11,6 +11,7 @@ no text paint nothing.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -96,6 +97,16 @@ def outline_pen(line: Any, scale: float) -> QPen:
 _NO_WRAP_WIDTH = 100000.0
 
 
+def _left_aligned(p: Paragraph) -> Paragraph:
+    """Copy of ``p`` forced left-aligned, so a justified line is measured unstretched."""
+    p_pr = copy.copy(p.p_pr)
+    p_pr.jc = "left"
+    p_pr.jc_explicit = True
+    probe = copy.copy(p)
+    probe.p_pr = p_pr
+    return probe
+
+
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     """Lay out the text box story inside the shape insets, honoring the vertical anchor.
 
@@ -128,7 +139,9 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
                 para_w = avail_w
                 if shape.text_wrap == "none":
                     # bodyPr wrap="none": lines never break; measure their natural width first.
-                    probe = layout_paragraph(p=block, container_width=_NO_WRAP_WIDTH, doc=doc)
+                    probe = layout_paragraph(
+                        p=_left_aligned(block), container_width=_NO_WRAP_WIDTH, doc=doc
+                    )
                     natural = max((ln.width for ln in probe.lines), default=0.0)
                     para_w = max(avail_w, natural + 0.01)
                 pl = layout_paragraph(
