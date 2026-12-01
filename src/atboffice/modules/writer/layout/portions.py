@@ -331,17 +331,43 @@ def _uses_complex_script(r_pr: Any, item: Any) -> bool:
 
 
 def num_def(doc: Any, num_id: str | int) -> dict[str, Any] | None:
-    """Lookup concrete num and abstractNum definitions."""
+    """Lookup concrete num and abstractNum definitions, following ``numStyleLink``."""
     numbering = getattr(doc, "numbering", {}) or {}
     nums = numbering.get("nums", {})
+    abs_map = numbering.get("abs", {})
     entry = nums.get(str(num_id))
     if not entry:
         return None
-    abs_id = entry.get("abs")
-    abs_entry = numbering.get("abs", {}).get(str(abs_id))
+    abs_id = str(entry.get("abs", ""))
+    abs_entry = abs_map.get(abs_id)
     if not abs_entry:
         return None
-    return {"num": entry, "abs": abs_entry}
+
+    # Resolve w:numStyleLink -> numbering style -> target num -> target abstractNum
+    seen: set[str] = {abs_id}
+    styles = getattr(doc, "styles", None) or {}
+    cur_abs = abs_entry
+    while isinstance(cur_abs, dict):
+        s_link = cur_abs.get("style_link") or cur_abs.get("styleLink")
+        if not s_link:
+            break
+        st = styles.get(s_link)
+        st_num = getattr(getattr(st, "p_pr", None), "num", None) if st is not None else None
+        if st_num is None or getattr(st_num, "id", None) is None:
+            break
+        target_num = nums.get(str(st_num.id))
+        if not target_num:
+            break
+        target_abs_id = str(target_num.get("abs", ""))
+        if not target_abs_id or target_abs_id in seen:
+            break
+        target_abs = abs_map.get(target_abs_id)
+        if not target_abs:
+            break
+        seen.add(target_abs_id)
+        cur_abs = target_abs
+
+    return {"num": entry, "abs": cur_abs}
 
 
 def num_level_def(doc: Any, num_id: str | int, lvl: int) -> dict[str, Any]:
@@ -1468,6 +1494,7 @@ def decompose_paragraph_to_portions(
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
+            ptab_info = getattr(item, "ptab", None)
             portions.append(
                 Portion(
                     type=PortionType.TAB,
@@ -1480,6 +1507,7 @@ def decompose_paragraph_to_portions(
                     counts_for_height=False,
                     char_offset=char_offset,
                     length=1,
+                    data={"ptab": ptab_info} if ptab_info else None,
                 )
             )
             char_offset += 1
@@ -1808,6 +1836,7 @@ def layout_paragraph(
     # Tab stops: the document's default pitch and the list level's own number tab
     tab_pitch = default_tab_pitch(d)
     label_tab_pos: float | None = None
+    lvl_jc = "left"
     num = getattr(p_pr, "num", None)
     if (
         num is not None
@@ -1815,8 +1844,10 @@ def layout_paragraph(
         and str(getattr(num, "id", "0")) not in ("0", "")
     ):
         lvl_def = num_level_def(d, num.id, num.lvl if num.lvl is not None else 0)
-        if isinstance(lvl_def, dict) and lvl_def.get("tab_pos") is not None:
-            label_tab_pos = float(lvl_def["tab_pos"])
+        if isinstance(lvl_def, dict):
+            if lvl_def.get("tab_pos") is not None:
+                label_tab_pos = float(lvl_def["tab_pos"])
+            lvl_jc = str(lvl_def.get("jc") or "left").lower()
 
     # Indentations (resolve_p_props already layers the numbering level's indents)
     ind_left = p_pr.ind.left
@@ -1825,6 +1856,18 @@ def layout_paragraph(
 
     if start_char_offset > 0:
         ind_first = 0.0
+    elif (
+        lvl_jc in ("right", "center")
+        and portions
+        and portions[0].char_offset == 0
+        and portions[0].length == 0
+        and portions[0].counts_for_height
+        and portions[0].width > 0.0
+    ):
+        # Right/center-aligned list labels hang left of the number position (Word / render.js)
+        lbl_w = portions[0].width
+        ind_first -= lbl_w if lvl_jc == "right" else (lbl_w / 2.0)
+
     first_line_available = max(10.0, container_width - ind_left - ind_right - ind_first)
     subsequent_line_available = max(10.0, container_width - ind_left - ind_right)
 
@@ -1833,6 +1876,7 @@ def layout_paragraph(
     current_width = 0.0
     line_idx = 0
     cur_line_top = 0.0
+    tab_overhang_limit = 0.0
 
     # Paragraph mark metrics for empty lines & picture minimum heights
     mark_r_pr = resolve_r_props_readonly(d, p, None, context=table_context)
@@ -1911,7 +1955,8 @@ def layout_paragraph(
         return ind
 
     def finalize_line(is_last: bool, is_hard: bool) -> LayoutLine:
-        nonlocal line_idx, cur_line_top
+        nonlocal line_idx, cur_line_top, tab_overhang_limit
+        tab_overhang_limit = 0.0
         if not has_floats:
             avail_w = first_line_available if line_idx == 0 else subsequent_line_available
             indent_l = ind_left + (ind_first if line_idx == 0 else 0.0)
@@ -2080,6 +2125,35 @@ def layout_paragraph(
     num_portions = len(portions)
     cur_avail_w = first_line_available if not has_floats else 0.0
 
+    def _seg_width_after_tab(tab_idx: int, *, up_to_decimal: bool = False) -> float:
+        """Measure width of portions after ``tab_idx`` up to next TAB/BREAK (or decimal '.')."""
+        seg_w = 0.0
+        for look_idx in range(tab_idx + 1, num_portions):
+            look_pt = portions[look_idx]
+            if look_pt.type in (PortionType.TAB, PortionType.BREAK):
+                break
+            if up_to_decimal and look_pt.type is PortionType.TEXT and "." in look_pt.text:
+                dot_pos = look_pt.text.find(".")
+                prefix = look_pt.text[:dot_pos]
+                if prefix:
+                    h_sc = float(getattr(look_pt, "h_scale", 1.0) or 1.0)
+                    pw = (
+                        measure_text_width(
+                            prefix,
+                            look_pt.font_size,
+                            look_pt.font_family,
+                            bold=look_pt.bold,
+                            italic=look_pt.italic,
+                        )
+                        * h_sc
+                    )
+                    seg_w += pw + float(getattr(look_pt, "letter_spacing", 0.0) or 0.0) * len(
+                        prefix
+                    )
+                break
+            seg_w += look_pt.width
+        return seg_w
+
     def _absorb_following_forbidden_starts() -> None:
         nonlocal idx, current_width
         while (
@@ -2102,61 +2176,87 @@ def layout_paragraph(
             current_portions = []
             current_width = 0.0
             cur_avail_w = subsequent_line_available
+            tab_overhang_limit = 0.0
             idx += 1
             continue
 
         if pt_type is PortionType.TAB:
             # Tab advance. Stops are measured from the column's left edge (Word / the
             # original's render.js): custom stops, the hanging indent, then default stops.
-            cur_x = target_indent_left() + current_width
+            line_indent_l = target_indent_left()
+            cur_x = line_indent_l + current_width
             is_label_tab = pt.data == LABEL_TAB
-            stop: tuple[float, Any] | None = None
-            if is_label_tab and label_tab_pos is not None and label_tab_pos > cur_x + 0.1:
-                stop = (label_tab_pos, None)
-            if stop is None:
-                stop = next(
-                    (
-                        (t.pos, t)
-                        for t in p_pr.tabs
-                        if getattr(t, "pos", None) is not None and t.pos > cur_x + 0.1
-                    ),
-                    None,
-                )
-            if (
-                line_idx == 0
-                and ind_first < 0.0
-                and cur_x + 0.1 < ind_left
-                and (stop is None or ind_left < stop[0])
-            ):
-                stop = (ind_left, None)
-            if stop is None:
-                stop = find_next_tab_stop(cur_x, 0.0, p_pr.tabs, tab_pitch)
-            next_x, tab_obj = stop
-            if is_label_tab and next_x - cur_x < 1.0:
-                # The tab after a list number never collapses below a space
-                next_x = cur_x + max(tab_pitch - (cur_x % tab_pitch), 4.0)
+            ptab_info = pt.data.get("ptab") if isinstance(pt.data, dict) else None
+            if ptab_info:
+                from atboffice.modules.writer.models.properties import TabStop
+
+                p_al = str(ptab_info.get("alignment") or "left").lower()
+                p_rel = str(ptab_info.get("relativeTo") or "margin").lower()
+                p_ldr = str(ptab_info.get("leader") or "none")
+                rel_l = ind_left if p_rel == "indent" else 0.0
+                rel_r = (container_width - ind_right) if p_rel == "indent" else container_width
+                if p_al == "center":
+                    next_x = (rel_l + rel_r) / 2.0
+                elif p_al == "right":
+                    next_x = rel_r
+                else:
+                    next_x = rel_l
+                tab_obj = TabStop(pos=next_x, align=p_al, leader=p_ldr)
+            else:
+                stop: tuple[float, Any] | None = None
+                if is_label_tab and label_tab_pos is not None and label_tab_pos > cur_x + 0.1:
+                    stop = (label_tab_pos, None)
+                if stop is None:
+                    stop = next(
+                        (
+                            (t.pos, t)
+                            for t in p_pr.tabs
+                            if getattr(t, "pos", None) is not None and t.pos > cur_x + 0.1
+                        ),
+                        None,
+                    )
+                if (
+                    line_idx == 0
+                    and ind_first < 0.0
+                    and cur_x + 0.1 < ind_left
+                    and (stop is None or ind_left < stop[0])
+                ):
+                    stop = (ind_left, None)
+                if stop is None:
+                    stop = find_next_tab_stop(cur_x, 0.0, p_pr.tabs, tab_pitch)
+                next_x, tab_obj = stop
+                if is_label_tab and next_x - cur_x < 1.0:
+                    # The tab after a list number never collapses below a space
+                    next_x = cur_x + max(tab_pitch - (cur_x % tab_pitch), 4.0)
             pt.data = tab_obj
-            align = getattr(tab_obj, "align", "left") if tab_obj else "left"
+            align = str(getattr(tab_obj, "align", "left") if tab_obj else "left").lower()
             if align == "right":
-                rem_w = 0.0
-                for look_idx in range(idx + 1, num_portions):
-                    look_pt = portions[look_idx]
-                    if look_pt.type in (PortionType.TAB, PortionType.BREAK):
-                        break
-                    rem_w += look_pt.width
+                rem_w = _seg_width_after_tab(idx, up_to_decimal=False)
                 pt.width = max(0.0, next_x - cur_x - rem_w)
             elif align == "center":
-                rem_w = 0.0
-                for look_idx in range(idx + 1, num_portions):
-                    look_pt = portions[look_idx]
-                    if look_pt.type in (PortionType.TAB, PortionType.BREAK):
-                        break
-                    rem_w += look_pt.width
+                rem_w = _seg_width_after_tab(idx, up_to_decimal=False)
                 pt.width = max(0.0, next_x - cur_x - (rem_w / 2.0))
+            elif align == "decimal":
+                dec_w = _seg_width_after_tab(idx, up_to_decimal=True)
+                pt.width = max(0.0, next_x - cur_x - dec_w)
             else:
                 pt.width = max(0.0, next_x - cur_x)
 
-        avail_w = target_available_width() if has_floats else cur_avail_w
+            # Right/center/decimal stops set at or beyond the right indent (e.g. TOC page
+            # numbers) allow the tabbed segment to overhang to the stop without wrapping.
+            right_limit = container_width - ind_right
+            if align in ("right", "center", "decimal") and next_x >= right_limit - 0.5:
+                full_seg_w = _seg_width_after_tab(idx, up_to_decimal=False)
+                end_x = cur_x + pt.width + full_seg_w
+                if end_x <= max(next_x, right_limit) + full_seg_w + 0.5:
+                    tab_overhang_limit = max(tab_overhang_limit, end_x - line_indent_l + 0.5)
+            else:
+                tab_overhang_limit = 0.0
+
+        avail_w = max(
+            target_available_width() if has_floats else cur_avail_w,
+            tab_overhang_limit,
+        )
 
         # Check if adding pt overflows the line
         if current_portions and (current_width + pt.width > avail_w):
@@ -2168,6 +2268,7 @@ def layout_paragraph(
                 current_portions = []
                 current_width = 0.0
                 cur_avail_w = subsequent_line_available
+                tab_overhang_limit = 0.0
                 continue
 
             # Check for up to 20% justification micro-compression

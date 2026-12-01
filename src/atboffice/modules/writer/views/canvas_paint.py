@@ -173,6 +173,12 @@ class CanvasPaintMixin:
                     painter.setPen(QPen(COLOR_PAGE_BORDER, 1.0))
                     painter.drawRect(rect_vp)
 
+                    # 3.1 Classic Word 2003 Page Margin Crop Marks at text-area corners
+                    if getattr(self, "show_crop_marks", True) and not getattr(
+                        self, "_printing", False
+                    ):
+                        self._paint_page_crop_marks(painter, rect_vp, page)
+
                 # 4. Paint Selection Highlights on this page
                 self._paint_selection(painter, p_idx, rect_vp, page)
 
@@ -243,6 +249,80 @@ class CanvasPaintMixin:
             self._frame_spell_enabled = None
             if painter.isActive():
                 painter.end()
+
+    def _paint_page_crop_marks(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        page: Page,
+    ) -> None:
+        """Draw subtle Word 2003 corner crop marks around the page's text margin area."""
+        sect = getattr(page, "section", None)
+        mt = float(getattr(sect, "mt", page.body_top)) if sect is not None else page.body_top
+        mb = (
+            float(getattr(sect, "mb", page.body_bottom_gap))
+            if sect is not None
+            else page.body_bottom_gap
+        )
+        left_x = page_rect.left() + self.pt_to_px(page.body_left)
+        right_x = left_x + self.pt_to_px(page.body_width)
+        top_y = page_rect.top() + self.pt_to_px(abs(mt))
+        bottom_y = page_rect.bottom() - self.pt_to_px(abs(mb))
+        if right_x <= left_x or bottom_y <= top_y:
+            return
+
+        arm = max(6.0, 14.0 * float(getattr(self, "_zoom", 1.0) or 1.0))
+        try:
+            from atboffice.ui.styles.luna_2003 import current_tokens
+
+            crop_color = QColor(current_tokens().tb_border)
+            if not crop_color.isValid():
+                crop_color = QColor(COLOR_PAGE_BORDER)
+            crop_color.setAlpha(150)
+        except Exception:
+            crop_color = QColor(COLOR_PAGE_BORDER)
+
+        painter.save()
+        try:
+            painter.setPen(QPen(crop_color, 1.0))
+            # Top-left corner (┘ pointing outward into margin)
+            painter.drawLine(
+                QPointF(max(page_rect.left(), left_x - arm), top_y),
+                QPointF(left_x, top_y),
+            )
+            painter.drawLine(
+                QPointF(left_x, max(page_rect.top(), top_y - arm)),
+                QPointF(left_x, top_y),
+            )
+            # Top-right corner (└)
+            painter.drawLine(
+                QPointF(right_x, top_y),
+                QPointF(min(page_rect.right(), right_x + arm), top_y),
+            )
+            painter.drawLine(
+                QPointF(right_x, max(page_rect.top(), top_y - arm)),
+                QPointF(right_x, top_y),
+            )
+            # Bottom-left corner (┐)
+            painter.drawLine(
+                QPointF(max(page_rect.left(), left_x - arm), bottom_y),
+                QPointF(left_x, bottom_y),
+            )
+            painter.drawLine(
+                QPointF(left_x, bottom_y),
+                QPointF(left_x, min(page_rect.bottom(), bottom_y + arm)),
+            )
+            # Bottom-right corner (┌)
+            painter.drawLine(
+                QPointF(right_x, bottom_y),
+                QPointF(min(page_rect.right(), right_x + arm), bottom_y),
+            )
+            painter.drawLine(
+                QPointF(right_x, bottom_y),
+                QPointF(right_x, min(page_rect.bottom(), bottom_y + arm)),
+            )
+        finally:
+            painter.restore()
 
     def _draw_wavy_line(
         self,

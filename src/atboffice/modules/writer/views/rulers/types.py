@@ -19,6 +19,49 @@ class RulerUnit(StrEnum):
     PT = "pt"
 
 
+_IMPERIAL_LOCALES = frozenset({"en", "en-us", "en-lr", "en-mm"})
+
+
+def default_ruler_unit(
+    locale: str | None = None,
+    explicit_unit: RulerUnit | str | None = None,
+) -> RulerUnit:
+    """Return locale-aware default ruler unit (cm for metric locales like zh-CN).
+
+    Honors an explicit ``explicit_unit`` override or persisted ``writer/ruler_unit``
+    user setting before falling back to the active locale.
+    """
+    if explicit_unit is not None and str(explicit_unit).strip():
+        raw = str(explicit_unit).strip().lower()
+        if raw in ("cm", "rulerunit.cm"):
+            return RulerUnit.CM
+        if raw in ("in", "inch", "rulerunit.inch"):
+            return RulerUnit.INCH
+        if raw in ("pt", "rulerunit.pt"):
+            return RulerUnit.PT
+
+    if locale is None:
+        try:
+            from atboffice.core.settings import get_settings_manager
+
+            saved = get_settings_manager().get_value("writer/ruler_unit", None)
+            if saved is not None and str(saved).strip():
+                return default_ruler_unit(locale="", explicit_unit=str(saved))
+        except Exception:
+            pass
+        try:
+            from atboffice.core.i18n import get_i18n_manager
+
+            locale = getattr(get_i18n_manager(), "current_locale", None) or "zh-CN"
+        except Exception:
+            locale = "zh-CN"
+
+    norm = str(locale or "zh-CN").strip().replace("_", "-").lower()
+    if norm in _IMPERIAL_LOCALES:
+        return RulerUnit.INCH
+    return RulerUnit.CM
+
+
 class TabKind(StrEnum):
     """Tab stop and ruler drag selector kinds."""
 
