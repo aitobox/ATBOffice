@@ -183,8 +183,13 @@ def test_widths_follow_the_substituted_face(qapp) -> None:
         expected = QFontMetricsF(f).horizontalAdvance("m") * size / 1000
         assert measure_text_width("m", size, office) == pytest.approx(expected, rel=0.02)
     assert measure_text_width("\t", 11, "Calibri") == 0.0
-    # Faces without a bundled stand-in keep the machine-independent estimates.
-    assert measure_text_width("m", 10, "Garamond") == pytest.approx(8.5)
+    # Faces without a bundled stand-in are measured with the face Qt paints (#473).
+    from atboffice.utils.font_registry import resolve_font_family
+
+    g = QFont(resolve_font_family("Garamond"))
+    g.setPixelSize(1000)
+    expected = QFontMetricsF(g).horizontalAdvance("m") * 10 / 1000
+    assert measure_text_width("m", 10, "Garamond") == pytest.approx(expected, rel=0.02)
 
 
 def test_tdf43100_two_row_paragraphs_take_two_lines(qapp) -> None:

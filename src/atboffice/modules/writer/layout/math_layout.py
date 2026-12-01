@@ -737,8 +737,12 @@ def paint_math(
     origin_x: float,
     baseline_y: float,
     zoom: float = 1.0,
+    font_dpi_scale: float = 1.0,
 ) -> None:
-    """Render the mathematical formula onto a PySide6 QPainter at origin_x, baseline_y."""
+    """Render the mathematical formula onto a PySide6 QPainter at origin_x, baseline_y.
+
+    ``font_dpi_scale`` normalizes font points for screens whose logical DPI is not 96.
+    """
     box = getattr(item, "layout_box", None)
     if box is None:
         box = layout_math_item(item, item.font_size)
@@ -755,7 +759,7 @@ def paint_math(
         for op in box.render_ops:
             if isinstance(op, RenderText):
                 font = QFont(op.font_family)
-                font.setPointSizeF(op.font_size * zoom)
+                font.setPointSizeF(op.font_size * zoom * font_dpi_scale)
                 if op.bold:
                     font.setBold(True)
                 if op.italic:
