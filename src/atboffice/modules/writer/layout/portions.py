@@ -684,7 +684,8 @@ _EM_PX = 1000
 _em_cache: dict[tuple[str, bool, bool], Any] = {}
 _em_char_cache: dict[tuple[str, bool, bool], dict[str, float]] = {}
 # Faces measured from the bundled metric-compatible font (same advances as the Office face).
-# Every other face keeps the calibrated estimates so layout is identical on every machine.
+# Every other face is measured with the face Qt paints; calibrated estimates apply only
+# when no GUI application exists.
 _BUNDLED_METRICS = {
     "calibri": "Carlito",
     "carlito": "Carlito",
