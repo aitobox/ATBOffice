@@ -692,14 +692,12 @@ class CaretController(QObject):
                             if not line.portions:
                                 best_tbl_pos = DocPos(para.id, 0)
                             else:
+                                # Geometry clamps clicks left of the line itself (RTL-aware).
                                 line_start_x = cell_inner_x + line.indent_left
-                                if target_x <= line_start_x:
-                                    best_tbl_pos = DocPos(para.id, line.portions[0].char_offset)
-                                else:
-                                    chosen_off = self.line_geometry(line).pt_to_offset(
-                                        target_x - line_start_x
-                                    )
-                                    best_tbl_pos = DocPos(para.id, chosen_off)
+                                chosen_off = self.line_geometry(line).pt_to_offset(
+                                    target_x - line_start_x
+                                )
+                                best_tbl_pos = DocPos(para.id, chosen_off)
                         if dy == 0.0:
                             break
                     if best_tbl_dist == 0.0 and best_tbl_pos is not None:
@@ -744,9 +742,7 @@ class CaretController(QObject):
         line_start_x = page.body_left + best_col.left + best_line.indent_left
         target_x = point_pt.x()
 
-        if target_x <= line_start_x:
-            return DocPos(best_frag.paragraph.id, best_line.portions[0].char_offset)
-
+        # Geometry clamps clicks left of the line itself; on RTL lines that is the end.
         return DocPos(
             best_frag.paragraph.id,
             self.line_geometry(best_line).pt_to_offset(target_x - line_start_x),

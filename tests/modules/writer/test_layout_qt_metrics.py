@@ -80,5 +80,9 @@ def test_halfwidth_forms_are_not_full_em(canvas) -> None:
         assert not is_cjk_char(ch), hex(ord(ch))
     assert is_cjk_char("Ａ")  # fullwidth Latin stays a CJK-width glyph
     assert is_cjk_char("，")
-    assert measure_char_width("ｱ", SIZE, "Arial") < 0.75 * SIZE
     assert measure_char_width("中", SIZE, "Arial") == SIZE
+    # Halfwidth glyphs take the real advance of whatever face paints them.
+    text = "ｱｲｳ"
+    assert measure_text_width(text, SIZE, "Arial") == pytest.approx(
+        _paint_width_pt(canvas, "Arial", text), rel=0.03, abs=1.0
+    )
