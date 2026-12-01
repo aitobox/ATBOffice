@@ -691,6 +691,8 @@ class CanvasPaintMixin:
 
     def _text_layout(self, text: str, font: QFont) -> QTextLayout:
         device = getattr(self, "_print_device", None)
+        if device is None:
+            device = self._screen_paint_device()
         return QTextLayout(text, font, device) if device is not None else QTextLayout(text, font)
 
     def render_page_to_painter(
