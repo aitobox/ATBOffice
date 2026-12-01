@@ -644,6 +644,200 @@ class FieldContext:
     page_number_format: str = "decimal"
     now: datetime.datetime | None = None
     file_name: str = "Document1.docx"
+    page: Any = None
+    pagination_result: Any = None
+
+
+_EVALUABLE_FIELD_TYPES: frozenset[str] = frozenset(
+    {
+        "DATE",
+        "TIME",
+        "CREATEDATE",
+        "SAVEDATE",
+        "PAGE",
+        "NUMPAGES",
+        "SECTIONPAGES",
+        "SECTION",
+        "TITLE",
+        "AUTHOR",
+        "SUBJECT",
+        "KEYWORDS",
+        "COMMENTS",
+        "FILENAME",
+        "PAGEREF",
+        "STYLEREF",
+        "MERGEFIELD",
+        "MERGEREC",
+        "MERGESEQ",
+    }
+)
+
+
+def _match_heading_level(doc: Document, p: Paragraph, level: int) -> bool:
+    """Return True if paragraph ``p`` belongs to heading level ``1..9``."""
+    from atboffice.modules.writer.models.styles import resolve_p_props
+
+    sid = (p.p_pr.style or "Normal").strip()
+    if sid.lower() in (f"heading{level}", f"heading {level}"):
+        return True
+    st = (getattr(doc, "styles", None) or {}).get(sid)
+    if st is not None and (st.name or "").strip().lower() == f"heading {level}":
+        return True
+    eff = resolve_p_props(doc, p)
+    return eff.outline_level == level - 1
+
+
+def _resolve_styleref_target(doc: Document, name: str) -> tuple[int, Any]:
+    """Resolve ``STYLEREF`` argument into ``(heading_level_or_0, Style_or_None)``."""
+    raw = (name or "").strip()
+    if len(raw) == 1 and "1" <= raw <= "9":
+        return int(raw), None
+    styles = getattr(doc, "styles", None) or {}
+    if raw in styles:
+        return 0, styles[raw]
+    low = raw.lower()
+    for st in styles.values():
+        if (st.id or "").lower() == low or (st.name or "").strip().lower() == low:
+            return 0, st
+    return 0, None
+
+
+def _char_style_hit(p: Paragraph, target_style_id: str, from_end: bool) -> str | None:
+    """Return first (or last when ``from_end``) contiguous stretch of runs with character style."""
+    spans: list[list[str]] = []
+    cur: list[str] | None = None
+    for it in p.runs:
+        if isinstance(it, TextItem) and it.text:
+            if (it.r_pr.style or "") == target_style_id:
+                if cur is None:
+                    cur = [it.text]
+                    spans.append(cur)
+                else:
+                    cur.append(it.text)
+            else:
+                cur = None
+        elif getattr(it, "t", "") in ("tab", "br", "sym"):
+            cur = None
+    if not spans:
+        return None
+    chosen = "".join(spans[-1] if from_end else spans[0]).strip()
+    return chosen or None
+
+
+def _para_styleref_hit(
+    doc: Document,
+    p: Paragraph,
+    level: int,
+    target_style: Any,
+    from_end: bool,
+) -> str | None:
+    """Return matched text from paragraph ``p`` for ``STYLEREF``, or ``None``."""
+    from atboffice.modules.writer.models.document import plain_text
+
+    if target_style is not None and getattr(target_style, "style_type", "") == "character":
+        return _char_style_hit(p, target_style.id, from_end)
+    if level > 0:
+        if _match_heading_level(doc, p, level):
+            return plain_text(p).strip()
+        return None
+    if target_style is None:
+        return None
+    p_sid = p.p_pr.style or "Normal"
+    if p_sid == target_style.id or p_sid.lower() == target_style.id.lower():
+        return plain_text(p).strip()
+    return None
+
+
+def _collect_page_body_paragraphs(page: Any) -> list[Paragraph]:
+    """Return all body paragraphs rendered on ``page`` in reading order (including tables)."""
+    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+
+    out: list[Paragraph] = []
+    seen: set[int] = set()
+    for reg in getattr(page, "regions", ()) or ():
+        for col in getattr(reg, "columns", ()) or ():
+            for frag in getattr(col, "fragments", ()) or ():
+                if frag.paragraph is not None:
+                    pid = frag.paragraph.id
+                    if pid not in seen:
+                        seen.add(pid)
+                        out.append(frag.paragraph)
+                elif frag.table_layout is not None:
+                    for tp, _pl, _top, _ix in iter_table_paragraphs(frag.table_layout, 0.0, 0.0):
+                        if tp.id not in seen:
+                            seen.add(tp.id)
+                            out.append(tp)
+    return out
+
+
+def _evaluate_styleref(f: Any, doc: Document, ctx: FieldContext) -> str:
+    """Page-aware ``STYLEREF``: current page (respecting ``\\l``), then backward, then forward."""
+    from atboffice.modules.writer.models.document import reindex
+
+    name = str(f.args[0]) if f.args else ""
+    last = r"\l" in f.sw
+    level, target_style = _resolve_styleref_target(doc, name)
+    if level == 0 and target_style is None:
+        return "Error! No text of specified style in document."
+
+    if not doc.main.paras and doc.main.blocks:
+        reindex(doc)
+    all_paras = doc.main.paras
+
+    if ctx.page is not None:
+        page_paras = _collect_page_body_paragraphs(ctx.page)
+        ordered = list(reversed(page_paras)) if last else page_paras
+        for p in ordered:
+            hit = _para_styleref_hit(doc, p, level, target_style, last)
+            if hit is not None:
+                return hit
+
+        # Not on current page: search backward from page start, then forward from page end.
+        id_to_idx = {p.id: idx for idx, p in enumerate(all_paras)}
+        first_idx: int | None = None
+        last_idx: int | None = None
+        if page_paras:
+            first_idx = id_to_idx.get(page_paras[0].id)
+            last_idx = id_to_idx.get(page_paras[-1].id)
+        elif ctx.pagination_result is not None:
+            # Blank page: locate nearest body paragraph on earlier / later pages
+            pages = getattr(ctx.pagination_result, "pages", ()) or ()
+            pg_pos = next((idx for idx, pg in enumerate(pages) if pg is ctx.page), -1)
+            if pg_pos >= 0:
+                for prev_i in range(pg_pos - 1, -1, -1):
+                    prev_ps = _collect_page_body_paragraphs(pages[prev_i])
+                    if prev_ps:
+                        idx_val = id_to_idx.get(prev_ps[-1].id)
+                        if idx_val is not None:
+                            first_idx = idx_val + 1
+                            break
+                for next_i in range(pg_pos + 1, len(pages)):
+                    next_ps = _collect_page_body_paragraphs(pages[next_i])
+                    if next_ps:
+                        idx_val = id_to_idx.get(next_ps[0].id)
+                        if idx_val is not None:
+                            last_idx = idx_val - 1
+                            break
+
+        if first_idx is not None:
+            for idx in range(first_idx - 1, -1, -1):
+                hit = _para_styleref_hit(doc, all_paras[idx], level, target_style, True)
+                if hit is not None:
+                    return hit
+        if last_idx is not None:
+            for idx in range(last_idx + 1, len(all_paras)):
+                hit = _para_styleref_hit(doc, all_paras[idx], level, target_style, False)
+                if hit is not None:
+                    return hit
+        return "Error! No text of specified style in document."
+
+    # Fallback without pagination context: scan document paragraphs
+    scan_paras = list(reversed(all_paras)) if last else all_paras
+    for p in scan_paras:
+        hit = _para_styleref_hit(doc, p, level, target_style, last)
+        if hit is not None:
+            return hit
+    return "Error! No text of specified style in document."
 
 
 def evaluate_field(
@@ -736,16 +930,7 @@ def evaluate_field(
                     break
         return fmt(str(target_page_num))
     if t == "STYLEREF":
-        target_style = (f.args[0] if f.args else "").lower()
-        for p in doc.main.paras:
-            style_name = (p.p_pr.style or "Normal").lower()
-            if style_name == target_style or (
-                target_style in ("1", "2", "3") and style_name.endswith(target_style)
-            ):
-                from atboffice.modules.writer.models.document import plain_text
-
-                return fmt(plain_text(p).strip())
-        return "Error! No text of specified style in document."
+        return fmt(_evaluate_styleref(f, doc, ctx))
     if t == "MERGEFIELD":
         engine = getattr(doc, "mailmerge_engine", None)
         if engine is not None:
@@ -802,8 +987,8 @@ def update_fields(
     total_pages = pagination_result.total_pages if pagination_result else 1
     sec_pages_list = pagination_result.section_pages if pagination_result else [total_pages]
 
-    # Map paragraph to (page_number, page_number_format, section_index)
-    para_page_map: dict[int, tuple[int, str, int]] = {}
+    # Map paragraph to (page_number, page_number_format, section_index, page)
+    para_page_map: dict[int, tuple[int, str, int, Any]] = {}
     if pagination_result:
         for pg in pagination_result.pages:
             all_frags = []
@@ -820,6 +1005,7 @@ def update_fields(
                         pg.page_number,
                         pg.page_number_format,
                         pg.section_index,
+                        pg,
                     )
 
     changed = False
@@ -830,7 +1016,7 @@ def update_fields(
 
     for st in all_stories:
         for p in st.paras:
-            pg_info = para_page_map.get(p.id, (1, "decimal", 0))
+            pg_info = para_page_map.get(p.id, (1, "decimal", 0, None))
             sec_idx = pg_info[2]
             sec_cnt = sec_pages_list[sec_idx] if sec_idx < len(sec_pages_list) else 1
 
@@ -840,25 +1026,28 @@ def update_fields(
                 section_index=sec_idx,
                 section_pages=sec_cnt,
                 page_number_format=pg_info[1],
+                page=pg_info[3],
+                pagination_result=pagination_result,
             )
 
-            # Look for fb...fs...fe groups in p.runs
-            fb_idx = -1
-            fs_idx = -1
+            # Nested stack of [fb_idx, fs_idx] for fb...fs...fe groups in p.runs
+            fstack: list[list[int]] = []
             i = 0
             while i < len(p.runs):
                 it = p.runs[i]
                 if isinstance(it, FieldBeginItem):
-                    fb_idx = i
-                    fs_idx = -1
-                elif isinstance(it, FieldSeparateItem) and fb_idx >= 0:
-                    fs_idx = i
-                elif isinstance(it, FieldEndItem) and fb_idx >= 0:
+                    fstack.append([i, -1])
+                elif isinstance(it, FieldSeparateItem) and fstack:
+                    fstack[-1][1] = i
+                elif isinstance(it, FieldEndItem) and fstack:
+                    fb_idx, fs_idx = fstack.pop()
                     fb_item = p.runs[fb_idx]
                     instr = fb_item.instr or fb_item.field_type
-                    if types is not None and parse_field_instruction(instr).type not in types:
-                        fb_idx = -1
-                        fs_idx = -1
+                    ftype = parse_field_instruction(instr).type
+                    if types is not None and ftype not in types:
+                        i += 1
+                        continue
+                    if ftype not in _EVALUABLE_FIELD_TYPES:
                         i += 1
                         continue
                     eval_res = evaluate_field(instr, doc, ctx)
@@ -876,11 +1065,8 @@ def update_fields(
                         changed = True
                         res_r_pr = field_result_r_pr(p.runs, start_repl, end_repl, fb_item.r_pr)
                         p.runs[start_repl:end_repl] = [TextItem(text=eval_res, r_pr=res_r_pr)]
-                        # Recalculate i
+                        # Recalculate i; all outer entries on fstack have indices < fb_idx
                         i = start_repl + 1
-
-                    fb_idx = -1
-                    fs_idx = -1
                 i += 1
 
     return changed

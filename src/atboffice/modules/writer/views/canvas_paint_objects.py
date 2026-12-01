@@ -97,11 +97,37 @@ class CanvasObjectPaintMixin:
         )
         painter.fillRect(primary_shadow, COLOR_SHADOW_DARK)
 
+    @staticmethod
+    def _decode_pixmap_bytes(data: bytes | bytearray, part_name: str = "") -> QPixmap | None:
+        """Decode raster bytes or EMF/WMF metafile bytes into a QPixmap."""
+        raw_bytes = bytes(data)
+        pm = QPixmap()
+        if pm.loadFromData(raw_bytes) and not pm.isNull():
+            return pm
+        try:
+            from atboffice.vfs.metafile import is_emf, is_wmf, render_metafile_to_image
+
+            low = part_name.lower()
+            kind = (
+                "emf"
+                if (is_emf(raw_bytes) or low.endswith(".emf"))
+                else ("wmf" if (is_wmf(raw_bytes) or low.endswith(".wmf")) else "")
+            )
+            if kind:
+                img = render_metafile_to_image(raw_bytes, kind=kind, max_px=1600)
+                if img is not None and not img.isNull():
+                    return QPixmap.fromImage(img)
+        except Exception:
+            logger.debug("Metafile decoding failed for %s", part_name, exc_info=True)
+        return None
+
     def _resolve_pixmap(self, pic: Any) -> QPixmap | None:
         """Resolve QPixmap for a PictureItem from cache, package, file, or raw data."""
         cache_key = getattr(pic, "image_part", "") or str(id(pic))
         if cache_key in self._pixmap_cache:
             return self._pixmap_cache[cache_key]
+
+        part_name = getattr(pic, "image_part", "") or ""
 
         # 1. Check raw_data dict
         raw = getattr(pic, "raw_data", None)
@@ -115,13 +141,12 @@ class CanvasObjectPaintMixin:
                 self._pixmap_cache[cache_key] = pm
                 return pm
             if "bytes" in raw and isinstance(raw["bytes"], (bytes, bytearray)):
-                pm = QPixmap()
-                if pm.loadFromData(raw["bytes"]) and not pm.isNull():
+                pm = self._decode_pixmap_bytes(raw["bytes"], part_name)
+                if pm is not None:
                     self._pixmap_cache[cache_key] = pm
                     return pm
 
         # 2. Check source package parts
-        part_name = getattr(pic, "image_part", "") or ""
         if part_name:
             pkg = getattr(self.doc, "_source_pkg", None) or self.doc.keep.get("source_pkg")
             if pkg is not None:
@@ -130,8 +155,8 @@ class CanvasObjectPaintMixin:
                     try:
                         if hasattr(pkg, "has_part") and pkg.has_part(c):
                             data = pkg.read_part(c)
-                            pm = QPixmap()
-                            if pm.loadFromData(data) and not pm.isNull():
+                            pm = self._decode_pixmap_bytes(data, c)
+                            if pm is not None:
                                 self._pixmap_cache[cache_key] = pm
                                 return pm
                     except Exception:
@@ -145,14 +170,22 @@ class CanvasObjectPaintMixin:
                 if not pm.isNull():
                     self._pixmap_cache[cache_key] = pm
                     return pm
+                try:
+                    with open(part_name, "rb") as f:
+                        pm = self._decode_pixmap_bytes(f.read(), part_name)
+                    if pm is not None:
+                        self._pixmap_cache[cache_key] = pm
+                        return pm
+                except Exception:
+                    pass
 
             # 4. Check doc.keep media dictionary
             media_dict = self.doc.keep.get("media", {})
             if isinstance(media_dict, dict) and part_name in media_dict:
                 media_val = media_dict[part_name]
                 if isinstance(media_val, (bytes, bytearray)):
-                    pm = QPixmap()
-                    if pm.loadFromData(media_val) and not pm.isNull():
+                    pm = self._decode_pixmap_bytes(media_val, part_name)
+                    if pm is not None:
                         self._pixmap_cache[cache_key] = pm
                         return pm
 
@@ -724,6 +757,14 @@ class CanvasObjectPaintMixin:
                         QPointF(cell_rect.right(), cell_rect.top()),
                         QPointF(cell_rect.right(), cell_rect.bottom()),
                     )
+                tl2br_p = self._get_border_pen(bds.get("tl2br"), self._zoom)
+                if tl2br_p:
+                    painter.setPen(tl2br_p)
+                    painter.drawLine(cell_rect.topLeft(), cell_rect.bottomRight())
+                tr2bl_p = self._get_border_pen(bds.get("tr2bl"), self._zoom)
+                if tr2bl_p:
+                    painter.setPen(tr2bl_p)
+                    painter.drawLine(cell_rect.topRight(), cell_rect.bottomLeft())
             else:
                 # Fallback default subtle table grid boundary
                 painter.setPen(QPen(QColor(180, 180, 180), 1.0))
