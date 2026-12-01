@@ -405,14 +405,15 @@ class CanvasObjectPaintMixin:
                         if _ul and _ul != "none":
                             pen_u = QPen(QColor("#666666"), 0.75 * self._zoom)
                             painter.setPen(pen_u)
+                            ul_y = baseline_px + self.pt_to_px(1.125)
                             painter.drawLine(
-                                QPointF(x_px, baseline_px + 1.5 * self._zoom),
-                                QPointF(x_px + self.pt_to_px(po_w), baseline_px + 1.5 * self._zoom),
+                                QPointF(x_px, ul_y),
+                                QPointF(x_px + self.pt_to_px(po_w), ul_y),
                             )
                         if getattr(po, "strikethrough", False):
                             pen_s = QPen(QColor("#666666"), 0.75 * self._zoom)
                             painter.setPen(pen_s)
-                            mid_y = baseline_px - (font_size_pt * self._zoom) * 0.3
+                            mid_y = baseline_px - self.pt_to_px(font_size_pt * 0.3)
                             painter.drawLine(
                                 QPointF(x_px, mid_y),
                                 QPointF(x_px + self.pt_to_px(po_w), mid_y),
@@ -420,7 +421,7 @@ class CanvasObjectPaintMixin:
                         if getattr(po, "dstrike", False):
                             pen_ds = QPen(QColor("#666666"), 0.75 * self._zoom)
                             painter.setPen(pen_ds)
-                            mid_y = baseline_px - (font_size_pt * self._zoom) * 0.3
+                            mid_y = baseline_px - self.pt_to_px(font_size_pt * 0.3)
                             gap = 1.5 * self._zoom
                             painter.drawLine(
                                 QPointF(x_px, mid_y - gap),
@@ -457,7 +458,14 @@ class CanvasObjectPaintMixin:
                         y_px = page_rect.top() + self.pt_to_px(line_y)
                         baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
                         if isinstance(po.data, OfficeMathItem):
-                            paint_math(painter, po.data, x_px, baseline_px, self._zoom)
+                            paint_math(
+                                painter,
+                                po.data,
+                                x_px,
+                                baseline_px,
+                                self._zoom,
+                                self._font_dpi_scale(),
+                            )
                         elif isinstance(po.data, PictureItem) or getattr(po.data, "t", "") in (
                             "picture",
                             "img",
@@ -845,6 +853,7 @@ class CanvasObjectPaintMixin:
                                         x_px,
                                         baseline_px,
                                         self._zoom,
+                                        self._font_dpi_scale(),
                                     )
                                 elif isinstance(po.data, PictureItem) or getattr(
                                     po.data, "t", ""

@@ -363,6 +363,35 @@ class CanvasPaintMixin:
             cache[key] = col
         return col
 
+    def _screen_paint_device(self) -> Any:
+        """Return the widget the screen canvas paints on, or None when there is none."""
+        viewport = getattr(self, "viewport", None)
+        return viewport() if callable(viewport) else None
+
+    def _screen_logical_dpi(self) -> float:
+        """Logical DPI Qt uses to turn screen font points into pixels (72 on macOS)."""
+        device = self._screen_paint_device()
+        dpi = float(device.logicalDpiY()) if device is not None else 0.0
+        if dpi <= 0:
+            screen = QGuiApplication.primaryScreen()
+            dpi = float(screen.logicalDotsPerInchY()) if screen is not None else 96.0
+        return dpi if dpi > 0 else 96.0
+
+    def _font_dpi_scale(self) -> float:
+        """Factor that makes a QFont point render at ``pt_to_px(1)`` pixels on screen.
+
+        Layout coordinates use ``pt_to_px_ratio`` (96/72) whatever the screen, but Qt
+        converts font points with the device's logical DPI, which is 72 on macOS. Print
+        mode sets ``pt_to_px_ratio`` from the printer DPI, so the factor there is 1.
+        """
+        if getattr(self, "_print_device", None) is not None:
+            return 1.0
+        return (self.pt_to_px_ratio * 72.0) / self._screen_logical_dpi()
+
+    def _font_point_size(self, font_size_pt: float) -> float:
+        """QFont point size for ``font_size_pt`` under zoom and screen DPI normalization."""
+        return round(font_size_pt * self._zoom * self._font_dpi_scale(), 3)
+
     def _get_font_and_metrics(
         self,
         font_family: str,
@@ -372,7 +401,7 @@ class CanvasPaintMixin:
     ) -> tuple[QFont, QFontMetricsF]:
         """Return cached (QFont, QFontMetricsF) for the resolved family, size, style and device."""
         resolved_family = _resolve_font_family(font_family)
-        pt_size = round(font_size_pt * self._zoom, 3)
+        pt_size = self._font_point_size(font_size_pt)
         device = getattr(self, "_print_device", None)
         if device is not None:
             pcache = getattr(self, "_print_font_metrics_cache", None)
@@ -406,7 +435,8 @@ class CanvasPaintMixin:
             font.setBold(True)
         if italic:
             font.setItalic(True)
-        entry = (font, QFontMetricsF(font))
+        vp = self._screen_paint_device()
+        entry = (font, QFontMetricsF(font, vp) if vp is not None else QFontMetricsF(font))
         if len(cache) >= 512:
             cache.clear()
         cache[key] = entry
@@ -460,7 +490,7 @@ class CanvasPaintMixin:
         if style == "words" and po.type == PortionType.BLANK:
             return
         font_size_pt = getattr(po, "font_size", None) or 12.0
-        y_px = baseline_px + font_size_pt * self._zoom * 0.12
+        y_px = baseline_px + self.pt_to_px(font_size_pt * 0.12)
         metrics = fm if fm is not None else self._metrics(font)
         thickness = max(0.75 * self._zoom, metrics.lineWidth())
         if style == "thick" or "Heavy" in style:
@@ -515,7 +545,7 @@ class CanvasPaintMixin:
         if not is_double and not getattr(po, "strikethrough", False):
             return
         font_size_pt = getattr(po, "font_size", None) or 12.0
-        mid_y = baseline_px - font_size_pt * self._zoom * 0.3
+        mid_y = baseline_px - self.pt_to_px(font_size_pt * 0.3)
         metrics = fm if fm is not None else self._metrics(font)
         thickness = max(0.75 * self._zoom, metrics.lineWidth())
         pen = QPen(color, thickness)
@@ -875,7 +905,9 @@ class CanvasPaintMixin:
                 continue
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):
-                    paint_math(painter, po.data, cur_px, baseline_px, self._zoom)
+                    paint_math(
+                        painter, po.data, cur_px, baseline_px, self._zoom, self._font_dpi_scale()
+                    )
                 elif isinstance(po.data, PictureItem) or getattr(po.data, "t", "") in (
                     "picture",
                     "img",
@@ -1171,8 +1203,7 @@ class CanvasPaintMixin:
         y = page_rect.top() - scroll_y + self.pt_to_px(pt_page.y())
         h = max(12.0, self.pt_to_px(h_pt))
 
-        font = self._active_ime_font(preedit)
-        fm = QFontMetricsF(font)
+        font, fm = self._active_ime_font_and_metrics(preedit)
         preedit_w = max(4.0, fm.horizontalAdvance(preedit))
         box_h = max(h, fm.height())
 

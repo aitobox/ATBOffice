@@ -611,21 +611,26 @@ class CanvasInputMixin:
     # ------------------------------------------------------------ IME & focus
     def _active_ime_font(self, sample_text: str = "") -> QFont:
         """Build the zoomed QFont matching the active run / pending format at caret."""
-        from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
+        return self._active_ime_font_and_metrics(sample_text)[0]
 
-        r_pr = getattr(self.controller, "pending_r_pr", None)
+    def _active_ime_font_and_metrics(self, sample_text: str = "") -> tuple[QFont, QFontMetricsF]:
+        """Return the caret run's screen font and metrics, sized like painted text."""
+        from atboffice.modules.writer.models.styles import resolve_r_props_readonly
+
         p = self.controller._paragraph_by_id(self.controller.pos.para_id)
-        if r_pr is None and p is not None:
+        item = None
+        if p is not None:
             cur = 0
             offset = self.controller.pos.offset
             for it in p.runs:
                 n = len(getattr(it, "text", "")) if getattr(it, "t", "") == "text" else 1
                 if cur <= offset <= cur + n and getattr(it, "t", "") == "text":
-                    r_pr = it.r_pr
+                    item = it
                     break
                 cur += n
-            if r_pr is None:
-                r_pr = p.r_pr
+        r_pr = getattr(self.controller, "pending_r_pr", None)
+        if r_pr is None and p is not None:
+            r_pr = resolve_r_props_readonly(self.controller.doc, p, item)
 
         has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in sample_text)
         family = (getattr(r_pr, "font_ea", None) if has_cjk else None) or getattr(
@@ -633,12 +638,13 @@ class CanvasInputMixin:
         )
         if not family:
             family = "SimSun" if has_cjk else "Times New Roman"
-        sz_pt = float(getattr(r_pr, "sz", None) or 10.5)
-        font = QFont(_resolve_font_family(str(family)))
-        font.setPixelSize(max(6, int(round(self.pt_to_px(sz_pt)))))
-        font.setBold(bool(getattr(r_pr, "b", False)))
-        font.setItalic(bool(getattr(r_pr, "i", False)))
-        return font
+        sz_pt = float(getattr(r_pr, "sz", None) or 12.0)
+        return self._get_font_and_metrics(
+            str(family),
+            sz_pt,
+            bool(getattr(r_pr, "b", False)),
+            bool(getattr(r_pr, "i", False)),
+        )
 
     def _caret_viewport_rect(self) -> QRect:
         """Return caret (or IME preedit cursor) rect in viewport coordinates."""
@@ -654,7 +660,7 @@ class CanvasInputMixin:
         if preedit:
             cursor_idx = max(0, min(len(preedit), getattr(self, "_ime_cursor", len(preedit))))
             if cursor_idx > 0:
-                fm = QFontMetricsF(self._active_ime_font(preedit))
+                _font, fm = self._active_ime_font_and_metrics(preedit)
                 x += fm.horizontalAdvance(preedit[:cursor_idx])
 
         return QRect(int(round(x)), int(round(y)), 2, max(12, int(round(h))))
