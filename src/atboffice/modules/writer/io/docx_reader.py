@@ -755,6 +755,10 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
         return default
 
 
+# settings.xml elements whose w:val is an ST_OnOff toggle.
+_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
+
+
 class DocxReader:
     """Reads ECMA-376 WordprocessingML (.docx, .docm) into Quire Document."""
 
@@ -1407,7 +1411,11 @@ class DocxReader:
                 if tag is None:
                     tag = _local_tag_str(ctag)
                 val = _get_w_attr(child, "val", _W_VAL)
-                settings[tag] = val if val is not None else True
+                if tag in _ON_OFF_SETTINGS:
+                    # ST_OnOff: an omitted w:val means on; "0"/"false"/"off" mean off.
+                    settings[tag] = val is None or val not in ("0", "false", "off")
+                else:
+                    settings[tag] = val if val is not None else True
             self.doc.settings = settings
         except Exception:
             pass

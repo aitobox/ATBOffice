@@ -23,7 +23,6 @@ from PySide6.QtGui import (
 )
 
 from atboffice.modules.presentation.chart.painter import ChartPainter
-from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
     PageFootnoteArea,
@@ -38,7 +37,6 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
 )
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
-from atboffice.modules.writer.models.omml import OfficeMathItem
 from atboffice.modules.writer.views.canvas_common import (
     COLOR_SHADOW_DARK,
     COLOR_SHADOW_LIGHT,
@@ -353,129 +351,28 @@ class CanvasObjectPaintMixin:
         hf: PageHeaderFooter | None,
         is_header: bool,
     ) -> None:
-        """Render header or footer text and portions on screen canvas in subdued gray."""
+        """Render header/footer paragraphs, tables and floating shapes with their own formatting."""
         if not hf or (not hf.fragments and not getattr(hf, "float_boxes", None)):
             return
 
         for fb in getattr(hf, "float_boxes", ()):
             self._paint_float_box(painter, page_rect, page, fb)
 
-        hf_top = hf.y
         for frag in hf.fragments:
+            frag_top = hf.y + frag.top
+            if frag.table_layout is not None:
+                tl = frag.table_layout
+                self._paint_table_layout(painter, page_rect, tl, page.body_left + tl.x, frag_top)
+                continue
             for line in frag.lines:
-                line_y = hf_top + line.top
-                cur_x = page.body_left + line.indent_left
-                for po in line.portions:
-                    po_w = po.width
-                    if po.type == PortionType.TEXT and po.text:
-                        text_str = po.text
-                        if text_str == "PAGE":
-                            from atboffice.modules.writer.layout.pagination import format_number
-
-                            text_str = format_number(page.page_number, page.page_number_format)
-                        elif text_str == "NUMPAGES":
-                            total_pgs = (
-                                len(self.pagination.pages)
-                                if (self.pagination and self.pagination.pages)
-                                else (page.index + 1)
-                            )
-                            text_str = str(total_pgs)
-
-                        font_family = po.font_family or "Times New Roman"
-                        font_size_pt = po.font_size or 10.0
-                        font, _fm = self._get_font_and_metrics(
-                            font_family,
-                            font_size_pt,
-                            bool(getattr(po, "bold", False)),
-                            bool(getattr(po, "italic", False)),
-                        )
-                        painter.setFont(font)
-
-                        x_px = page_rect.left() + self.pt_to_px(cur_x)
-                        y_px = page_rect.top() + self.pt_to_px(line_y)
-                        baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
-
-                        # Subdued gray for screen view (#666666)
-                        painter.setPen(QPen(QColor("#666666")))
-                        painter.drawText(
-                            QPointF(x_px, baseline_px - self.pt_to_px(po.baseline_shift)), text_str
-                        )
-
-                        _ul = getattr(po, "underline", None)
-                        if _ul and _ul != "none":
-                            pen_u = QPen(QColor("#666666"), 0.75 * self._zoom)
-                            painter.setPen(pen_u)
-                            ul_y = baseline_px + self.pt_to_px(1.125)
-                            painter.drawLine(
-                                QPointF(x_px, ul_y),
-                                QPointF(x_px + self.pt_to_px(po_w), ul_y),
-                            )
-                        if getattr(po, "strikethrough", False):
-                            pen_s = QPen(QColor("#666666"), 0.75 * self._zoom)
-                            painter.setPen(pen_s)
-                            mid_y = baseline_px - self.pt_to_px(font_size_pt * 0.3)
-                            painter.drawLine(
-                                QPointF(x_px, mid_y),
-                                QPointF(x_px + self.pt_to_px(po_w), mid_y),
-                            )
-                        if getattr(po, "dstrike", False):
-                            pen_ds = QPen(QColor("#666666"), 0.75 * self._zoom)
-                            painter.setPen(pen_ds)
-                            mid_y = baseline_px - self.pt_to_px(font_size_pt * 0.3)
-                            gap = 1.5 * self._zoom
-                            painter.drawLine(
-                                QPointF(x_px, mid_y - gap),
-                                QPointF(x_px + self.pt_to_px(po_w), mid_y - gap),
-                            )
-                            painter.drawLine(
-                                QPointF(x_px, mid_y + gap),
-                                QPointF(x_px + self.pt_to_px(po_w), mid_y + gap),
-                            )
-
-                    elif po.type == PortionType.TAB and po_w > 0:
-                        tab_data = getattr(po, "data", None)
-                        leader = getattr(tab_data, "leader", "none") if tab_data else "none"
-                        if leader and leader != "none":
-                            x_px = page_rect.left() + self.pt_to_px(cur_x)
-                            y_px = page_rect.top() + self.pt_to_px(line_y)
-                            baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
-                            w_px = self.pt_to_px(po_w)
-                            p1 = QPointF(x_px, baseline_px)
-                            p2 = QPointF(x_px + w_px, baseline_px)
-                            pen_style = Qt.PenStyle.SolidLine
-                            if leader == "dot":
-                                pen_style = Qt.PenStyle.DotLine
-                            elif leader == "hyphen":
-                                pen_style = Qt.PenStyle.DashLine
-                            elif leader == "underscore":
-                                p1 = QPointF(x_px, baseline_px + 1.5 * self._zoom)
-                                p2 = QPointF(x_px + w_px, baseline_px + 1.5 * self._zoom)
-                            painter.setPen(QPen(QColor("#666666"), 0.75 * self._zoom, pen_style))
-                            painter.drawLine(p1, p2)
-
-                    elif po.type == PortionType.GRAPHIC:
-                        x_px = page_rect.left() + self.pt_to_px(cur_x)
-                        y_px = page_rect.top() + self.pt_to_px(line_y)
-                        baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
-                        if isinstance(po.data, OfficeMathItem):
-                            paint_math(
-                                painter,
-                                po.data,
-                                x_px,
-                                baseline_px,
-                                self._zoom,
-                                self._font_dpi_scale(),
-                            )
-                        elif isinstance(po.data, PictureItem) or getattr(po.data, "t", "") in (
-                            "picture",
-                            "img",
-                        ):
-                            pic_w_px = self.pt_to_px(po.width)
-                            pic_h_px = self.pt_to_px(po.ascent)
-                            dest_rect = QRectF(x_px, baseline_px - pic_h_px, pic_w_px, pic_h_px)
-                            self._paint_picture(painter, po.data, dest_rect, self._zoom)
-
-                    cur_x += po_w
+                self._paint_line_portions(
+                    painter,
+                    page_rect,
+                    line,
+                    page.body_left + line.indent_left,
+                    frag_top + line.top,
+                    check_spell=False,
+                )
 
     def _paint_float_box(
         self,
