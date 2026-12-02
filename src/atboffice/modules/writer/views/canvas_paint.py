@@ -429,6 +429,7 @@ class CanvasPaintMixin:
                     return hit
             font = QFont(resolved_family)
             font.setPointSizeF(pt_size)
+            font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
             if bold:
                 font.setBold(True)
             if italic:
@@ -448,6 +449,7 @@ class CanvasPaintMixin:
             return hit
         font = QFont(resolved_family)
         font.setPointSizeF(pt_size)
+        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         if bold:
             font.setBold(True)
         if italic:
