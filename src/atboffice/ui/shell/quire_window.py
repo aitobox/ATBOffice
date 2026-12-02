@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QWidget
 
 from atboffice.core.action_registry import ActionRegistry
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
-from atboffice.core.i18n import safe_tr
+from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.search import SearchController, WriterSearchAdapter
 from atboffice.modules.writer.dialogs import (
     AutoCorrectDialog,
@@ -2171,8 +2171,11 @@ class QuireWindow(BaseOfficeWindow):
             if hasattr(self, "size_combo") and r_pr and r_pr.sz:
                 self.size_combo.blockSignals(True)
                 sz_str = f"{r_pr.sz:g}"
-                rev_map = {10.5: "五号", 12.0: "小四", 14.0: "四号", 16.0: "三号"}
-                self.size_combo.setCurrentText(rev_map.get(r_pr.sz, sz_str))
+                if get_i18n_manager().current_locale.startswith("zh"):
+                    rev_map = {10.5: "五号", 12.0: "小四", 14.0: "四号", 16.0: "三号"}
+                    self.size_combo.setCurrentText(rev_map.get(r_pr.sz, sz_str))
+                else:
+                    self.size_combo.setCurrentText(sz_str)
                 self.size_combo.blockSignals(False)
 
             # 6. Contextual enable/disable for Table actions

@@ -85,7 +85,7 @@ def build_loan_spec() -> dict[str, Any]:
                     "E": 18,
                     "F": 13,
                     "G": 15,
-                    "H": 14,
+                    "H": 19,
                 },
                 "freeze": [10, 0],
                 "sel": "C3",
