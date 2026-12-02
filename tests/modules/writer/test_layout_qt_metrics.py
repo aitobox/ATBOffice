@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtGui import QFontMetricsF
+from PySide6.QtGui import QFont, QFontMetricsF, QImage
 
 from atboffice.modules.writer.layout.portions import (
     is_cjk_char,
@@ -48,6 +48,7 @@ def _require_glyphs(cv: WriterCanvasView, family: str, text: str) -> None:
         ("Arial", "The quick brown fox jumps over the lazy dog 0123456789", False),
         ("Arial", "Wide MMMM and narrow iiii glyphs", True),
         ("Helvetica", "Helvetica layout matches the painted advance", False),
+        ("Times New Roman", "Times New Roman layout matches the painted advance", False),
         ("Courier New", "Monospace columns line up", False),
     ],
 )
@@ -86,3 +87,19 @@ def test_halfwidth_forms_are_not_full_em(canvas) -> None:
     assert measure_text_width(text, SIZE, "Arial") == pytest.approx(
         _paint_width_pt(canvas, "Arial", text), rel=0.03, abs=1.0
     )
+
+
+def test_canvas_paint_font_matches_layout_unhinted_preference(canvas) -> None:
+    """Canvas screen and print fonts disable hinting to match layout's unhinted metrics."""
+    screen_font, _fm = canvas._get_font_and_metrics("Times New Roman", SIZE)
+    assert screen_font.hintingPreference() == QFont.HintingPreference.PreferNoHinting
+
+    img = QImage(32, 32, QImage.Format.Format_ARGB32)
+    canvas._print_device = img
+    canvas._print_font_metrics_cache = {}
+    try:
+        print_font, _pfm = canvas._get_font_and_metrics("Times New Roman", SIZE)
+        assert print_font.hintingPreference() == QFont.HintingPreference.PreferNoHinting
+    finally:
+        canvas._print_device = None
+        canvas._print_font_metrics_cache = None
