@@ -1,20 +1,22 @@
-# 贡献指南与贡献者许可协议 (Contributing & CLA)
+# Contributing Guide & Contributor License Agreement (CLA)
 
-感谢你关注并参与 **ATBOffice** 的开发！在提交 Issue 或 Pull Request 之前，请仔细阅读本指南及底部的**贡献者许可协议（CLA）**。
+**English** | [简体中文](CONTRIBUTING.zh-CN.md)
+
+Thank you for your interest in contributing to **ATBOffice**! Before opening an Issue or Pull Request, please read this guide and the **Contributor License Agreement (CLA)** below carefully.
 
 ---
 
-## 1. 开发环境与提交流程
+## 1. Development Environment & Submission Workflow
 
-ATBOffice 使用 Python 3.12+ 与 PySide6（Qt 6）开发。请先按以下步骤准备本地开发环境：
+ATBOffice is built with Python 3.12+ and PySide6 (Qt 6). Set up your local development environment as follows:
 
 ```bash
-# 激活专用 Conda 开发环境（或在虚拟环境中安装）
+# Activate the dedicated Conda environment (or use a Python virtual environment)
 conda init && conda activate ATBOffice
 python -m pip install -e ".[dev]"
 ```
 
-提交 Pull Request 前，请确保本地通过与 CI（`.github/workflows/ci.yml`）一致的全部检查：
+Before opening a Pull Request, ensure all checks matching CI (`.github/workflows/ci.yml`) pass locally:
 
 ```bash
 ruff check .
@@ -23,61 +25,61 @@ mypy src/atboffice/core
 QT_QPA_PLATFORM=offscreen pytest -n auto
 ```
 
-同时请遵守项目基础开发规范：
-- 所有界面可见字符串通过 `safe_tr()` 国际化，窗口/对话框实现 `retranslate_ui()`；
-- 命令通过 `ActionRegistry` 注册与绑定，文档修改接入 `core/undo.py` 撤销栈；
-- 颜色与字体遵循 `ThemeTokens` / Luna 2003 调色板与 `ui_font()`；
-- 为新增功能或文件格式兼容修复补充对应的自动化测试。
+Please also follow the core project conventions:
+- Route all user-visible strings through `safe_tr()` for localization, and implement `retranslate_ui()` in every window and dialog.
+- Register and bind commands through `ActionRegistry`, and route document mutations through the `core/undo.py` undo stack.
+- Follow `ThemeTokens` / Luna 2003 palette tokens for colors and `ui_font()` for fonts instead of hard-coding styles.
+- Add automated tests for every new feature, bug fix, or file-format round-trip change.
 
 ---
 
-## 2. 源码头部版权声明规范 (Source Header Convention)
+## 2. Source Header Convention
 
-仓库内所有由 AiToBox 维护的 Python 源文件顶部均应包含标准版权与双协议 SPDX 声明：
+Every Python source file maintained by AiToBox in this repository must include the standard copyright and dual-license SPDX header at the top of the file:
 
 ```python
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 ```
 
-- 如文件包含 shebang（如 `#!/usr/bin/env python3`），shebang 保留在第 1 行，上述两行紧随其后；
-- 如引入或引用了兼容的第三方开源片段，请在模块 docstring 或注释中保留其原始版权与许可证归属说明。
+- If a file starts with a shebang (for example `#!/usr/bin/env python3`), keep the shebang on line 1 and place these two lines immediately after it.
+- When incorporating or referencing compatible third-party open-source snippets, preserve their original copyright and license attribution in the module docstring or comments.
 
 ---
 
-## 3. 贡献者许可协议 (Contributor License Agreement, CLA)
+## 3. Contributor License Agreement (CLA)
 
-### 3.1 为什么需要 CLA？
+### 3.1 Why a CLA?
 
-**ATBOffice** 采用 **GNU AGPLv3 + 商业授权（`LicenseRef-ATBOffice-Commercial`）** 双协议模式运营（详见 [LICENSE](LICENSE) 与 [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)）。为了确保 **AiToBox** 能够在不侵犯任何贡献者权益的前提下，持续以 AGPLv3 发布开源版本，同时向商业客户授予闭源集成、应用商店（如 macOS App Store）分发及商业 SaaS 授权，所有合入本仓库的外部贡献均需受本 CLA 约束。
+**ATBOffice** is distributed under a dual-license model combining **GNU AGPLv3** and a **Commercial License (`LicenseRef-ATBOffice-Commercial`)** (see [LICENSE](LICENSE) and [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)). To ensure that **AiToBox** can continue releasing the open-source edition under AGPLv3 while also granting commercial licenses for closed-source integration, app store distribution (such as the macOS App Store), and commercial SaaS deployments without infringing any contributor's rights, all external contributions merged into this repository are governed by this CLA.
 
-### 3.2 CLA 核心条款
+### 3.2 Core CLA Terms
 
-当你向 **ATBOffice** 仓库提交任何代码、文档、资源或其他受版权保护的作品（统称“**贡献**”）时，即表示你（“**贡献者**”）声明并同意以下条款：
+By submitting any code, documentation, assets, or other copyrightable work (collectively, a "**Contribution**") to the **ATBOffice** repository, you (the "**Contributor**") represent and agree to the following terms:
 
-1. **权属与授权资格保证**
-   - 你声明自己是所提交贡献的原始作者，或已合法取得提交该贡献所需的全部权限与授权；
-   - 若你的贡献系受雇期间的职务作品或受雇主/机构约束，你保证已获得雇主或相关权利人的书面许可，有权依据本 CLA 进行授权。
+1. **Ownership & Authority to Grant**
+   - You represent that you are the original author of the Contribution, or that you have lawfully obtained all rights and permissions necessary to submit it under this CLA.
+   - If your Contribution is a work made for hire or otherwise subject to rights held by an employer or institution, you warrant that you have obtained written permission from your employer or relevant rights holder to grant the licenses in this CLA.
 
-2. **版权许可与商业再授权授予（Grant of Copyright License & Relicensing）**
-   - 你保留对你所提交贡献的原始版权与署名权；
-   - 在此基础上，你授予 **AiToBox** 及其继承者与受让人一项**永久的、全球范围的、非排他性的、免版税的、不可撤销的**版权许可，允许 **AiToBox** 复制、修改、演绎、公开展示、公开运行、分发（包括二进制与源码形式）以及**再许可（Sublicense）**你的贡献，包括但不限于：
-     - 依据 **GNU AGPLv3** 或未来其他由 **AiToBox** 选择的开源许可证进行发布与分发；
-     - 依据 **ATBOffice 商业授权（`LicenseRef-ATBOffice-Commercial`）** 进行闭源分发、OEM 集成、应用商店（如 macOS App Store）上架、商业 SaaS 服务及其他商业化再授权，且无须额外向你支付费用或征得二次同意。
+2. **Grant of Copyright License & Relicensing**
+   - You retain ownership of the copyright and attribution rights in your Contribution.
+   - Subject to the terms of this CLA, you grant **AiToBox** and its successors and assigns a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable** copyright license to reproduce, prepare derivative works of, publicly display, publicly perform, distribute (in both source and binary form), and **sublicense** your Contribution, including without limitation:
+     - Releasing and distributing it under **GNU AGPLv3** or another open-source license chosen by **AiToBox** in the future;
+     - Releasing, distributing, and sublicensing it under the **ATBOffice Commercial License (`LicenseRef-ATBOffice-Commercial`)** for closed-source distribution, OEM integration, app store publication (such as the macOS App Store), commercial SaaS services, and other commercial uses, without additional compensation or further consent.
 
-3. **专利许可授予（Grant of Patent License）**
-   - 就你拥有或有权许可、且你的贡献或该贡献与 ATBOffice 的结合必然侵犯的任何专利权利要求，你授予 **AiToBox** 及任何通过 **AiToBox** 合法获得 ATBOffice 的接收方一项**永久的、全球范围的、非排他性的、免版税的、不可撤销的**专利许可，以制造、委托制造、使用、销售、许诺销售、进口或以其他方式转移你的贡献及包含该贡献的 ATBOffice 产品。
+3. **Grant of Patent License**
+   - For any patent claims that you own or have the right to license and that are necessarily infringed by your Contribution alone or by the combination of your Contribution with ATBOffice, you grant **AiToBox** and any recipient who lawfully receives ATBOffice through **AiToBox** a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable** patent license to make, have made, use, offer to sell, sell, import, and otherwise transfer your Contribution and ATBOffice products incorporating it.
 
-4. **禁止混入不兼容第三方代码**
-   - 未经 **AiToBox** 事先书面同意，贡献者不得在提交中包含受不兼容协议（尤其是仅限强传染协议或禁止商业再授权的第三方代码）约束的内容；如引用兼容的第三方宽松开源代码，必须明确标注其来源、版权与原始许可证。
+4. **No Incompatible Third-Party Code**
+   - Without prior written approval from **AiToBox**, you must not include third-party code governed by incompatible licenses (especially copyleft-only code or code prohibiting commercial relicensing). Whenever compatible permissive third-party open-source code is referenced or included, you must clearly state its source, copyright notice, and original license.
 
-5. **无额外担保声明**
-   - 除非适用法律强制要求或另有书面约定，你的贡献按“**按原样（AS IS）**”提供，不附带任何明示或暗示的担保。
+5. **Disclaimer of Warranty**
+   - Unless required by applicable law or agreed to in writing, you provide your Contribution on an **"AS IS"** basis, without warranties or conditions of any kind, either express or implied.
 
-### 3.3 如何签署与确认 CLA
+### 3.3 How to Sign & Confirm the CLA
 
-- **个人贡献者**：请在提交 Pull Request 的描述中明确附上以下确认声明：
+- **Individual Contributors**: Include the following confirmation line verbatim in your Pull Request description:
   > `I agree to the ATBOffice CLA in CONTRIBUTING.md`
-- **企业 / 组织贡献者**：如代表公司或机构贡献代码并需要签署正式的企业贡献者许可协议（CCLA），请联系 `aitobox@outlook.com`。
+- **Corporate / Organizational Contributors**: If you are contributing on behalf of a company or organization and require a formal Corporate CLA (CCLA), please contact `aitobox@outlook.com`.
 
-> 如对本 CLA 条款有疑问，请在提交 PR 前通过 Issue 或邮件 `aitobox@outlook.com` 与我们联系。
+> If you have any questions regarding this CLA, please open an Issue or email `aitobox@outlook.com` before submitting a Pull Request.
