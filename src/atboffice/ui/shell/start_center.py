@@ -258,12 +258,12 @@ class TemplateCard(QFrame):
         self.template_id = template_id
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(168, 132)
+        self.setFixedSize(168, 148)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 16, 12, 12)
-        layout.setSpacing(6)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(10, 12, 10, 10)
+        layout.setSpacing(4)
+        layout.addStretch(1)
 
         # Icon: ``icon_text`` names a vector icon (an editor's, by default)
         self.lbl_icon = QLabel(self)
@@ -285,6 +285,7 @@ class TemplateCard(QFrame):
         self.lbl_subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_subtitle.setWordWrap(True)
         layout.addWidget(self.lbl_subtitle)
+        layout.addStretch(1)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Trigger template creation when clicked."""
