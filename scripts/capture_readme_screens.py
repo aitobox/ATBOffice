@@ -107,6 +107,9 @@ def capture_readme_screens(
             # 1 & 2. Start Center (Recent Documents + Templates)
             start_center = StartCenterWindow()
             try:
+                empty_recovery = tmp_dir / "recovery"
+                empty_recovery.mkdir(exist_ok=True)
+                start_center.refresh_recovery_drafts(empty_recovery)
                 recent_path = output_dir / EXPECTED_FILES[0]
                 _grab_window(app, start_center, recent_path, width, height)
                 saved.append(recent_path)

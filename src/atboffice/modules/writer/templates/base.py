@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 from typing import Any
 
 from atboffice.modules.writer.models.document import (
@@ -30,24 +31,20 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import Style
 
+_WORD_DATE_TOKEN_RE = re.compile(r"dddd|MMMM|MMM|yyyy|M|d")
+
 
 def format_word_date(dt: datetime.datetime, fmt: str) -> str:
     """Format a datetime according to common Word date format patterns."""
-    day = dt.day
-    month = dt.month
-    year = dt.year
-    weekday_full = dt.strftime("%A")
-    month_full = dt.strftime("%B")
-    month_abbr = dt.strftime("%b")
-
-    res = fmt.replace("dddd", weekday_full)
-    res = res.replace("MMMM", month_full)
-    res = res.replace("MMM", month_abbr)
-    res = res.replace("yyyy", str(year))
-    res = res.replace("M/d/yyyy", f"{month}/{day}/{year}")
-    res = res.replace("M", str(month))
-    res = res.replace("d", str(day))
-    return res
+    tokens = {
+        "dddd": dt.strftime("%A"),
+        "MMMM": dt.strftime("%B"),
+        "MMM": dt.strftime("%b"),
+        "yyyy": str(dt.year),
+        "M": str(dt.month),
+        "d": str(dt.day),
+    }
+    return _WORD_DATE_TOKEN_RE.sub(lambda m: tokens[m.group(0)], fmt)
 
 
 def placeholder(label: str, r_pr: RunProperties | None = None) -> list[RunItem]:

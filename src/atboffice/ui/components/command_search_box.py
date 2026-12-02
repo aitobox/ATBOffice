@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -289,6 +289,10 @@ class CommandSearchBox(QWidget):
 
         self._init_ui()
         self._setup_shortcuts()
+
+    def sizeHint(self) -> QSize:
+        """Report fixed box dimensions so QMenuBar reserves full corner width."""
+        return QSize(210, 24)
 
     def _init_ui(self) -> None:
         layout = QHBoxLayout(self)
