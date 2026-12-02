@@ -26,6 +26,7 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Calibri Light": ("Carlito",),
     "Cambria": ("Caladea",),
     "Arial": ("Arimo", "Liberation Sans"),
+    "Helvetica": ("Arial", "Arimo", "Liberation Sans"),
     "Times New Roman": ("Tinos", "Liberation Serif"),
     # LibreOffice's faces map back to the Office faces they mirror (common/core.js FONT_FALLBACK).
     "Liberation Sans": ("Arial", "Arimo", "Helvetica"),

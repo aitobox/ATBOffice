@@ -226,3 +226,16 @@ def test_explicit_times_new_roman_survives_save(tmp_path) -> None:
     para2, run2 = _first_text_run(again, "Hello")
     assert run2.r_pr.font_explicit
     assert resolve_r_props(again, para2, run2).font == "Times New Roman"
+
+
+def test_helvetica_substitutes_to_sans_serif_when_missing(qapp, monkeypatch) -> None:
+    import atboffice.utils.font_registry as font_registry
+
+    monkeypatch.setattr(font_registry, "_AVAILABLE_FONT_FAMILIES", {"Times New Roman", "Arial"})
+    monkeypatch.setattr(
+        font_registry,
+        "_AVAILABLE_FONT_FAMILIES_LOWER",
+        {"times new roman": "Times New Roman", "arial": "Arial"},
+    )
+    monkeypatch.setattr(font_registry, "_FONT_FAMILY_MAP", {})
+    assert font_registry.resolve_font_family("Helvetica") == "Arial"
