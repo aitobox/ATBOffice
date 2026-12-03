@@ -51,7 +51,7 @@ Every Python source file maintained by AiToBox in this repository must include t
 
 ### 3.1 Why a CLA?
 
-**ATBOffice** is distributed under a dual-license model combining **GNU AGPLv3** and a **Commercial License (`LicenseRef-ATBOffice-Commercial`)** (see [LICENSE](LICENSE) and [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)). To ensure that **AiToBox** can continue releasing the open-source edition under AGPLv3 while also granting commercial licenses for closed-source integration, app store distribution (such as the macOS App Store), and commercial SaaS deployments without infringing any contributor's rights, all external contributions merged into this repository are governed by this CLA.
+**ATBOffice** is distributed under a dual-license model combining **GNU AGPLv3** and a **Commercial License (`LicenseRef-ATBOffice-Commercial`)** (see [LICENSE](../LICENSE) and [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md)). To ensure that **AiToBox** can continue releasing the open-source edition under AGPLv3 while also granting commercial licenses for closed-source integration, app store distribution (such as the macOS App Store), and commercial SaaS deployments without infringing any contributor's rights, all external contributions merged into this repository are governed by this CLA.
 
 ### 3.2 Core CLA Terms
 

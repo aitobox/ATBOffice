@@ -2,7 +2,7 @@
 
 **English** | [简体中文](LICENSE-COMMERCIAL.zh-CN.md)
 
-**ATBOffice** is released under a **dual-license** model: the open-source **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](LICENSE)) and the **ATBOffice Commercial License (`LicenseRef-ATBOffice-Commercial`)**.
+**ATBOffice** is released under a **dual-license** model: the open-source **GNU Affero General Public License v3.0 (AGPLv3)** (see [LICENSE](../LICENSE)) and the **ATBOffice Commercial License (`LicenseRef-ATBOffice-Commercial`)**.
 
 ---
 

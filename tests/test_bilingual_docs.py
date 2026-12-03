@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Integrity tests for root bilingual English/Chinese documentation."""
+"""Integrity tests for bilingual English/Chinese public documentation."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+DOCS_DIR = REPO_ROOT / "docs"
 
 _MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
@@ -28,47 +29,72 @@ def _extract_relative_links(path: Path) -> list[str]:
     return targets
 
 
+def _resolve_relative_links(path: Path) -> list[tuple[str, Path]]:
+    """Return (raw_target, resolved_path) pairs for all local links in ``path``."""
+    return [(target, (path.parent / target).resolve()) for target in _extract_relative_links(path)]
+
+
+def test_only_expected_public_docs_remain_at_repo_root() -> None:
+    """Only README.md remains at root among bilingual public docs; the other 5 live in docs/."""
+    assert (REPO_ROOT / "README.md").is_file()
+    assert (REPO_ROOT / "LICENSE").is_file()
+    assert (REPO_ROOT / "AGENTS.md").is_file()
+    assert (REPO_ROOT / "CHANGELOG.md").is_file()
+
+    moved = (
+        "README.zh-CN.md",
+        "CONTRIBUTING.md",
+        "CONTRIBUTING.zh-CN.md",
+        "LICENSE-COMMERCIAL.md",
+        "LICENSE-COMMERCIAL.zh-CN.md",
+    )
+    for name in moved:
+        assert not (REPO_ROOT / name).exists(), f"{name} should be moved into docs/"
+        assert (DOCS_DIR / name).is_file(), f"Missing docs/{name}"
+
+
 def test_policy_docs_exist_and_switch_languages() -> None:
-    """CONTRIBUTING and LICENSE-COMMERCIAL exist in EN/ZH-CN pairs with switchers."""
+    """CONTRIBUTING and LICENSE-COMMERCIAL exist in docs/ as EN/ZH-CN pairs with switchers."""
     expected = {
-        "CONTRIBUTING.md": "**English** | [简体中文](CONTRIBUTING.zh-CN.md)",
-        "CONTRIBUTING.zh-CN.md": "[English](CONTRIBUTING.md) | **简体中文**",
-        "LICENSE-COMMERCIAL.md": "**English** | [简体中文](LICENSE-COMMERCIAL.zh-CN.md)",
-        "LICENSE-COMMERCIAL.zh-CN.md": "[English](LICENSE-COMMERCIAL.md) | **简体中文**",
+        DOCS_DIR / "CONTRIBUTING.md": "**English** | [简体中文](CONTRIBUTING.zh-CN.md)",
+        DOCS_DIR / "CONTRIBUTING.zh-CN.md": "[English](CONTRIBUTING.md) | **简体中文**",
+        DOCS_DIR / "LICENSE-COMMERCIAL.md": "**English** | [简体中文](LICENSE-COMMERCIAL.zh-CN.md)",
+        DOCS_DIR / "LICENSE-COMMERCIAL.zh-CN.md": "[English](LICENSE-COMMERCIAL.md) | **简体中文**",
     }
-    for filename, switcher in expected.items():
-        doc = REPO_ROOT / filename
-        assert doc.is_file(), f"Missing {filename}"
-        assert switcher in doc.read_text(encoding="utf-8"), f"Missing switcher in {filename}"
+    for doc, switcher in expected.items():
+        assert doc.is_file(), f"Missing {doc}"
+        assert switcher in doc.read_text(encoding="utf-8"), f"Missing switcher in {doc}"
 
 
 def test_policy_docs_links_resolve_and_stay_in_language() -> None:
-    """Relative links in policy docs resolve on disk and avoid cross-language leaks."""
+    """Relative links in docs/ policy docs resolve on disk and avoid cross-language leaks."""
     en_docs = {
-        "CONTRIBUTING.md": "CONTRIBUTING.zh-CN.md",
-        "LICENSE-COMMERCIAL.md": "LICENSE-COMMERCIAL.zh-CN.md",
+        DOCS_DIR / "CONTRIBUTING.md": (DOCS_DIR / "CONTRIBUTING.zh-CN.md").resolve(),
+        DOCS_DIR / "LICENSE-COMMERCIAL.md": (DOCS_DIR / "LICENSE-COMMERCIAL.zh-CN.md").resolve(),
     }
     zh_docs = {
-        "CONTRIBUTING.zh-CN.md": "CONTRIBUTING.md",
-        "LICENSE-COMMERCIAL.zh-CN.md": "LICENSE-COMMERCIAL.md",
+        DOCS_DIR / "CONTRIBUTING.zh-CN.md": (DOCS_DIR / "CONTRIBUTING.md").resolve(),
+        DOCS_DIR / "LICENSE-COMMERCIAL.zh-CN.md": (DOCS_DIR / "LICENSE-COMMERCIAL.md").resolve(),
     }
 
-    for filename, switcher_target in en_docs.items():
-        links = _extract_relative_links(REPO_ROOT / filename)
-        for target in links:
-            assert (REPO_ROOT / target).exists(), f"Broken link {target!r} in {filename}"
-            if target != switcher_target:
-                assert not target.endswith(".zh-CN.md"), (
-                    f"English doc {filename} links to Chinese doc {target!r}"
+    for doc, switcher_resolved in en_docs.items():
+        for raw, resolved in _resolve_relative_links(doc):
+            assert resolved.exists(), f"Broken link {raw!r} in {doc}"
+            if resolved != switcher_resolved:
+                assert not resolved.name.endswith(".zh-CN.md"), (
+                    f"English doc {doc} links to Chinese doc {raw!r}"
                 )
 
-    for filename, switcher_target in zh_docs.items():
-        links = _extract_relative_links(REPO_ROOT / filename)
-        for target in links:
-            assert (REPO_ROOT / target).exists(), f"Broken link {target!r} in {filename}"
-            if target != switcher_target:
-                assert target not in ("CONTRIBUTING.md", "LICENSE-COMMERCIAL.md"), (
-                    f"Chinese doc {filename} links to English policy doc {target!r}"
+    en_policy_targets = {
+        (DOCS_DIR / "CONTRIBUTING.md").resolve(),
+        (DOCS_DIR / "LICENSE-COMMERCIAL.md").resolve(),
+    }
+    for doc, switcher_resolved in zh_docs.items():
+        for raw, resolved in _resolve_relative_links(doc):
+            assert resolved.exists(), f"Broken link {raw!r} in {doc}"
+            if resolved != switcher_resolved:
+                assert resolved not in en_policy_targets, (
+                    f"Chinese doc {doc} links to English policy doc {raw!r}"
                 )
 
 
@@ -82,9 +108,9 @@ def test_policy_docs_preserve_legal_invariants() -> None:
         "AiToBox",
     )
     for filename in ("CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md"):
-        text = (REPO_ROOT / filename).read_text(encoding="utf-8")
+        text = (DOCS_DIR / filename).read_text(encoding="utf-8")
         for token in contrib_required:
-            assert token in text, f"Missing {token!r} in {filename}"
+            assert token in text, f"Missing {token!r} in docs/{filename}"
 
     commercial_required = (
         "LicenseRef-ATBOffice-Commercial",
@@ -102,77 +128,88 @@ def test_policy_docs_preserve_legal_invariants() -> None:
         "https://github.com/aitobox/ATBOffice",
     )
     for filename in ("LICENSE-COMMERCIAL.md", "LICENSE-COMMERCIAL.zh-CN.md"):
-        text = (REPO_ROOT / filename).read_text(encoding="utf-8")
+        text = (DOCS_DIR / filename).read_text(encoding="utf-8")
         for token in commercial_required:
-            assert token in text, f"Missing {token!r} in {filename}"
+            assert token in text, f"Missing {token!r} in docs/{filename}"
 
     for filename in ("CONTRIBUTING.md", "LICENSE-COMMERCIAL.md"):
-        stripped = (REPO_ROOT / filename).read_text(encoding="utf-8").replace("简体中文", "")
-        assert not _CJK_RE.search(stripped), f"Unexpected CJK text found in English {filename}"
+        stripped = (DOCS_DIR / filename).read_text(encoding="utf-8").replace("简体中文", "")
+        assert not _CJK_RE.search(stripped), f"Unexpected CJK text found in English docs/{filename}"
 
 
 def test_readme_pair_switchers_and_image_isolation() -> None:
-    """README.md and README.zh-CN.md switch cleanly and point to their own screenshot sets."""
+    """README.md and docs/README.zh-CN.md switch cleanly and point to their own screenshot sets."""
     en_readme = REPO_ROOT / "README.md"
-    zh_readme = REPO_ROOT / "README.zh-CN.md"
+    zh_readme = DOCS_DIR / "README.zh-CN.md"
     assert en_readme.is_file()
     assert zh_readme.is_file()
 
     en_text = en_readme.read_text(encoding="utf-8")
     zh_text = zh_readme.read_text(encoding="utf-8")
 
-    assert "**English** | [简体中文](README.zh-CN.md)" in en_text
-    assert "[English](README.md) | **简体中文**" in zh_text
+    assert "**English** | [简体中文](docs/README.zh-CN.md)" in en_text
+    assert "[English](../README.md) | **简体中文**" in zh_text
 
     en_expected_images = {
-        "docs/images/en/start-center-recent.png",
-        "docs/images/en/start-center-templates.png",
-        "docs/images/en/quire.png",
-        "docs/images/en/ledger.png",
-        "docs/images/en/lectern.png",
+        (DOCS_DIR / "images/en/start-center-recent.png").resolve(),
+        (DOCS_DIR / "images/en/start-center-templates.png").resolve(),
+        (DOCS_DIR / "images/en/quire.png").resolve(),
+        (DOCS_DIR / "images/en/ledger.png").resolve(),
+        (DOCS_DIR / "images/en/lectern.png").resolve(),
     }
     zh_expected_images = {
-        "docs/images/start-center-recent.png",
-        "docs/images/start-center-templates.png",
-        "docs/images/quire.png",
-        "docs/images/ledger.jpg",
-        "docs/images/lectern.png",
+        (DOCS_DIR / "images/start-center-recent.png").resolve(),
+        (DOCS_DIR / "images/start-center-templates.png").resolve(),
+        (DOCS_DIR / "images/quire.png").resolve(),
+        (DOCS_DIR / "images/ledger.jpg").resolve(),
+        (DOCS_DIR / "images/lectern.png").resolve(),
     }
 
-    en_links = set(_extract_relative_links(en_readme))
-    zh_links = set(_extract_relative_links(zh_readme))
+    en_resolved = {resolved for _, resolved in _resolve_relative_links(en_readme)}
+    zh_resolved = {resolved for _, resolved in _resolve_relative_links(zh_readme)}
 
-    assert en_expected_images.issubset(en_links)
-    assert not (zh_expected_images & en_links), "English README references Chinese screenshots"
+    assert en_expected_images.issubset(en_resolved)
+    assert not (zh_expected_images & en_resolved), "English README references Chinese screenshots"
 
-    assert zh_expected_images.issubset(zh_links)
-    assert not any(link.startswith("docs/images/en/") for link in zh_links), (
-        "Chinese README references English screenshots"
-    )
+    assert zh_expected_images.issubset(zh_resolved)
+    assert not (en_expected_images & zh_resolved), "Chinese README references English screenshots"
 
 
 def test_readme_links_resolve_and_stay_in_language() -> None:
-    """All relative links in README.md and README.zh-CN.md exist and stay in language."""
-    en_links = _extract_relative_links(REPO_ROOT / "README.md")
-    zh_links = _extract_relative_links(REPO_ROOT / "README.zh-CN.md")
+    """All relative links in README.md and docs/README.zh-CN.md exist and stay in language."""
+    en_readme = REPO_ROOT / "README.md"
+    zh_readme = DOCS_DIR / "README.zh-CN.md"
 
-    for target in en_links:
-        assert (REPO_ROOT / target).exists(), f"Broken link {target!r} in README.md"
-        if target != "README.zh-CN.md":
-            assert not target.endswith(".zh-CN.md"), (
-                f"English README.md links to Chinese doc {target!r}"
-            )
-    assert {"CONTRIBUTING.md", "LICENSE-COMMERCIAL.md", "LICENSE"}.issubset(set(en_links))
+    en_pairs = _resolve_relative_links(en_readme)
+    zh_pairs = _resolve_relative_links(zh_readme)
 
-    for target in zh_links:
-        assert (REPO_ROOT / target).exists(), f"Broken link {target!r} in README.zh-CN.md"
-        if target != "README.md":
-            assert target not in ("CONTRIBUTING.md", "LICENSE-COMMERCIAL.md"), (
-                f"Chinese README.zh-CN.md links to English doc {target!r}"
+    for raw, resolved in en_pairs:
+        assert resolved.exists(), f"Broken link {raw!r} in README.md"
+        if resolved != zh_readme.resolve():
+            assert not resolved.name.endswith(".zh-CN.md"), (
+                f"English README.md links to Chinese doc {raw!r}"
             )
-    assert {"CONTRIBUTING.zh-CN.md", "LICENSE-COMMERCIAL.zh-CN.md", "LICENSE"}.issubset(
-        set(zh_links)
-    )
+    assert {
+        (DOCS_DIR / "CONTRIBUTING.md").resolve(),
+        (DOCS_DIR / "LICENSE-COMMERCIAL.md").resolve(),
+        (REPO_ROOT / "LICENSE").resolve(),
+    }.issubset({resolved for _, resolved in en_pairs})
+
+    en_policy_targets = {
+        (DOCS_DIR / "CONTRIBUTING.md").resolve(),
+        (DOCS_DIR / "LICENSE-COMMERCIAL.md").resolve(),
+    }
+    for raw, resolved in zh_pairs:
+        assert resolved.exists(), f"Broken link {raw!r} in docs/README.zh-CN.md"
+        if resolved != en_readme.resolve():
+            assert resolved not in en_policy_targets, (
+                f"Chinese docs/README.zh-CN.md links to English doc {raw!r}"
+            )
+    assert {
+        (DOCS_DIR / "CONTRIBUTING.zh-CN.md").resolve(),
+        (DOCS_DIR / "LICENSE-COMMERCIAL.zh-CN.md").resolve(),
+        (REPO_ROOT / "LICENSE").resolve(),
+    }.issubset({resolved for _, resolved in zh_pairs})
 
 
 def test_readme_english_has_no_stray_cjk() -> None:
@@ -191,12 +228,12 @@ def test_readme_documents_all_pyproject_scripts_and_ci_checks() -> None:
         "ruff check .",
         "ruff format --check .",
         "mypy src/atboffice/core",
-        "pytest",
+        "QT_QPA_PLATFORM=offscreen pytest -n auto",
     )
 
-    for filename in ("README.md", "README.zh-CN.md"):
-        text = (REPO_ROOT / filename).read_text(encoding="utf-8")
+    for doc in (REPO_ROOT / "README.md", DOCS_DIR / "README.zh-CN.md"):
+        text = doc.read_text(encoding="utf-8")
         for script_name in scripts:
-            assert script_name in text, f"Missing CLI script {script_name!r} in {filename}"
+            assert script_name in text, f"Missing CLI script {script_name!r} in {doc}"
         for check in ci_checks:
-            assert check in text, f"Missing CI check {check!r} in {filename}"
+            assert check in text, f"Missing CI check {check!r} in {doc}"

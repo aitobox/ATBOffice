@@ -1,6 +1,6 @@
 # ATBOffice
 
-**English** | [简体中文](README.zh-CN.md)
+**English** | [简体中文](docs/README.zh-CN.md)
 
 [![CI](https://github.com/aitobox/ATBOffice/actions/workflows/ci.yml/badge.svg)](https://github.com/aitobox/ATBOffice/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/aitobox/ATBOffice?include_prereleases)](https://github.com/aitobox/ATBOffice/releases)
@@ -163,7 +163,7 @@ Pushing a matching Git tag triggers `.github/workflows/release.yml`:
 ATBOffice is distributed under a **Dual-License** model:
 
 - **Open Source — GNU Affero General Public License v3.0 (AGPLv3)**: Free to use, modify, and distribute for personal use and AGPLv3-compatible open-source projects. If you distribute ATBOffice or provide interactive network services over a network (AGPLv3 Section 13), you must disclose the complete corresponding source code under AGPLv3. See [LICENSE](LICENSE).
-- **Commercial — Commercial License (`LicenseRef-ATBOffice-Commercial`)**: Required for **closed-source integration / OEM embedding**, **app store publication (such as the macOS App Store)**, or **commercial distribution and SaaS services without AGPLv3 source-disclosure obligations**. Contact copyright holder **AiToBox** at `aitobox@outlook.com` and see [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md).
+- **Commercial — Commercial License (`LicenseRef-ATBOffice-Commercial`)**: Required for **closed-source integration / OEM embedding**, **app store publication (such as the macOS App Store)**, or **commercial distribution and SaaS services without AGPLv3 source-disclosure obligations**. Contact copyright holder **AiToBox** at `aitobox@outlook.com` and see [docs/LICENSE-COMMERCIAL.md](docs/LICENSE-COMMERCIAL.md).
 
 ### Third-Party Dependency Boundaries
 
@@ -171,8 +171,8 @@ The ATBOffice Commercial License **covers only the ATBOffice codebase authored b
 
 - **PySide6 / Qt 6 (`LGPLv3` / `Qt Commercial License`)**: Commercial distribution or publication on restricted channels such as the macOS App Store requires independent LGPLv3 compliance or a separate Qt Commercial License from The Qt Company.
 - **LibreOfficeKit (LOK, planned core document engine, `MPL-2.0`)**: May be combined with commercial products, while modifications to MPL-2.0 source files remain subject to MPL-2.0 disclosure and notice obligations.
-- Other bundled open-source libraries, fonts (SIL OFL 1.1), and dictionaries remain governed by their original licenses; see [LICENSE-COMMERCIAL.md](LICENSE-COMMERCIAL.md) for details.
+- Other bundled open-source libraries, fonts (SIL OFL 1.1), and dictionaries remain governed by their original licenses; see [docs/LICENSE-COMMERCIAL.md](docs/LICENSE-COMMERCIAL.md) for details.
 
 ### Contributing & CLA
 
-Contributions are welcome! Submitting a Pull Request requires agreeing to the Contributor License Agreement (CLA) in [CONTRIBUTING.md](CONTRIBUTING.md) so the project can continue evolving under both open-source and commercial licenses.
+Contributions are welcome! Submitting a Pull Request requires agreeing to the Contributor License Agreement (CLA) in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) so the project can continue evolving under both open-source and commercial licenses.
