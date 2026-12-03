@@ -2,7 +2,7 @@
 
 [English](LICENSE-COMMERCIAL.md) | **简体中文**
 
-**ATBOffice** 采用**双协议（Dual-License）**模式发布：同时提供 **GNU Affero General Public License v3.0 (AGPLv3)** 开源协议（见根目录 [LICENSE](LICENSE)）以及 **ATBOffice 商业授权（`LicenseRef-ATBOffice-Commercial`）**。
+**ATBOffice** 采用**双协议（Dual-License）**模式发布：同时提供 **GNU Affero General Public License v3.0 (AGPLv3)** 开源协议（见根目录 [LICENSE](../LICENSE)）以及 **ATBOffice 商业授权（`LicenseRef-ATBOffice-Commercial`）**。
 
 ---
 

@@ -1,12 +1,12 @@
 # ATBOffice
 
-[English](README.md) | **简体中文**
+[English](../README.md) | **简体中文**
 
 [![CI](https://github.com/aitobox/ATBOffice/actions/workflows/ci.yml/badge.svg)](https://github.com/aitobox/ATBOffice/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/aitobox/ATBOffice?include_prereleases)](https://github.com/aitobox/ATBOffice/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](https://github.com/aitobox/ATBOffice/releases)
-[![License: AGPLv3 / Commercial](https://img.shields.io/badge/license-AGPLv3%20%2F%20Commercial-green.svg)](LICENSE)
+[![License: AGPLv3 / Commercial](https://img.shields.io/badge/license-AGPLv3%20%2F%20Commercial-green.svg)](../LICENSE)
 
 **ATBOffice** 是一个基于 Python 3.12+ 与 PySide6（Qt 6）开发的跨平台桌面办公套件，复刻经典的 Office 2003 交互与视觉体验，支持 Windows、macOS 和 Linux。
 
@@ -27,23 +27,23 @@
 
 ### 启动中心（最近文档）
 
-![ATBOffice 启动中心 - 最近文档](docs/images/start-center-recent.png)
+![ATBOffice 启动中心 - 最近文档](images/start-center-recent.png)
 
 ### 启动中心（模板库）
 
-![ATBOffice 启动中心 - 模板库](docs/images/start-center-templates.png)
+![ATBOffice 启动中心 - 模板库](images/start-center-templates.png)
 
 ### Quire — 文字处理
 
-![ATBOffice Quire 文字处理](docs/images/quire.png)
+![ATBOffice Quire 文字处理](images/quire.png)
 
 ### Ledger — 电子表格
 
-![ATBOffice Ledger 电子表格](docs/images/ledger.jpg)
+![ATBOffice Ledger 电子表格](images/ledger.jpg)
 
 ### Lectern — 演示文稿
 
-![ATBOffice Lectern 演示文稿](docs/images/lectern.png)
+![ATBOffice Lectern 演示文稿](images/lectern.png)
 
 ## 安装与快速开始
 
@@ -162,7 +162,7 @@ python scripts/build/build_windows.py
 
 ATBOffice 采用 **双协议（Dual-License）** 模式发布：
 
-- **开源版 — GNU Affero General Public License v3.0 (AGPLv3)**：个人与遵循 AGPLv3 的开源项目可免费使用、修改与分发。一旦进行分发或通过网络提供在线交互服务（AGPLv3 第 13 条），须按 AGPLv3 开源对应完整源代码。详见 [LICENSE](LICENSE)。
+- **开源版 — GNU Affero General Public License v3.0 (AGPLv3)**：个人与遵循 AGPLv3 的开源项目可免费使用、修改与分发。一旦进行分发或通过网络提供在线交互服务（AGPLv3 第 13 条），须按 AGPLv3 开源对应完整源代码。详见 [LICENSE](../LICENSE)。
 - **商业版 — Commercial License (`LicenseRef-ATBOffice-Commercial`)**：如需将 ATBOffice 用于**闭源集成 / OEM 嵌入**、**上架应用商店（如 macOS App Store）**，或在**不遵守 AGPLv3 开源义务的前提下用于商业分发与 SaaS 在线服务**，须向版权方 **AiToBox** 购买商业授权。详见 [LICENSE-COMMERCIAL.zh-CN.md](LICENSE-COMMERCIAL.zh-CN.md)，商务联系：`aitobox@outlook.com`。
 
 ### 第三方依赖边界说明

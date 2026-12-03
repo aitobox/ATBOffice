@@ -51,7 +51,7 @@ QT_QPA_PLATFORM=offscreen pytest -n auto
 
 ### 3.1 为什么需要 CLA？
 
-**ATBOffice** 采用 **GNU AGPLv3 + 商业授权（`LicenseRef-ATBOffice-Commercial`）** 双协议模式运营（详见 [LICENSE](LICENSE) 与 [LICENSE-COMMERCIAL.zh-CN.md](LICENSE-COMMERCIAL.zh-CN.md)）。为了确保 **AiToBox** 能够在不侵犯任何贡献者权益的前提下，持续以 AGPLv3 发布开源版本，同时向商业客户授予闭源集成、应用商店（如 macOS App Store）分发及商业 SaaS 授权，所有合入本仓库的外部贡献均需受本 CLA 约束。
+**ATBOffice** 采用 **GNU AGPLv3 + 商业授权（`LicenseRef-ATBOffice-Commercial`）** 双协议模式运营（详见 [LICENSE](../LICENSE) 与 [LICENSE-COMMERCIAL.zh-CN.md](LICENSE-COMMERCIAL.zh-CN.md)）。为了确保 **AiToBox** 能够在不侵犯任何贡献者权益的前提下，持续以 AGPLv3 发布开源版本，同时向商业客户授予闭源集成、应用商店（如 macOS App Store）分发及商业 SaaS 授权，所有合入本仓库的外部贡献均需受本 CLA 约束。
 
 ### 3.2 CLA 核心条款
 
