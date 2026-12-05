@@ -296,6 +296,7 @@ def _parse_text(
 
 _KIND_BY_PRESET = {
     "roundRect": "roundRect",
+    "flowChartAlternateProcess": "roundRect",
     "ellipse": "oval",
     "oval": "oval",
     "line": "line",

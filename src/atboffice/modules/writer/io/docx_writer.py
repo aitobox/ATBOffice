@@ -749,6 +749,7 @@ class DocxWriter:
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
                         or elem.tag.endswith("pict")
+                        or elem.tag.endswith("object")
                     ):
                         r_elem = ET.SubElement(p_elem, _w("r"))
                         r_elem.append(elem)
@@ -866,6 +867,7 @@ class DocxWriter:
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
                         or elem.tag.endswith("pict")
+                        or elem.tag.endswith("object")
                     ):
                         if parent.tag.endswith(("ins", "del", "hyperlink")):
                             r_elem = ET.SubElement(parent, _w("r"))

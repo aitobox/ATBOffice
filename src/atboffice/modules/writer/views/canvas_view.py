@@ -531,7 +531,7 @@ class WriterCanvasView(
                     max_w = w_px
             total_w_int = int(math.ceil(max_w + 48.0))
             vp_width = max(float(vp_w), float(total_w_int))
-            cur_y = 33.0  # Top padding aligning page top border (y=33) with baseline captures
+            cur_y = 14.0  # Top padding aligning page top border (y=14) with baseline captures
             for page in pages:
                 w_px = self.pt_to_px(page.width)
                 h_px = self.pt_to_px(page.height)
@@ -670,7 +670,7 @@ class WriterCanvasView(
             return QRectF(slots[page_idx][0])
         if self.view_mode in (ViewMode.NORMAL, ViewMode.WEB, ViewMode.READING):
             return QRectF(24, 24, 600, 800)
-        return QRectF(24, max(33.0, float(self._total_canvas_size_cache.height() - 24)), 600, 800)
+        return QRectF(24, max(14.0, float(self._total_canvas_size_cache.height() - 24)), 600, 800)
 
     def _update_scroll_ranges(self) -> None:
         total = self.total_canvas_size()

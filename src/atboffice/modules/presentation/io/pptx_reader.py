@@ -542,14 +542,16 @@ class PptxReader(
 
         # 1. Slide Shapes
         c_sld = _get_child(slide_xml, "cSld")
+        if _get_attr(slide_xml, "showMasterSp") == "0" or (
+            c_sld is not None and _get_attr(c_sld, "showMasterSp") == "0"
+        ):
+            slide.hide_master = True
         if c_sld is not None:
             bg_elem = _get_child(c_sld, "bg")
             if bg_elem is not None:
                 bg_pr = _get_child(bg_elem, "bgPr")
                 if bg_pr is not None:
-                    slide.bg = self._parse_fill(bg_pr)
-            if _get_attr(c_sld, "showMasterSp") == "0":
-                slide.hide_master = True
+                    slide.bg = self._parse_fill(bg_pr, part_path=slide_path, rel_map=rel_map)
 
         if slide.bg is None:
             if layout_info and layout_info.bg:

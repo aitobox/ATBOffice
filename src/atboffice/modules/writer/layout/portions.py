@@ -1934,10 +1934,16 @@ def layout_paragraph(
                     cur_line_top += est_h
             else:
                 chosen_seg = max(segs, key=lambda s: s[1] - s[0])
-                seg_w = max(10.0, chosen_seg[1] - chosen_seg[0])
-                seg_indent = max(0.0, chosen_seg[0] - col_left)
-                avail_w = max(10.0, min(base_avail, seg_w))
-                indent_l = seg_indent + base_indent
+                seg_l, seg_r = chosen_seg
+                if seg_l <= col_left + 0.01:
+                    line_left = col_left + base_indent
+                else:
+                    line_left = max(seg_l, col_left + ind_left) + (
+                        ind_first if line_idx == 0 else 0.0
+                    )
+                line_right = min(seg_r, col_left + container_width - ind_right)
+                avail_w = max(10.0, line_right - line_left)
+                indent_l = max(0.0, line_left - col_left)
                 return avail_w, indent_l
 
         return base_avail, base_indent

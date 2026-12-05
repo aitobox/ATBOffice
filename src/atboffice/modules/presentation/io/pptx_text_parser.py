@@ -235,7 +235,7 @@ class PptxTextParserMixin:
                 if bg_elem is not None:
                     bg_pr = _get_child(bg_elem, "bgPr")
                     if bg_pr is not None:
-                        m_bg = self._parse_fill(bg_pr)
+                        m_bg = self._parse_fill(bg_pr, part_path=master_path, rel_map=m_rel_map)
 
             tx_styles = _get_child(m_xml, "txStyles")
             t_style = self._parse_style_levels(
@@ -312,7 +312,7 @@ class PptxTextParserMixin:
                 if bg_elem is not None:
                     bg_pr = _get_child(bg_elem, "bgPr")
                     if bg_pr is not None:
-                        l_bg = self._parse_fill(bg_pr)
+                        l_bg = self._parse_fill(bg_pr, part_path=layout_path, rel_map=l_rel_map)
 
             show_master = _get_attr(l_xml, "showMasterSp") != "0"
             l_type = _get_attr(l_xml, "type", "") or ""
@@ -678,6 +678,7 @@ class PptxTextParserMixin:
         cols = 1
         col_gap = 0.0
         rtl_col = False
+        vert: str | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
             t_ins = emu_to_pt(_get_attr(body_pr, "tIns"), default=3.6)
@@ -701,6 +702,10 @@ class PptxTextParserMixin:
             wrap_val = _get_attr(body_pr, "wrap")
             if wrap_val == "none":
                 wrap = False
+
+            vert_val = _get_attr(body_pr, "vert")
+            if vert_val and vert_val != "horz":
+                vert = vert_val
 
             num_col_attr = _get_attr(body_pr, "numCol")
             if num_col_attr:
@@ -779,6 +784,7 @@ class PptxTextParserMixin:
             cols=cols,
             col_gap=col_gap,
             rtl_col=rtl_col,
+            vert=vert,
         )
 
     def _parse_paragraph(
