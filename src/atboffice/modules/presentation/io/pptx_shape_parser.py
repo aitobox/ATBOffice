@@ -276,6 +276,7 @@ class PptxShapeParserMixin:
         has_sp_fill = sp_pr is not None and (
             _get_child(sp_pr, "solidFill") is not None
             or _get_child(sp_pr, "gradFill") is not None
+            or _get_child(sp_pr, "blipFill") is not None
             or _get_child(sp_pr, "noFill") is not None
             or _get_child(sp_pr, "grpFill") is not None
         )
@@ -286,6 +287,8 @@ class PptxShapeParserMixin:
                 clr_map=clr_map,
                 clr_map_ovr=clr_map_ovr,
                 group_fill=group_fill,
+                part_path=slide_path,
+                rel_map=rel_map,
             )
         elif _get_attr(elem, "useBgFill") in ("1", "true", "True"):
             fill = Fill(type="bg")
@@ -393,6 +396,25 @@ class PptxShapeParserMixin:
                         media_key = media_path
                         shape_type = "image"
                         break
+
+        if (
+            media_item is None
+            and fill is not None
+            and fill.type == "img"
+            and fill.image_bytes
+            and (text_body is None or text_body.is_empty())
+            and geom == "rect"
+            and not custom_path
+        ):
+            media_key = fill.image_path
+            media_item = MediaItem(
+                media_type="image",
+                media_path=fill.image_path,
+                poster_path=fill.image_path,
+                poster_bytes=fill.image_bytes,
+            )
+            shape_type = "image"
+            fill = Fill.none()
 
         if shape_type == "shape" and (
             geom
@@ -1200,6 +1222,28 @@ class PptxShapeParserMixin:
             return {"paths": paths}
         return None
 
+    def _parse_blip_fill(
+        self,
+        blip_fill: ET.Element,
+        part_path: str,
+        rel_map: dict[str, Any] | None,
+    ) -> Fill | None:
+        """Parse an <a:blipFill> element into an image Fill when its media resolves."""
+        if not rel_map:
+            return None
+        blip = _get_child(blip_fill, "blip")
+        r_id = _get_attr(blip, "embed") if blip is not None else None
+        rel = rel_map.get(r_id) if r_id else None
+        if rel is None or rel.is_external:
+            return None
+        media_path = _resolve_path(part_path, rel.target)
+        data = self._read_media_part(media_path)
+        if not data:
+            return None
+        self.media_map[media_path] = data
+        is_tile = _get_child(blip_fill, "tile") is not None
+        return Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
+
     def _parse_fill(
         self,
         sp_pr: ET.Element | None,
@@ -1208,14 +1252,19 @@ class PptxShapeParserMixin:
         clr_map: dict[str, str] | None = None,
         clr_map_ovr: dict[str, str] | None = None,
         group_fill: Fill | None = None,
+        part_path: str = "",
+        rel_map: dict[str, Any] | None = None,
     ) -> Fill:
-        """Parse shape fill style (solid, gradient, none, group fill)."""
+        """Parse shape fill style (solid, gradient, image, none, group fill)."""
         if sp_pr is None:
             return Fill.none()
 
         tag = _local_tag(sp_pr.tag)
         if tag == "noFill":
             return Fill.none()
+        elif tag == "blipFill":
+            img_fill = self._parse_blip_fill(sp_pr, part_path, rel_map)
+            return img_fill if img_fill is not None else Fill.none()
         elif tag == "solidFill":
             clr, alpha = self._extract_color_detail(
                 sp_pr,
@@ -1278,6 +1327,12 @@ class PptxShapeParserMixin:
                     )
                     stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
             return Fill.gradient(stops)
+
+        blip_fill = _get_child(sp_pr, "blipFill")
+        if blip_fill is not None:
+            img_fill = self._parse_blip_fill(blip_fill, part_path, rel_map)
+            if img_fill is not None:
+                return img_fill
 
         return Fill.none()
 

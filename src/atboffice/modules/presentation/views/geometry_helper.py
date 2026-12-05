@@ -181,7 +181,7 @@ def create_shape_path(
                     path.closeSubpath()
         return path
 
-    if geom == "roundRect":
+    if geom in ("roundRect", "flowChartAlternateProcess"):
         a_val = float(adj.get("adj", 16667))
         r = (min(w, h) * a_val) / 100000.0
         path.addRoundedRect(0.0, 0.0, w, h, r, r)

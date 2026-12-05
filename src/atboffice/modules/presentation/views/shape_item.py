@@ -489,67 +489,15 @@ class ShapeGraphicsItem(QGraphicsObject):
             create_shape_path(self.model.geom, w, h, self.model.adj, self.model.custom_path)
         )
 
-        # Fill
-        fill_brush = QBrush(Qt.BrushStyle.NoBrush)
-        fill_obj = getattr(self.model, "fill", None)
-        if fill_obj is not None:
-            if fill_obj.type == "solid":
-                color_str = fill_obj.color
-                c = self._resolve_color(color_str)
-                raw_alpha = getattr(fill_obj, "alpha", 1.0)
-                alpha = (
-                    max(0.0, min(1.0, float(raw_alpha)))
-                    if isinstance(raw_alpha, (int, float)) and math.isfinite(raw_alpha)
-                    else 1.0
-                )
-                c.setAlphaF(alpha)
-                fill_brush = QBrush(c)
-            elif fill_obj.type == "none":
-                fill_brush = QBrush(Qt.BrushStyle.NoBrush)
-            else:
-                fill_brush = QBrush(self._resolve_color("accent1"))
-
-        # Outline Pen
-        line_obj = getattr(self.model, "line", None)
-        if line_obj is None or line_obj.type == "none":
-            line_pen = QPen(Qt.PenStyle.NoPen)
-        else:
-            lc = self._resolve_color(line_obj.color)
-            raw_lw = getattr(line_obj, "width", 1.0)
-            line_w = (
-                max(1.0, float(raw_lw))
-                if isinstance(raw_lw, (int, float)) and math.isfinite(raw_lw)
-                else 1.0
-            )
-            line_pen = QPen(lc, line_w, Qt.PenStyle.SolidLine)
-            custom_dash = getattr(line_obj, "custom_dash", None)
-            if custom_dash:
-                pattern = [
-                    float(x)
-                    for x in custom_dash
-                    if isinstance(x, (int, float)) and math.isfinite(x) and x > 0.0
-                ]
-                if pattern:
-                    if len(pattern) % 2 != 0:
-                        pattern.append(pattern[-1])
-                    line_pen.setDashPattern(pattern)
-            elif line_obj.dash in DASH_PATTERNS:
-                pat = DASH_PATTERNS[line_obj.dash]
-                if pat:
-                    line_pen.setDashPattern(pat)
-            elif line_obj.dash == "dash":
-                line_pen.setStyle(Qt.PenStyle.DashLine)
-            elif line_obj.dash == "dot":
-                line_pen.setStyle(Qt.PenStyle.DotLine)
-
         # An empty placeholder is only an editing aid: print and export leave it out.
         empty_ph = self._is_empty_placeholder()
         show_prompts = self._shows_placeholder_prompts()
 
         if not empty_ph or show_prompts:
-            painter.setPen(line_pen)
-            painter.setBrush(fill_brush)
-            painter.drawPath(path)
+            fill_obj = getattr(self.model, "fill", None)
+            line_obj = getattr(self.model, "line", None)
+            line_pen = self._build_line_pen(line_obj)
+            self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
             if (
                 line_obj is not None
                 and line_obj.type != "none"
@@ -595,6 +543,97 @@ class ShapeGraphicsItem(QGraphicsObject):
                     painter.setBrush(QBrush(QColor(255, 255, 255)))
                 painter.drawEllipse(dot_rect)
             painter.restore()
+
+    def _current_design(self) -> Any:
+        """Return the active DesignTemplate for this item's slide, if any."""
+        scene = self.scene()
+        if not scene:
+            return None
+        pres = getattr(scene, "presentation", None)
+        slide = getattr(scene, "slide", None)
+        if pres and hasattr(pres, "designs") and pres.designs:
+            if slide and getattr(slide, "design_id", "") in pres.designs:
+                return pres.designs[slide.design_id]
+            return next(iter(pres.designs.values()), None)
+        return None
+
+    def _build_line_pen(self, line_obj: Any) -> QPen:
+        """Build a QPen for a shape's Line style."""
+        if line_obj is None or line_obj.type == "none":
+            return QPen(Qt.PenStyle.NoPen)
+        lc = self._resolve_color(line_obj.color)
+        raw_lw = getattr(line_obj, "width", 1.0)
+        line_w = (
+            max(1.0, float(raw_lw))
+            if isinstance(raw_lw, (int, float)) and math.isfinite(raw_lw)
+            else 1.0
+        )
+        line_pen = QPen(lc, line_w, Qt.PenStyle.SolidLine)
+        custom_dash = getattr(line_obj, "custom_dash", None)
+        if custom_dash:
+            pattern = [
+                float(x)
+                for x in custom_dash
+                if isinstance(x, (int, float)) and math.isfinite(x) and x > 0.0
+            ]
+            if pattern:
+                if len(pattern) % 2 != 0:
+                    pattern.append(pattern[-1])
+                line_pen.setDashPattern(pattern)
+        elif line_obj.dash in DASH_PATTERNS:
+            pat = DASH_PATTERNS[line_obj.dash]
+            if pat:
+                line_pen.setDashPattern(pat)
+        elif line_obj.dash == "dash":
+            line_pen.setStyle(Qt.PenStyle.DashLine)
+        elif line_obj.dash == "dot":
+            line_pen.setStyle(Qt.PenStyle.DotLine)
+        return line_pen
+
+    def _paint_fill_and_line(
+        self,
+        painter: QPainter,
+        path: QPainterPath,
+        w: float,
+        h: float,
+        fill_obj: Any,
+        line_pen: QPen,
+    ) -> None:
+        """Fill and stroke ``path`` uniformly across solid, gradient, pattern, and image fills."""
+        fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
+        if fill_type in ("grad", "patt", "img", "bg"):
+            from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
+
+            painter.save()
+            painter.setClipPath(path)
+            paint_fill_rect(
+                painter,
+                QRectF(0.0, 0.0, w, h),
+                fill_obj,
+                design=self._current_design(),
+            )
+            painter.restore()
+            if line_pen.style() != Qt.PenStyle.NoPen:
+                painter.setPen(line_pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawPath(path)
+            return
+
+        fill_brush = QBrush(Qt.BrushStyle.NoBrush)
+        if fill_obj is not None and fill_type == "solid":
+            c = self._resolve_color(fill_obj.color)
+            raw_alpha = getattr(fill_obj, "alpha", 1.0)
+            alpha = (
+                max(0.0, min(1.0, float(raw_alpha)))
+                if isinstance(raw_alpha, (int, float)) and math.isfinite(raw_alpha)
+                else 1.0
+            )
+            c.setAlphaF(alpha)
+            fill_brush = QBrush(c)
+
+        painter.setPen(line_pen)
+        painter.setBrush(fill_brush)
+        painter.drawPath(path)
 
     def _resolve_color(self, color_name: str | None) -> QColor:
         """Resolve color names or hex strings to QColor."""
@@ -1206,63 +1245,104 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _paint_group(
         self, painter: QPainter, w: float, h: float, depth: int = 0, max_depth: int = 16
     ) -> None:
-        """Recursively render child shapes inside a group shape with depth limit."""
+        """Recursively render child shapes, images, and nested groups inside a group shape."""
+        self._paint_group_kids(
+            painter, self.model.kids, self.model.x, self.model.y, depth=depth, max_depth=max_depth
+        )
+
+    def _paint_group_kids(
+        self,
+        painter: QPainter,
+        kids: list[Shape],
+        origin_x: float,
+        origin_y: float,
+        depth: int = 0,
+        max_depth: int = 16,
+    ) -> None:
+        """Paint group child shapes relative to ``(origin_x, origin_y)``."""
         if depth >= max_depth:
             return
-        painter.save()
-        for kid in self.model.kids:
-            local_x = kid.x - self.model.x
-            local_y = kid.y - self.model.y
-            painter.save()
-            painter.translate(local_x, local_y)
+        scene = self.scene()
+        pres = getattr(scene, "presentation", None) if scene else None
+        slide = getattr(scene, "slide", None) if scene else None
+        slide_idx = 0
+        if pres and slide and hasattr(pres, "slides") and slide in pres.slides:
+            try:
+                slide_idx = pres.slides.index(slide)
+            except ValueError:
+                slide_idx = 0
 
+        pix_cache = getattr(self, "_group_pix_cache", None)
+        if pix_cache is None:
+            pix_cache = {}
+            self._group_pix_cache = pix_cache
+
+        painter.save()
+        for kid in kids:
+            local_x = kid.x - origin_x
+            local_y = kid.y - origin_y
             kw = max(1.0, kid.w)
             kh = max(1.0, kid.h)
-            path = flip_transform(kw, kh, kid.flip_h, kid.flip_v).map(
-                create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
-            )
+            painter.save()
+            painter.translate(local_x, local_y)
+            rot = float(getattr(kid, "rot", 0.0) or 0.0)
+            if abs(rot) > 1e-4:
+                painter.translate(kw / 2.0, kh / 2.0)
+                painter.rotate(rot)
+                painter.translate(-kw / 2.0, -kh / 2.0)
 
-            if kid.fill and kid.fill.type == "solid":
-                fc = self._resolve_color(kid.fill.color)
-                raw_fa = getattr(kid.fill, "alpha", 1.0)
-                fa = (
-                    max(0.0, min(1.0, float(raw_fa)))
-                    if isinstance(raw_fa, (int, float)) and math.isfinite(raw_fa)
-                    else 1.0
+            if kid.type == "group" and kid.kids:
+                self._paint_group_kids(
+                    painter, kid.kids, kid.x, kid.y, depth=depth + 1, max_depth=max_depth
                 )
-                fc.setAlphaF(fa)
-                painter.setBrush(QBrush(fc))
+            elif kid.type == "image" or kid.media_item:
+                raw = picture_bytes(kid, pres)
+                if raw:
+                    ckey = (kid.id, len(raw), hash(raw))
+                    pix = pix_cache.get(ckey)
+                    if pix is None:
+                        qimg = decode_picture_bytes(raw)
+                        if qimg is not None:
+                            pix = QPixmap.fromImage(qimg)
+                            pix_cache[ckey] = pix
+                    if pix is not None and not pix.isNull():
+                        paint_picture(painter, pix, kid, kw, kh)
+                pic_line = getattr(kid, "line", None)
+                if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
+                    painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    inset = pic_line.width / 2.0
+                    painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
             else:
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-
-            if kid.line and kid.line.type != "none":
-                lc = self._resolve_color(kid.line.color)
-                raw_klw = getattr(kid.line, "width", 1.0)
-                klw = (
-                    max(1.0, float(raw_klw))
-                    if isinstance(raw_klw, (int, float)) and math.isfinite(raw_klw)
-                    else 1.0
+                path = flip_transform(kw, kh, kid.flip_h, kid.flip_v).map(
+                    create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
                 )
-                painter.setPen(QPen(lc, klw))
-            else:
-                painter.setPen(Qt.PenStyle.NoPen)
-
-            painter.drawPath(path)
-
-            if kid.text and not kid.text.is_empty():
-                from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
-
-                insets = kid.text.insets
-                ins_l, ins_t, ins_r, ins_b = insets
-                text_rect = QRectF(
-                    ins_l,
-                    ins_t,
-                    max(10.0, kw - ins_l - ins_r),
-                    max(10.0, kh - ins_t - ins_b),
+                line_pen = self._build_line_pen(getattr(kid, "line", None))
+                self._paint_fill_and_line(
+                    painter, path, kw, kh, getattr(kid, "fill", None), line_pen
                 )
-                ShapeTextEditorItem.render_static_text(
-                    painter, kid.text, text_rect, self._resolve_color
-                )
+
+                if kid.text and not kid.text.is_empty():
+                    from atboffice.modules.presentation.views.text_editor import (
+                        ShapeTextEditorItem,
+                    )
+
+                    ins_l, ins_t, ins_r, ins_b = kid.text.insets
+                    text_rect = QRectF(
+                        ins_l,
+                        ins_t,
+                        max(10.0, kw - ins_l - ins_r),
+                        max(10.0, kh - ins_t - ins_b),
+                    )
+                    ShapeTextEditorItem.render_static_text(
+                        painter,
+                        kid.text,
+                        text_rect,
+                        self._resolve_color,
+                        slide_index=slide_idx,
+                        presentation=pres,
+                        autofit_cache_host=kid,
+                    )
 
             painter.restore()
         painter.restore()

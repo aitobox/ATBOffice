@@ -32,6 +32,14 @@ _MDW_PER_PT: dict[str, float] = {
     # Futura, Arial). The 7px fallback left every column of a Century Gothic workbook ~12%
     # too narrow, so its tables ended well short of the reference's.
     "century gothic": 8.0 / 11.0,
+    # East Asian faces measured against .vibeoffice's L.measureDigit: SimSun stays 7px at
+    # 11pt (matching 7.0/11.0), while DengXian measures 9px and YaHei/SimHei measure 8px.
+    "等线": 9.0 / 11.0,
+    "dengxian": 9.0 / 11.0,
+    "微软雅黑": 8.0 / 11.0,
+    "microsoft yahei": 8.0 / 11.0,
+    "黑体": 8.0 / 11.0,
+    "simhei": 8.0 / 11.0,
 }
 
 # Row height (pt) Excel gives the default font at common sizes
@@ -68,7 +76,15 @@ _EA_ROW_PT_AT_11: dict[str, float] = {
     "yu gothic": 18.75,
     "malgun gothic": 16.5,
     "simsun": 13.5,
+    "宋体": 13.5,
+    "nsimsun": 13.5,
+    "新宋体": 13.5,
     "pmingliu": 14.25,
+    "新細明體": 14.25,
+    "等线": 14.0,
+    "dengxian": 14.0,
+    "微软雅黑": 15.0,
+    "microsoft yahei": 15.0,
 }
 
 DEFAULT_MDW = 7
