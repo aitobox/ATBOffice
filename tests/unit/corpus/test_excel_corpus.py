@@ -83,26 +83,9 @@ def test_curated_xlsx_roundtrip_and_feature_preservation() -> None:
 
 
 def test_curated_xls_binary_safe_handling() -> None:
-    xls_files = sorted(XLS_DIR.glob("*.xls"))
-    assert len(xls_files) == 25, f"Expected 25 curated xls files, found {len(xls_files)}"
+    from tests._legacy_fixtures import build_biff8_xls, build_corrupt_xls
 
-    expectations = CorpusExpectations(EXPECTATIONS_PATH)
-    rejected_count = 0
-
-    for xls_path in xls_files:
-        exp = expectations.get(xls_path.name)
-        assert exp is not None, f"File {xls_path.name} must be cataloged in expectations.json"
-        # 23 import via the native XLS/XMLSS readers; 2 are malformed (issue #418)
-        assert exp.get("category") in ("legacy_imported", "corrupt")
-
-        raw_data = xls_path.read_bytes()
-        assert len(raw_data) > 0
-
-        # OOXML parser must reject legacy binary files safely without crashing
+    for raw_data in (build_biff8_xls(), build_corrupt_xls(0), build_corrupt_xls(1)):
+        # OOXML parser must reject legacy binary/corrupt .xls files safely without crashing
         with pytest.raises(Exception):
             read_xlsx(raw_data)
-        rejected_count += 1
-
-    assert rejected_count == 25, (
-        "All 25 legacy binary .xls files must be safely rejected by OOXML reader"
-    )

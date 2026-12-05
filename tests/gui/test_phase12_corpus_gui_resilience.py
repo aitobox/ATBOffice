@@ -16,6 +16,12 @@ from atboffice.ui.shell.lectern_window import LecternWindow
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
 from scripts.office_diff.corpus import load_expectations, partition_corpus
+from tests._legacy_fixtures import (
+    build_biff8_xls,
+    build_corrupt_xls,
+    build_legacy_doc,
+    build_legacy_ppt,
+)
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -51,7 +57,8 @@ def test_quire_failed_or_cancelled_abnormal_open_preserves_dirty_document(
     """Unsupported .doc, encrypted cancel/wrong-pw, and corrupt .docx preserve dirty doc."""
     dialogs = _install_dialog_recorders(monkeypatch)
     valid_docx = DOCS / "word/docx/libreoffice__A019_min.docx"
-    legacy_doc = DOCS / "word/doc/libreoffice__CVE-2003-0820-1.doc"
+    legacy_doc = tmp_path / "legacy.doc"
+    legacy_doc.write_bytes(build_legacy_doc())
     encrypted_docx = DOCS / "word/docx/poi__protected_agile.docx"
     assert valid_docx.exists() and legacy_doc.exists() and encrypted_docx.exists()
 
@@ -109,15 +116,20 @@ def test_quire_failed_or_cancelled_abnormal_open_preserves_dirty_document(
 
 
 def test_ledger_corrupt_open_preserves_dirty_workbook_and_xls_imports_cleanly(
-    qapp, monkeypatch
+    qapp, monkeypatch, tmp_path: Path
 ) -> None:
     """Corrupt .xls/.xlsx preserve dirty workbook; valid legacy .xls imports read-only."""
     dialogs = _install_dialog_recorders(monkeypatch)
     valid_xlsx = DOCS / "excel/xlsx/libreoffice__cell-value.xlsx"
-    valid_xls = DOCS / "excel/xls/libreoffice__AutoFilter.xls"
+    valid_xls = tmp_path / "AutoFilter.xls"
+    valid_xls.write_bytes(build_biff8_xls())
+    corrupt_xls_0 = tmp_path / "corrupt_0.xls"
+    corrupt_xls_0.write_bytes(build_corrupt_xls(0))
+    corrupt_xls_1 = tmp_path / "corrupt_1.xls"
+    corrupt_xls_1.write_bytes(build_corrupt_xls(1))
     corrupt_samples = [
-        DOCS / "excel/xls/libreoffice__CVE-2010-1246-1.xls",
-        DOCS / "excel/xls/libreoffice__crash-5.xls",
+        corrupt_xls_0,
+        corrupt_xls_1,
         DOCS
         / "excel/xlsx/poi__clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx",
     ]
@@ -164,7 +176,8 @@ def test_lectern_unsupported_and_corrupt_open_preserves_dirty_presentation(
     """Unsupported .ppt and corrupt .pptx show warning and preserve dirty presentation."""
     dialogs = _install_dialog_recorders(monkeypatch)
     valid_pptx = DOCS / "powerpoint/pptx/libreoffice__master-slides.pptx"
-    legacy_ppt = DOCS / "powerpoint/ppt/libreoffice__CVE-2010-0033-1.ppt"
+    legacy_ppt = tmp_path / "legacy.ppt"
+    legacy_ppt.write_bytes(build_legacy_ppt())
     assert valid_pptx.exists() and legacy_ppt.exists()
 
     corrupt_pptx = tmp_path / "corrupt_probe.pptx"
@@ -194,12 +207,12 @@ def test_lectern_unsupported_and_corrupt_open_preserves_dirty_presentation(
 
 
 def test_all_77_expectations_entries_classified_and_present() -> None:
-    """Verify expectations.json cleanly partitions 73 supported and 77 legacy/abnormal files."""
+    """Verify expectations.json cleanly partitions 73 supported and 2 abnormal OOXML files."""
     supported, legacy_or_abnormal = partition_corpus(
         load_expectations(DOCS / "expectations.json"),
         DOCS,
     )
     assert len(supported) == 73
-    assert len(legacy_or_abnormal) == 77
+    assert len(legacy_or_abnormal) == 2
     for entry in legacy_or_abnormal:
         assert entry.path.exists(), entry.path

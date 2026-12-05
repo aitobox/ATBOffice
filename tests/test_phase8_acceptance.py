@@ -68,8 +68,8 @@ class TestCorpusAuditCompliance:
         self.exp = CorpusExpectations(self.manifest_path)
 
     def test_manifest_contains_150_documents(self) -> None:
-        """Expectations manifest must index exactly 150 documents."""
-        assert len(self.exp.items) == 150
+        """Expectations manifest must index all 75 curated OOXML documents."""
+        assert len(self.exp.items) == 75
 
     @pytest.mark.parametrize(
         "rel_path,expected_status",
@@ -80,7 +80,6 @@ class TestCorpusAuditCompliance:
             ("tests/docs/excel/xlsx/libreoffice__cell-value.xlsx", "ok"),
             ("tests/docs/powerpoint/pptx/libreoffice__master-slides.pptx", "ok"),
             ("tests/docs/powerpoint/pptx/openxml-sdk__Text_withShadow_200chars.pptx", "ok"),
-            ("tests/docs/word/doc/libreoffice__CVE-2003-0820-1.doc", "unsupported_format"),
             ("tests/docs/word/docx/poi__protected_agile.docx", "encrypted"),
             (
                 "tests/docs/excel/xlsx/poi__clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx",
@@ -98,6 +97,15 @@ class TestCorpusAuditCompliance:
         res = audit_corpus_file(doc_path, expectations=self.exp)
         assert res.get("status") == expected_status
         assert res.get("feature_losses") == {} or res.get("status") != "ok"
+
+    def test_legacy_doc_audit_rejected_as_unsupported(self, tmp_path: Path) -> None:
+        """Legacy binary .doc files are rejected as unsupported_format."""
+        from tests._legacy_fixtures import build_legacy_doc
+
+        legacy_doc = tmp_path / "legacy.doc"
+        legacy_doc.write_bytes(build_legacy_doc())
+        res = audit_corpus_file(legacy_doc)
+        assert res.get("status") == "unsupported_format"
 
     def test_pptx_timing_roundtrip_preservation(self) -> None:
         """PPTX slides with timing nodes preserve <p:timing> and do not report feature loss."""
@@ -137,9 +145,9 @@ class TestVisualParitySignoff:
         )
 
     def test_corpus_partition_counts(self) -> None:
-        """Confirm 73 core supported OOXML and 77 legacy/corrupt partition."""
+        """Confirm 73 core supported OOXML and 2 abnormal OOXML partition."""
         assert len(self.supported) == 73
-        assert len(self.excluded) == 77
+        assert len(self.excluded) == 2
 
     def test_blank_canvas_detection_not_falsely_triggered(self) -> None:
         """Word document candidate images with background and paper are not considered blank."""

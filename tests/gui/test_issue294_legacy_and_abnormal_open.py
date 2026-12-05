@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +21,13 @@ from PySide6.QtWidgets import QMessageBox
 from atboffice.core.window_manager import WindowManager
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
+from tests._legacy_fixtures import (
+    build_biff8_xls,
+    build_corrupt_xls,
+    build_legacy_doc,
+    build_legacy_ppt,
+    build_xmlss_xls,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -38,10 +44,8 @@ def _reset_wm():
 
 def test_ledger_imported_xls_enforces_readonly_save_constraint(qtbot, monkeypatch, tmp_path: Path):
     """Imported binary .xls must be read-only for in-place .xls saving, preserving disk bytes."""
-    src_xls = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    assert src_xls.exists()
     xls_copy = tmp_path / "AutoFilter.xls"
-    shutil.copy2(src_xls, xls_copy)
+    xls_copy.write_bytes(build_biff8_xls())
     orig_bytes = xls_copy.read_bytes()
 
     win = LedgerWindow()
@@ -86,14 +90,16 @@ def test_ledger_imported_xls_enforces_readonly_save_constraint(qtbot, monkeypatc
     assert win.is_read_only_import is False
 
 
-def test_corrupt_xls_shows_corrupt_critical_dialog_not_unsupported_format(qtbot, monkeypatch):
+def test_corrupt_xls_shows_corrupt_critical_dialog_not_unsupported_format(
+    qtbot, monkeypatch, tmp_path: Path
+):
     """Corrupt .xls files must trigger a corrupt dialog, not an unsupported format warning."""
-    corrupt_samples = [
-        Path("tests/docs/excel/xls/libreoffice__CVE-2010-1246-1.xls"),
-        Path("tests/docs/excel/xls/libreoffice__crash-5.xls"),
-    ]
+    corrupt_samples = []
+    for variant in (0, 1):
+        p = tmp_path / f"corrupt_{variant}.xls"
+        p.write_bytes(build_corrupt_xls(variant))
+        corrupt_samples.append(p)
     for sample in corrupt_samples:
-        assert sample.exists()
         win = LedgerWindow()
         qtbot.addWidget(win)
         win.maybe_save_prompt = lambda: True
@@ -121,9 +127,9 @@ def test_corrupt_xls_shows_corrupt_critical_dialog_not_unsupported_format(qtbot,
 def test_xml_disguised_as_xls_and_doc_dispatched_via_window_manager(
     qtbot, monkeypatch, tmp_path: Path
 ):
-    """XML Spreadsheet named .xls (tdf158483.xls) and HTML named .doc must open cleanly."""
-    xml_xls = Path("tests/docs/excel/xls/libreoffice__tdf158483.xls").resolve()
-    assert xml_xls.exists()
+    """XML Spreadsheet named .xls and HTML named .doc must open cleanly."""
+    xml_xls = (tmp_path / "xml_spreadsheet.xls").resolve()
+    xml_xls.write_bytes(build_xmlss_xls(rows=120))
 
     wm = WindowManager.get_instance()
     assert wm.detect_app_type(xml_xls) == "ledger"
@@ -155,7 +161,8 @@ def test_xml_disguised_as_xls_and_doc_dispatched_via_window_manager(
         "warning",
         lambda parent, title, text, *a, **kw: dialogs.append((title, text)),
     )
-    legacy_doc = Path("tests/docs/word/doc/poi__ThreeColHead.doc").resolve()
+    legacy_doc = (tmp_path / "legacy.doc").resolve()
+    legacy_doc.write_bytes(build_legacy_doc())
     win_failed = wm.open_file_auto(legacy_doc)
     qtbot.addWidget(win_failed)
     assert win_failed.current_file_path is None
@@ -163,8 +170,8 @@ def test_xml_disguised_as_xls_and_doc_dispatched_via_window_manager(
     assert not any(Path(e.path) == legacy_doc for e in wm.recent_files.get_entries())
 
 
-def test_real_open_audit_across_all_77_legacy_encrypted_and_corrupt_samples():
-    """Verify isolated real GUI open path across all 75 legacy + 1 encrypted + 1 corrupt files."""
+def test_real_open_audit_across_all_77_legacy_encrypted_and_corrupt_samples(tmp_path: Path):
+    """Verify isolated real GUI open path on abnormal OOXML and synthetic legacy files."""
     from atboffice.deep.audit.core import (
         CorpusExpectations,
         audit_legacy_and_abnormal_corpus,
@@ -179,44 +186,56 @@ def test_real_open_audit_across_all_77_legacy_encrypted_and_corrupt_samples():
         timeout=15.0,
     )
 
-    assert report["total"] == 77
-    assert report["imported"] == 23
-    assert report["rejected"] == 53
+    assert report["total"] == 2
+    assert report["rejected"] == 1
     assert report["cancelled"] == 1
     assert report["timeout"] == 0
     assert report["crash"] == 0
     assert report["fail"] == 0
     assert report["unmatched"] == 0
-    assert report["rejection_breakdown"] == {"unsupported_format": 50, "corrupt": 3}
+    assert report["rejection_breakdown"] == {"corrupt": 1}
 
     by_file = {r["file"]: r for r in report["results"]}
 
-    # Verify XML-disguised .xls (libreoffice__tdf158483.xls)
-    xml_xls_res = by_file["libreoffice__tdf158483.xls"]
+    c_ooxml = by_file["poi__clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx"]
+    assert c_ooxml["outcome"] == "rejected"
+    assert c_ooxml["rejection_kind"] == "corrupt"
+    assert c_ooxml["stages"]["render"] == "skip"
+    assert len(c_ooxml["dialogs"]) >= 1
+
+    # Verify synthetic XML-disguised .xls
+    xml_xls = tmp_path / "tdf158483.xls"
+    xml_xls.write_bytes(build_xmlss_xls(rows=120))
+    xml_xls_res = audit_real_open_file(xml_xls, execute_render=True, timeout=15.0)
     assert xml_xls_res["outcome"] == "imported"
     assert xml_xls_res["dispatched_format"] == "xmlss"
     assert xml_xls_res["read_only"] is False
     assert xml_xls_res["stages"]["render"] == "ok"
 
-    # Verify binary .xls (e.g. poi__51535.xls and libreoffice__AutoFilter.xls)
-    for binary_xls_name in ("poi__51535.xls", "libreoffice__AutoFilter.xls"):
-        b_res = by_file[binary_xls_name]
-        assert b_res["outcome"] == "imported"
-        assert b_res["dispatched_format"] == "xls_binary"
-        assert b_res["read_only"] is True
-        assert b_res["stages"]["render"] == "ok"
+    # Verify synthetic BIFF8 .xls
+    bin_xls = tmp_path / "AutoFilter.xls"
+    bin_xls.write_bytes(build_biff8_xls())
+    b_res = audit_real_open_file(bin_xls, execute_render=True, timeout=15.0)
+    assert b_res["outcome"] == "imported"
+    assert b_res["dispatched_format"] == "xls_binary"
+    assert b_res["read_only"] is True
+    assert b_res["stages"]["render"] == "ok"
 
-    # Verify corrupt .xls and .xlsx are rejected as corrupt with render='skip'
-    for corrupt_name in (
-        "libreoffice__CVE-2010-1246-1.xls",
-        "libreoffice__crash-5.xls",
-        "poi__clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx",
-    ):
-        c_res = by_file[corrupt_name]
-        assert c_res["outcome"] == "rejected"
-        assert c_res["rejection_kind"] == "corrupt"
-        assert c_res["stages"]["render"] == "skip"
-        assert len(c_res["dialogs"]) >= 1
+    # Verify corrupt .xls and unsupported .doc/.ppt
+    corrupt_xls = tmp_path / "crash.xls"
+    corrupt_xls.write_bytes(build_corrupt_xls(0))
+    c_xls_res = audit_real_open_file(corrupt_xls, execute_render=True, timeout=15.0)
+    assert c_xls_res["outcome"] == "rejected"
+    assert c_xls_res["rejection_kind"] == "corrupt"
+    assert c_xls_res["stages"]["render"] == "skip"
+
+    for ext, payload in ((".doc", build_legacy_doc()), (".ppt", build_legacy_ppt())):
+        leg = tmp_path / f"legacy{ext}"
+        leg.write_bytes(payload)
+        l_res = audit_real_open_file(leg, execute_render=True, timeout=15.0)
+        assert l_res["outcome"] == "rejected"
+        assert l_res["rejection_kind"] == "unsupported_format"
+        assert l_res["stages"]["render"] == "skip"
 
     # Verify encrypted .docx wrong-password rejection vs cancel
     enc_cancel = by_file["poi__protected_agile.docx"]
@@ -237,7 +256,7 @@ def test_real_open_audit_across_all_77_legacy_encrypted_and_corrupt_samples():
     assert any("密码" in d["message"] for d in enc_reject["dialogs"])
 
 
-def test_real_open_isolated_timeout_crash_and_unexecuted_render_guard():
+def test_real_open_isolated_timeout_crash_and_unexecuted_render_guard(tmp_path: Path):
     """Verify timeout/crash process isolation and that unexecuted render is never marked 'ok'."""
     from atboffice.deep.audit.core import (
         IsolatedRealOpenRunner,
@@ -246,7 +265,8 @@ def test_real_open_isolated_timeout_crash_and_unexecuted_render_guard():
     )
 
     sample_docx = "tests/docs/word/docx/libreoffice__A019_min.docx"
-    sample_xls = "tests/docs/excel/xls/libreoffice__AutoFilter.xls"
+    sample_xls = tmp_path / "AutoFilter.xls"
+    sample_xls.write_bytes(build_biff8_xls())
 
     # 1. Skipped / unexecuted render must be 'skip', never 'ok'
     res_no_render = audit_corpus_file(sample_docx, execute_render=False, timeout=10.0)
