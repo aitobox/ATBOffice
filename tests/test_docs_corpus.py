@@ -79,7 +79,7 @@ def test_curated_docs_presence_and_size():
             total_size += f.stat().st_size
             extensions_found.add(f.suffix.lower())
 
-    assert {".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt"}.issubset(extensions_found)
+    assert {".docx", ".xlsx", ".pptx"}.issubset(extensions_found)
     assert total_size < 15 * 1024 * 1024, (
         f"Curated files total {total_size / (1024 * 1024):.2f}MB, exceeds 15MB"
     )
@@ -90,7 +90,6 @@ def test_curated_files_format_integrity():
 
     base = Path(__file__).parent / "docs"
     valid_ooxml_count = 0
-    valid_ole2_count = 0
     fuzz_malformed_count = 0
 
     for cat in ["word", "excel", "powerpoint"]:
@@ -108,18 +107,10 @@ def test_curated_files_format_integrity():
                             fuzz_malformed_count += 1
                 except Exception:
                     fuzz_malformed_count += 1
-            elif ext in {".doc", ".xls", ".ppt"}:
-                with open(f, "rb") as fp:
-                    hdr = fp.read(8)
-                    if hdr == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" or hdr.startswith(b"\t\x00"):
-                        valid_ole2_count += 1
-                    else:
-                        fuzz_malformed_count += 1
 
     assert valid_ooxml_count >= 70, (
         f"Expected at least 70 valid OOXML files, got {valid_ooxml_count}"
     )
-    assert valid_ole2_count >= 60, f"Expected at least 60 valid OLE2 files, got {valid_ole2_count}"
     # Intentionally malformed/fuzz files from Bugzilla CVEs should also be present
     # for robustness testing
     assert fuzz_malformed_count > 0, (

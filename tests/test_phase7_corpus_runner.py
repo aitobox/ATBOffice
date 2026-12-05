@@ -25,12 +25,12 @@ from atboffice.deep.audit.core import (
 
 
 def test_expectations_manifest_completeness() -> None:
-    """Validate that expectations.json contains all 150 curated documents with valid SHA-256."""
+    """Validate expectations.json contains all 75 curated OOXML docs with valid SHA-256."""
     exp_path = Path("tests/docs/expectations.json")
     assert exp_path.exists(), "tests/docs/expectations.json must exist"
 
     manifest = CorpusExpectations(exp_path)
-    assert len(manifest) == 150, f"Expected exactly 150 files in manifest, got {len(manifest)}"
+    assert len(manifest) == 75, f"Expected 75 files in manifest, got {len(manifest)}"
 
     categories = manifest.category_counts()
     assert categories.get("valid", 0) == 73, (
@@ -39,17 +39,17 @@ def test_expectations_manifest_completeness() -> None:
     assert categories.get("encrypted", 0) == 1, (
         f"Expected 1 encrypted file, got {categories.get('encrypted')}"
     )
-    assert categories.get("corrupt", 0) == 3, (
-        f"Expected 3 corrupt files, got {categories.get('corrupt')}"
+    assert categories.get("corrupt", 0) == 1, (
+        f"Expected 1 corrupt file, got {categories.get('corrupt')}"
     )
-    assert categories.get("legacy_imported", 0) == 23, (
-        f"Expected 23 legacy_imported files, got {categories.get('legacy_imported')}"
+    assert categories.get("legacy_imported", 0) == 0, (
+        f"Expected 0 checked-in legacy_imported files, got {categories.get('legacy_imported')}"
     )
-    assert categories.get("unsupported_format", 0) == 50, (
-        f"Expected 50 unsupported_format files, got {categories.get('unsupported_format')}"
+    assert categories.get("unsupported_format", 0) == 0, (
+        f"Expected 0 checked-in unsupported files, got {categories.get('unsupported_format')}"
     )
 
-    # Verify SHA-256 for all 150 files on disk
+    # Verify SHA-256 for all 75 files on disk
     mismatches = manifest.verify_on_disk_hashes()
     assert not mismatches, f"Hash mismatches or missing files: {mismatches}"
 
@@ -147,20 +147,21 @@ def test_runner_corrupt_rejection() -> None:
     assert res.get("stages", {}).get("parse") == "rejected_corrupt"
 
 
-def test_runner_legacy_binary_rejection_no_fake_compat() -> None:
+def test_runner_legacy_binary_rejection_no_fake_compat(tmp_path: Path) -> None:
     """Verify that legacy binary files (.doc, .ppt) are marked unsupported_format.
 
     Legacy .xls imports through the native reader (see test_issue418_xls_expectations.py).
     """
-    manifest = CorpusExpectations(Path("tests/docs/expectations.json"))
-    samples = [
-        "tests/docs/word/doc/libreoffice__cp1000044.doc",
-        "tests/docs/powerpoint/ppt/libreoffice__tdf157636.ppt",
-    ]
-    for s in samples:
-        res = audit_corpus_file(s, expectations=manifest, timeout=10.0)
+    from tests._legacy_fixtures import build_legacy_doc, build_legacy_ppt
+
+    doc_path = tmp_path / "legacy.doc"
+    ppt_path = tmp_path / "legacy.ppt"
+    doc_path.write_bytes(build_legacy_doc())
+    ppt_path.write_bytes(build_legacy_ppt())
+
+    for s in (doc_path, ppt_path):
+        res = audit_corpus_file(s, timeout=10.0)
         assert res["status"] == "unsupported_format"
-        assert res.get("expected_match") is True
         assert res.get("stages", {}).get("parse") == "rejected_unsupported_format"
 
 
