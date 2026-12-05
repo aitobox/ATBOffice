@@ -17,6 +17,12 @@ from atboffice.modules.spreadsheet.io.xls_reader import (
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.ui.shell.ledger_window import LedgerWindow
+from tests._legacy_fixtures import build_biff8_xls, build_corrupt_xls
+
+
+def _two_sheet_xls() -> bytes:
+    cells = {(0, 0): 0, (0, 1): 1, (1, 0): 0.1, (0, 2): "IFNA Test Data"}
+    return build_biff8_xls([("Read Me", cells, [(0, 0, 1, 1)]), ("Ifna", {(0, 0): True}, [])])
 
 
 def test_is_xls_supported():
@@ -24,10 +30,10 @@ def test_is_xls_supported():
     assert is_xls_supported() is True
 
 
-def test_read_xls_multi_sheet():
+def test_read_xls_multi_sheet(tmp_path: Path):
     """Verify reading a multi-sheet .xls file preserves sheet names and orders."""
-    sample = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    assert sample.exists()
+    sample = tmp_path / "AutoFilter.xls"
+    sample.write_bytes(build_biff8_xls())
 
     wb = read_xls(sample)
     assert isinstance(wb, WorkbookModel)
@@ -36,10 +42,10 @@ def test_read_xls_multi_sheet():
     assert len(wb.sheets[0].cells) > 0
 
 
-def test_read_xls_data_types():
+def test_read_xls_data_types(tmp_path: Path):
     """Verify reading numbers, integers, floats, strings, and booleans."""
-    sample = Path("tests/docs/excel/xls/poi__tile-range-test.xls")
-    assert sample.exists()
+    sample = tmp_path / "tile-range-test.xls"
+    sample.write_bytes(_two_sheet_xls())
 
     wb = read_xls(sample)
     s = wb.sheets[0]
@@ -55,25 +61,24 @@ def test_read_xls_data_types():
     assert isinstance(val_float, float)
 
 
-def test_read_xls_ifna_test_cases():
-    """Verify reading formulas, text, and structure from poi__IfNaTestCaseData.xls."""
-    sample = Path("tests/docs/excel/xls/poi__IfNaTestCaseData.xls")
-    assert sample.exists()
+def test_read_xls_ifna_test_cases(tmp_path: Path):
+    """Verify reading formulas, text, and structure from multi-sheet .xls workbooks."""
+    sample = tmp_path / "IfNaTestCaseData.xls"
+    sample.write_bytes(_two_sheet_xls())
 
     wb = read_xls(sample)
     assert len(wb.sheets) == 2
     assert wb.sheets[0].name == "Read Me"
     assert wb.sheets[1].name == "Ifna"
 
-    cell_0_0 = wb.sheets[0].get_cell(0, 0)
-    assert cell_0_0 is not None
-    assert "IFNA" in cell_0_0.value
+    cell_0_2 = wb.sheets[0].get_cell(0, 2)
+    assert cell_0_2 is not None
+    assert "IFNA" in cell_0_2.value
 
 
 def test_read_xls_from_bytes_and_stream():
     """Verify read_xls accepts bytes and BytesIO streams."""
-    sample = Path("tests/docs/excel/xls/poi__tile-range-test.xls")
-    raw_bytes = sample.read_bytes()
+    raw_bytes = _two_sheet_xls()
 
     wb_from_bytes = read_xls(raw_bytes)
     assert len(wb_from_bytes.sheets) == 2
@@ -83,22 +88,22 @@ def test_read_xls_from_bytes_and_stream():
     assert len(wb_from_stream.sheets) == 2
 
 
-def test_read_xls_merged_cells():
+def test_read_xls_merged_cells(tmp_path: Path):
     """Verify merged cell bounds conversion from half-open [rlo, rhi) to inclusive."""
-    sample = Path("tests/docs/excel/xls/poi__49524.xls")
-    if sample.exists():
-        wb = read_xls(sample)
-        # Verify that merged cell ranges have r_end >= r_start and c_end >= c_start
-        for sheet in wb.sheets:
-            for r1, c1, r2, c2 in sheet.merges:
-                assert r2 >= r1
-                assert c2 >= c1
+    sample = tmp_path / "merged.xls"
+    sample.write_bytes(build_biff8_xls([("Sheet1", {(0, 0): "M"}, [(0, 0, 2, 1)])]))
+    wb = read_xls(sample)
+    assert wb.sheets[0].merges
+    for sheet in wb.sheets:
+        for r1, c1, r2, c2 in sheet.merges:
+            assert r2 >= r1
+            assert c2 >= c1
 
 
-def test_read_xls_geometry_and_styles():
+def test_read_xls_geometry_and_styles(tmp_path: Path):
     """Verify column widths, row heights, and font styles are extracted."""
-    sample = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    assert sample.exists()
+    sample = tmp_path / "AutoFilter.xls"
+    sample.write_bytes(build_biff8_xls())
 
     wb = read_xls(sample)
     s = wb.sheets[0]
@@ -106,38 +111,38 @@ def test_read_xls_geometry_and_styles():
     # Geometries should be initialized
     assert hasattr(s, "geometry")
     # Non-empty cells should have formatting and fonts
-    for (r, c), cell in s.cells.items():
+    for (_r, _c), cell in s.cells.items():
         assert cell.font_size > 0
         assert cell.format_code is not None
 
 
-def test_read_xls_missing_dependency(monkeypatch):
+def test_read_xls_missing_dependency(monkeypatch, tmp_path: Path):
     """Verify read_xls raises RuntimeError when xlrd is missing."""
     import atboffice.modules.spreadsheet.io.xls_reader as mod
 
     monkeypatch.setattr(mod, "HAS_XLRD", False)
     with pytest.raises(RuntimeError, match="xlrd is not installed"):
-        mod.read_xls(Path("tests/docs/excel/xls/poi__tile-range-test.xls"))
+        mod.read_xls(tmp_path / "missing.xls")
 
 
-def test_read_xls_nonexistent_file():
+def test_read_xls_nonexistent_file(tmp_path: Path):
     """Verify read_xls raises FileNotFoundError for missing paths."""
     with pytest.raises(FileNotFoundError):
-        read_xls(Path("tests/docs/excel/xls/nonexistent_file_12345.xls"))
+        read_xls(tmp_path / "nonexistent_file_12345.xls")
 
 
-def test_read_xls_corrupt_file():
+def test_read_xls_corrupt_file(tmp_path: Path):
     """Verify read_xls raises ValueError on corrupt/invalid files."""
-    corrupt_sample = Path("tests/docs/excel/xls/libreoffice__crash-5.xls")
-    if corrupt_sample.exists():
-        with pytest.raises(ValueError):
-            read_xls(corrupt_sample)
+    corrupt_sample = tmp_path / "crash.xls"
+    corrupt_sample.write_bytes(build_corrupt_xls(0))
+    with pytest.raises(ValueError):
+        read_xls(corrupt_sample)
 
 
 def test_ledger_window_open_xls_with_notice(qtbot, monkeypatch, tmp_path: Path):
     """Verify LedgerWindow opens .xls file, displays status notice, and updates state."""
-    sample = Path("tests/docs/excel/xls/poi__tile-range-test.xls")
-    assert sample.exists()
+    sample = tmp_path / "tile-range-test.xls"
+    sample.write_bytes(_two_sheet_xls())
 
     win = LedgerWindow()
     qtbot.addWidget(win)
@@ -159,8 +164,8 @@ def test_ledger_window_open_xls_fallback_when_disabled(qtbot, monkeypatch, tmp_p
         "atboffice.modules.spreadsheet.io.xls_reader.is_xls_supported",
         lambda: False,
     )
-    sample = Path("tests/docs/excel/xls/poi__tile-range-test.xls")
-    assert sample.exists()
+    sample = tmp_path / "tile-range-test.xls"
+    sample.write_bytes(_two_sheet_xls())
 
     win = LedgerWindow()
     qtbot.addWidget(win)
@@ -208,12 +213,29 @@ def test_ledger_window_disguised_file_rejected(qtbot, monkeypatch, tmp_path: Pat
     assert any("word" in text.lower() for _, text in dialogs)
 
 
-def test_read_xls_sparse_poi_51535_correctness_and_budget():
-    """Verify poi__51535.xls (65536x256 sparse) parses within strict performance budget."""
+def test_read_xls_sparse_poi_51535_correctness_and_budget(tmp_path: Path):
+    """Verify sparse 65536x256 sheet parses within strict performance budget."""
     import time
 
-    sample = Path("tests/docs/excel/xls/poi__51535.xls")
-    assert sample.exists()
+    sample = tmp_path / "sparse_51535.xls"
+    sample.write_bytes(
+        build_biff8_xls(
+            [
+                (
+                    "Sheet1",
+                    {
+                        (0, 0): "Top Left Cell",
+                        (0, 255): "Top Right Cell",
+                        (65535, 0): "Bottom Left Cell",
+                        (65535, 255): "Bottom Right Cell",
+                    },
+                    [],
+                ),
+                ("Sheet2", {}, []),
+                ("Sheet3", {}, []),
+            ]
+        )
+    )
 
     t0 = time.perf_counter()
     wb = read_xls(sample)
@@ -238,10 +260,10 @@ def test_read_xls_sparse_poi_51535_correctness_and_budget():
     assert s0.get_cell(1000, 50) is None
 
 
-def test_read_xls_cancellation():
+def test_read_xls_cancellation(tmp_path: Path):
     """Verify read_xls halts and raises InterruptedError when cancel_check triggers."""
-    sample = Path("tests/docs/excel/xls/poi__51535.xls")
-    assert sample.exists()
+    sample = tmp_path / "cancel.xls"
+    sample.write_bytes(build_biff8_xls())
 
     # Cancel immediately
     with pytest.raises(InterruptedError, match="cancelled"):
@@ -258,10 +280,10 @@ def test_read_xls_cancellation():
         read_xls(sample, cancel_check=cancel_after_some)
 
 
-def test_read_xls_progress_callback():
+def test_read_xls_progress_callback(tmp_path: Path):
     """Verify progress_callback receives valid progression updates."""
-    sample = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    assert sample.exists()
+    sample = tmp_path / "progress.xls"
+    sample.write_bytes(build_biff8_xls())
 
     progress_ticks: list[tuple[int, int]] = []
 
@@ -275,10 +297,10 @@ def test_read_xls_progress_callback():
     assert progress_ticks[-1] == (3, 3)
 
 
-def test_ledger_window_open_xls_cancellation_handled(qtbot, monkeypatch):
+def test_ledger_window_open_xls_cancellation_handled(qtbot, monkeypatch, tmp_path: Path):
     """Verify LedgerWindow handles InterruptedError gracefully without error dialogs."""
-    sample = Path("tests/docs/excel/xls/poi__tile-range-test.xls")
-    assert sample.exists()
+    sample = tmp_path / "cancelled.xls"
+    sample.write_bytes(_two_sheet_xls())
 
     import atboffice.modules.spreadsheet.io.xls_reader as mod
 

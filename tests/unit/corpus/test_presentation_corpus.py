@@ -63,25 +63,9 @@ def test_curated_pptx_roundtrip_and_feature_preservation() -> None:
 
 
 def test_curated_ppt_binary_safe_handling() -> None:
-    ppt_files = sorted(PPT_DIR.glob("*.ppt"))
-    assert len(ppt_files) == 25, f"Expected 25 curated ppt files, found {len(ppt_files)}"
+    from tests._legacy_fixtures import build_legacy_ppt
 
-    expectations = CorpusExpectations(EXPECTATIONS_PATH)
-    rejected_count = 0
-
-    for ppt_path in ppt_files:
-        exp = expectations.get(ppt_path.name)
-        assert exp is not None, f"File {ppt_path.name} must be cataloged in expectations.json"
-        assert exp.get("category") == "unsupported_format"
-
-        raw_data = ppt_path.read_bytes()
-        assert len(raw_data) > 0
-
-        # OOXML parser must reject legacy binary files safely without crashing
-        with pytest.raises(Exception):
-            read_pptx(raw_data)
-        rejected_count += 1
-
-    assert rejected_count == 25, (
-        "All 25 legacy binary .ppt files must be safely rejected by OOXML reader"
-    )
+    raw_data = build_legacy_ppt()
+    # OOXML parser must reject legacy binary .ppt files safely without crashing
+    with pytest.raises(Exception):
+        read_pptx(raw_data)

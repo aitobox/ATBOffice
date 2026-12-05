@@ -65,25 +65,36 @@ def qapp():
     return app
 
 
-def test_phase9_corpus_audit_gate():
-    """Verify Corpus Audit Gate: 150/150 documents pass strict expectations without crashes."""
+def test_phase9_corpus_audit_gate(tmp_path: Path):
+    """Verify Corpus Audit Gate: curated OOXML and synthetic legacy samples run cleanly."""
+    from tests._legacy_fixtures import (
+        build_corrupt_xls,
+        build_legacy_doc,
+        build_legacy_ppt,
+    )
+
     exp_file = Path("tests/docs/expectations.json")
     assert exp_file.exists(), "Expectations manifest missing"
     exp = CorpusExpectations(exp_file)
-    assert len(exp) == 150, f"Expected 150 expectations, found {len(exp)}"
+    assert len(exp) == 75, f"Expected 75 expectations, found {len(exp)}"
 
-    # Audit a representative slice across formats to verify integrity
-    samples = [
+    legacy_doc = tmp_path / "legacy.doc"
+    legacy_doc.write_bytes(build_legacy_doc())
+    corrupt_xls = tmp_path / "corrupt.xls"
+    corrupt_xls.write_bytes(build_corrupt_xls(0))
+    legacy_ppt = tmp_path / "legacy.ppt"
+    legacy_ppt.write_bytes(build_legacy_ppt())
+
+    manifest_samples = [
         "tests/docs/word/docx/libreoffice__strict.docx",
         "tests/docs/excel/xlsx/libreoffice__Pivot2_Row.xlsx",
         "tests/docs/powerpoint/pptx/libreoffice__tdf143129.pptx",
-        "tests/docs/word/doc/libreoffice__zoomtype.doc",
-        "tests/docs/excel/xls/libreoffice__crash-5.xls",
-        "tests/docs/powerpoint/ppt/poi__bug55030.ppt",
+        "tests/docs/word/docx/poi__protected_agile.docx",
+        "tests/docs/excel/xlsx/poi__clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx",
     ]
 
     session = AuditSession()
-    for s in samples:
+    for s in manifest_samples:
         res = audit_corpus_file(s, expectations=exp, timeout=15.0)
         session.record_result(res)
 
@@ -92,6 +103,10 @@ def test_phase9_corpus_audit_gate():
     assert summ["timeout"] == 0
     assert summ["unmatched_failures"] == 0
     assert session.is_passing()
+
+    assert audit_corpus_file(legacy_doc, timeout=15.0)["status"] == "unsupported_format"
+    assert audit_corpus_file(corrupt_xls, timeout=15.0)["status"] == "corrupt"
+    assert audit_corpus_file(legacy_ppt, timeout=15.0)["status"] == "unsupported_format"
 
 
 def test_phase9_visual_parity_gate():

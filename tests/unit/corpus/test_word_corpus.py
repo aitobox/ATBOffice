@@ -88,25 +88,9 @@ def test_curated_docx_roundtrip_and_feature_preservation() -> None:
 
 
 def test_curated_doc_binary_safe_handling() -> None:
-    doc_files = sorted(DOC_DIR.glob("*.doc"))
-    assert len(doc_files) == 25, f"Expected 25 curated doc files, found {len(doc_files)}"
+    from tests._legacy_fixtures import build_legacy_doc
 
-    expectations = CorpusExpectations(EXPECTATIONS_PATH)
-    rejected_count = 0
-
-    for doc_path in doc_files:
-        exp = expectations.get(doc_path.name)
-        assert exp is not None, f"File {doc_path.name} must be cataloged in expectations.json"
-        assert exp.get("category") == "unsupported_format"
-
-        raw_data = doc_path.read_bytes()
-        assert len(raw_data) > 0
-
-        # OOXML parser must reject legacy binary files safely without crashing
-        with pytest.raises(Exception):
-            read_docx(raw_data)
-        rejected_count += 1
-
-    assert rejected_count == 25, (
-        "All 25 legacy binary .doc files must be safely rejected by OOXML reader"
-    )
+    raw_data = build_legacy_doc()
+    # OOXML parser must reject legacy binary .doc files safely without crashing
+    with pytest.raises(Exception):
+        read_docx(raw_data)

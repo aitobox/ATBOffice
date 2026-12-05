@@ -17,14 +17,13 @@ from atboffice.ui.shell.lectern_window import LecternWindow
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
 from atboffice.vfs.crypto import encrypt_package
+from tests._legacy_fixtures import build_biff8_xls, build_legacy_doc, build_legacy_ppt
 
 
 def test_quire_legacy_doc_rejected_with_guidance(qtbot, monkeypatch, tmp_path: Path):
     """Quire must reject legacy binary .doc with clear guidance and preserve state."""
-    doc_file = Path("tests/docs/word/doc/poi__ThreeColHead.doc")
-    if not doc_file.exists():
-        doc_file = tmp_path / "legacy.doc"
-        doc_file.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
+    doc_file = tmp_path / "legacy.doc"
+    doc_file.write_bytes(build_legacy_doc())
 
     win = QuireWindow()
     qtbot.addWidget(win)
@@ -65,10 +64,8 @@ def test_ledger_legacy_xls_rejected_with_guidance(qtbot, monkeypatch, tmp_path: 
         "atboffice.modules.spreadsheet.io.xls_reader.is_xls_supported",
         lambda: False,
     )
-    xls_file = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    if not xls_file.exists():
-        xls_file = tmp_path / "legacy.xls"
-        xls_file.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
+    xls_file = tmp_path / "legacy.xls"
+    xls_file.write_bytes(build_biff8_xls())
 
     win = LedgerWindow()
     qtbot.addWidget(win)
@@ -102,10 +99,8 @@ def test_ledger_legacy_xls_rejected_with_guidance(qtbot, monkeypatch, tmp_path: 
 
 def test_ledger_legacy_xls_opened_with_reader(qtbot, monkeypatch, tmp_path: Path):
     """Ledger successfully imports .xls workbook when reader is available."""
-    xls_file = Path("tests/docs/excel/xls/libreoffice__AutoFilter.xls")
-    if not xls_file.exists():
-        xls_file = tmp_path / "test.xls"
-        xls_file.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
+    xls_file = tmp_path / "test.xls"
+    xls_file.write_bytes(build_biff8_xls())
 
     win = LedgerWindow()
     qtbot.addWidget(win)
@@ -124,10 +119,8 @@ def test_ledger_legacy_xls_opened_with_reader(qtbot, monkeypatch, tmp_path: Path
 
 def test_lectern_legacy_ppt_rejected_with_guidance(qtbot, monkeypatch, tmp_path: Path):
     """Lectern must reject legacy binary .ppt with clear guidance and preserve state."""
-    ppt_file = Path("tests/docs/powerpoint/ppt/poi__datetime.ppt")
-    if not ppt_file.exists():
-        ppt_file = tmp_path / "legacy.ppt"
-        ppt_file.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512)
+    ppt_file = tmp_path / "legacy.ppt"
+    ppt_file.write_bytes(build_legacy_ppt())
 
     win = LecternWindow()
     qtbot.addWidget(win)

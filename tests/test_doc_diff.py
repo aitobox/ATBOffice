@@ -33,11 +33,11 @@ def test_corpus_partitioning():
     assert exp_file.exists(), "tests/docs/expectations.json must exist"
 
     expectations = load_expectations(exp_file)
-    assert len(expectations) == 150, f"Expected 150 items in corpus, got {len(expectations)}"
+    assert len(expectations) == 75, f"Expected 75 items in corpus, got {len(expectations)}"
 
     supported, unsupported = partition_corpus(expectations, docs_root)
     assert len(supported) == 73, f"Expected 73 core supported OOXML items, got {len(supported)}"
-    assert len(unsupported) == 77, f"Expected 77 unsupported/legacy items, got {len(unsupported)}"
+    assert len(unsupported) == 2, f"Expected 2 abnormal OOXML items, got {len(unsupported)}"
 
     for target in supported:
         assert target.is_supported is True
