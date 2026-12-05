@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import logging
+import math
 import re
 import zipfile
 from collections.abc import Sequence
@@ -895,6 +896,113 @@ def _parse_breaks(breaks_el: ET.Element | None) -> list[int]:
     return sorted(out)
 
 
+def _est_text_width_pt(text: str, font_size: float) -> float:
+    """Estimate single-line text width in points for CJK and ASCII characters."""
+    w = 0.0
+    for ch in text:
+        w += font_size * (1.05 if ord(ch) >= 0x2E80 else 0.56)
+    return w
+
+
+def _auto_fit_loaded_rows(
+    sheet: SheetDataModel,
+    def_family: str,
+    def_size: float,
+    base_row_pt: float,
+    explicit_custom_rows: set[int],
+) -> None:
+    """Estimate row heights for non-custom rows with large fonts, wrapped lines, or zeroHeight."""
+    if not sheet.cells or max((r for r, _ in sheet.cells), default=0) > 20000:
+        return
+
+    row_max_px: dict[int, int] = {}
+    zero_h = sheet.geometry.zero_height
+    hidden_rows = sheet.geometry.hidden_rows
+    merge_by_anchor = {(m[0], m[1]): m for m in sheet.merges}
+
+    for (r, c), cell in sheet.cells.items():
+        if r in explicit_custom_rows or r in hidden_rows:
+            continue
+
+        fam = cell.font_family or def_family
+        sz = float(cell.font_size or def_size)
+        if cell.rich_runs:
+            for run in cell.rich_runs:
+                if run.font_size is not None and float(run.font_size) > sz:
+                    sz = float(run.font_size)
+                    if run.font_family:
+                        fam = run.font_family
+
+        val = cell.get_display_value()
+        has_val = val is not None and val != ""
+        if not has_val:
+            if sz <= def_size:
+                continue
+            need_pt = font_row_pt(fam, sz)
+        else:
+            text = str(val)
+            rot = cell.text_rotation or 0
+            if not (zero_h or sz > def_size or cell.wrap_text or rot or "\n" in text):
+                continue
+
+            merge = merge_by_anchor.get((r, c))
+            if merge is None and sheet.merges and (cell.wrap_text or rot or "\n" in text):
+                merge = sheet.get_merge_range(r, c)
+            if merge is not None:
+                r1, c1, r2, c2 = merge
+                is_vert_merge = r1 != r2
+                col_px = sum(sheet.geometry.col_size(mc) for mc in range(c1, c2 + 1))
+            else:
+                is_vert_merge = False
+                col_px = sheet.geometry.col_size(c)
+
+            avail_pt = max(6.0, (col_px - 6) * 0.75)
+            if cell.wrap_text and not is_vert_merge:
+                lines = sum(
+                    max(1, math.ceil(_est_text_width_pt(p, sz) / avail_pt)) if p else 1
+                    for p in text.split("\n")
+                )
+            elif "\n" in text and not is_vert_merge:
+                lines = text.count("\n") + 1
+            else:
+                lines = 1
+
+            rot_pt = 0.0
+            if rot and not is_vert_merge:
+                if rot == 255:
+                    stacked = max(1, len(text.replace("\n", "")))
+                    rot_pt = stacked * (sz * 1.2) + 4.0
+                else:
+                    angle = rot if rot <= 90 else (rot - 90)
+                    rad = math.radians(max(0, min(90, angle)))
+                    max_w_pt = max(
+                        (_est_text_width_pt(p, sz) for p in text.split("\n")),
+                        default=0.0,
+                    )
+                    rot_pt = (
+                        max_w_pt * abs(math.sin(rad))
+                        + (lines * sz * 1.25) * abs(math.cos(rad))
+                        + 4.0
+                    )
+
+            base_pt = font_row_pt(fam, sz)
+            if zero_h:
+                base_pt = max(base_pt, base_row_pt)
+            need_pt = max(base_pt, lines * (sz * 1.25) + 4.0) if lines > 1 else base_pt
+            need_pt = max(need_pt, rot_pt)
+
+        need_px = int(round(need_pt / 0.75))
+        current_px = 0 if zero_h else sheet.geometry.row_size(r)
+        if need_px > current_px and need_px > row_max_px.get(r, 0):
+            row_max_px[r] = need_px
+
+    if row_max_px:
+        auto_rows = sheet.extra.setdefault("auto_row_heights", set())
+        for r, px in row_max_px.items():
+            sheet.geometry.set_row_height(r, px)
+            auto_rows.add(r)
+
+
 def _parse_worksheet(
     zip_file: zipfile.ZipFile,
     sheet_path: str,
@@ -983,13 +1091,12 @@ def _parse_worksheet(
     row_h_px = int(round(font_row_pt(def_family, def_size) / 0.75))
     def_col_w: float | None = None
     base_col_w: float | None = None
+    zero_height = False
     sfp = _find_child(root, "sheetFormatPr")
     if sfp is not None:
+        zero_height = _attr(sfp, "zeroHeight") in ("1", "true")
         def_row_h = _attr(sfp, "defaultRowHeight")
-        custom_h = _attr(sfp, "customHeight") in ("1", "true") or _attr(sfp, "zeroHeight") in (
-            "1",
-            "true",
-        )
+        custom_h = _attr(sfp, "customHeight") in ("1", "true") or zero_height
         if def_row_h and custom_h:
             try:
                 # points to pixels: pt * 96 / 72 = pt / 0.75
@@ -1007,7 +1114,12 @@ def _parse_worksheet(
             base_col_w = float(_attr(sfp, "baseColWidth") or "")
         except ValueError:
             base_col_w = None
-    if row_h_px > 0:
+    base_row_pt = float(row_h_px) * 0.75
+    if zero_height:
+        sheet.geometry.zero_height = True
+        sheet.geometry.default_row_height = 0
+        sheet.extra["default_row_height"] = 0
+    elif row_h_px > 0:
         sheet.geometry.default_row_height = row_h_px
         sheet.extra["default_row_height"] = row_h_px
     sheet.geometry.default_col_width = default_col_px(mdw, def_col_w, base_col_w)
@@ -1050,6 +1162,7 @@ def _parse_worksheet(
                     pass
 
     # 2. Sheet data (rows and cells)
+    explicit_custom_rows: set[int] = set()
     sd_el = _find_child(root, "sheetData")
     if sd_el is not None:
         curr_r = 0
@@ -1068,8 +1181,12 @@ def _parse_worksheet(
                     # points to pixels like ledger/js M.ptToPx: round(pt * 96 / 72)
                     ht_px = int(round(float(ht_str) / 0.75))
                     sheet.geometry.set_row_height(curr_r, ht_px)
+                    explicit_custom_rows.add(curr_r)
                 except (ValueError, OverflowError):
                     pass
+
+            if _attr(row_el, "customHeight") in ("1", "true"):
+                explicit_custom_rows.add(curr_r)
 
             if _attr(row_el, "hidden") in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
@@ -1182,6 +1299,8 @@ def _parse_worksheet(
                 rg = parse_range(ref)
                 if rg:
                     sheet.add_merge(rg["r1"], rg["c1"], rg["r2"], rg["c2"])
+
+    _auto_fit_loaded_rows(sheet, def_family, def_size, base_row_pt, explicit_custom_rows)
 
     # 4. Conditional Formatting (<conditionalFormatting>)
     dxfs = getattr(style_deltas, "dxfs", [])

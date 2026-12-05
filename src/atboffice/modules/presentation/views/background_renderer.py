@@ -146,12 +146,14 @@ TEXTURE_KEY_MAP: dict[str, str] = {
 }
 
 _TEXTURE_CACHE: dict[str, QPixmap] = {}
+_IMAGE_BYTES_CACHE: dict[tuple[int, int], QPixmap] = {}
 _CACHE_APP_ID: int | None = None
 
 
 def clear_texture_cache() -> None:
-    """Release cached procedural texture pixmaps."""
+    """Release cached procedural texture and embedded image pixmaps."""
     _TEXTURE_CACHE.clear()
+    _IMAGE_BYTES_CACHE.clear()
 
 
 def _ensure_app_cache_hook() -> None:
@@ -559,7 +561,34 @@ def paint_fill_rect(
                 )
             return
 
-        # B: Check local file path on disk
+        # B: Embedded media bytes (e.g. PPTX slide/layout/master blipFill)
+        raw_bytes = getattr(fill, "image_bytes", None)
+        if raw_bytes:
+            _ensure_app_cache_hook()
+            ckey = (len(raw_bytes), hash(raw_bytes))
+            pix = _IMAGE_BYTES_CACHE.get(ckey)
+            if pix is None:
+                qimg = QImage.fromData(raw_bytes)
+                if not qimg.isNull():
+                    pix = QPixmap.fromImage(qimg)
+                    if len(_IMAGE_BYTES_CACHE) >= 32:
+                        _IMAGE_BYTES_CACHE.pop(next(iter(_IMAGE_BYTES_CACHE)))
+                    _IMAGE_BYTES_CACHE[ckey] = pix
+            if pix is not None and not pix.isNull():
+                if tile_mode:
+                    painter.drawTiledPixmap(target_rect, pix)
+                else:
+                    painter.drawPixmap(
+                        target_rect,
+                        pix.scaled(
+                            target_sz,
+                            Qt.AspectRatioMode.IgnoreAspectRatio,
+                            Qt.TransformationMode.SmoothTransformation,
+                        ),
+                    )
+                return
+
+        # C: Check local file path on disk
         if img_key and os.path.exists(img_key):
             qimg = QImage(img_key)
             if not qimg.isNull():

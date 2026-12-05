@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
+    QFontMetricsF,
     QKeyEvent,
     QPainter,
     QTextBlockFormat,
@@ -489,10 +490,26 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             except Exception:
                 pass
 
+        vert = getattr(text_body, "vert", None)
+        if vert in ("eaVert", "wordArtVert"):
+            ShapeTextEditorItem._render_vertical_ea_text(
+                painter,
+                text_body,
+                text_rect,
+                color_resolver,
+                slide_index=slide_index,
+                presentation=presentation,
+                rtl_cols=(vert == "eaVert"),
+            )
+            return
+
         doc = QTextDocument()
         doc.setDocumentMargin(0.0)
         avail_w = max(10.0, text_rect.width())
         avail_h = max(10.0, text_rect.height())
+        rotated_vert = vert in ("vert", "vert270")
+        layout_w = avail_h if rotated_vert else avail_w
+        layout_h = avail_w if rotated_vert else avail_h
 
         num_cols = getattr(text_body, "cols", 1)
         col_gap = getattr(text_body, "col_gap", 0.0)
@@ -504,11 +521,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             doc.setDefaultTextOption(opt)
 
         if num_cols > 1:
-            col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
+            col_w = max(10.0, (layout_w - (num_cols - 1) * col_gap) / num_cols)
             doc.setTextWidth(col_w)
-            doc.setPageSize(QSizeF(col_w, avail_h))
+            doc.setPageSize(QSizeF(col_w, layout_h))
         else:
-            doc.setTextWidth(avail_w)
+            doc.setTextWidth(layout_w)
 
         font_scale = text_body.font_scale if text_body.font_scale else 1.0
         ln_spc_red = text_body.ln_spc_reduction if text_body.ln_spc_reduction else 0.0
@@ -715,6 +732,25 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.endEditBlock()
 
         painter.save()
+        if rotated_vert:
+            if text_body.wrap:
+                painter.setClipRect(text_rect)
+            cx = text_rect.center().x()
+            cy = text_rect.center().y()
+            painter.translate(cx, cy)
+            painter.rotate(-90.0 if vert == "vert270" else 90.0)
+            doc_h = doc.size().height()
+            dy = 0.0
+            if text_body.anchor == "ctr":
+                dy = max(0.0, (layout_h - doc_h) / 2.0)
+            elif text_body.anchor == "b":
+                dy = max(0.0, layout_h - doc_h)
+            painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
+            draw_w = layout_w if text_body.wrap else max(layout_w, doc.size().width())
+            doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
+            painter.restore()
+            return
+
         if text_body.wrap:
             painter.setClipRect(text_rect)
 
@@ -742,6 +778,116 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             # lines keep their full width so they overflow the box like Office.
             draw_w = avail_w if text_body.wrap else max(avail_w, doc.size().width())
             doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
+
+        painter.restore()
+
+    @staticmethod
+    def _render_vertical_ea_text(
+        painter: QPainter,
+        text_body: TextBody,
+        text_rect: QRectF,
+        color_resolver: Any,
+        slide_index: int = 0,
+        presentation: Any = None,
+        rtl_cols: bool = True,
+    ) -> None:
+        """Render upright East-Asian vertical text (``eaVert`` / ``wordArtVert``)."""
+        avail_w = max(10.0, text_rect.width())
+        avail_h = max(10.0, text_rect.height())
+        font_scale = text_body.font_scale if text_body.font_scale else 1.0
+        is_ph = bool(getattr(text_body, "_is_placeholder", False))
+
+        columns: list[tuple[float, float, str, list[tuple[str, QFont, QColor, float]]]] = []
+        paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
+
+        for para in paragraphs:
+            level = clamp_outline_level(para.level)
+            fallback_sz = 18.0 if level == 0 and not is_ph else BODY_SIZES[level]
+            algn = para.props.get("algn", "l")
+
+            col_glyphs: list[tuple[str, QFont, QColor, float]] = []
+            col_w = 0.0
+            col_h = 0.0
+
+            def _flush_col() -> None:
+                nonlocal col_glyphs, col_w, col_h
+                columns.append((max(col_w, fallback_sz * font_scale), col_h, algn, col_glyphs))
+                col_glyphs = []
+                col_w = 0.0
+                col_h = 0.0
+
+            for run in para.runs:
+                fam = run.font_ea or run.font or "Tahoma"
+                sz = max(1.0, (run.size if run.size is not None else fallback_sz) * font_scale)
+                font = QFont(fam)
+                font.setPixelSize(max(1, int(round(sz))))
+                if run.bold:
+                    font.setBold(True)
+                if run.italic:
+                    font.setItalic(True)
+                if run.underline or bool(run.link):
+                    font.setUnderline(True)
+                if run.strike:
+                    font.setStrikeOut(True)
+
+                color = color_resolver("hlink") if run.link else color_resolver(run.color)
+                text = evaluate_field_text(run, slide_index, presentation)
+                fm = QFontMetricsF(font)
+                for ch in text:
+                    if ch == "\n":
+                        _flush_col()
+                        continue
+                    char_w = max(sz, fm.horizontalAdvance(ch))
+                    step_h = sz
+                    if text_body.wrap and col_glyphs and col_h + step_h > avail_h + 0.5:
+                        _flush_col()
+                    col_glyphs.append((ch, font, color, step_h))
+                    col_h += step_h
+                    col_w = max(col_w, char_w)
+
+            _flush_col()
+
+        if not columns:
+            return
+
+        col_steps = [cw * 1.15 for cw, _, _, _ in columns]
+        total_w = sum(col_steps)
+        if text_body.anchor == "ctr":
+            block_x = text_rect.x() + (avail_w - total_w) / 2.0
+        elif (rtl_cols and text_body.anchor == "b") or (not rtl_cols and text_body.anchor != "b"):
+            block_x = text_rect.x()
+        else:
+            block_x = text_rect.x() + (avail_w - total_w)
+
+        painter.save()
+        if text_body.wrap:
+            painter.setClipRect(text_rect)
+
+        cursor_x = block_x + total_w if rtl_cols else block_x
+        for (col_w, col_h, algn, glyphs), step_w in zip(columns, col_steps):
+            if rtl_cols:
+                cursor_x -= step_w
+                col_x = cursor_x + (step_w - col_w) / 2.0
+            else:
+                col_x = cursor_x + (step_w - col_w) / 2.0
+                cursor_x += step_w
+
+            if algn == "ctr":
+                gy = text_rect.y() + (avail_h - col_h) / 2.0
+            elif algn == "r":
+                gy = text_rect.y() + (avail_h - col_h)
+            else:
+                gy = text_rect.y()
+
+            for ch, font, color, step_h in glyphs:
+                painter.setFont(font)
+                painter.setPen(color)
+                painter.drawText(
+                    QRectF(col_x, gy, col_w, step_h),
+                    Qt.AlignmentFlag.AlignCenter,
+                    ch,
+                )
+                gy += step_h
 
         painter.restore()
 

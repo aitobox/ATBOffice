@@ -465,6 +465,10 @@ class GridViewport(
         zoom_pct: Any = 100
         if hasattr(model, "extra") and "zoom" in model.extra:
             zoom_pct = model.extra["zoom"]
+        else:
+            vs_init = getattr(model, "view_state", None)
+            if vs_init is not None and getattr(vs_init, "zoom_scale", None):
+                zoom_pct = vs_init.zoom_scale
         try:
             self.set_zoom(float(zoom_pct) / 100.0)
         except (TypeError, ValueError):

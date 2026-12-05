@@ -208,6 +208,9 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         attrs.append(f'spcCol="{pt_to_emu(getattr(text_body, "col_gap", 0.0))}"')
     rtl_col = "1" if getattr(text_body, "rtl_col", False) else "0"
     attrs.append(f'rtlCol="{rtl_col}"')
+    vert = getattr(text_body, "vert", None)
+    if vert and vert != "horz":
+        attrs.append(f'vert="{escape_xml(str(vert))}"')
 
     inner = ""
     if text_body.autofit == "shape":

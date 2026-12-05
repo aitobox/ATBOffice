@@ -995,6 +995,7 @@ def _serialize_sheet_data(
             rows_dict[r] = []
         rows_dict[r].append((c, cell))
 
+    auto_rows = sheet.extra.get("auto_row_heights") or ()
     all_row_indices = (
         set(rows_dict.keys())
         | set(sheet.geometry.custom_row_heights.keys())
@@ -1015,7 +1016,10 @@ def _serialize_sheet_data(
             ht_px = sheet.geometry.row_size(r)
             # exact inverse of the reader's round(pt / 0.75): px * 0.75 is a 0.25 pt multiple
             ht_str = f"{ht_px * 0.75:g}"
-            row_attrs.append(f'ht="{ht_str}" customHeight="1"')
+            if r in auto_rows:
+                row_attrs.append(f'ht="{ht_str}"')
+            else:
+                row_attrs.append(f'ht="{ht_str}" customHeight="1"')
 
         if r in sheet.geometry.hidden_rows:
             row_attrs.append('hidden="1"')

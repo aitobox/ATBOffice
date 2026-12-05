@@ -322,6 +322,7 @@ class SheetGeometry:
         self.custom_col_widths: dict[int, int] = {}
         self.hidden_rows: set[int] = set()
         self.hidden_cols: set[int] = set()
+        self.zero_height: bool = False
 
     def row_size(self, r: int) -> int:
         """Return height in pixels for row r."""
@@ -382,6 +383,20 @@ class SheetGeometry:
         """Find the 0-based row index at pixel offset y."""
         if y <= 0:
             return 0
+        if self.default_row_height <= 0:
+            pos = 0
+            last_visible = 0
+            for r in sorted(self.custom_row_heights):
+                if r in self.hidden_rows:
+                    continue
+                h = self.custom_row_heights[r]
+                if h <= 0:
+                    continue
+                last_visible = r
+                if pos + h > y:
+                    return r
+                pos += h
+            return last_visible
         if not self.custom_row_heights and not self.hidden_rows:
             return min(self.max_rows - 1, y // self.default_row_height)
 
@@ -408,6 +423,20 @@ class SheetGeometry:
         """Find the 0-based column index at pixel offset x."""
         if x <= 0:
             return 0
+        if self.default_col_width <= 0:
+            pos = 0
+            last_visible = 0
+            for c in sorted(self.custom_col_widths):
+                if c in self.hidden_cols:
+                    continue
+                w = self.custom_col_widths[c]
+                if w <= 0:
+                    continue
+                last_visible = c
+                if pos + w > x:
+                    return c
+                pos += w
+            return last_visible
         if not self.custom_col_widths and not self.hidden_cols:
             return min(self.max_cols - 1, x // self.default_col_width)
 

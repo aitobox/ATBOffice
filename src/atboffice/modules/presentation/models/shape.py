@@ -28,6 +28,7 @@ class Fill:
     bg: str = ""
     image_path: str = ""
     tile: bool = False
+    image_bytes: bytes | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def none(cls) -> Fill:
@@ -46,8 +47,10 @@ class Fill:
         return cls(type="patt", pattern=prst, fg=fg, bg=bg)
 
     @classmethod
-    def image_fill(cls, image_path: str, tile: bool = False) -> Fill:
-        return cls(type="img", image_path=image_path, tile=tile)
+    def image_fill(
+        cls, image_path: str, tile: bool = False, image_bytes: bytes | None = None
+    ) -> Fill:
+        return cls(type="img", image_path=image_path, tile=tile, image_bytes=image_bytes)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.type}

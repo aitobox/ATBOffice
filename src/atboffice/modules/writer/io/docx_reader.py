@@ -2079,7 +2079,7 @@ class DocxReader:
                 elif c_tag == "softHyphen":
                     if not self._in_field_instr():
                         runs.append(TextItem(text="­", r_pr=r_pr))
-                elif c_tag == "pict":
+                elif c_tag in ("pict", "object"):
                     if not self._in_field_instr():
                         self._parse_vml_pict(child, runs, r_pr)
                 elif c_tag == "ruby":
@@ -2171,7 +2171,7 @@ class DocxReader:
         elif tag == "drawing":
             self._parse_drawing(elem, runs, inherited_r_pr)
 
-        elif tag == "pict":
+        elif tag in ("pict", "object"):
             self._parse_vml_pict(elem, runs, inherited_r_pr)
 
         elif tag == "ruby":
@@ -3693,10 +3693,14 @@ class DocxReader:
         runs: list[RunItem],
         r_pr: RunProperties | None = None,
     ) -> None:
-        """Parse legacy VML <w:pict> image and shape elements."""
+        """Parse legacy VML <w:pict> or <w:object> image and shape elements."""
         rels = self.cur_rels if self.cur_rels else self.rels
         raw_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
         start_len = len(runs)
+        dxa_orig = _get_attr(elem, "dxaOrig")
+        dya_orig = _get_attr(elem, "dyaOrig")
+        fallback_w = float(dxa_orig) / 20.0 if dxa_orig and str(dxa_orig).isdigit() else 72.0
+        fallback_h = float(dya_orig) / 20.0 if dya_orig and str(dya_orig).isdigit() else 72.0
         l_cache = _LOCAL_TAG_CACHE
         nested: set[int] = set()  # elements already owned by a parsed shape's text box
         for shape in elem.iter():
@@ -3749,8 +3753,8 @@ class DocxReader:
                 if is_vml_shape(shape):
                     vml_shape = parse_vml_shape(
                         shape,
-                        props.get("width", 72.0),
-                        props.get("height", 72.0),
+                        props.get("width", fallback_w),
+                        props.get("height", fallback_h),
                         self._collect_story_blocks,
                         _get_attr,
                     )
@@ -3762,8 +3766,8 @@ class DocxReader:
                     continue
 
                 pic = PictureItem(
-                    width=props.get("width", 72.0),
-                    height=props.get("height", 72.0),
+                    width=props.get("width", fallback_w),
+                    height=props.get("height", fallback_h),
                     float_pr=float_pr,
                     r_pr=r_pr if r_pr is not None else _new_r_pr(),
                     image_part=image_part,
