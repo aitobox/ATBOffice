@@ -4818,6 +4818,11 @@
       "lectern/js/model.js:508"
     ]
   },
+  "ATBOffice offers classic Office 2003, Windows Classic, and modern Paper and Ribbon appearance themes.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "AaBbCcYyZz": {
     "where": [
       "ledger/js/dialogs.js:207",
@@ -8289,6 +8294,11 @@
       "common/core.js:364"
     ]
   },
+  "Choose the overall appearance theme for ATBOffice. Click a card to preview it across all open windows right away.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Chooses a value or action to perform from a list of values, based on an index number.": {
     "where": [
       "ledger/js/fninfo.js:322"
@@ -8351,6 +8361,11 @@
   "Classic 3": {
     "where": [
       "ledger/js/dialogs2.js:490"
+    ]
+  },
+  "Classic Office 2003 and Windows Themes": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Classic menus and toolbars, or a ribbon: choose one under Themes.": {
@@ -18301,6 +18316,11 @@
       "lectern/js/diagram.js:66"
     ]
   },
+  "Modern Paper and Ribbon Themes": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Modified block": {
     "where": [
       "quire/js/dialogs3.js:467"
@@ -20457,9 +20477,19 @@
       "common/suite.js:325"
     ]
   },
+  "Paper 2016 Ribbon": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Paper bag": {
     "where": [
       "lectern/js/dialogs.js:250"
+    ]
+  },
+  "Paper colours paired with a tabbed Ribbon layout for a clean modern workspace.": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Paper colours with the classic menus and toolbars; the tabbed Ribbon layout is not available yet.": {
@@ -27678,6 +27708,16 @@
   "Switch Between Header and Footer": {
     "where": [
       "quire/js/commands.js:542"
+    ]
+  },
+  "Switch to Paper colours with the tabbed Ribbon layout": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Switch to warm Paper colours with classic menus and toolbars": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Switch views with the buttons in the lower-left corner: Normal, Web Layout, Print Layout, Outline and Reading Layout.": {
