@@ -18,7 +18,11 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QW
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.undo import UndoService
-from atboffice.ui.styles.luna_2003 import apply_luna_theme, normalize_theme
+from atboffice.ui.styles.luna_2003 import (
+    apply_luna_theme,
+    read_saved_theme_and_style,
+    resolve_theme_and_style,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,14 +67,14 @@ class BaseOfficeWindow(QMainWindow):
         self._is_closed: bool = False
         self._owned_timers: list[QTimer] = []
         self.current_theme: str = "blue"
+        self.current_style: str = "classic"
         try:
             from atboffice.core.settings import get_app_settings
 
-            saved_theme = get_app_settings().get_value("theme/active_theme", "blue")
-            if isinstance(saved_theme, str) and saved_theme.strip():
-                self.current_theme = normalize_theme(saved_theme.strip())
+            self.current_theme, self.current_style = read_saved_theme_and_style(get_app_settings())
         except Exception:
             self.current_theme = "blue"
+            self.current_style = "classic"
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None
         self._classic_toolbar_visibility: dict[str, bool] = {}
@@ -93,7 +97,7 @@ class BaseOfficeWindow(QMainWindow):
             self.app_type: str = "generic"
 
         self.update_window_title()
-        self.apply_theme(self.current_theme)
+        self.apply_theme(self.current_theme, self.current_style)
         try:
             get_i18n_manager().locale_changed.connect(self._on_locale_changed)
         except Exception:
@@ -207,8 +211,8 @@ class BaseOfficeWindow(QMainWindow):
         return self._ribbon_bar
 
     def is_ribbon_mode(self) -> bool:
-        """Return whether the window is currently in Paper 2016 Ribbon mode."""
-        return normalize_theme(self.current_theme) == "paper2016"
+        """Return whether the window is currently using the Ribbon UI style."""
+        return self.current_style == "ribbon"
 
     def build_ribbon_spec(self) -> Any | None:
         """Subclass hook returning the editor's declarative ``RibbonSpec``."""
@@ -248,10 +252,13 @@ class BaseOfficeWindow(QMainWindow):
         if callable(set_mode):
             set_mode(name, visible)
 
-    def _sync_theme_chrome(self, theme_key: str) -> None:
-        """Switch between classic toolbars and the lazily constructed Paper 2016 Ribbon."""
-        key = normalize_theme(theme_key)
-        if key != "paper2016":
+    def _sync_theme_chrome(self, theme_key: str, style_key: str | None = None) -> None:
+        """Switch between classic/Paper toolbars and the lazily constructed Ribbon."""
+        color, ui_style = resolve_theme_and_style(
+            theme_key,
+            style_key if style_key is not None else self.current_style,
+        )
+        if ui_style != "ribbon":
             if self._ribbon_toolbar_host is not None:
                 self._ribbon_toolbar_host.hide()
             if self._classic_toolbar_visibility:
@@ -284,7 +291,7 @@ class BaseOfficeWindow(QMainWindow):
 
             from atboffice.ui.components.ribbon_bar import RibbonBar
 
-            self._ribbon_bar = RibbonBar(spec, reg, parent=self)
+            self._ribbon_bar = RibbonBar(spec, reg, parent=self, theme=color)
             host = QToolBar("Ribbon", self)
             host.setObjectName("RibbonHostBar")
             host.setMovable(False)
@@ -297,6 +304,8 @@ class BaseOfficeWindow(QMainWindow):
             else:
                 self.addToolBar(Qt.ToolBarArea.TopToolBarArea, host)
             self._ribbon_toolbar_host = host
+        else:
+            self._ribbon_bar.apply_theme(color)
 
         if self._ribbon_toolbar_host is not None:
             self._ribbon_toolbar_host.show()
@@ -304,16 +313,24 @@ class BaseOfficeWindow(QMainWindow):
             self._ribbon_bar.refresh_context()
             self._ribbon_bar.fit_groups()
 
-    def apply_theme(self, theme_name: str) -> None:
-        """Apply theme (blue, silver, olive, classic, paper, or paper2016) to window."""
-        self.current_theme = normalize_theme(theme_name)
-        apply_luna_theme(self, self.current_theme)
+    def apply_theme(self, theme_name: str, style_name: str | None = None) -> None:
+        """Apply color theme and UI style to window."""
+        color, ui_style = resolve_theme_and_style(theme_name, style_name)
+        self.current_theme = color
+        self.current_style = ui_style
+        apply_luna_theme(self, color, ui_style)
+        if self._ribbon_bar is not None:
+            self._ribbon_bar.apply_theme(color)
+            if ui_style != "ribbon" and self._ribbon_toolbar_host is not None:
+                self._ribbon_toolbar_host.hide()
 
-    def set_theme(self, theme: str) -> None:
-        """Switch active Office theme and synchronize classic vs. Ribbon chrome."""
-        self.current_theme = normalize_theme(theme)
-        self.apply_theme(self.current_theme)
-        self._sync_theme_chrome(self.current_theme)
+    def set_theme(self, theme: str, style: str | None = None) -> None:
+        """Switch active Office color theme and/or UI style and synchronize chrome."""
+        color, ui_style = resolve_theme_and_style(theme, style)
+        self.current_theme = color
+        self.current_style = ui_style
+        self.apply_theme(color, ui_style)
+        self._sync_theme_chrome(color, ui_style)
 
         if hasattr(self, "menu_bar") and hasattr(self.menu_bar, "action_map"):
             for act_name, t_val in [
@@ -322,10 +339,24 @@ class BaseOfficeWindow(QMainWindow):
                 ("theme_luna_olive", "olive"),
                 ("theme_classic", "classic"),
                 ("theme_paper", "paper"),
-                ("theme_paper2016", "paper2016"),
             ]:
                 if act_name in self.menu_bar.action_map:
                     self.menu_bar.action_map[act_name].setChecked(self.current_theme == t_val)
+            for act_name, s_val in [
+                ("theme_style_classic", "classic"),
+                ("theme_style_paper", "paper"),
+                ("theme_style_ribbon", "ribbon"),
+            ]:
+                if act_name in self.menu_bar.action_map:
+                    self.menu_bar.action_map[act_name].setChecked(self.current_style == s_val)
+
+    def set_color_theme(self, color: str) -> None:
+        """Switch color palette while preserving the active UI style."""
+        self.set_theme(color, style=self.current_style)
+
+    def set_ui_style(self, style: str) -> None:
+        """Switch UI layout/chrome style while preserving the active color palette."""
+        self.set_theme(self.current_theme, style=style)
 
     def show_options_dialog(self) -> int:
         """Open the multi-tab Options preference dialog."""
