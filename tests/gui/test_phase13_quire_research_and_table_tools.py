@@ -203,6 +203,7 @@ def test_canvas_draw_table_pen_eraser_escape_and_toolbar_sync(qapp: QApplication
 
     win = QuireWindow()
     try:
+        win.set_ui_style("classic")
         win.resize(1200, 820)
         win.show()
         canvas = win.writer_view.canvas_view

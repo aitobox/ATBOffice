@@ -30,7 +30,7 @@ LUNA_PALETTE: Final[dict[str, str]] = {
 
 # In-memory caches to avoid redundant SVG rasterization
 _ICON_CACHE: dict[tuple[str, int, str | None], QIcon] = {}
-_PIXMAP_CACHE: dict[tuple[str, int, str | None], QPixmap] = {}
+_PIXMAP_CACHE: dict[tuple[str, int, str | None, int], QPixmap] = {}
 
 _SWATCH_RE = re.compile(r"var\(--icon-swatch,\s*([^)]+)\)")
 
@@ -557,10 +557,14 @@ def get_office_pixmap(
     name: str,
     size: int = 16,
     swatch_color: str | None = None,
+    *,
+    dpr: float = 1.0,
 ) -> QPixmap:
-    """Render an icon key to an antialiased QPixmap with transparent background."""
+    """Render an icon key to an antialiased QPixmap with optional HiDPI scaling."""
     resolved_name = ICON_ALIASES.get(name, name)
-    cache_key = (resolved_name, size, swatch_color)
+    eff_dpr = max(1.0, float(dpr))
+    dpr_key = int(round(eff_dpr * 100))
+    cache_key = (resolved_name, size, swatch_color, dpr_key)
     if cache_key in _PIXMAP_CACHE:
         return _PIXMAP_CACHE[cache_key]
 
@@ -570,20 +574,24 @@ def get_office_pixmap(
         _PIXMAP_CACHE[cache_key] = empty
         return empty
 
-    svg_xml = get_office_svg(resolved_name, size=size, swatch_color=swatch_color)
+    pixel_size = max(1, int(round(size * eff_dpr)))
+    svg_xml = get_office_svg(resolved_name, size=pixel_size, swatch_color=swatch_color)
     renderer = QSvgRenderer(QByteArray(svg_xml.encode("utf-8")))
     if not renderer.isValid():
         empty = QPixmap()
         _PIXMAP_CACHE[cache_key] = empty
         return empty
 
-    pixmap = QPixmap(size, size)
+    pixmap = QPixmap(pixel_size, pixel_size)
     pixmap.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     renderer.render(painter)
     painter.end()
+
+    if eff_dpr > 1.0:
+        pixmap.setDevicePixelRatio(eff_dpr)
 
     _PIXMAP_CACHE[cache_key] = pixmap
     return pixmap
@@ -594,7 +602,7 @@ def get_office_icon(
     size: int = 16,
     swatch_color: str | None = None,
 ) -> QIcon:
-    """Retrieve a QIcon for the specified icon key with caching and multiresolution support."""
+    """Retrieve a QIcon for the specified icon key with HiDPI and multiresolution support."""
     resolved_name = ICON_ALIASES.get(name, name)
     cache_key = (resolved_name, size, swatch_color)
     if cache_key in _ICON_CACHE:
@@ -606,13 +614,17 @@ def get_office_icon(
         return empty
 
     icon = QIcon()
-    primary_pix = get_office_pixmap(resolved_name, size=size, swatch_color=swatch_color)
-    icon.addPixmap(primary_pix)
-
-    if size == 16:
-        for s in (24, 32):
-            extra_pix = get_office_pixmap(resolved_name, size=s, swatch_color=swatch_color)
-            icon.addPixmap(extra_pix)
+    sizes = (16, 20, 24, 32) if size in (16, 20) else (size,)
+    for logical_size in sizes:
+        for dpr in (1.0, 2.0):
+            pix = get_office_pixmap(
+                resolved_name,
+                size=logical_size,
+                swatch_color=swatch_color,
+                dpr=dpr,
+            )
+            if not pix.isNull():
+                icon.addPixmap(pix)
 
     _ICON_CACHE[cache_key] = icon
     return icon

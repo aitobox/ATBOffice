@@ -27,9 +27,9 @@ from atboffice.ui.components.toolbar_buttons import (
     OfficeSplitButton,
 )
 from atboffice.ui.styles.luna_2003 import (
-    LUNA_BLUE_GRIP,
-    LUNA_BLUE_GRIP_HI,
+    active_theme_and_style,
     format_mnemonic,
+    theme_tokens,
 )
 
 
@@ -41,20 +41,24 @@ class DottedGrip(QWidget):
         self.toolbar = parent
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setFixedWidth(7)
-        self.setMinimumHeight(18)
+        self.setMinimumHeight(24)
 
     def sizeHint(self) -> QSize:
         if self.toolbar and self.toolbar.orientation() == Qt.Orientation.Vertical:
-            return QSize(18, 7)
-        return QSize(7, 22)
+            return QSize(24, 7)
+        return QSize(7, 28)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
 
+        color, ui_style = active_theme_and_style(self)
+        tok = theme_tokens(color)
         is_vertical = self.toolbar and self.toolbar.orientation() == Qt.Orientation.Vertical
-        dot_color = QColor(LUNA_BLUE_GRIP)
-        hi_color = QColor(LUNA_BLUE_GRIP_HI)
+        dot_color = QColor(tok.grip)
+        hi_color = QColor(tok.grip_hi)
+        if color == "apple" or ui_style in ("paper", "ribbon"):
+            dot_color.setAlpha(150)
 
         rect = self.rect()
 
@@ -85,27 +89,32 @@ class DottedGrip(QWidget):
 
 
 class OfficeToolBarSeparator(QWidget):
-    """Office 2003 classic double-line 3D separator."""
+    """Office 2003 classic double-line 3D separator or clean modern hairline."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedWidth(4)
-        self.setMinimumHeight(18)
+        self.setMinimumHeight(24)
 
     def sizeHint(self) -> QSize:
-        return QSize(4, 22)
+        return QSize(4, 28)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         h = self.height()
-        y1 = 2
-        y2 = h - 3
+        y1 = 4
+        y2 = h - 5
 
-        # Dark line on left (#6A8CCB), light line on right (#F1F9FF)
-        painter.setPen(QColor("#6A8CCB"))
-        painter.drawLine(1, y1, 1, y2)
-        painter.setPen(QColor("#F1F9FF"))
-        painter.drawLine(2, y1, 2, y2)
+        color, ui_style = active_theme_and_style(self)
+        tok = theme_tokens(color)
+        if color == "apple" or ui_style in ("paper", "ribbon"):
+            painter.setPen(QColor(tok.tb_border))
+            painter.drawLine(1, y1, 1, y2)
+        else:
+            painter.setPen(QColor(tok.tb_edge))
+            painter.drawLine(1, y1, 1, y2)
+            painter.setPen(QColor("#F1F9FF"))
+            painter.drawLine(2, y1, 2, y2)
         painter.end()
 
 
@@ -117,9 +126,10 @@ class OfficeToolBar(QToolBar):
     def __init__(self, title: str = "", parent: QWidget | None = None) -> None:
         super().__init__(title, parent)
         self.setObjectName(f"OfficeToolBar_{title}")
+        self.setProperty("officeToolBar", True)
         self.setMovable(True)
         self.setFloatable(True)
-        self.setIconSize(QSize(16, 16))
+        self.setIconSize(QSize(20, 20))
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
 
         # Dotted grip handle at the front
@@ -131,10 +141,10 @@ class OfficeToolBar(QToolBar):
     def _on_orientation_changed(self, orientation: Qt.Orientation) -> None:
         if orientation == Qt.Orientation.Vertical:
             self.grip_handle.setFixedHeight(7)
-            self.grip_handle.setMinimumWidth(18)
+            self.grip_handle.setMinimumWidth(24)
         else:
             self.grip_handle.setFixedWidth(7)
-            self.grip_handle.setMinimumHeight(18)
+            self.grip_handle.setMinimumHeight(24)
         self.grip_handle.updateGeometry()
         self.grip_handle.update()
 

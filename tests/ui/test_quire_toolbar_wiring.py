@@ -190,6 +190,7 @@ def test_quire_window_caret_sync_and_table_context(qtbot) -> None:
 
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # Tables toolbar initially hidden
@@ -236,6 +237,7 @@ def test_quire_window_combos_and_toggles(qtbot) -> None:
 
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # 1. Font combo change
@@ -370,6 +372,7 @@ def test_quire_toolbar_context_state_switching(qtbot) -> None:
 
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
     canvas = win.writer_view.canvas_view
 

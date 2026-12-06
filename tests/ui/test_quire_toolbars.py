@@ -105,6 +105,7 @@ def test_special_widgets_and_combos(qtbot) -> None:
 def test_contextual_toolbar_visibility(qtbot) -> None:
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # By default, standard, formatting and drawing are visible; contextual toolbars are hidden
@@ -174,6 +175,7 @@ def test_context_menu_toggle_persists_across_blink_and_context_updates(qtbot) ->
     """Unchecking toolbars from Qt's toolbar context menu must stay hidden."""
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     draw_tb = win.toolbars["drawing"]
@@ -238,6 +240,7 @@ def test_dragging_from_dotted_grip_floats_toolbar_and_stays_floating(qtbot) -> N
     """Clicking and dragging on the visible DottedGrip floats the toolbar cleanly."""
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
     QApplication.processEvents()
 
