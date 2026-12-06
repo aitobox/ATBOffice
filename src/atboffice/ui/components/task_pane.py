@@ -31,6 +31,11 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.styles.luna_2003 import (
+    active_theme_and_style,
+    theme_tokens,
+    ui_font_style,
+)
 
 
 @dataclass
@@ -54,50 +59,56 @@ class TaskPaneHeader(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(28)
+        self.setFixedHeight(34)
+        color, _ui_style = active_theme_and_style(parent)
+        tok = theme_tokens(color)
+        title_fg = "#1D1D1F" if color == "apple" else "#000000"
         self.setStyleSheet(
-            """
-            TaskPaneHeader {
-                background-color: #ECE9D8;
-                border-bottom: 1px solid #7B9EBD;
-            }
-            QToolButton.tp-nav {
+            f"""
+            TaskPaneHeader {{
+                background-color: {tok.tb_a};
+                border-bottom: 1px solid {tok.tb_border};
+            }}
+            QToolButton.tp-nav {{
                 border: 1px solid transparent;
                 background: transparent;
-                border-radius: 2px;
+                border-radius: 5px;
                 padding: 2px;
-            }
-            QToolButton.tp-nav:hover:enabled {
-                background-color: #B6BDD2;
-                border: 1px solid #0A246A;
-            }
-            QToolButton.tp-nav:disabled {
+            }}
+            QToolButton.tp-nav:hover:enabled {{
+                background-color: {tok.hot_a};
+                border: 1px solid {tok.hot_border};
+            }}
+            QToolButton.tp-nav:disabled {{
                 opacity: 0.4;
-            }
-            QPushButton.tp-title {
+            }}
+            QPushButton.tp-title {{
                 border: 1px solid transparent;
                 background: transparent;
+                border-radius: 5px;
                 text-align: left;
-                padding-left: 4px;
+                padding: 2px 6px;
                 font-weight: bold;
-                font-size: 11px;
-                color: #000000;
-            }
-            QPushButton.tp-title:hover {
-                background-color: #B6BDD2;
-                border: 1px solid #0A246A;
-            }
+                font-size: 13px;
+                color: {title_fg};
+            }}
+            QPushButton.tp-title:hover {{
+                background-color: {tok.hot_a};
+                border: 1px solid {tok.hot_border};
+            }}
             """
         )
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 2, 4, 2)
-        layout.setSpacing(2)
+        layout.setContentsMargins(6, 3, 6, 3)
+        layout.setSpacing(3)
 
         # Back button
         self.btn_back = QToolButton(self)
         self.btn_back.setProperty("class", "tp-nav")
-        self.btn_back.setText("◄")
+        self.btn_back.setIcon(get_office_icon("back", size=16))
+        self.btn_back.setIconSize(QSize(16, 16))
+        self.btn_back.setFixedSize(26, 26)
         self.btn_back.setToolTip(safe_tr("后退"))
         self.btn_back.setEnabled(False)
         self.btn_back.clicked.connect(self.back_clicked)
@@ -106,7 +117,9 @@ class TaskPaneHeader(QWidget):
         # Forward button
         self.btn_fwd = QToolButton(self)
         self.btn_fwd.setProperty("class", "tp-nav")
-        self.btn_fwd.setText("►")
+        self.btn_fwd.setIcon(get_office_icon("forward", size=16))
+        self.btn_fwd.setIconSize(QSize(16, 16))
+        self.btn_fwd.setFixedSize(26, 26)
         self.btn_fwd.setToolTip(safe_tr("前进"))
         self.btn_fwd.setEnabled(False)
         self.btn_fwd.clicked.connect(self.forward_clicked)
@@ -115,7 +128,9 @@ class TaskPaneHeader(QWidget):
         # Home button
         self.btn_home = QToolButton(self)
         self.btn_home.setProperty("class", "tp-nav")
-        self.btn_home.setText("🏠")
+        self.btn_home.setIcon(get_office_icon("home", size=16))
+        self.btn_home.setIconSize(QSize(16, 16))
+        self.btn_home.setFixedSize(26, 26)
         self.btn_home.setToolTip(safe_tr("主页"))
         self.btn_home.clicked.connect(self.home_clicked)
         layout.addWidget(self.btn_home)
@@ -123,6 +138,7 @@ class TaskPaneHeader(QWidget):
         # Title Dropdown button
         self.btn_title = QPushButton(self)
         self.btn_title.setProperty("class", "tp-title")
+        self.btn_title.setFont(ui_font_style("headline"))
         self.btn_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.title_menu = QMenu(self.btn_title)
         self.btn_title.clicked.connect(self._show_title_menu)
@@ -131,7 +147,9 @@ class TaskPaneHeader(QWidget):
         # Close button
         self.btn_close = QToolButton(self)
         self.btn_close.setProperty("class", "tp-nav")
-        self.btn_close.setText("✕")
+        self.btn_close.setIcon(get_office_icon("close", size=16))
+        self.btn_close.setIconSize(QSize(16, 16))
+        self.btn_close.setFixedSize(26, 26)
         self.btn_close.setToolTip(safe_tr("关闭任务窗格"))
         self.btn_close.clicked.connect(self.close_clicked)
         layout.addWidget(self.btn_close)
@@ -169,33 +187,35 @@ class SectionHeader(QLabel):
 
     def __init__(self, text: str, parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
+        self.setFont(ui_font_style("headline"))
         self.setStyleSheet(
-            "font-weight: bold; color: #000080; margin-top: 8px; margin-bottom: 2px;"
+            "font-weight: bold; color: #1D1D1F; margin-top: 8px; margin-bottom: 2px;"
         )
 
 
 class PaneLinkButton(QPushButton):
-    """Clickable action link styled like an Office 2003 web-link."""
+    """Clickable action link styled like an Office 2003 / Apple HIG link."""
 
     def __init__(
         self, text: str, icon_key: str | None = None, parent: QWidget | None = None
     ) -> None:
         super().__init__(text, parent)
+        self.setFont(ui_font_style("body"))
         if icon_key:
-            self.setIcon(get_office_icon(icon_key))
-            self.setIconSize(QSize(16, 16))
+            self.setIcon(get_office_icon(icon_key, size=18))
+            self.setIconSize(QSize(18, 18))
         self.setStyleSheet(
             """
             QPushButton {
                 border: none;
                 background: transparent;
                 text-align: left;
-                color: #003399;
-                padding: 3px 2px;
-                font-size: 11px;
+                color: #0066CC;
+                padding: 4px 4px;
+                font-size: 13px;
             }
             QPushButton:hover {
-                color: #0000FF;
+                color: #004999;
                 text-decoration: underline;
             }
             """

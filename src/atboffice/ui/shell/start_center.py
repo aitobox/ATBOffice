@@ -17,6 +17,8 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QMouseEvent,
+    QPainter,
+    QPaintEvent,
     QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -41,7 +43,7 @@ from atboffice.core.recent_files import RecentItem
 from atboffice.ui.icons import get_office_icon, get_office_pixmap
 from atboffice.ui.shell.base_window import BaseOfficeWindow
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
-from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
+from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font_style
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +57,86 @@ APP_ICONS: dict[str, str] = {
 }
 
 
-def start_center_stylesheet(theme: str | None = "blue") -> str:
-    """Office 2003 task-pane look for the Start Center, in the colors of ``theme``."""
+def start_center_stylesheet(theme: str | None = "apple") -> str:
+    """Task-pane / Apple HIG look for the Start Center, in the colors of ``theme``."""
     t = theme_tokens(theme)
+    if t.key == "apple":
+        return """
+    #scSidebar {
+        background: #F2F2F7;
+        border-right: 1px solid #D8D8DF;
+    }
+    #scBrand { color: #1D1D1F; }
+    #scSubtitle { color: #5A5A60; }
+    QLabel[scSection="true"] {
+        color: #5A5A60;
+        font-weight: bold;
+        border-bottom: 1px solid #E5E5EA;
+        padding: 8px 0 4px 0;
+    }
+    QPushButton[scLink="true"] {
+        text-align: left;
+        padding: 6px 10px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: #1D1D1F;
+    }
+    QPushButton[scLink="true"]:hover {
+        background: #E8E8ED;
+        color: #1D1D1F;
+    }
+    QPushButton[scLink="true"]:checked {
+        background: #E6F0FA;
+        border-color: #CCE0F5;
+        color: #0066CC;
+        font-weight: bold;
+    }
+    QLabel[scTitle="true"] { color: #1D1D1F; }
+    QLabel[scMuted="true"] { color: #5A5A60; }
+    #scRecentList {
+        background: #FFFFFF;
+        border: 1px solid #D8D8DF;
+        border-radius: 10px;
+        padding: 4px;
+        outline: none;
+    }
+    #scRecentList::item {
+        border-bottom: 1px solid #EFEFF4;
+        border-radius: 6px;
+    }
+    #scRecentList::item:hover { background: #F5F5F7; }
+    #scRecentList::item:selected { background: #E6F0FA; color: #1D1D1F; }
+    #scThumb { border: 1px solid #D8D8DF; border-radius: 4px; background: #FFFFFF; }
+    QPushButton#scRemove {
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: #5A5A60;
+        font-size: 16px;
+        padding: 0px;
+        min-height: 0px;
+    }
+    QPushButton#scRemove:hover {
+        border-color: #F5C2C2;
+        background: #FDECEC;
+        color: #C81E1E;
+    }
+    TemplateCard {
+        background: #FFFFFF;
+        border: 1px solid #D8D8DF;
+        border-radius: 10px;
+    }
+    TemplateCard:hover {
+        background: #F5F9FF;
+        border: 1px solid #0066CC;
+    }
+    #recoveryBox {
+        background: #FFFBE6;
+        border: 1px solid #E5D48B;
+        border-radius: 8px;
+    }
+    """
     return f"""
     #scSidebar {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.tb_a}, stop:1 {t.tb_b});
@@ -69,13 +148,13 @@ def start_center_stylesheet(theme: str | None = "blue") -> str:
         color: {t.grip};
         font-weight: bold;
         border-bottom: 1px solid {t.tb_c};
-        padding: 6px 0 2px 0;
+        padding: 6px 0 3px 0;
     }}
     QPushButton[scLink="true"] {{
         text-align: left;
-        padding: 4px 6px;
+        padding: 5px 8px;
         border: 1px solid transparent;
-        border-radius: 2px;
+        border-radius: 6px;
         background: transparent;
         color: #0033CC;
     }}
@@ -95,6 +174,7 @@ def start_center_stylesheet(theme: str | None = "blue") -> str:
     #scRecentList {{
         background: #FFFFFF;
         border: 1px solid {t.tb_border};
+        border-radius: 6px;
         outline: none;
     }}
     #scRecentList::item {{ border-bottom: 1px solid #E4E8F0; }}
@@ -103,10 +183,12 @@ def start_center_stylesheet(theme: str | None = "blue") -> str:
     #scThumb {{ border: 1px solid #A0A0A0; background: #FFFFFF; }}
     QPushButton#scRemove {{
         border: 1px solid transparent;
-        border-radius: 2px;
+        border-radius: 6px;
         background: transparent;
-        color: #707070;
-        font-size: 14px;
+        color: #5A5A60;
+        font-size: 16px;
+        padding: 0px;
+        min-height: 0px;
     }}
     QPushButton#scRemove:hover {{
         border-color: {t.hot_border};
@@ -116,7 +198,7 @@ def start_center_stylesheet(theme: str | None = "blue") -> str:
     TemplateCard {{
         background: #FFFFFF;
         border: 1px solid {t.tb_edge};
-        border-radius: 2px;
+        border-radius: 6px;
     }}
     TemplateCard:hover {{
         background: {t.hot_a};
@@ -125,8 +207,23 @@ def start_center_stylesheet(theme: str | None = "blue") -> str:
     #recoveryBox {{
         background: #FFFFE1;
         border: 1px solid #ACA899;
+        border-radius: 6px;
     }}
     """
+
+
+class _ElidedMetaLabel(QLabel):
+    """Single-line label that paints middle-elided text while preserving full ``text()``."""
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        elided = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideMiddle, max(0, self.width() - 2)
+        )
+        painter.setFont(self.font())
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(self.rect(), int(self.alignment() | Qt.AlignmentFlag.AlignVCenter), elided)
+        painter.end()
 
 
 class RecentItemWidget(QWidget):
@@ -147,14 +244,14 @@ class RecentItemWidget(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(12)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(14)
 
         # Editor icon, replaced by the document's thumbnail when there is one
         icon_name = APP_ICONS.get(self.item.app, APP_ICONS["generic"])
         self.lbl_icon = QLabel(self)
-        self.lbl_icon.setPixmap(get_office_pixmap(icon_name, 32))
-        self.lbl_icon.setFixedWidth(34)
+        self.lbl_icon.setPixmap(get_office_pixmap(icon_name, 36, dpr=2.0))
+        self.lbl_icon.setFixedWidth(40)
         self.has_thumbnail = False
         if self.thumbnail is not None and self.thumbnail.exists():
             pix = QPixmap(str(self.thumbnail))
@@ -175,11 +272,10 @@ class RecentItemWidget(QWidget):
 
         # Text column (Title + path & time meta)
         text_col = QVBoxLayout()
-        text_col.setSpacing(2)
+        text_col.setSpacing(3)
 
         self.lbl_title = QLabel(self.item.title, self)
-        title_font = ui_font(10, bold=True)
-        self.lbl_title.setFont(title_font)
+        self.lbl_title.setFont(ui_font_style("headline"))
         text_col.addWidget(self.lbl_title)
 
         meta_parts: list[str] = []
@@ -200,8 +296,8 @@ class RecentItemWidget(QWidget):
 
         meta_parts.append(str(self.item.path.parent))
 
-        self.lbl_meta = QLabel(" · ".join(meta_parts), self)
-        self.lbl_meta.setFont(ui_font(8.5))
+        self.lbl_meta = _ElidedMetaLabel(" · ".join(meta_parts), self)
+        self.lbl_meta.setFont(ui_font_style("caption"))
         self.lbl_meta.setProperty("scMuted", True)
         text_col.addWidget(self.lbl_meta)
 
@@ -210,7 +306,7 @@ class RecentItemWidget(QWidget):
         # Remove button
         self.btn_remove = QPushButton("×", self)
         self.btn_remove.setObjectName("scRemove")
-        self.btn_remove.setFixedSize(22, 22)
+        self.btn_remove.setFixedSize(28, 28)
         self.btn_remove.setToolTip(safe_tr("从历史列表中移除"))
         self.btn_remove.clicked.connect(lambda: self.on_remove(self.item.path))
         layout.addWidget(self.btn_remove)
@@ -258,31 +354,32 @@ class TemplateCard(QFrame):
         self.template_id = template_id
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(168, 148)
+        self.setFixedSize(200, 186)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 12, 10, 10)
-        layout.setSpacing(4)
+        layout.setContentsMargins(12, 12, 12, 10)
+        layout.setSpacing(6)
         layout.addStretch(1)
 
         # Icon: ``icon_text`` names a vector icon (an editor's, by default)
         self.lbl_icon = QLabel(self)
-        self.lbl_icon.setPixmap(get_office_pixmap(icon_text, 32))
+        self.lbl_icon.setPixmap(get_office_pixmap(icon_text, 40, dpr=2.0))
         self.lbl_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.lbl_icon)
 
         # Title
         self.lbl_title = QLabel(title, self)
-        self.lbl_title.setFont(ui_font(9, bold=True))
+        self.lbl_title.setFont(ui_font_style("headline"))
         self.lbl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_title.setWordWrap(True)
         layout.addWidget(self.lbl_title)
 
         # Subtitle
         self.lbl_subtitle = QLabel(subtitle, self)
-        self.lbl_subtitle.setFont(ui_font(8))
+        self.lbl_subtitle.setFont(ui_font_style("caption"))
+        self.lbl_subtitle.setMinimumHeight(64)
         self.lbl_subtitle.setProperty("scMuted", True)
-        self.lbl_subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_subtitle.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         self.lbl_subtitle.setWordWrap(True)
         layout.addWidget(self.lbl_subtitle)
         layout.addStretch(1)
@@ -301,8 +398,8 @@ class StartCenterWindow(BaseOfficeWindow):
         self.app_name = "ATBOffice"
         self.app_type = "start_center"
         super().__init__(parent)
-        self.resize(1000, 680)
-        self.setMinimumSize(800, 520)
+        self.resize(1080, 720)
+        self.setMinimumSize(860, 560)
 
         self.setAcceptDrops(True)
 
@@ -352,34 +449,38 @@ class StartCenterWindow(BaseOfficeWindow):
         """Create the left task pane: new documents, open, views and utilities."""
         sidebar = QFrame(self)
         sidebar.setObjectName("scSidebar")
-        sidebar.setFixedWidth(232)
+        sidebar.setFixedWidth(252)
 
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(14, 18, 14, 14)
-        layout.setSpacing(4)
+        layout.setContentsMargins(16, 20, 16, 16)
+        layout.setSpacing(5)
 
         # Brand header
         self.lbl_brand_title = QLabel("ATBOffice", sidebar)
         self.lbl_brand_title.setObjectName("scBrand")
-        self.lbl_brand_title.setFont(ui_font(16, bold=True))
+        self.lbl_brand_title.setFont(ui_font_style("large_title"))
         layout.addWidget(self.lbl_brand_title)
 
         self.lbl_brand_subtitle = QLabel(sidebar)
         self.lbl_brand_subtitle.setObjectName("scSubtitle")
+        self.lbl_brand_subtitle.setFont(ui_font_style("subheadline"))
         layout.addWidget(self.lbl_brand_subtitle)
         layout.addSpacing(8)
 
         def section() -> QLabel:
             label = QLabel(sidebar)
             label.setProperty("scSection", True)
+            label.setFont(ui_font_style("caption", bold=True))
             layout.addWidget(label)
             return label
 
         def link(icon: str, slot: Callable[[], Any], *, checkable: bool = False) -> QPushButton:
             btn = QPushButton(sidebar)
             btn.setProperty("scLink", True)
-            btn.setIcon(get_office_icon(icon))
-            btn.setIconSize(QSize(16, 16))
+            btn.setIcon(get_office_icon(icon, size=20))
+            btn.setIconSize(QSize(20, 20))
+            btn.setMinimumHeight(34)
+            btn.setFont(ui_font_style("body"))
             btn.setCheckable(checkable)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(slot)
@@ -430,13 +531,14 @@ class StartCenterWindow(BaseOfficeWindow):
         top_bar.setSpacing(12)
 
         self.lbl_recent_title = QLabel(safe_tr("最近打开的文档"), page)
-        self.lbl_recent_title.setFont(ui_font(14, bold=True))
+        self.lbl_recent_title.setFont(ui_font_style("title"))
         self.lbl_recent_title.setProperty("scTitle", True)
         top_bar.addWidget(self.lbl_recent_title)
 
         top_bar.addStretch(1)
 
         self.btn_clear_recent = QPushButton(safe_tr("清空历史"), page)
+        self.btn_clear_recent.setFont(ui_font_style("body"))
         self.btn_clear_recent.clicked.connect(self._on_clear_recent_clicked)
         top_bar.addWidget(self.btn_clear_recent)
 
@@ -450,12 +552,12 @@ class StartCenterWindow(BaseOfficeWindow):
         empty_layout.setSpacing(12)
 
         lbl_empty_icon = QLabel(self.empty_state_widget)
-        lbl_empty_icon.setPixmap(get_office_pixmap("open", 48))
+        lbl_empty_icon.setPixmap(get_office_pixmap("open", 48, dpr=2.0))
         lbl_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(lbl_empty_icon)
 
         self.lbl_empty_main = QLabel(safe_tr("暂无最近打开的文档"), self.empty_state_widget)
-        self.lbl_empty_main.setFont(ui_font(12, bold=True))
+        self.lbl_empty_main.setFont(ui_font_style("title"))
         self.lbl_empty_main.setProperty("scTitle", True)
         self.lbl_empty_main.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(self.lbl_empty_main)
@@ -464,6 +566,7 @@ class StartCenterWindow(BaseOfficeWindow):
             safe_tr("拖拽文件到此处，或点击左侧“打开本地文件”开始工作。"),
             self.empty_state_widget,
         )
+        self.lbl_empty_desc.setFont(ui_font_style("body"))
         self.lbl_empty_desc.setProperty("scMuted", True)
         self.lbl_empty_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(self.lbl_empty_desc)
@@ -482,7 +585,7 @@ class StartCenterWindow(BaseOfficeWindow):
         rec_layout = QVBoxLayout(self.recovery_box)
         rec_layout.setContentsMargins(12, 8, 12, 8)
         self.lbl_recovery_title = QLabel(self.recovery_box)
-        self.lbl_recovery_title.setFont(ui_font(9, bold=True))
+        self.lbl_recovery_title.setFont(ui_font_style("headline"))
         rec_layout.addWidget(self.lbl_recovery_title)
         self.recovery_rows = QVBoxLayout()
         rec_layout.addLayout(self.recovery_rows)
@@ -499,7 +602,7 @@ class StartCenterWindow(BaseOfficeWindow):
         layout.setSpacing(16)
 
         self.lbl_templates_title = QLabel(safe_tr("模板库与新建"), page)
-        self.lbl_templates_title.setFont(ui_font(14, bold=True))
+        self.lbl_templates_title.setFont(ui_font_style("title"))
         self.lbl_templates_title.setProperty("scTitle", True)
         layout.addWidget(self.lbl_templates_title)
 
@@ -601,6 +704,7 @@ class StartCenterWindow(BaseOfficeWindow):
             "open",
             "close",
             "tools_options",
+            "theme_apple",
             "theme_luna_blue",
             "theme_luna_silver",
             "theme_luna_olive",
@@ -940,7 +1044,7 @@ class StartCenterWindow(BaseOfficeWindow):
                 parent=self.recent_list_widget,
                 thumbnail=thumb,
             )
-            list_item.setSizeHint(QSize(0, 66 if item_widget.has_thumbnail else 56))
+            list_item.setSizeHint(QSize(0, 72 if item_widget.has_thumbnail else 64))
             self.recent_list_widget.setItemWidget(list_item, item_widget)
 
     def retranslate_ui(self) -> None:

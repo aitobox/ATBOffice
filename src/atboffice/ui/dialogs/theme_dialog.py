@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -28,6 +28,7 @@ from atboffice.ui.styles.luna_2003 import (
     normalize_ui_style,
     read_saved_theme_and_style,
     theme_tokens,
+    ui_font_style,
 )
 
 
@@ -37,7 +38,8 @@ class ThemePreviewCanvas(QWidget):
     def __init__(self, theme_key: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.theme_key = theme_key
-        self.setFixedHeight(54)
+        self.setFixedHeight(40)
+        self.setSizePolicy(self.sizePolicy().horizontalPolicy(), self.sizePolicy().Policy.Fixed)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
@@ -94,7 +96,7 @@ class ThemeCard(QFrame):
         self.setMinimumWidth(185)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(6)
 
         # Preview Swatch
@@ -105,26 +107,25 @@ class ThemeCard(QFrame):
         hdr = QHBoxLayout()
         hdr.setSpacing(4)
         self.lbl_title = QLabel(title, self)
-        title_font = QFont()
-        title_font.setPointSize(11)
-        title_font.setBold(True)
-        self.lbl_title.setFont(title_font)
-        self.lbl_title.setStyleSheet("color: #0F172A;")
+        self.lbl_title.setFont(ui_font_style("headline"))
+        self.lbl_title.setStyleSheet("color: #1D1D1F;")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
         self.lbl_badge = QLabel("", self)
+        self.lbl_badge.setFont(ui_font_style("caption", bold=True))
         hdr.addWidget(self.lbl_badge)
         layout.addLayout(hdr)
 
         # Description
         self.lbl_desc = QLabel(description, self)
         self.lbl_desc.setWordWrap(True)
-        desc_font = QFont()
-        desc_font.setPointSize(9)
-        self.lbl_desc.setFont(desc_font)
-        self.lbl_desc.setStyleSheet("color: #64748B;")
+        self.lbl_desc.setMinimumHeight(62)
+        self.lbl_desc.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.lbl_desc.setFont(ui_font_style("subheadline"))
+        self.lbl_desc.setStyleSheet("color: #5A5A60;")
         layout.addWidget(self.lbl_desc)
+        layout.addStretch(1)
 
         self._update_style()
 
@@ -136,15 +137,15 @@ class ThemeCard(QFrame):
     def _update_style(self) -> None:
         if self.is_selected:
             self.setStyleSheet(
-                "ThemeCard { background: #F0F7FF; border: 2px solid #0284C7; border-radius: 6px; }"
+                "ThemeCard { background: #E6F0FA; border: 2px solid #0066CC; border-radius: 8px; }"
             )
             self.lbl_badge.setText("✓ " + safe_tr("当前"))
-            self.lbl_badge.setStyleSheet("color: #0284C7; font-weight: bold; font-size: 10px;")
+            self.lbl_badge.setStyleSheet("color: #0066CC; font-weight: bold;")
         else:
             self.setStyleSheet(
-                "ThemeCard { background: #FFFFFF; border: 1px solid #CBD5E1; "
-                "border-radius: 6px; }"
-                "ThemeCard:hover { border: 1px solid #38BDF8; background: #F8FAFC; }"
+                "ThemeCard { background: #FFFFFF; border: 1px solid #D8D8DF; "
+                "border-radius: 8px; }"
+                "ThemeCard:hover { border: 1px solid #0066CC; background: #F5F9FF; }"
             )
             self.lbl_badge.setText("")
 
@@ -175,24 +176,23 @@ class ThemeDialog(QDialog):
         self.retranslate_ui()
 
     def _build_ui(self) -> None:
-        self.resize(700, 560)
-        self.setMinimumSize(620, 500)
+        self.resize(960, 790)
+        self.setMinimumSize(880, 740)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(14)
 
         # Header description
         self.lbl_header = QLabel(
             safe_tr("自由组合配色方案与界面样式，点击任意卡片可即时预览所有打开窗口的效果。"),
             self,
         )
+        self.lbl_header.setFont(ui_font_style("body"))
         self.lbl_header.setWordWrap(True)
         root.addWidget(self.lbl_header)
 
-        section_font = QFont()
-        section_font.setPointSize(10)
-        section_font.setBold(True)
+        section_font = ui_font_style("headline")
 
         # Section 1: Color Themes (5 cards in a 3x2 grid)
         self.lbl_classic_section = QLabel(safe_tr("配色方案"), self)
@@ -210,6 +210,8 @@ class ThemeDialog(QDialog):
                 card.set_selected(True)
             self.color_cards[t_key] = card
             grid.addWidget(card, r, c)
+        for c in range(3):
+            grid.setColumnStretch(c, 1)
 
         root.addLayout(grid)
 
@@ -413,7 +415,8 @@ class SuiteThemePreviewCanvas(QWidget):
         self.theme_key = theme_key
         self.layout_type = layout_type
         self.color_theme = normalize_color_theme(color_theme)
-        self.setFixedHeight(75)
+        self.setFixedHeight(68)
+        self.setSizePolicy(self.sizePolicy().horizontalPolicy(), self.sizePolicy().Policy.Fixed)
 
     def set_color_theme(self, color_theme: str) -> None:
         """Update the preview palette color dynamically and repaint."""
@@ -435,18 +438,23 @@ class SuiteThemePreviewCanvas(QWidget):
         status_bg = QColor(tok.status_bg)
         accent = QColor(tok.highlight)
         border_col = QColor(tok.tb_border)
+        label_col = QColor("#5A5A60" if self.color_theme == "apple" else tok.grip)
 
         # Background canvas
         painter.fillRect(0, 0, w, h, canvas_bg)
 
+        preview_font = painter.font()
+        preview_font.setPointSize(9)
+        painter.setFont(preview_font)
+
         if self.layout_type == "ribbon" or self.theme_key in ("ribbon", "paper2016"):
             # Tab bar
-            painter.fillRect(0, 0, w, 12, menu_bg)
-            painter.fillRect(35, 1, 35, 11, QColor("#FFFFFF"))
-            painter.setPen(border_col)
+            painter.fillRect(0, 0, w, 13, menu_bg)
+            painter.fillRect(36, 1, 38, 12, QColor("#FFFFFF"))
+            painter.setPen(label_col)
             painter.drawText(6, 10, "File")
-            painter.drawText(40, 10, "Home")
-            painter.drawText(75, 10, "Insert")
+            painter.drawText(41, 10, "Home")
+            painter.drawText(80, 10, "Insert")
 
             # Ribbon panel
             painter.fillRect(0, 12, w, 22, QColor("#FFFFFF"))
@@ -467,10 +475,11 @@ class SuiteThemePreviewCanvas(QWidget):
         else:
             # Menu bar
             painter.fillRect(0, 0, w, 12, menu_bg)
-            painter.setPen(border_col)
+            painter.setPen(label_col)
             painter.drawText(6, 10, "File")
-            painter.drawText(34, 10, "Edit")
-            painter.drawText(62, 10, "View")
+            painter.drawText(36, 10, "Edit")
+            painter.drawText(68, 10, "View")
+            painter.setPen(border_col)
 
             # Toolbar
             if self.theme_key == "classic":
@@ -550,25 +559,25 @@ class SuiteThemeCard(QFrame):
         hdr = QHBoxLayout()
         hdr.setSpacing(4)
         self.lbl_title = QLabel(title, self)
-        title_font = QFont()
-        title_font.setPointSize(11)
-        title_font.setBold(True)
-        self.lbl_title.setFont(title_font)
-        self.lbl_title.setStyleSheet("color: #0F172A;")
+        self.lbl_title.setFont(ui_font_style("headline"))
+        self.lbl_title.setStyleSheet("color: #1D1D1F;")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
         self.lbl_badge = QLabel("", self)
+        self.lbl_badge.setFont(ui_font_style("caption", bold=True))
         hdr.addWidget(self.lbl_badge)
         layout.addLayout(hdr)
 
+        # SuiteThemeCard description
         self.lbl_desc = QLabel(description, self)
         self.lbl_desc.setWordWrap(True)
-        desc_font = QFont()
-        desc_font.setPointSize(9)
-        self.lbl_desc.setFont(desc_font)
-        self.lbl_desc.setStyleSheet("color: #64748B;")
+        self.lbl_desc.setMinimumHeight(62)
+        self.lbl_desc.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.lbl_desc.setFont(ui_font_style("subheadline"))
+        self.lbl_desc.setStyleSheet("color: #5A5A60;")
         layout.addWidget(self.lbl_desc)
+        layout.addStretch(1)
 
         self._update_style()
 
@@ -579,16 +588,16 @@ class SuiteThemeCard(QFrame):
     def _update_style(self) -> None:
         if self.is_selected:
             self.setStyleSheet(
-                "SuiteThemeCard { background: #F0F7FF; border: 2px solid #0284C7; "
-                "border-radius: 6px; }"
+                "SuiteThemeCard { background: #E6F0FA; border: 2px solid #0066CC; "
+                "border-radius: 8px; }"
             )
             self.lbl_badge.setText("✓ " + safe_tr("当前"))
-            self.lbl_badge.setStyleSheet("color: #0284C7; font-weight: bold; font-size: 10px;")
+            self.lbl_badge.setStyleSheet("color: #0066CC; font-weight: bold;")
         else:
             self.setStyleSheet(
-                "SuiteThemeCard { background: #FFFFFF; border: 1px solid #CBD5E1; "
-                "border-radius: 6px; }"
-                "SuiteThemeCard:hover { border: 1px solid #38BDF8; background: #F8FAFC; }"
+                "SuiteThemeCard { background: #FFFFFF; border: 1px solid #D8D8DF; "
+                "border-radius: 8px; }"
+                "SuiteThemeCard:hover { border: 1px solid #0066CC; background: #F5F9FF; }"
             )
             self.lbl_badge.setText("")
 

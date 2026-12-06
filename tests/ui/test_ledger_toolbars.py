@@ -103,6 +103,7 @@ def test_special_widgets_and_combos(qtbot) -> None:
 def test_contextual_toolbar_visibility(qtbot) -> None:
     win = LedgerWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # By default, standard and formatting are visible; contextual toolbars are hidden
@@ -170,6 +171,7 @@ def test_context_menu_toggle_persists_across_context_updates(qtbot) -> None:
     """Toggling toolbars from Qt's context menu updates toolbar_modes."""
     win = LedgerWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     std_tb = win.toolbars["standard"]

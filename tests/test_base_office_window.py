@@ -43,13 +43,15 @@ def test_base_office_window_close_signal(qtbot) -> None:
 def test_base_office_window_theme_application(qtbot) -> None:
     win = BaseOfficeWindow()
     qtbot.addWidget(win)
-    assert win.current_theme == "blue"
+    assert win.current_theme == "apple"
 
     win.apply_theme("silver")
     assert win.current_theme == "silver"
-    # Re-apply blue
+    # Re-apply apple and blue
     win.apply_theme("blue")
     assert win.current_theme == "blue"
+    win.apply_theme("apple")
+    assert win.current_theme == "apple"
 
 
 def test_base_office_window_maybe_save_prompt_unmodified(qtbot) -> None:

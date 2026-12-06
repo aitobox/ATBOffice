@@ -247,12 +247,18 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignLeft",
                                 "alignCenter",
                                 "alignRight",
-                                "|",
-                                "decIndent",
-                                "incIndent",
                             )
                         ),
-                        RibbonItemSpec(cmd="mergeCenter", size="medium", label="合并及居中"),
+                        RibbonItemSpec(
+                            row=(
+                                "decIndent",
+                                "incIndent",
+                                "|",
+                                RibbonItemSpec(
+                                    cmd="mergeCenter", size="medium", label="合并及居中"
+                                ),
+                            )
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(

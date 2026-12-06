@@ -54,7 +54,8 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     # Check defaults
     assert settings.get_value("general/recent_files_limit") == 20
     assert settings.get_value("save/auto_save_interval") == 10
-    assert settings.get_value("theme/active_theme") == "blue"
+    assert settings.get_value("theme/active_theme") == "apple"
+    assert settings.get_value("theme/ui_style") == "ribbon"
     assert settings.get_value("edit/show_gridlines") is True
 
     # Mutate values
@@ -72,7 +73,8 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     settings.reset_defaults()
     assert settings.get_value("general/recent_files_limit") == 20
     assert settings.get_value("save/auto_save_interval") == 10
-    assert settings.get_value("theme/active_theme") == "blue"
+    assert settings.get_value("theme/active_theme") == "apple"
+    assert settings.get_value("theme/ui_style") == "ribbon"
     assert settings.get_value("edit/show_gridlines") is True
 
 
@@ -164,29 +166,29 @@ def test_options_dialog_language_change_triggers_retranslate(qapp):
 
 
 def test_theme_dialog_cards_and_selection(qtbot):
-    """Verify ThemeDialog orthogonal color (5) and UI style (3) selection and revert."""
+    """Verify ThemeDialog orthogonal color (6) and UI style (3) selection and revert."""
     theme_dialog = ThemeDialog()
     qtbot.addWidget(theme_dialog)
-    assert len(theme_dialog.color_cards) == 5
-    for key in ("blue", "silver", "olive", "classic", "paper"):
+    assert len(theme_dialog.color_cards) == 6
+    for key in ("apple", "blue", "silver", "olive", "classic", "paper"):
         assert key in theme_dialog.color_cards
     assert len(theme_dialog.style_cards) == 3
     for skey in ("classic", "paper", "ribbon"):
         assert skey in theme_dialog.style_cards
 
-    # Select silver color while keeping classic style
+    # Select silver color while keeping ribbon style
     theme_dialog._on_color_selected("silver")
     assert theme_dialog.selected_theme == "silver"
-    assert theme_dialog.selected_style == "classic"
+    assert theme_dialog.selected_style == "ribbon"
     assert theme_dialog.color_cards["silver"].is_selected
-    assert theme_dialog.style_cards["classic"].is_selected
+    assert theme_dialog.style_cards["ribbon"].is_selected
     assert theme_dialog.style_cards["ribbon"].preview.color_theme == "silver"
     assert get_app_settings().get_value("theme/active_theme") == "silver"
-    assert get_app_settings().get_value("theme/ui_style") == "classic"
+    assert get_app_settings().get_value("theme/ui_style") == "ribbon"
 
     # Toggle live preview off reverts active theme until accepted
     theme_dialog.chk_live_preview.setChecked(False)
-    assert get_app_settings().get_value("theme/active_theme") == "blue"
+    assert get_app_settings().get_value("theme/active_theme") == "apple"
     theme_dialog.chk_live_preview.setChecked(True)
     assert get_app_settings().get_value("theme/active_theme") == "silver"
 

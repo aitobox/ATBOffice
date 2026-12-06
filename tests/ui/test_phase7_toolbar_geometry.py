@@ -170,19 +170,19 @@ def test_toolbar_button_geometry_calibration(qtbot) -> None:
     sep = OfficeToolBarSeparator(tb)
     assert sep.sizeHint().width() == 4, "Separator must be 4px wide"
 
-    # 3. Standard button heights: target is 22px, deviation <= 2px (20px to 24px)
+    # 3. Standard button heights: HIG macOS control target is 28px, deviation <= 2px (26px to 30px)
     h_split = split_btn.sizeHint().height()
     h_drop = drop_btn.sizeHint().height()
     h_color = color_btn.sizeHint().height()
-    assert abs(h_split - 22) <= 2, f"Split button height {h_split} must be ~22px"
-    assert abs(h_drop - 22) <= 2, f"Drop button height {h_drop} must be ~22px"
-    assert abs(h_color - 22) <= 2, f"Color button height {h_color} must be ~22px"
+    assert abs(h_split - 28) <= 2, f"Split button height {h_split} must be ~28px"
+    assert abs(h_drop - 28) <= 2, f"Drop button height {h_drop} must be ~28px"
+    assert abs(h_color - 28) <= 2, f"Color button height {h_color} must be ~28px"
 
-    # 4. Split button width: target ~34px (32px to 36px)
+    # 4. Split button width: target ~40px (38px to 42px)
     w_split = split_btn.sizeHint().width()
     w_color = color_btn.sizeHint().width()
-    assert abs(w_split - 34) <= 2, f"Split button width {w_split} must be ~34px"
-    assert abs(w_color - 34) <= 2, f"Color button width {w_color} must be ~34px"
+    assert abs(w_split - 40) <= 2, f"Split button width {w_split} must be ~40px"
+    assert abs(w_color - 40) <= 2, f"Color button width {w_color} must be ~40px"
 
 
 def test_dynamic_enabled_synchronization(qtbot) -> None:
@@ -216,6 +216,7 @@ def test_multi_resolution_and_overflow(qtbot) -> None:
     """Toolbars must remain fully operable under 1440x900 and 1024x768 overflow scenarios."""
     win = QuireWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
 
     # 1. 1440x900 scene
     win.resize(1440, 900)
