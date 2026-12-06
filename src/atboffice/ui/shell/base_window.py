@@ -321,6 +321,8 @@ class BaseOfficeWindow(QMainWindow):
                 ("theme_luna_silver", "silver"),
                 ("theme_luna_olive", "olive"),
                 ("theme_classic", "classic"),
+                ("theme_paper", "paper"),
+                ("theme_paper2016", "paper2016"),
             ]:
                 if act_name in self.menu_bar.action_map:
                     self.menu_bar.action_map[act_name].setChecked(self.current_theme == t_val)

@@ -402,56 +402,57 @@ def test_options_dialog_system_fonts_and_ui_scale(qtbot):
 
 
 def test_suite_theme_dialog_cards_and_switching(qtbot):
-    """Verify SuiteThemeDialog 3-card gallery and theme switching."""
+    """Verify unified SuiteThemeDialog/ThemeDialog 6-card gallery and theme switching."""
     from atboffice.core.settings import get_app_settings
     from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
 
+    assert SuiteThemeDialog is ThemeDialog
     settings = get_app_settings()
     prev_theme = settings.get_value("theme/active_theme", "blue")
     try:
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
 
-        # Must contain exactly the 3 VibeOffice suite looks
-        assert len(dlg.cards) == 3
-        for key in ("classic", "paper", "paper2016"):
+        # Must contain all 6 unified application themes
+        assert len(dlg.cards) == 6
+        for key in ("blue", "silver", "olive", "classic", "paper", "paper2016"):
             assert key in dlg.cards
             assert dlg.cards[key].preview is not None
             assert dlg.cards[key].lbl_title.text() != ""
 
-        # Select Paper
-        if hasattr(dlg.cards["paper"], "click"):
-            dlg.cards["paper"].click()
-        else:
-            dlg._on_card_selected("paper")
+        # Select Paper (live preview updates active theme)
+        dlg._on_card_selected("paper")
         assert dlg.selected_theme == "paper"
         assert dlg.cards["paper"].is_selected is True
-        assert dlg.cards["classic"].is_selected is False
+        assert dlg.cards["blue"].is_selected is False
         assert settings.get_value("theme/active_theme") == "paper"
 
-        # Select Paper 2016 Ribbon
+        # Select Paper 2016 Ribbon and accept
         dlg._on_card_selected("paper2016")
         assert dlg.selected_theme == "paper2016"
         assert dlg.cards["paper2016"].is_selected is True
+        dlg._on_accept()
         assert settings.get_value("theme/active_theme") == "paper2016"
 
-        # Verify ThemeDialog(mode="suite") also produces 3 cards
+        # Verify ThemeDialog(mode="suite") also produces the unified 6-card dialog
+        # and reverts on reject.
         suite_dlg = ThemeDialog(mode="suite")
         qtbot.addWidget(suite_dlg)
-        assert len(suite_dlg.cards) == 3
+        assert len(suite_dlg.cards) == 6
+        suite_dlg._on_card_selected("olive")
+        suite_dlg._on_reject()
+        assert settings.get_value("theme/active_theme") == "paper2016"
     finally:
         settings.set_value("theme/active_theme", prev_theme)
 
 
 def test_suite_classic_card_applies_luna_blue_not_windows_classic(qtbot):
-    """The "Classic" suite card ("classic blue toolbars") must apply Luna blue.
-
-    Regression: it stored the "classic" key, which is the grey Windows 2000 look.
-    Since editor windows started honouring the saved theme (v0.6.0), every window
-    opened grey after picking "Classic".
-    """
+    """Verify distinct Luna Blue vs Windows Classic cards and legacy suite_card_theme helper."""
     from atboffice.core.settings import get_app_settings
-    from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
+    from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, suite_card_theme
+
+    assert suite_card_theme("classic", "paper") == "blue"
+    assert suite_card_theme("classic", "silver") == "silver"
 
     settings = get_app_settings()
     prev_theme = settings.get_value("theme/active_theme", "blue")
@@ -459,24 +460,17 @@ def test_suite_classic_card_applies_luna_blue_not_windows_classic(qtbot):
         settings.set_value("theme/active_theme", "paper")
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
-        dlg._on_card_selected("classic")
-        assert dlg.cards["classic"].is_selected is True
+
+        dlg._on_card_selected("blue")
+        assert dlg.cards["blue"].is_selected is True
+        assert dlg.cards["classic"].is_selected is False
         assert settings.get_value("theme/active_theme") == "blue"
 
-        # A Luna variant picked elsewhere (silver/olive) is kept by the Classic card.
-        settings.set_value("theme/active_theme", "silver")
-        dlg = SuiteThemeDialog()
-        qtbot.addWidget(dlg)
-        assert dlg.cards["classic"].is_selected is True
         dlg._on_card_selected("classic")
-        assert settings.get_value("theme/active_theme") == "silver"
-
-        settings.set_value("theme/active_theme", "paper")
-        suite_dlg = ThemeDialog(mode="suite")
-        qtbot.addWidget(suite_dlg)
-        suite_dlg._on_card_selected("classic")
-        suite_dlg._on_accept()
-        assert settings.get_value("theme/active_theme") == "blue"
+        assert dlg.cards["classic"].is_selected is True
+        assert settings.get_value("theme/active_theme") == "classic"
+        dlg._on_reject()
+        assert settings.get_value("theme/active_theme") == "paper"
     finally:
         settings.set_value("theme/active_theme", prev_theme)
 

@@ -195,7 +195,7 @@ class OptionsDialog(QDialog):
         self.grp_theme_view = QGroupBox(safe_tr("外观与主题"), self.tab_view)
         theme_layout = QHBoxLayout(self.grp_theme_view)
         self.lbl_theme_desc = QLabel(
-            safe_tr("ATBOffice 包含 4 款经典 Office 2003 质感外观配色。"),
+            safe_tr("ATBOffice 提供经典 Office 2003、Windows 经典及现代纸张与功能区外观主题。"),
             self.grp_theme_view,
         )
         theme_layout.addWidget(self.lbl_theme_desc)
@@ -514,7 +514,9 @@ class OptionsDialog(QDialog):
         self.lbl_status_timeout.setText(safe_tr("状态栏提示显示时间："))
         self.chk_pane_follows.setText(safe_tr("选中对象时任务窗格自动跟随"))
         self.grp_theme_view.setTitle(safe_tr("外观与主题"))
-        self.lbl_theme_desc.setText(safe_tr("ATBOffice 包含 4 款经典 Office 2003 质感外观配色。"))
+        self.lbl_theme_desc.setText(
+            safe_tr("ATBOffice 提供经典 Office 2003、Windows 经典及现代纸张与功能区外观主题。")
+        )
         self.btn_open_theme_dialog.setText(safe_tr("打开主题选择器…"))
 
         # Edit

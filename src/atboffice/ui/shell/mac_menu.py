@@ -397,6 +397,10 @@ class MacMenuBar(QMenuBar):
             menu_theme, "theme_luna_olive", "theme_luna_olive", checkable=True, checked=False
         )
         self._reg_act(menu_theme, "theme_classic", "theme_classic", checkable=True, checked=False)
+        self._reg_act(menu_theme, "theme_paper", "theme_paper", checkable=True, checked=False)
+        self._reg_act(
+            menu_theme, "theme_paper2016", "theme_paper2016", checkable=True, checked=False
+        )
         menu_theme.addSeparator()
         self._reg_act(menu_theme, "theme_selector", "theme_selector")
 
@@ -634,13 +638,19 @@ class MacMenuBar(QMenuBar):
         connect_if("view_zoom_reset", "zoom_reset")
 
         if hasattr(window, "set_theme"):
-            for action_key, theme in (
+            theme_actions = (
                 ("theme_luna_blue", "blue"),
                 ("theme_luna_silver", "silver"),
                 ("theme_luna_olive", "olive"),
                 ("theme_classic", "classic"),
-            ):
+                ("theme_paper", "paper"),
+                ("theme_paper2016", "paper2016"),
+            )
+            cur_theme = getattr(window, "current_theme", None)
+            for action_key, theme in theme_actions:
                 bind_default(action_key, lambda w=window, t=theme: w.set_theme(t))
+                if isinstance(cur_theme, str) and action_key in self.action_map:
+                    self.action_map[action_key].setChecked(cur_theme == theme)
 
         connect_if("theme_selector", "show_theme_dialog")
 
@@ -846,6 +856,14 @@ class MacMenuBar(QMenuBar):
             "theme_classic": (
                 safe_tr("Windows 经典"),
                 safe_tr("切换为经典 Windows 灰阶视觉风格"),
+            ),
+            "theme_paper": (
+                safe_tr("纸张"),
+                safe_tr("切换为温暖纸张风格与经典工具栏"),
+            ),
+            "theme_paper2016": (
+                safe_tr("纸张 2016 功能区"),
+                safe_tr("切换为纸张配色与选项卡式功能区布局"),
             ),
             "theme_selector": (
                 safe_tr("主题选择器…"),

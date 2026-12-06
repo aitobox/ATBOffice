@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent
@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -47,10 +46,8 @@ from atboffice.ui.styles.luna_2003 import (
     LUNA_SILVER_TB_C,
     THEMES,
     apply_theme_globally,
+    normalize_theme,
 )
-
-if TYPE_CHECKING:
-    pass
 
 
 class ThemePreviewCanvas(QWidget):
@@ -149,6 +146,7 @@ class ThemeCard(QFrame):
         title_font.setPointSize(11)
         title_font.setBold(True)
         self.lbl_title.setFont(title_font)
+        self.lbl_title.setStyleSheet("color: #0F172A;")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
@@ -195,68 +193,26 @@ class ThemeCard(QFrame):
 
 
 class ThemeDialog(QDialog):
-    """Full-featured Office 2003 / Suite Theme Selector with immediate live preview."""
+    """Unified application theme selector with all 6 themes and live preview."""
 
-    def __init__(self, parent: QWidget | None = None, mode: str = "luna") -> None:
+    def __init__(self, parent: QWidget | None = None, mode: str | None = None) -> None:
         super().__init__(parent)
         self.mode = mode
         self.settings = get_app_settings()
-        self.initial_theme = str(self.settings.get_value("theme/active_theme", "blue"))
+        self.initial_theme = normalize_theme(
+            str(self.settings.get_value("theme/active_theme", "blue"))
+        )
         self.selected_theme = self.initial_theme
         self.live_preview = True
+        self._accepted = False
 
         self.cards: dict[str, Any] = {}
         self._build_ui()
         self.retranslate_ui()
 
     def _build_ui(self) -> None:
-        if self.mode == "suite":
-            self.resize(640, 320)
-            self.setMinimumSize(560, 280)
-            root = QVBoxLayout(self)
-            root.setContentsMargins(20, 18, 20, 18)
-            root.setSpacing(14)
-
-            self.lbl_header = QLabel(
-                safe_tr("选择 ATBOffice 的整体外观风格。所有打开的窗口将同步即时生效。"),
-                self,
-            )
-            self.lbl_header.setWordWrap(True)
-            self.lbl_header.setStyleSheet("font-size: 13px; color: #334155;")
-            root.addWidget(self.lbl_header)
-
-            cards_layout = QHBoxLayout()
-            cards_layout.setSpacing(12)
-
-            for t_key, t_title, t_desc, layout_type in SUITE_THEMES:
-                card = SuiteThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), layout_type, self)
-                card.clicked.connect(self._on_card_selected)
-                if t_key == self.selected_theme or (
-                    t_key == "classic" and self.selected_theme in _LUNA_THEMES
-                ):
-                    card.set_selected(True)
-                self.cards[t_key] = card
-                cards_layout.addWidget(card)
-
-            root.addLayout(cards_layout)
-
-            # Live preview checkbox
-            self.chk_live_preview = QCheckBox(safe_tr("即时预览主题效果"), self)
-            self.chk_live_preview.setChecked(True)
-            self.chk_live_preview.toggled.connect(self._on_live_preview_toggled)
-            root.addWidget(self.chk_live_preview)
-
-            self.button_box = QDialogButtonBox(
-                QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
-                self,
-            )
-            self.button_box.accepted.connect(self._on_accept)
-            self.button_box.rejected.connect(self._on_reject)
-            root.addWidget(self.button_box)
-            return
-
-        self.resize(520, 390)
-        self.setMinimumSize(460, 340)
+        self.resize(620, 560)
+        self.setMinimumSize(540, 480)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -264,15 +220,23 @@ class ThemeDialog(QDialog):
 
         # Header description
         self.lbl_header = QLabel(
-            safe_tr("选择您喜欢的 Office 2003 经典视觉主题，点击卡片可即时预览效果。"),
+            safe_tr("选择 ATBOffice 的整体外观主题，点击卡片可即时预览所有打开窗口的效果。"),
             self,
         )
         self.lbl_header.setWordWrap(True)
         root.addWidget(self.lbl_header)
 
-        # 2x2 Grid of Theme Cards
+        section_font = QFont()
+        section_font.setPointSize(10)
+        section_font.setBold(True)
+
+        # Section 1: Classic Office 2003 & Windows Themes (2x2 grid)
+        self.lbl_classic_section = QLabel(safe_tr("经典 Office 2003 与 Windows 外观"), self)
+        self.lbl_classic_section.setFont(section_font)
+        root.addWidget(self.lbl_classic_section)
+
         grid = QGridLayout()
-        grid.setSpacing(12)
+        grid.setSpacing(10)
 
         coords = [(0, 0), (0, 1), (1, 0), (1, 1)]
         for idx, (t_key, t_title, t_desc) in enumerate(THEMES):
@@ -285,6 +249,24 @@ class ThemeDialog(QDialog):
             grid.addWidget(card, r, c)
 
         root.addLayout(grid)
+
+        # Section 2: Modern Paper & Ribbon Themes (1x2 row)
+        self.lbl_suite_section = QLabel(safe_tr("现代纸张与功能区外观"), self)
+        self.lbl_suite_section.setFont(section_font)
+        root.addWidget(self.lbl_suite_section)
+
+        modern_row = QHBoxLayout()
+        modern_row.setSpacing(10)
+
+        for t_key, t_title, t_desc, layout_type in MODERN_THEMES:
+            suite_card = SuiteThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), layout_type, self)
+            suite_card.clicked.connect(self._on_card_selected)
+            if t_key == self.selected_theme:
+                suite_card.set_selected(True)
+            self.cards[t_key] = suite_card
+            modern_row.addWidget(suite_card)
+
+        root.addLayout(modern_row)
 
         # Live preview checkbox
         self.chk_live_preview = QCheckBox(safe_tr("即时预览主题效果"), self)
@@ -309,53 +291,70 @@ class ThemeDialog(QDialog):
             apply_theme_globally(self.initial_theme)
 
     def _on_card_selected(self, theme_key: str) -> None:
+        normalized = normalize_theme(theme_key)
         for k, card in self.cards.items():
-            card.set_selected(k == theme_key)
-        if self.mode == "suite":
-            theme_key = suite_card_theme(theme_key, self.initial_theme)
-        self.selected_theme = theme_key
+            card.set_selected(k == normalized)
+        self.selected_theme = normalized
 
         if self.live_preview:
-            apply_theme_globally(theme_key)
+            apply_theme_globally(normalized)
 
     def _on_accept(self) -> None:
+        self._accepted = True
         self.settings.set_value("theme/active_theme", self.selected_theme)
         apply_theme_globally(self.selected_theme)
         self.accept()
 
     def _on_reject(self) -> None:
-        if self.selected_theme != self.initial_theme:
-            apply_theme_globally(self.initial_theme)
         self.reject()
+
+    def reject(self) -> None:
+        if not self._accepted:
+            current_saved = normalize_theme(
+                str(self.settings.get_value("theme/active_theme", self.initial_theme))
+            )
+            if self.selected_theme != self.initial_theme or current_saved != self.initial_theme:
+                apply_theme_globally(self.initial_theme)
+        super().reject()
 
     def retranslate_ui(self) -> None:
         """Update localized UI text dynamically."""
-        if self.mode == "suite":
-            self.setWindowTitle(safe_tr("主题 — ATBOffice"))
-            self.lbl_header.setText(
-                safe_tr("选择 ATBOffice 的整体外观风格。所有打开的窗口将同步即时生效。")
-            )
-            self.chk_live_preview.setText(safe_tr("即时预览主题效果"))
-            for t_key, t_title, t_desc, _ in SUITE_THEMES:
-                if t_key in self.cards:
-                    self.cards[t_key].lbl_title.setText(safe_tr(t_title))
-                    self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
-                    self.cards[t_key]._update_style()
-            return
-
         if get_i18n_manager().current_locale == "en":
             self.setWindowTitle("Themes")
         else:
             self.setWindowTitle(safe_tr("外观主题选择器"))
         self.lbl_header.setText(
-            safe_tr("选择您喜欢的 Office 2003 经典视觉主题，点击卡片可即时预览效果。")
+            safe_tr("选择 ATBOffice 的整体外观主题，点击卡片可即时预览所有打开窗口的效果。")
         )
+        self.lbl_classic_section.setText(safe_tr("经典 Office 2003 与 Windows 外观"))
+        self.lbl_suite_section.setText(safe_tr("现代纸张与功能区外观"))
         self.chk_live_preview.setText(safe_tr("即时预览主题效果"))
         for t_key, t_title, t_desc in THEMES:
             if t_key in self.cards:
                 self.cards[t_key].lbl_title.setText(safe_tr(t_title))
                 self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
                 self.cards[t_key]._update_style()
+        for t_key, t_title, t_desc, _ in MODERN_THEMES:
+            if t_key in self.cards:
+                self.cards[t_key].lbl_title.setText(safe_tr(t_title))
+                self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
+                self.cards[t_key]._update_style()
+
+
+MODERN_THEMES: list[tuple[str, str, str, str]] = [
+    (
+        "paper",
+        "纸张",
+        "明亮宁静：温暖的纸张色调、青绿色点缀、圆润的形状。",
+        "bars",
+    ),
+    (
+        "paper2016",
+        "纸张 2016 功能区",
+        "纸张配色搭配选项卡式功能区布局，现代清爽的办公界面。",
+        "ribbon",
+    ),
+]
 
 
 SUITE_THEMES: list[tuple[str, str, str, str]] = [
@@ -544,6 +543,7 @@ class SuiteThemeCard(QFrame):
         title_font.setPointSize(11)
         title_font.setBold(True)
         self.lbl_title.setFont(title_font)
+        self.lbl_title.setStyleSheet("color: #0F172A;")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
@@ -587,81 +587,5 @@ class SuiteThemeCard(QFrame):
         super().mousePressEvent(event)
 
 
-class SuiteThemeDialog(QDialog):
-    """Standalone Themes gallery dialog matching VibeOffice 3-card suite looks.
-
-    Themes include Classic, Paper, and Paper 2016 Ribbon.
-    """
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.settings = get_app_settings()
-        self.initial_theme = str(self.settings.get_value("theme/active_theme", "classic"))
-        if self.initial_theme in ("blue", "silver", "olive"):
-            self.selected_theme = "classic"
-        else:
-            self.selected_theme = self.initial_theme
-
-        self.cards: dict[str, SuiteThemeCard] = {}
-        self._build_ui()
-        self.retranslate_ui()
-
-    def _build_ui(self) -> None:
-        self.resize(640, 320)
-        self.setMinimumSize(560, 280)
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(14)
-
-        self.lbl_header = QLabel(
-            safe_tr("选择 ATBOffice 的整体外观风格。所有打开的窗口将同步即时生效。"),
-            self,
-        )
-        self.lbl_header.setWordWrap(True)
-        self.lbl_header.setStyleSheet("font-size: 13px; color: #334155;")
-        root.addWidget(self.lbl_header)
-
-        cards_layout = QHBoxLayout()
-        cards_layout.setSpacing(12)
-
-        for t_key, t_title, t_desc, layout_type in SUITE_THEMES:
-            card = SuiteThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), layout_type, self)
-            card.clicked.connect(self._on_card_selected)
-            if t_key == self.selected_theme:
-                card.set_selected(True)
-            self.cards[t_key] = card
-            cards_layout.addWidget(card)
-
-        root.addLayout(cards_layout)
-
-        btn_box = QHBoxLayout()
-        btn_box.addStretch(1)
-        self.btn_ok = QPushButton(safe_tr("确定"), self)
-        self.btn_ok.setFixedWidth(84)
-        self.btn_ok.clicked.connect(self.accept)
-        btn_box.addWidget(self.btn_ok)
-        root.addLayout(btn_box)
-
-    def _on_card_selected(self, theme_key: str) -> None:
-        self.selected_theme = theme_key
-        for k, card in self.cards.items():
-            card.set_selected(k == theme_key)
-        applied = suite_card_theme(theme_key, self.initial_theme)
-        self.settings.set_value("theme/active_theme", applied)
-        apply_theme_globally(applied)
-
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("主题 — ATBOffice"))
-        self.lbl_header.setText(
-            safe_tr("选择 ATBOffice 的整体外观风格。所有打开的窗口将同步即时生效。")
-        )
-        self.btn_ok.setText(safe_tr("确定"))
-        for t_key, t_title, t_desc, _ in SUITE_THEMES:
-            if t_key in self.cards:
-                self.cards[t_key].lbl_title.setText(safe_tr(t_title))
-                self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
-                self.cards[t_key]._update_style()
-
-
-ThemesDialog = SuiteThemeDialog
+SuiteThemeDialog = ThemeDialog
+ThemesDialog = ThemeDialog

@@ -15,7 +15,7 @@ from atboffice.core.i18n import get_i18n_manager, load_locale
 from atboffice.core.settings import DEFAULT_SETTINGS, AppSettings, get_app_settings
 from atboffice.core.window_manager import WindowManager
 from atboffice.ui.dialogs.options_dialog import OptionsDialog
-from atboffice.ui.dialogs.theme_dialog import ThemeDialog
+from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog, ThemesDialog
 from atboffice.ui.shell.base_window import BaseOfficeWindow
 from atboffice.ui.shell.mac_menu import MacMenuBar
 from atboffice.ui.shell.start_center import StartCenterWindow
@@ -163,40 +163,94 @@ def test_options_dialog_language_change_triggers_retranslate(qapp):
     assert dialog.tab_widget.tabText(0) == "常规"
 
 
-def test_theme_dialog_cards_and_selection(qapp):
-    """Verify ThemeDialog displays 4 cards, live preview, and acceptance."""
+def test_theme_dialog_cards_and_selection(qtbot):
+    """Verify ThemeDialog displays all 6 unified cards, live preview, and acceptance/revert."""
     theme_dialog = ThemeDialog()
-    assert len(theme_dialog.cards) == 4
-    for key in ("blue", "silver", "olive", "classic"):
+    qtbot.addWidget(theme_dialog)
+    assert len(theme_dialog.cards) == 6
+    for key in ("blue", "silver", "olive", "classic", "paper", "paper2016"):
         assert key in theme_dialog.cards
 
     # Select silver
     theme_dialog._on_card_selected("silver")
     assert theme_dialog.selected_theme == "silver"
     assert theme_dialog.cards["silver"].is_selected
+    assert get_app_settings().get_value("theme/active_theme") == "silver"
 
-    # Accept
+    # Toggle live preview off reverts active theme until accepted
+    theme_dialog.chk_live_preview.setChecked(False)
+    assert get_app_settings().get_value("theme/active_theme") == "blue"
+    theme_dialog.chk_live_preview.setChecked(True)
+    assert get_app_settings().get_value("theme/active_theme") == "silver"
+
+    # Select paper2016 and accept
+    theme_dialog._on_card_selected("paper2016")
+    assert theme_dialog.selected_theme == "paper2016"
+    assert theme_dialog.cards["paper2016"].is_selected
     theme_dialog._on_accept()
     settings = get_app_settings()
-    assert settings.get_value("theme/active_theme") == "silver"
+    assert settings.get_value("theme/active_theme") == "paper2016"
 
-    # Rejection restores previous theme
+    # Reopening highlights paper2016 and rejection restores previous theme
     theme_dialog2 = ThemeDialog()
+    qtbot.addWidget(theme_dialog2)
+    assert theme_dialog2.selected_theme == "paper2016"
+    assert theme_dialog2.cards["paper2016"].is_selected
     theme_dialog2._on_card_selected("olive")
+    assert settings.get_value("theme/active_theme") == "olive"
     theme_dialog2._on_reject()
-    assert settings.get_value("theme/active_theme") == "silver"
+    assert settings.get_value("theme/active_theme") == "paper2016"
+
+    # Closing via reject() directly also restores initial theme
+    theme_dialog3 = ThemeDialog()
+    qtbot.addWidget(theme_dialog3)
+    theme_dialog3._on_card_selected("classic")
+    theme_dialog3.reject()
+    assert settings.get_value("theme/active_theme") == "paper2016"
+
+    apply_theme_globally("blue")
 
 
-def test_theme_dialog_retranslate_ui(qapp):
-    """Verify ThemeDialog handles dynamic language retranslation."""
+def test_theme_dialog_retranslate_ui(qtbot):
+    """Verify ThemeDialog handles dynamic language retranslation across all sections and cards."""
     theme_dialog = ThemeDialog()
+    qtbot.addWidget(theme_dialog)
     load_locale("en")
     theme_dialog.retranslate_ui()
-    assert theme_dialog.windowTitle() == "Themes" or "Theme" in theme_dialog.windowTitle()
+    assert theme_dialog.windowTitle() == "Themes"
+    assert theme_dialog.lbl_classic_section.text() == "Classic Office 2003 and Windows Themes"
+    assert theme_dialog.lbl_suite_section.text() == "Modern Paper and Ribbon Themes"
+    assert theme_dialog.cards["paper2016"].lbl_title.text() == "Paper 2016 Ribbon"
 
     load_locale("zh-CN")
     theme_dialog.retranslate_ui()
     assert theme_dialog.windowTitle() == "外观主题选择器"
+    assert theme_dialog.lbl_classic_section.text() == "经典 Office 2003 与 Windows 外观"
+    assert theme_dialog.lbl_suite_section.text() == "现代纸张与功能区外观"
+    assert theme_dialog.cards["paper2016"].lbl_title.text() == "纸张 2016 功能区"
+
+
+def test_all_theme_entry_points_open_unified_dialog(qtbot):
+    """Verify Options, editor windows, and Start Center all open the unified ThemeDialog."""
+    assert SuiteThemeDialog is ThemeDialog
+    assert ThemesDialog is ThemeDialog
+
+    opts = OptionsDialog()
+    qtbot.addWidget(opts)
+    base_win = BaseOfficeWindow()
+    qtbot.addWidget(base_win)
+    sc = StartCenterWindow()
+    qtbot.addWidget(sc)
+
+    with patch("atboffice.ui.dialogs.theme_dialog.ThemeDialog.exec", return_value=0) as mock_exec:
+        opts._on_open_theme_dialog()
+        base_win.show_theme_dialog()
+        sc.show_theme_dialog()
+        assert mock_exec.call_count == 3
+
+    opts.close()
+    base_win.close()
+    sc.close()
 
 
 def test_apply_theme_globally_and_hot_reload(qapp):
@@ -255,6 +309,8 @@ def test_mac_menu_tools_options_and_theme_actions(qapp):
     assert "theme_luna_silver" in menu.action_map
     assert "theme_luna_olive" in menu.action_map
     assert "theme_classic" in menu.action_map
+    assert "theme_paper" in menu.action_map
+    assert "theme_paper2016" in menu.action_map
 
     # Test triggering tools_options
     with patch.object(win, "show_options_dialog") as mock_opts:
@@ -272,6 +328,12 @@ def test_mac_menu_tools_options_and_theme_actions(qapp):
 
     menu.action_map["theme_classic"].trigger()
     assert win.current_theme == "classic"
+
+    menu.action_map["theme_paper"].trigger()
+    assert win.current_theme == "paper"
+
+    menu.action_map["theme_paper2016"].trigger()
+    assert win.current_theme == "paper2016"
 
     win.close()
     apply_theme_globally("blue")
