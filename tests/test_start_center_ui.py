@@ -402,48 +402,63 @@ def test_options_dialog_system_fonts_and_ui_scale(qtbot):
 
 
 def test_suite_theme_dialog_cards_and_switching(qtbot):
-    """Verify unified SuiteThemeDialog/ThemeDialog 6-card gallery and theme switching."""
+    """Verify unified ThemeDialog orthogonal 5-color x 3-style switching and revert."""
     from atboffice.core.settings import get_app_settings
     from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
 
     assert SuiteThemeDialog is ThemeDialog
     settings = get_app_settings()
     prev_theme = settings.get_value("theme/active_theme", "blue")
+    prev_style = settings.get_value("theme/ui_style", "classic")
     try:
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
 
-        # Must contain all 6 unified application themes
-        assert len(dlg.cards) == 6
-        for key in ("blue", "silver", "olive", "classic", "paper", "paper2016"):
-            assert key in dlg.cards
-            assert dlg.cards[key].preview is not None
-            assert dlg.cards[key].lbl_title.text() != ""
+        assert len(dlg.color_cards) == 5
+        for key in ("blue", "silver", "olive", "classic", "paper"):
+            assert key in dlg.color_cards
+            assert dlg.color_cards[key].preview is not None
+            assert dlg.color_cards[key].lbl_title.text() != ""
 
-        # Select Paper (live preview updates active theme)
-        dlg._on_card_selected("paper")
+        assert len(dlg.style_cards) == 3
+        for skey in ("classic", "paper", "ribbon"):
+            assert skey in dlg.style_cards
+            assert dlg.style_cards[skey].preview is not None
+            assert dlg.style_cards[skey].lbl_title.text() != ""
+
+        # Combine Luna Blue + Paper style
+        dlg._on_color_selected("blue")
+        dlg._on_style_selected("paper")
+        assert dlg.selected_theme == "blue"
+        assert dlg.selected_style == "paper"
+        assert dlg.color_cards["blue"].is_selected is True
+        assert dlg.style_cards["paper"].is_selected is True
+        assert dlg.style_cards["paper"].preview.color_theme == "blue"
+        assert settings.get_value("theme/active_theme") == "blue"
+        assert settings.get_value("theme/ui_style") == "paper"
+
+        # Switch to Warm Paper + Ribbon and accept
+        dlg._on_color_selected("paper")
+        dlg._on_style_selected("ribbon")
         assert dlg.selected_theme == "paper"
-        assert dlg.cards["paper"].is_selected is True
-        assert dlg.cards["blue"].is_selected is False
-        assert settings.get_value("theme/active_theme") == "paper"
-
-        # Select Paper 2016 Ribbon and accept
-        dlg._on_card_selected("paper2016")
-        assert dlg.selected_theme == "paper2016"
-        assert dlg.cards["paper2016"].is_selected is True
+        assert dlg.selected_style == "ribbon"
         dlg._on_accept()
-        assert settings.get_value("theme/active_theme") == "paper2016"
+        assert settings.get_value("theme/active_theme") == "paper"
+        assert settings.get_value("theme/ui_style") == "ribbon"
 
-        # Verify ThemeDialog(mode="suite") also produces the unified 6-card dialog
-        # and reverts on reject.
+        # Verify ThemeDialog(mode="suite") reverts both dimensions on reject
         suite_dlg = ThemeDialog(mode="suite")
         qtbot.addWidget(suite_dlg)
-        assert len(suite_dlg.cards) == 6
-        suite_dlg._on_card_selected("olive")
+        assert len(suite_dlg.color_cards) == 5
+        assert len(suite_dlg.style_cards) == 3
+        suite_dlg._on_color_selected("olive")
+        suite_dlg._on_style_selected("classic")
         suite_dlg._on_reject()
-        assert settings.get_value("theme/active_theme") == "paper2016"
+        assert settings.get_value("theme/active_theme") == "paper"
+        assert settings.get_value("theme/ui_style") == "ribbon"
     finally:
         settings.set_value("theme/active_theme", prev_theme)
+        settings.set_value("theme/ui_style", prev_style)
 
 
 def test_suite_classic_card_applies_luna_blue_not_windows_classic(qtbot):
@@ -456,23 +471,28 @@ def test_suite_classic_card_applies_luna_blue_not_windows_classic(qtbot):
 
     settings = get_app_settings()
     prev_theme = settings.get_value("theme/active_theme", "blue")
+    prev_style = settings.get_value("theme/ui_style", "classic")
     try:
         settings.set_value("theme/active_theme", "paper")
+        settings.set_value("theme/ui_style", "paper")
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
 
-        dlg._on_card_selected("blue")
-        assert dlg.cards["blue"].is_selected is True
-        assert dlg.cards["classic"].is_selected is False
+        dlg._on_color_selected("blue")
+        assert dlg.color_cards["blue"].is_selected is True
+        assert dlg.color_cards["classic"].is_selected is False
         assert settings.get_value("theme/active_theme") == "blue"
+        assert settings.get_value("theme/ui_style") == "paper"
 
-        dlg._on_card_selected("classic")
-        assert dlg.cards["classic"].is_selected is True
+        dlg._on_color_selected("classic")
+        assert dlg.color_cards["classic"].is_selected is True
         assert settings.get_value("theme/active_theme") == "classic"
         dlg._on_reject()
         assert settings.get_value("theme/active_theme") == "paper"
+        assert settings.get_value("theme/ui_style") == "paper"
     finally:
         settings.set_value("theme/active_theme", prev_theme)
+        settings.set_value("theme/ui_style", prev_style)
 
 
 def test_update_dialog_init_and_actions(qtbot):

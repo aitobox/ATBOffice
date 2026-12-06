@@ -4818,6 +4818,11 @@
       "lectern/js/model.js:508"
     ]
   },
+  "ATBOffice lets you freely combine classic and modern color palettes with your preferred UI style, including Ribbon.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "ATBOffice offers classic Office 2003, Windows Classic, and modern Paper and Ribbon appearance themes.": {
     "where": [
       "atboffice/ui"
@@ -8363,7 +8368,22 @@
       "ledger/js/dialogs2.js:490"
     ]
   },
+  "Classic Office 2003": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Classic Office 2003 Style": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Classic Office 2003 and Windows Themes": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Classic gradient toolbars and traditional menus.": {
     "where": [
       "atboffice/ui"
     ]
@@ -8766,6 +8786,11 @@
     "where": [
       "lectern/js/dialogs.js:337",
       "quire/js/dialogs3.js:158"
+    ]
+  },
+  "Color Palette": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Color Scheme": {
@@ -18301,6 +18326,11 @@
       "quire/js/dialogs2.js:174"
     ]
   },
+  "Mix and match any color palette and UI style. Click any card to preview it across all open windows right away.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Mo&vies and Sounds": {
     "where": [
       "lectern/js/commands.js:91"
@@ -20478,6 +20508,16 @@
     ]
   },
   "Paper 2016 Ribbon": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Paper Modern Flat": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Paper Modern Flat Style": {
     "where": [
       "atboffice/ui"
     ]
@@ -24373,6 +24413,16 @@
       "quire/js/dialogs3.js:101"
     ]
   },
+  "Ribbon": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Ribbon Style": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Rice Paper": {
     "where": [
       "quire/js/dialogs.js:893"
@@ -26690,6 +26740,16 @@
       "lectern/js/dialogs.js:990"
     ]
   },
+  "Soft flat surfaces, rounded controls, and traditional menus and toolbars.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Soft flat tabbed Ribbon layout for a modern workspace.": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Solid": {
     "where": [
       "lectern/js/dialogs.js:53",
@@ -27716,6 +27776,11 @@
     ]
   },
   "Switch to warm Paper colours with classic menus and toolbars": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Switch to warm paper tones with a clean teal accent": {
     "where": [
       "atboffice/ui"
     ]
@@ -30130,6 +30195,11 @@
       "common/geometry.js:316"
     ]
   },
+  "UI Style and Layout": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "UI size": {
     "where": [
       "index.html:313"
@@ -30539,6 +30609,11 @@
       "quire/js/mailmerge.js:285"
     ]
   },
+  "Use classic gradient toolbars with traditional menus": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Use labels in": {
     "where": [
       "ledger/js/dialogs2.js:788"
@@ -30568,6 +30643,16 @@
   "Use smart paragraph selection": {
     "where": [
       "quire/js/dialogs3.js:597"
+    ]
+  },
+  "Use soft flat rounded controls with traditional menus and toolbars": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Use soft flat tabbed Ribbon layout": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Use the Formatting toolbar or Format ▸ Font (Ctrl+D). Ctrl+B, Ctrl+I, Ctrl+U toggle bold, italic and underline; Ctrl+Space removes character formatting and Ctrl+Q paragraph formatting. Shift+F3 cycles UPPER, lower and Title case. The Format Painter copies formatting: click it once for one use, double-click to keep it on, then drag over text or click a word.": {
@@ -30895,6 +30980,16 @@
   "Walnut": {
     "where": [
       "lectern/js/dialogs.js:250"
+    ]
+  },
+  "Warm Paper": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Warm, calm paper tones with a clean teal accent, easy on the eyes": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Warn before printing, saving or sending a file that contains tracked changes or comments": {

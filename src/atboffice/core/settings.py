@@ -34,7 +34,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Language
     "locale/language": "zh-CN",
     # Theme
-    "theme/active_theme": "blue",  # "blue", "silver", "olive", "classic"
+    "theme/active_theme": "blue",  # "blue", "silver", "olive", "classic", "paper"
+    "theme/ui_style": "classic",  # "classic", "paper", "ribbon"
     # Proofing & AutoCorrect
     "spelling/check_as_you_type": True,
     "spelling/check_grammar_as_you_type": True,
@@ -118,6 +119,10 @@ class AppSettings:
         """Explicitly flush in-memory changes to disk."""
         self._qsettings.sync()
 
+    def has_key(self, key: str) -> bool:
+        """Return whether ``key`` has an explicitly saved value in persistent storage."""
+        return bool(self._qsettings.contains(key))
+
     def apply_startup_settings(self) -> None:
         """Apply stored language, theme, and recent files configurations on startup."""
         try:
@@ -129,10 +134,13 @@ class AppSettings:
             logger.warning("Error applying startup locale: %s", exc)
 
         try:
-            from atboffice.ui.styles.luna_2003 import apply_theme_globally
+            from atboffice.ui.styles.luna_2003 import (
+                apply_theme_globally,
+                read_saved_theme_and_style,
+            )
 
-            theme = self.get_value("theme/active_theme", "blue")
-            apply_theme_globally(theme)
+            color, ui_style = read_saved_theme_and_style(self)
+            apply_theme_globally(color, style=ui_style)
         except Exception as exc:
             logger.warning("Error applying startup theme: %s", exc)
 

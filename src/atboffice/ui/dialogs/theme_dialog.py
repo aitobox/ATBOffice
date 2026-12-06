@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
@@ -24,29 +22,12 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.settings import get_app_settings
 from atboffice.ui.styles.luna_2003 import (
-    CLASSIC_DOCK_TOP,
-    CLASSIC_HOT_BORDER,
-    CLASSIC_TB_A,
-    CLASSIC_TB_B,
-    CLASSIC_TB_C,
-    LUNA_BLUE_DOCK_TOP,
-    LUNA_BLUE_HOT_BORDER,
-    LUNA_BLUE_TB_A,
-    LUNA_BLUE_TB_B,
-    LUNA_BLUE_TB_C,
-    LUNA_OLIVE_DOCK_TOP,
-    LUNA_OLIVE_HOT_BORDER,
-    LUNA_OLIVE_TB_A,
-    LUNA_OLIVE_TB_B,
-    LUNA_OLIVE_TB_C,
-    LUNA_SILVER_DOCK_TOP,
-    LUNA_SILVER_HOT_BORDER,
-    LUNA_SILVER_TB_A,
-    LUNA_SILVER_TB_B,
-    LUNA_SILVER_TB_C,
-    THEMES,
+    COLOR_THEME_ITEMS,
     apply_theme_globally,
-    normalize_theme,
+    normalize_color_theme,
+    normalize_ui_style,
+    read_saved_theme_and_style,
+    theme_tokens,
 )
 
 
@@ -64,30 +45,12 @@ class ThemePreviewCanvas(QWidget):
         w = self.width()
         h = self.height()
 
-        if self.theme_key == "silver":
-            dock = QColor(LUNA_SILVER_DOCK_TOP)
-            tb_a = QColor(LUNA_SILVER_TB_A)
-            tb_b = QColor(LUNA_SILVER_TB_B)
-            tb_c = QColor(LUNA_SILVER_TB_C)
-            border = QColor(LUNA_SILVER_HOT_BORDER)
-        elif self.theme_key == "olive":
-            dock = QColor(LUNA_OLIVE_DOCK_TOP)
-            tb_a = QColor(LUNA_OLIVE_TB_A)
-            tb_b = QColor(LUNA_OLIVE_TB_B)
-            tb_c = QColor(LUNA_OLIVE_TB_C)
-            border = QColor(LUNA_OLIVE_HOT_BORDER)
-        elif self.theme_key == "classic":
-            dock = QColor(CLASSIC_DOCK_TOP)
-            tb_a = QColor(CLASSIC_TB_A)
-            tb_b = QColor(CLASSIC_TB_B)
-            tb_c = QColor(CLASSIC_TB_C)
-            border = QColor(CLASSIC_HOT_BORDER)
-        else:
-            dock = QColor(LUNA_BLUE_DOCK_TOP)
-            tb_a = QColor(LUNA_BLUE_TB_A)
-            tb_b = QColor(LUNA_BLUE_TB_B)
-            tb_c = QColor(LUNA_BLUE_TB_C)
-            border = QColor(LUNA_BLUE_HOT_BORDER)
+        tok = theme_tokens(normalize_color_theme(self.theme_key))
+        dock = QColor(tok.dock_top)
+        tb_a = QColor(tok.tb_a)
+        tb_b = QColor(tok.tb_b)
+        tb_c = QColor(tok.tb_c)
+        border = QColor(tok.hot_border)
 
         # Draw dock background
         painter.fillRect(0, 0, w, h, dock)
@@ -128,7 +91,7 @@ class ThemeCard(QFrame):
 
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumWidth(220)
+        self.setMinimumWidth(185)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -193,26 +156,27 @@ class ThemeCard(QFrame):
 
 
 class ThemeDialog(QDialog):
-    """Unified application theme selector with all 6 themes and live preview."""
+    """Unified theme dialog with orthogonal Color Palette and UI Style selection."""
 
     def __init__(self, parent: QWidget | None = None, mode: str | None = None) -> None:
         super().__init__(parent)
         self.mode = mode
         self.settings = get_app_settings()
-        self.initial_theme = normalize_theme(
-            str(self.settings.get_value("theme/active_theme", "blue"))
-        )
+        self.initial_theme, self.initial_style = read_saved_theme_and_style(self.settings)
         self.selected_theme = self.initial_theme
+        self.selected_style = self.initial_style
         self.live_preview = True
         self._accepted = False
 
-        self.cards: dict[str, Any] = {}
+        self.color_cards: dict[str, ThemeCard] = {}
+        self.style_cards: dict[str, SuiteThemeCard] = {}
+        self.cards: dict[str, ThemeCard] = self.color_cards
         self._build_ui()
         self.retranslate_ui()
 
     def _build_ui(self) -> None:
-        self.resize(620, 560)
-        self.setMinimumSize(540, 480)
+        self.resize(700, 560)
+        self.setMinimumSize(620, 500)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -220,7 +184,7 @@ class ThemeDialog(QDialog):
 
         # Header description
         self.lbl_header = QLabel(
-            safe_tr("选择 ATBOffice 的整体外观主题，点击卡片可即时预览所有打开窗口的效果。"),
+            safe_tr("自由组合配色方案与界面样式，点击任意卡片可即时预览所有打开窗口的效果。"),
             self,
         )
         self.lbl_header.setWordWrap(True)
@@ -230,43 +194,49 @@ class ThemeDialog(QDialog):
         section_font.setPointSize(10)
         section_font.setBold(True)
 
-        # Section 1: Classic Office 2003 & Windows Themes (2x2 grid)
-        self.lbl_classic_section = QLabel(safe_tr("经典 Office 2003 与 Windows 外观"), self)
+        # Section 1: Color Themes (5 cards in a 3x2 grid)
+        self.lbl_classic_section = QLabel(safe_tr("配色方案"), self)
         self.lbl_classic_section.setFont(section_font)
         root.addWidget(self.lbl_classic_section)
 
         grid = QGridLayout()
         grid.setSpacing(10)
 
-        coords = [(0, 0), (0, 1), (1, 0), (1, 1)]
-        for idx, (t_key, t_title, t_desc) in enumerate(THEMES):
-            r, c = coords[idx]
+        for idx, (t_key, t_title, t_desc) in enumerate(COLOR_THEME_ITEMS):
+            r, c = divmod(idx, 3)
             card = ThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), self)
-            card.clicked.connect(self._on_card_selected)
+            card.clicked.connect(self._on_color_selected)
             if t_key == self.selected_theme:
                 card.set_selected(True)
-            self.cards[t_key] = card
+            self.color_cards[t_key] = card
             grid.addWidget(card, r, c)
 
         root.addLayout(grid)
 
-        # Section 2: Modern Paper & Ribbon Themes (1x2 row)
-        self.lbl_suite_section = QLabel(safe_tr("现代纸张与功能区外观"), self)
+        # Section 2: UI Styles / Layout (3 cards in a 1x3 row, dynamically colored)
+        self.lbl_suite_section = QLabel(safe_tr("界面样式与布局"), self)
         self.lbl_suite_section.setFont(section_font)
         root.addWidget(self.lbl_suite_section)
 
-        modern_row = QHBoxLayout()
-        modern_row.setSpacing(10)
+        style_row = QHBoxLayout()
+        style_row.setSpacing(10)
 
-        for t_key, t_title, t_desc, layout_type in MODERN_THEMES:
-            suite_card = SuiteThemeCard(t_key, safe_tr(t_title), safe_tr(t_desc), layout_type, self)
-            suite_card.clicked.connect(self._on_card_selected)
-            if t_key == self.selected_theme:
-                suite_card.set_selected(True)
-            self.cards[t_key] = suite_card
-            modern_row.addWidget(suite_card)
+        for s_key, s_title, s_desc, layout_type in UI_STYLE_ITEMS:
+            style_card = SuiteThemeCard(
+                s_key,
+                safe_tr(s_title),
+                safe_tr(s_desc),
+                layout_type,
+                color_theme=self.selected_theme,
+                parent=self,
+            )
+            style_card.clicked.connect(self._on_style_selected)
+            if s_key == self.selected_style:
+                style_card.set_selected(True)
+            self.style_cards[s_key] = style_card
+            style_row.addWidget(style_card)
 
-        root.addLayout(modern_row)
+        root.addLayout(style_row)
 
         # Live preview checkbox
         self.chk_live_preview = QCheckBox(safe_tr("即时预览主题效果"), self)
@@ -286,23 +256,44 @@ class ThemeDialog(QDialog):
     def _on_live_preview_toggled(self, checked: bool) -> None:
         self.live_preview = checked
         if checked:
-            apply_theme_globally(self.selected_theme)
+            apply_theme_globally(self.selected_theme, style=self.selected_style)
         else:
-            apply_theme_globally(self.initial_theme)
+            apply_theme_globally(self.initial_theme, style=self.initial_style)
 
-    def _on_card_selected(self, theme_key: str) -> None:
-        normalized = normalize_theme(theme_key)
-        for k, card in self.cards.items():
+    def _on_color_selected(self, color_key: str) -> None:
+        normalized = normalize_color_theme(color_key)
+        for k, card in self.color_cards.items():
             card.set_selected(k == normalized)
         self.selected_theme = normalized
 
+        for style_card in self.style_cards.values():
+            style_card.preview.set_color_theme(normalized)
+
         if self.live_preview:
-            apply_theme_globally(normalized)
+            apply_theme_globally(self.selected_theme, style=self.selected_style)
+
+    def _on_style_selected(self, style_key: str) -> None:
+        normalized = normalize_ui_style(style_key)
+        for k, card in self.style_cards.items():
+            card.set_selected(k == normalized)
+        self.selected_style = normalized
+
+        if self.live_preview:
+            apply_theme_globally(self.selected_theme, style=self.selected_style)
+
+    def _on_card_selected(self, theme_key: str) -> None:
+        """Backward-compatible single-argument card selection helper."""
+        if (theme_key or "").lower().strip() == "paper2016":
+            self._on_color_selected("paper")
+            self._on_style_selected("ribbon")
+            return
+        self._on_color_selected(theme_key)
 
     def _on_accept(self) -> None:
         self._accepted = True
         self.settings.set_value("theme/active_theme", self.selected_theme)
-        apply_theme_globally(self.selected_theme)
+        self.settings.set_value("theme/ui_style", self.selected_style)
+        apply_theme_globally(self.selected_theme, style=self.selected_style)
         self.accept()
 
     def _on_reject(self) -> None:
@@ -310,11 +301,14 @@ class ThemeDialog(QDialog):
 
     def reject(self) -> None:
         if not self._accepted:
-            current_saved = normalize_theme(
-                str(self.settings.get_value("theme/active_theme", self.initial_theme))
-            )
-            if self.selected_theme != self.initial_theme or current_saved != self.initial_theme:
-                apply_theme_globally(self.initial_theme)
+            saved_color, saved_style = read_saved_theme_and_style(self.settings)
+            if (
+                self.selected_theme != self.initial_theme
+                or self.selected_style != self.initial_style
+                or saved_color != self.initial_theme
+                or saved_style != self.initial_style
+            ):
+                apply_theme_globally(self.initial_theme, style=self.initial_style)
         super().reject()
 
     def retranslate_ui(self) -> None:
@@ -324,37 +318,46 @@ class ThemeDialog(QDialog):
         else:
             self.setWindowTitle(safe_tr("外观主题选择器"))
         self.lbl_header.setText(
-            safe_tr("选择 ATBOffice 的整体外观主题，点击卡片可即时预览所有打开窗口的效果。")
+            safe_tr("自由组合配色方案与界面样式，点击任意卡片可即时预览所有打开窗口的效果。")
         )
-        self.lbl_classic_section.setText(safe_tr("经典 Office 2003 与 Windows 外观"))
-        self.lbl_suite_section.setText(safe_tr("现代纸张与功能区外观"))
+        self.lbl_classic_section.setText(safe_tr("配色方案"))
+        self.lbl_suite_section.setText(safe_tr("界面样式与布局"))
         self.chk_live_preview.setText(safe_tr("即时预览主题效果"))
-        for t_key, t_title, t_desc in THEMES:
-            if t_key in self.cards:
-                self.cards[t_key].lbl_title.setText(safe_tr(t_title))
-                self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
-                self.cards[t_key]._update_style()
-        for t_key, t_title, t_desc, _ in MODERN_THEMES:
-            if t_key in self.cards:
-                self.cards[t_key].lbl_title.setText(safe_tr(t_title))
-                self.cards[t_key].lbl_desc.setText(safe_tr(t_desc))
-                self.cards[t_key]._update_style()
+        for t_key, t_title, t_desc in COLOR_THEME_ITEMS:
+            if t_key in self.color_cards:
+                self.color_cards[t_key].lbl_title.setText(safe_tr(t_title))
+                self.color_cards[t_key].lbl_desc.setText(safe_tr(t_desc))
+                self.color_cards[t_key]._update_style()
+        for s_key, s_title, s_desc, _ in UI_STYLE_ITEMS:
+            if s_key in self.style_cards:
+                self.style_cards[s_key].lbl_title.setText(safe_tr(s_title))
+                self.style_cards[s_key].lbl_desc.setText(safe_tr(s_desc))
+                self.style_cards[s_key]._update_style()
 
 
-MODERN_THEMES: list[tuple[str, str, str, str]] = [
+UI_STYLE_ITEMS: list[tuple[str, str, str, str]] = [
     (
-        "paper",
-        "纸张",
-        "明亮宁静：温暖的纸张色调、青绿色点缀、圆润的形状。",
+        "classic",
+        "经典 Office 2003",
+        "经典渐变立体工具栏与传统菜单栏。",
         "bars",
     ),
     (
-        "paper2016",
-        "纸张 2016 功能区",
-        "纸张配色搭配选项卡式功能区布局，现代清爽的办公界面。",
+        "paper",
+        "Paper 现代扁平",
+        "柔和扁平表面、圆润控件与传统菜单工具栏。",
+        "bars",
+    ),
+    (
+        "ribbon",
+        "Ribbon 功能区",
+        "柔和扁平选项卡式功能区布局，适配现代办公。",
         "ribbon",
     ),
 ]
+
+
+MODERN_THEMES: list[tuple[str, str, str, str]] = UI_STYLE_ITEMS
 
 
 SUITE_THEMES: list[tuple[str, str, str, str]] = [
@@ -397,18 +400,25 @@ def suite_card_theme(card_key: str, current_theme: str | None) -> str:
 
 
 class SuiteThemePreviewCanvas(QWidget):
-    """Miniature visual drawing representing Classic, Paper, or Paper 2016 Ribbon suite chrome."""
+    """Miniature visual drawing representing Classic, Paper, or Ribbon style in the chosen color."""
 
     def __init__(
         self,
         theme_key: str,
         layout_type: str = "bars",
+        color_theme: str = "blue",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.theme_key = theme_key
         self.layout_type = layout_type
+        self.color_theme = normalize_color_theme(color_theme)
         self.setFixedHeight(75)
+
+    def set_color_theme(self, color_theme: str) -> None:
+        """Update the preview palette color dynamically and repaint."""
+        self.color_theme = normalize_color_theme(color_theme)
+        self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
@@ -416,27 +426,20 @@ class SuiteThemePreviewCanvas(QWidget):
         w = self.width()
         h = self.height()
 
-        if self.theme_key in ("paper", "paper2016"):
-            menu_bg = QColor("#F2EFE9")
-            tb_bg = QColor("#E8E4DC")
-            canvas_bg = QColor("#EAE6DE")
-            pane_bg = QColor("#F7F5F0")
-            status_bg = QColor("#E2DDD4")
-            accent = QColor("#008080")
-            border_col = QColor("#CBD5E1")
-        else:  # classic
-            menu_bg = QColor("#E3EFFF")
-            tb_bg = QColor("#CBE1FC")
-            canvas_bg = QColor("#D0DCED")
-            pane_bg = QColor("#FCFCF9")
-            status_bg = QColor("#ECE9D8")
-            accent = QColor("#3B619C")
-            border_col = QColor("#7BA4E0")
+        tok = theme_tokens(self.color_theme)
+        menu_bg = QColor(tok.tb_a)
+        tb_bg = QColor(tok.tb_b)
+        tb_c = QColor(tok.tb_c)
+        canvas_bg = QColor(tok.dock_bottom)
+        pane_bg = QColor(tok.menu_face)
+        status_bg = QColor(tok.status_bg)
+        accent = QColor(tok.highlight)
+        border_col = QColor(tok.tb_border)
 
         # Background canvas
         painter.fillRect(0, 0, w, h, canvas_bg)
 
-        if self.layout_type == "ribbon":
+        if self.layout_type == "ribbon" or self.theme_key in ("ribbon", "paper2016"):
             # Tab bar
             painter.fillRect(0, 0, w, 12, menu_bg)
             painter.fillRect(35, 1, 35, 11, QColor("#FFFFFF"))
@@ -453,7 +456,7 @@ class SuiteThemePreviewCanvas(QWidget):
             for i in range(5):
                 bx = 8 + i * 16
                 painter.fillRect(bx, 15, 12, 14, tb_bg)
-                if i == 0 and self.theme_key == "paper2016":
+                if i == 0:
                     painter.fillRect(bx, 15, 12, 14, accent)
             painter.drawLine(96, 14, 96, 32)
             for i in range(3):
@@ -470,13 +473,20 @@ class SuiteThemePreviewCanvas(QWidget):
             painter.drawText(62, 10, "View")
 
             # Toolbar
-            painter.fillRect(0, 12, w, 16, tb_bg)
+            if self.theme_key == "classic":
+                painter.fillRect(0, 12, w, 8, menu_bg)
+                painter.fillRect(0, 20, w, 8, tb_c)
+            else:
+                painter.fillRect(0, 12, w, 16, tb_bg)
             painter.drawLine(0, 28, w, 28)
             for i in range(6):
                 bx = 8 + i * 14
                 is_paper_active = i == 1 and self.theme_key == "paper"
                 btn_color = accent if is_paper_active else QColor(255, 255, 255, 180)
                 painter.fillRect(bx, 14, 10, 12, btn_color)
+                if self.theme_key == "classic":
+                    painter.setPen(border_col)
+                    painter.drawRect(bx, 14, 10, 12)
 
             top_h = 28
 
@@ -516,6 +526,7 @@ class SuiteThemeCard(QFrame):
         title: str,
         description: str,
         layout_type: str = "bars",
+        color_theme: str = "blue",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -533,7 +544,7 @@ class SuiteThemeCard(QFrame):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(6)
 
-        self.preview = SuiteThemePreviewCanvas(theme_key, layout_type, self)
+        self.preview = SuiteThemePreviewCanvas(theme_key, layout_type, color_theme, self)
         layout.addWidget(self.preview)
 
         hdr = QHBoxLayout()

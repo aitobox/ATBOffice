@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt
-from PySide6.QtGui import QAction, QIcon, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtGui import QAction, QColor, QIcon, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -35,7 +35,7 @@ from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr, source_to_english
 from atboffice.core.settings import get_app_settings
 from atboffice.ui.icons import get_office_icon, has_office_icon
-from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
+from atboffice.ui.styles.luna_2003 import normalize_color_theme, theme_tokens, ui_font
 
 logger = logging.getLogger(__name__)
 
@@ -122,18 +122,27 @@ class RibbonSpec:
 class _FoldPopup(QFrame):
     """Popup frame hosting a folded RibbonGroupWidget's controls."""
 
-    def __init__(self, on_close: Callable[[], None], parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        on_close: Callable[[], None],
+        parent: QWidget | None = None,
+        theme: str = "paper",
+    ) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self._on_close = on_close
         self.setObjectName("RibbonFoldPopup")
-        tok = theme_tokens("paper2016")
+        self.apply_theme(theme)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(2)
+
+    def apply_theme(self, theme: str) -> None:
+        """Apply border color from the active color theme tokens."""
+        tok = theme_tokens(normalize_color_theme(theme))
         self.setStyleSheet(
             f"QFrame#RibbonFoldPopup {{ background: #FFFFFF; border: 1px solid {tok.tb_border}; "
             "border-radius: 3px; }"
         )
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
-        layout.setSpacing(2)
 
     def hideEvent(self, event: Any) -> None:
         super().hideEvent(event)
@@ -479,7 +488,14 @@ class RibbonGroupWidget(QWidget):
 
     def _open_fold_popup(self) -> None:
         self._close_fold_popup()
-        pop = _FoldPopup(self._restore_from_popup, parent=self)
+        theme_color = "paper"
+        p = self.parentWidget()
+        while p is not None:
+            if hasattr(p, "_theme_color"):
+                theme_color = str(p._theme_color)
+                break
+            p = p.parentWidget()
+        pop = _FoldPopup(self._restore_from_popup, parent=self, theme=theme_color)
         pop_layout = pop.layout()
         assert pop_layout is not None
         self._content_layout.removeWidget(self._body_widget)
@@ -557,10 +573,12 @@ class RibbonBar(QWidget):
         spec: RibbonSpec,
         action_registry: ActionRegistry,
         parent: QWidget | None = None,
+        theme: str = "paper",
     ) -> None:
         super().__init__(parent)
         self.spec = spec
         self.action_registry = action_registry
+        self._theme_color: str = normalize_color_theme(theme)
 
         self._current_tab_id: str = spec.tabs[0].tab_id if spec.tabs else ""
         self._back_tab_id: str | None = None
@@ -649,8 +667,21 @@ class RibbonBar(QWidget):
                 return get_office_icon(icon_name, size=size)
         return QIcon()
 
-    def _build_ui(self) -> None:
-        tok = theme_tokens("paper2016")
+    def apply_theme(self, theme: str) -> None:
+        """Recolor the Ribbon bar dynamically from ``theme_tokens(color)`` without rebuild."""
+        color = normalize_color_theme(theme)
+        self._theme_color = color
+        tok = theme_tokens(color)
+        accent = tok.highlight
+        accent_col = QColor(accent)
+        accent_hover = accent_col.lighter(114).name()
+        accent_border = accent_col.darker(120).name()
+        checked_bg = QColor(accent)
+        checked_bg.setAlpha(36)
+        checked_bg_css = (
+            f"rgba({checked_bg.red()}, {checked_bg.green()}, "
+            f"{checked_bg.blue()}, {checked_bg.alpha()})"
+        )
         self.setStyleSheet(
             f"""
             QWidget#Paper2016RibbonBar {{
@@ -661,16 +692,16 @@ class RibbonBar(QWidget):
                 background: {tok.dock_top};
             }}
             QToolButton#RibbonFileButton {{
-                background: #008080;
+                background: {accent};
                 color: #FFFFFF;
-                border: 1px solid #006666;
+                border: 1px solid {accent_border};
                 border-top-left-radius: 3px;
                 border-top-right-radius: 3px;
                 padding: 3px 12px;
                 font-weight: bold;
             }}
             QToolButton#RibbonFileButton:hover {{
-                background: #009494;
+                background: {accent_hover};
             }}
             QToolButton#RibbonTabButton {{
                 background: transparent;
@@ -685,7 +716,7 @@ class RibbonBar(QWidget):
             }}
             QToolButton#RibbonTabButton:checked {{
                 background: #FFFFFF;
-                color: #008080;
+                color: {accent};
                 border-top: 1px solid {tok.tb_border};
                 border-left: 1px solid {tok.tb_border};
                 border-right: 1px solid {tok.tb_border};
@@ -698,16 +729,23 @@ class RibbonBar(QWidget):
             }}
             QWidget#RibbonPanelWrap QToolButton:hover {{
                 background: {tok.menu_hot};
-                border: 1px solid #008080;
+                border: 1px solid {accent};
                 border-radius: 2px;
             }}
             QWidget#RibbonPanelWrap QToolButton:checked {{
-                background: #D8EEEE;
-                border: 1px solid #008080;
+                background: {checked_bg_css};
+                border: 1px solid {accent};
                 border-radius: 2px;
             }}
             """
         )
+        for groups in self._groups_by_tab.values():
+            for grp in groups:
+                if grp._fold_popup is not None and is_alive(grp._fold_popup):
+                    grp._fold_popup.apply_theme(color)
+
+    def _build_ui(self) -> None:
+        self.apply_theme(self._theme_color)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)

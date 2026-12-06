@@ -398,8 +398,15 @@ class MacMenuBar(QMenuBar):
         )
         self._reg_act(menu_theme, "theme_classic", "theme_classic", checkable=True, checked=False)
         self._reg_act(menu_theme, "theme_paper", "theme_paper", checkable=True, checked=False)
+        menu_theme.addSeparator()
         self._reg_act(
-            menu_theme, "theme_paper2016", "theme_paper2016", checkable=True, checked=False
+            menu_theme, "theme_style_classic", "theme_style_classic", checkable=True, checked=True
+        )
+        self._reg_act(
+            menu_theme, "theme_style_paper", "theme_style_paper", checkable=True, checked=False
+        )
+        self._reg_act(
+            menu_theme, "theme_style_ribbon", "theme_style_ribbon", checkable=True, checked=False
         )
         menu_theme.addSeparator()
         self._reg_act(menu_theme, "theme_selector", "theme_selector")
@@ -638,19 +645,34 @@ class MacMenuBar(QMenuBar):
         connect_if("view_zoom_reset", "zoom_reset")
 
         if hasattr(window, "set_theme"):
-            theme_actions = (
+            color_actions = (
                 ("theme_luna_blue", "blue"),
                 ("theme_luna_silver", "silver"),
                 ("theme_luna_olive", "olive"),
                 ("theme_classic", "classic"),
                 ("theme_paper", "paper"),
-                ("theme_paper2016", "paper2016"),
             )
             cur_theme = getattr(window, "current_theme", None)
-            for action_key, theme in theme_actions:
-                bind_default(action_key, lambda w=window, t=theme: w.set_theme(t))
+            use_color_setter = hasattr(window, "set_color_theme")
+            for action_key, theme in color_actions:
+                if use_color_setter:
+                    bind_default(action_key, lambda w=window, t=theme: w.set_color_theme(t))
+                else:
+                    bind_default(action_key, lambda w=window, t=theme: w.set_theme(t))
                 if isinstance(cur_theme, str) and action_key in self.action_map:
                     self.action_map[action_key].setChecked(cur_theme == theme)
+
+            style_actions = (
+                ("theme_style_classic", "classic"),
+                ("theme_style_paper", "paper"),
+                ("theme_style_ribbon", "ribbon"),
+            )
+            cur_style = getattr(window, "current_style", None)
+            for action_key, ui_style in style_actions:
+                if hasattr(window, "set_ui_style"):
+                    bind_default(action_key, lambda w=window, s=ui_style: w.set_ui_style(s))
+                if isinstance(cur_style, str) and action_key in self.action_map:
+                    self.action_map[action_key].setChecked(cur_style == ui_style)
 
         connect_if("theme_selector", "show_theme_dialog")
 
@@ -858,12 +880,20 @@ class MacMenuBar(QMenuBar):
                 safe_tr("切换为经典 Windows 灰阶视觉风格"),
             ),
             "theme_paper": (
-                safe_tr("纸张"),
-                safe_tr("切换为温暖纸张风格与经典工具栏"),
+                safe_tr("暖纸青绿"),
+                safe_tr("切换为温暖纸张色调与青绿色点缀配色"),
             ),
-            "theme_paper2016": (
-                safe_tr("纸张 2016 功能区"),
-                safe_tr("切换为纸张配色与选项卡式功能区布局"),
+            "theme_style_classic": (
+                safe_tr("经典 Office 2003 样式"),
+                safe_tr("使用经典渐变立体工具栏与传统菜单"),
+            ),
+            "theme_style_paper": (
+                safe_tr("Paper 现代扁平样式"),
+                safe_tr("使用柔和扁平圆角控件与传统菜单工具栏"),
+            ),
+            "theme_style_ribbon": (
+                safe_tr("Ribbon 功能区样式"),
+                safe_tr("使用柔和扁平选项卡式功能区布局"),
             ),
             "theme_selector": (
                 safe_tr("主题选择器…"),

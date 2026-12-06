@@ -310,16 +310,16 @@ class StartCenterWindow(BaseOfficeWindow):
         self.menu_bar: MacMenuBar = setup_mac_menu(self)
 
         self._build_ui()
-        self.apply_theme(self.current_theme)
+        self.apply_theme(self.current_theme, self.current_style)
         self._bind_start_center_actions()
         self.retranslate_ui()
         self.refresh_recent_files()
 
-    def apply_theme(self, theme_name: str) -> None:
-        super().apply_theme(theme_name)
+    def apply_theme(self, theme_name: str, style_name: str | None = None) -> None:
+        super().apply_theme(theme_name, style_name)
         central = self.centralWidget()
         if central is not None:
-            central.setStyleSheet(start_center_stylesheet(theme_name))
+            central.setStyleSheet(start_center_stylesheet(self.current_theme))
 
     def update_window_title(self) -> None:
         """Set window title adhering to application launcher convention."""
@@ -606,7 +606,9 @@ class StartCenterWindow(BaseOfficeWindow):
             "theme_luna_olive",
             "theme_classic",
             "theme_paper",
-            "theme_paper2016",
+            "theme_style_classic",
+            "theme_style_paper",
+            "theme_style_ribbon",
             "theme_selector",
             "window_minimize",
             "window_zoom",
