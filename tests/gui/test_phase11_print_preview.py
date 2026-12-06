@@ -346,10 +346,10 @@ def test_ledger_page_setup_dialog_and_menu(qtbot, monkeypatch) -> None:
     assert mb.action_map["pageSetup"].isVisible()
 
 
-def test_page_setup_menu_hidden_in_lectern(qtbot) -> None:
+def test_page_setup_menu_visible_in_lectern(qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)
-    assert not win.findChild(MacMenuBar).action_map["pageSetup"].isVisible()
+    assert win.findChild(MacMenuBar).action_map["pageSetup"].isVisible()
 
 
 def test_ledger_page_setup_xlsx_round_trip(qtbot, tmp_path) -> None:
