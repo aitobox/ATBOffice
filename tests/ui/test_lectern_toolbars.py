@@ -111,6 +111,7 @@ def test_special_widgets_and_combos(qtbot) -> None:
 def test_contextual_toolbar_visibility(qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # By default in normal view, standard, formatting and drawing are visible
@@ -169,6 +170,7 @@ def test_context_menu_toggle_persists_across_context_updates(qtbot) -> None:
     """Toggling toolbars via Qt's context menu or toggle_tables_toolbar persists."""
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     draw_tb = win.toolbars["drawing"]
@@ -369,6 +371,7 @@ def test_shape_alignment_actions(qtbot) -> None:
 def test_view_mode_switching_actions(qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     ws = win.presentation_view.workspace
@@ -399,6 +402,7 @@ def test_smartart_diagram_toolbar_actions(qtbot) -> None:
 
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     ws = win.presentation_view.workspace

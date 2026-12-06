@@ -252,6 +252,7 @@ def test_lectern_table_and_picture_actions(qtbot) -> None:
     """Verify table insertion, picture manipulation, and toolbar toggling."""
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     ws = win.presentation_view.workspace
