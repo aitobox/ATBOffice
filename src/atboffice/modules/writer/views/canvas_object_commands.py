@@ -174,6 +174,128 @@ def pic_rotate(
     return bool(canvas.run_undoable(mutate, label=safe_tr("旋转对象")))
 
 
+def pic_crop(
+    canvas: Any,
+    inset: float = 0.05,
+    status_cb: Callable[[str], None] | None = None,
+) -> bool:
+    """Toggle or apply proportional edge crop on the selected floating picture undoably."""
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    if item is None or not hasattr(item, "crop"):
+        return False
+
+    def mutate() -> bool:
+        crop = getattr(item, "crop", None) or Crop()
+        has_crop = any(
+            abs(float(getattr(crop, side, 0.0) or 0.0)) > 1e-6
+            for side in ("left", "top", "right", "bottom")
+        )
+        if has_crop:
+            item.crop = Crop()
+        else:
+            val = max(0.0, min(0.35, float(inset)))
+            item.crop = Crop(left=val, top=val, right=val, bottom=val)
+        _clear_stale_raw_xml(item)
+        return True
+
+    return bool(canvas.run_undoable(mutate, label=safe_tr("裁剪图片")))
+
+
+def wa_set_shape(
+    canvas: Any,
+    warp_key: str,
+    status_cb: Callable[[str], None] | None = None,
+) -> bool:
+    """Apply a WordArt warp shape preset to the selected WordArt object undoably."""
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    if item is None:
+        return False
+
+    from atboffice.modules.common.wordart_gallery import render_wordart_png, wordart_box
+
+    warp_map = {
+        "plain": "plain",
+        "wave": "wave",
+        "arch_up": "arch_up",
+        "arch_down": "arch_down",
+        "circle": "circle",
+    }
+    target_warp = warp_map.get(warp_key, "plain")
+
+    def mutate() -> bool:
+        raw = getattr(item, "raw_data", None)
+        if not isinstance(raw, dict):
+            raw = {}
+            item.raw_data = raw
+        spec = raw.get("wordart_spec")
+        if isinstance(spec, dict) and isinstance(spec.get("style"), dict):
+            style_dict = dict(spec["style"])
+            style_dict["warp"] = target_warp
+            spec["style"] = style_dict
+            png = render_wordart_png(spec)
+            w_pt, h_pt = wordart_box(spec)
+            raw["image_bytes"] = png
+            raw["ext"] = "png"
+            item.width = w_pt
+            item.height = h_pt
+        raw["wordart_warp"] = target_warp
+        _clear_stale_raw_xml(item)
+        return True
+
+    return bool(canvas.run_undoable(mutate, label=safe_tr("艺术字形状")))
+
+
+def wa_format(
+    canvas: Any,
+    parent: QWidget | None = None,
+    status_cb: Callable[[str], None] | None = None,
+) -> bool:
+    """Format the selected WordArt (edit WordArt text/font when spec exists, else Format Object)."""
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    if item is None:
+        return False
+    raw = getattr(item, "raw_data", None)
+    spec = raw.get("wordart_spec") if isinstance(raw, dict) else None
+    if isinstance(spec, dict) and isinstance(spec.get("style"), dict):
+        from atboffice.modules.common.wordart_gallery import (
+            WordArtTextDialog,
+            render_wordart_png,
+            wordart_box,
+        )
+
+        style_dict = dict(spec["style"])
+        dlg = WordArtTextDialog(
+            initial_text=str(spec.get("text") or "WordArt"),
+            initial_font=str(style_dict.get("font_family") or "Arial"),
+            initial_size=int(spec.get("size") or 36),
+            initial_bold=bool(style_dict.get("bold", False)),
+            initial_italic=bool(style_dict.get("italic", False)),
+            parent=parent,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        res = dlg.get_result()
+
+        def mutate() -> bool:
+            style_dict["font_family"] = res.get("font") or style_dict.get("font_family", "Arial")
+            style_dict["bold"] = bool(res.get("bold", False))
+            style_dict["italic"] = bool(res.get("italic", False))
+            spec["text"] = str(res.get("text") or "WordArt")
+            spec["size"] = int(res.get("size") or 36)
+            spec["style"] = style_dict
+            png = render_wordart_png(spec)
+            w_pt, h_pt = wordart_box(spec)
+            raw["image_bytes"] = png
+            raw["ext"] = "png"
+            item.width = w_pt
+            item.height = h_pt
+            _clear_stale_raw_xml(item)
+            return True
+
+        return bool(canvas.run_undoable(mutate, label=safe_tr("设置艺术字格式")))
+    return format_object(canvas, parent=parent, status_cb=status_cb)
+
+
 def pic_reset(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
     """Reset rotation, brightness, contrast, color mode, crop and natural size."""
     item = selected_float_or_hint(canvas, status_cb=status_cb)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,9 @@ CT_FONTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.fontT
 CT_HEADER = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
 CT_FOOTER = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"
 CT_COMMENTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
+CT_FOOTNOTES = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
+CT_ENDNOTES = "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"
+CT_NUMBERING = "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"
 CT_RELS = "application/vnd.openxmlformats-package.relationships+xml"
 CT_XML = "application/xml"
 
@@ -93,6 +97,9 @@ REL_FOOTER = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 REL_HYPERLINK = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 REL_COMMENTS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 REL_COMMENTS_EXT = "http://schemas.microsoft.com/office/2011/relationships/commentsExtended"
+REL_FOOTNOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
+REL_ENDNOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes"
+REL_NUMBERING = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"
 REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 
 _IMAGE_MIME_TYPES: dict[str, str] = {
@@ -262,6 +269,20 @@ class DocxWriter:
         for part_path, (media_bytes, media_ct) in self._added_media.items():
             writer.add_part(part_path, media_bytes, media_ct)
 
+        # footnotes.xml / endnotes.xml / numbering.xml when present
+        self._write_notes_and_numbering_parts(writer, incremental=True)
+
+        # settings.xml: update in place when watermark/autoHyphenation is set
+        settings_path = self.doc.keep.get("settings_part") or resolve_part_uri(
+            main_path, "settings.xml"
+        )
+        if self._needs_settings_sync():
+            if self.source_pkg.has_part(settings_path):
+                patched = self._patch_settings_xml(self.source_pkg.read_part(settings_path))
+                writer.replace_part(settings_path, patched, CT_SETTINGS)
+            else:
+                writer.add_part(settings_path, self._build_settings_xml(), CT_SETTINGS)
+
         # comments.xml: preserve byte-for-byte when unchanged, update/add/delete otherwise.
         comments_part = self._comments_part_path()
         if not self._are_comments_unchanged():
@@ -312,9 +333,10 @@ class DocxWriter:
         for part_path, (media_bytes, media_ct) in self._added_media.items():
             writer.add_part(part_path, media_bytes, media_ct)
 
-        # Comments part when comments exist
+        # Comments, footnotes, endnotes, numbering parts when present
         if self.doc.comments:
             writer.add_part("word/comments.xml", self._build_comments_xml(), CT_COMMENTS)
+        self._write_notes_and_numbering_parts(writer, incremental=False)
 
         # Add styles, settings, fontTable
         writer.add_part("word/styles.xml", self._build_styles_xml(), CT_STYLES)
@@ -455,6 +477,7 @@ class DocxWriter:
         doc_xml = serialize_xml(root, standalone=True)
 
         self._sync_comments_rels()
+        self._sync_notes_and_numbering_rels()
 
         # Build document.xml.rels
         rels_elem = ET.Element(
@@ -1713,6 +1736,39 @@ class DocxWriter:
 
         return serialize_xml(root, standalone=True)
 
+    def _needs_settings_sync(self) -> bool:
+        settings = getattr(self.doc, "settings", None) or {}
+        return bool(settings.get("watermark") or settings.get("autoHyphenation"))
+
+    def _apply_settings_to_root(self, root: ET.Element) -> None:
+        settings = getattr(self.doc, "settings", None) or {}
+        if settings.get("autoHyphenation"):
+            if root.find(_w("autoHyphenation")) is None:
+                ET.SubElement(root, _w("autoHyphenation"))
+        wm = settings.get("watermark")
+        doc_vars = root.find(_w("docVars"))
+        if isinstance(wm, dict) and wm:
+            if doc_vars is None:
+                doc_vars = ET.SubElement(root, _w("docVars"))
+            target_var = None
+            for dv in doc_vars.findall(_w("docVar")):
+                if dv.get(_w("name")) == "atb_watermark":
+                    target_var = dv
+                    break
+            if target_var is None:
+                target_var = ET.SubElement(doc_vars, _w("docVar"))
+                target_var.set(_w("name"), "atb_watermark")
+            target_var.set(_w("val"), json.dumps(wm, ensure_ascii=False, separators=(",", ":")))
+        elif doc_vars is not None:
+            for dv in list(doc_vars.findall(_w("docVar"))):
+                if dv.get(_w("name")) == "atb_watermark":
+                    doc_vars.remove(dv)
+
+    def _patch_settings_xml(self, original: bytes) -> bytes:
+        root = ET.fromstring(original)
+        self._apply_settings_to_root(root)
+        return serialize_xml(root, standalone=True)
+
     def _build_settings_xml(self) -> bytes:
         """Serialize settings into word/settings.xml."""
         root = ET.Element(_w("settings"))
@@ -1720,6 +1776,7 @@ class DocxWriter:
         zoom.set(_w("percent"), "100")
         tab = ET.SubElement(root, _w("defaultTabStop"))
         tab.set(_w("val"), "720")
+        self._apply_settings_to_root(root)
         return serialize_xml(root, standalone=True)
 
     def _build_fonts_xml(self) -> bytes:
@@ -1972,6 +2029,16 @@ class DocxWriter:
         blip_fill = ET.SubElement(pic, _pic("blipFill"))
         blip = ET.SubElement(blip_fill, _a("blip"))
         blip.set(_r("embed"), r_id)
+        crop = getattr(item, "crop", None)
+        if crop is not None and any(
+            abs(float(getattr(crop, s, 0.0) or 0.0)) > 1e-6
+            for s in ("left", "top", "right", "bottom")
+        ):
+            src_rect = ET.SubElement(blip_fill, _a("srcRect"))
+            for attr, side in (("l", "left"), ("t", "top"), ("r", "right"), ("b", "bottom")):
+                val = int(round(float(getattr(crop, side, 0.0) or 0.0) * 100000.0))
+                if val:
+                    src_rect.set(attr, str(val))
         stretch = ET.SubElement(blip_fill, _a("stretch"))
         ET.SubElement(stretch, _a("fillRect"))
 
@@ -2019,6 +2086,192 @@ class DocxWriter:
             if date:
                 cm_el.set(_w("date"), date)
             self._serialize_block_sequence(cm_el, blocks)
+
+        return serialize_xml(root, standalone=True)
+
+    def _referenced_num_ids(self) -> set[str]:
+        """Collect all numbering IDs referenced by paragraphs across the document."""
+        ids: set[str] = set()
+
+        def _walk(blocks: list[Any]) -> None:
+            for blk in blocks:
+                if isinstance(blk, Paragraph):
+                    if blk.p_pr and blk.p_pr.num is not None and blk.p_pr.num.id:
+                        ids.add(str(blk.p_pr.num.id))
+                elif isinstance(blk, Table):
+                    for row in blk.rows:
+                        for cell in row.cells:
+                            _walk(cell.blocks)
+
+        _walk(self.doc.main.blocks)
+        for st in (self.doc.hf or {}).values():
+            _walk(st.blocks)
+        return ids
+
+    def _needs_numbering_xml(self) -> bool:
+        if self.source_pkg is not None:
+            num_part = self.doc.keep.get("numbering_part") or resolve_part_uri(
+                self._main_path, "numbering.xml"
+            )
+            if self.source_pkg.has_part(num_part):
+                return False
+        nums = (getattr(self.doc, "numbering", None) or {}).get("nums") or {}
+        return bool(nums or self._referenced_num_ids())
+
+    def _sync_notes_and_numbering_rels(self) -> None:
+        if self.doc.fn and not any(r.type == REL_FOOTNOTES for r in self.rels):
+            self.rels.append(
+                Relationship(id=self._gen_r_id(), type=REL_FOOTNOTES, target="footnotes.xml")
+            )
+        if self.doc.en and not any(r.type == REL_ENDNOTES for r in self.rels):
+            self.rels.append(
+                Relationship(id=self._gen_r_id(), type=REL_ENDNOTES, target="endnotes.xml")
+            )
+        if self._needs_numbering_xml() and not any(r.type == REL_NUMBERING for r in self.rels):
+            self.rels.append(
+                Relationship(id=self._gen_r_id(), type=REL_NUMBERING, target="numbering.xml")
+            )
+
+    def _write_notes_and_numbering_parts(self, writer: PackageWriter, incremental: bool) -> None:
+        def _emit(rel_type: str, default_name: str, payload: bytes, ct: str) -> None:
+            rel = next((r for r in self.rels if r.type == rel_type), None)
+            part_path = resolve_part_uri(self._main_path, rel.target if rel else default_name)
+            if incremental and self.source_pkg is not None and self.source_pkg.has_part(part_path):
+                writer.replace_part(part_path, payload, ct)
+            else:
+                writer.add_part(part_path, payload, ct)
+
+        if self.doc.fn:
+            _emit(REL_FOOTNOTES, "footnotes.xml", self._build_notes_xml("fn"), CT_FOOTNOTES)
+        if self.doc.en:
+            _emit(REL_ENDNOTES, "endnotes.xml", self._build_notes_xml("en"), CT_ENDNOTES)
+        if self._needs_numbering_xml():
+            _emit(REL_NUMBERING, "numbering.xml", self._build_numbering_xml(), CT_NUMBERING)
+
+    def _build_notes_xml(self, kind: str) -> bytes:
+        is_en = kind == "en"
+        root_tag = "endnotes" if is_en else "footnotes"
+        item_tag = "endnote" if is_en else "footnote"
+        notes = self.doc.en if is_en else self.doc.fn
+
+        root = ET.Element(_w(root_tag))
+        for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
+            sep_el = ET.SubElement(root, _w(item_tag))
+            sep_el.set(_w("type"), sep_type)
+            sep_el.set(_w("id"), sep_id)
+            p_el = ET.SubElement(sep_el, _w("p"))
+            r_el = ET.SubElement(p_el, _w("r"))
+            ET.SubElement(r_el, _w(sep_type))
+
+        for nid, story in notes.items():
+            el = ET.SubElement(root, _w(item_tag))
+            el.set(_w("id"), str(nid))
+            blocks = list(getattr(story, "blocks", None) or []) or [Paragraph()]
+            self._serialize_block_sequence(el, blocks)
+
+        return serialize_xml(root, standalone=True)
+
+    def _build_numbering_xml(self) -> bytes:
+        root = ET.Element(_w("numbering"))
+        ref_ids = self._referenced_num_ids()
+        numbering = getattr(self.doc, "numbering", None) or {}
+        abs_map: dict[str, dict[str, Any]] = dict(numbering.get("abs") or {})
+        nums_map: dict[str, dict[str, Any]] = dict(numbering.get("nums") or {})
+
+        if "1" in ref_ids and "1" not in nums_map:
+            abs_map.setdefault(
+                "0",
+                {
+                    "multi": "hybridMultilevel",
+                    "levels": [
+                        {
+                            "ilvl": lvl,
+                            "start": 1,
+                            "fmt": "bullet",
+                            "text": "•" if lvl % 3 == 0 else ("◦" if lvl % 3 == 1 else "▪"),
+                            "jc": "left",
+                            "left": 36.0 * (lvl + 1),
+                            "hanging": 18.0,
+                        }
+                        for lvl in range(9)
+                    ],
+                },
+            )
+            nums_map["1"] = {"id": "1", "abs": "0", "ov": {}}
+
+        if "2" in ref_ids and "2" not in nums_map:
+            abs_map.setdefault(
+                "1",
+                {
+                    "multi": "hybridMultilevel",
+                    "levels": [
+                        {
+                            "ilvl": lvl,
+                            "start": 1,
+                            "fmt": "decimal",
+                            "text": f"%{lvl + 1}.",
+                            "jc": "left",
+                            "left": 36.0 * (lvl + 1),
+                            "hanging": 18.0,
+                        }
+                        for lvl in range(9)
+                    ],
+                },
+            )
+            nums_map["2"] = {"id": "2", "abs": "1", "ov": {}}
+
+        for nid in sorted(ref_ids):
+            if nid not in nums_map:
+                abs_id = str(len(abs_map))
+                abs_map[abs_id] = {
+                    "multi": "hybridMultilevel",
+                    "levels": [
+                        {
+                            "ilvl": lvl,
+                            "start": 1,
+                            "fmt": "decimal",
+                            "text": f"%{lvl + 1}.",
+                            "jc": "left",
+                            "left": 36.0 * (lvl + 1),
+                            "hanging": 18.0,
+                        }
+                        for lvl in range(9)
+                    ],
+                }
+                nums_map[nid] = {"id": nid, "abs": abs_id, "ov": {}}
+
+        for abs_id, abs_def in abs_map.items():
+            an_el = ET.SubElement(root, _w("abstractNum"))
+            an_el.set(_w("abstractNumId"), str(abs_id))
+            mt = ET.SubElement(an_el, _w("multiLevelType"))
+            mt.set(_w("val"), str(abs_def.get("multi") or "hybridMultilevel"))
+            levels = abs_def.get("levels") or []
+            for idx, lvl in enumerate(levels):
+                if not lvl:
+                    continue
+                lvl_el = ET.SubElement(an_el, _w("lvl"))
+                lvl_el.set(_w("ilvl"), str(lvl.get("ilvl", idx)))
+                st = ET.SubElement(lvl_el, _w("start"))
+                st.set(_w("val"), str(lvl.get("start", 1)))
+                fmt = ET.SubElement(lvl_el, _w("numFmt"))
+                fmt.set(_w("val"), str(lvl.get("fmt") or "decimal"))
+                txt = ET.SubElement(lvl_el, _w("lvlText"))
+                txt.set(_w("val"), str(lvl.get("text") or f"%{idx + 1}."))
+                jc = ET.SubElement(lvl_el, _w("lvlJc"))
+                jc.set(_w("val"), str(lvl.get("jc") or "left"))
+                left_pt = float(lvl.get("left", 36.0 * (idx + 1)) or 0.0)
+                hang_pt = float(lvl.get("hanging", 18.0) or 0.0)
+                p_pr = ET.SubElement(lvl_el, _w("pPr"))
+                ind = ET.SubElement(p_pr, _w("ind"))
+                ind.set(_w("left"), str(pt_to_dxa(left_pt)))
+                if hang_pt > 0:
+                    ind.set(_w("hanging"), str(pt_to_dxa(hang_pt)))
+
+        for num_id, num_def in nums_map.items():
+            num_el = ET.SubElement(root, _w("num"))
+            num_el.set(_w("numId"), str(num_id))
+            ref_el = ET.SubElement(num_el, _w("abstractNumId"))
+            ref_el.set(_w("val"), str(num_def.get("abs") or "0"))
 
         return serialize_xml(root, standalone=True)
 

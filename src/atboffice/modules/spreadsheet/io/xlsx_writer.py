@@ -95,6 +95,7 @@ REL_CHART = "http://schemas.openxmlformats.org/officeDocument/2006/relationships
 REL_COMMENTS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 REL_VML_DRAWING = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"
 REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+REL_HYPERLINK = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
 REL_PIVOT_TABLE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable"
 REL_PIVOT_CACHE = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition"
@@ -996,10 +997,12 @@ def _serialize_sheet_data(
         rows_dict[r].append((c, cell))
 
     auto_rows = sheet.extra.get("auto_row_heights") or ()
+    outline_rows = sheet.extra.get("outline_rows") or {}
     all_row_indices = (
         set(rows_dict.keys())
         | set(sheet.geometry.custom_row_heights.keys())
         | set(sheet.geometry.hidden_rows)
+        | set(outline_rows.keys())
     )
 
     for r in sorted(all_row_indices):
@@ -1023,6 +1026,10 @@ def _serialize_sheet_data(
 
         if r in sheet.geometry.hidden_rows:
             row_attrs.append('hidden="1"')
+
+        row_outline = int(outline_rows.get(r, 0) or 0)
+        if row_outline > 0:
+            row_attrs.append(f'outlineLevel="{row_outline}"')
 
         if not c_list:
             parts.append(f"<row {' '.join(row_attrs)}/>")
@@ -1169,6 +1176,22 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
             attrs.append(f'zoomScaleSheetLayoutView="{zoom}"')
     attrs.append('workbookViewId="0"')
     attr_str = "".join(f" {a}" for a in attrs)
+    pane_xml = ""
+    fr = max(0, int(getattr(sheet, "freeze_rows", 0) or 0))
+    fc = max(0, int(getattr(sheet, "freeze_cols", 0) or 0))
+    if fr > 0 or fc > 0:
+        pane_attrs: list[str] = []
+        if fc > 0:
+            pane_attrs.append(f'xSplit="{fc}"')
+        if fr > 0:
+            pane_attrs.append(f'ySplit="{fr}"')
+        pane_attrs.append(f'topLeftCell="{cell_name(fr, fc)}"')
+        active_pane = (
+            "bottomRight" if (fr > 0 and fc > 0) else ("bottomLeft" if fr > 0 else "topRight")
+        )
+        pane_attrs.append(f'activePane="{active_pane}"')
+        pane_attrs.append('state="frozen"')
+        pane_xml = f"<pane {' '.join(pane_attrs)}/>"
     sel_xml = ""
     if vs.active_cell_rc() is not None:
         ranges = (
@@ -1178,8 +1201,9 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
         sel_xml = (
             f'<selection activeCell="{_xml_escape(vs.active_cell)}" sqref="{_xml_escape(ranges)}"/>'
         )
-    if sel_xml:
-        return f"<sheetViews><sheetView{attr_str}>{sel_xml}</sheetView></sheetViews>"
+    inner_xml = f"{pane_xml}{sel_xml}"
+    if inner_xml:
+        return f"<sheetViews><sheetView{attr_str}>{inner_xml}</sheetView></sheetViews>"
     return f"<sheetViews><sheetView{attr_str}/></sheetViews>"
 
 
@@ -1296,6 +1320,172 @@ def _serialize_conditional_formatting_blocks(
     return parts, x14_icon_formats
 
 
+def _cols_xml(sheet: SheetDataModel) -> str:
+    """Serialize ``<cols>`` covering custom widths, hidden columns, and outline levels."""
+    outline_cols = sheet.extra.get("outline_cols") or {}
+    col_indices = sorted(
+        set(sheet.geometry.custom_col_widths.keys())
+        | set(sheet.geometry.hidden_cols)
+        | set(outline_cols.keys())
+    )
+    if not col_indices:
+        return ""
+    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
+    parts = ["<cols>"]
+    for c in col_indices:
+        c_1 = c + 1
+        col_attrs = [f'min="{c_1}"', f'max="{c_1}"']
+        if c in sheet.geometry.custom_col_widths:
+            w_px = sheet.geometry.col_size(c)
+            w_str = f"{px_to_width(w_px, mdw):.8g}"
+            col_attrs.append(f'width="{w_str}"')
+            col_attrs.append('customWidth="1"')
+        if c in sheet.geometry.hidden_cols:
+            col_attrs.append('hidden="1"')
+        col_outline = int(outline_cols.get(c, 0) or 0)
+        if col_outline > 0:
+            col_attrs.append(f'outlineLevel="{col_outline}"')
+        parts.append(f"<col {' '.join(col_attrs)}/>")
+    parts.append("</cols>")
+    return "".join(parts)
+
+
+_PYTHON_PROTECTION_KEYS = {
+    "enabled",
+    "locked",
+    "permissions",
+    "has_password",
+    "password_hash",
+    "attrs",
+}
+
+
+def _sheet_protection_xml(sheet: SheetDataModel) -> str:
+    """Serialize ``<sheetProtection .../>`` if worksheet protection is active."""
+    prot = getattr(sheet, "protection", None)
+    if not isinstance(prot, dict) or not prot:
+        return ""
+    active = bool(prot.get("enabled") or prot.get("locked") or prot.get("sheet") in ("1", "true"))
+    if not active:
+        return ""
+    raw_attrs = prot.get("attrs") if isinstance(prot.get("attrs"), dict) else prot
+    attrs: dict[str, str] = {}
+    for k, v in raw_attrs.items():
+        if k in _PYTHON_PROTECTION_KEYS or v is None:
+            continue
+        attrs[str(k)] = str(v)
+    attrs.setdefault("sheet", "1")
+    attr_str = " ".join(f'{k}="{_xml_escape(v)}"' for k, v in attrs.items())
+    return f"<sheetProtection {attr_str}/>"
+
+
+def _auto_filter_xml(sheet: SheetDataModel) -> str:
+    """Serialize ``<autoFilter .../>`` and any active column filter criteria."""
+    af = getattr(sheet, "auto_filter", None)
+    if af is None:
+        return ""
+    ref_str = f"{cell_name(af.r1, af.c1)}:{cell_name(af.r2, af.c2)}"
+    cols = getattr(af, "cols", None) or {}
+    if not cols:
+        raw_af = sheet.extra.get("auto_filter_xml")
+        if raw_af:
+            try:
+                af_el = parse_lxml(raw_af.encode("utf-8"))
+                af_el.set("ref", ref_str)
+                return re.sub(
+                    r'\s+xmlns="[^"]*"', "", LET.tostring(af_el, encoding="unicode"), count=1
+                )
+            except Exception:
+                pass
+        return f'<autoFilter ref="{ref_str}"/>'
+
+    parts = [f'<autoFilter ref="{ref_str}">']
+    for col_offset, cf in sorted(cols.items()):
+        if not cf.has_criteria():
+            continue
+        parts.append(f'<filterColumn colId="{int(col_offset)}">')
+        if cf.values is not None or cf.blank:
+            blank_attr = ' blank="1"' if cf.blank else ""
+            if cf.values:
+                parts.append(f"<filters{blank_attr}>")
+                for val in sorted(cf.values):
+                    parts.append(f'<filter val="{_xml_escape(str(val))}"/>')
+                parts.append("</filters>")
+            else:
+                parts.append(f"<filters{blank_attr}/>")
+        elif cf.custom_list:
+            and_attr = ' and="1"' if cf.custom_and else ""
+            parts.append(f"<customFilters{and_attr}>")
+            for op, val in cf.custom_list:
+                op_esc = _xml_escape(str(op))
+                val_esc = _xml_escape(str(val))
+                parts.append(f'<customFilter operator="{op_esc}" val="{val_esc}"/>')
+            parts.append("</customFilters>")
+        elif cf.top10_top is not None:
+            top_v = "1" if cf.top10_top else "0"
+            pct_v = "1" if cf.top10_percent else "0"
+            parts.append(f'<top10 top="{top_v}" percent="{pct_v}" val="{int(cf.top10_val)}"/>')
+        parts.append("</filterColumn>")
+    parts.append("</autoFilter>")
+    return "".join(parts)
+
+
+def _prepare_sheet_hyperlinks(
+    sheet: SheetDataModel,
+    reserved_rids: set[str],
+) -> tuple[list[dict[str, str]], list[tuple[str, str, str, str]]]:
+    """Prepare ``<hyperlinks>`` entries and external ``REL_HYPERLINK`` relationships."""
+    entries: list[dict[str, str]] = []
+    rels: list[tuple[str, str, str, str]] = []
+    for link in getattr(sheet, "links", None) or []:
+        if not isinstance(link, dict):
+            continue
+        ref = str(link.get("ref") or "").strip()
+        if not ref and "r" in link and "c" in link:
+            ref = cell_name(int(link["r"]), int(link["c"]))
+        if not ref:
+            continue
+        target = str(link.get("target") or "").strip()
+        location = str(link.get("location") or "").strip()
+        display = str(link.get("display") or "").strip()
+        tooltip = str(link.get("tooltip") or "").strip()
+        rid = ""
+        if target:
+            rid = _unique_id(reserved_rids)
+            reserved_rids.add(rid)
+            rels.append((rid, REL_HYPERLINK, target, "External"))
+        entries.append(
+            {
+                "ref": ref,
+                "r_id": rid,
+                "location": location,
+                "display": display,
+                "tooltip": tooltip,
+            }
+        )
+    return entries, rels
+
+
+def _hyperlinks_xml(entries: Sequence[dict[str, str]] | None) -> str:
+    """Serialize ``<hyperlinks>...</hyperlinks>`` element."""
+    if not entries:
+        return ""
+    parts = ["<hyperlinks>"]
+    for e in entries:
+        attrs = [f'ref="{_xml_escape(e["ref"])}"']
+        if e.get("r_id"):
+            attrs.append(f'r:id="{_xml_escape(e["r_id"])}"')
+        if e.get("location"):
+            attrs.append(f'location="{_xml_escape(e["location"])}"')
+        if e.get("tooltip"):
+            attrs.append(f'tooltip="{_xml_escape(e["tooltip"])}"')
+        if e.get("display"):
+            attrs.append(f'display="{_xml_escape(e["display"])}"')
+        parts.append(f"<hyperlink {' '.join(attrs)}/>")
+    parts.append("</hyperlinks>")
+    return "".join(parts)
+
+
 def _serialize_worksheet(
     sheet: SheetDataModel,
     style_manager: StyleManager,
@@ -1303,6 +1493,7 @@ def _serialize_worksheet(
     is_active: bool,
     drawing_rid: str | None = None,
     legacy_drawing_rid: str | None = None,
+    hyperlink_entries: Sequence[dict[str, str]] | None = None,
 ) -> bytes:
     """Serialize a single worksheet to SpreadsheetML XML."""
     coords = list(sheet.cells.keys())
@@ -1329,25 +1520,20 @@ def _serialize_worksheet(
     ]
 
     # Columns (<cols>)
-    if sheet.geometry.custom_col_widths or sheet.geometry.hidden_cols:
-        col_indices = sorted(
-            set(sheet.geometry.custom_col_widths.keys()) | set(sheet.geometry.hidden_cols)
-        )
-        if col_indices:
-            parts.append("<cols>")
-            for c in col_indices:
-                w_px = sheet.geometry.col_size(c)
-                mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
-                w_str = f"{px_to_width(w_px, mdw):.8g}"
-                c_1 = c + 1
-                hidden_attr = ' hidden="1"' if c in sheet.geometry.hidden_cols else ""
-                parts.append(
-                    f'<col min="{c_1}" max="{c_1}" width="{w_str}" customWidth="1"{hidden_attr}/>'
-                )
-            parts.append("</cols>")
+    cols_xml = _cols_xml(sheet)
+    if cols_xml:
+        parts.append(cols_xml)
 
     # Rows and cells (<sheetData>)
     parts.append(_serialize_sheet_data(sheet, style_manager, sst_manager))
+
+    # Worksheet protection (<sheetProtection>) and AutoFilter (<autoFilter>)
+    sp_xml = _sheet_protection_xml(sheet)
+    if sp_xml:
+        parts.append(sp_xml)
+    af_xml = _auto_filter_xml(sheet)
+    if af_xml:
+        parts.append(af_xml)
 
     # Merged cells (<mergeCells>)
     if sheet.merges:
@@ -1396,6 +1582,11 @@ def _serialize_worksheet(
                 parts.append(f"<formula2>{_xml_escape(str(dv.formula2))}</formula2>")
             parts.append("</dataValidation>")
         parts.append("</dataValidations>")
+
+    # Hyperlinks (<hyperlinks>)
+    hl_xml = _hyperlinks_xml(hyperlink_entries)
+    if hl_xml:
+        parts.append(hl_xml)
 
     # Print options, margins, page setup and header/footer (File > Page Setup)
     parts.append(_page_setup_block_xml(sheet))
@@ -1940,6 +2131,23 @@ def _merge_solver_into_defined_names_el(
     return True
 
 
+def _workbook_protection_attrs(workbook: WorkbookModel) -> dict[str, str]:
+    """Return normalized OOXML ``<workbookProtection>`` attributes."""
+    attrs: dict[str, str] = {}
+    prot = workbook.extra.get("protection")
+    if isinstance(prot, dict):
+        for k, v in prot.items():
+            if k not in _PYTHON_PROTECTION_KEYS and v is not None:
+                attrs[str(k)] = str(v)
+    wb_prot = getattr(workbook, "protection", None)
+    if isinstance(wb_prot, dict) and not attrs:
+        if wb_prot.get("structure"):
+            attrs["lockStructure"] = "1"
+        if wb_prot.get("windows"):
+            attrs["lockWindows"] = "1"
+    return attrs
+
+
 def _serialize_workbook(workbook: WorkbookModel, entries: list[_SheetEntry]) -> bytes:
     """Serialize a new xl/workbook.xml (used when there is no source package)."""
     fv_code_name = workbook.extra.get("file_version_code_name")
@@ -1958,9 +2166,9 @@ def _serialize_workbook(workbook: WorkbookModel, entries: list[_SheetEntry]) -> 
         f"<workbookPr {' '.join(wpr_attrs)}/>",
     ]
 
-    prot = workbook.extra.get("protection")
-    if prot:
-        prot_str = " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in prot.items())
+    prot_attrs = _workbook_protection_attrs(workbook)
+    if prot_attrs:
+        prot_str = " ".join(f'{k}="{_xml_escape(v)}"' for k, v in prot_attrs.items())
         parts.append(f"<workbookProtection {prot_str}/>")
 
     active_idx = workbook.active_sheet_index
@@ -2007,6 +2215,29 @@ def _pivot_caches_xml(workbook: WorkbookModel) -> str:
     return f"<pivotCaches>{''.join(elems)}</pivotCaches>" if elems else ""
 
 
+_WORKBOOK_ELEM_ORDER = [
+    "fileVersion",
+    "fileSharing",
+    "workbookPr",
+    "workbookProtection",
+    "bookViews",
+    "sheets",
+    "functionGroups",
+    "externalReferences",
+    "definedNames",
+    "calcPr",
+    "oleSize",
+    "customWorkbookViews",
+    "pivotCaches",
+    "smartTagPr",
+    "smartTagTypes",
+    "webPublishing",
+    "fileRecoveryPr",
+    "webPublishObjects",
+    "extLst",
+]
+
+
 def _patch_workbook_xml(
     original: bytes, workbook: WorkbookModel, entries: list[_SheetEntry]
 ) -> bytes:
@@ -2021,6 +2252,21 @@ def _patch_workbook_xml(
     q = (lambda n: f"{{{ns}}}{n}") if ns else (lambda n: n)
     r_id_attr = f"{{{NS_R}}}id"
     changed = False
+
+    prot_attrs = _workbook_protection_attrs(workbook)
+    old_wp = find_local(root, "workbookProtection")
+    if prot_attrs:
+        if old_wp is None or dict(old_wp.attrib) != prot_attrs:
+            if old_wp is not None:
+                root.remove(old_wp)
+            wp_el = LET.Element(q("workbookProtection"))
+            for k, v in prot_attrs.items():
+                wp_el.set(k, v)
+            insert_in_order(root, wp_el, _WORKBOOK_ELEM_ORDER)
+            changed = True
+    elif getattr(workbook, "dirty", False) and old_wp is not None:
+        root.remove(old_wp)
+        changed = True
 
     sheets_el = ensure_child(root, "sheets", _WORKBOOK_ORDER)
     old_by_rid: dict[str, Any] = {}
@@ -2293,6 +2539,41 @@ def _dimension_ref(sheet: SheetDataModel) -> str:
     min_c = min(c for _, c in coords)
     max_c = max(c for _, c in coords)
     return f"{cell_name(min_r, min_c)}:{cell_name(max_r, max_c)}"
+
+
+def _replace_worksheet_section(
+    root: Any,
+    tag: str,
+    xml_fragment: str,
+    ns: str | None,
+    extra_ns: dict[str, str] | None = None,
+) -> None:
+    """Replace or remove a single worksheet-level child element in schema order."""
+    old = find_local(root, tag)
+    if old is not None:
+        root.remove(old)
+    if xml_fragment:
+        for el in parse_fragment(xml_fragment, ns, extra_ns):
+            insert_in_order(root, el, _WORKSHEET_ORDER)
+
+
+def _splice_dirty_worksheet_extras(
+    ws_bytes: bytes,
+    sheet: SheetDataModel,
+    is_active: bool,
+    hyperlink_entries: Sequence[dict[str, str]],
+) -> bytes:
+    """Update views, columns, protection, autofilter, and hyperlinks on a modified source sheet."""
+    root = parse_lxml(ws_bytes)
+    ns = namespace_of(root)
+    _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
+    _replace_worksheet_section(root, "cols", _cols_xml(sheet), ns)
+    _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    _replace_worksheet_section(root, "autoFilter", _auto_filter_xml(sheet), ns)
+    _replace_worksheet_section(
+        root, "hyperlinks", _hyperlinks_xml(hyperlink_entries), ns, {"r": NS_R}
+    )
+    return serialize_lxml(root)
 
 
 def _splice_sheet_data(original: bytes, sheet_data_xml: str, dim_ref: str) -> bytes:
@@ -2573,6 +2854,12 @@ def write_xlsx(
                 legacy_drawing_rid = _unique_id(reserved_rids)
                 reserved_rids.add(legacy_drawing_rid)
 
+        regenerate_hyperlinks = (not entry.from_source) or bool(getattr(sheet, "dirty", False))
+        hyperlink_entries: list[dict[str, str]] = []
+        hyperlink_rels: list[tuple[str, str, str, str]] = []
+        if regenerate_hyperlinks:
+            hyperlink_entries, hyperlink_rels = _prepare_sheet_hyperlinks(sheet, reserved_rids)
+
         if entry.from_source:
             if (
                 not any_dirty
@@ -2589,6 +2876,10 @@ def write_xlsx(
                         _serialize_sheet_data(sheet, style_manager, sst_manager),
                         _dimension_ref(sheet),
                     )
+                    if getattr(sheet, "dirty", False):
+                        ws_bytes = _splice_dirty_worksheet_extras(
+                            ws_bytes, sheet, is_active, hyperlink_entries
+                        )
                     patched = _patch_page_setup(ws_bytes.decode("utf-8"), sheet)
                     ws_bytes = patched.encode("utf-8")
                 else:
@@ -2610,11 +2901,15 @@ def write_xlsx(
                 is_active,
                 drawing_rid=drawing_rid,
                 legacy_drawing_rid=legacy_drawing_rid,
+                hyperlink_entries=hyperlink_entries,
             )
             pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
 
         sheet_rels: list[tuple[str, str, str, str]] = []
         used_sheet_rids: set[str] = set()
+        for hl_rid, hl_type, hl_target, hl_mode in hyperlink_rels:
+            sheet_rels.append((hl_rid, hl_type, hl_target, hl_mode))
+            used_sheet_rids.add(hl_rid)
 
         if regenerate_drawings and drawing_rid:
             if orig_drawing_rel is not None:
@@ -2718,6 +3013,8 @@ def write_xlsx(
             if _rel_type_is(r.type, "vmlDrawing") and delete_comments_vml:
                 continue
             if _rel_type_is(r.type, "pivotTable") and pivots:
+                continue
+            if _rel_type_is(r.type, "hyperlink") and regenerate_hyperlinks:
                 continue
             r_id = r.id if r.id not in used_sheet_rids else _unique_id(used_sheet_rids)
             used_sheet_rids.add(r_id)

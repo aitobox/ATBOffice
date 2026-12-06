@@ -41,6 +41,9 @@ from atboffice.modules.presentation.dialogs.set_up_show_dialog import (
 from atboffice.modules.presentation.dialogs.slide_layout import (
     SlideLayoutDialog,
 )
+from atboffice.modules.presentation.dialogs.slide_page_setup import (
+    SlidePageSetupDialog,
+)
 from atboffice.modules.presentation.dialogs.wordart_gallery_dialog import (
     EditWordArtTextDialog,
     WordArtGalleryDialog,
@@ -56,6 +59,7 @@ __all__ = [
     "SetUpShowDialog",
     "HeaderFooterDialog",
     "SlideLayoutDialog",
+    "SlidePageSetupDialog",
     "PhotoAlbumDialog",
     "WordArtGalleryDialog",
     "EditWordArtTextDialog",

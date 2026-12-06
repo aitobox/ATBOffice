@@ -49,6 +49,24 @@ SHEET_PERMISSIONS = [
     ("edit_scenarios", "编辑方案", "Edit scenarios", False),
 ]
 
+_PERM_TO_ATTR = {
+    "select_locked_cells": "selectLockedCells",
+    "select_unlocked_cells": "selectUnlockedCells",
+    "format_cells": "formatCells",
+    "format_columns": "formatColumns",
+    "format_rows": "formatRows",
+    "insert_columns": "insertColumns",
+    "insert_rows": "insertRows",
+    "insert_hyperlinks": "insertHyperlinks",
+    "delete_columns": "deleteColumns",
+    "delete_rows": "deleteRows",
+    "sort": "sort",
+    "use_autofilter": "autoFilter",
+    "use_pivot_reports": "pivotTables",
+    "edit_objects": "objects",
+    "edit_scenarios": "scenarios",
+}
+
 
 class ConfirmPasswordDialog(QDialog):
     """Sub-dialog to re-enter password for verification."""
@@ -168,11 +186,20 @@ class ProtectSheetDialog(QDialog):
 
         pwd = self.edit_password.text()
         pwd_hash = hashlib.sha256(pwd.encode("utf-8")).hexdigest() if pwd else ""
+        locked = self.check_protect_contents.isChecked()
+        attrs: dict[str, str] = {"sheet": "1" if locked else "0"}
+        for perm_id, allowed in perms.items():
+            xml_attr = _PERM_TO_ATTR.get(perm_id)
+            if xml_attr:
+                attrs[xml_attr] = "0" if allowed else "1"
         return {
-            "locked": self.check_protect_contents.isChecked(),
+            "enabled": locked,
+            "locked": locked,
+            "sheet": "1" if locked else "0",
             "password_hash": pwd_hash,
             "has_password": bool(pwd),
             "permissions": perms,
+            "attrs": attrs,
         }
 
     def _on_ok(self) -> None:
@@ -185,6 +212,7 @@ class ProtectSheetDialog(QDialog):
         prot_data = self.get_protection_data()
         if self.sheet_model is not None:
             self.sheet_model.protection = prot_data
+            self.sheet_model.dirty = True
 
         self.sheet_protected.emit(prot_data)
         self.accept()
@@ -241,6 +269,7 @@ class UnprotectSheetDialog(QDialog):
                     QMessageBox.critical(self, safe_tr("错误"), safe_tr("密码不正确。"))
                     return
             self.sheet_model.protection = None
+            self.sheet_model.dirty = True
 
         self.sheet_unprotected.emit()
         self.accept()
@@ -314,6 +343,16 @@ class ProtectWorkbookDialog(QDialog):
         prot_data = self.get_protection_data()
         if self.workbook_model is not None:
             self.workbook_model.protection = prot_data
+            wb_attrs: dict[str, str] = {}
+            if prot_data.get("structure"):
+                wb_attrs["lockStructure"] = "1"
+            if prot_data.get("windows"):
+                wb_attrs["lockWindows"] = "1"
+            if wb_attrs:
+                self.workbook_model.extra["protection"] = wb_attrs
+            else:
+                self.workbook_model.extra.pop("protection", None)
+            self.workbook_model.dirty = True
 
         self.workbook_protected.emit(prot_data)
         self.accept()
