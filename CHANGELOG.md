@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
+### Added
+- **Theme & UI Settings**:
+  - Unified Luna and Suite theme dialogs into a single settings dialog (#493 / #494; `c125b77`).
+  - Decoupled theme color palette from UI layout style (#495 / #496; `08647d0`).
+- **QA & Visual Diff Tooling**:
+  - Added DOCX/XLSX/PPTX editing action QA suites and fixed discovered feature and round-trip gaps (`f3fa04c`).
+  - Added `big_files` visual diff runner (`33342fe`) and English UI screenshot capture script with preview images (`461a1bc`).
+
+### Fixed
+- **Rendering & Parity**:
+  - Unified unhinted paint metrics and Helvetica fallback on Windows in Quire (`f37b8a6`).
+  - Aligned PPTX/DOCX/XLSX rendering parity (`33342fe`).
+  - Polished English UI rendering for screenshots and hardened capture isolation (`04b0769`).
+
+### Documentation
+- Split README into English default and Simplified Chinese (`cd266b2`), added bilingual English/Chinese `CONTRIBUTING` and `LICENSE-COMMERCIAL` (`5b817d9`), and moved secondary bilingual docs into `docs/` with updated relative links (`c2bec6d`).
+
+### Maintenance
+- Replaced removed legacy docs with generated fixtures and synced `expectations.json` (`5e3d794`), updated `pageSetup` menu visibility test (`657c7a4`), and ignored invalid doc fixtures (`94a9de0`).
+
 ## [0.7.0] - 2026-12-02
 
 ### Fixed
@@ -201,7 +223,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/aitobox/ATBOffice/compare/v0.4.0...v0.5.0
