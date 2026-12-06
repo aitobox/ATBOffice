@@ -379,29 +379,37 @@ class OutlineViewWidget(QWidget):
         self.update()
         self.structure_changed.emit()
 
+    def _active_para(self) -> Paragraph | None:
+        """Return the selected outline paragraph, or fall back to the caret paragraph."""
+        if self.selected_para is not None:
+            return self.selected_para
+        if self.controller is not None:
+            return self.controller._paragraph_by_id(self.controller.pos.para_id)
+        return None
+
     def promote_selected(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p:
             promote_paragraph(self.doc, p)
             self.update()
             self.structure_changed.emit()
 
     def demote_selected(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p:
             demote_paragraph(self.doc, p)
             self.update()
             self.structure_changed.emit()
 
     def promote_selected_h1(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p:
             promote_to_heading_1(self.doc, p)
             self.update()
             self.structure_changed.emit()
 
     def demote_selected_body(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p:
             demote_to_body_text(self.doc, p)
             self.update()
@@ -409,7 +417,7 @@ class OutlineViewWidget(QWidget):
 
     def set_selected_outline_level(self, level: int) -> None:
         """Set heading level (1..9) or body text (0) for the selected paragraph."""
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if not p:
             return
         if level <= 0:
@@ -426,26 +434,26 @@ class OutlineViewWidget(QWidget):
         self.structure_changed.emit()
 
     def move_selected_up(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p and move_paragraph(self.doc, p, -1, self.collapsed_ids):
             self.update()
             self.structure_changed.emit()
 
     def move_selected_down(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p and move_paragraph(self.doc, p, 1, self.collapsed_ids):
             self.update()
             self.structure_changed.emit()
 
     def expand_selected(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p and p.id in self.collapsed_ids:
             self.collapsed_ids.remove(p.id)
             self.update()
             self.structure_changed.emit()
 
     def collapse_selected(self) -> None:
-        p = self.selected_para or (self.controller.caret_para if self.controller else None)
+        p = self._active_para()
         if p and heading_level(self.doc, p) > 0:
             self.collapsed_ids.add(p.id)
             self.update()

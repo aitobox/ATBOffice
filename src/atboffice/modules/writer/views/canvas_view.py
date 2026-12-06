@@ -354,14 +354,9 @@ class WriterCanvasView(
         elif cmd_type == "section_margins":
             sect = cmd.get("sect")
             if sect:
-                if "ml" in state:
-                    sect.ml = state["ml"]
-                if "mr" in state:
-                    sect.mr = state["mr"]
-                if "mt" in state:
-                    sect.mt = state["mt"]
-                if "mb" in state:
-                    sect.mb = state["mb"]
+                for key, val in state.items():
+                    if hasattr(sect, key):
+                        setattr(sect, key, val)
 
         self.controller.repaginate_and_refresh()
         self.controller.document_modified.emit()

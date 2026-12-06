@@ -41,6 +41,7 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wrap_behind",
     "wrap_front",
     "picRotate",
+    "picCrop",
     "picReset",
     "picMoreBright",
     "picLessBright",
@@ -55,12 +56,18 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "draw_arrow_1",
     "draw_shadow_1",
     "formatObject",
+    "wa_format",
+    "wa_shape_plain",
+    "wa_shape_wave",
+    "wa_shape_arch_up",
+    "wa_shape_arch_down",
+    "wa_shape_circle",
+    "wa_wrap_mode",
 )
 
 # Commands of floating-object toolbars (Picture, Drawing, WordArt, wrapping) that are
 # not wired to canvas selection yet, so they stay disabled with OBJECT_REASON.
 OBJECT_COMMANDS: tuple[str, ...] = (
-    "picCrop",
     "pic_color_mode",
     "pic_line_style",
     "pic_wrap_mode",
@@ -71,17 +78,8 @@ OBJECT_COMMANDS: tuple[str, ...] = (
     "draw_shadow_style",
     "draw_ungroup",
     "selectObjects",
-    "wa_format",
-    "wa_shape_arch_down",
-    "wa_shape_arch_up",
-    "wa_shape_circle",
-    "wa_shape_plain",
-    "wa_shape_wave",
-    "wa_wrap_mode",
-    "insertClipArt",
     "insertDiagram",
     "insertExcel",
-    "insert_shape",
     "permission",
     "sendMail",
 )
@@ -583,6 +581,7 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wrap_behind": lambda: canvas_object_commands.wrap_behind(canvas, status_cb=cmds._status),
         "wrap_front": lambda: canvas_object_commands.wrap_front(canvas, status_cb=cmds._status),
         "picRotate": lambda: canvas_object_commands.pic_rotate(canvas, status_cb=cmds._status),
+        "picCrop": lambda: canvas_object_commands.pic_crop(canvas, status_cb=cmds._status),
         "picReset": lambda: canvas_object_commands.pic_reset(canvas, status_cb=cmds._status),
         "picMoreBright": lambda: canvas_object_commands.pic_adjust_brightness(
             canvas, 0.1, status_cb=cmds._status
@@ -623,6 +622,25 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "formatObject": lambda: canvas_object_commands.format_object(
             canvas, parent=window, status_cb=cmds._status
         ),
+        "wa_format": lambda: canvas_object_commands.wa_format(
+            canvas, parent=window, status_cb=cmds._status
+        ),
+        "wa_shape_plain": lambda: canvas_object_commands.wa_set_shape(
+            canvas, "plain", status_cb=cmds._status
+        ),
+        "wa_shape_wave": lambda: canvas_object_commands.wa_set_shape(
+            canvas, "wave", status_cb=cmds._status
+        ),
+        "wa_shape_arch_up": lambda: canvas_object_commands.wa_set_shape(
+            canvas, "arch_up", status_cb=cmds._status
+        ),
+        "wa_shape_arch_down": lambda: canvas_object_commands.wa_set_shape(
+            canvas, "arch_down", status_cb=cmds._status
+        ),
+        "wa_shape_circle": lambda: canvas_object_commands.wa_set_shape(
+            canvas, "circle", status_cb=cmds._status
+        ),
+        "wa_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
     }
     has_float = canvas.selected_float() is not None
     for aid, fn in float_handlers.items():

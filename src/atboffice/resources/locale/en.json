@@ -4808,6 +4808,11 @@
       "quire/js/commands.js:403"
     ]
   },
+  "A4 Paper": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "A4 Paper (210x297 mm)": {
     "where": [
       "lectern/js/model.js:508"
@@ -7518,6 +7523,7 @@
       "ledger/js/app.js:935"
     ]
   },
+  "Cannot open \"{name}\": the file is corrupt or unreadable.": "Cannot open \"{name}\": the file is corrupt or unreadable.",
   "Cannot rename a sheet to the same name as another sheet, a referenced object library or a workbook referenced by Visual Basic.": {
     "where": [
       "ledger/js/ops.js:999"
@@ -9015,6 +9021,16 @@
   "Comment [{0}{1}]:": {
     "where": [
       "quire/js/review.js:311"
+    ]
+  },
+  "Comment inserted": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Comment text(&C):": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Comment {0}: {1}": {
@@ -14109,6 +14125,11 @@
       "lectern/js/dialogs.js:394",
       "ledger/js/drawing.js:455",
       "quire/js/dialogs3.js:24"
+    ]
+  },
+  "Format WordArt": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Format as Table": {
@@ -19726,6 +19747,7 @@
       "quire/js/commands.js:551"
     ]
   },
+  "Open Failed": "Open Failed",
   "Open File…": {
     "where": [
       "index.html:237"
@@ -20374,6 +20396,11 @@
       "quire/js/dialogs3.js:699"
     ]
   },
+  "Page setup updated": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Page {0}": {
     "where": [
       "ledger/js/render.js:817",
@@ -20433,6 +20460,11 @@
   "Paper bag": {
     "where": [
       "lectern/js/dialogs.js:250"
+    ]
+  },
+  "Paper colours with the classic menus and toolbars; the tabbed Ribbon layout is not available yet.": {
+    "where": [
+      "src/atboffice/ui/dialogs/theme_dialog.py"
     ]
   },
   "Paper si&ze:": {
@@ -24911,6 +24943,11 @@
       "quire/js/dialogs3.js:98"
     ]
   },
+  "Scale content proportionally(&S)": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Scale with document": {
     "where": [
       "ledger/js/dialogs3.js:402"
@@ -26460,6 +26497,11 @@
       "lectern/js/dialogs.js:1085"
     ]
   },
+  "Slide size(&S):": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Slide {0}": {
     "where": [
       "lectern/js/dialogs.js:710",
@@ -27096,6 +27138,11 @@
       "lectern/js/app.js:198",
       "ledger/js/app.js:595",
       "ledger/js/dialogs.js:989"
+    ]
+  },
+  "Standard (4:3)": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Standard Width": {
@@ -31101,6 +31148,16 @@
       "common/geometry.js:656"
     ]
   },
+  "Widescreen (16:10)": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Widescreen (16:9)": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Widescreen (16:9), 13.33 x 7.5 in": {
     "where": [
       "lectern/js/model.js:504"
@@ -32441,15 +32498,8 @@
     ]
   },
   "保存失败": "Save Failed",
-  "打开失败": "Open Failed",
   "另存为": "Save As",
+  "打开失败": "Open Failed",
   "文件“{name}”已存在。\n是否替换现有文件？": "A file named \"{name}\" already exists.\nDo you want to replace it?",
-  "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Cannot save file \"{target}\": Permission denied.\n{exc}",
-  "Open Failed": "Open Failed",
-  "Cannot open \"{name}\": the file is corrupt or unreadable.": "Cannot open \"{name}\": the file is corrupt or unreadable.",
-  "Paper colours with the classic menus and toolbars; the tabbed Ribbon layout is not available yet.": {
-    "where": [
-      "src/atboffice/ui/dialogs/theme_dialog.py"
-    ]
-  }
+  "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Cannot save file \"{target}\": Permission denied.\n{exc}"
 }

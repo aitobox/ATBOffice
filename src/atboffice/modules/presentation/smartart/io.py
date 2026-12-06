@@ -59,14 +59,21 @@ def data_xml(
     ]
     cxns: list[str] = []
 
-    def _walk(item_list: list[dict[str, Any]], parent_id: str) -> None:
+    def _walk(item_list: list[Any], parent_id: str) -> None:
         for i, it in enumerate(item_list):
-            it_id = str(it.get("id", f"n{i}"))
+            if isinstance(it, dict):
+                it_id = str(it.get("id", f"n{i}"))
+                raw_text = it.get("text", "")
+                kids = it.get("kids")
+            else:
+                it_id = str(getattr(it, "id", f"n{i}"))
+                raw_text = getattr(it, "text", "")
+                kids = getattr(it, "kids", None)
             m_id = make_guid(f"{key}:{it_id}")
             cx_id = make_guid(f"{key}:{it_id}:cxn")
             par_id = make_guid(f"{key}:{it_id}:par")
             sib_id = make_guid(f"{key}:{it_id}:sib")
-            text = html.escape(str(it.get("text", "")))
+            text = html.escape(str(raw_text))
 
             t_elem = (
                 f"<dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r>"
@@ -98,8 +105,8 @@ def data_xml(
                 f'<dgm:cxn modelId="{cx_id}" srcId="{parent_id}" destId="{m_id}" '
                 f'srcOrd="{i}" destOrd="0" parTransId="{par_id}" sibTransId="{sib_id}"/>'
             )
-            if it.get("kids"):
-                _walk(it["kids"], m_id)
+            if kids:
+                _walk(kids, m_id)
 
     raw_items = sa.get("items", [])
     _walk(raw_items, doc_id)

@@ -349,7 +349,7 @@ def test_quire_toolbar_actions_trigger_and_state(qtbot) -> None:
 
     win.action_registry.trigger_action("tbl_align_center")
     cell = ctx["tbl"].rows[ctx["row_idx"]].cells[ctx["col_idx"]]
-    assert cell.tc_pr.valign == "center"
+    assert cell.tc_pr.v_align == "center"
 
     # 4. Test column insertion
     initial_cols = len(ctx["tbl"].grid)

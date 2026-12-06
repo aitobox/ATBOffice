@@ -32,7 +32,7 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "thesaurus": frozenset({"quire", "ledger", "lectern"}),
     "stylesPane": frozenset({"quire"}),
     "view_page_break": frozenset({"ledger"}),
-    "pageSetup": frozenset({"quire", "ledger"}),
+    "pageSetup": frozenset({"quire", "ledger", "lectern"}),
     "windowSplit": frozenset({"ledger"}),
     "insert_function": frozenset({"ledger"}),
     "background": frozenset({"lectern"}),
@@ -51,7 +51,7 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     # Spreadsheet items (some shared with the editor that has the same Office command)
     "headerFooter": frozenset({"ledger", "quire", "lectern"}),
     "insertChart": frozenset({"ledger", "lectern"}),
-    "insertComment": frozenset({"ledger", "quire"}),
+    "insertComment": frozenset({"ledger", "quire", "lectern"}),
     "condFormat": frozenset({"ledger"}),
     "autoFormat": frozenset({"ledger"}),
     "scenarios": frozenset({"ledger"}),

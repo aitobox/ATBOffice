@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import io
+import json
 from pathlib import Path
 from typing import Any
 
@@ -1735,6 +1736,16 @@ class DocxReader:
                                     except ValueError:
                                         pass
                     settings["compat"] = compat_ver if compat_ver is not None else True
+                elif tag == "docVars":
+                    for dv in child:
+                        if _local_tag(dv) == "docVar":
+                            d_name = _get_w_attr(dv, "name", _W_NAME)
+                            d_val = _get_w_attr(dv, "val", _W_VAL)
+                            if d_name == "atb_watermark" and d_val:
+                                try:
+                                    settings["watermark"] = json.loads(d_val)
+                                except Exception:
+                                    pass
                 else:
                     settings[tag] = val if val is not None else True
             self.doc.settings = settings

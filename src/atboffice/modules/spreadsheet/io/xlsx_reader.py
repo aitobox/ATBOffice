@@ -1033,8 +1033,12 @@ def _parse_worksheet(
 
     sp = _find_child(root, "sheetProtection")
     if sp is not None:
-        sheet.protection = dict(sp.attrib)
-        sheet.extra["protection"] = dict(sp.attrib)
+        raw_sp = dict(sp.attrib)
+        sheet.protection = dict(raw_sp)
+        sheet.protection["enabled"] = raw_sp.get("sheet", "0") in ("1", "true")
+        sheet.protection["locked"] = sheet.protection["enabled"]
+        sheet.protection["attrs"] = dict(raw_sp)
+        sheet.extra["protection"] = dict(raw_sp)
 
     af = _find_child(root, "autoFilter")
     if af is not None:
@@ -1134,12 +1138,19 @@ def _parse_worksheet(
             width_str = _attr(col_el, "width")
             hidden = _attr(col_el, "hidden") in ("1", "true")
             col_style_str = _attr(col_el, "style")
+            col_outline_str = _attr(col_el, "outlineLevel")
 
             if min_c_str and max_c_str:
                 try:
                     c1 = max(0, int(min_c_str) - 1)
                     c2 = max(c1, int(max_c_str) - 1)
                     w_px = width_to_px(float(width_str), mdw) if width_str else None
+                    col_outline = 0
+                    if col_outline_str:
+                        try:
+                            col_outline = max(0, int(col_outline_str))
+                        except ValueError:
+                            col_outline = 0
 
                     if col_style_str:
                         try:
@@ -1158,6 +1169,8 @@ def _parse_worksheet(
                             sheet.geometry.set_col_width(c, w_px)
                         if hidden:
                             sheet.geometry.hidden_cols.add(c)
+                        if col_outline > 0:
+                            sheet.extra.setdefault("outline_cols", {})[c] = col_outline
                 except ValueError:
                     pass
 
@@ -1190,6 +1203,15 @@ def _parse_worksheet(
 
             if _attr(row_el, "hidden") in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
+
+            row_outline_str = _attr(row_el, "outlineLevel")
+            if row_outline_str:
+                try:
+                    row_outline = int(row_outline_str)
+                    if row_outline > 0:
+                        sheet.extra.setdefault("outline_rows", {})[curr_r] = row_outline
+                except ValueError:
+                    pass
 
             row_style_idx: int | None = None
             row_s_str = _attr(row_el, "s")
@@ -1494,11 +1516,40 @@ def _parse_worksheet(
     ws_rels_path = (
         f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     )
+    ws_rels = _parse_rels(zip_file, ws_rels_path)
+    hl_container = _find_child(root, "hyperlinks")
+    if hl_container is not None:
+        for hl_el in _find_children(hl_container, "hyperlink"):
+            ref_str = _attr(hl_el, "ref") or ""
+            rid = next(
+                (v for k, v in hl_el.attrib.items() if k == "id" or k.endswith("}id")),
+                None,
+            )
+            target = ws_rels[rid][1] if (rid and rid in ws_rels) else ""
+            location = _attr(hl_el, "location") or ""
+            display = _attr(hl_el, "display") or ""
+            tooltip = _attr(hl_el, "tooltip") or ""
+            rg = parse_range(ref_str) if ref_str else None
+            r = rg["r1"] if rg is not None else 0
+            c = rg["c1"] if rg is not None else 0
+            if not display and (r, c) in sheet.cells:
+                display = str(sheet.cells[(r, c)].value or "")
+            sheet.links.append(
+                {
+                    "r": r,
+                    "c": c,
+                    "ref": ref_str,
+                    "target": target,
+                    "location": location,
+                    "display": display,
+                    "tooltip": tooltip,
+                }
+            )
     parse_worksheet_tables(
         zip_file,
         root,
         sheet,
-        _parse_rels(zip_file, ws_rels_path),
+        ws_rels,
         theme_colors=theme_colors,
         custom_styles=getattr(style_deltas, "table_styles", None),
         dxfs=getattr(style_deltas, "dxfs", None),
