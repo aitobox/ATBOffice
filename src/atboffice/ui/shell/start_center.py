@@ -605,6 +605,8 @@ class StartCenterWindow(BaseOfficeWindow):
             "theme_luna_silver",
             "theme_luna_olive",
             "theme_classic",
+            "theme_paper",
+            "theme_paper2016",
             "theme_selector",
             "window_minimize",
             "window_zoom",
@@ -754,10 +756,10 @@ class StartCenterWindow(BaseOfficeWindow):
             self.refresh_recent_files()
 
     def show_theme_dialog(self) -> int:
-        """Open the standalone SuiteThemeDialog gallery."""
-        from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog
+        """Open the unified Theme settings dialog."""
+        from atboffice.ui.dialogs.theme_dialog import ThemeDialog
 
-        dlg = SuiteThemeDialog(self)
+        dlg = ThemeDialog(self)
         return dlg.exec()
 
     def show_license_dialog(self) -> int:
