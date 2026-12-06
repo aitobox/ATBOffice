@@ -821,6 +821,53 @@ class LecternCommands:
                 para.props["lnSpc"] = {"pct": round(value * 100.0, 2)}
         self._update_items(items, safe_tr("已设置行距"))
 
+    def insert_comment(self) -> None:
+        sc = self.scene
+        if sc is None or sc.slide is None:
+            return
+        text, ok = QInputDialog.getMultiLineText(
+            self.w, safe_tr("插入批注"), safe_tr("批注内容(&C):")
+        )
+        if not ok or not text.strip():
+            return
+        items = self.selected_items()
+        if items:
+            m = items[0].model
+            x = float(getattr(m, "x", 60.0)) + 12.0
+            y = float(getattr(m, "y", 60.0)) + 12.0
+        else:
+            offset = len(sc.slide.comments) * 28.0
+            x = 40.0 + offset
+            y = 40.0 + offset
+        sc.add_comment_at(x, y, text.strip())
+        self.w.set_modified(True)
+        ws = self.ws
+        if ws is not None and hasattr(ws, "refresh_thumbnails"):
+            ws.refresh_thumbnails()
+        self.w.show_status_message(safe_tr("已插入批注"))
+
+    def open_page_setup(self) -> None:
+        from atboffice.modules.presentation.dialogs.slide_page_setup import SlidePageSetupDialog
+
+        pres = self.pres
+        if pres is None:
+            return
+        dlg = SlidePageSetupDialog(pres, parent=self.w)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        new_w, new_h, scale_content = dlg.get_settings()
+        pres.change_size(new_w, new_h, scale_content=scale_content)
+        ws = self.ws
+        sc = self.scene
+        if sc is not None:
+            sc.set_slide_size(pres.w, pres.h)
+            if ws is not None and ws.current_slide is not None:
+                sc.load_slide(ws.current_slide)
+        if ws is not None and hasattr(ws, "refresh_thumbnails"):
+            ws.refresh_thumbnails()
+        self.w.set_modified(True)
+        self.w.show_status_message(safe_tr("已更新页面设置"))
+
     def set_language(self) -> None:
         labels = [safe_tr(name) for name, _ in LANGUAGES]
         choice, ok = QInputDialog.getItem(
@@ -828,7 +875,15 @@ class LecternCommands:
         )
         if not ok:
             return
-        code = LANGUAGES[labels.index(choice)][1]
+        code = None
+        if choice in labels:
+            code = LANGUAGES[labels.index(choice)][1]
+        else:
+            raw_names = [name for name, _ in LANGUAGES]
+            if choice in raw_names:
+                code = LANGUAGES[raw_names.index(choice)][1]
+        if code is None:
+            return
         self.pres.props["proofing_lang"] = code
         self.w.set_modified(True)
         self.w.show_status_message(safe_tr("校对语言已设置为 {0}").format(choice))
@@ -1141,6 +1196,8 @@ class LecternCommands:
             "insert_page_number": self.header_footer,
             "insert_date_time": self.header_footer,
             "insert_symbol": self.insert_symbol,
+            "insertComment": self.insert_comment,
+            "pageSetup": self.open_page_setup,
             "insert_shape": lambda: w.set_drawing_tool({"kind": "shape", "geom": "rect"}),
             "format_font": self.format_font,
             "format_paragraph": self.line_spacing,

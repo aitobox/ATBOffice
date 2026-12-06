@@ -542,6 +542,8 @@ class PptxReader(
 
         # 1. Slide Shapes
         c_sld = _get_child(slide_xml, "cSld")
+        if _get_attr(slide_xml, "show") in ("0", "false"):
+            slide.hidden = True
         if _get_attr(slide_xml, "showMasterSp") == "0" or (
             c_sld is not None and _get_attr(c_sld, "showMasterSp") == "0"
         ):

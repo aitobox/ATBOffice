@@ -2064,7 +2064,15 @@ class LecternWindow(BaseOfficeWindow):
             stype = getattr(shape, "type", "") if shape else ""
             if stype in ("table",) or (shape and getattr(shape, "tbl", None)):
                 is_table = True
-            elif stype in ("image", "picture") or (shape and getattr(shape, "media_item", None)):
+            elif (
+                stype in ("wordart",)
+                or (shape and getattr(shape, "wordart", None))
+                or (shape and getattr(shape, "name", "").startswith("WordArt"))
+            ):
+                is_wordart = True
+            elif stype in ("image", "picture", "pic") or (
+                shape and getattr(shape, "media_item", None)
+            ):
                 is_picture = True
             elif (
                 stype in ("diagram", "smartart")
@@ -2072,10 +2080,6 @@ class LecternWindow(BaseOfficeWindow):
                 or (shape and getattr(shape, "sa", None))
             ):
                 is_diagram = True
-            elif stype in ("wordart",) or (
-                shape and getattr(shape, "name", "").startswith("WordArt")
-            ):
-                is_wordart = True
             elif stype == "group":
                 has_group = True
 
@@ -2170,7 +2174,7 @@ class LecternWindow(BaseOfficeWindow):
         if act_regrp:
             act_regrp.setEnabled(bool(getattr(self, "_last_ungrouped_ids", None)))
 
-        for aid in ("bringFront", "sendBack", "bringForward", "sendBackward"):
+        for aid in ("bringFront", "sendBack", "bringForward", "sendBackward", "formatObject"):
             act = self.action_registry.get_action(aid)
             if act:
                 act.setEnabled(sel_count >= 1)
@@ -2222,7 +2226,6 @@ class LecternWindow(BaseOfficeWindow):
             "picLessBright",
             "picReset",
             "picTransparent",
-            "formatObject",
             "pic_color_mode",
             "pic_color_auto",
             "pic_color_gray",

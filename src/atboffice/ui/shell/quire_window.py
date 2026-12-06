@@ -424,7 +424,7 @@ class QuireWindow(BaseOfficeWindow):
 
         # Standard toolbar dropdowns
         self.action_registry.set_handler("tb_table_drop", lambda: canvas.insert_table(2, 2))
-        self.action_registry.set_handler("insertTable_dialog", lambda: canvas.insert_table(2, 2))
+        self.action_registry.set_handler("insertTable_dialog", self.open_insert_table_dialog)
         self.action_registry.set_handler(
             "insertTable_col_left", lambda: canvas.insert_table_col(left=True)
         )
@@ -540,6 +540,8 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("drawRect", lambda: self.insert_shape("rect"))
         self.action_registry.set_handler("drawOval", lambda: self.insert_shape("oval"))
         self.action_registry.set_handler("textBox", lambda: self.insert_shape("textbox"))
+        self.action_registry.set_handler("insert_shape", lambda: self.insert_shape("rect"))
+        self.action_registry.set_handler("insertClipArt", self.open_clipart_dialog)
 
         # Missing Quire dialog clusters (Phase 6)
         # Cluster 1: Formatting & Page Setup
@@ -1840,7 +1842,13 @@ class QuireWindow(BaseOfficeWindow):
             {
                 "is_picture": is_pic,
                 "is_drawing": is_draw,
-                "is_wordart": bool(getattr(item, "is_wordart", False)),
+                "is_wordart": bool(
+                    getattr(item, "is_wordart", False)
+                    or (
+                        isinstance(getattr(item, "raw_data", None), dict)
+                        and item.raw_data.get("is_wordart")
+                    )
+                ),
             }
         )
         self.notify_selection_context(ctx_kind)
@@ -2058,31 +2066,57 @@ class QuireWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("已应用边框"))
 
     def apply_table_border(self, border_type: str) -> None:
-        """Apply border styling to active table."""
+        """Apply border styling to active table undoably."""
+        from atboffice.modules.writer.models.properties import BorderProperties
+
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
         if not ctx:
             return
         tbl = ctx["tbl"]
-        if hasattr(tbl, "tbl_pr") and tbl.tbl_pr:
-            tbl.tbl_pr.borders = {"type": border_type}
-        canvas.controller.document_modified.emit()
-        canvas.update()
+        sides_map = {
+            "none": (),
+            "all": ("top", "left", "bottom", "right", "insideH", "insideV"),
+            "outside": ("top", "left", "bottom", "right"),
+            "inside": ("insideH", "insideV"),
+            "top": ("top",),
+            "bottom": ("bottom",),
+            "left": ("left",),
+            "right": ("right",),
+        }
+        sides = sides_map.get(border_type, ("top", "left", "bottom", "right"))
+
+        def mutate() -> None:
+            if not hasattr(tbl, "tbl_pr") or not tbl.tbl_pr:
+                return
+            if border_type == "none":
+                tbl.tbl_pr.borders = {}
+            else:
+                keep_existing = border_type not in ("all", "outside") and isinstance(
+                    tbl.tbl_pr.borders, dict
+                )
+                bds = dict(tbl.tbl_pr.borders) if keep_existing else {}
+                for side in sides:
+                    bds[side] = BorderProperties(val="single", sz=0.5, color="auto")
+                tbl.tbl_pr.borders = bds
+
+        self._apply_dialog(mutate)
         self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
 
     def set_table_cell_valign(self, align: str) -> None:
-        """Set vertical alignment of current table cell ('top', 'center', 'bottom')."""
+        """Set vertical alignment of current table cell ('top', 'center', 'bottom') undoably."""
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
         if not ctx:
             return
-        row_idx = ctx["row_idx"]
-        col_idx = ctx["col_idx"]
-        cell = ctx["tbl"].rows[row_idx].cells[col_idx]
-        if hasattr(cell, "tc_pr") and cell.tc_pr:
-            cell.tc_pr.valign = align
-        canvas.controller.document_modified.emit()
-        canvas.update()
+        cell = ctx["tbl"].rows[ctx["row_idx"]].cells[ctx["col_idx"]]
+
+        def mutate() -> None:
+            if hasattr(cell, "tc_pr") and cell.tc_pr:
+                cell.tc_pr.v_align = align
+                cell.tc_pr.v_align_explicit = True
+
+        self._apply_dialog(mutate)
         self.show_status_message(safe_tr("单元格对齐: {0}", align))
 
     def _on_table_tool_changed(self, kind: str | None) -> None:
@@ -2302,6 +2336,28 @@ class QuireWindow(BaseOfficeWindow):
                 canvas.render_page_to_painter(painter, page)
         finally:
             painter.end()
+
+    def insert_wordart(self, data: bytes, spec: dict[str, Any]) -> bool:
+        """Insert rendered WordArt and retain its spec for WordArt toolbar edits."""
+        from atboffice.modules.common.wordart_gallery import wordart_box
+        from atboffice.modules.writer.models.drawing import PictureItem
+
+        name = f"WordArt: {str(spec.get('text', 'WordArt'))[:20]}"
+        ok = self.insert_image_bytes(data, "png", name)
+        if not ok:
+            return False
+        canvas = self.writer_view.canvas_view
+        w_pt, h_pt = wordart_box(spec)
+        for p in reversed(canvas.doc.main.paras):
+            pic = next((it for it in reversed(p.runs) if isinstance(it, PictureItem)), None)
+            if pic is not None:
+                pic.width = w_pt
+                pic.height = h_pt
+                pic.raw_data["wordart_spec"] = spec
+                pic.raw_data["is_wordart"] = True
+                canvas.refresh_layout()
+                break
+        return True
 
     def insert_image_bytes(self, data: bytes, ext: str = "png", name: str = "") -> bool:
         """Picture adapter used by Clip Art, WordArt and image paste."""

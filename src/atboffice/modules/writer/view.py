@@ -275,17 +275,37 @@ class WriterView(QWidget):
                 self.h_ruler.update_geometry_from_canvas()
 
     def _on_page_setup_requested(self) -> None:
-        """Open Page Setup dialog on ruler double-click."""
+        """Open Page Setup dialog on ruler double-click or File > Page Setup."""
+        from PySide6.QtWidgets import QDialog
+
         from atboffice.modules.writer.dialogs.page_setup import PageSetupDialog
 
         sect = self.h_ruler._active_sect or self.canvas_view.doc.sect
         if not sect:
             return
 
-        old_state = {"ml": sect.ml, "mr": sect.mr, "mt": sect.mt, "mb": sect.mb}
-        dlg = PageSetupDialog(sect=sect, parent=self)
-        if dlg.exec():
-            new_state = {"ml": sect.ml, "mr": sect.mr, "mt": sect.mt, "mb": sect.mb}
+        fields = (
+            "ml",
+            "mr",
+            "mt",
+            "mb",
+            "gutter",
+            "orient",
+            "pg_w",
+            "pg_h",
+            "sect_type",
+            "title_pg",
+            "hdr",
+            "ftr",
+            "v_align",
+        )
+        old_state = {k: getattr(sect, k) for k in fields}
+        dlg = PageSetupDialog(props=sect, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            updated = dlg.get_properties()
+            new_state = {k: getattr(updated, k) for k in fields}
+            for k, val in new_state.items():
+                setattr(sect, k, val)
             if self.canvas_view and new_state != old_state:
                 self.canvas_view.push_undo_command(
                     {
