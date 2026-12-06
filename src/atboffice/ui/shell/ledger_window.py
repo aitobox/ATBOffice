@@ -55,7 +55,7 @@ class LedgerWindow(
         self.app_name = "ATBOffice Ledger"
         self.app_type = "ledger"
         super().__init__(parent)
-        self.resize(1100, 720)
+        self.resize(1360, 840)
 
         # 1. Action Registry command bus
         self.action_registry = ActionRegistry(self)

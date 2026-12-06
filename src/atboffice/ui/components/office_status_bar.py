@@ -16,9 +16,9 @@ from PySide6.QtWidgets import QLabel, QStatusBar, QWidget
 
 #: Raised field look of Office 2003: light edge on the left, shadow on the right.
 _FIELD_STYLE = (
-    'QLabel[statusField="true"] { padding: 1px 6px; '
+    'QLabel[statusField="true"] { padding: 2px 8px; '
     "border-left: 1px solid rgba(255, 255, 255, 160); "
-    "border-right: 1px solid rgba(0, 0, 0, 60); }"
+    "border-right: 1px solid rgba(0, 0, 0, 50); }"
 )
 
 
@@ -28,6 +28,7 @@ class OfficeStatusBar(QStatusBar):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setSizeGripEnabled(False)
+        self.setMinimumHeight(26)
         self.setStyleSheet(_FIELD_STYLE)
         self._fields: dict[str, QLabel] = {}
         self.lbl_message = QLabel(self)

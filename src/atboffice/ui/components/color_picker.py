@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
-from atboffice.ui.styles.luna_2003 import LUNA_BLUE_HOT_BORDER
+from atboffice.ui.styles.luna_2003 import (
+    active_theme_and_style,
+    theme_tokens,
+    ui_font_style,
+)
 
 # Standard 40 colors of Office 2003 (5 rows x 8 columns)
 OFFICE_2003_STANDARD_COLORS: Final[list[str]] = [
@@ -141,19 +145,18 @@ class SwatchButton(QPushButton):
     def __init__(self, hex_color: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.hex_color = hex_color.upper()
-        self.setFixedSize(18, 18)
+        self.setFixedSize(22, 22)
         self.retranslate_ui()
 
         self.setStyleSheet(
             f"""
             QPushButton {{
                 background-color: {self.hex_color};
-                border: 1px solid #7B9EBD;
-                border-radius: 1px;
+                border: 1px solid #C7C7CC;
+                border-radius: 3px;
             }}
             QPushButton:hover {{
-                border: 1px solid #000080;
-                outline: 1px solid #FFE7A2;
+                border: 2px solid #0066CC;
             }}
             """
         )
@@ -176,26 +179,29 @@ class ColorPickerPopup(QFrame):
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.mode = mode
         self.setAccessibleName("OfficeColorPicker")
+        color, _ui_style = active_theme_and_style(parent)
+        tok = theme_tokens(color)
         self.setStyleSheet(
-            """
-            QFrame {
-                background-color: #FCFCF9;
-                border: 1px solid #002D96;
-                padding: 3px;
-            }
-            QPushButton.action-btn {
+            f"""
+            QFrame {{
+                background-color: {tok.menu_face};
+                border: 1px solid {tok.menu_border};
+                border-radius: 6px;
+                padding: 4px;
+            }}
+            QPushButton.action-btn {{
                 background: transparent;
                 border: 1px solid transparent;
-                padding: 4px;
+                border-radius: 5px;
+                padding: 5px 8px;
                 text-align: left;
-                font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-                font-size: 11px;
-                color: #000000;
-            }
-            QPushButton.action-btn:hover {
-                background-color: #FFEEC2;
-                border: 1px solid #000080;
-            }
+                font-size: 13px;
+                color: #1D1D1F;
+            }}
+            QPushButton.action-btn:hover {{
+                background-color: {tok.menu_hot};
+                border: 1px solid {tok.highlight};
+            }}
             """
         )
 
@@ -206,6 +212,7 @@ class ColorPickerPopup(QFrame):
         # 1. Top Action Button: Automatic or No Fill / No Line
         self.btn_auto_or_none = QPushButton(self)
         self.btn_auto_or_none.setProperty("class", "action-btn")
+        self.btn_auto_or_none.setFont(ui_font_style("body"))
         if self.mode == "highlight":
             self.btn_auto_or_none.setText(safe_tr("无"))
             self.btn_auto_or_none.clicked.connect(lambda: self._select_special("none"))
@@ -256,6 +263,7 @@ class ColorPickerPopup(QFrame):
         # 3. Bottom Action Button: More Colors...
         self.btn_more_colors = QPushButton(safe_tr("其他颜色..."), self)
         self.btn_more_colors.setProperty("class", "action-btn")
+        self.btn_more_colors.setFont(ui_font_style("body"))
         self.btn_more_colors.clicked.connect(self._open_more_colors_dialog)
         layout.addWidget(self.btn_more_colors)
         if self.mode == "highlight":
@@ -315,7 +323,7 @@ class ColorPickerButton(QToolButton):
         self._current_color = default_color.upper()
         self.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setIconSize(QSize(16, 16))
+        self.setIconSize(QSize(20, 20))
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
 
         default_tip = (
@@ -327,26 +335,41 @@ class ColorPickerButton(QToolButton):
         self.setStatusTip(tip_text)
         self.setAccessibleName(tip_text)
 
-        icon_key = (
-            "fontColor" if mode == "font" else ("highlight" if mode == "highlight" else "fillColor")
-        )
-        self.setIcon(get_office_icon(icon_key))
+        self._icon_key = {
+            "font": "fontColor",
+            "highlight": "highlight",
+            "line": "lineColor",
+        }.get(mode, "fillColor")
+        self._refresh_icon()
 
         self.popup = ColorPickerPopup(mode=self.mode, parent=self)
         self.popup.color_selected.connect(self._on_color_picked)
 
         self.clicked.connect(self._on_main_button_clicked)
 
+    def _refresh_icon(self) -> None:
+        if self._icon_key in ("fontColor", "fillColor", "lineColor"):
+            if self._current_color.startswith("#"):
+                swatch = self._current_color
+            elif self._current_color == "none":
+                swatch = "#FFFFFF"
+            else:
+                swatch = "#000000"
+            self.setIcon(get_office_icon(self._icon_key, size=20, swatch_color=swatch))
+        else:
+            self.setIcon(get_office_icon(self._icon_key, size=20))
+
     @property
     def current_color(self) -> str:
         return self._current_color
 
     def sizeHint(self) -> QSize:
-        return QSize(34, 22)
+        return QSize(40, 28)
 
     def set_color(self, color_hex: str) -> None:
         """Update current color indicator bar."""
         self._current_color = color_hex.upper() if color_hex.startswith("#") else color_hex
+        self._refresh_icon()
         self.update()
 
     def _on_color_picked(self, color: str) -> None:
@@ -417,59 +440,53 @@ class ColorPickerButton(QToolButton):
             btn_rect = QRect(0, 0, self.width() - 12, self.height())
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        color, _ui_style = active_theme_and_style(self)
+        tok = theme_tokens(color)
 
         is_hovered = bool(opt.state & QStyle.StateFlag.State_MouseOver)
         is_enabled = bool(opt.state & QStyle.StateFlag.State_Enabled)
 
         # 1. Draw 1px vertical divider between main button and arrow area
         divider_x = arrow_rect.left()
-        top_y = opt.rect.top() + 2
-        bottom_y = opt.rect.bottom() - 2
+        top_y = opt.rect.top() + 4
+        bottom_y = opt.rect.bottom() - 4
 
-        if is_hovered and is_enabled:
-            painter.setPen(QColor(LUNA_BLUE_HOT_BORDER))
-            painter.drawLine(divider_x, top_y, divider_x, bottom_y)
-            painter.setPen(QColor("#FFFFFF"))
-            painter.drawLine(divider_x + 1, top_y, divider_x + 1, bottom_y)
-        else:
-            painter.setPen(QColor("#7BA4E0"))
-            painter.drawLine(divider_x, top_y, divider_x, bottom_y)
-            painter.setPen(QColor("#F1F9FF"))
-            painter.drawLine(divider_x + 1, top_y, divider_x + 1, bottom_y)
+        painter.setPen(QColor(tok.hot_border if (is_hovered and is_enabled) else tok.tb_edge))
+        painter.drawLine(divider_x, top_y, divider_x, bottom_y)
 
-        # 2. Draw down-arrow triangle centered in arrow_rect
+        # 2. Draw crisp down-arrow triangle centered in arrow_rect
         cx = arrow_rect.left() + arrow_rect.width() // 2
-        cy = arrow_rect.top() + arrow_rect.height() // 2 - 1
+        cy = arrow_rect.top() + arrow_rect.height() // 2
 
-        arrow_color = QColor("#000000") if is_enabled else QColor("#8D8D8D")
+        enabled_color = "#1D1D1F" if color == "apple" else "#000000"
+        arrow_color = QColor(enabled_color if is_enabled else "#8E8E93")
         painter.setBrush(arrow_color)
         painter.setPen(arrow_color)
 
         points = [
-            QPoint(cx - 2, cy - 1),
-            QPoint(cx + 2, cy - 1),
-            QPoint(cx, cy + 1),
+            QPoint(cx - 3, cy - 1),
+            QPoint(cx + 3, cy - 1),
+            QPoint(cx, cy + 2),
         ]
         painter.drawPolygon(QPolygon(points))
 
-        # 3. Draw Office 2003 colored indicator bar at the bottom of main button
-        bar_height = 3
-        margin_x = 3
-        bar_rect = QRect(
-            btn_rect.left() + margin_x,
-            self.height() - bar_height - 2,
-            max(btn_rect.width() - (margin_x * 2), 10),
-            bar_height,
-        )
-
-        if self._current_color.startswith("#"):
-            painter.fillRect(bar_rect, QColor(self._current_color))
-        elif self._current_color == "none":
-            painter.fillRect(bar_rect, QColor("#FFFFFF"))
-            painter.setPen(QColor("#FF0000"))
-            painter.drawLine(bar_rect.topLeft(), bar_rect.bottomRight())
-        else:
-            painter.fillRect(bar_rect, QColor("#000000"))
+        # 3. Draw bottom indicator bar only when icon SVG has no built-in swatch
+        if self._icon_key == "highlight" or self._current_color == "none":
+            bar_height = 3
+            margin_x = 4
+            bar_rect = QRect(
+                btn_rect.left() + margin_x,
+                self.height() - bar_height - 2,
+                max(btn_rect.width() - (margin_x * 2), 10),
+                bar_height,
+            )
+            if self._current_color.startswith("#"):
+                painter.fillRect(bar_rect, QColor(self._current_color))
+            elif self._current_color == "none":
+                painter.fillRect(bar_rect, QColor("#FFFFFF"))
+                painter.setPen(QColor("#C81E1E"))
+                painter.drawLine(bar_rect.topLeft(), bar_rect.bottomRight())
 
         painter.end()

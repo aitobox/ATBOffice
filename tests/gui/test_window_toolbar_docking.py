@@ -100,6 +100,7 @@ def test_dynamic_drawing_toggle_stays_in_top(qtbot) -> None:
     # Test Quire
     quire_win = QuireWindow()
     qtbot.addWidget(quire_win)
+    quire_win.set_ui_style("classic")
     quire_win.show()
     draw_tb = quire_win.toolbars["drawing"]
 
@@ -114,6 +115,7 @@ def test_dynamic_drawing_toggle_stays_in_top(qtbot) -> None:
     # Test Ledger
     ledger_win = LedgerWindow()
     qtbot.addWidget(ledger_win)
+    ledger_win.set_ui_style("classic")
     ledger_win.show()
     draw_tb_ledger = ledger_win.toolbars["drawing"]
 
@@ -125,6 +127,7 @@ def test_dynamic_drawing_toggle_stays_in_top(qtbot) -> None:
     # Test Lectern
     lectern_win = LecternWindow()
     qtbot.addWidget(lectern_win)
+    lectern_win.set_ui_style("classic")
     lectern_win.show()
     draw_tb_lectern = lectern_win.toolbars["drawing"]
 

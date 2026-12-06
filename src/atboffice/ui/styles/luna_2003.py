@@ -14,6 +14,33 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
 
+# --- Apple Modern Light Color Tokens (WCAG AA Verified) ---
+APPLE_DOCK_TOP: Final = "#F5F5F7"
+APPLE_DOCK_BOTTOM: Final = "#EFEFF4"
+APPLE_TB_A: Final = "#FFFFFF"
+APPLE_TB_B: Final = "#F7F7FA"
+APPLE_TB_C: Final = "#EAEAEE"
+APPLE_TB_BORDER: Final = "#D8D8DF"
+APPLE_TB_EDGE: Final = "#E5E5EA"
+APPLE_GRIP: Final = "#8E8E93"
+APPLE_GRIP_HI: Final = "#FFFFFF"
+
+APPLE_HOT_A: Final = "#E8E8ED"
+APPLE_HOT_B: Final = "#E2E2E8"
+APPLE_HOT_BORDER: Final = "#C7C7CC"
+APPLE_PRESS_A: Final = "#D8D8E0"
+APPLE_PRESS_B: Final = "#D1D1D6"
+APPLE_PRESS_BORDER: Final = "#AEAEB2"
+APPLE_CHK_A: Final = "#E6F0FA"
+APPLE_CHK_B: Final = "#D6E6F7"
+
+APPLE_MENU_BORDER: Final = "#D1D1D6"
+APPLE_MENU_HOT: Final = "#E6F0FA"
+APPLE_MENU_FACE: Final = "#FFFFFF"
+APPLE_STATUS_BG: Final = "#F5F5F7"
+APPLE_STATUS_SEP: Final = "#D8D8DF"
+APPLE_STATUS_SEP_HI: Final = "#FFFFFF"
+
 # --- Luna Blue Color Tokens ---
 LUNA_BLUE_DOCK_TOP: Final = "#9EBEF5"
 LUNA_BLUE_DOCK_BOTTOM: Final = "#C4DAFA"
@@ -138,7 +165,7 @@ def format_mnemonic(text: str, is_macos: bool | None = None) -> str:
     return text
 
 
-def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
+def get_luna_stylesheet(theme: str = "apple", style: str | None = None) -> str:
     """Generate complete Qt Style Sheet (QSS) for the chosen color theme and UI style."""
     color, ui_style = resolve_theme_and_style(theme, style)
     tok = theme_tokens(color)
@@ -163,75 +190,98 @@ def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
     status_bg = tok.status_bg
     status_sep = tok.status_sep
     highlight = tok.highlight
+    font_css = _qss_font_family()
+    is_apple = color == "apple"
+    primary_text = "#1D1D1F" if is_apple else "#000000"
+    disabled_text = "#8E8E93" if is_apple else "#8D8D8D"
+    ribbon_host_qss = """
+    /* Isolate RibbonHostBar from command toolbar padding/button cascade */
+    QToolBar#RibbonHostBar {
+        background: transparent;
+        border: none;
+        border-radius: 0px;
+        padding: 0px;
+        margin: 0px;
+        spacing: 0px;
+    }
+    """
 
     if ui_style in ("paper", "ribbon"):
+        tb_bg = "#FFFFFF" if is_apple else tb_a
+        btn_hover_border = hot_border if is_apple else highlight
+        btn_chk_border = highlight
+        btn_pressed_bg = press_a if is_apple else chk_b
+        menu_item_text = highlight if is_apple else "#000000"
         return f"""
-    /* Main Window and Docking area (Modern Flat / Paper Chrome) */
+    /* Main Window and Docking area (Modern Flat / Apple / Paper Chrome) */
     QMainWindow {{
         background: qlineargradient(
             x1:0, y1:0, x2:0, y2:1, stop:0 {dock_top}, stop:1 {dock_bottom}
         );
     }}
 
+    {ribbon_host_qss}
+
     /* Soft Flat Rounded Toolbars */
-    QToolBar {{
-        background: {tb_a};
+    QToolBar[officeToolBar="true"] {{
+        background: {tb_bg};
         border: 1px solid {tb_border};
-        border-radius: 6px;
+        border-radius: 8px;
         padding: 3px 6px;
         spacing: 4px;
     }}
 
-    /* Modern Rounded Tool Buttons */
-    QToolBar QToolButton {{
+    /* Modern Rounded Tool Buttons (scoped to OfficeToolBar, never RibbonHostBar) */
+    QToolBar[officeToolBar="true"] QToolButton {{
         background: transparent;
         border: 1px solid transparent;
-        border-radius: 5px;
-        padding: 3px 7px;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
-        color: #000000;
+        border-radius: 6px;
+        padding: 2px 4px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
         min-height: 22px;
     }}
 
-    QToolBar QToolButton:hover {{
-        background: {menu_hot};
-        border: 1px solid {highlight};
+    QToolBar[officeToolBar="true"] QToolButton:hover {{
+        background: {hot_a if is_apple else menu_hot};
+        border: 1px solid {btn_hover_border};
     }}
 
-    QToolBar QToolButton:pressed {{
-        background: {chk_b};
-        border: 1px solid {highlight};
+    QToolBar[officeToolBar="true"] QToolButton:pressed {{
+        background: {btn_pressed_bg};
+        border: 1px solid {press_border if is_apple else highlight};
     }}
 
-    QToolBar QToolButton:checked {{
+    QToolBar[officeToolBar="true"] QToolButton:checked {{
         background: {chk_a};
-        border: 1px solid {highlight};
+        border: 1px solid {btn_chk_border};
+        color: {highlight if is_apple else primary_text};
     }}
 
-    QToolBar QToolButton:disabled {{
-        color: #8D8D8D;
+    QToolBar[officeToolBar="true"] QToolButton:disabled {{
+        color: {disabled_text};
         background: transparent;
         border: 1px solid transparent;
     }}
 
-    QToolBar QToolButton[popupMode="1"] {{
-        padding-right: 12px;
+    QToolBar[officeToolBar="true"] QToolButton[popupMode="1"] {{
+        padding-right: 14px;
     }}
 
-    QToolBar QToolButton::menu-button {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-button {{
         border: none;
         background: transparent;
-        width: 12px;
+        width: 14px;
     }}
 
-    QToolBar QToolButton::menu-arrow {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-arrow {{
         image: none;
         width: 0px;
         height: 0px;
     }}
 
-    QToolBar QToolButton::menu-indicator {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-indicator {{
         image: none;
         width: 0px;
         height: 0px;
@@ -241,44 +291,112 @@ def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
     QMenu {{
         background-color: {menu_face};
         border: 1px solid {menu_border};
-        border-radius: 6px;
-        padding: 4px;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
+        border-radius: 8px;
+        padding: 5px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
     }}
 
     QMenu::item {{
-        padding: 4px 24px 4px 20px;
+        padding: 5px 24px 5px 16px;
         border: 1px solid transparent;
-        border-radius: 4px;
+        border-radius: 6px;
     }}
 
     QMenu::item:selected {{
         background-color: {menu_hot};
-        border: 1px solid {highlight};
-        color: #000000;
+        border: 1px solid {highlight if not is_apple else "transparent"};
+        color: {menu_item_text};
     }}
 
     QMenu::separator {{
         height: 1px;
         background: {tb_edge};
-        margin: 3px 6px;
+        margin: 4px 8px;
+    }}
+
+    /* Modern Inputs & Buttons */
+    QComboBox {{
+        background-color: #FFFFFF;
+        border: 1px solid {tb_border};
+        border-radius: 6px;
+        padding: 1px 6px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
+        min-height: 26px;
+    }}
+
+    QComboBox QLineEdit {{
+        border: none;
+        border-radius: 0px;
+        padding: 0px 2px;
+        background: transparent;
+        min-height: 0px;
+    }}
+
+    QLineEdit {{
+        background-color: #FFFFFF;
+        border: 1px solid {tb_border};
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
+        min-height: 26px;
+    }}
+
+    QComboBox:focus, QLineEdit:focus {{
+        border: 1px solid {highlight};
+    }}
+
+    QComboBox QLineEdit:focus {{
+        border: none;
+    }}
+
+    QPushButton {{
+        background-color: #FFFFFF;
+        border: 1px solid {tb_border};
+        border-radius: 6px;
+        padding: 4px 12px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
+        min-height: 26px;
+    }}
+
+    QPushButton:hover {{
+        background-color: {hot_a};
+        border-color: {hot_border};
+    }}
+
+    QPushButton:pressed {{
+        background-color: {press_a};
+        border-color: {press_border};
+    }}
+
+    QPushButton:disabled {{
+        color: {disabled_text};
+        background-color: {dock_top};
+        border-color: {tb_edge};
     }}
 
     /* Status Bar */
     QStatusBar {{
         background-color: {status_bg};
         border-top: 1px solid {status_sep};
-        color: #000000;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
+        color: {primary_text};
+        font-family: {font_css};
+        font-size: 12px;
+        min-height: 26px;
     }}
 
     /* Floating Panel Frame (Color Picker & Dropdowns) */
     QFrame[accessibleName="OfficeColorPicker"] {{
         background-color: {menu_face};
         border: 1px solid {menu_border};
-        border-radius: 6px;
+        border-radius: 8px;
     }}
     """
 
@@ -290,8 +408,10 @@ def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
         );
     }}
 
+    {ribbon_host_qss}
+
     /* Classic Office 2003 Command Bars */
-    QToolBar {{
+    QToolBar[officeToolBar="true"] {{
         background: qlineargradient(
             x1:0, y1:0, x2:0, y2:1, stop:0 {tb_a}, stop:0.5 {tb_b}, stop:1 {tb_c}
         );
@@ -299,61 +419,61 @@ def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
         border-left: 1px solid {tb_a};
         border-right: 1px solid {tb_edge};
         border-bottom: 1px solid {tb_border};
-        border-radius: 3px;
-        padding: 1px 2px;
-        spacing: 2px;
+        border-radius: 4px;
+        padding: 2px 4px;
+        spacing: 3px;
     }}
 
-    /* Tool Buttons */
-    QToolBar QToolButton {{
+    /* Tool Buttons (scoped to OfficeToolBar, never RibbonHostBar) */
+    QToolBar[officeToolBar="true"] QToolButton {{
         background: transparent;
         border: 1px solid transparent;
-        border-radius: 2px;
+        border-radius: 3px;
         padding: 2px 4px;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
-        color: #000000;
-        min-height: 20px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
+        min-height: 22px;
     }}
 
-    QToolBar QToolButton:hover {{
+    QToolBar[officeToolBar="true"] QToolButton:hover {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {hot_a}, stop:1 {hot_b});
         border: 1px solid {hot_border};
     }}
 
-    QToolBar QToolButton:pressed {{
+    QToolBar[officeToolBar="true"] QToolButton:pressed {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {press_a}, stop:1 {press_b});
         border: 1px solid {press_border};
     }}
 
-    QToolBar QToolButton:checked {{
+    QToolBar[officeToolBar="true"] QToolButton:checked {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {chk_a}, stop:1 {chk_b});
         border: 1px solid {hot_border};
     }}
 
-    QToolBar QToolButton:disabled {{
-        color: #8D8D8D;
+    QToolBar[officeToolBar="true"] QToolButton:disabled {{
+        color: {disabled_text};
         background: transparent;
         border: 1px solid transparent;
     }}
 
-    QToolBar QToolButton[popupMode="1"] {{
-        padding-right: 12px;
+    QToolBar[officeToolBar="true"] QToolButton[popupMode="1"] {{
+        padding-right: 14px;
     }}
 
-    QToolBar QToolButton::menu-button {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-button {{
         border: none;
         background: transparent;
-        width: 12px;
+        width: 14px;
     }}
 
-    QToolBar QToolButton::menu-arrow {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-arrow {{
         image: none;
         width: 0px;
         height: 0px;
     }}
 
-    QToolBar QToolButton::menu-indicator {{
+    QToolBar[officeToolBar="true"] QToolButton::menu-indicator {{
         image: none;
         width: 0px;
         height: 0px;
@@ -363,43 +483,58 @@ def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
     QMenu {{
         background-color: {menu_face};
         border: 1px solid {menu_border};
-        padding: 2px;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
+        border-radius: 3px;
+        padding: 3px;
+        font-family: {font_css};
+        font-size: 13px;
+        color: {primary_text};
     }}
 
     QMenu::item {{
-        padding: 3px 24px 3px 20px;
+        padding: 5px 24px 5px 16px;
         border: 1px solid transparent;
-        border-radius: 2px;
+        border-radius: 3px;
     }}
 
     QMenu::item:selected {{
         background-color: {menu_hot};
         border: 1px solid {hot_border};
-        color: #000000;
+        color: {primary_text};
     }}
 
     QMenu::separator {{
         height: 1px;
         background: {tb_edge};
-        margin: 2px 4px;
+        margin: 3px 6px;
+    }}
+
+    /* Classic Toolbars Combo / Input Sizing */
+    QComboBox, QLineEdit {{
+        font-family: {font_css};
+        font-size: 13px;
+        min-height: 24px;
+    }}
+    QComboBox QLineEdit {{
+        border: none;
+        padding: 0px 2px;
+        min-height: 0px;
     }}
 
     /* Status Bar */
     QStatusBar {{
         background-color: {status_bg};
         border-top: 1px solid {status_sep};
-        color: #000000;
-        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
-        font-size: 11px;
+        color: {primary_text};
+        font-family: {font_css};
+        font-size: 12px;
+        min-height: 26px;
     }}
 
     /* Floating Panel Frame (Color Picker & Dropdowns) */
     QFrame[accessibleName="OfficeColorPicker"] {{
         background-color: {menu_face};
         border: 1px solid {menu_border};
-        border-radius: 2px;
+        border-radius: 3px;
     }}
     """
 
@@ -478,7 +613,18 @@ def grid_scrollbar_stylesheet() -> str:
     """
 
 
-def apply_luna_theme(widget: QWidget, theme: str = "blue", style: str | None = None) -> None:
+def active_theme_and_style(widget: QWidget | None) -> tuple[str, str]:
+    """Return ``(color_theme, ui_style)`` from ``widget.window()`` or default."""
+    win = widget.window() if widget is not None else None
+    if win is not None:
+        theme = getattr(win, "current_theme", None)
+        style = getattr(win, "current_style", None)
+        if theme is not None or style is not None:
+            return resolve_theme_and_style(theme, style)
+    return ("apple", "ribbon")
+
+
+def apply_luna_theme(widget: QWidget, theme: str = "apple", style: str | None = None) -> None:
     """Apply the selected color theme and UI style to widget."""
     color, ui_style = resolve_theme_and_style(theme, style)
     widget.setStyleSheet(get_luna_stylesheet(color, ui_style))
@@ -510,11 +656,12 @@ PAPER_STATUS_BG: Final = "#E8E4DC"
 PAPER_STATUS_SEP: Final = "#B8B0A2"
 PAPER_STATUS_SEP_HI: Final = "#FFFFFF"
 
-COLOR_THEMES: Final = ("blue", "silver", "olive", "classic", "paper")
+COLOR_THEMES: Final = ("apple", "blue", "silver", "olive", "classic", "paper")
 UI_STYLE_KEYS: Final = ("classic", "paper", "ribbon")
-THEME_KEYS: Final = ("blue", "silver", "olive", "classic", "paper", "paper2016")
+THEME_KEYS: Final = ("apple", "blue", "silver", "olive", "classic", "paper", "paper2016")
 
 _TOKEN_PREFIX: Final = {
+    "apple": "APPLE",
     "blue": "LUNA_BLUE",
     "silver": "LUNA_SILVER",
     "olive": "LUNA_OLIVE",
@@ -559,9 +706,9 @@ class ThemeTokens:
 
 
 def normalize_theme(theme: str | None) -> str:
-    """A known theme key ("blue" when ``theme`` is unknown)."""
+    """A known theme key ("apple" when ``theme`` is unknown)."""
     key = (theme or "").lower().strip()
-    return key if key in THEME_KEYS else "blue"
+    return key if key in THEME_KEYS else "apple"
 
 
 def normalize_color_theme(theme: str | None) -> str:
@@ -569,7 +716,7 @@ def normalize_color_theme(theme: str | None) -> str:
     key = (theme or "").lower().strip()
     if key == "paper2016":
         return "paper"
-    return key if key in COLOR_THEMES else "blue"
+    return key if key in COLOR_THEMES else "apple"
 
 
 def normalize_ui_style(style: str | None) -> str:
@@ -586,23 +733,27 @@ def resolve_theme_and_style(theme: str | None, style: str | None = None) -> tupl
         return ("paper", ui_style)
     color = normalize_color_theme(raw_theme)
     if style is None:
-        return (color, "paper" if color == "paper" else "classic")
+        if color == "apple":
+            return (color, "ribbon")
+        if color == "paper":
+            return (color, "paper")
+        return (color, "classic")
     return (color, normalize_ui_style(style))
 
 
 def read_saved_theme_and_style(settings: Any) -> tuple[str, str]:
     """Read persisted ``(color_theme, ui_style)`` from ``AppSettings`` safely."""
-    raw_theme = str(settings.get_value("theme/active_theme", "blue")).lower().strip()
+    raw_theme = str(settings.get_value("theme/active_theme", "apple")).lower().strip()
     if raw_theme == "paper2016":
         return ("paper", "ribbon")
     has_style = settings.has_key("theme/ui_style") if hasattr(settings, "has_key") else False
     if has_style:
-        raw_style = str(settings.get_value("theme/ui_style", "classic"))
+        raw_style = str(settings.get_value("theme/ui_style", "ribbon"))
         return (normalize_color_theme(raw_theme), normalize_ui_style(raw_style))
     return resolve_theme_and_style(raw_theme, None)
 
 
-def theme_tokens(theme: str | None = "blue") -> ThemeTokens:
+def theme_tokens(theme: str | None = "apple") -> ThemeTokens:
     """The color tokens of ``theme``."""
     key = normalize_theme(theme)
     prefix = _TOKEN_PREFIX[key]
@@ -612,7 +763,9 @@ def theme_tokens(theme: str | None = "blue") -> ThemeTokens:
         if f"{prefix}_{f.name.upper()}" in globals()
     }
     extra: dict[str, str] = {}
-    if key == "silver":
+    if key == "apple":
+        extra = {"highlight": "#0066CC", "face": "#F5F5F7"}
+    elif key == "silver":
         extra = {"highlight": "#7C7C94", "face": "#EEEEF3"}
     elif key == "olive":
         extra = {"highlight": "#6F8A4C", "face": "#EEF1E6"}
@@ -623,7 +776,7 @@ def theme_tokens(theme: str | None = "blue") -> ThemeTokens:
     return ThemeTokens(key=key, **values, **extra)
 
 
-def luna_palette(theme: str | None = "blue") -> QPalette:
+def luna_palette(theme: str | None = "apple") -> QPalette:
     """A complete light palette for ``theme``.
 
     Every role is set, so the system's dark mode can never leak dark text
@@ -633,33 +786,35 @@ def luna_palette(theme: str | None = "blue") -> QPalette:
     face = QColor(tok.face)
     black = QColor("#000000")
     white = QColor("#FFFFFF")
-    gray = QColor("#808080")
+    gray = QColor("#6E6E73" if tok.key == "apple" else "#808080")
     pal = QPalette()
     roles = QPalette.ColorRole
     for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
         pal.setColor(group, roles.Window, face)
         pal.setColor(group, roles.WindowText, black)
         pal.setColor(group, roles.Base, white)
-        pal.setColor(group, roles.AlternateBase, QColor("#F5F7FB"))
+        alt_hex = "#F5F5F7" if tok.key == "apple" else "#F5F7FB"
+        pal.setColor(group, roles.AlternateBase, QColor(alt_hex))
         pal.setColor(group, roles.Text, black)
         pal.setColor(group, roles.PlaceholderText, gray)
         pal.setColor(group, roles.Button, face)
         pal.setColor(group, roles.ButtonText, black)
         pal.setColor(group, roles.BrightText, QColor("#FF0000"))
-        pal.setColor(group, roles.ToolTipBase, QColor("#FFFFE1"))
+        tip_hex = "#FFFFFF" if tok.key == "apple" else "#FFFFE1"
+        pal.setColor(group, roles.ToolTipBase, QColor(tip_hex))
         pal.setColor(group, roles.ToolTipText, black)
         pal.setColor(group, roles.Highlight, QColor(tok.highlight))
         pal.setColor(group, roles.HighlightedText, white)
-        pal.setColor(group, roles.Link, QColor("#0000FF"))
+        pal.setColor(group, roles.Link, QColor("#0066CC" if tok.key == "apple" else "#0000FF"))
         pal.setColor(group, roles.LinkVisited, QColor("#800080"))
         pal.setColor(group, roles.Light, white)
         pal.setColor(group, roles.Midlight, face.lighter(110))
-        pal.setColor(group, roles.Mid, QColor("#A0A0A0"))
+        pal.setColor(group, roles.Mid, QColor("#C7C7CC" if tok.key == "apple" else "#A0A0A0"))
         pal.setColor(group, roles.Dark, gray)
         pal.setColor(group, roles.Shadow, QColor("#404040"))
     disabled = QPalette.ColorGroup.Disabled
     for role in (roles.WindowText, roles.Text, roles.ButtonText, roles.PlaceholderText):
-        pal.setColor(disabled, role, QColor("#ACA899"))
+        pal.setColor(disabled, role, QColor("#8E8E93" if tok.key == "apple" else "#ACA899"))
     for role in (roles.Window, roles.Button):
         pal.setColor(disabled, role, face)
     pal.setColor(disabled, roles.Base, face)
@@ -668,17 +823,58 @@ def luna_palette(theme: str | None = "blue") -> QPalette:
     return pal
 
 
-#: The interface font, in order of preference (Latin first, then CJK).
-UI_FONT_FAMILIES: Final = (
-    "Tahoma",
-    "Segoe UI",
-    "PingFang SC",
-    "Microsoft YaHei",
-    "Noto Sans CJK SC",
-    "Noto Sans",
-    "DejaVu Sans",
-)
-UI_FONT_POINT_SIZE: Final = 9
+#: Platform-native interface font stack (Latin/System UI first, then CJK).
+if sys.platform == "darwin":
+    UI_FONT_FAMILIES: Final = (
+        ".AppleSystemUIFont",
+        "PingFang SC",
+        "Helvetica Neue",
+        "Noto Sans CJK SC",
+        "DejaVu Sans",
+    )
+    UI_FONT_POINT_SIZE: Final[float] = 13.0
+elif sys.platform == "win32":
+    UI_FONT_FAMILIES: Final = (
+        "Segoe UI",
+        "Microsoft YaHei UI",
+        "Tahoma",
+        "Noto Sans CJK SC",
+        "DejaVu Sans",
+    )
+    UI_FONT_POINT_SIZE: Final[float] = 10.0
+else:
+    UI_FONT_FAMILIES: Final = (
+        "Noto Sans CJK SC",
+        "Noto Sans",
+        "DejaVu Sans",
+    )
+    UI_FONT_POINT_SIZE: Final[float] = 10.0
+
+
+def _qss_font_family() -> str:
+    """Return CSS font-family list matching the current platform stack."""
+    return ", ".join(f'"{fam}"' for fam in UI_FONT_FAMILIES)
+
+
+_TYPE_SCALE_DARWIN: Final[dict[str, tuple[float, bool]]] = {
+    "large_title": (22.0, True),
+    "title": (17.0, True),
+    "headline": (13.5, True),
+    "body": (13.0, False),
+    "callout": (12.5, False),
+    "subheadline": (12.0, False),
+    "caption": (11.0, False),
+}
+
+_TYPE_SCALE_DEFAULT: Final[dict[str, tuple[float, bool]]] = {
+    "large_title": (16.5, True),
+    "title": (13.0, True),
+    "headline": (10.5, True),
+    "body": (10.0, False),
+    "callout": (9.5, False),
+    "subheadline": (9.0, False),
+    "caption": (8.5, False),
+}
 
 
 def ui_font(point_size: float = UI_FONT_POINT_SIZE, *, bold: bool = False) -> QFont:
@@ -690,8 +886,15 @@ def ui_font(point_size: float = UI_FONT_POINT_SIZE, *, bold: bool = False) -> QF
     return font
 
 
-def apply_application_look(app: QApplication, theme: str | None = "blue") -> None:
-    """Fusion style, the light Luna palette and the interface font for ``app``."""
+def ui_font_style(role: str = "body", *, bold: bool | None = None) -> QFont:
+    """Return a platform-scaled HIG text style font for ``role``."""
+    table = _TYPE_SCALE_DARWIN if sys.platform == "darwin" else _TYPE_SCALE_DEFAULT
+    pt, default_bold = table.get(role, table["body"])
+    return ui_font(pt, bold=default_bold if bold is None else bold)
+
+
+def apply_application_look(app: QApplication, theme: str | None = "apple") -> None:
+    """Fusion style, the light Luna/Apple palette and the interface font for ``app``."""
     if app.style().name().lower() != "fusion":
         app.setStyle("Fusion")
     hints = app.styleHints()
@@ -709,6 +912,7 @@ THEMES: list[tuple[str, str, str]] = [
 ]
 
 COLOR_THEME_ITEMS: list[tuple[str, str, str]] = [
+    ("apple", "Apple 现代", "Apple HIG 浅色中性层级，清晰字阶与克制系统蓝强调色"),
     *THEMES,
     ("paper", "暖纸青绿", "温暖柔和的纸张色调搭配青绿色点缀，清爽护眼"),
 ]
