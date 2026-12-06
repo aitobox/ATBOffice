@@ -123,7 +123,7 @@ class LecternWindow(BaseOfficeWindow):
         # Menus and toolbars offer only the commands this window implements.
         self.action_registry.hide_unhandled_actions()
         if self.is_ribbon_mode():
-            self._sync_theme_chrome(self.current_theme)
+            self._sync_theme_chrome(self.current_theme, self.current_style)
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""

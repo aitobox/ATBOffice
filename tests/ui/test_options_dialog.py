@@ -164,18 +164,25 @@ def test_options_dialog_language_change_triggers_retranslate(qapp):
 
 
 def test_theme_dialog_cards_and_selection(qtbot):
-    """Verify ThemeDialog displays all 6 unified cards, live preview, and acceptance/revert."""
+    """Verify ThemeDialog orthogonal color (5) and UI style (3) selection and revert."""
     theme_dialog = ThemeDialog()
     qtbot.addWidget(theme_dialog)
-    assert len(theme_dialog.cards) == 6
-    for key in ("blue", "silver", "olive", "classic", "paper", "paper2016"):
-        assert key in theme_dialog.cards
+    assert len(theme_dialog.color_cards) == 5
+    for key in ("blue", "silver", "olive", "classic", "paper"):
+        assert key in theme_dialog.color_cards
+    assert len(theme_dialog.style_cards) == 3
+    for skey in ("classic", "paper", "ribbon"):
+        assert skey in theme_dialog.style_cards
 
-    # Select silver
-    theme_dialog._on_card_selected("silver")
+    # Select silver color while keeping classic style
+    theme_dialog._on_color_selected("silver")
     assert theme_dialog.selected_theme == "silver"
-    assert theme_dialog.cards["silver"].is_selected
+    assert theme_dialog.selected_style == "classic"
+    assert theme_dialog.color_cards["silver"].is_selected
+    assert theme_dialog.style_cards["classic"].is_selected
+    assert theme_dialog.style_cards["ribbon"].preview.color_theme == "silver"
     assert get_app_settings().get_value("theme/active_theme") == "silver"
+    assert get_app_settings().get_value("theme/ui_style") == "classic"
 
     # Toggle live preview off reverts active theme until accepted
     theme_dialog.chk_live_preview.setChecked(False)
@@ -183,51 +190,66 @@ def test_theme_dialog_cards_and_selection(qtbot):
     theme_dialog.chk_live_preview.setChecked(True)
     assert get_app_settings().get_value("theme/active_theme") == "silver"
 
-    # Select paper2016 and accept
-    theme_dialog._on_card_selected("paper2016")
-    assert theme_dialog.selected_theme == "paper2016"
-    assert theme_dialog.cards["paper2016"].is_selected
+    # Combine Luna Blue + Ribbon and accept
+    theme_dialog._on_color_selected("blue")
+    theme_dialog._on_style_selected("ribbon")
+    assert theme_dialog.selected_theme == "blue"
+    assert theme_dialog.selected_style == "ribbon"
+    assert theme_dialog.color_cards["blue"].is_selected
+    assert theme_dialog.style_cards["ribbon"].is_selected
     theme_dialog._on_accept()
     settings = get_app_settings()
-    assert settings.get_value("theme/active_theme") == "paper2016"
+    assert settings.get_value("theme/active_theme") == "blue"
+    assert settings.get_value("theme/ui_style") == "ribbon"
 
-    # Reopening highlights paper2016 and rejection restores previous theme
+    # Reopening highlights blue + ribbon; switching to olive + paper and rejecting reverts both
     theme_dialog2 = ThemeDialog()
     qtbot.addWidget(theme_dialog2)
-    assert theme_dialog2.selected_theme == "paper2016"
-    assert theme_dialog2.cards["paper2016"].is_selected
-    theme_dialog2._on_card_selected("olive")
+    assert theme_dialog2.selected_theme == "blue"
+    assert theme_dialog2.selected_style == "ribbon"
+    assert theme_dialog2.color_cards["blue"].is_selected
+    assert theme_dialog2.style_cards["ribbon"].is_selected
+    theme_dialog2._on_color_selected("olive")
+    theme_dialog2._on_style_selected("paper")
     assert settings.get_value("theme/active_theme") == "olive"
+    assert settings.get_value("theme/ui_style") == "paper"
     theme_dialog2._on_reject()
-    assert settings.get_value("theme/active_theme") == "paper2016"
+    assert settings.get_value("theme/active_theme") == "blue"
+    assert settings.get_value("theme/ui_style") == "ribbon"
 
-    # Closing via reject() directly also restores initial theme
+    # Closing via reject() directly also restores both dimensions
     theme_dialog3 = ThemeDialog()
     qtbot.addWidget(theme_dialog3)
-    theme_dialog3._on_card_selected("classic")
+    theme_dialog3._on_color_selected("paper")
+    theme_dialog3._on_style_selected("classic")
     theme_dialog3.reject()
-    assert settings.get_value("theme/active_theme") == "paper2016"
+    assert settings.get_value("theme/active_theme") == "blue"
+    assert settings.get_value("theme/ui_style") == "ribbon"
 
-    apply_theme_globally("blue")
+    apply_theme_globally("blue", style="classic")
 
 
 def test_theme_dialog_retranslate_ui(qtbot):
-    """Verify ThemeDialog handles dynamic language retranslation across all sections and cards."""
+    """Verify ThemeDialog handles dynamic language retranslation across both sections."""
     theme_dialog = ThemeDialog()
     qtbot.addWidget(theme_dialog)
     load_locale("en")
     theme_dialog.retranslate_ui()
     assert theme_dialog.windowTitle() == "Themes"
-    assert theme_dialog.lbl_classic_section.text() == "Classic Office 2003 and Windows Themes"
-    assert theme_dialog.lbl_suite_section.text() == "Modern Paper and Ribbon Themes"
-    assert theme_dialog.cards["paper2016"].lbl_title.text() == "Paper 2016 Ribbon"
+    assert theme_dialog.lbl_classic_section.text() == "Color Palette"
+    assert theme_dialog.lbl_suite_section.text() == "UI Style and Layout"
+    assert theme_dialog.color_cards["paper"].lbl_title.text() == "Warm Paper"
+    assert theme_dialog.style_cards["paper"].lbl_title.text() == "Paper Modern Flat"
+    assert theme_dialog.style_cards["ribbon"].lbl_title.text() == "Ribbon"
 
     load_locale("zh-CN")
     theme_dialog.retranslate_ui()
     assert theme_dialog.windowTitle() == "外观主题选择器"
-    assert theme_dialog.lbl_classic_section.text() == "经典 Office 2003 与 Windows 外观"
-    assert theme_dialog.lbl_suite_section.text() == "现代纸张与功能区外观"
-    assert theme_dialog.cards["paper2016"].lbl_title.text() == "纸张 2016 功能区"
+    assert theme_dialog.lbl_classic_section.text() == "配色方案"
+    assert theme_dialog.lbl_suite_section.text() == "界面样式与布局"
+    assert theme_dialog.color_cards["paper"].lbl_title.text() == "暖纸青绿"
+    assert theme_dialog.style_cards["paper"].lbl_title.text() == "Paper 现代扁平"
+    assert theme_dialog.style_cards["ribbon"].lbl_title.text() == "Ribbon 功能区"
 
 
 def test_all_theme_entry_points_open_unified_dialog(qtbot):
@@ -274,15 +296,17 @@ def test_apply_theme_globally_and_hot_reload(qapp):
     apply_theme_globally("classic")
     assert win.current_theme == "classic"
 
-    # Verify stylesheet generation for all 4 themes
-    for t in ("blue", "silver", "olive", "classic"):
-        qss = get_luna_stylesheet(t)
-        assert len(qss) > 200
-        assert "QMainWindow" in qss
-        assert "QToolBar" in qss
+    # Verify stylesheet generation for all 5 colors and classic vs paper styles
+    for t in ("blue", "silver", "olive", "classic", "paper"):
+        qss_classic = get_luna_stylesheet(t, "classic")
+        qss_paper = get_luna_stylesheet(t, "paper")
+        assert len(qss_classic) > 200
+        assert "QMainWindow" in qss_classic
+        assert "QToolBar" in qss_classic
+        assert qss_classic != qss_paper
 
     win.close()
-    apply_theme_globally("blue")
+    apply_theme_globally("blue", style="classic")
 
 
 def test_start_center_settings_button_wiring(qapp):
@@ -310,7 +334,9 @@ def test_mac_menu_tools_options_and_theme_actions(qapp):
     assert "theme_luna_olive" in menu.action_map
     assert "theme_classic" in menu.action_map
     assert "theme_paper" in menu.action_map
-    assert "theme_paper2016" in menu.action_map
+    assert "theme_style_classic" in menu.action_map
+    assert "theme_style_paper" in menu.action_map
+    assert "theme_style_ribbon" in menu.action_map
 
     # Test triggering tools_options
     with patch.object(win, "show_options_dialog") as mock_opts:
@@ -322,18 +348,25 @@ def test_mac_menu_tools_options_and_theme_actions(qapp):
         menu.action_map["theme_selector"].trigger()
         assert mock_theme_dlg.called
 
-    # Test switching themes via menu
+    # Switching colors preserves active style; switching styles preserves active color
+    menu.action_map["theme_style_paper"].trigger()
+    assert win.current_style == "paper"
+
     menu.action_map["theme_luna_olive"].trigger()
     assert win.current_theme == "olive"
+    assert win.current_style == "paper"
 
     menu.action_map["theme_classic"].trigger()
     assert win.current_theme == "classic"
+    assert win.current_style == "paper"
 
     menu.action_map["theme_paper"].trigger()
     assert win.current_theme == "paper"
+    assert win.current_style == "paper"
 
-    menu.action_map["theme_paper2016"].trigger()
-    assert win.current_theme == "paper2016"
+    menu.action_map["theme_style_ribbon"].trigger()
+    assert win.current_theme == "paper"
+    assert win.current_style == "ribbon"
 
     win.close()
-    apply_theme_globally("blue")
+    apply_theme_globally("blue", style="classic")

@@ -125,6 +125,22 @@ def test_default_blue_keeps_ribbon_unbuilt_and_paper2016_lazily_mounts(
         assert win._ribbon_toolbar_host.isVisible() is False
         assert win.toolbars["standard"].isVisible() is True
         assert win.toolbars["formatting"].isVisible() is True
+
+        # 6. Orthogonal combination: Luna Blue + Ribbon -> switch to Olive without rebuild
+        win.set_theme("blue", style="ribbon")
+        qapp.processEvents()
+        assert win.is_ribbon_mode() is True
+        assert win.current_theme == "blue"
+        ribbon_ref = win.ribbon_bar
+        assert ribbon_ref is not None
+        assert "#316AC5" in ribbon_ref.styleSheet()
+
+        win.set_color_theme("olive")
+        qapp.processEvents()
+        assert win.ribbon_bar is ribbon_ref
+        assert win.is_ribbon_mode() is True
+        assert win.current_theme == "olive"
+        assert "#6F8A4C" in ribbon_ref.styleSheet()
     finally:
         win.set_modified(False)
         win.close()

@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import sys
 from dataclasses import dataclass, fields
-from typing import Final
+from typing import Any, Final
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
@@ -138,9 +138,10 @@ def format_mnemonic(text: str, is_macos: bool | None = None) -> str:
     return text
 
 
-def get_luna_stylesheet(theme: str = "blue") -> str:
-    """Generate complete Qt Style Sheet (QSS) for Office 2003 Luna and Classic themes."""
-    tok = theme_tokens(theme)
+def get_luna_stylesheet(theme: str = "blue", style: str | None = None) -> str:
+    """Generate complete Qt Style Sheet (QSS) for the chosen color theme and UI style."""
+    color, ui_style = resolve_theme_and_style(theme, style)
+    tok = theme_tokens(color)
     tb_a = tok.tb_a
     tb_b = tok.tb_b
     tb_c = tok.tb_c
@@ -161,6 +162,125 @@ def get_luna_stylesheet(theme: str = "blue") -> str:
     menu_face = tok.menu_face
     status_bg = tok.status_bg
     status_sep = tok.status_sep
+    highlight = tok.highlight
+
+    if ui_style in ("paper", "ribbon"):
+        return f"""
+    /* Main Window and Docking area (Modern Flat / Paper Chrome) */
+    QMainWindow {{
+        background: qlineargradient(
+            x1:0, y1:0, x2:0, y2:1, stop:0 {dock_top}, stop:1 {dock_bottom}
+        );
+    }}
+
+    /* Soft Flat Rounded Toolbars */
+    QToolBar {{
+        background: {tb_a};
+        border: 1px solid {tb_border};
+        border-radius: 6px;
+        padding: 3px 6px;
+        spacing: 4px;
+    }}
+
+    /* Modern Rounded Tool Buttons */
+    QToolBar QToolButton {{
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        padding: 3px 7px;
+        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 11px;
+        color: #000000;
+        min-height: 22px;
+    }}
+
+    QToolBar QToolButton:hover {{
+        background: {menu_hot};
+        border: 1px solid {highlight};
+    }}
+
+    QToolBar QToolButton:pressed {{
+        background: {chk_b};
+        border: 1px solid {highlight};
+    }}
+
+    QToolBar QToolButton:checked {{
+        background: {chk_a};
+        border: 1px solid {highlight};
+    }}
+
+    QToolBar QToolButton:disabled {{
+        color: #8D8D8D;
+        background: transparent;
+        border: 1px solid transparent;
+    }}
+
+    QToolBar QToolButton[popupMode="1"] {{
+        padding-right: 12px;
+    }}
+
+    QToolBar QToolButton::menu-button {{
+        border: none;
+        background: transparent;
+        width: 12px;
+    }}
+
+    QToolBar QToolButton::menu-arrow {{
+        image: none;
+        width: 0px;
+        height: 0px;
+    }}
+
+    QToolBar QToolButton::menu-indicator {{
+        image: none;
+        width: 0px;
+        height: 0px;
+    }}
+
+    /* Modern Soft Menus */
+    QMenu {{
+        background-color: {menu_face};
+        border: 1px solid {menu_border};
+        border-radius: 6px;
+        padding: 4px;
+        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 11px;
+    }}
+
+    QMenu::item {{
+        padding: 4px 24px 4px 20px;
+        border: 1px solid transparent;
+        border-radius: 4px;
+    }}
+
+    QMenu::item:selected {{
+        background-color: {menu_hot};
+        border: 1px solid {highlight};
+        color: #000000;
+    }}
+
+    QMenu::separator {{
+        height: 1px;
+        background: {tb_edge};
+        margin: 3px 6px;
+    }}
+
+    /* Status Bar */
+    QStatusBar {{
+        background-color: {status_bg};
+        border-top: 1px solid {status_sep};
+        color: #000000;
+        font-family: Tahoma, "Segoe UI", "PingFang SC", sans-serif;
+        font-size: 11px;
+    }}
+
+    /* Floating Panel Frame (Color Picker & Dropdowns) */
+    QFrame[accessibleName="OfficeColorPicker"] {{
+        background-color: {menu_face};
+        border: 1px solid {menu_border};
+        border-radius: 6px;
+    }}
+    """
 
     return f"""
     /* Main Window and Docking area */
@@ -358,10 +478,11 @@ def grid_scrollbar_stylesheet() -> str:
     """
 
 
-def apply_luna_theme(widget: QWidget, theme: str = "blue") -> None:
-    """Apply the Luna Blue, Silver, Olive Green, or Windows Classic theme to widget."""
-    widget.setStyleSheet(get_luna_stylesheet(theme))
-    widget.setPalette(luna_palette(theme))
+def apply_luna_theme(widget: QWidget, theme: str = "blue", style: str | None = None) -> None:
+    """Apply the selected color theme and UI style to widget."""
+    color, ui_style = resolve_theme_and_style(theme, style)
+    widget.setStyleSheet(get_luna_stylesheet(color, ui_style))
+    widget.setPalette(luna_palette(color))
 
 
 # --- Paper Modern & Paper 2016 Color Tokens ---
@@ -389,6 +510,8 @@ PAPER_STATUS_BG: Final = "#E8E4DC"
 PAPER_STATUS_SEP: Final = "#B8B0A2"
 PAPER_STATUS_SEP_HI: Final = "#FFFFFF"
 
+COLOR_THEMES: Final = ("blue", "silver", "olive", "classic", "paper")
+UI_STYLE_KEYS: Final = ("classic", "paper", "ribbon")
 THEME_KEYS: Final = ("blue", "silver", "olive", "classic", "paper", "paper2016")
 
 _TOKEN_PREFIX: Final = {
@@ -439,6 +562,44 @@ def normalize_theme(theme: str | None) -> str:
     """A known theme key ("blue" when ``theme`` is unknown)."""
     key = (theme or "").lower().strip()
     return key if key in THEME_KEYS else "blue"
+
+
+def normalize_color_theme(theme: str | None) -> str:
+    """Normalize a color palette key into one of ``COLOR_THEMES``."""
+    key = (theme or "").lower().strip()
+    if key == "paper2016":
+        return "paper"
+    return key if key in COLOR_THEMES else "blue"
+
+
+def normalize_ui_style(style: str | None) -> str:
+    """Normalize a UI style/layout key into one of ``UI_STYLE_KEYS``."""
+    key = (style or "").lower().strip()
+    return key if key in UI_STYLE_KEYS else "classic"
+
+
+def resolve_theme_and_style(theme: str | None, style: str | None = None) -> tuple[str, str]:
+    """Resolve an orthogonal ``(color_theme, ui_style)`` pair with legacy compatibility."""
+    raw_theme = (theme or "").lower().strip()
+    if raw_theme == "paper2016":
+        ui_style = normalize_ui_style(style) if style is not None else "ribbon"
+        return ("paper", ui_style)
+    color = normalize_color_theme(raw_theme)
+    if style is None:
+        return (color, "paper" if color == "paper" else "classic")
+    return (color, normalize_ui_style(style))
+
+
+def read_saved_theme_and_style(settings: Any) -> tuple[str, str]:
+    """Read persisted ``(color_theme, ui_style)`` from ``AppSettings`` safely."""
+    raw_theme = str(settings.get_value("theme/active_theme", "blue")).lower().strip()
+    if raw_theme == "paper2016":
+        return ("paper", "ribbon")
+    has_style = settings.has_key("theme/ui_style") if hasattr(settings, "has_key") else False
+    if has_style:
+        raw_style = str(settings.get_value("theme/ui_style", "classic"))
+        return (normalize_color_theme(raw_theme), normalize_ui_style(raw_style))
+    return resolve_theme_and_style(raw_theme, None)
 
 
 def theme_tokens(theme: str | None = "blue") -> ThemeTokens:
@@ -547,24 +708,31 @@ THEMES: list[tuple[str, str, str]] = [
     ("classic", "Windows 经典", "经典 Windows 2000 / 98 工业灰与 3D 浮雕按键风格"),
 ]
 
+COLOR_THEME_ITEMS: list[tuple[str, str, str]] = [
+    *THEMES,
+    ("paper", "暖纸青绿", "温暖柔和的纸张色调搭配青绿色点缀，清爽护眼"),
+]
 
-def apply_theme_globally(theme: str) -> None:
-    """Apply theme globally across QApplication, active windows, and save setting."""
+
+def apply_theme_globally(theme: str, style: str | None = None) -> None:
+    """Apply color theme and UI style globally across QApplication, windows, and settings."""
     from PySide6.QtWidgets import QApplication
 
     from atboffice.core.settings import get_app_settings
 
-    theme_key = normalize_theme(theme)
+    color_key, style_key = resolve_theme_and_style(theme, style)
 
     app = QApplication.instance()
-    qss = get_luna_stylesheet(theme_key)
+    qss = get_luna_stylesheet(color_key, style_key)
     if app is not None:
-        app.setPalette(luna_palette(theme_key))
+        app.setPalette(luna_palette(color_key))
         if app.styleSheet() != qss:
             app.setStyleSheet(qss)
 
     try:
-        get_app_settings().set_value("theme/active_theme", theme_key)
+        settings = get_app_settings()
+        settings.set_value("theme/active_theme", color_key)
+        settings.set_value("theme/ui_style", style_key)
     except Exception:
         pass
 
@@ -583,9 +751,12 @@ def apply_theme_globally(theme: str) -> None:
         for win in all_wins:
             try:
                 if hasattr(win, "set_theme"):
-                    win.set_theme(theme_key)
+                    try:
+                        win.set_theme(color_key, style=style_key)
+                    except TypeError:
+                        win.set_theme(color_key)
                 else:
-                    apply_luna_theme(win, theme_key)
+                    apply_luna_theme(win, color_key, style_key)
             except Exception:
                 pass
     except Exception:
