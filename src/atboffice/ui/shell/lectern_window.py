@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont, QResizeEvent, QShowEvent
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -49,7 +49,7 @@ class LecternWindow(BaseOfficeWindow):
         self.app_name = "ATBOffice Lectern"
         self.app_type = "lectern"
         super().__init__(parent)
-        self.resize(1100, 720)
+        self.resize(1360, 840)
 
         # 1. Action Registry command bus
         self.action_registry = ActionRegistry(self)
@@ -236,7 +236,9 @@ class LecternWindow(BaseOfficeWindow):
 
         def view_button(icon: str, tip: str, checkable: bool = True) -> QToolButton:
             btn = QToolButton(self.status_view_group)
-            btn.setIcon(get_office_icon(icon))
+            btn.setIcon(get_office_icon(icon, size=18))
+            btn.setIconSize(QSize(18, 18))
+            btn.setFixedSize(26, 22)
             btn.setToolTip(safe_tr(tip))
             btn.setCheckable(checkable)
             btn.setAutoRaise(True)

@@ -16,7 +16,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QKeyEvent, QKeySequence, QResizeEvent, QShortcut
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFontMetrics,
+    QIcon,
+    QKeyEvent,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -35,9 +44,26 @@ from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr, source_to_english
 from atboffice.core.settings import get_app_settings
 from atboffice.ui.icons import get_office_icon, has_office_icon
-from atboffice.ui.styles.luna_2003 import normalize_color_theme, theme_tokens, ui_font
+from atboffice.ui.styles.luna_2003 import (
+    normalize_color_theme,
+    theme_tokens,
+    ui_font,
+    ui_font_style,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _ribbon_metrics() -> tuple[int, int, int, int]:
+    """Return ``(row_h, large_h, footer_h, panel_h)`` sized from active font metrics."""
+    sub_h = QFontMetrics(ui_font_style("subheadline")).height()
+    cap_h = QFontMetrics(ui_font_style("caption")).height()
+    row_h = max(30, sub_h + 9)
+    large_h = row_h * 3 + 4
+    footer_h = max(22, cap_h + 2)
+    panel_h = max(130, large_h + footer_h + 14)
+    return (row_h, large_h, footer_h, panel_h)
+
 
 _AMP_RE = re.compile(r"(?<!&)&(?!&)")
 _ASIAN_MNEMONIC_RE = re.compile(r"\s*\(&[A-Za-z0-9]\)")
@@ -174,14 +200,18 @@ class RibbonGroupWidget(QWidget):
         self.setObjectName("RibbonGroupWidget")
         self.setFont(ui_font())
 
+        row_h, large_h, footer_h, _panel_h = _ribbon_metrics()
+        self._row_h = row_h
+        self._large_h = large_h
+
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(4, 2, 4, 2)
-        outer.setSpacing(4)
+        outer.setContentsMargins(5, 4, 5, 4)
+        outer.setSpacing(5)
 
         self._content_col = QWidget(self)
         self._content_layout = QVBoxLayout(self._content_col)
         self._content_layout.setContentsMargins(0, 0, 0, 0)
-        self._content_layout.setSpacing(2)
+        self._content_layout.setSpacing(3)
 
         self._body_widget = QWidget(self._content_col)
         self._body_layout = QHBoxLayout(self._body_widget)
@@ -195,9 +225,11 @@ class RibbonGroupWidget(QWidget):
         self._fold_btn.setObjectName("RibbonGroupFoldButton")
         self._fold_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self._fold_btn.setIconSize(QSize(32, 32))
+        self._fold_btn.setMinimumHeight(large_h)
+        self._fold_btn.setMinimumWidth(64)
         self._fold_btn.setAutoRaise(True)
         self._fold_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._fold_btn.setFont(ui_font(8.5))
+        self._fold_btn.setFont(ui_font_style("subheadline"))
         self._fold_btn.setIcon(self._resolve_fold_icon())
         self._fold_btn.clicked.connect(self._toggle_fold_popup)
         self._fold_btn.hide()
@@ -205,14 +237,15 @@ class RibbonGroupWidget(QWidget):
 
         # Bottom label + optional dialog launcher
         self._label_bar = QWidget(self._content_col)
+        self._label_bar.setMinimumHeight(footer_h)
         label_layout = QHBoxLayout(self._label_bar)
         label_layout.setContentsMargins(2, 0, 2, 0)
         label_layout.setSpacing(2)
 
         self._label_lbl = QLabel(safe_tr(group_spec.label), self._label_bar)
         self._label_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._label_lbl.setFont(ui_font(8))
-        self._label_lbl.setStyleSheet("color: #666058; background: transparent;")
+        self._label_lbl.setFont(ui_font_style("caption"))
+        self._label_lbl.setStyleSheet("color: #5A5A60; background: transparent;")
         label_layout.addWidget(self._label_lbl, 1)
 
         self._launcher_btn: QToolButton | None = None
@@ -222,9 +255,9 @@ class RibbonGroupWidget(QWidget):
             lbtn.setObjectName("RibbonLauncherButton")
             lbtn.setAutoRaise(True)
             lbtn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            lbtn.setFixedSize(15, 15)
+            lbtn.setFixedSize(24, 22)
             lbtn.setText("↗")
-            lbtn.setFont(ui_font(8))
+            lbtn.setFont(ui_font_style("caption"))
             if launch_act is not None:
                 lbtn.setToolTip(_clean_ribbon_label(launch_act.text()))
                 lbtn.clicked.connect(lambda _chk=False, a=launch_act: a.trigger())
@@ -239,9 +272,10 @@ class RibbonGroupWidget(QWidget):
 
         # Vertical group divider
         sep = QFrame(self)
+        sep.setObjectName("RibbonGroupDivider")
         sep.setFrameShape(QFrame.Shape.VLine)
         sep.setFixedWidth(1)
-        sep.setStyleSheet("background: #D8D2C6; border: none;")
+        sep.setStyleSheet("background: #E5E5EA; border: none;")
         outer.addWidget(sep)
 
         self.retranslate_ui()
@@ -304,8 +338,8 @@ class RibbonGroupWidget(QWidget):
                     col_widget = QWidget(self._body_widget)
                     col_layout = QVBoxLayout(col_widget)
                     col_layout.setContentsMargins(0, 0, 0, 0)
-                    col_layout.setSpacing(2)
-                    self._body_layout.addWidget(col_widget, 0, Qt.AlignmentFlag.AlignTop)
+                    col_layout.setSpacing(4)
+                    self._body_layout.addWidget(col_widget, 0, Qt.AlignmentFlag.AlignVCenter)
                     col_kind = "rows"
                     col_count = 0
                 col_layout.addWidget(row_w)
@@ -324,7 +358,7 @@ class RibbonGroupWidget(QWidget):
                     col_widget = QWidget(self._body_widget)
                     col_layout = QVBoxLayout(col_widget)
                     col_layout.setContentsMargins(0, 0, 0, 0)
-                    col_layout.setSpacing(1)
+                    col_layout.setSpacing(2)
                     self._body_layout.addWidget(col_widget, 0, Qt.AlignmentFlag.AlignTop)
                     col_kind = "stack"
                     col_count = 0
@@ -335,14 +369,14 @@ class RibbonGroupWidget(QWidget):
         row_w = QWidget(self._body_widget)
         row_l = QHBoxLayout(row_w)
         row_l.setContentsMargins(0, 0, 0, 0)
-        row_l.setSpacing(2)
+        row_l.setSpacing(3)
         for sub in row_items:
             if sub == "|":
                 sep = QFrame(row_w)
                 sep.setFrameShape(QFrame.Shape.VLine)
                 sep.setFixedWidth(1)
-                sep.setFixedHeight(16)
-                sep.setStyleSheet("background: #D8D2C6; border: none;")
+                sep.setFixedHeight(18)
+                sep.setStyleSheet("background: #E5E5EA; border: none;")
                 row_l.addWidget(sep)
                 continue
             if isinstance(sub, str):
@@ -376,23 +410,26 @@ class RibbonGroupWidget(QWidget):
         btn = QToolButton(self._body_widget)
         btn.setAutoRaise(True)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        btn.setFont(ui_font(8.5))
+        btn.setFont(ui_font_style("subheadline"))
 
+        row_h = self._row_h
         is_large = item.size == "large"
-        icon_px = 32 if is_large else 16
+        icon_px = 32 if is_large else 18
         btn.setIconSize(QSize(icon_px, icon_px))
 
         if is_large:
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            btn.setMinimumHeight(58)
-            btn.setMinimumWidth(42)
+            btn.setMinimumHeight(self._large_h)
+            btn.setMinimumWidth(54)
             btn.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         elif item.size == "small":
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-            btn.setFixedHeight(22)
+            small_h = max(28, row_h)
+            btn.setFixedHeight(small_h)
+            btn.setMinimumWidth(36 if (item.split or item.drop) else 28)
         else:
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            btn.setFixedHeight(20)
+            btn.setFixedHeight(row_h)
 
         action: QAction | None = None
         fallback_icon = self._resolve_icon(item.cmd, item.icon, icon_px)
@@ -603,6 +640,7 @@ class RibbonBar(QWidget):
 
         self.setObjectName("Paper2016RibbonBar")
         self.setFont(ui_font())
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
 
         self._build_ui()
         self._install_shortcuts_and_filters()
@@ -612,6 +650,11 @@ class RibbonBar(QWidget):
         if self._collapsed:
             self._panel_wrap.setVisible(False)
         self._update_pin_button()
+
+    def minimumSizeHint(self) -> QSize:
+        """Allow the host QMainWindow to resize fluidly down to narrow widths."""
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), 220), hint.height())
 
     @property
     def current_tab_id(self) -> str:
@@ -672,6 +715,7 @@ class RibbonBar(QWidget):
         color = normalize_color_theme(theme)
         self._theme_color = color
         tok = theme_tokens(color)
+        is_apple = color == "apple"
         accent = tok.highlight
         accent_col = QColor(accent)
         accent_hover = accent_col.lighter(114).name()
@@ -682,44 +726,71 @@ class RibbonBar(QWidget):
             f"rgba({checked_bg.red()}, {checked_bg.green()}, "
             f"{checked_bg.blue()}, {checked_bg.alpha()})"
         )
+        top_bg = "#F5F5F7" if is_apple else tok.dock_top
+        tab_text = "#1D1D1F" if is_apple else "#2C2A26"
+        tab_hover_bg = "#E8E8ED" if is_apple else tok.hot_b
+        panel_btn_hover_bg = "#E8E8ED" if is_apple else tok.menu_hot
+        panel_btn_hover_border = "#D1D1D6" if is_apple else accent
+        panel_btn_chk_bg = "#E6F0FA" if is_apple else checked_bg_css
+        tab_checked_border = (
+            f"1px solid {tok.tb_border}" if is_apple else f"1px solid {tok.tb_border}"
+        )
         self.setStyleSheet(
             f"""
             QWidget#Paper2016RibbonBar {{
-                background: {tok.dock_top};
+                background: {top_bg};
                 border-bottom: 1px solid {tok.tb_border};
             }}
             QWidget#RibbonTopBar {{
-                background: {tok.dock_top};
+                background: {top_bg};
             }}
-            QToolButton#RibbonFileButton {{
+            QWidget#Paper2016RibbonBar QToolButton {{
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 5px;
+                padding: 1px 4px;
+                margin: 0px;
+                color: {tab_text};
+            }}
+            QWidget#Paper2016RibbonBar QToolButton[popupMode="1"] {{
+                padding-right: 14px;
+            }}
+            QWidget#Paper2016RibbonBar QToolButton#RibbonLauncherButton,
+            QWidget#Paper2016RibbonBar QToolButton#RibbonPinButton {{
+                padding: 0px;
+                border-radius: 4px;
+                color: #5A5A60;
+            }}
+            QWidget#Paper2016RibbonBar QToolButton#RibbonFileButton {{
                 background: {accent};
                 color: #FFFFFF;
                 border: 1px solid {accent_border};
-                border-top-left-radius: 3px;
-                border-top-right-radius: 3px;
-                padding: 3px 12px;
+                border-radius: 6px;
+                padding: 3px 14px;
                 font-weight: bold;
             }}
-            QToolButton#RibbonFileButton:hover {{
+            QWidget#Paper2016RibbonBar QToolButton#RibbonFileButton:hover {{
                 background: {accent_hover};
             }}
-            QToolButton#RibbonTabButton {{
+            QWidget#Paper2016RibbonBar QToolButton#RibbonTabButton {{
                 background: transparent;
-                color: #2C2A26;
+                color: {tab_text};
                 border: 1px solid transparent;
-                border-top-left-radius: 3px;
-                border-top-right-radius: 3px;
-                padding: 3px 10px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                border-bottom-left-radius: 0px;
+                border-bottom-right-radius: 0px;
+                padding: 4px 12px;
             }}
-            QToolButton#RibbonTabButton:hover {{
-                background: {tok.hot_b};
+            QWidget#Paper2016RibbonBar QToolButton#RibbonTabButton:hover {{
+                background: {tab_hover_bg};
             }}
-            QToolButton#RibbonTabButton:checked {{
+            QWidget#Paper2016RibbonBar QToolButton#RibbonTabButton:checked {{
                 background: #FFFFFF;
                 color: {accent};
-                border-top: 1px solid {tok.tb_border};
-                border-left: 1px solid {tok.tb_border};
-                border-right: 1px solid {tok.tb_border};
+                border-top: {tab_checked_border};
+                border-left: {tab_checked_border};
+                border-right: {tab_checked_border};
                 border-bottom: 1px solid #FFFFFF;
                 font-weight: bold;
             }}
@@ -728,14 +799,21 @@ class RibbonBar(QWidget):
                 border-top: 1px solid {tok.tb_border};
             }}
             QWidget#RibbonPanelWrap QToolButton:hover {{
-                background: {tok.menu_hot};
-                border: 1px solid {accent};
-                border-radius: 2px;
+                background: {panel_btn_hover_bg};
+                border: 1px solid {panel_btn_hover_border};
+                border-radius: 5px;
             }}
             QWidget#RibbonPanelWrap QToolButton:checked {{
-                background: {checked_bg_css};
+                background: {panel_btn_chk_bg};
                 border: 1px solid {accent};
-                border-radius: 2px;
+                border-radius: 5px;
+                color: {accent if is_apple else tab_text};
+            }}
+            QWidget#RibbonTopBar QToolButton#RibbonPinButton:hover,
+            QWidget#RibbonTopBar QToolButton:hover {{
+                background: {tab_hover_bg};
+                border: 1px solid {tok.hot_border if is_apple else accent};
+                border-radius: 5px;
             }}
             """
         )
@@ -747,6 +825,8 @@ class RibbonBar(QWidget):
     def _build_ui(self) -> None:
         self.apply_theme(self._theme_color)
 
+        _row_h, _large_h, _footer_h, panel_h = _ribbon_metrics()
+
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -754,37 +834,38 @@ class RibbonBar(QWidget):
         # 1. Top strip: QAT | File | Tabs | Contextual Tabs | Pin
         self._top_bar = QWidget(self)
         self._top_bar.setObjectName("RibbonTopBar")
-        self._top_bar.setFixedHeight(30)
+        self._top_bar.setMinimumHeight(38)
         top_layout = QHBoxLayout(self._top_bar)
-        top_layout.setContentsMargins(6, 2, 6, 0)
-        top_layout.setSpacing(4)
+        top_layout.setContentsMargins(8, 4, 8, 0)
+        top_layout.setSpacing(6)
 
         self._qat_widget = QWidget(self._top_bar)
         self._qat_layout = QHBoxLayout(self._qat_widget)
-        self._qat_layout.setContentsMargins(0, 0, 4, 2)
-        self._qat_layout.setSpacing(1)
+        self._qat_layout.setContentsMargins(0, 0, 4, 3)
+        self._qat_layout.setSpacing(2)
         self._build_qat()
-        top_layout.addWidget(self._qat_widget, 0)
+        top_layout.addWidget(self._qat_widget, 0, Qt.AlignmentFlag.AlignVCenter)
 
         qat_sep = QFrame(self._top_bar)
         qat_sep.setFrameShape(QFrame.Shape.VLine)
         qat_sep.setFixedWidth(1)
-        qat_sep.setFixedHeight(16)
-        qat_sep.setStyleSheet("background: #B8B0A2; border: none;")
+        qat_sep.setFixedHeight(18)
+        qat_sep.setStyleSheet("background: #C7C7CC; border: none;")
         top_layout.addWidget(qat_sep, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self._file_btn = QToolButton(self._top_bar)
         self._file_btn.setObjectName("RibbonFileButton")
         self._file_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._file_btn.setText(safe_tr("文件"))
-        self._file_btn.setFont(ui_font(9, bold=True))
+        self._file_btn.setFont(ui_font_style("body", bold=True))
+        self._file_btn.setMinimumHeight(28)
         self._file_btn.clicked.connect(self._open_file_menu)
         top_layout.addWidget(self._file_btn, 0, Qt.AlignmentFlag.AlignBottom)
 
         self._tabs_container = QWidget(self._top_bar)
         self._tabs_layout = QHBoxLayout(self._tabs_container)
         self._tabs_layout.setContentsMargins(0, 0, 0, 0)
-        self._tabs_layout.setSpacing(2)
+        self._tabs_layout.setSpacing(3)
         top_layout.addWidget(self._tabs_container, 0, Qt.AlignmentFlag.AlignBottom)
 
         top_layout.addStretch(1)
@@ -793,7 +874,7 @@ class RibbonBar(QWidget):
         self._pin_btn.setObjectName("RibbonPinButton")
         self._pin_btn.setAutoRaise(True)
         self._pin_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._pin_btn.setFixedSize(22, 22)
+        self._pin_btn.setFixedSize(28, 28)
         self._pin_btn.clicked.connect(lambda _chk=False: self.collapse())
         top_layout.addWidget(self._pin_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -802,12 +883,13 @@ class RibbonBar(QWidget):
         # 2. Panel area (lazily populated QStackedWidget)
         self._panel_wrap = QWidget(self)
         self._panel_wrap.setObjectName("RibbonPanelWrap")
-        self._panel_wrap.setFixedHeight(92)
+        self._panel_wrap.setMinimumHeight(panel_h)
         wrap_l = QHBoxLayout(self._panel_wrap)
-        wrap_l.setContentsMargins(6, 3, 6, 3)
+        wrap_l.setContentsMargins(8, 4, 8, 4)
         wrap_l.setSpacing(0)
 
         self._panel_stack = QStackedWidget(self._panel_wrap)
+        self._panel_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         wrap_l.addWidget(self._panel_stack, 1)
 
         root.addWidget(self._panel_wrap)
@@ -818,8 +900,9 @@ class RibbonBar(QWidget):
             btn = QToolButton(self._qat_widget)
             btn.setAutoRaise(True)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setIconSize(QSize(16, 16))
-            btn.setFixedHeight(22)
+            btn.setIconSize(QSize(18, 18))
+            btn.setFixedHeight(28)
+            btn.setMinimumWidth(36 if item.split else 28)
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
 
             act = self.action_registry.get_action(item.cmd) if item.cmd else None
@@ -941,19 +1024,19 @@ class RibbonBar(QWidget):
 
             banner = QLabel(safe_tr(ctx.set_label), ctx_box)
             banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            banner.setFont(ui_font(7.5, bold=True))
+            banner.setFont(ui_font_style("caption", bold=True))
             banner.setStyleSheet(
-                f"background: {ctx.accent}; color: #FFFFFF; padding: 0px 6px; "
-                "border-top-left-radius: 2px; border-top-right-radius: 2px;"
+                f"background: {ctx.accent}; color: #FFFFFF; padding: 1px 8px; "
+                "border-top-left-radius: 4px; border-top-right-radius: 4px;"
             )
-            banner.setFixedHeight(12)
+            banner.setMinimumHeight(16)
             ctx_l.addWidget(banner)
             self._ctx_banners.append((banner, ctx.set_label))
 
             tabs_row = QWidget(ctx_box)
             row_l = QHBoxLayout(tabs_row)
             row_l.setContentsMargins(0, 0, 0, 0)
-            row_l.setSpacing(1)
+            row_l.setSpacing(2)
             for tab in ctx.tabs:
                 btn = self._make_tab_button(tab, ctx_accent=ctx.accent)
                 row_l.addWidget(btn)
@@ -968,7 +1051,8 @@ class RibbonBar(QWidget):
         btn.setCheckable(True)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setText(_clean_ribbon_label(safe_tr(tab.label)))
-        btn.setFont(ui_font(9))
+        btn.setFont(ui_font_style("body"))
+        btn.setMinimumHeight(28)
         if ctx_accent:
             btn.setProperty("ribbonContextAccent", ctx_accent)
         btn.setProperty("ribbonTabId", tab.tab_id)
@@ -1217,7 +1301,7 @@ class RibbonBar(QWidget):
             badge = QLabel(key, host)
             badge.setObjectName("RibbonKeyTipBadge")
             badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            badge.setFont(ui_font(7.5, bold=True))
+            badge.setFont(ui_font_style("caption", bold=True))
             badge.setStyleSheet(
                 "background: #2C2A26; color: #FFFFFF; border: 1px solid #8A8478; "
                 "border-radius: 2px; padding: 0px 3px;"
@@ -1409,10 +1493,12 @@ def make_mirrored_combo(
     parent: QWidget,
 ) -> QComboBox:
     """Create a Ribbon combo box mirrored bidirectionally with a toolbar combo box."""
+    row_h, _large_h, _footer_h, _panel_h = _ribbon_metrics()
     combo = QComboBox(parent)
-    combo.setFixedWidth(width)
-    combo.setFixedHeight(20)
-    combo.setFont(ui_font(8.5))
+    scale = 1.28 if width >= 90 else 1.15
+    combo.setFixedWidth(max(width, int(round(width * scale))))
+    combo.setFixedHeight(max(28, row_h))
+    combo.setFont(ui_font_style("subheadline"))
     combo.setToolTip(safe_tr(tooltip_src))
     if source is not None:
         combo.setEditable(source.isEditable())
@@ -1452,12 +1538,14 @@ def make_ribbon_color_button(
     """Create a compact ColorPickerButton for Ribbon rows."""
     from atboffice.ui.components.color_picker import ColorPickerButton
 
+    row_h, _large_h, _footer_h, _panel_h = _ribbon_metrics()
     btn = ColorPickerButton(
         mode=mode,
         default_color=default_color,
         tooltip=tooltip_src,
         parent=parent,
     )
-    btn.setFixedHeight(20)
+    btn.setFixedHeight(max(28, row_h))
+    btn.setMinimumWidth(40)
     btn.color_applied.connect(on_applied)
     return btn

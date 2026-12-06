@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.action_registry import ActionRegistry
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.styles.luna_2003 import ui_font_style
 
 if TYPE_CHECKING:
     pass
@@ -134,26 +135,28 @@ class CommandSearchPopup(QFrame):
             """
             CommandSearchPopup {
                 background-color: #FFFFFF;
-                border: 1px solid #7B9EBD;
-                border-radius: 3px;
+                border: 1px solid #D1D1D6;
+                border-radius: 8px;
             }
             QListWidget {
                 border: none;
                 background: transparent;
                 outline: none;
+                padding: 4px;
             }
             QListWidget::item {
-                padding: 4px 6px;
-                border-bottom: 1px solid #F0F0F0;
-                color: #222222;
-                font-size: 11px;
+                padding: 5px 8px;
+                border-bottom: 1px solid #F2F2F7;
+                border-radius: 5px;
+                color: #1D1D1F;
+                font-size: 13px;
             }
             QListWidget::item:selected {
-                background-color: #B6BDD2;
-                color: #000000;
+                background-color: #E6F0FA;
+                color: #0066CC;
             }
             QListWidget::item:hover:!selected {
-                background-color: #F2F5FB;
+                background-color: #F2F2F7;
             }
             """
         )
@@ -163,6 +166,8 @@ class CommandSearchPopup(QFrame):
         layout.setSpacing(0)
 
         self.list_widget = QListWidget(self)
+        self.list_widget.setFont(ui_font_style("body"))
+        self.list_widget.setIconSize(QSize(18, 18))
         self.list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_widget.itemClicked.connect(self._on_item_clicked)
@@ -198,8 +203,8 @@ class CommandSearchPopup(QFrame):
             item.setData(Qt.ItemDataRole.UserRole, res.action_id)
 
         self.list_widget.setCurrentRow(0)
-        item_height = 28
-        total_height = min(len(results) * item_height + 4, 300)
+        item_height = 32
+        total_height = min(len(results) * item_height + 10, 340)
         self.setFixedHeight(total_height)
 
     def select_next(self) -> None:
@@ -284,48 +289,51 @@ class CommandSearchBox(QWidget):
     ) -> None:
         super().__init__(parent)
         self.action_registry: ActionRegistry | None = action_registry
-        self.setFixedWidth(210)
-        self.setFixedHeight(24)
+        self.setFixedWidth(252)
+        self.setFixedHeight(28)
 
         self._init_ui()
         self._setup_shortcuts()
 
     def sizeHint(self) -> QSize:
         """Report fixed box dimensions so QMenuBar reserves full corner width."""
-        return QSize(210, 24)
+        return QSize(252, 28)
 
     def _init_ui(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(2, 1, 4, 1)
+        layout.setContentsMargins(2, 1, 6, 1)
         layout.setSpacing(2)
 
         # Search line edit
         self.line_edit = QLineEdit(self)
+        self.line_edit.setFont(ui_font_style("body"))
+        self.line_edit.setFixedHeight(26)
         self.line_edit.setPlaceholderText(safe_tr("请告诉我您想要做什么..."))
         self.line_edit.setStyleSheet(
             """
             QLineEdit {
                 background-color: #FFFFFF;
-                border: 1px solid #7B9EBD;
-                border-radius: 2px;
-                padding: 1px 4px 1px 20px;
-                font-size: 11px;
-                color: #000000;
+                border: 1px solid #D1D1D6;
+                border-radius: 6px;
+                padding: 2px 8px 2px 26px;
+                font-size: 13px;
+                color: #1D1D1F;
             }
             QLineEdit:focus {
-                border: 1px solid #0A246A;
-                background-color: #FFFFFA;
+                border: 1px solid #0066CC;
+                background-color: #FFFFFF;
             }
             """
         )
 
         # Magnifier icon button inside line edit
         self.icon_btn = QToolButton(self.line_edit)
-        self.icon_btn.setIcon(get_office_icon("find"))
-        self.icon_btn.setFixedSize(16, 16)
+        self.icon_btn.setIcon(get_office_icon("find", size=16))
+        self.icon_btn.setIconSize(QSize(16, 16))
+        self.icon_btn.setFixedSize(18, 18)
         self.icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.icon_btn.setStyleSheet("border: none; background: transparent;")
-        self.icon_btn.move(3, 3)
+        self.icon_btn.setStyleSheet("border: none; background: transparent; padding: 0px;")
+        self.icon_btn.move(6, 4)
 
         self.line_edit.textChanged.connect(self._on_text_changed)
         self.line_edit.returnPressed.connect(self._on_return_pressed)

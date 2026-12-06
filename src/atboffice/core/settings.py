@@ -34,8 +34,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Language
     "locale/language": "zh-CN",
     # Theme
-    "theme/active_theme": "blue",  # "blue", "silver", "olive", "classic", "paper"
-    "theme/ui_style": "classic",  # "classic", "paper", "ribbon"
+    "theme/active_theme": "apple",  # "apple", "blue", "silver", "olive", "classic", "paper"
+    "theme/ui_style": "ribbon",  # "classic", "paper", "ribbon"
     # Proofing & AutoCorrect
     "spelling/check_as_you_type": True,
     "spelling/check_grammar_as_you_type": True,

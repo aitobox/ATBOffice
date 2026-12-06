@@ -387,8 +387,9 @@ class MacMenuBar(QMenuBar):
         menu_theme = menu_view.addMenu("")
         self.menu_map["theme"] = menu_theme
 
+        self._reg_act(menu_theme, "theme_apple", "theme_apple", checkable=True, checked=True)
         self._reg_act(
-            menu_theme, "theme_luna_blue", "theme_luna_blue", checkable=True, checked=True
+            menu_theme, "theme_luna_blue", "theme_luna_blue", checkable=True, checked=False
         )
         self._reg_act(
             menu_theme, "theme_luna_silver", "theme_luna_silver", checkable=True, checked=False
@@ -400,13 +401,13 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_theme, "theme_paper", "theme_paper", checkable=True, checked=False)
         menu_theme.addSeparator()
         self._reg_act(
-            menu_theme, "theme_style_classic", "theme_style_classic", checkable=True, checked=True
+            menu_theme, "theme_style_classic", "theme_style_classic", checkable=True, checked=False
         )
         self._reg_act(
             menu_theme, "theme_style_paper", "theme_style_paper", checkable=True, checked=False
         )
         self._reg_act(
-            menu_theme, "theme_style_ribbon", "theme_style_ribbon", checkable=True, checked=False
+            menu_theme, "theme_style_ribbon", "theme_style_ribbon", checkable=True, checked=True
         )
         menu_theme.addSeparator()
         self._reg_act(menu_theme, "theme_selector", "theme_selector")
@@ -646,6 +647,7 @@ class MacMenuBar(QMenuBar):
 
         if hasattr(window, "set_theme"):
             color_actions = (
+                ("theme_apple", "apple"),
                 ("theme_luna_blue", "blue"),
                 ("theme_luna_silver", "silver"),
                 ("theme_luna_olive", "olive"),
@@ -863,6 +865,10 @@ class MacMenuBar(QMenuBar):
             "zoom_out": (safe_tr("缩小"), safe_tr("缩小视图")),
             "view_zoom_reset": (safe_tr("实际大小"), safe_tr("重置视图比例")),
             "zoom_reset": (safe_tr("实际大小"), safe_tr("重置视图比例")),
+            "theme_apple": (
+                safe_tr("Apple 现代"),
+                safe_tr("切换为 Apple HIG 现代浅色视觉风格"),
+            ),
             "theme_luna_blue": (
                 safe_tr("Office 2003 经典蓝"),
                 safe_tr("切换为经典 Luna 蓝色视觉风格"),

@@ -294,9 +294,14 @@ class BaseOfficeWindow(QMainWindow):
             self._ribbon_bar = RibbonBar(spec, reg, parent=self, theme=color)
             host = QToolBar("Ribbon", self)
             host.setObjectName("RibbonHostBar")
+            host.setProperty("ribbonHost", True)
             host.setMovable(False)
             host.setFloatable(False)
             host.setAllowedAreas(Qt.ToolBarArea.TopToolBarArea)
+            host.setContentsMargins(0, 0, 0, 0)
+            if host.layout() is not None:
+                host.layout().setContentsMargins(0, 0, 0, 0)
+                host.layout().setSpacing(0)
             host.addWidget(self._ribbon_bar)
             first_tb = next(iter(toolbars.values()), None)
             if first_tb is not None:
@@ -334,6 +339,7 @@ class BaseOfficeWindow(QMainWindow):
 
         if hasattr(self, "menu_bar") and hasattr(self.menu_bar, "action_map"):
             for act_name, t_val in [
+                ("theme_apple", "apple"),
                 ("theme_luna_blue", "blue"),
                 ("theme_luna_silver", "silver"),
                 ("theme_luna_olive", "olive"),

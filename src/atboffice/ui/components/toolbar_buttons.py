@@ -29,8 +29,9 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.styles.luna_2003 import (
-    LUNA_BLUE_HOT_BORDER,
+    active_theme_and_style,
     format_mnemonic,
+    theme_tokens,
 )
 
 
@@ -51,7 +52,7 @@ class OfficeSplitButton(QToolButton):
         super().__init__(parent)
         self.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setIconSize(QSize(16, 16))
+        self.setIconSize(QSize(20, 20))
 
         if action:
             self.setDefaultAction(action)
@@ -60,12 +61,12 @@ class OfficeSplitButton(QToolButton):
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
-        # Office 2003 standard button height is 22px, split button width ~34px
+        # HIG macOS control height is 28px, split button width ~40px
         if self.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly or not self.text():
-            target_w = 34
+            target_w = 40
         else:
-            target_w = max(hint.width(), 34)
-        return QSize(target_w, 22)
+            target_w = max(hint.width(), 40)
+        return QSize(target_w, 28)
 
     def retranslate_ui(self, tr_func: Callable[[str], str] | None = None) -> None:
         """Update localized text and accessibility descriptions."""
@@ -100,42 +101,39 @@ class OfficeSplitButton(QToolButton):
             arrow_rect = QRect(self.width() - 12, 0, 12, self.height())
 
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        color, _ui_style = active_theme_and_style(self)
+        tok = theme_tokens(color)
 
         # 1. Draw 1px vertical divider between main button and arrow area
         divider_x = arrow_rect.left()
-        top_y = opt.rect.top() + 2
-        bottom_y = opt.rect.bottom() - 2
+        top_y = opt.rect.top() + 4
+        bottom_y = opt.rect.bottom() - 4
 
         is_hovered = bool(opt.state & QStyle.StateFlag.State_MouseOver)
         is_enabled = bool(opt.state & QStyle.StateFlag.State_Enabled)
 
         if is_hovered and is_enabled:
-            # Hot state divider
-            painter.setPen(QColor(LUNA_BLUE_HOT_BORDER))
+            painter.setPen(QColor(tok.hot_border))
             painter.drawLine(divider_x, top_y, divider_x, bottom_y)
-            painter.setPen(QColor("#FFFFFF"))
-            painter.drawLine(divider_x + 1, top_y, divider_x + 1, bottom_y)
         else:
-            # Subtle resting divider
-            painter.setPen(QColor("#7BA4E0"))
+            painter.setPen(QColor(tok.tb_edge))
             painter.drawLine(divider_x, top_y, divider_x, bottom_y)
-            painter.setPen(QColor("#F1F9FF"))
-            painter.drawLine(divider_x + 1, top_y, divider_x + 1, bottom_y)
 
-        # 2. Draw down-arrow triangle centered in arrow_rect
+        # 2. Draw crisp down-arrow triangle centered in arrow_rect
         cx = arrow_rect.left() + arrow_rect.width() // 2
-        cy = arrow_rect.top() + arrow_rect.height() // 2 - 1
+        cy = arrow_rect.top() + arrow_rect.height() // 2
 
-        arrow_color = QColor("#000000") if is_enabled else QColor("#8D8D8D")
+        enabled_color = "#1D1D1F" if color == "apple" else "#000000"
+        arrow_color = QColor(enabled_color if is_enabled else "#8E8E93")
         painter.setBrush(arrow_color)
         painter.setPen(arrow_color)
 
-        # 5px wide, 3px high down-pointing triangle
         points = [
-            QPoint(cx - 2, cy - 1),
-            QPoint(cx + 2, cy - 1),
-            QPoint(cx, cy + 1),
+            QPoint(cx - 3, cy - 1),
+            QPoint(cx + 3, cy - 1),
+            QPoint(cx, cy + 2),
         ]
         painter.drawPolygon(QPolygon(points))
         painter.end()
@@ -161,7 +159,7 @@ class OfficeDropDownButton(QToolButton):
         self._raw_tip = tooltip
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setIconSize(QSize(16, 16))
+        self.setIconSize(QSize(20, 20))
 
         if text and not icon:
             self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
@@ -204,32 +202,34 @@ class OfficeDropDownButton(QToolButton):
 
     def sizeHint(self) -> QSize:
         hint = super().sizeHint()
-        w = hint.width() + 10 if self._raw_text else max(hint.width() + 10, 24)
-        return QSize(w, 22)
+        w = hint.width() + 14 if self._raw_text else max(hint.width() + 12, 32)
+        return QSize(w, 28)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
 
         # Draw down-arrow on the right side
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         opt = QStyleOptionToolButton()
         self.initStyleOption(opt)
 
+        color, _ui_style = active_theme_and_style(self)
         is_enabled = bool(opt.state & QStyle.StateFlag.State_Enabled)
-        arrow_color = QColor("#000000") if is_enabled else QColor("#8D8D8D")
+        enabled_color = "#1D1D1F" if color == "apple" else "#000000"
+        arrow_color = QColor(enabled_color if is_enabled else "#8E8E93")
 
         painter.setBrush(arrow_color)
         painter.setPen(arrow_color)
 
-        cx = self.width() - 7
-        cy = self.height() // 2 - 1
+        cx = self.width() - 8
+        cy = self.height() // 2
 
         points = [
-            QPoint(cx - 2, cy - 1),
-            QPoint(cx + 2, cy - 1),
-            QPoint(cx, cy + 1),
+            QPoint(cx - 3, cy - 1),
+            QPoint(cx + 3, cy - 1),
+            QPoint(cx, cy + 2),
         ]
         painter.drawPolygon(QPolygon(points))
         painter.end()

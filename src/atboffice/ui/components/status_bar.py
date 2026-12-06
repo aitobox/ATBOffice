@@ -73,15 +73,15 @@ class StatusBar(OfficeStatusBar):
 
         # 4. Keyboard lock indicators
         self.lbl_caps = QLabel("CAPS", self)
-        self.lbl_caps.setStyleSheet("color: #a0a0a0; font-size: 10px;")
+        self.lbl_caps.setStyleSheet("color: #5A5A60; font-size: 11px;")
         self.addPermanentWidget(self.lbl_caps, 0)
 
         self.lbl_num = QLabel("NUM", self)
-        self.lbl_num.setStyleSheet("color: #a0a0a0; font-size: 10px;")
+        self.lbl_num.setStyleSheet("color: #5A5A60; font-size: 11px;")
         self.addPermanentWidget(self.lbl_num, 0)
 
         self.lbl_scrl = QLabel("SCRL", self)
-        self.lbl_scrl.setStyleSheet("color: #a0a0a0; font-size: 10px;")
+        self.lbl_scrl.setStyleSheet("color: #5A5A60; font-size: 11px;")
         self.addPermanentWidget(self.lbl_scrl, 0)
 
         self.set_mode("ready")

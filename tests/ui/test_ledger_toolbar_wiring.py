@@ -220,6 +220,7 @@ def test_border_presets_application(qtbot) -> None:
 def test_drawing_toolbar_and_floating_objects(qtbot) -> None:
     win = LedgerWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("classic")
     win.show()
 
     # Toggle drawing toolbar

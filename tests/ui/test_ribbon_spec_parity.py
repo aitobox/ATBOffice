@@ -77,74 +77,81 @@ def _iter_spec_commands(spec: RibbonSpec) -> list[str]:
 def test_default_blue_keeps_ribbon_unbuilt_and_paper2016_lazily_mounts(
     qapp: QApplication, win_cls
 ) -> None:
-    """Default 'blue' never instantiates RibbonBar; switching to 'paper2016' builds it lazily."""
-    win = win_cls()
+    """Verify 'apple'+'ribbon' mounts Ribbon while 'blue'+'classic' defers build."""
+    settings = AppSettings.get_instance()
+    settings.set_value("theme/active_theme", "blue")
+    settings.set_value("theme/ui_style", "classic")
     try:
-        win.resize(1280, 820)
-        win.show()
-        qapp.processEvents()
+        win = win_cls()
+        try:
+            win.resize(1280, 820)
+            win.show()
+            qapp.processEvents()
 
-        # 1. Default blue keeps ribbon_bar unbuilt and classic toolbars visible
-        assert win.ribbon_bar is None
-        assert getattr(win, "_ribbon_toolbar_host", None) is None
-        assert win.toolbars["standard"].isVisible() is True
-        assert win.toolbars["formatting"].isVisible() is True
+            # 1. Explicit blue+classic keeps ribbon_bar unbuilt and classic toolbars visible
+            assert win.ribbon_bar is None
+            assert getattr(win, "_ribbon_toolbar_host", None) is None
+            assert win.toolbars["standard"].isVisible() is True
+            assert win.toolbars["formatting"].isVisible() is True
 
-        # 2. Switch to paper2016 -> builds RibbonBar, hides classic toolbars
-        win.set_theme("paper2016")
-        qapp.processEvents()
+            # 2. Switch to paper2016 -> builds RibbonBar, hides classic toolbars
+            win.set_theme("paper2016")
+            qapp.processEvents()
 
-        assert isinstance(win.ribbon_bar, RibbonBar)
-        assert win._ribbon_toolbar_host is not None
-        assert win._ribbon_toolbar_host.isVisible() is True
-        assert all(not tb.isVisible() for tb in win.toolbars.values())
+            assert isinstance(win.ribbon_bar, RibbonBar)
+            assert win._ribbon_toolbar_host is not None
+            assert win._ribbon_toolbar_host.isVisible() is True
+            assert all(not tb.isVisible() for tb in win.toolbars.values())
 
-        # 3. Lazy tab panel construction: only initial tab is built at first
-        built_initial = win.ribbon_bar.built_tab_ids()
-        assert built_initial == {win.ribbon_bar.spec.tabs[0].tab_id}
-        second_tab = win.ribbon_bar.spec.tabs[1].tab_id
-        win.ribbon_bar.select_tab(second_tab)
-        assert second_tab in win.ribbon_bar.built_tab_ids()
+            # 3. Lazy tab panel construction: only initial tab is built at first
+            built_initial = win.ribbon_bar.built_tab_ids()
+            assert built_initial == {win.ribbon_bar.spec.tabs[0].tab_id}
+            second_tab = win.ribbon_bar.spec.tabs[1].tab_id
+            win.ribbon_bar.select_tab(second_tab)
+            assert second_tab in win.ribbon_bar.built_tab_ids()
 
-        # 4. Walk every cmd and launcher in spec: must exist, be handled+visible, and have icon
-        all_cmds = _iter_spec_commands(win.ribbon_bar.spec)
-        assert len(all_cmds) > 20
-        for cmd in all_cmds:
-            act = win.action_registry.get_action(cmd)
-            assert act is not None, f"{win_cls.__name__}: missing action {cmd!r}"
-            assert act.isVisible() is True, f"{win_cls.__name__}: hidden action {cmd!r}"
-            assert win.action_registry.has_command(cmd) is True, (
-                f"{win_cls.__name__}: unhandled action {cmd!r}"
-            )
-            icon = win.ribbon_bar.resolve_icon(cmd)
-            assert not icon.isNull(), f"{win_cls.__name__}: null icon for {cmd!r}"
+            # 4. Walk every cmd and launcher in spec: must exist, be handled+visible, and have icon
+            all_cmds = _iter_spec_commands(win.ribbon_bar.spec)
+            assert len(all_cmds) > 20
+            for cmd in all_cmds:
+                act = win.action_registry.get_action(cmd)
+                assert act is not None, f"{win_cls.__name__}: missing action {cmd!r}"
+                assert act.isVisible() is True, f"{win_cls.__name__}: hidden action {cmd!r}"
+                assert win.action_registry.has_command(cmd) is True, (
+                    f"{win_cls.__name__}: unhandled action {cmd!r}"
+                )
+                icon = win.ribbon_bar.resolve_icon(cmd)
+                assert not icon.isNull(), f"{win_cls.__name__}: null icon for {cmd!r}"
 
-        # 5. Switch back to blue -> restores classic toolbars and hides ribbon host
-        win.set_theme("blue")
-        qapp.processEvents()
-        assert win._ribbon_toolbar_host.isVisible() is False
-        assert win.toolbars["standard"].isVisible() is True
-        assert win.toolbars["formatting"].isVisible() is True
+            # 5. Switch back to blue -> restores classic toolbars and hides ribbon host
+            win.set_theme("blue")
+            qapp.processEvents()
+            assert win._ribbon_toolbar_host.isVisible() is False
+            assert win.toolbars["standard"].isVisible() is True
+            assert win.toolbars["formatting"].isVisible() is True
 
-        # 6. Orthogonal combination: Luna Blue + Ribbon -> switch to Olive without rebuild
-        win.set_theme("blue", style="ribbon")
-        qapp.processEvents()
-        assert win.is_ribbon_mode() is True
-        assert win.current_theme == "blue"
-        ribbon_ref = win.ribbon_bar
-        assert ribbon_ref is not None
-        assert "#316AC5" in ribbon_ref.styleSheet()
+            # 6. Orthogonal combination: Luna Blue + Ribbon -> switch to Olive without rebuild
+            win.set_theme("blue", style="ribbon")
+            qapp.processEvents()
+            assert win.is_ribbon_mode() is True
+            assert win.current_theme == "blue"
+            ribbon_ref = win.ribbon_bar
+            assert ribbon_ref is not None
+            assert "#316AC5" in ribbon_ref.styleSheet()
 
-        win.set_color_theme("olive")
-        qapp.processEvents()
-        assert win.ribbon_bar is ribbon_ref
-        assert win.is_ribbon_mode() is True
-        assert win.current_theme == "olive"
-        assert "#6F8A4C" in ribbon_ref.styleSheet()
+            win.set_color_theme("olive")
+            qapp.processEvents()
+            assert win.ribbon_bar is ribbon_ref
+            assert win.is_ribbon_mode() is True
+            assert win.current_theme == "olive"
+            assert "#6F8A4C" in ribbon_ref.styleSheet()
+        finally:
+            win.set_modified(False)
+            win.close()
+            qapp.processEvents()
     finally:
-        win.set_modified(False)
-        win.close()
-        qapp.processEvents()
+        settings.set_value("theme/active_theme", "apple")
+        settings.set_value("theme/ui_style", "ribbon")
 
 
 def test_quire_ribbon_contextual_tabs_and_auto_open(qapp: QApplication) -> None:

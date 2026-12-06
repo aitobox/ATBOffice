@@ -402,20 +402,20 @@ def test_options_dialog_system_fonts_and_ui_scale(qtbot):
 
 
 def test_suite_theme_dialog_cards_and_switching(qtbot):
-    """Verify unified ThemeDialog orthogonal 5-color x 3-style switching and revert."""
+    """Verify unified ThemeDialog orthogonal 6-color x 3-style switching and revert."""
     from atboffice.core.settings import get_app_settings
     from atboffice.ui.dialogs.theme_dialog import SuiteThemeDialog, ThemeDialog
 
     assert SuiteThemeDialog is ThemeDialog
     settings = get_app_settings()
-    prev_theme = settings.get_value("theme/active_theme", "blue")
-    prev_style = settings.get_value("theme/ui_style", "classic")
+    prev_theme = settings.get_value("theme/active_theme", "apple")
+    prev_style = settings.get_value("theme/ui_style", "ribbon")
     try:
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
 
-        assert len(dlg.color_cards) == 5
-        for key in ("blue", "silver", "olive", "classic", "paper"):
+        assert len(dlg.color_cards) == 6
+        for key in ("apple", "blue", "silver", "olive", "classic", "paper"):
             assert key in dlg.color_cards
             assert dlg.color_cards[key].preview is not None
             assert dlg.color_cards[key].lbl_title.text() != ""
@@ -449,7 +449,7 @@ def test_suite_theme_dialog_cards_and_switching(qtbot):
         # Verify ThemeDialog(mode="suite") reverts both dimensions on reject
         suite_dlg = ThemeDialog(mode="suite")
         qtbot.addWidget(suite_dlg)
-        assert len(suite_dlg.color_cards) == 5
+        assert len(suite_dlg.color_cards) == 6
         assert len(suite_dlg.style_cards) == 3
         suite_dlg._on_color_selected("olive")
         suite_dlg._on_style_selected("classic")

@@ -26,7 +26,7 @@ def test_office_toolbar_compact_defaults():
     win = QMainWindow()
     tb = OfficeToolBar("Test", win)
     assert tb.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
-    assert tb.iconSize() == QSize(16, 16)
+    assert tb.iconSize() == QSize(20, 20)
 
 
 def test_color_picker_button_has_icon():

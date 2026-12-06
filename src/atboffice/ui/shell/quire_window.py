@@ -109,7 +109,7 @@ class QuireWindow(BaseOfficeWindow):
         self.app_name = "ATBOffice Quire"
         self.app_type = "quire"
         super().__init__(parent)
-        self.resize(1100, 750)
+        self.resize(1360, 840)
         self._syncing_toolbars: bool = False
 
         # 1. Embed WriterView first so canvas is ready for action registration

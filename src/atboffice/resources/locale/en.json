@@ -5702,6 +5702,16 @@
       "quire/js/dialogs.js:426"
     ]
   },
+  "Apple HIG light neutral hierarchy with legible typography and restrained system blue accent": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
+  "Apple Modern": {
+    "where": [
+      "atboffice/ui"
+    ]
+  },
   "Application:": {
     "where": [
       "ledger/js/dialogs.js:704"
@@ -27768,6 +27778,11 @@
   "Switch Between Header and Footer": {
     "where": [
       "quire/js/commands.js:542"
+    ]
+  },
+  "Switch to Apple HIG modern light visual style": {
+    "where": [
+      "atboffice/ui"
     ]
   },
   "Switch to Paper colours with the tabbed Ribbon layout": {
