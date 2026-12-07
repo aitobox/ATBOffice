@@ -129,6 +129,8 @@ class SectionProperties:
     pg_num: PageNumberProperties = field(default_factory=PageNumberProperties)
     refs: dict[str, dict[str, str]] = field(default_factory=lambda: {"hdr": {}, "ftr": {}})
     sect_type: str = "nextPage"  # "nextPage", "continuous", "oddPage", "evenPage"
+    # w:pgBorders: side -> border, drawn ``space`` points outside the text area (#520).
+    pg_borders: dict[str, BorderProperties] = field(default_factory=dict)
 
 
 @dataclass

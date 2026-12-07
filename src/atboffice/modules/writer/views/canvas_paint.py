@@ -855,8 +855,60 @@ class CanvasPaintMixin:
 
         return LineVisualGeometry(line, measure, self.pt_to_px(1.0), rtl_layout)
 
+    def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
+        """Format > Borders and Shading > Page Border: a box around the text area (#520)."""
+        borders = getattr(getattr(page, "section", None), "pg_borders", None) or {}
+        if not borders:
+            return
+        styles = {
+            "dashed": Qt.PenStyle.DashLine,
+            "dotted": Qt.PenStyle.DotLine,
+        }
+        body_w = getattr(page, "body_width", page.width - 2 * page.body_left)
+        body_h = page.height - page.body_top - page.body_bottom_gap
+        left, top = page.body_left, page.body_top
+        right, bottom = left + body_w, top + body_h
+        painter.save()
+        try:
+            for side, bp in borders.items():
+                if bp is None or bp.val in ("none", "nil"):
+                    continue
+                space = float(bp.space or 0.0)
+                color = self._resolve_color(bp.color if bp.color not in ("auto", "") else None)
+                pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
+                pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
+                painter.setPen(pen)
+                x0, y0 = left - space, top - space
+                x1, y1 = right + space, bottom + space
+                ends = {
+                    "top": ((x0, y0), (x1, y0)),
+                    "bottom": ((x0, y1), (x1, y1)),
+                    "left": ((x0, y0), (x0, y1)),
+                    "right": ((x1, y0), (x1, y1)),
+                }.get(side)
+                if ends is None:
+                    continue
+                (ax, ay), (bx, by) = ends
+                gap = self.pt_to_px(2.0) if bp.val == "double" else 0.0
+                for shift in (-gap / 2, gap / 2) if gap else (0.0,):
+                    dx = shift if side in ("left", "right") else 0.0
+                    dy = shift if side in ("top", "bottom") else 0.0
+                    painter.drawLine(
+                        QPointF(
+                            page_rect.left() + self.pt_to_px(ax) + dx,
+                            page_rect.top() + self.pt_to_px(ay) + dy,
+                        ),
+                        QPointF(
+                            page_rect.left() + self.pt_to_px(bx) + dx,
+                            page_rect.top() + self.pt_to_px(by) + dy,
+                        ),
+                    )
+        finally:
+            painter.restore()
+
     def _paint_page_content(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Render lines, formatted portions, and table structures on a single page."""
+        self._paint_page_borders(painter, page_rect, page)
         # 1. Render Header if present
         if page.header:
             self._paint_header_footer(painter, page_rect, page, page.header, is_header=True)

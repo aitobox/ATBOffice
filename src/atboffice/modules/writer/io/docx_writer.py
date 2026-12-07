@@ -1525,6 +1525,19 @@ class DocxWriter:
         if sect.gutter:
             pg_mar.set(_w("gutter"), str(pt_to_dxa(sect.gutter)))
 
+        # Page borders (w:pgBorders, between pgMar and cols in schema order)
+        if sect.pg_borders:
+            pb_elem = ET.SubElement(sect_elem, _w("pgBorders"))
+            pb_elem.set(_w("offsetFrom"), "text")
+            for side in ("top", "left", "bottom", "right"):
+                bp = sect.pg_borders.get(side)
+                if bp is not None:
+                    b_el = ET.SubElement(pb_elem, _w(side))
+                    b_el.set(_w("val"), bp.val)
+                    b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
+                    b_el.set(_w("space"), str(int(round(bp.space))))
+                    b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
         # Columns
         cols = sect.cols
         cols_elem = ET.SubElement(sect_elem, _w("cols"))

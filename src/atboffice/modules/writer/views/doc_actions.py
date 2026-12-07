@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import datetime as _dt
+import os
 import re
 import uuid
 from typing import Any
@@ -704,45 +705,287 @@ def toc_paragraph(doc: Any) -> Paragraph | None:
 # ---------------------------------------------------------------------------
 
 
+_NUMBER_FORMATS: dict[int, tuple[str, str]] = {
+    1: ("decimal", "%1."),
+    2: ("decimal", "%1)"),
+    3: ("upperRoman", "%1."),
+    4: ("upperLetter", "%1."),
+    5: ("lowerLetter", "%1)"),
+    6: ("lowerLetter", "%1."),
+    7: ("lowerRoman", "%1."),
+}
+_OUTLINE_FORMATS: dict[int, list[tuple[str, str]]] = {
+    1: [("decimal", "%1."), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+    2: [("decimal", "%1)"), ("lowerLetter", "%2)"), ("lowerRoman", "%3)")],
+    3: [("chineseCounting", "第%1章"), ("decimal", "第%2条"), ("decimal", "%2.%3")],
+    4: [("upperRoman", "Article %1."), ("decimalZero", "Section %1.%2"), ("lowerLetter", "(%3)")],
+    5: [("upperRoman", "%1."), ("upperLetter", "%2."), ("decimal", "%3.")],
+    6: [("chineseCounting", "%1、"), ("chineseCounting", "(%2)"), ("decimal", "%3.")],
+    7: [("decimal", "%1."), ("lowerLetter", "%2."), ("lowerRoman", "%3.")],
+}
+
+
+def _add_numbering(doc: Any, levels: list[tuple[str, str, str]]) -> str:
+    """Register a list definition of ``(format, level text, glyph font)`` levels; num id."""
+    nb = doc.numbering
+    abs_map, nums = nb.setdefault("abs", {}), nb.setdefault("nums", {})
+    aid = 0
+    while str(aid) in abs_map or aid in abs_map:
+        aid += 1
+    lvls = []
+    for i in range(9):
+        fmt, text, font = (
+            levels[min(i, len(levels) - 1)] if i < len(levels) else levels[i % len(levels)]
+        )
+        if i >= len(levels) and fmt != "bullet":
+            fmt, text = levels[-1][0], f"%{i + 1}."
+        lvls.append(
+            {
+                "start": 1,
+                "fmt": fmt,
+                "text": text,
+                "glyph": text if fmt == "bullet" else "",
+                "jc": "left",
+                "ind": {"l": 36 + i * 36, "fl": -18},
+                "r_pr": {"font": font} if font else {},
+                "suff": "tab",
+            }
+        )
+    abs_map[str(aid)] = {"id": aid, "levels": lvls, "multi": "hybridMultilevel"}
+    nid = 1
+    while str(nid) in nums or nid in nums:
+        nid += 1
+    nums[str(nid)] = {"abs": str(aid), "ov": {}}
+    return str(nid)
+
+
+def apply_bullets_numbering(canvas: Any, result: dict[str, Any]) -> None:
+    """Format > Bullets and Numbering: the chosen list style on the selected paragraphs."""
+    from atboffice.modules.writer.models.properties import NumberingRef
+
+    paras = canvas._get_selected_paragraphs()
+    if not paras:
+        return
+    kind = result.get("kind", "none")
+    idx = int(result.get("choice_idx", 0) or 0)
+    if kind == "none" or idx == 0:
+        for p in paras:
+            p.p_pr.num = None
+        return
+    if kind == "bullet":
+        levels = [("bullet", str(result.get("char") or "•"), "")]
+    elif kind == "number":
+        fmt, text = _NUMBER_FORMATS.get(idx, ("decimal", "%1."))
+        levels = [(fmt, text, "")]
+    else:
+        levels = [(f, t, "") for f, t in _OUTLINE_FORMATS.get(idx, _OUTLINE_FORMATS[1])]
+    nid = _add_numbering(canvas.doc, levels)
+    for p in paras:
+        lvl = p.p_pr.num.lvl if p.p_pr.num is not None and kind == "outline" else 0
+        p.p_pr.num = NumberingRef(id=nid, lvl=lvl)
+
+
+def _is_drop_cap(p: Any) -> bool:
+    return bool(isinstance(p, Paragraph) and p.p_pr.frame_pr and p.p_pr.frame_pr.get("dropCap"))
+
+
 def apply_drop_cap(canvas: Any, data: dict[str, Any]) -> None:
+    """Format > Drop Cap, as Word stores it: the first letter in its own framed paragraph.
+
+    The letter paragraph has ``w:framePr w:dropCap`` and exact line spacing spanning
+    ``lines`` body lines, so the frame layout wraps the following text around it (#520).
+    """
     p = current_paragraph(canvas)
     if p is None:
         return
+    blocks = _story_blocks_of(canvas, p)
+    idx = blocks.index(p) if p in blocks else -1
+    # Re-applying or removing: fold an existing drop cap back into its paragraph.
+    if _is_drop_cap(p) and idx + 1 < len(blocks) and isinstance(blocks[idx + 1], Paragraph):
+        body = blocks[idx + 1]
+        body.runs[0:0] = [it for it in p.runs if it.t == "text"]
+        del blocks[idx]
+        p, idx = body, idx
+    elif idx > 0 and _is_drop_cap(blocks[idx - 1]):
+        body = p
+        body.runs[0:0] = [it for it in blocks[idx - 1].runs if it.t == "text"]
+        del blocks[idx - 1]
+        idx -= 1
     position = data.get("position", "none")
-    if position in (None, "", "none"):
-        if p.p_pr.frame_pr and p.p_pr.frame_pr.get("dropCap"):
-            p.p_pr.frame_pr = None
+    if position in (None, "", "none") or idx < 0:
+        reindex(canvas.doc)
         return
-    frame = {
+    text = ptext(p)
+    if not text.strip():
+        return
+    first_off = len(text) - len(text.lstrip())
+    letter = text[first_off]
+    src_pr = _caret_r_pr(p, first_off + 1)
+    lines = max(1, int(data.get("lines", 3)))
+    base_sz = float(src_pr.sz or 12.0)
+    line_h = base_sz * 1.15
+    cap_pr = copy.deepcopy(src_pr)
+    cap_pr.sz = round(line_h * lines * 0.85, 1)
+    if data.get("font"):
+        cap_pr.font = str(data["font"])
+    # Remove the letter from the paragraph and put it in the frame paragraph.
+    from atboffice.modules.writer.views.caret_controller import delete_range_in_paragraph
+
+    delete_range_in_paragraph(p, first_off, first_off + 1)
+    cap = Paragraph(runs=[TextItem(letter, cap_pr)])
+    cap.p_pr = copy.deepcopy(p.p_pr)
+    cap.p_pr.num = None
+    cap.p_pr.frame_pr = {
         "dropCap": "margin" if position == "margin" else "drop",
-        "lines": str(int(data.get("lines", 3))),
+        "lines": str(lines),
         "wrap": "around",
         "vAnchor": "text",
-        "hAnchor": "text",
-        "hSpace": str(int(float(data.get("distance_cm", 0)) * 567)),
+        "hAnchor": "margin" if position == "margin" else "text",
+        "hSpace": str(int(float(data.get("distance_cm", 0) or 0) * 567)),
+        # The frame is as wide as the letter and as tall as the dropped lines.
+        "w": str(int(cap_pr.sz * (1.0 if ord(letter) > 0x2E80 else 0.75) * 20)),
+        "h": str(int(line_h * lines * 20)),
+        "hRule": "exact",
     }
-    p.p_pr.frame_pr = frame
-    if data.get("font"):
-        for it in p.runs[:1]:
-            if it.t == "text":
-                it.r_pr.font = data["font"]
+    cap.p_pr.sp.line_rule = "exact"
+    cap.p_pr.sp.line = round(line_h * lines, 2)
+    cap.p_pr.sp.before = 0.0
+    cap.p_pr.sp.after = 0.0
+    blocks.insert(idx, cap)
+    reindex(canvas.doc)
+    canvas.controller.pos = DocPos(p.id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
 
 
-def apply_text_direction(canvas: Any, direction: str) -> None:
+def apply_text_direction(canvas: Any, direction: str) -> bool:
+    """Format > Text Direction for a table cell or a text box / shape (#520).
+
+    As in Word 2003 the command applies only there; elsewhere it changes nothing.
+    """
+    owner = canvas.controller.drawing_owner()
+    if owner is not None and hasattr(owner, "text_dir"):
+        owner.text_dir = {"vert": "vert", "vert270": "vert270"}.get(direction, "horz")
+        from atboffice.modules.writer.views.shape_painter import invalidate_shape_text
+
+        invalidate_shape_text(owner)
+        return True
     ctx = canvas.get_current_table_context()
     if ctx is not None:
         ctx["cell"].tc_pr.text_direction = {"vert": "tbRl", "vert270": "btLr"}.get(
             direction, "lrTb"
         )
-    else:
-        canvas.doc.settings["textDirection"] = direction
+        return True
+    return False
+
+
+WATERMARK_NAME = "PowerPlusWaterMarkObject"
+
+
+def _remove_watermarks(doc: Any) -> None:
+    for story in doc.hf.values():
+        for para in story.blocks:
+            if isinstance(para, Paragraph):
+                para.runs = [
+                    it
+                    for it in para.runs
+                    if not str(getattr(it, "name", "") or "").startswith(WATERMARK_NAME)
+                ]
 
 
 def apply_watermark(canvas: Any, data: dict[str, Any]) -> None:
-    if data.get("type") in (None, "", "none"):
-        canvas.doc.settings.pop("watermark", None)
+    """Format > Background > Printed Watermark, stored as Word stores it (#520).
+
+    The watermark is a behind-text shape (text) or picture centred on the page and
+    anchored in the default header, so it shows on every page, prints, and saves as
+    standard DrawingML.
+    """
+    from atboffice.drawing.dml import DmlFill
+    from atboffice.drawing.shape_style import DmlLine
+    from atboffice.modules.writer.models.drawing import (
+        FloatProperties,
+        PictureItem,
+        PositionH,
+        PositionV,
+        ShapeItem,
+        WrapMode,
+    )
+
+    doc = canvas.doc
+    _remove_watermarks(doc)
+    doc.settings.pop("watermark", None)
+    kind = data.get("type")
+    if kind not in ("text", "picture"):
+        return
+    float_pr = FloatProperties(
+        wrap=WrapMode.BEHIND,
+        behind=True,
+        pos_h=PositionH(rel="margin", align="center"),
+        pos_v=PositionV(rel="margin", align="center"),
+        z_index=-251654144,
+    )
+    item: Any
+    if kind == "text":
+        text = str(data.get("text") or safe_tr("机密"))
+        try:
+            size = float(str(data.get("size", "")).strip())
+        except ValueError:
+            size = 72.0  # "Auto"
+        color = str(data.get("color") or "#C0C0C0")
+        if data.get("semitransparent", True):
+            from PySide6.QtGui import QColor
+
+            qc = QColor(color)
+            qc = QColor.fromRgbF(0.5 + qc.redF() / 2, 0.5 + qc.greenF() / 2, 0.5 + qc.blueF() / 2)
+            color = qc.name().upper()
+        r_pr = RunProperties(sz=size, color=color.lstrip("#"), font=str(data.get("font") or ""))
+        para = Paragraph(runs=[TextItem(text, r_pr)])
+        para.p_pr.jc = "center"
+        item = ShapeItem(
+            name=f"{WATERMARK_NAME}1",
+            width=round(max(size, len(text) * size * 0.75), 1),
+            height=round(size * 1.4, 1),
+            rotation=315.0 if data.get("layout", "diagonal") == "diagonal" else 0.0,
+            float_pr=float_pr,
+            geometry="rect",
+            fill=DmlFill(kind="none"),
+            line=DmlLine(visible=False),
+            story=Story(kind="textbox", blocks=[para]),
+            text_wrap="none",
+            v_anchor="ctr",
+        )
     else:
-        canvas.doc.settings["watermark"] = dict(data)
+        path = str(data.get("picture_path") or "")
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            return
+        from PySide6.QtGui import QImage
+
+        img = QImage.fromData(raw)
+        if img.isNull():
+            return
+        scale = str(data.get("scale", "")).rstrip("%")
+        factor = float(scale) / 100.0 if scale.replace(".", "", 1).isdigit() else 1.0
+        ext = os.path.splitext(path)[1].lstrip(".").lower() or "png"
+        item = PictureItem(
+            name=f"{WATERMARK_NAME}1",
+            width=round(img.width() * 0.75 * factor, 1),
+            height=round(img.height() * 0.75 * factor, 1),
+            float_pr=float_pr,
+            raw_data={"bytes": raw, "ext": ext, "color_mode": "washout"}
+            if data.get("washout", True)
+            else {"bytes": raw, "ext": ext},
+            image_part=f"media/watermark.{ext}",
+            washout=bool(data.get("washout", True)),
+        )
+    story = _hf_story(doc, "hdr")
+    assert story is not None
+    first = next((b for b in story.blocks if isinstance(b, Paragraph)), None)
+    if first is None:
+        first = Paragraph()
+        story.blocks.insert(0, first)
+    first.runs.insert(0, item)
 
 
 def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
@@ -929,6 +1172,18 @@ def insert_envelope(canvas: Any, data: dict[str, Any]) -> None:
         after.p_pr.page_break_before = True
     blocks[0:0] = new
     reindex(canvas.doc)
+
+
+def summary_sentences(canvas: Any, data: dict[str, Any]) -> list[str]:
+    """The leading sentences AutoSummarize keeps, in document order."""
+    paras = [p for p in canvas.doc.main.blocks if isinstance(p, Paragraph) and ptext(p).strip()]
+    if not paras:
+        return []
+    pct = max(1, min(100, int(data.get("length", 25))))
+    keep = max(1, round(len(paras) * pct / 100))
+    ranked = sorted(paras, key=lambda p: len(ptext(p)), reverse=True)[:keep]
+    chosen = [p for p in paras if any(p is r for r in ranked)]
+    return [re.split(r"(?<=[.!?。！？])\s*", ptext(p).strip())[0] for p in chosen]
 
 
 def auto_summarize(canvas: Any, data: dict[str, Any]) -> bool:

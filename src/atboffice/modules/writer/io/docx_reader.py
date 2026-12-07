@@ -3097,6 +3097,8 @@ class DocxReader:
                 doc_grid_elem = child
             elif local == "pgNumType" and pg_num_elem is None:
                 pg_num_elem = child
+            elif local == "pgBorders":
+                sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
