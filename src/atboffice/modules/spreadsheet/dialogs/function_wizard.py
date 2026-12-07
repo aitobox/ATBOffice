@@ -142,7 +142,9 @@ class FunctionCatalogService:
     @classmethod
     def get_mru_list(cls) -> list[str]:
         """Retrieve most recently used function names from QSettings with fallback."""
-        settings = QSettings("ATBOffice", "ATBOffice")
+        from atboffice.core.settings import create_qsettings
+
+        settings = create_qsettings(settings_cls=QSettings)
         raw = settings.value(cls.MRU_SETTINGS_KEY)
         if isinstance(raw, list) and raw:
             return [str(x).upper() for x in raw if str(x).upper() in ALL_FUNCTIONS_CATALOG]
@@ -162,7 +164,9 @@ class FunctionCatalogService:
             mru.remove(upper)
         mru.insert(0, upper)
         mru = mru[:10]
-        settings = QSettings("ATBOffice", "ATBOffice")
+        from atboffice.core.settings import create_qsettings
+
+        settings = create_qsettings(settings_cls=QSettings)
         settings.setValue(cls.MRU_SETTINGS_KEY, mru)
 
     @classmethod

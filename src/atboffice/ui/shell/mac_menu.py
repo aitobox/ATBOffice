@@ -587,11 +587,14 @@ class MacMenuBar(QMenuBar):
         menu_help = self.addMenu("")
         self.menu_map["help"] = menu_help
 
+        from atboffice.core.distribution import is_mas_build
+
         self._reg_act(
             menu_help, "help", "help_contents", shortcut=QKeySequence.StandardKey.HelpContents
         )
         self._reg_act(menu_help, "help_assistant", "help_assistant")
-        self._reg_act(menu_help, "check_updates", "check_updates")
+        if not is_mas_build():
+            self._reg_act(menu_help, "check_updates", "check_updates")
         menu_help.addSeparator()
         self._reg_act(menu_help, "about", "help_about")
 
