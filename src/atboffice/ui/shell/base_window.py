@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QShowEvent
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
 
@@ -80,6 +80,8 @@ class BaseOfficeWindow(QMainWindow):
         self._classic_toolbar_visibility: dict[str, bool] = {}
         self.task_pane_dock: Any | None = None
         self.clipboard_pane: Any | None = None
+        self._doc_props: Any | None = None
+        self._restored_draft: Path | None = None
         self.context_pane_controller: Any | None = None
         self.command_search_box: Any | None = None
         self._document_metadata: Any | None = None
@@ -199,7 +201,7 @@ class BaseOfficeWindow(QMainWindow):
             title = f"{self.current_file_path.name} — {self.app_name} [*]"
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            tname = self.active_template.name
+            tname = safe_tr(self.active_template.name)
             title = f"{self.default_doc_name} [{tag}: {tname}] — {self.app_name} [*]"
         else:
             title = f"{self.app_name} [*]"
@@ -258,6 +260,7 @@ class BaseOfficeWindow(QMainWindow):
             theme_key,
             style_key if style_key is not None else self.current_style,
         )
+        self._sync_task_pane_shortcut(ui_style == "ribbon")
         if ui_style != "ribbon":
             if self._ribbon_toolbar_host is not None:
                 self._ribbon_toolbar_host.hide()
@@ -317,6 +320,22 @@ class BaseOfficeWindow(QMainWindow):
         if self._ribbon_bar is not None:
             self._ribbon_bar.refresh_context()
             self._ribbon_bar.fit_groups()
+
+    def _sync_task_pane_shortcut(self, ribbon_mode: bool) -> None:
+        """Ctrl+F1 collapses the Ribbon (Office 2007+) or toggles the task pane (2003).
+
+        Both bindings at once make Qt treat the key as ambiguous and run neither.
+        """
+        reg = getattr(self, "action_registry", None)
+        action = reg.get_action("taskPane") if reg is not None else None
+        if action is None:
+            return
+        if ribbon_mode:
+            if not action.shortcut().isEmpty():
+                self._task_pane_shortcut = action.shortcut()
+                action.setShortcut(QKeySequence())
+        elif action.shortcut().isEmpty() and getattr(self, "_task_pane_shortcut", None):
+            action.setShortcut(self._task_pane_shortcut)
 
     def apply_theme(self, theme_name: str, style_name: str | None = None) -> None:
         """Apply color theme and UI style to window."""
@@ -398,18 +417,24 @@ class BaseOfficeWindow(QMainWindow):
         Returns:
             True if template was found and loaded successfully, False otherwise.
         """
-        if not self.maybe_save_prompt():
-            return False
-
         from atboffice.core.templates import TemplateRegistry
 
         reg = TemplateRegistry.get_instance()
-        tpl = reg.get(template_id, app=self.app_name.lower())
+        own_app = str(getattr(self, "app_type", "") or self.app_name).lower()
+        tpl = reg.get(template_id, app=own_app)
         if tpl is None:
             tpl = reg.get(template_id)
 
         if tpl is None:
             logger.warning("Template %r not found for %s", template_id, self.app_name)
+            return False
+        if own_app in ("quire", "ledger", "lectern") and tpl.app.lower() != own_app:
+            # Another editor's template opens in a new window of that editor.
+            from atboffice.core.window_manager import WindowManager
+
+            WindowManager.get_instance().open_template(template_id, app=tpl.app)
+            return True
+        if not self.maybe_save_prompt():
             return False
 
         # Reset path to None to guarantee this is an unsaved new document
@@ -593,6 +618,8 @@ class BaseOfficeWindow(QMainWindow):
 
         self.current_file_path = path
         self.active_template = None
+        self._doc_props = self._load_doc_props(path, self._pending_package_password)
+        self._document_metadata = None
         self._package_password = self._pending_package_password
         self._pending_package_password = None
         self.set_modified(False)
@@ -609,6 +636,60 @@ class BaseOfficeWindow(QMainWindow):
             logger.warning("Could not add %s to the recent files", path, exc_info=True)
 
         return True
+
+    def restore_recovery_draft(self, draft_path: str | Path) -> bool:
+        """Open a crash-recovery draft as an unsaved, modified document.
+
+        The draft file is not bound as the document path (Save asks where to save),
+        is not added to recent files, and is deleted once the document is saved or
+        closed (kept or discarded).
+        """
+        path = Path(draft_path).resolve()
+        self._pending_package_password = None
+        try:
+            if not self.do_open(path):
+                self._show_unreadable_file_error(path)
+                return False
+        except (FileOpenCancelled, FileOpenWarningHandled):
+            return False
+        except Exception:
+            logger.exception("Failed to restore recovery draft %s", path)
+            self._show_unreadable_file_error(path)
+            return False
+        self.current_file_path = None
+        self.active_template = None
+        self._doc_props = self._load_doc_props(path, self._pending_package_password)
+        self._package_password = self._pending_package_password
+        self._pending_package_password = None
+        self._restored_draft = path
+        self.set_modified(True)
+        self.update_window_title()
+        return True
+
+    def _discard_restored_draft(self) -> None:
+        """Delete the recovery draft this document was restored from (it is now obsolete)."""
+        draft = getattr(self, "_restored_draft", None)
+        if draft is None:
+            return
+        self._restored_draft = None
+        try:
+            Path(draft).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not delete recovery draft %s", draft, exc_info=True)
+
+    def bring_all_to_front(self) -> None:
+        """Window > Bring All to Front: raise every suite window, this one last."""
+        from atboffice.core.window_manager import WindowManager
+
+        wm = WindowManager.get_instance()
+        windows = [w for w in list(wm.active_windows) if w is not self]
+        if wm.start_center is not None and wm.start_center.isVisible():
+            windows.insert(0, wm.start_center)
+        for win in [*windows, self]:
+            if win.isMinimized():
+                win.showNormal()
+            win.raise_()
+        self.activateWindow()
 
     def toggle_fullscreen(self) -> None:
         """Toggle fullscreen mode."""
@@ -907,6 +988,7 @@ class BaseOfficeWindow(QMainWindow):
                 )
                 return False
 
+            self._write_doc_props(staged_temp_path)
             self.encrypt_saved_package(staged_temp_path, target.suffix)
 
             # Atomically replace target
@@ -917,6 +999,7 @@ class BaseOfficeWindow(QMainWindow):
             self.set_modified(False)
             self.update_window_title()
             self.recovery_service.clear_draft()
+            self._discard_restored_draft()
 
             try:
                 from atboffice.core.window_manager import WindowManager
@@ -1076,12 +1159,24 @@ class BaseOfficeWindow(QMainWindow):
 
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
+            if not os.access(target.parent, os.W_OK) or (
+                target.exists() and not os.access(target, os.W_OK)
+            ):
+                raise PermissionError(safe_tr("权限不足，无法写入目标目录或文件。"))
+            before = target.stat().st_mtime_ns if target.exists() else None
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
             printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
             printer.setOutputFileName(str(target))
             self.render_to_printer(printer)
+            # QPrinter fails silently (e.g. a full disk): check that a PDF was written.
+            if not target.exists() or target.stat().st_size == 0:
+                raise OSError(safe_tr("未生成 PDF 文件。"))
+            if before is not None and target.stat().st_mtime_ns == before:
+                raise OSError(safe_tr("未生成 PDF 文件。"))
+            self.show_status_message(safe_tr("已导出 PDF：{0}", str(target)))
             return True
         except Exception as exc:
+            logger.exception("PDF export to %s failed", target)
             QMessageBox.critical(
                 self,
                 safe_tr("导出 PDF 失败"),
@@ -1195,6 +1290,7 @@ class BaseOfficeWindow(QMainWindow):
                     self.recovery_service.clear_draft()
                 except Exception as exc:
                     logger.debug("Could not clear recovery draft: %s", exc)
+                self._discard_restored_draft()
                 self.cleanup_resources()
 
                 event.accept()
@@ -1212,7 +1308,7 @@ class BaseOfficeWindow(QMainWindow):
         from PySide6.QtCore import Qt
 
         from atboffice.ui.components.task_pane import TaskPaneDock
-        from atboffice.ui.panes.clipboard_pane import ClipboardTaskPane
+        from atboffice.ui.panes.clipboard_pane import ClipboardHistory, ClipboardTaskPane
 
         if self.task_pane_dock is None:
             self.task_pane_dock = TaskPaneDock(self)
@@ -1221,7 +1317,9 @@ class BaseOfficeWindow(QMainWindow):
             self.task_pane_dock.visibilityChanged.connect(self._on_task_pane_visibility_changed)
 
             # Register 24-item Office Clipboard Task Pane
-            self.clipboard_pane = ClipboardTaskPane(parent=self.task_pane_dock)
+            self.clipboard_pane = ClipboardTaskPane(
+                parent=self.task_pane_dock, history=ClipboardHistory.instance()
+            )
             self.clipboard_pane.item_clicked.connect(self._on_clipboard_item_clicked)
             self.clipboard_pane.paste_all_requested.connect(self._on_clipboard_paste_all)
             self.task_pane_dock.register_pane("clipboard", safe_tr("剪贴板"), self.clipboard_pane)
@@ -1252,36 +1350,67 @@ class BaseOfficeWindow(QMainWindow):
 
         return self.command_search_box
 
-    def _on_clipboard_item_clicked(self, item: Any) -> None:
-        """Paste a clip: images go through the editor's picture adapter, the rest via Paste."""
+    def _paste_into_document(self) -> None:
+        """Paste the system clipboard into the document (not into the task pane's focus)."""
+        target = self.centralWidget()
+        if target is not None and hasattr(target, "paste"):
+            target.paste()
+        else:
+            self.paste()
+
+    def _paste_clip_image(self, item: Any) -> bool:
+        """Insert an image clip through the editor's picture adapter."""
         mime = getattr(item, "mime_data", None)
-        if (
+        if not (
             getattr(item, "item_type", "") == "image"
             and mime is not None
             and mime.hasImage()
             and hasattr(self, "insert_image_bytes")
         ):
-            from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-            from PySide6.QtGui import QImage
+            return False
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QImage
 
-            image = QImage(mime.imageData())
-            if not image.isNull():
-                buf = QByteArray()
-                dev = QBuffer(buf)
-                dev.open(QIODevice.OpenModeFlag.WriteOnly)
-                image.save(dev, "PNG")
-                dev.close()
-                if self.insert_image_bytes(bytes(buf.data()), "png", safe_tr("剪贴板图片")):
-                    return
-        self.paste()
+        image = QImage(mime.imageData())
+        if image.isNull():
+            return False
+        buf = QByteArray()
+        dev = QBuffer(buf)
+        dev.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(dev, "PNG")
+        dev.close()
+        return bool(self.insert_image_bytes(bytes(buf.data()), "png", safe_tr("剪贴板图片")))
+
+    def _on_clipboard_item_clicked(self, item: Any) -> None:
+        """Paste a clip: images go through the editor's picture adapter, the rest via Paste."""
+        if not self._paste_clip_image(item):
+            self._paste_into_document()
 
     def _on_clipboard_paste_all(self, items: list[Any]) -> None:
-        """Handle Paste All by executing paste for all clippings."""
+        """Paste All: text clips as one paste separated by line breaks, images in order.
+
+        Line breaks become paragraph breaks in Quire and Lectern and successive rows
+        in Ledger.
+        """
+        from atboffice.ui.panes.clipboard_pane import ClipItem
+
+        history = getattr(self.clipboard_pane, "history", None)
+        texts: list[str] = []
+
+        def flush_text() -> None:
+            if not texts or history is None:
+                return
+            history.put_on_clipboard(ClipItem(text="\n".join(texts)))
+            texts.clear()
+            self._paste_into_document()
+
         for item in items:
-            if hasattr(self, "clipboard_pane") and self.clipboard_pane is not None:
-                self.clipboard_pane.paste_item(item)
-            else:
-                self.paste()
+            if getattr(item, "item_type", "") == "image":
+                flush_text()
+                self._paste_clip_image(item)
+            elif getattr(item, "text", ""):
+                texts.append(item.text.rstrip("\r\n"))
+        flush_text()
 
     def open_clipboard_pane(self) -> None:
         """Open or activate the Office Clipboard task pane."""
@@ -1399,8 +1528,43 @@ class BaseOfficeWindow(QMainWindow):
         if res == TemplatesDialog.DialogCode.Accepted:
             selected_id = dlg.get_selected_template_id()
             if selected_id:
+                # load_template opens another editor's template in a window of that editor.
                 self.load_template(selected_id)
         return res
+
+    def show_status_message(self, message: str, timeout: int = 2000) -> None:
+        """Show a transient message in the status bar (editors may override)."""
+        bar = self.statusBar()
+        if bar is not None and hasattr(bar, "showMessage"):
+            bar.showMessage(message, timeout)
+
+    def show_security_options(self) -> bool:
+        """Tools > Security Options: set, change or remove the password to open the file."""
+        from atboffice.ui.dialogs.in_app_save_as_dialog import SecurityOptionsDialog
+
+        current = self._package_password or ""
+        dlg = SecurityOptionsDialog({"password": current}, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        new_password = str(dlg.get_security_options().get("password") or "")
+        if new_password == current:
+            return False
+        suffix = self.current_file_path.suffix.lower() if self.current_file_path else ""
+        if new_password and suffix and suffix not in ENCRYPTABLE_SUFFIXES:
+            QMessageBox.warning(
+                self,
+                safe_tr("安全选项"),
+                safe_tr("此文件格式不支持密码加密。请另存为 Office Open XML 格式后再设置密码。"),
+            )
+            return False
+        self._package_password = new_password or None
+        self.set_modified(True)
+        self.show_status_message(
+            safe_tr("保存时将使用密码加密此文档。")
+            if new_password
+            else safe_tr("保存时将删除此文档的密码。")
+        )
+        return True
 
     def show_document_properties_dialog(self) -> int:
         """Open 5-tab Document Properties dialog."""
@@ -1415,28 +1579,101 @@ class BaseOfficeWindow(QMainWindow):
             self.set_document_metadata(dlg.metadata)
         return res
 
+    # -- Document properties (docProps/core.xml, app.xml, custom.xml) ----------
+
+    @staticmethod
+    def _load_doc_props(path: Path, password: str | None) -> Any:
+        """Read the properties of an opened OOXML package (None for other formats)."""
+        from atboffice.vfs.doc_props import OOXML_SUFFIXES, read_doc_props
+
+        if path.suffix.lower() not in OOXML_SUFFIXES:
+            return None
+        try:
+            data = path.read_bytes()
+            from atboffice.vfs.crypto import decrypt_package, is_encrypted_package
+
+            if is_encrypted_package(data):
+                if not password:
+                    return None
+                data = decrypt_package(data, password)
+            return read_doc_props(data)
+        except Exception:
+            logger.exception("Could not read document properties of %s", path)
+            return None
+
+    def _write_doc_props(self, staged: Path) -> None:
+        """Write the File > Properties values into a freshly saved OOXML package."""
+        props = getattr(self, "_doc_props", None)
+        if props is None:
+            return
+        from atboffice.vfs.doc_props import OOXML_SUFFIXES, apply_doc_props
+
+        if staged.suffix.lower() not in OOXML_SUFFIXES:
+            return
+        staged.write_bytes(apply_doc_props(staged.read_bytes(), props))
+
+    def document_statistics(self) -> dict[str, int]:
+        """Counts for the Statistics tab (subclass hook): pages, words, sheets, slides..."""
+        return {}
+
     def get_document_metadata(self) -> Any:
         """Return document metadata for properties dialog."""
         import datetime
 
         from atboffice.ui.dialogs.document_properties_dialog import DocumentMetadata
+        from atboffice.vfs.doc_props import DocProps
 
+        props = getattr(self, "_doc_props", None) or DocProps()
         now = datetime.datetime.now()
+        path = self.current_file_path
+        modified = props.modified
+        if modified is None and path is not None and path.exists():
+            modified = datetime.datetime.fromtimestamp(path.stat().st_mtime)
         meta = DocumentMetadata(
-            file_path=self.current_file_path,
+            file_path=path,
             file_type=f"{self.app_name} 文档",
-            title=self.current_file_path.stem if self.current_file_path else self.default_doc_name,
-            created=now,
-            modified=now,
+            title=props.title,
+            subject=props.subject,
+            author=props.author,
+            manager=props.manager,
+            company=props.company,
+            category=props.category,
+            keywords=props.keywords,
+            comments=props.comments,
+            hyperlink_base=props.hyperlink_base,
+            template=props.template or "Normal",
+            created=props.created or now,
+            modified=modified or now,
             accessed=now,
+            last_saved_by=props.last_saved_by,
+            revision=props.revision or 1,
+            total_editing_time=props.total_editing_time,
+            custom_properties={k: dict(v) for k, v in props.custom.items()},
         )
-        if hasattr(self, "_document_metadata") and self._document_metadata is not None:
-            meta = self._document_metadata
-            meta.file_path = self.current_file_path
+        for key, value in self.document_statistics().items():
+            if hasattr(meta, key):
+                setattr(meta, key, int(value))
         return meta
 
     def set_document_metadata(self, metadata: Any) -> None:
-        """Store updated document metadata."""
+        """Store edited properties; they are written into the package on the next save."""
+        from atboffice.vfs.doc_props import DocProps
+
+        props = getattr(self, "_doc_props", None) or DocProps()
+        for attr in (
+            "title",
+            "subject",
+            "author",
+            "manager",
+            "company",
+            "category",
+            "keywords",
+            "comments",
+            "hyperlink_base",
+        ):
+            setattr(props, attr, str(getattr(metadata, attr, "") or ""))
+        props.custom = {k: dict(v) for k, v in metadata.custom_properties.items()}
+        self._doc_props = props
         self._document_metadata = metadata
         self.set_modified(True)
 

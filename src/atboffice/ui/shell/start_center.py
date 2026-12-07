@@ -991,7 +991,7 @@ class StartCenterWindow(BaseOfficeWindow):
         from atboffice.core.window_manager import WindowManager
 
         try:
-            WindowManager.get_instance().open_file_auto(draft.path)
+            WindowManager.get_instance().open_recovery_draft(draft.path)
         except Exception as exc:
             QMessageBox.warning(
                 self, safe_tr("文档恢复"), safe_tr("无法打开恢复版本：{0}").format(exc)

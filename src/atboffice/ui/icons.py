@@ -275,6 +275,7 @@ ICON_TEMPLATES: dict[str, str] = {
     "printView": '<path d="M2.5 1.5h9l3 3v11h-12z" fill="#fff" stroke="#5a6f8f"/><path d="M11.5 1.5v3h3" fill="#dfe8f5" stroke="#5a6f8f"/><path d="M4 4.5h8" stroke="#7a8aa6"/><path d="M4 6.5h8" stroke="#7a8aa6"/><path d="M4 8.5h8" stroke="#7a8aa6"/><path d="M4 10.5h8" stroke="#7a8aa6"/><path d="M4 12.5h8" stroke="#7a8aa6"/>',
     "promote": '<path d="M9 3L4 8l5 5" fill="none" stroke="#2f9a3a" stroke-width="2.2"/>',
     "promoteH1": '<path d="M8 3h6M8 6.5h6" stroke="#333"/><path d="M6.5 4.7H1.5M4 2.2L1.5 4.7 4 7.2" fill="none" stroke="#2f9a3a" stroke-width="1.6"/><text x="1" y="15" font-size="6.5" font-family="sans-serif" font-weight="bold"  fill="#1d4f9e">H1</text>',
+    "pdf": '<path d="M2.5 1.5h9l3 3v11h-12z" fill="#fff" stroke="#9b2a1e"/><path d="M11.5 1.5v3h3" fill="#f6d6d1" stroke="#9b2a1e"/><rect x="1" y="8" width="11" height="5" rx="1" fill="#c8372a"/><path d="M2.5 12V9h1.2a1 1 0 010 2H2.5M6 12V9h.9a1.5 1.5 0 010 3zM9.5 12V9h2M9.5 10.5h1.5" fill="none" stroke="#fff" stroke-width=".8"/>',
     "properties": '<path d="M2.5 1.5h9l3 3v11h-12z" fill="#fff" stroke="#5a6f8f"/><path d="M11.5 1.5v3h3" fill="#dfe8f5" stroke="#5a6f8f"/><path d="M4 6.5h7" stroke="#6b6b6b"/><path d="M4 9h7" stroke="#6b6b6b"/><path d="M4 11.5h7" stroke="#6b6b6b"/>',
     "protect": '<rect x="3.5" y="7.5" width="9" height="7" rx="1" fill="#e8c048" stroke="#8a6a10"/><path d="M5.5 7.5v-2a2.5 2.5 0 015 0v2" fill="none" stroke="#555" stroke-width="1.5"/>',
     "question": '<circle cx="8" cy="8" r="6.5" fill="#2a64c9" stroke="#163f86"/><text x="5.2" y="12" font-size="10" font-family="sans-serif" font-weight="bold"  fill="#fff">?</text>',
@@ -392,6 +393,9 @@ def _resolve_swatch(body: str, swatch_color: str | None = None) -> str:
 
 
 ICON_ALIASES: Final[dict[str, str]] = {
+    # Shared File commands
+    "export_pdf": "pdf",
+    "security_options": "permission",
     # Quire aliases
     "sendMail": "mail",
     "printPreview": "preview",

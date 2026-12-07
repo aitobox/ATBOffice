@@ -31,7 +31,6 @@ from atboffice.modules.spreadsheet.calc.references import transpose_formula
 from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
     PasteSpecialDialog,
 )
-from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
@@ -186,7 +185,7 @@ class TestPasteSpecialSemanticsEngine:
             for c in range(3):
                 viewport.model.set_cell(r, c, CellData(value=(r + 1) * 10 + c))
 
-        viewport.model.merges.append(SelectionRange(0, 0, 0, 1))
+        viewport.model.merges.append((0, 0, 0, 1))
         viewport.model.set_comment(0, 2, text="Test Comment", author="Tester")
 
         viewport.selection.select_cell(0, 0)
@@ -206,11 +205,8 @@ class TestPasteSpecialSemanticsEngine:
         assert viewport.model.get_cell_value(7, 6) == 22
 
         # Transposed merge: (0, 0, 0, 1) [1x2] transposed becomes [2x1] at (5, 5) to (6, 5)
-        found_merge = any(
-            (m.min_r == 5 and m.min_c == 5 and m.max_r == 6 and m.max_c == 5)
-            for m in viewport.model.merges
-        )
-        assert found_merge is True
+        # The sheet model stores merges as (r1, c1, r2, c2) tuples (issue #503).
+        assert (5, 5, 6, 5) in viewport.model.merges
 
         # Transposed comment: originally at (0, 2), transposed offset (2, 0) -> (7, 5)
         cm = viewport.model.get_comment(7, 5)

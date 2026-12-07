@@ -145,17 +145,37 @@ def test_clipboard_task_pane_retranslate_ui(qtbot):
     assert "0/24" in pane.lbl_note.text()
 
 
+def _noop() -> None:
+    """Handler stub: command search only offers commands that can run (issue #510)."""
+
+
 def test_command_search_box_fuzzy_and_synonyms(qtbot):
     """Verify CommandSearchBox fuzzy matching and synonym dictionary scoring."""
     reg = ActionRegistry()
     reg.register_specs(
         [
-            ActionSpec(id="file_print", label="打印...", shortcut="Ctrl+P", tip="打印当前文档"),
-            ActionSpec(id="file_save", label="保存", shortcut="Ctrl+S", tip="保存文件"),
-            ActionSpec(id="edit_copy", label="复制", shortcut="Ctrl+C", tip="复制到剪贴板"),
-            ActionSpec(id="edit_paste", label="粘贴", shortcut="Ctrl+V", tip="从剪贴板粘贴"),
-            ActionSpec(id="math_sum", label="自动求和", shortcut="Alt+=", tip="求和"),
-            ActionSpec(id="tbl_insert", label="插入表格", shortcut=None, tip="创建新表格"),
+            ActionSpec(
+                id="file_print",
+                label="打印...",
+                shortcut="Ctrl+P",
+                tip="打印当前文档",
+                handler=_noop,
+            ),
+            ActionSpec(
+                id="file_save", label="保存", shortcut="Ctrl+S", tip="保存文件", handler=_noop
+            ),
+            ActionSpec(
+                id="edit_copy", label="复制", shortcut="Ctrl+C", tip="复制到剪贴板", handler=_noop
+            ),
+            ActionSpec(
+                id="edit_paste", label="粘贴", shortcut="Ctrl+V", tip="从剪贴板粘贴", handler=_noop
+            ),
+            ActionSpec(
+                id="math_sum", label="自动求和", shortcut="Alt+=", tip="求和", handler=_noop
+            ),
+            ActionSpec(
+                id="tbl_insert", label="插入表格", shortcut=None, tip="创建新表格", handler=_noop
+            ),
         ]
     )
 

@@ -644,7 +644,7 @@ class LecternCommands:
         adapter = PresentationSearchAdapter(
             ws.presentation,
             on_focus=self._focus_text,
-            on_changed=lambda: self.refresh(message=""),
+            on_changed=self.after_text_replace,
             start_slide=ws.current_slide_index,
         )
         self._find_dialog.controller.set_adapter(adapter)
@@ -652,6 +652,16 @@ class LecternCommands:
             self._find_dialog.show_replace()
         else:
             self._find_dialog.show_find()
+
+    def after_text_replace(self) -> None:
+        """Record a Replace / Replace All as its own undo step and refresh the slide."""
+        history = getattr(self.w, "history", None)
+        if history is not None:
+            history.flush()  # earlier pending edits stay a separate step
+        self.refresh(message="")
+        if history is not None:
+            history.note_edit("edit", safe_tr("替换"))
+            history.flush()
 
     def _focus_text(self, ref: Any, start: int, end: int) -> None:
         ws = self.ws

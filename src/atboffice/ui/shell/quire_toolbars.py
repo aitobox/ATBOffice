@@ -449,6 +449,7 @@ class QuireToolBarCluster:
         self._add(tb, "sendMail", "发送(&E)", "通过电子邮件发送")
         self._add(tb, "print", "打印(&P)...", "打印文档 (Ctrl+P)", QKeySequence.StandardKey.Print)
         self._add(tb, "printPreview", "打印预览(&V)", "打印预览")
+        self._add(tb, "export_pdf", "导出为 PDF(&D)...", "将当前文档导出为 PDF 文件")
         self._add(tb, "spelling", "拼写和语法(&S)...", "拼写和语法检查 (F7)", "F7")
         self._add(tb, "research", "信息检索(&R)...", "信息检索与翻译 (Alt+Click)")
 

@@ -479,15 +479,24 @@ class LedgerDataMixin:
             dlg = UnprotectSheetDialog(sheet_model=sheet, parent=self)
         else:
             dlg = ProtectSheetDialog(sheet_model=sheet, parent=self)
-        dlg.exec()
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_modified(True)
 
     def open_protect_workbook_dialog(self) -> None:
         """Open Excel 2003 classic Protect Workbook dialog."""
-        from atboffice.modules.spreadsheet.dialogs.protect_dialog import ProtectWorkbookDialog
+        from atboffice.modules.spreadsheet.dialogs.protect_dialog import (
+            ProtectWorkbookDialog,
+            UnprotectWorkbookDialog,
+            workbook_is_protected,
+        )
 
         workbook = getattr(self.spreadsheet_view, "workbook", None)
-        dlg = ProtectWorkbookDialog(workbook_model=workbook, parent=self)
-        dlg.exec()
+        if workbook is not None and workbook_is_protected(workbook):
+            dlg: QDialog = UnprotectWorkbookDialog(workbook, parent=self)
+        else:
+            dlg = ProtectWorkbookDialog(workbook_model=workbook, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.set_modified(True)
 
     def open_advanced_filter_dialog(self) -> None:
         """Open Excel 2003 classic Advanced Filter (高级筛选) dialog."""

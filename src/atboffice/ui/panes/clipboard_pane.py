@@ -10,13 +10,15 @@ Clear All, and single-item click-to-paste actions.
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from PySide6.QtCore import QMimeData, Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QMimeData, QObject, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -33,6 +35,8 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class ClipItem:
@@ -44,6 +48,149 @@ class ClipItem:
     item_type: str = "text"  # "text", "table", "cells", "image"
     mime_data: QMimeData | None = None
     created_at: float = field(default_factory=time.time)
+
+
+class ClipboardHistory(QObject):
+    """The Office Clipboard: up to 24 clips captured from the system clipboard.
+
+    One instance (:meth:`instance`) is shared by every window, so a copy is collected
+    once and a clip pasted from any window is not collected again.
+    """
+
+    changed = Signal()
+
+    MAX_CAPACITY = 24
+    _shared: ClipboardHistory | None = None
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._items: list[ClipItem] = []
+        self.inhibited = False
+        self._monitoring = False
+        self.start_monitoring()
+
+    @classmethod
+    def instance(cls) -> ClipboardHistory:
+        """The suite-wide history used by every editor window."""
+        if cls._shared is None:
+            cls._shared = cls(QGuiApplication.instance())
+        return cls._shared
+
+    def start_monitoring(self) -> None:
+        if self._monitoring:
+            return
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            self._monitoring = True
+            clipboard.dataChanged.connect(self.capture_clipboard)
+
+    def stop_monitoring(self) -> None:
+        if not self._monitoring:
+            return
+        self._monitoring = False
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            try:
+                clipboard.dataChanged.disconnect(self.capture_clipboard)
+            except (RuntimeError, TypeError):
+                logger.debug("clipboard monitor was already disconnected", exc_info=True)
+
+    def capture_clipboard(self) -> None:
+        """Collect the current system clipboard content as a new clip."""
+        if not self._monitoring or self.inhibited:
+            return
+        clipboard = QGuiApplication.clipboard()
+        mime = clipboard.mimeData() if clipboard is not None else None
+        if mime is None:
+            return
+        text = mime.text() if mime.hasText() else ""
+        html = mime.html() if mime.hasHtml() else ""
+        has_image = mime.hasImage()
+        if not text and not html and not has_image:
+            return
+
+        item_type = "text"
+        html_lower = html.lower()
+        if "<table" in html_lower or "<tr" in html_lower:
+            item_type = "table"
+        elif "\t" in text or "csv" in "".join(mime.formats()).lower():
+            item_type = "cells"
+        elif has_image:
+            item_type = "image"
+
+        # Snapshot every flavour, including application-specific MIME types.
+        snapshot = QMimeData()
+        for fmt in mime.formats():
+            if fmt.startswith("application/x-qt-image"):
+                continue
+            snapshot.setData(fmt, mime.data(fmt))
+        if has_image:
+            img = clipboard.image()
+            if not img.isNull():
+                snapshot.setImageData(img)
+        self.add(ClipItem(text=text, html=html, item_type=item_type, mime_data=snapshot))
+
+    @staticmethod
+    def fingerprint(item: ClipItem) -> str:
+        """Identity of a clip's content across every format (used to skip duplicates)."""
+        digest = hashlib.sha1(usedforsecurity=False)
+        digest.update(item.text.encode("utf-8"))
+        digest.update(item.html.encode("utf-8"))
+        mime = item.mime_data
+        if mime is not None:
+            for fmt in sorted(mime.formats()):
+                if fmt.startswith("application/x-qt-image"):
+                    continue
+                digest.update(fmt.encode("utf-8"))
+                digest.update(bytes(mime.data(fmt).data()))
+            if mime.hasImage():
+                img = QImage(mime.imageData())
+                if not img.isNull():
+                    digest.update(bytes(img.constBits()))
+        return digest.hexdigest()
+
+    def add(self, item: ClipItem) -> None:
+        if self._items and self.fingerprint(self._items[0]) == self.fingerprint(item):
+            return
+        self._items.insert(0, item)
+        del self._items[self.MAX_CAPACITY :]
+        self.changed.emit()
+
+    def remove(self, item_id: str) -> None:
+        self._items = [it for it in self._items if it.id != item_id]
+        self.changed.emit()
+
+    def clear(self) -> None:
+        self._items.clear()
+        self.changed.emit()
+
+    def items(self) -> list[ClipItem]:
+        return list(self._items)
+
+    def put_on_clipboard(self, item: ClipItem) -> None:
+        """Place ``item`` on the system clipboard without collecting it again."""
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is None:
+            return
+        cloned = QMimeData()
+        src = item.mime_data
+        if src is not None:
+            for fmt in src.formats():
+                if not fmt.startswith("application/x-qt-image"):
+                    cloned.setData(fmt, src.data(fmt))
+            if src.hasImage():
+                cloned.setImageData(src.imageData())
+        if item.text and not cloned.hasText():
+            cloned.setText(item.text)
+        if item.html and not cloned.hasHtml():
+            cloned.setHtml(item.html)
+        if not cloned.formats():
+            return
+        self.inhibited = True
+        try:
+            clipboard.setMimeData(cloned)
+        finally:
+            self.inhibited = False
 
 
 class ClipItemWidget(QFrame):
@@ -170,19 +317,29 @@ class ClipboardTaskPane(QWidget):
     paste_all_requested = Signal(list)  # Emits list[ClipItem]
     cleared = Signal()
 
-    MAX_CAPACITY = 24
+    MAX_CAPACITY = ClipboardHistory.MAX_CAPACITY
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, history: ClipboardHistory | None = None
+    ) -> None:
         super().__init__(parent)
-        self._items: list[ClipItem] = []
-        self._inhibited: bool = False
-        self._monitoring: bool = False
+        # Windows pass the shared suite history; a standalone pane keeps its own.
+        self._owns_history = history is None
+        self.history = history if history is not None else ClipboardHistory(self)
         self._init_ui()
-        self.start_monitoring()
-        self.destroyed.connect(lambda: self.stop_monitoring())
+        self.history.changed.connect(self._refresh_ui)
+
+    @property
+    def _items(self) -> list[ClipItem]:
+        return self.history._items
+
+    @property
+    def _inhibited(self) -> bool:
+        return self.history.inhibited
 
     def closeEvent(self, event: Any) -> None:
-        self.stop_monitoring()
+        if self._owns_history:
+            self.stop_monitoring()
         super().closeEvent(event)
 
     def _init_ui(self) -> None:
@@ -258,111 +415,23 @@ class ClipboardTaskPane(QWidget):
 
     def start_monitoring(self) -> None:
         """Start listening to system QClipboard dataChanged signals."""
-        if self._monitoring:
-            return
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is not None:
-            self._monitoring = True
-            clipboard.dataChanged.connect(self._on_clipboard_data_changed)
+        self.history.start_monitoring()
 
     def stop_monitoring(self) -> None:
         """Stop listening to system QClipboard changes."""
-        if not self._monitoring:
-            return
-        self._monitoring = False
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is not None:
-            try:
-                clipboard.dataChanged.disconnect(self._on_clipboard_data_changed)
-            except Exception:
-                pass
+        self.history.stop_monitoring()
 
     def _on_clipboard_data_changed(self) -> None:
         """Handle incoming system clipboard change."""
-        if not self._monitoring or self._inhibited:
-            return
-
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is None:
-            return
-
-        mime = clipboard.mimeData()
-        if mime is None:
-            return
-
-        text = mime.text() if mime.hasText() else ""
-        html = mime.html() if mime.hasHtml() else ""
-        has_image = mime.hasImage()
-
-        if not text and not html and not has_image:
-            return
-
-        # Duplicate check against the most recent item
-        if self._items:
-            latest = self._items[0]
-            if text and latest.text == text:
-                return
-            if not text and html and latest.html == html:
-                return
-
-        # Determine item type
-        item_type = "text"
-        html_lower = html.lower()
-        if "<table" in html_lower or "<tr" in html_lower:
-            item_type = "table"
-        elif "\t" in text or "csv" in "".join(mime.formats()).lower():
-            item_type = "cells"
-        elif has_image:
-            item_type = "image"
-
-        # Clone QMimeData snapshot
-        snapshot = QMimeData()
-        if text:
-            snapshot.setText(text)
-        if html:
-            snapshot.setHtml(html)
-        if has_image:
-            img = clipboard.image()
-            if not img.isNull():
-                snapshot.setImageData(img)
-
-        item = ClipItem(
-            text=text,
-            html=html,
-            item_type=item_type,
-            mime_data=snapshot,
-            created_at=time.time(),
-        )
-
-        self.add_clip_item(item)
+        self.history.capture_clipboard()
 
     def add_clip_item(self, item: ClipItem) -> None:
         """Insert a new clipping into the top of the collection."""
-        self._items.insert(0, item)
-        if len(self._items) > self.MAX_CAPACITY:
-            self._items.pop()
-        self._refresh_ui()
+        self.history.add(item)
 
     def paste_item(self, item: ClipItem) -> None:
-        """Put item onto system clipboard (with inhibit guard) and emit item_clicked."""
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is not None:
-            self._inhibited = True
-            try:
-                # Restore every flavour the clip was captured with: text, HTML and image
-                cloned = QMimeData()
-                if item.text:
-                    cloned.setText(item.text)
-                if item.html:
-                    cloned.setHtml(item.html)
-                src = item.mime_data
-                if src is not None and src.hasImage():
-                    cloned.setImageData(src.imageData())
-                if cloned.formats():
-                    clipboard.setMimeData(cloned)
-            finally:
-                self._inhibited = False
-
+        """Put item onto system clipboard (without re-collecting it) and emit item_clicked."""
+        self.history.put_on_clipboard(item)
         self.item_clicked.emit(item)
 
     def paste_all(self) -> None:
@@ -375,18 +444,16 @@ class ClipboardTaskPane(QWidget):
 
     def clear_all(self) -> None:
         """Clear all clippings and update UI."""
-        self._items.clear()
-        self._refresh_ui()
+        self.history.clear()
         self.cleared.emit()
 
     def remove_item(self, item_id: str) -> None:
         """Remove a single item by ID."""
-        self._items = [it for it in self._items if it.id != item_id]
-        self._refresh_ui()
+        self.history.remove(item_id)
 
     def items(self) -> list[ClipItem]:
         """Return the current list of clippings."""
-        return list(self._items)
+        return self.history.items()
 
     def count(self) -> int:
         """Return total number of captured clippings."""

@@ -68,6 +68,18 @@ def _clear_stale_raw_xml(item: Any) -> None:
         item.raw_xml = None
 
 
+def _set_wordart_image(canvas: Any, item: Any, raw: dict[str, Any], png: bytes) -> None:
+    """Store re-rendered WordArt where the painter and DOCX writer read picture bytes."""
+    raw["bytes"] = png
+    raw["ext"] = "png"
+    raw.pop("image_bytes", None)
+    raw.pop("pixmap", None)
+    raw.pop("image", None)
+    cache = getattr(canvas, "_pixmap_cache", None)
+    if isinstance(cache, dict):
+        cache.pop(getattr(item, "image_part", "") or str(id(item)), None)
+
+
 def _ensure_line(item: Any) -> DmlLine:
     line = getattr(item, "line", None)
     if line is None:
@@ -234,8 +246,7 @@ def wa_set_shape(
             spec["style"] = style_dict
             png = render_wordart_png(spec)
             w_pt, h_pt = wordart_box(spec)
-            raw["image_bytes"] = png
-            raw["ext"] = "png"
+            _set_wordart_image(canvas, item, raw, png)
             item.width = w_pt
             item.height = h_pt
         raw["wordart_warp"] = target_warp
@@ -285,8 +296,7 @@ def wa_format(
             spec["style"] = style_dict
             png = render_wordart_png(spec)
             w_pt, h_pt = wordart_box(spec)
-            raw["image_bytes"] = png
-            raw["ext"] = "png"
+            _set_wordart_image(canvas, item, raw, png)
             item.width = w_pt
             item.height = h_pt
             _clear_stale_raw_xml(item)

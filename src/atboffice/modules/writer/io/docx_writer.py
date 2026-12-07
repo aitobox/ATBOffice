@@ -14,6 +14,7 @@ from atboffice.modules.writer.io.docx_reader import (
     comments_signature,
     normalize_strict_namespaces,
 )
+from atboffice.modules.writer.io.drawing_patch import NS_WP14, patch_drawing_geometry
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -768,6 +769,7 @@ class DocxWriter:
                 try:
                     raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
                     elem = ET.fromstring(raw)
+                    patch_drawing_geometry(elem, item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -886,6 +888,7 @@ class DocxWriter:
                 try:
                     raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
                     elem = ET.fromstring(raw)
+                    patch_drawing_geometry(elem, item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -1819,6 +1822,9 @@ class DocxWriter:
             if fp.pos_h.align:
                 al = ET.SubElement(pos_h, _wp("align"))
                 al.text = fp.pos_h.align
+            elif fp.pos_h.percent is not None:
+                pct = ET.SubElement(pos_h, f"{{{NS_WP14}}}pctPosHOffset", nsmap={"wp14": NS_WP14})
+                pct.text = str(int(round(fp.pos_h.percent * 1000)))
             else:
                 off = ET.SubElement(pos_h, _wp("posOffset"))
                 off.text = _pt_to_emu(fp.pos_h.offset)
@@ -1828,6 +1834,9 @@ class DocxWriter:
             if fp.pos_v.align:
                 al = ET.SubElement(pos_v, _wp("align"))
                 al.text = fp.pos_v.align
+            elif fp.pos_v.percent is not None:
+                pct = ET.SubElement(pos_v, f"{{{NS_WP14}}}pctPosVOffset", nsmap={"wp14": NS_WP14})
+                pct.text = str(int(round(fp.pos_v.percent * 1000)))
             else:
                 off = ET.SubElement(pos_v, _wp("posOffset"))
                 off.text = _pt_to_emu(fp.pos_v.offset)

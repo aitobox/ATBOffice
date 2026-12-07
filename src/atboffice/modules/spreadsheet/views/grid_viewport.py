@@ -1035,7 +1035,7 @@ class GridViewport(
             r, c = self.selection.active_cell
             rect = self.cell_rect(r, c)
             if rect.isNull() or rect.width() <= 0 or rect.height() <= 0:
-                rect = QRect(self.header_width, self.header_height, 80, 22)
+                rect = QRect(self.row_header_width, self.col_header_height, 80, 22)
             return QRect(rect.left() + 2, rect.top() + 2, 2, max(16, rect.height() - 4)).translated(
                 self.viewport().pos()
             )
@@ -1407,9 +1407,7 @@ class GridViewport(
     def mark_dirty(self) -> None:
         """Mark workbook as modified."""
         win = self.window()
-        if hasattr(win, "set_dirty"):
-            win.set_dirty(True)
-        elif hasattr(win, "set_modified"):
+        if hasattr(win, "set_modified"):
             win.set_modified(True)
         elif hasattr(self, "workbook") and self.workbook:
             self.workbook.dirty = True

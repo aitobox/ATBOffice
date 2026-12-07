@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,7 +49,6 @@ class SearchOptions:
     whole_word: bool = False
     use_regex: bool = False
     direction: str = "down"  # "down" (forward) or "up" (backward)
-    scope: str = "all"  # "all" or "selection"
 
     def compile_regex(self) -> re.Pattern:
         """Compile options into a compiled regular expression pattern."""
@@ -78,6 +78,22 @@ class SearchOptions:
             pattern = rf"(?<!\w){pattern}(?!\w)"
 
         return re.compile(pattern, flags)
+
+    def expand(self, m: re.Match[str]) -> str:
+        """Replacement text for match ``m``: regex templates expand, plain text is literal."""
+        if self.use_regex:
+            return m.expand(self.replace_text)
+        return self.replace_text
+
+    def replace_in(self, text: str, start: int | None = None) -> tuple[str, int]:
+        """Replace every match in ``text`` (or only the match at ``start``); returns (new, n)."""
+        pattern = self.compile_regex()
+        if start is not None:
+            m = pattern.match(text, start)
+            if m is None:
+                return text, 0
+            return text[: m.start()] + self.expand(m) + text[m.end() :], 1
+        return pattern.subn(self.expand, text)
 
 
 @dataclass
@@ -223,24 +239,31 @@ class WriterSearchAdapter(SearchAdapter):
             return None
 
         doc = self._active_doc()
+        m = options.compile_regex().match(ptext(p), match.start)
+        if m is None or m.end() != match.end:
+            return self.find_next(options, start_from=match)  # stale match: just move on
+        rep = options.expand(m)
+
+        def _apply() -> None:
+            delete_range_in_paragraph(p, match.start, match.end)
+            insert_text_in_paragraph(p, match.start, rep)
+            reindex(doc)
+
         if self.caret_controller is not None:
             with self.caret_controller.edit_scope("替换"):
-                delete_range_in_paragraph(p, match.start, match.end)
-                insert_text_in_paragraph(p, match.start, options.replace_text)
-                reindex(doc)
+                _apply()
                 if hasattr(self.caret_controller, "repaginate_and_refresh"):
                     self.caret_controller.repaginate_and_refresh()
         else:
-            delete_range_in_paragraph(p, match.start, match.end)
-            insert_text_in_paragraph(p, match.start, options.replace_text)
-            reindex(doc)
+            _apply()
 
-        # Find next match after the replaced location
+        # Continue after the replacement (down) or before it (up).
+        anchor = match.start + len(rep) - 1 if options.direction == "down" else match.start
         new_match = SearchMatch(
             target_id=match.target_id,
-            start=match.start + len(options.replace_text) - 1,
-            end=match.start + len(options.replace_text),
-            matched_text=options.replace_text,
+            start=anchor,
+            end=match.start + len(rep),
+            matched_text=rep,
         )
         nxt = self.find_next(options, start_from=new_match)
         if nxt:
@@ -264,12 +287,7 @@ class WriterSearchAdapter(SearchAdapter):
                 # Replace backwards so earlier character indices remain valid
                 for m in reversed(matches):
                     delete_range_in_paragraph(p, m.start(), m.end())
-                    rep_text = (
-                        m.expand(options.replace_text)
-                        if options.use_regex
-                        else options.replace_text
-                    )
-                    insert_text_in_paragraph(p, m.start(), rep_text)
+                    insert_text_in_paragraph(p, m.start(), options.expand(m))
             return count
 
         if self.caret_controller is not None:
@@ -293,17 +311,47 @@ class WriterSearchAdapter(SearchAdapter):
 
 
 class SpreadsheetSearchAdapter(SearchAdapter):
-    """Search and replace adapter for Ledger spreadsheet worksheets."""
+    """Search and replace adapter for Ledger spreadsheet worksheets.
+
+    ``edit_runner(mutate, action)`` runs a change as one undoable edit that marks the
+    workbook modified and recalculates (the Ledger window's ``run_cell_edit``).
+    The searched sheet always follows ``spreadsheet_view.model`` (the active sheet).
+    """
 
     def __init__(
         self,
         model: SheetDataModel,
         selection: SelectionModel | None = None,
         spreadsheet_view: Any = None,
+        edit_runner: Callable[[Callable[[], Any], str], Any] | None = None,
     ) -> None:
-        self.model = model
-        self.selection = selection
+        self._model = model
+        self._selection = selection
         self.spreadsheet_view = spreadsheet_view
+        self.edit_runner = edit_runner
+
+    @property
+    def model(self) -> SheetDataModel:
+        view_model = getattr(self.spreadsheet_view, "model", None)
+        return view_model if view_model is not None else self._model
+
+    @model.setter
+    def model(self, value: SheetDataModel) -> None:
+        self._model = value
+
+    @property
+    def selection(self) -> SelectionModel | None:
+        view_sel = getattr(self.spreadsheet_view, "selection", None)
+        return view_sel if view_sel is not None else self._selection
+
+    @selection.setter
+    def selection(self, value: SelectionModel | None) -> None:
+        self._selection = value
+
+    def _run_edit(self, mutate: Callable[[], Any], action: str) -> Any:
+        if self.edit_runner is not None:
+            return self.edit_runner(mutate, action)
+        return mutate()
 
     def find_all(self, options: SearchOptions) -> list[SearchMatch]:
         if not options.text:
@@ -312,9 +360,10 @@ class SpreadsheetSearchAdapter(SearchAdapter):
         matches: list[SearchMatch] = []
 
         # Sort coordinates in row-major order: (row, col)
-        coords = sorted(self.model.cells.keys())
+        model = self.model
+        coords = sorted(model.cells.keys())
         for r, c in coords:
-            val = self.model.get_cell_value(r, c)
+            val = model.get_cell_value(r, c)
             if val is None or val == "":
                 continue
             text_val = str(val)
@@ -363,36 +412,47 @@ class SpreadsheetSearchAdapter(SearchAdapter):
 
     def replace_one(self, options: SearchOptions, match: SearchMatch) -> SearchMatch | None:
         r, c = match.target_id
-        val = self.model.get_cell_value(r, c)
+        model = self.model
+        val = model.get_cell_value(r, c)
         if val is None:
             return None
 
-        text_val = str(val)
-        pattern = options.compile_regex()
-        # Replace first match at or after start
-        new_val, count = pattern.subn(options.replace_text, text_val, count=1)
+        new_val, count = options.replace_in(str(val), start=match.start)
         if count > 0:
-            self.model.set_cell_value(r, c, new_val)
 
-        nxt = self.find_next(options, start_from=match)
+            def mutate() -> None:
+                model.set_cell_value(r, c, new_val)
+
+            self._run_edit(mutate, "replace")
+
+        rep_len = len(new_val) - len(str(val)) + (match.end - match.start)
+        anchor = match.start + rep_len - 1 if options.direction == "down" else match.start
+        moved = SearchMatch(match.target_id, anchor, match.start + rep_len, match.matched_text)
+        nxt = self.find_next(options, start_from=moved if count else match)
         if nxt:
             self.focus_match(nxt)
         return nxt
 
     def replace_all(self, options: SearchOptions) -> int:
-        pattern = options.compile_regex()
+        model = self.model
+        updates: dict[tuple[int, int], str] = {}
         total_count = 0
-        coords = sorted(self.model.cells.keys())
-
-        for r, c in coords:
-            val = self.model.get_cell_value(r, c)
+        for r, c in sorted(model.cells.keys()):
+            val = model.get_cell_value(r, c)
             if val is None or val == "":
                 continue
-            text_val = str(val)
-            new_val, n = pattern.subn(options.replace_text, text_val)
+            new_val, n = options.replace_in(str(val))
             if n > 0:
-                self.model.set_cell_value(r, c, new_val)
+                updates[(r, c)] = new_val
                 total_count += n
+
+        if updates:
+
+            def mutate() -> None:
+                for (r, c), new_val in updates.items():
+                    model.set_cell_value(r, c, new_val)
+
+            self._run_edit(mutate, "replace_all")
 
         if self.spreadsheet_view is not None:
             if hasattr(self.spreadsheet_view, "grid"):

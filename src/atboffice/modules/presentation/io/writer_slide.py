@@ -8,15 +8,17 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
+from atboffice.modules.presentation.io.writer_text import LINK_RESOLVER
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
     NS_P,
     NS_R,
     XML_DECL,
     escape_xml,
+    fill_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
-from atboffice.modules.presentation.models.slide import Slide, Transition
+from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
 from atboffice.vfs import etree as ET
 from atboffice.vfs.order import enforce_schema_order
 
@@ -118,6 +120,54 @@ def transition_to_xml(trans: Transition | None) -> str:
     return f"<p:transition {' '.join(attrs)}>{child}</p:transition>"
 
 
+def _motion_path(pts: list[list[float]]) -> str:
+    """DrawingML motion path (``M x y L x y ... E``) relative to the shape position."""
+    if not pts:
+        return "M 0 0 L 0.25 0 E"
+    first, *rest = pts
+    segs = [f"M {first[0]:g} {first[1]:g}"] + [f"L {p[0]:g} {p[1]:g}" for p in rest]
+    return " ".join(segs) + " E"
+
+
+def _animation_behaviors(a: Animation, tgt: str, dur: int, next_id: int) -> tuple[str, int]:
+    """Behaviour list (``p:set``/``p:animEffect``/``p:animMotion``...) for one effect."""
+
+    def bhvr(attr: str | None, d: int) -> str:
+        nonlocal next_id
+        cid = next_id
+        next_id += 1
+        names = f"<p:attrNameLst><p:attrName>{attr}</p:attrName></p:attrNameLst>" if attr else ""
+        return (
+            f'<p:cBhvr><p:cTn id="{cid}" dur="{d}" fill="hold">'
+            '<p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
+            f"{tgt}{names}</p:cBhvr>"
+        )
+
+    def visibility(val: str) -> str:
+        return f'<p:set>{bhvr("style.visibility", 1)}<p:to><p:strVal val="{val}"/></p:to></p:set>'
+
+    if a.cls == "entr":
+        xml = visibility("visible")
+        if a.eff not in ("appear",):
+            xml += f'<p:animEffect transition="in" filter="fade">{bhvr(None, dur)}</p:animEffect>'
+    elif a.cls == "exit":
+        xml = ""
+        if a.eff not in ("appear", "disappear"):
+            xml += f'<p:animEffect transition="out" filter="fade">{bhvr(None, dur)}</p:animEffect>'
+        xml += visibility("hidden")
+    elif a.cls == "path":
+        xml = (
+            f'<p:animMotion origin="layout" path="{_motion_path(a.pts)}" '
+            f'pathEditMode="relative">{bhvr("ppt_x", dur)}</p:animMotion>'
+        )
+    elif a.eff == "spin":
+        by = int(round(float(a.amount or 360) * 60000))
+        xml = f'<p:animRot by="{by}">{bhvr("r", dur)}</p:animRot>'
+    else:
+        xml = f'<p:animScale>{bhvr(None, dur)}<p:by x="150000" y="150000"/></p:animScale>'
+    return xml, next_id
+
+
 def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
     """Generate PresentationML <p:timing> node for media playback and animations."""
     media_shapes = [sh for sh in slide.shapes if sh.media_item]
@@ -155,7 +205,8 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
         )
         c_tn_id += 1
 
-    # 2. Animation nodes
+    # 2. Animation nodes: one click group <p:par> per click, each effect in its own <p:par>.
+    groups: list[list[str]] = []
     for a in animations:
         sh_id = resolved_ids.get(a.sid, a.sid)
         if a.cls == "entr":
@@ -164,6 +215,8 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
             pid = EXIT_TO_PID.get(a.eff, ENTR_TO_PID.get(a.eff, 10))
         elif a.cls == "emph":
             pid = EMPH_TO_PID.get(a.eff, 6)
+        elif a.cls == "path":
+            pid = 0
         else:
             pid = 10
 
@@ -173,22 +226,38 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
             if a.start == "click"
             else ("afterEffect" if a.start == "after" else "withEffect")
         )
-        dur = a.dur if a.dur is not None else 500
-        delay = a.delay or 0
-
+        dur = max(1, int(a.dur if a.dur is not None else 500))
+        delay = int(a.delay or 0)
         para_xml = f'<p:pRg st="{a.para}"/>' if a.para is not None else ""
+        tgt = f'<p:tgtEl><p:spTgt spid="{sh_id}">{para_xml}</p:spTgt></p:tgtEl>'
 
-        ctn_attrs = (
-            f'id="{c_tn_id}" presetClass="{a.cls}" presetID="{pid}" '
-            f'presetSubtype="{sub}" nodeType="{node_type}" dur="{dur}"'
-        )
-        nodes.append(
-            f"<p:cTn {ctn_attrs}>"
-            f'<p:stCondLst><p:cond delay="{delay}"/></p:stCondLst>'
-            f'<p:tgtEl><p:spTgt spid="{sh_id}">{para_xml}</p:spTgt></p:tgtEl>'
-            f"</p:cTn>"
-        )
+        effect_id = c_tn_id
         c_tn_id += 1
+        behaviors, c_tn_id = _animation_behaviors(a, tgt, dur, c_tn_id)
+        effect = (
+            f'<p:par><p:cTn id="{effect_id}" presetID="{pid}" presetClass="{a.cls}" '
+            f'presetSubtype="{sub}" fill="hold" nodeType="{node_type}" dur="{dur}">'
+            f'<p:stCondLst><p:cond delay="{delay}"/></p:stCondLst>'
+            f"<p:childTnLst>{behaviors}</p:childTnLst>"
+            "</p:cTn></p:par>"
+        )
+        if a.start == "click" or not groups:
+            groups.append([])
+        groups[-1].append(effect)
+
+    for effects in groups:
+        group_id = c_tn_id
+        inner_id = c_tn_id + 1
+        c_tn_id += 2
+        nodes.append(
+            f'<p:par><p:cTn id="{group_id}" fill="hold">'
+            '<p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>'
+            f'<p:par><p:cTn id="{inner_id}" fill="hold">'
+            '<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+            f"<p:childTnLst>{''.join(effects)}</p:childTnLst>"
+            "</p:cTn></p:par>"
+            "</p:childTnLst></p:cTn></p:par>"
+        )
 
     children_xml = "".join(nodes)
     return (
@@ -204,6 +273,25 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
         "</p:cTn>"
         "</p:par></p:tnLst></p:timing>"
     )
+
+
+def slide_bg_to_xml(
+    slide: Slide,
+    design: DesignTemplate | None,
+    media_resolver: Callable[[str], str] | None,
+) -> str:
+    """``<p:bg>`` for a slide that has its own background (not one inherited on load)."""
+    bg = slide.bg
+    if bg is None or bg.to_dict() == getattr(slide, "_inherited_bg", None):
+        return ""
+    embed = ""
+    if bg.type == "img":
+        if not (bg.image_path and media_resolver):
+            return ""
+        embed = media_resolver(bg.image_path)
+        if not embed:
+            return ""
+    return f"<p:bg><p:bgPr>{fill_to_xml(bg, design, embed or None)}<a:effectLst/></p:bgPr></p:bg>"
 
 
 def slide_to_xml(
@@ -240,19 +328,23 @@ def slide_to_xml(
         "</p:grpSpPr>"
     )
 
-    shapes_xml = "".join(
-        shape_to_xml(
-            sh,
-            id_resolver=id_resolver,
-            design=design,
-            media_resolver=media_resolver,
-            lang=lang,
+    token = LINK_RESOLVER.set(media_resolver)
+    try:
+        shapes_xml = "".join(
+            shape_to_xml(
+                sh,
+                id_resolver=id_resolver,
+                design=design,
+                media_resolver=media_resolver,
+                lang=lang,
+            )
+            for sh in slide.shapes
         )
-        for sh in slide.shapes
-    )
+    finally:
+        LINK_RESOLVER.reset(token)
 
     sp_tree = f"<p:spTree>{grp_root}{shapes_xml}</p:spTree>"
-    c_sld = f"<p:cSld>{sp_tree}</p:cSld>"
+    c_sld = f"<p:cSld>{slide_bg_to_xml(slide, design, media_resolver)}{sp_tree}</p:cSld>"
     clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
     trans_xml = transition_to_xml(slide.transition)
     timing_xml = timing_to_xml(slide, resolved_ids)
@@ -264,6 +356,8 @@ def slide_to_xml(
     ]
     if slide.hidden:
         attrs.append('show="0"')
+    if slide.hide_master:
+        attrs.append('showMasterSp="0"')
 
     raw_xml = f"<p:sld {' '.join(attrs)}>{c_sld}{clr_map}{trans_xml}{timing_xml}</p:sld>"
     elem = ET.fromstring(raw_xml)

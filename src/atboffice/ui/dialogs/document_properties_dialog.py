@@ -64,6 +64,8 @@ class DocumentMetadata:
     words: int = 0
     characters_no_spaces: int = 0
     characters_with_spaces: int = 0
+    sheets: int = 0
+    slides: int = 0
     headings: list[str] = field(default_factory=list)
     custom_properties: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -365,6 +367,15 @@ class DocumentPropertiesDialog(QDialog):
             safe_tr("字符数(不计空格):"),
             safe_tr("字符数(计空格):"),
         ]
+        # Workbook/presentation counts only matter for those document types.
+        self._extra_stats: list[str] = []
+        if self.metadata.sheets:
+            self._extra_stats.append("sheets")
+            stat_labels.append(safe_tr("工作表数:"))
+        if self.metadata.slides:
+            self._extra_stats.append("slides")
+            stat_labels.append(safe_tr("幻灯片数:"))
+        self.table_stats.setRowCount(len(stat_labels))
         for row, text in enumerate(stat_labels):
             item = QTableWidgetItem(text)
             self.table_stats.setItem(row, 0, item)
@@ -503,7 +514,7 @@ class DocumentPropertiesDialog(QDialog):
             m.words,
             m.characters_no_spaces,
             m.characters_with_spaces,
-        ]
+        ] + [int(getattr(m, key)) for key in getattr(self, "_extra_stats", [])]
         for row, val in enumerate(stat_vals):
             self.table_stats.setItem(row, 1, QTableWidgetItem(f"{val:,}"))
 

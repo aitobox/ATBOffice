@@ -29,6 +29,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.io.pptx_links import parse_cnvpr_links
 from atboffice.modules.presentation.models.designs import (
     COLOR_SLOT_MAP,
     ColorScheme,
@@ -72,6 +73,36 @@ class PptxShapeParserMixin:
         group_fill: Fill | None = None,
     ) -> Shape | None:
         """Parse shape, picture, table, or group element."""
+        shape = self._parse_shape_element(
+            elem,
+            slide_path,
+            rel_map,
+            timing_map=timing_map,
+            layout_info=layout_info,
+            slide_clr_map_ovr=slide_clr_map_ovr,
+            group_fill=group_fill,
+        )
+        if shape is not None and _local_tag(elem.tag) != "AlternateContent":
+            nv = next((c for c in elem if _local_tag(c.tag).startswith("nv")), None)
+            c_nv_pr = _get_child(nv, "cNvPr") if nv is not None else None
+            if c_nv_pr is not None:
+                alt, link = parse_cnvpr_links(c_nv_pr, rel_map, slide_path)
+                if alt:
+                    shape.alt = alt
+                if link and not shape.link:
+                    shape.link = link
+        return shape
+
+    def _parse_shape_element(
+        self,
+        elem: ET.Element,
+        slide_path: str,
+        rel_map: dict[str, Any],
+        timing_map: dict[str, PlaybackSettings] | None = None,
+        layout_info: LayoutInfo | None = None,
+        slide_clr_map_ovr: dict[str, str] | None = None,
+        group_fill: Fill | None = None,
+    ) -> Shape | None:
         tag = _local_tag(elem.tag)
 
         if tag in ("sp", "cxnSp"):
