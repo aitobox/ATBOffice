@@ -1184,7 +1184,7 @@ class QuireWindow(BaseOfficeWindow):
             doc_name = self.current_file_path.name
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            doc_name = f"{self.default_doc_name} [{tag}: {self.active_template.name}]"
+            doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")

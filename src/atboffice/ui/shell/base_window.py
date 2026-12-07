@@ -81,6 +81,7 @@ class BaseOfficeWindow(QMainWindow):
         self.task_pane_dock: Any | None = None
         self.clipboard_pane: Any | None = None
         self._doc_props: Any | None = None
+        self._restored_draft: Path | None = None
         self.context_pane_controller: Any | None = None
         self.command_search_box: Any | None = None
         self._document_metadata: Any | None = None
@@ -200,7 +201,7 @@ class BaseOfficeWindow(QMainWindow):
             title = f"{self.current_file_path.name} — {self.app_name} [*]"
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            tname = self.active_template.name
+            tname = safe_tr(self.active_template.name)
             title = f"{self.default_doc_name} [{tag}: {tname}] — {self.app_name} [*]"
         else:
             title = f"{self.app_name} [*]"
@@ -416,18 +417,24 @@ class BaseOfficeWindow(QMainWindow):
         Returns:
             True if template was found and loaded successfully, False otherwise.
         """
-        if not self.maybe_save_prompt():
-            return False
-
         from atboffice.core.templates import TemplateRegistry
 
         reg = TemplateRegistry.get_instance()
-        tpl = reg.get(template_id, app=self.app_name.lower())
+        own_app = str(getattr(self, "app_type", "") or self.app_name).lower()
+        tpl = reg.get(template_id, app=own_app)
         if tpl is None:
             tpl = reg.get(template_id)
 
         if tpl is None:
             logger.warning("Template %r not found for %s", template_id, self.app_name)
+            return False
+        if own_app in ("quire", "ledger", "lectern") and tpl.app.lower() != own_app:
+            # Another editor's template opens in a new window of that editor.
+            from atboffice.core.window_manager import WindowManager
+
+            WindowManager.get_instance().open_template(template_id, app=tpl.app)
+            return True
+        if not self.maybe_save_prompt():
             return False
 
         # Reset path to None to guarantee this is an unsaved new document
@@ -629,6 +636,46 @@ class BaseOfficeWindow(QMainWindow):
             logger.warning("Could not add %s to the recent files", path, exc_info=True)
 
         return True
+
+    def restore_recovery_draft(self, draft_path: str | Path) -> bool:
+        """Open a crash-recovery draft as an unsaved, modified document.
+
+        The draft file is not bound as the document path (Save asks where to save),
+        is not added to recent files, and is deleted once the document is saved or
+        closed (kept or discarded).
+        """
+        path = Path(draft_path).resolve()
+        self._pending_package_password = None
+        try:
+            if not self.do_open(path):
+                self._show_unreadable_file_error(path)
+                return False
+        except (FileOpenCancelled, FileOpenWarningHandled):
+            return False
+        except Exception:
+            logger.exception("Failed to restore recovery draft %s", path)
+            self._show_unreadable_file_error(path)
+            return False
+        self.current_file_path = None
+        self.active_template = None
+        self._doc_props = self._load_doc_props(path, self._pending_package_password)
+        self._package_password = self._pending_package_password
+        self._pending_package_password = None
+        self._restored_draft = path
+        self.set_modified(True)
+        self.update_window_title()
+        return True
+
+    def _discard_restored_draft(self) -> None:
+        """Delete the recovery draft this document was restored from (it is now obsolete)."""
+        draft = getattr(self, "_restored_draft", None)
+        if draft is None:
+            return
+        self._restored_draft = None
+        try:
+            Path(draft).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not delete recovery draft %s", draft, exc_info=True)
 
     def bring_all_to_front(self) -> None:
         """Window > Bring All to Front: raise every suite window, this one last."""
@@ -952,6 +999,7 @@ class BaseOfficeWindow(QMainWindow):
             self.set_modified(False)
             self.update_window_title()
             self.recovery_service.clear_draft()
+            self._discard_restored_draft()
 
             try:
                 from atboffice.core.window_manager import WindowManager
@@ -1242,6 +1290,7 @@ class BaseOfficeWindow(QMainWindow):
                     self.recovery_service.clear_draft()
                 except Exception as exc:
                     logger.debug("Could not clear recovery draft: %s", exc)
+                self._discard_restored_draft()
                 self.cleanup_resources()
 
                 event.accept()
@@ -1477,9 +1526,14 @@ class BaseOfficeWindow(QMainWindow):
         dlg = TemplatesDialog(app=app_name if app_name else None, parent=self)
         res = dlg.exec()
         if res == TemplatesDialog.DialogCode.Accepted:
-            selected_id = dlg.get_selected_template_id()
-            if selected_id:
-                self.load_template(selected_id)
+            selected = dlg.get_selected_template()
+            if selected is not None:
+                if selected.app.lower() != str(getattr(self, "app_type", "")).lower():
+                    from atboffice.core.window_manager import WindowManager
+
+                    WindowManager.get_instance().open_template(selected.id, app=selected.app)
+                else:
+                    self.load_template(selected.id)
         return res
 
     def show_status_message(self, message: str, timeout: int = 2000) -> None:
