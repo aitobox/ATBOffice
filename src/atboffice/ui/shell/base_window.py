@@ -1526,14 +1526,10 @@ class BaseOfficeWindow(QMainWindow):
         dlg = TemplatesDialog(app=app_name if app_name else None, parent=self)
         res = dlg.exec()
         if res == TemplatesDialog.DialogCode.Accepted:
-            selected = dlg.get_selected_template()
-            if selected is not None:
-                if selected.app.lower() != str(getattr(self, "app_type", "")).lower():
-                    from atboffice.core.window_manager import WindowManager
-
-                    WindowManager.get_instance().open_template(selected.id, app=selected.app)
-                else:
-                    self.load_template(selected.id)
+            selected_id = dlg.get_selected_template_id()
+            if selected_id:
+                # load_template opens another editor's template in a window of that editor.
+                self.load_template(selected_id)
         return res
 
     def show_status_message(self, message: str, timeout: int = 2000) -> None:
