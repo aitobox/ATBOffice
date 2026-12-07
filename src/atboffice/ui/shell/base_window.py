@@ -1080,12 +1080,24 @@ class BaseOfficeWindow(QMainWindow):
 
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
+            if not os.access(target.parent, os.W_OK) or (
+                target.exists() and not os.access(target, os.W_OK)
+            ):
+                raise PermissionError(safe_tr("权限不足，无法写入目标目录或文件。"))
+            before = target.stat().st_mtime_ns if target.exists() else None
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
             printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
             printer.setOutputFileName(str(target))
             self.render_to_printer(printer)
+            # QPrinter fails silently (e.g. a full disk): check that a PDF was written.
+            if not target.exists() or target.stat().st_size == 0:
+                raise OSError(safe_tr("未生成 PDF 文件。"))
+            if before is not None and target.stat().st_mtime_ns == before:
+                raise OSError(safe_tr("未生成 PDF 文件。"))
+            self.show_status_message(safe_tr("已导出 PDF：{0}", str(target)))
             return True
         except Exception as exc:
+            logger.exception("PDF export to %s failed", target)
             QMessageBox.critical(
                 self,
                 safe_tr("导出 PDF 失败"),
@@ -1438,6 +1450,40 @@ class BaseOfficeWindow(QMainWindow):
             if selected_id:
                 self.load_template(selected_id)
         return res
+
+    def show_status_message(self, message: str, timeout: int = 2000) -> None:
+        """Show a transient message in the status bar (editors may override)."""
+        bar = self.statusBar()
+        if bar is not None and hasattr(bar, "showMessage"):
+            bar.showMessage(message, timeout)
+
+    def show_security_options(self) -> bool:
+        """Tools > Security Options: set, change or remove the password to open the file."""
+        from atboffice.ui.dialogs.in_app_save_as_dialog import SecurityOptionsDialog
+
+        current = self._package_password or ""
+        dlg = SecurityOptionsDialog({"password": current}, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        new_password = str(dlg.get_security_options().get("password") or "")
+        if new_password == current:
+            return False
+        suffix = self.current_file_path.suffix.lower() if self.current_file_path else ""
+        if new_password and suffix and suffix not in ENCRYPTABLE_SUFFIXES:
+            QMessageBox.warning(
+                self,
+                safe_tr("安全选项"),
+                safe_tr("此文件格式不支持密码加密。请另存为 Office Open XML 格式后再设置密码。"),
+            )
+            return False
+        self._package_password = new_password or None
+        self.set_modified(True)
+        self.show_status_message(
+            safe_tr("保存时将使用密码加密此文档。")
+            if new_password
+            else safe_tr("保存时将删除此文档的密码。")
+        )
+        return True
 
     def show_document_properties_dialog(self) -> int:
         """Open 5-tab Document Properties dialog."""

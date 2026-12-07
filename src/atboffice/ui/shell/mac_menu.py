@@ -239,6 +239,10 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_file, "print", "file_print", shortcut=QKeySequence.StandardKey.Print)
         menu_file.addSeparator()
 
+        self._reg_act(menu_file, "export_pdf", "file_export_pdf")
+        self._reg_act(menu_file, "security_options", "file_security_options")
+        menu_file.addSeparator()
+
         self._reg_act(menu_file, "properties", "file_properties")
         menu_file.addSeparator()
 
@@ -624,6 +628,8 @@ class MacMenuBar(QMenuBar):
         connect_if("file_print", "print_workbook")
         connect_if("file_print", "print_document")
         connect_if("file_print_preview", "print_preview")
+        connect_if("file_export_pdf", "export_pdf")
+        connect_if("file_security_options", "show_security_options")
         connect_if("file_close", "close")
 
         connect_if("edit_undo", "undo")
@@ -784,6 +790,22 @@ class MacMenuBar(QMenuBar):
             "printPreview": (
                 safe_tr("打印预览"),
                 safe_tr("打开全功能交互式打印预览视口"),
+            ),
+            "file_export_pdf": (
+                safe_tr("导出为 PDF(&D)..."),
+                safe_tr("将当前文档导出为 PDF 文件"),
+            ),
+            "export_pdf": (
+                safe_tr("导出为 PDF(&D)..."),
+                safe_tr("将当前文档导出为 PDF 文件"),
+            ),
+            "file_security_options": (
+                safe_tr("安全选项(&Y)..."),
+                safe_tr("设置、更改或删除打开此文档所需的密码"),
+            ),
+            "security_options": (
+                safe_tr("安全选项(&Y)..."),
+                safe_tr("设置、更改或删除打开此文档所需的密码"),
             ),
             "file_properties": (
                 safe_tr("属性(&I)"),
