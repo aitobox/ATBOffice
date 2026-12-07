@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,8 @@ from atboffice.modules.presentation.models.shape import (
 )
 from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 
 class PptxSlideExtrasMixin:
@@ -599,7 +602,7 @@ def _parse_motion_path(path: str) -> list[list[float]]:
             try:
                 pts.append([float(tokens[i + 1]), float(tokens[i + 2])])
             except ValueError:
-                pass
+                logger.debug("Skipping malformed motion path point in %r", path)
             i += 3
         else:
             i += 1

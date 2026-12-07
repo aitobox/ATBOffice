@@ -9,10 +9,14 @@ Only the elements the model owns are rewritten; everything else in the part
 
 from __future__ import annotations
 
+import logging
+
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_P, XML_DECL, fill_to_xml
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.presentation import SlideShowSettings
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 _A = f"{{{NS_A}}}"
 _P = f"{{{NS_P}}}"
@@ -135,7 +139,7 @@ def read_show_settings(xml_bytes: bytes) -> SlideShowSettings:
             show.from_slide = int(rng.get("st", "0"))
             show.to_slide = int(rng.get("end", "0"))
         except ValueError:
-            pass
+            logger.debug("Ignoring malformed slide range in presProps: %r", dict(rng.attrib))
     clr = show_pr.find(f"{_P}penClr/{_A}srgbClr")
     if clr is not None and clr.get("val"):
         show.pen_color = f"#{clr.get('val', 'FF0000').upper()}"
