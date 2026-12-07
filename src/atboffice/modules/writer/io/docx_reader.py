@@ -577,6 +577,18 @@ def _get_w_attr(elem: ET.Element, name: str, w_key: str, default: str | None = N
     return default
 
 
+def _parse_wrap_polygon(wrap_el: ET.Element) -> list[tuple[float, float]] | None:
+    """``wp:wrapPolygon`` points as fractions of the extent (21600 = full size)."""
+    points: list[tuple[float, float]] = []
+    for el in wrap_el.iter():
+        if _local_tag_str(el.tag) in ("start", "lineTo"):
+            try:
+                points.append((float(el.get("x", 0)) / 21600.0, float(el.get("y", 0)) / 21600.0))
+            except ValueError:
+                return None
+    return points if len(points) >= 3 else None
+
+
 def _pct_attr(value: str | None) -> float:
     """A DrawingML percentage in thousandths (``70000`` = 70 %) as a fraction."""
     try:
@@ -3605,6 +3617,7 @@ class DocxReader:
         dist = WrapDist(top=0.0, bottom=0.0, left=9.0, right=9.0)
         wrap_mode = WrapMode.SQUARE
         wrap_side = WrapSide.BOTH
+        wrap_polygon: list[tuple[float, float]] | None = None
 
         a_attrs = _local_attrs(anchor)
         behind = a_attrs.get("behindDoc") == "1"
@@ -3703,7 +3716,14 @@ class DocxReader:
                 else:
                     wrap_side = WrapSide.BOTH
             elif c_tag == "wrapTight" or c_tag == "wrapThrough":
-                wrap_mode = WrapMode.TIGHT
+                wrap_mode = WrapMode.TIGHT if c_tag == "wrapTight" else WrapMode.THROUGH
+                ws_val = _get_attr(c, "wrapText", "bothSides")
+                wrap_side = {
+                    "left": WrapSide.LEFT,
+                    "right": WrapSide.RIGHT,
+                    "largest": WrapSide.LARGEST,
+                }.get(ws_val or "", WrapSide.BOTH)
+                wrap_polygon = _parse_wrap_polygon(c)
             elif c_tag == "wrapTopAndBottom":
                 wrap_mode = WrapMode.TOP_BOTTOM
             elif c_tag == "wrapNone":
@@ -3717,6 +3737,7 @@ class DocxReader:
             pos_v=pos_v,
             z_index=z_index,
             behind=behind,
+            wrap_polygon=wrap_polygon,
         )
 
     def _parse_ruby(

@@ -26,6 +26,7 @@ class WrapMode(StrEnum):
     BEHIND = "behind"
     IN_FRONT = "inFront"
     TOP_BOTTOM = "topBottom"
+    THROUGH = "through"
 
 
 class WrapSide(StrEnum):
@@ -101,6 +102,8 @@ class FloatProperties:
     z_index: int = 0
     behind: bool = False
     layout_in_cell: bool = False
+    # wp:wrapPolygon of tight / through wrapping, as (x, y) fractions of the extent.
+    wrap_polygon: list[tuple[float, float]] | None = None
 
 
 @dataclass

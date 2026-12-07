@@ -33,6 +33,7 @@ _WRAP_CHOICES: tuple[tuple[str, str], ...] = (
     ("嵌入型", WrapMode.INLINE.value),
     ("四周型", WrapMode.SQUARE.value),
     ("紧密型", WrapMode.TIGHT.value),
+    ("穿越型", WrapMode.THROUGH.value),
     ("衬于文字下方", WrapMode.BEHIND.value),
     ("浮于文字上方", WrapMode.IN_FRONT.value),
     ("上下型", WrapMode.TOP_BOTTOM.value),
@@ -294,7 +295,7 @@ class FormatObjectDialog(QDialog):
         """Wrap side and distances apply to wrapping floats; position to every float."""
         mode = str(self.combo_wrap.currentData() or "")
         floating = mode != WrapMode.INLINE.value
-        wraps = mode in (WrapMode.SQUARE.value, WrapMode.TIGHT.value, "through")
+        wraps = mode in (WrapMode.SQUARE.value, WrapMode.TIGHT.value, WrapMode.THROUGH.value)
         self.combo_side.setEnabled(wraps)
         for spin in self.dist_spins:
             spin.setEnabled(floating)

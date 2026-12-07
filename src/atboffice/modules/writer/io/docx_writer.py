@@ -1870,9 +1870,17 @@ class DocxWriter:
             if fp.wrap == WrapMode.SQUARE:
                 w_el = ET.SubElement(container, _wp("wrapSquare"))
                 w_el.set("wrapText", wrap_side)
-            elif fp.wrap == WrapMode.TIGHT:
-                w_el = ET.SubElement(container, _wp("wrapTight"))
+            elif fp.wrap in (WrapMode.TIGHT, WrapMode.THROUGH):
+                tag = "wrapTight" if fp.wrap == WrapMode.TIGHT else "wrapThrough"
+                w_el = ET.SubElement(container, _wp(tag))
                 w_el.set("wrapText", wrap_side)
+                poly = fp.wrap_polygon or [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
+                poly_el = ET.SubElement(w_el, _wp("wrapPolygon"))
+                poly_el.set("edited", "0")
+                for i, (px, py) in enumerate(poly):
+                    pt_el = ET.SubElement(poly_el, _wp("start" if i == 0 else "lineTo"))
+                    pt_el.set("x", str(int(round(px * 21600))))
+                    pt_el.set("y", str(int(round(py * 21600))))
             elif fp.wrap == WrapMode.TOP_BOTTOM:
                 ET.SubElement(container, _wp("wrapTopAndBottom"))
             else:

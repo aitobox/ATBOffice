@@ -241,6 +241,9 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
     elif drag.crop and hasattr(item, "crop"):
         apply_crop(item, drag.handle, dx, dy)
     else:
+        # Aligned / percentage positions become absolute first, so the edge opposite
+        # the dragged handle stays put (#515).
+        apply_move(item, drag.box[0], drag.box[1], 0.0, 0.0)
         drag_handle_resize(item, AnchorHandle(drag.handle), dx, dy, lock_aspect=lock_aspect)
     return True
 

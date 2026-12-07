@@ -159,6 +159,16 @@ def wrap_tight(canvas: Any, status_cb: Callable[[str], None] | None = None) -> b
     return set_wrap_mode(canvas, WrapMode.TIGHT, status_cb=status_cb)
 
 
+def wrap_through(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
+    """Through wrapping: text follows the wrap polygon, also into open areas."""
+    return set_wrap_mode(canvas, WrapMode.THROUGH, status_cb=status_cb)
+
+
+def wrap_top_bottom(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
+    """Top and bottom wrapping: no text beside the object."""
+    return set_wrap_mode(canvas, WrapMode.TOP_BOTTOM, status_cb=status_cb)
+
+
 def wrap_behind(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
     """Send the selected floating object behind text."""
     return set_wrap_mode(canvas, WrapMode.BEHIND, status_cb=status_cb)

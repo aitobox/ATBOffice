@@ -861,8 +861,10 @@ class CanvasPaintMixin:
         if page.header:
             self._paint_header_footer(painter, page_rect, page, page.header, is_header=True)
 
-        # 1.5. Render background floating shapes (behind == True)
-        for fb in getattr(page, "float_boxes", []):
+        # 1.5. Render background floating shapes (behind == True), lowest z first, in the
+        # same order ``float_edit.float_at`` hit-tests them (#515).
+        boxes = sorted(getattr(page, "float_boxes", []), key=lambda b: (not b.behind, b.z_index))
+        for fb in boxes:
             if fb.behind:
                 self._paint_float_box(painter, page_rect, page, fb)
 
@@ -895,7 +897,7 @@ class CanvasPaintMixin:
                         )
 
         # 2.5. Render foreground floating shapes (behind == False)
-        for fb in getattr(page, "float_boxes", []):
+        for fb in boxes:
             if not fb.behind:
                 self._paint_float_box(painter, page_rect, page, fb)
 

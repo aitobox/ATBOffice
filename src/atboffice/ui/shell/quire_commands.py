@@ -40,6 +40,8 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wrap_tight",
     "wrap_behind",
     "wrap_front",
+    "wrap_through",
+    "wrap_top_bottom",
     "picRotate",
     "picCrop",
     "picReset",
@@ -580,6 +582,10 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wrap_tight": lambda: canvas_object_commands.wrap_tight(canvas, status_cb=cmds._status),
         "wrap_behind": lambda: canvas_object_commands.wrap_behind(canvas, status_cb=cmds._status),
         "wrap_front": lambda: canvas_object_commands.wrap_front(canvas, status_cb=cmds._status),
+        "wrap_through": lambda: canvas_object_commands.wrap_through(canvas, status_cb=cmds._status),
+        "wrap_top_bottom": lambda: canvas_object_commands.wrap_top_bottom(
+            canvas, status_cb=cmds._status
+        ),
         # "Rotate Left 90°": counter-clockwise, as its label says (#514).
         "picRotate": lambda: canvas_object_commands.pic_rotate(
             canvas, -90.0, status_cb=cmds._status
