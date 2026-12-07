@@ -22,9 +22,10 @@ scripts/build/
 
 | 平台 | 目标架构 | 打包格式 | 典型产物命名 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
-| **macOS** | ARM64 (Apple Silicon) | `.dmg` | `ATBOffice-0.1.0-macos-arm64.dmg` | 包含 `/Applications` 软链接，支持 Hardened Runtime 签名与苹果公证 |
-| **Linux** | x86_64 (amd64) | `.AppImage` | `ATBOffice-0.1.0-linux-x86_64.AppImage` | 单一独立执行文件，内置 AppRun、图标与桌面元数据 |
-| **Windows** | x64 | `.zip` (Portable) | `ATBOffice-0.1.0-windows-x64.zip` | 解压即用便携包，内置 `ATBOffice/atboffice.exe`，免安装运行 |
+| **macOS** | ARM64 (Apple Silicon) | `.dmg` | `ATBOffice-0.8.0-macos-arm64.dmg` | 面向直接下载用户：包含 `/Applications` 软链接，支持 Hardened Runtime 签名与苹果公证 |
+| **macOS (App Store)** | ARM64 (Apple Silicon) | `.pkg` | `ATBOffice-0.8.0-macos-arm64-mas.pkg` | **仅用于 Transporter 上传 App Store Connect 审核发布**（带 App Sandbox 沙盒权限与 MAS 签名，不适用于终端用户直接双击安装） |
+| **Linux** | x86_64 (amd64) | `.AppImage` | `ATBOffice-0.8.0-linux-x86_64.AppImage` | 单一独立执行文件，内置 AppRun、图标与桌面元数据 |
+| **Windows** | x64 | `.zip` (Portable) | `ATBOffice-0.8.0-windows-x64.zip` | 解压即用便携包，内置 `ATBOffice/atboffice.exe`，免安装运行 |
 
 ---
 
@@ -63,14 +64,17 @@ python scripts/build/package.py linux
 
 #### macOS (`build_macos.py`)
 ```bash
-# 本地免证书测试编译（跳过代码签名与公证）
+# 本地免证书测试编译（默认仅生成 DMG，跳过代码签名与公证）
 python scripts/build/build_macos.py --skip-signing --skip-notarize
 
-# 指定版本与输出目录
-python scripts/build/build_macos.py --output-dir dist/ --version 1.0.0
+# 一次编译同时生成 DMG 与 MAS PKG（免签名本地调试）
+python scripts/build/build_macos.py --target all --skip-signing --skip-notarize --build-number 42
 
-# 严格模式（若环境变量中缺少 Developer ID 或公证凭证则报错退出）
-python scripts/build/build_macos.py --strict-signing
+# 仅构建 Mac App Store .pkg 并指定版本与构建号
+python scripts/build/build_macos.py --target mas-pkg --output-dir dist/ --version 0.8.0 --build-number 42
+
+# 严格模式（若环境变量中缺少 Developer ID / MAS 证书、Profile 或公证凭证则报错退出）
+python scripts/build/build_macos.py --target all --strict-signing --build-number 42
 ```
 
 #### Linux (`build_linux.py`)
@@ -126,12 +130,14 @@ git push origin v1.0.0
 3. 点击右侧的 **Run workflow** 下拉按钮：
    - **`Version string`**：输入目标版本号（例如 `test1.0.0` 或 `v0.2.0`）。若包含 `test` 前缀将自动设为 Pre-release。
    - **`Platform to build`**：下拉选择构建平台：
-     - `all`：并行打包 macOS、Linux、Windows。
+     - `all`：并行打包 macOS（同时产出 DMG 与 MAS `.pkg`）、Linux、Windows。
      - `windows`：仅启动 Windows runner，打包并发布 Windows ZIP。
-     - `macos`：仅启动 macOS (ARM64) runner，打包、签名并公证 DMG。
+     - `macos`：仅启动 macOS (ARM64) runner，执行一次 Nuitka 编译并产出对应安装包。
      - `linux`：仅启动 Ubuntu runner，打包并发布 AppImage。
+   - **`macOS packaging target`**（`macos_target`）：当平台包含 `macos` 时生效，可选 `all`（默认，同时产出 DMG 与 `-mas.pkg`）、`dmg` 或 `mas-pkg`。
+   - **`macOS CFBundleVersion override`**（`macos_build_number`）：可选，留空时自动使用 `${{ github.run_number }}` 作为递增构建号。
    - **`Publish as GitHub Release`**：
-     - `true`（默认）：自动在 GitHub Releases 创建发布条目并上传产物。
+     - `true`（默认）：自动在 GitHub Releases 创建发布条目并上传产物（包含 `.dmg` 与 `-mas.pkg`）。
      - `false`：仅在 Actions 执行详情中生成构件（Artifacts）供下载，不推送到 Releases 页面。
 
 #### GitHub CLI (`gh`) 命令行触发
@@ -148,23 +154,34 @@ gh workflow run release.yml -f platform=macos -f version=v1.0.1
 
 ---
 
-## 四、macOS 证书与公证机制
+## 四、macOS 证书、公证与 Mac App Store (`.pkg`) 机制
 
-CI 构建环境中通过 GitHub Secrets 实现了完整的苹果官方代码签名与公证链：
+CI 构建环境中通过 GitHub Secrets 同时支持面向直接分发的 **Developer ID DMG** 与面向 Mac App Store 的 **MAS `.pkg`**（单次 Nuitka 编译，按目标拷贝独立签名打包）：
 
 ### 1. 所需环境变量 / GitHub Secrets
 - `APPLE_ID`：Apple 开发者账号邮箱。
 - `APPLE_PASSWORD`：Apple ID 的 App 专用密码（App-Specific Password）。
 - `APPLE_TEAM_ID`：10 位的 Apple Team ID。
-- `MAC_CERTS_P12_BASE64`：Base64 编码的 `Developer ID Application` 证书与私钥导出包（.p12）。
-- `MAC_CERTS_PASSWORD`：P12 导出证书的解密密码。
-- `MAC_PROVISION_PROFILE_BASE64`：（可选）配置描述文件。
+- `MAC_CERTS_P12_BASE64`：Base64 编码的合并 `.p12` 证书包（含私钥），需同时包含：
+  - `Developer ID Application`（用于签直接分发的 `.app` 与 `.dmg`）
+  - `Apple Distribution`（或 `3rd Party Mac Developer Application`，用于签 MAS 沙盒 `.app`）
+  - `3rd Party Mac Developer Installer`（或 `Mac Installer Distribution`，用于 `productbuild` 签 `.pkg`）
+- `MAC_CERTS_PASSWORD`：`.p12` 导出证书的解密密码。
+- `MAC_PROVISION_PROFILE_BASE64`：`com.aitobox.atboffice` 的 Mac App Store Provisioning Profile（Base64 编码），构建 MAS `.pkg` 时自动写入 `Contents/embedded.provisionprofile`。
 
 ### 2. 执行机制与安全性
 - **隔离 Keychain**：在 runner 运行期间通过 `security create-keychain` 动态创建临时钥匙串，并在流程结束（`finally`）立即删除销毁，不污染 runner 环境。
-- **强化运行时 (Hardened Runtime)**：`codesign` 携带 `--options runtime --timestamp` 参数，满足 macOS Gatekeeper 与公证要求。
-- **Notarytool 等待机制**：调用 `xcrun notarytool submit --wait` 异步查询公证结果，审核通过后调用 `xcrun stapler staple` 将公证票据直接装订入 `.dmg` 文件。
-- **严格校验**：CI 中使用 `--strict-signing` 参数；若证书解析失败或密钥失效，会直接中止构建，防止静默产生未签名受阻的损坏安装包。
+- **DMG 分支（Developer ID + 公证）**：`codesign` 携带 `--options runtime --timestamp` 与 `scripts/build/entitlements.plist`，满足 macOS Gatekeeper 与公证要求；调用 `xcrun notarytool submit --wait` 公证并通过 `xcrun stapler staple` 将票据装订入 `.dmg`。
+- **MAS `.pkg` 分支（App Sandbox + Store 签名）**：
+  - 自动补齐 `Info.plist`：`LSApplicationCategoryType = public.app-category.productivity`、递增 `CFBundleVersion`（CI 默认 `${{ github.run_number }}`，需符合 Apple 1–3 段纯数字规则）、并依据 `.app` 内 Mach-O 二进制的 `minos` 自动对齐 `LSMinimumSystemVersion`（CI 固定 `PySide6>=6.6,<6.11` 以保证兼容主流 macOS 版本）。
+  - 使用 `scripts/build/entitlements_mas.plist`（开启 `app-sandbox`、用户选定文件读写与打印权限）与 `scripts/build/entitlements_mas_inherit.plist` 由内向外重签，再由 `productbuild` 打包并通过 `pkgutil --check-signature` 验证签名。
+  - **MAS 运行时行为差异**：MAS 构建自动屏蔽所有指向 GitHub Releases 的更新检查入口，并将 `QSettings` 域名对齐到 `com.aitobox.atboffice` 以在 App Sandbox 下正常持久化设置。
+- **严格校验**：CI 中使用 `--strict-signing` 参数；在进入 Nuitka 编译前即校验所有必需证书、Profile 与公证凭据，缺失会立即中止构建。
+
+### 3. 使用 Transporter 上传到 App Store Connect
+1. 从 GitHub Releases（或 Actions `macos-mas-pkg` 产物）下载 `ATBOffice-<version>-macos-arm64-mas.pkg`（注意：不要下载错为面向普通用户的 `.dmg`）。
+2. 在 Mac 上打开 Apple 官方 **Transporter** 应用并登录开发者账号，拖入该 `-mas.pkg` 提交验证与上传。
+3. 在 App Store Connect 后台为新版本填写合规信息（因项目包含 `msoffcrypto-tool` 用于加解密 Office 文档，请在后台如实勾选加密合规说明，未在 `Info.plist` 硬编码 `ITSAppUsesNonExemptEncryption`）。
 
 ---
 

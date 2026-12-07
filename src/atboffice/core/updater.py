@@ -175,6 +175,11 @@ def check_for_updates(
     If manual is True, shows feedback dialogs on up-to-date and failure.
     If manual is False (background check), silently ignores failures.
     """
+    from atboffice.core.distribution import is_mas_build
+
+    if is_mas_build():
+        return
+
     from atboffice import __version__
 
     worker = UpdateCheckWorker(current_version=__version__, api_url=api_url)
