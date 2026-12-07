@@ -854,6 +854,12 @@ class CanvasObjectPaintMixin:
                 rotate=True,
                 crop=self.crop_mode,
             )
+        hf_story = self.controller.hf_story()
+        hf_frame = self.controller.hf_frame(hf_story) if hf_story is not None else None
+        if hf_frame is not None and hf_frame[0] == p_idx:
+            self._paint_lines_selection(
+                painter, page_rect, self.controller.hf_lines(page, hf_frame[1])
+            )
         owner = self.controller.drawing_owner()
         frame = self.controller.drawing_frame(owner) if owner is not None else None
         if frame is not None and frame[0] == p_idx:
@@ -867,6 +873,10 @@ class CanvasObjectPaintMixin:
         self, painter: QPainter, page_rect: QRectF, owner: Any, fb: FloatBox
     ) -> None:
         """Highlight the selected text inside the shape whose story is being edited."""
+        self._paint_lines_selection(painter, page_rect, self.controller.drawing_lines(owner, fb))
+
+    def _paint_lines_selection(self, painter: QPainter, page_rect: QRectF, lines: Any) -> None:
+        """Highlight the selection over ``(paragraph, line, left, top)`` laid-out lines."""
         sel = self.controller.selection
         if sel.is_collapsed:
             return
@@ -875,7 +885,7 @@ class CanvasObjectPaintMixin:
         inf_e = info(self.doc, end.para_id)
         if not inf_s or not inf_e:
             return
-        for para, line, x0, y in self.controller.drawing_lines(owner, fb):
+        for para, line, x0, y in lines:
             self._paint_para_selection_lines(
                 painter,
                 page_rect,

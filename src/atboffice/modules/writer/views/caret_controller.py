@@ -319,6 +319,9 @@ class CaretController(QObject):
         self._idx_page_paras: list[set[int]] = []
         self._idx_para_pages: dict[int, list[int]] = {}
 
+        # Page whose header / footer the caret is being shown in (#517).
+        self.hf_page: int | None = None
+
         # Blinking timer (500 ms)
         self._blink_timer = QTimer(self)
         self._blink_timer.setInterval(500)
@@ -560,6 +563,87 @@ class CaretController(QObject):
             return DocPos(para.id, 0)
         return DocPos(para.id, self.line_geometry(line).pt_to_offset(point_pt.x() - x0))
 
+    # -----------------------------------------------------------------------
+    # Header / footer stories (#517)
+    # -----------------------------------------------------------------------
+
+    def hf_story(self, pos: DocPos | None = None) -> Any | None:
+        """The header or footer story holding ``pos`` (default: the caret), else None."""
+        inf = info(self.doc, (pos or self.pos).para_id)
+        story = inf.get("story") if inf else None
+        if story is None or inf.get("owner") is not None:
+            return None
+        return story if any(story is s for s in self.doc.hf.values()) else None
+
+    def hf_frame(self, story: Any, page_idx: int | None = None) -> tuple[int, Any] | None:
+        """``(page_index, PageHeaderFooter)`` showing ``story``, preferring ``page_idx``."""
+        pages = self.pagination.pages if self.pagination else []
+        order = list(range(len(pages)))
+        pref = self.hf_page if page_idx is None else page_idx
+        if pref is not None and 0 <= pref < len(pages):
+            order.remove(pref)
+            order.insert(0, pref)
+        for idx in order:
+            for hf in (pages[idx].header, pages[idx].footer):
+                if hf is not None and hf.story is story:
+                    return idx, hf
+        return None
+
+    def hf_lines(self, page: Any, hf: Any) -> Iterator[tuple[Paragraph, Any, float, float]]:
+        """``(paragraph, line, line_left_pt, line_top_pt)`` of a page header or footer."""
+        for frag in hf.fragments:
+            top = hf.y + frag.top
+            if frag.table_layout is not None:
+                tl = frag.table_layout
+                for para, playout, p_top, cell_x in iter_table_paragraphs(
+                    tl, page.body_left + tl.x, top
+                ):
+                    for line in playout.lines:
+                        yield para, line, cell_x + line.indent_left, p_top + line.top
+                continue
+            if frag.paragraph is None:
+                continue
+            for line in frag.lines:
+                yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
+
+    def _lines_pos_to_canvas(
+        self, page_idx: int, lines: Iterator[tuple[Paragraph, Any, float, float]], pos: DocPos
+    ) -> tuple[int, QPointF, float] | None:
+        fallback: tuple[int, QPointF, float] | None = None
+        for para, line, x0, y in lines:
+            if para.id != pos.para_id:
+                continue
+            h = max(line.height, 14.0)
+            if not line.portions:
+                return page_idx, QPointF(x0, y), h
+            l_start = line.portions[0].char_offset
+            l_end = line.portions[-1].char_offset + line.portions[-1].length
+            x = x0 + self.line_geometry(line).offset_to_pt(pos.offset)
+            if l_start <= pos.offset <= l_end:
+                return page_idx, QPointF(x, y), h
+            fallback = (page_idx, QPointF(x, y), h)
+        return fallback
+
+    def _lines_canvas_to_pos(
+        self, lines: Iterator[tuple[Paragraph, Any, float, float]], point_pt: QPointF
+    ) -> DocPos | None:
+        best: tuple[Paragraph, Any, float] | None = None
+        best_dy = float("inf")
+        ty = point_pt.y()
+        for para, line, x0, y in lines:
+            bottom = y + max(line.height, 14.0)
+            dy = 0.0 if y <= ty <= bottom else min(abs(ty - y), abs(ty - bottom))
+            if dy < best_dy:
+                best_dy, best = dy, (para, line, x0)
+                if dy == 0.0:
+                    break
+        if best is None:
+            return None
+        para, line, x0 = best
+        if not line.portions:
+            return DocPos(para.id, 0)
+        return DocPos(para.id, self.line_geometry(line).pt_to_offset(point_pt.x() - x0))
+
     def enter_drawing_story(self, owner: Any, point_pt: QPointF | None = None) -> bool:
         """Place the caret in ``owner``'s story: at ``point_pt`` (page points) or its end."""
         story = getattr(owner, "story", None)
@@ -634,6 +718,14 @@ class CaretController(QObject):
             in_shape = self._drawing_pos_to_canvas(owner, pos)
             if in_shape is not None:
                 return in_shape
+        hf_story = self.hf_story(pos)
+        if hf_story is not None:
+            frame = self.hf_frame(hf_story)
+            if frame is not None:
+                page = self.pagination.pages[frame[0]]
+                found = self._lines_pos_to_canvas(frame[0], self.hf_lines(page, frame[1]), pos)
+                if found is not None:
+                    return found
 
         target_pid = pos.para_id
         target_off = pos.offset
@@ -742,6 +834,22 @@ class CaretController(QObject):
             frame = self.drawing_frame(owner)
             if frame is not None and frame[0] == clamped_page:
                 return self._drawing_canvas_to_pos(owner, frame[1], point_pt)
+
+        # While editing a header / footer, hit-testing stays in that page's header / footer.
+        hf_story = self.hf_story()
+        if hf_story is not None:
+            frame = self.hf_frame(hf_story)
+            kind = (
+                "header"
+                if frame is not None and frame[1] is self.pagination.pages[frame[0]].header
+                else "footer"
+            )
+            hf = page.header if kind == "header" else page.footer
+            if hf is not None and hf.story is not None:
+                found = self._lines_canvas_to_pos(self.hf_lines(page, hf), point_pt)
+                if found is not None:
+                    self.hf_page = clamped_page
+                    return found
 
         # Find closest fragment on this single page by vertical position (single pass)
         target_y = point_pt.y()

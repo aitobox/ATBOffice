@@ -861,6 +861,12 @@ class CanvasPaintMixin:
         if page.header:
             self._paint_header_footer(painter, page_rect, page, page.header, is_header=True)
 
+        # Header and Footer > Show/Hide Document Text hides the body while editing (#517).
+        if self.hf_edit_kind and self.doc.settings.get("hideBodyText"):
+            if page.footer:
+                self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+            return
+
         # 1.5. Render background floating shapes (behind == True), lowest z first, in the
         # same order ``float_edit.float_at`` hit-tests them (#515).
         boxes = sorted(getattr(page, "float_boxes", []), key=lambda b: (not b.behind, b.z_index))

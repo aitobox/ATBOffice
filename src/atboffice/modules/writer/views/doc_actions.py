@@ -552,6 +552,29 @@ def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
     return story
 
 
+def new_hf_story(doc: Any, sect: Any, kind: str, source: Story | None = None) -> Story:
+    """Give section ``sect`` its own default header (``hdr``) / footer (``ftr``) story.
+
+    ``source`` (the story the section showed until now) is copied, as Word does when a
+    section's header is unlinked from the previous one.
+    """
+    import copy
+
+    rid = f"rId_{kind}_{uuid.uuid4().hex[:8]}"
+    if source is not None:
+        story = copy.deepcopy(source)
+        for para in story.blocks:
+            if isinstance(para, Paragraph):
+                para.id = Paragraph().id  # fresh ids: the copy is a separate story
+        story.id = rid
+    else:
+        story = Story(kind=kind, blocks=[Paragraph()], id=rid)
+        story.blocks[0].p_pr.style = "Header" if kind == "hdr" else "Footer"
+    sect.refs.setdefault(kind, {})["default"] = rid
+    doc.hf[rid] = story
+    return story
+
+
 def apply_page_numbers(canvas: Any, settings: dict[str, Any]) -> None:
     """Insert → Page Numbers: a PAGE field in the header or footer."""
     doc = canvas.doc

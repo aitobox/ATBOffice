@@ -446,7 +446,7 @@ class CanvasInputMixin:
                 return
             kind = self.header_footer_zone(page_idx, pt_doc)
             if kind is not None:
-                self.enter_header_footer_mode(kind)
+                self.enter_header_footer_mode(kind, page_idx, pt_doc)
                 return
             if self.hf_edit_kind is not None:
                 self.exit_header_footer_mode()
@@ -471,13 +471,70 @@ class CanvasInputMixin:
             return "ftr"
         return None
 
-    def enter_header_footer_mode(self, kind: str) -> None:
+    def enter_header_footer_mode(
+        self, kind: str, page_idx: int | None = None, point_pt: QPointF | None = None
+    ) -> None:
+        """Edit the header (``hdr``) or footer (``ftr``) of a page: the caret moves there."""
         self.hf_edit_kind = kind
         self.header_footer_requested.emit(kind)
+        self._place_caret_in_header_footer(kind, page_idx, point_pt)
         self.viewport().update()
+
+    def _place_caret_in_header_footer(
+        self, kind: str, page_idx: int | None, point_pt: QPointF | None
+    ) -> bool:
+        from atboffice.modules.writer.views import doc_actions
+
+        ctl = self.controller
+        pages = self.pagination.pages
+        if not pages:
+            return False
+        if page_idx is None:
+            page_idx = ctl.hf_page if ctl.hf_story() is not None else None
+            if page_idx is None:
+                page_idx = ctl.pos_to_canvas(ctl.pos)[0]
+        page_idx = max(0, min(page_idx, len(pages) - 1))
+        if ctl.hf_story() is None:
+            self._hf_body_pos = ctl.pos
+        page = pages[page_idx]
+        hf = page.header if kind == "hdr" else page.footer
+        if hf is None or hf.story is None:
+            sect = getattr(page, "section", None) or self.doc.sect
+            self.run_undoable(
+                lambda: doc_actions.new_hf_story(self.doc, sect, kind) is not None,
+                safe_tr("页眉和页脚"),
+            )
+            pages = self.pagination.pages
+            page = pages[min(page_idx, len(pages) - 1)]
+            hf = page.header if kind == "hdr" else page.footer
+            if hf is None or hf.story is None:
+                return False
+        ctl.hf_page = page_idx
+        pos = ctl._lines_canvas_to_pos(ctl.hf_lines(page, hf), point_pt) if point_pt else None
+        if pos is None:
+            first = next((b for b in hf.story.blocks if isinstance(b, Paragraph)), None)
+            if first is None:
+                return False
+            pos = DocPos(first.id, 0)
+        self.setFocus()
+        ctl.set_pos(pos)
+        return True
 
     def exit_header_footer_mode(self) -> None:
         self.hf_edit_kind = None
+        ctl = self.controller
+        if ctl.hf_story() is not None:  # back to the body where editing left it
+            body = getattr(self, "_hf_body_pos", None)
+            if (
+                body is None
+                or ctl.hf_story(body) is not None
+                or not ctl._paragraph_by_id(body.para_id)
+            ):
+                first = ctl._first_paragraph()
+                body = DocPos(first.id, 0) if first is not None else None
+            if body is not None:
+                ctl.set_pos(body)
+        ctl.hf_page = None
         self.viewport().update()
 
     # ------------------------------------------------------------ floating objects
