@@ -367,6 +367,17 @@ class LedgerWindow(
             parent=self,
         )
 
+        self.action_registry.register_action(
+            ActionSpec(
+                id="sheet_zoom",
+                label="显示比例",
+                icon=get_office_icon("zoom"),
+                tip="设置工作表的显示比例",
+                handler=self.show_zoom_dialog,
+            ),
+            parent=self,
+        )
+
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)

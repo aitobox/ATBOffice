@@ -522,8 +522,8 @@ class SheetTabBar(QWidget):
         if hasattr(self._workbook, "dirty"):
             self._workbook.dirty = True
         win = self.window()
-        if hasattr(win, "set_dirty"):
-            win.set_dirty(True)
+        if hasattr(win, "set_modified"):
+            win.set_modified(True)
 
     def tab_text(self, index: int) -> str:
         """Return the worksheet name for tab at index."""

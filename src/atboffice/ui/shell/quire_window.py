@@ -510,9 +510,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler(
             "rev_reject_all", lambda: canvas.reject_current_revision(all_revisions=True)
         )
-        self.action_registry.set_handler(
-            "rev_delete_all_comments", lambda: setattr(canvas.doc, "comments", [])
-        )
+        self.action_registry.set_handler("rev_delete_all_comments", self.delete_all_comments)
 
         # Drawing toolbar dropdowns and object actions
         self.action_registry.set_handler(
@@ -2106,13 +2104,31 @@ class QuireWindow(BaseOfficeWindow):
         self._apply_dialog(mutate)
         self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
 
+    def delete_all_comments(self) -> bool:
+        """Delete every comment and its anchors in one undoable step."""
+        from atboffice.modules.writer.models.revision import delete_comment
+
+        canvas = self.writer_view.canvas_view
+
+        def mutate() -> bool:
+            ids = [cid for cid, c in canvas.doc.comments.items() if not getattr(c, "parent", None)]
+            if not ids:
+                return False
+            for cid in ids:
+                delete_comment(canvas.doc, cid)
+            return True
+
+        return bool(canvas.run_undoable(mutate, label=safe_tr("删除文档中的所有批注")))
+
     def set_table_cell_valign(self, align: str) -> None:
         """Set vertical alignment of current table cell ('top', 'center', 'bottom') undoably."""
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
         if not ctx:
             return
-        cell = ctx["tbl"].rows[ctx["row_idx"]].cells[ctx["col_idx"]]
+        cell = ctx.get("cell")  # col_idx is a grid column; merged rows have fewer cells
+        if cell is None:
+            return
 
         def mutate() -> None:
             if hasattr(cell, "tc_pr") and cell.tc_pr:
