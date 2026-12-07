@@ -79,6 +79,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "insert_page_number": "pageNum",
         "insert_date_time": "date",
         "insert_symbol": "symbol",
+        "insertEquation": "fx",
         "columns_menu": "columns",
         "lineSpacing_menu": "lineSpacing",
         "draw_order_front": "bringFront",

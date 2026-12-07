@@ -142,17 +142,18 @@ def test_revision_and_outline_operations(qtbot) -> None:
     assert len(canvas.doc.comments) > 0
 
     # 3. Outline level
+    # outline_level is 0-based: 0 = Level 1 (#521)
     canvas.set_outline_level(3)
     p = canvas.doc.main.paras[0]
-    assert p.p_pr.outline_level == 3
+    assert p.p_pr.outline_level == 2
 
     # Promote (level - 1)
     canvas.change_outline_level(-1)
-    assert p.p_pr.outline_level == 2
+    assert p.p_pr.outline_level == 1
 
     # Demote (level + 1)
     canvas.change_outline_level(1)
-    assert p.p_pr.outline_level == 3
+    assert p.p_pr.outline_level == 2
 
 
 def test_quire_window_toolbar_actions_wired(qtbot) -> None:
@@ -261,8 +262,8 @@ def test_quire_window_combos_and_toggles(qtbot) -> None:
     assert round(win.writer_view.canvas_view._zoom, 1) == 2.0
 
     # 4. Outline combo change
-    win.outline_level_combo.setCurrentIndex(1)  # Level 2
-    assert p.p_pr.outline_level == 2
+    win.outline_level_combo.setCurrentIndex(1)  # Level 2, stored 0-based (#521)
+    assert p.p_pr.outline_level == 1
 
     # 5. Toolbar toggles
     initial_drawing_visible = win.toolbars["drawing"].isVisible()
@@ -411,8 +412,10 @@ def test_quire_toolbar_context_state_switching(qtbot) -> None:
     assert not act_accept.isEnabled()
     assert not act_reject.isEnabled()
 
-    # Add a comment / revision
-    canvas.insert_comment(author="Editor", text="Check this")
+    # A tracked change enables Accept/Reject (comments alone do not, #518)
+    canvas.doc.settings["track"] = True
+    canvas.controller.insert_text("x")
+    canvas.doc.settings["track"] = False
     canvas.caret_moved.emit(cell_p.id, 0)
     assert act_accept.isEnabled()
     assert act_reject.isEnabled()
