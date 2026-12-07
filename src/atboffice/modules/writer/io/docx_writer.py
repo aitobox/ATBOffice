@@ -770,6 +770,8 @@ class DocxWriter:
                     raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
                     elem = ET.fromstring(raw)
                     patch_drawing_geometry(elem, item)
+                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
+                        self._sync_txbx_content(elem, item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -883,12 +885,21 @@ class DocxWriter:
             cm_e.set(_w("id"), str(item.comment_id))
             return
 
+        if getattr(item, "t", "") == "textbox" and not isinstance(item, PictureItem):
+            from atboffice.modules.writer.views.shape_painter import shape_view
+
+            r_elem = ET.SubElement(parent, _w("r"))
+            r_elem.append(self._build_shape_drawing_elem(shape_view(item)))
+            return
+
         if isinstance(item, PictureItem):
             if item.raw_xml:
                 try:
                     raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
                     elem = ET.fromstring(raw)
                     patch_drawing_geometry(elem, item)
+                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
+                        self._sync_txbx_content(elem, item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -1891,6 +1902,20 @@ class DocxWriter:
         graphic_data = ET.SubElement(graphic, _a("graphicData"))
         return drawing_el, graphic_data
 
+    def _sync_txbx_content(self, elem: Any, item: ShapeItem) -> None:
+        """Rewrite every ``w:txbxContent`` of a loaded shape from its edited story (#513).
+
+        Both the DrawingML text box and its VML fallback carry the text, so both are
+        replaced; everything else in the shape's verbatim XML is kept.
+        """
+        if item.story is None:
+            return
+        blocks = list(item.story.blocks) or [Paragraph()]
+        for content in list(elem.iter(_w("txbxContent"))):
+            for child in list(content):
+                content.remove(child)
+            self._serialize_block_sequence(content, blocks)
+
     def _build_shape_drawing_elem(self, item: ShapeItem) -> ET.Element:
         """Build ``<w:drawing>`` containing ``<wps:wsp>`` for a newly created ``ShapeItem``."""
         doc_id = self._alloc_drawing_id(int(getattr(item, "id", 0) or 0))
@@ -1958,6 +1983,9 @@ class DocxWriter:
             clr.set("val", line_color)
         else:
             ET.SubElement(ln, _a("noFill"))
+        if item.line is not None:
+            self._write_line_ends(ln, item.line)
+        self._write_shadow(sp_pr, item)
 
         if item.story is not None:
             txbx = ET.SubElement(wsp, _wps("txbx"))
@@ -2038,6 +2066,7 @@ class DocxWriter:
         blip_fill = ET.SubElement(pic, _pic("blipFill"))
         blip = ET.SubElement(blip_fill, _a("blip"))
         blip.set(_r("embed"), r_id)
+        self._write_blip_effects(blip, item)
         crop = getattr(item, "crop", None)
         if crop is not None and any(
             abs(float(getattr(crop, s, 0.0) or 0.0)) > 1e-6
@@ -2064,8 +2093,68 @@ class DocxWriter:
         prst_geom = ET.SubElement(sp_pr, _a("prstGeom"))
         prst_geom.set("prst", "rect")
         ET.SubElement(prst_geom, _a("avLst"))
+        line = getattr(item, "line", None)
+        if line is not None and getattr(line, "visible", False):
+            ln = ET.SubElement(sp_pr, _a("ln"))
+            ln.set("w", _pt_to_emu(float(getattr(line, "width", 0.75) or 0.75)))
+            clr = ET.SubElement(ET.SubElement(ln, _a("solidFill")), _a("srgbClr"))
+            clr.set("val", _clean_hex(getattr(line, "color", None)) or "000000")
+            self._write_line_ends(ln, line)
+        self._write_shadow(sp_pr, item)
 
         return drawing_el
+
+    def _write_blip_effects(self, blip: Any, item: Any) -> None:
+        """Brightness, contrast and colour mode as ``a:blip`` effects (#514)."""
+        from atboffice.modules.writer.views.picture_effects import picture_adjustments
+
+        bright, contrast, mode = picture_adjustments(item)
+        if mode == "gray":
+            ET.SubElement(blip, _a("grayscl"))
+        elif mode == "bw":
+            ET.SubElement(blip, _a("biLevel")).set("thresh", "50000")
+        elif mode == "washout":
+            bright, contrast = bright + 0.7, contrast - 0.7
+        if abs(bright) > 1e-6 or abs(contrast) > 1e-6:
+            lum = ET.SubElement(blip, _a("lum"))
+            if abs(bright) > 1e-6:
+                lum.set("bright", str(int(round(bright * 100000))))
+            if abs(contrast) > 1e-6:
+                lum.set("contrast", str(int(round(contrast * 100000))))
+
+    def _write_line_ends(self, ln: Any, line: Any) -> None:
+        """``a:prstDash`` and arrow heads of an outline, in schema order."""
+        dash = {"dot": "sysDot", "dash": "dash", "dashDot": "dashDot", "dashDotDot": "lgDashDotDot"}
+        val = dash.get(str(getattr(line, "dash", "solid") or "solid"))
+        if val:
+            ET.SubElement(ln, _a("prstDash")).set("val", val)
+        for tag, end in (
+            ("headEnd", getattr(line, "head", None)),
+            ("tailEnd", getattr(line, "tail", None)),
+        ):
+            if isinstance(end, dict) and end.get("type", "none") != "none":
+                el = ET.SubElement(ln, _a(tag))
+                for key in ("type", "w", "len"):
+                    if end.get(key):
+                        el.set(key, str(end[key]))
+
+    def _write_shadow(self, sp_pr: Any, item: Any) -> None:
+        """Drop shadow as ``a:effectLst/a:outerShdw`` (after ``a:ln``)."""
+        from atboffice.modules.writer.views.picture_effects import shadow_spec
+
+        spec = shadow_spec(item)
+        if spec is None:
+            return
+        shdw = ET.SubElement(ET.SubElement(sp_pr, _a("effectLst")), _a("outerShdw"))
+        shdw.set("blurRad", _pt_to_emu(float(spec["blur"])))
+        shdw.set("dist", _pt_to_emu(float(spec["dist"])))
+        shdw.set("dir", str(int(round(float(spec["angle"]) % 360 * 60000))))
+        shdw.set("algn", "tl")
+        shdw.set("rotWithShape", "0")
+        clr = ET.SubElement(shdw, _a("srgbClr"))
+        clr.set("val", _clean_hex(str(spec["color"])) or "000000")
+        alpha = ET.SubElement(clr, _a("alpha"))
+        alpha.set("val", str(int(round(max(0.0, min(1.0, float(spec["alpha"]))) * 100000))))
 
     def _build_comments_xml(self) -> bytes:
         """Serialize ``doc.comments`` into ``word/comments.xml``."""

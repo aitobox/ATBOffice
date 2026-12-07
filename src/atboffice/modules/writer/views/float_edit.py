@@ -10,6 +10,7 @@ object's ``float_pr`` offsets (move) or ``width``/``height`` (resize) and relays
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,7 @@ from atboffice.modules.writer.models.drawing import AnchorHandle, drag_handle_re
 from atboffice.platform.cursors import get_safe_cursor
 
 HANDLE_PT = 3.5  # half size of a sizing handle, in points
+ROTATE_HANDLE_PT = 16.0  # distance of the green rotate handle above the top edge
 _HANDLES = (
     AnchorHandle.NW,
     AnchorHandle.N,
@@ -39,6 +41,7 @@ _CURSORS = {
     "s": Qt.CursorShape.SizeVerCursor,
     "e": Qt.CursorShape.SizeHorCursor,
     "w": Qt.CursorShape.SizeHorCursor,
+    "rot": Qt.CursorShape.CrossCursor,
 }
 
 
@@ -50,6 +53,7 @@ class FloatDrag:
     start: QPointF  # page points
     box: tuple[float, float, float, float]  # x, y, w, h at press
     current: QPointF | None = None
+    crop: bool = False  # crop mode: side/corner handles crop the picture
 
 
 def handle_points(x: float, y: float, w: float, h: float) -> dict[str, QPointF]:
@@ -65,24 +69,102 @@ def handle_points(x: float, y: float, w: float, h: float) -> dict[str, QPointF]:
     }
 
 
-def float_at(page: Any, pt: QPointF) -> Any | None:
-    """The top-most float box on ``page`` containing ``pt`` (page points)."""
+def inline_boxes(page: Any, geometry: Any = None) -> list[Any]:
+    """Page boxes of inline pictures, WordArt and shapes laid out in body text lines.
+
+    They are ``FloatBox`` objects with ``WrapMode.INLINE`` so selection, sizing handles
+    and object commands treat inline and floating objects alike (#514).
+    """
+    from atboffice.modules.writer.layout.portions import PortionType
+    from atboffice.modules.writer.layout.wrap import FloatBox
+    from atboffice.modules.writer.models.drawing import PictureItem, WrapDist, WrapMode, WrapSide
+    from atboffice.modules.writer.views.line_geometry import layout_metrics_geometry
+
+    geom = geometry or layout_metrics_geometry
+    out: list[Any] = []
+    for reg in getattr(page, "regions", ()):
+        for col in reg.columns:
+            for frag in col.fragments:
+                if frag.paragraph is None:
+                    continue
+                top = page.body_top + col.top + frag.top
+                left = page.body_left + col.left
+                for line in frag.lines:
+                    for po in line.portions:
+                        item = po.data
+                        if (
+                            po.type is not PortionType.GRAPHIC
+                            or po.width <= 0
+                            or not isinstance(item, PictureItem)
+                            or getattr(item, "float_pr", None) is not None
+                        ):
+                            continue
+                        x = left + line.indent_left + geom(line).offset_to_pt(po.char_offset)
+                        y = top + line.baseline - po.ascent
+                        out.append(
+                            FloatBox(
+                                x,
+                                y,
+                                po.width,
+                                po.ascent,
+                                WrapMode.INLINE,
+                                WrapSide.BOTH,
+                                WrapDist(),
+                                item=item,
+                            )
+                        )
+    return out
+
+
+def float_at(page: Any, pt: QPointF, geometry: Any = None) -> Any | None:
+    """The top-most float box (else inline object box) on ``page`` containing ``pt``."""
     boxes = [fb for fb in getattr(page, "float_boxes", []) if fb.item is not None]
     # Foreground boxes paint last, so they are hit first; behind-text boxes come after.
     for fb in sorted(boxes, key=lambda b: (not b.behind, b.z_index), reverse=True):
         if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
             return fb
-    return None
-
-
-def box_for_item(page: Any, item: Any) -> Any | None:
-    for fb in getattr(page, "float_boxes", []):
-        if fb.item is item:
+    for fb in inline_boxes(page, geometry):
+        if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
             return fb
     return None
 
 
+def can_edit_text(item: Any) -> bool:
+    """True for a text box or a closed, ungrouped shape that can hold typed text."""
+    kind = getattr(item, "t", "")
+    if kind == "textbox":
+        return True
+    if kind != "shape" or getattr(item, "children", None) or getattr(item, "image_part", None):
+        return False
+    from atboffice.modules.writer.views.shape_painter import OPEN_GEOMETRIES
+
+    return getattr(item, "geometry", "rect") not in OPEN_GEOMETRIES
+
+
+def box_for_item(page: Any, item: Any, geometry: Any = None) -> Any | None:
+    for fb in getattr(page, "float_boxes", []):
+        if fb.item is item:
+            return fb
+    if getattr(item, "float_pr", None) is None:
+        for fb in inline_boxes(page, geometry):
+            if fb.item is item:
+                return fb
+    return None
+
+
+def object_boxes(page: Any, geometry: Any = None) -> list[Any]:
+    """Every selectable object box on ``page``: floating first, then inline."""
+    return [*getattr(page, "float_boxes", []), *inline_boxes(page, geometry)]
+
+
+def rotate_point(x: float, y: float, w: float, h: float) -> QPointF:
+    return QPointF(x + w / 2, y - ROTATE_HANDLE_PT)
+
+
 def handle_at(fb: Any, pt: QPointF, tolerance: float) -> str | None:
+    rp = rotate_point(fb.x, fb.y, fb.w, fb.h)
+    if abs(rp.x() - pt.x()) <= tolerance and abs(rp.y() - pt.y()) <= tolerance:
+        return "rot"
     for name, hp in handle_points(fb.x, fb.y, fb.w, fb.h).items():
         if abs(hp.x() - pt.x()) <= tolerance and abs(hp.y() - pt.y()) <= tolerance:
             return name
@@ -104,6 +186,8 @@ def preview_box(drag: FloatDrag) -> tuple[float, float, float, float]:
     dy = drag.current.y() - drag.start.y()
     if drag.handle is None:
         return x + dx, y + dy, w, h
+    if drag.handle == "rot":
+        return drag.box
     if "e" in drag.handle:
         w += dx
     if "w" in drag.handle:
@@ -148,9 +232,47 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
     item = drag.item
     if drag.handle is None:
         apply_move(item, drag.box[0], drag.box[1], dx, dy)
+    elif drag.handle == "rot":
+        x, y, w, h = drag.box
+        angle = math.degrees(math.atan2(end.x() - (x + w / 2), (y + h / 2) - end.y()))
+        if lock_aspect:  # Shift snaps to 15 degrees, as in Word
+            angle = round(angle / 15.0) * 15.0
+        item.rotation = round(angle % 360.0, 1)
+    elif drag.crop and hasattr(item, "crop"):
+        apply_crop(item, drag.handle, dx, dy)
     else:
         drag_handle_resize(item, AnchorHandle(drag.handle), dx, dy, lock_aspect=lock_aspect)
     return True
+
+
+def apply_crop(item: Any, handle: str, dx: float, dy: float) -> None:
+    """Crop a picture by dragging ``handle`` (dx, dy points): the box shrinks with it."""
+    from atboffice.modules.writer.models.drawing import crop_object
+
+    crop = item.crop
+    vis_w = max(0.01, 1.0 - crop.left - crop.right)
+    vis_h = max(0.01, 1.0 - crop.top - crop.bottom)
+    w, h = max(1.0, float(item.width)), max(1.0, float(item.height))
+    left, top, right, bottom = crop.left, crop.top, crop.right, crop.bottom
+    if "w" in handle:
+        left += dx / w * vis_w
+    if "e" in handle:
+        right -= dx / w * vis_w
+    if "n" in handle:
+        top += dy / h * vis_h
+    if "s" in handle:
+        bottom -= dy / h * vis_h
+    crop_object(item, max(0.0, left), max(0.0, top), max(0.0, right), max(0.0, bottom))
+    new_vis_w = max(0.01, 1.0 - item.crop.left - item.crop.right)
+    new_vis_h = max(0.01, 1.0 - item.crop.top - item.crop.bottom)
+    item.width = round(w * new_vis_w / vis_w, 2)
+    item.height = round(h * new_vis_h / vis_h, 2)
+    fp = getattr(item, "float_pr", None)
+    if fp is not None:  # cropping from the left/top keeps the other edges in place
+        if "w" in handle:
+            fp.pos_h.offset = round(fp.pos_h.offset + (w - item.width), 2)
+        if "n" in handle:
+            fp.pos_v.offset = round(fp.pos_v.offset + (h - item.height), 2)
 
 
 def paint_selection(
@@ -159,6 +281,8 @@ def paint_selection(
     to_px: Any,
     box: tuple[float, float, float, float],
     dashed: bool = False,
+    rotate: bool = False,
+    crop: bool = False,
 ) -> None:
     """Selection frame with eight sizing handles (Word 2003 style)."""
     x, y, w, h = box
@@ -171,7 +295,13 @@ def paint_selection(
     painter.drawRect(rect)
     if not dashed:
         s = 3.5
-        painter.setBrush(QBrush(QColor(255, 255, 255)))
+        painter.setBrush(QBrush(QColor(0, 0, 0) if crop else QColor(255, 255, 255)))
         for hp in handle_points(rect.x(), rect.y(), rect.width(), rect.height()).values():
             painter.drawRect(QRectF(hp.x() - s, hp.y() - s, 2 * s, 2 * s))
+        if rotate:
+            top = QPointF(rect.center().x(), rect.top())
+            knob = QPointF(top.x(), top.y() - to_px(ROTATE_HANDLE_PT))
+            painter.drawLine(top, knob)
+            painter.setBrush(QBrush(QColor(0, 200, 0)))
+            painter.drawEllipse(knob, s + 0.5, s + 0.5)
     painter.restore()

@@ -169,7 +169,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             "fill",
             "#CFE0FB",
             "填充颜色",
-            lambda c: getattr(canvas, "set_float_fill_color", lambda _c: None)(c),
+            canvas.set_float_fill_color,
             parent,
         )
 
@@ -178,7 +178,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             "line",
             "#1D4F9E",
             "线条颜色",
-            lambda c: getattr(canvas, "set_float_line_color", lambda _c: None)(c),
+            canvas.set_float_line_color,
             parent,
         )
 

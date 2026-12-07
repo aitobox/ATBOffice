@@ -140,6 +140,7 @@ class WriterCanvasView(
         self._table_draw_start_cell: dict[str, Any] | None = None
         self._float_sel: tuple[int, Any] | None = None  # (page index, drawing item)
         self._float_drag: Any = None
+        self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
         self.hf_edit_kind: str | None = None  # header/footer being edited (body dimmed)
         self._resize_info: dict[str, Any] | None = None
         self._resize_guide_pos: QPoint | None = None

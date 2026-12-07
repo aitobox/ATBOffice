@@ -11,6 +11,7 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QRect,
+    QRectF,
     Qt,
 )
 from PySide6.QtGui import (
@@ -32,6 +33,7 @@ from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import (
     Paragraph,
+    Story,
     paras_between,
     plen,
     ptext,
@@ -45,6 +47,7 @@ from atboffice.modules.writer.views.caret_controller import (
     delete_range_in_paragraph,
     insert_text_in_paragraph,
 )
+from atboffice.modules.writer.views.float_edit import can_edit_text
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 
@@ -293,7 +296,10 @@ class CanvasInputMixin:
                 return
 
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-            if self._float_press(page_idx, pt_doc):
+            in_text = self._in_edited_shape(page_idx, pt_doc)
+            if not in_text and self.controller.drawing_owner() is not None:
+                self.controller.leave_drawing_story()
+            if not in_text and self._float_press(page_idx, pt_doc):
                 return
             self._commit_ime_if_composing()
             self.setFocus()
@@ -340,7 +346,9 @@ class CanvasInputMixin:
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-        if self._float_hover_cursor(pos_pt, page_idx=page_idx, pt_doc=pt_doc):
+        if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
+            pos_pt, page_idx=page_idx, pt_doc=pt_doc
+        ):
             return
 
         if self._is_dragging and (event.buttons() & Qt.MouseButton.LeftButton):
@@ -424,6 +432,13 @@ class CanvasInputMixin:
         pos_pt = self._event_pos(event)
         if event.button() == Qt.MouseButton.LeftButton:
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+            if self._in_edited_shape(page_idx, pt_doc):
+                self.controller.select_word_at(self.controller.canvas_to_pos(page_idx, pt_doc))
+                self.viewport().update()
+                return
+            fb = self._text_float_at(page_idx, pt_doc)
+            if fb is not None and self.edit_float_text(fb.item, pt_doc):
+                return
             kind = self.header_footer_zone(page_idx, pt_doc)
             if kind is not None:
                 self.enter_header_footer_mode(kind)
@@ -475,6 +490,8 @@ class CanvasInputMixin:
 
     def select_float(self, page_idx: int | None, item: Any | None) -> None:
         selected = item if item is not None and page_idx is not None else None
+        if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
+            self.crop_mode = False
         self._float_sel = (page_idx, item) if selected is not None else None
         self.viewport().update()
         sig = getattr(self, "float_selected", None)
@@ -491,7 +508,7 @@ class CanvasInputMixin:
         order = [page_idx] + [i for i in range(len(pages)) if i != page_idx]
         for idx in order:  # relayout may move the object to another page
             if 0 <= idx < len(pages):
-                fb = float_edit.box_for_item(pages[idx], item)
+                fb = float_edit.box_for_item(pages[idx], item, self._line_geometry)
                 if fb is not None:
                     return idx, fb
         # Undo/redo replaces Paragraph/item instances with deep copies; rebind by identity key.
@@ -501,7 +518,7 @@ class CanvasInputMixin:
             item_cls = type(item)
             for idx in order:
                 if 0 <= idx < len(pages):
-                    for fb in getattr(pages[idx], "float_boxes", ()):
+                    for fb in float_edit.object_boxes(pages[idx], self._line_geometry):
                         cand = fb.item
                         if (
                             type(cand) is item_cls
@@ -525,12 +542,17 @@ class CanvasInputMixin:
             if handle is not None:
                 fb = found[1]
                 self._float_drag = float_edit.FloatDrag(
-                    page_idx, fb.item, handle, QPointF(pt), (fb.x, fb.y, fb.w, fb.h)
+                    page_idx,
+                    fb.item,
+                    handle,
+                    QPointF(pt),
+                    (fb.x, fb.y, fb.w, fb.h),
+                    crop=self.crop_mode and handle != "rot",
                 )
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt)
-        if fb is None or getattr(fb.item, "float_pr", None) is None:
+        fb = float_edit.float_at(page, pt, self._line_geometry)
+        if fb is None:
             if self._float_sel is not None:
                 self.select_float(None, None)
             return False
@@ -578,8 +600,77 @@ class CanvasInputMixin:
         if key == Qt.Key.Key_Escape:
             self.select_float(None, None)
             return True
+        item = self.selected_float()
+        if item is not None and can_edit_text(item):
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
+                return self.edit_float_text(item)
+            text = event.text()
+            if (
+                text
+                and text.isprintable()
+                and not event.modifiers()
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+            ):
+                # Typing on a selected text box types into it, as in Word.
+                self.edit_float_text(item)
+                return False
         self.select_float(None, None)  # typing returns to the text
         return False
+
+    # ------------------------------------------------------------ shape text (#513)
+    def _in_edited_shape(self, page_idx: int, pt: QPointF) -> bool:
+        """True when ``pt`` lies on the shape whose text the caret is editing."""
+        owner = self.controller.drawing_owner()
+        if owner is None:
+            return False
+        frame = self.controller.drawing_frame(owner)
+        if frame is None or frame[0] != page_idx:
+            return False
+        fb = frame[1]
+        return QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt)
+
+    def _text_float_at(self, page_idx: int, pt: QPointF) -> Any | None:
+        from atboffice.modules.writer.views import float_edit
+
+        pages = self.pagination.pages
+        if not pages:
+            return None
+        fb = float_edit.float_at(pages[max(0, min(page_idx, len(pages) - 1))], pt)
+        if fb is None or getattr(fb.item, "float_pr", None) is None:
+            return None  # inline shapes have no text frame on the page to edit in
+        return fb if can_edit_text(fb.item) else None
+
+    def edit_float_text(self, item: Any, point_pt: QPointF | None = None) -> bool:
+        """Put the caret into the text of a shape or text box (double-click, Enter, F2)."""
+        if not can_edit_text(item) or getattr(item, "float_pr", None) is None:
+            return False
+        story = getattr(item, "story", None)
+        if story is None or not any(isinstance(b, Paragraph) for b in story.blocks):
+
+            def add_story() -> bool:
+                if item.story is None:
+                    item.story = Story(kind="textbox")
+                item.story.blocks.append(Paragraph())
+                return True
+
+            self.run_undoable(add_story, safe_tr("编辑文字"))
+        self.select_float(None, None)
+        self._commit_ime_if_composing()
+        self.setFocus()
+        entered = self.controller.enter_drawing_story(item, point_pt)
+        self.viewport().update()
+        return entered
+
+    def leave_float_text(self) -> bool:
+        """Esc while editing shape text: leave the text and select the shape."""
+        owner = self.controller.leave_drawing_story()
+        if owner is None:
+            return False
+        frame = self.controller.drawing_frame(owner)
+        if frame is not None:
+            self.select_float(frame[0], owner)
+        self.viewport().update()
+        return True
 
     def _float_hover_cursor(
         self,
@@ -602,9 +693,12 @@ class CanvasInputMixin:
                 self.viewport().setCursor(float_edit.cursor_for(handle))
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt)
-        if fb is not None and getattr(fb.item, "float_pr", None) is not None:
-            self.viewport().setCursor(float_edit.cursor_for(None))
+        fb = float_edit.float_at(page, pt, self._line_geometry)
+        if fb is not None:
+            inline = getattr(fb.item, "float_pr", None) is None
+            self.viewport().setCursor(
+                Qt.CursorShape.ArrowCursor if inline else float_edit.cursor_for(None)
+            )
             return True
         return False
 
@@ -796,6 +890,14 @@ class CanvasInputMixin:
                 return
         if event.key() == Qt.Key.Key_F7 and event.modifiers() == Qt.KeyboardModifier.NoModifier:
             self.open_spelling_dialog()
+            event.accept()
+            return
+
+        if (
+            event.key() == Qt.Key.Key_Escape
+            and self.controller.selection.is_collapsed
+            and self.leave_float_text()
+        ):
             event.accept()
             return
 

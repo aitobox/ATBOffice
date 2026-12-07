@@ -970,10 +970,13 @@ class CanvasPaintMixin:
         order_e: int,
         start_offset: int,
         end_offset: int,
+        story: Any = None,
     ) -> None:
         inf = info(self.doc, para.id)
         if not inf or "p" not in inf:
             return
+        if story is not None and inf.get("story") is not story:
+            return  # paragraph orders are per story: never highlight another story
         p_order = inf["p"]._o
         if p_order < order_s or p_order > order_e:
             return
@@ -1015,6 +1018,7 @@ class CanvasPaintMixin:
         inf_e = info(self.doc, end.para_id)
         order_s = inf_s["p"]._o if inf_s and "p" in inf_s else 0
         order_e = inf_e["p"]._o if inf_e and "p" in inf_e else 0
+        sel_story = inf_s.get("story") if inf_s else None
 
         from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
 
@@ -1040,6 +1044,7 @@ class CanvasPaintMixin:
                                     order_e,
                                     start.offset,
                                     end.offset,
+                                    sel_story,
                                 )
                         continue
                     self._paint_para_selection_lines(
@@ -1053,6 +1058,7 @@ class CanvasPaintMixin:
                         order_e,
                         start.offset,
                         end.offset,
+                        sel_story,
                     )
 
     def _paint_formatting_marks(

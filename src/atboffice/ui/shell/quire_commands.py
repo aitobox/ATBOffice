@@ -63,19 +63,19 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wa_shape_arch_down",
     "wa_shape_circle",
     "wa_wrap_mode",
+    "pic_color_mode",
+    "pic_line_style",
+    "pic_wrap_mode",
+    "draw_line_style",
+    "draw_dash_style",
+    "draw_arrow_style",
+    "draw_shadow_style",
 )
 
 # Commands of floating-object toolbars (Picture, Drawing, WordArt, wrapping) that are
 # not wired to canvas selection yet, so they stay disabled with OBJECT_REASON.
 OBJECT_COMMANDS: tuple[str, ...] = (
-    "pic_color_mode",
-    "pic_line_style",
-    "pic_wrap_mode",
-    "draw_arrow_style",
-    "draw_dash_style",
     "draw_group",
-    "draw_line_style",
-    "draw_shadow_style",
     "draw_ungroup",
     "selectObjects",
     "insertDiagram",
@@ -580,7 +580,30 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wrap_tight": lambda: canvas_object_commands.wrap_tight(canvas, status_cb=cmds._status),
         "wrap_behind": lambda: canvas_object_commands.wrap_behind(canvas, status_cb=cmds._status),
         "wrap_front": lambda: canvas_object_commands.wrap_front(canvas, status_cb=cmds._status),
-        "picRotate": lambda: canvas_object_commands.pic_rotate(canvas, status_cb=cmds._status),
+        # "Rotate Left 90°": counter-clockwise, as its label says (#514).
+        "picRotate": lambda: canvas_object_commands.pic_rotate(
+            canvas, -90.0, status_cb=cmds._status
+        ),
+        # Drop-down buttons of the Picture / Drawing toolbars apply their listed preset.
+        "pic_color_mode": lambda: canvas_object_commands.pic_set_color_mode(
+            canvas, "gray", status_cb=cmds._status
+        ),
+        "pic_line_style": lambda: canvas_object_commands.draw_line_weight(
+            canvas, 0.75, status_cb=cmds._status
+        ),
+        "pic_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
+        "draw_line_style": lambda: canvas_object_commands.draw_line_weight(
+            canvas, 0.75, status_cb=cmds._status
+        ),
+        "draw_dash_style": lambda: canvas_object_commands.draw_dash_style(
+            canvas, "dash", status_cb=cmds._status
+        ),
+        "draw_arrow_style": lambda: canvas_object_commands.draw_arrow_style(
+            canvas, "style1", status_cb=cmds._status
+        ),
+        "draw_shadow_style": lambda: canvas_object_commands.draw_shadow_style(
+            canvas, True, status_cb=cmds._status
+        ),
         "picCrop": lambda: canvas_object_commands.pic_crop(canvas, status_cb=cmds._status),
         "picReset": lambda: canvas_object_commands.pic_reset(canvas, status_cb=cmds._status),
         "picMoreBright": lambda: canvas_object_commands.pic_adjust_brightness(
@@ -659,6 +682,19 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         if spec is not None and spec.handler is None:
             spec.disabled_reason = safe_tr(OBJECT_REASON)
             reg.set_enabled(aid, False)
+
+    # Drawing toolbar colour pickers (#514)
+    from atboffice.ui.components.color_picker import ColorPickerButton
+
+    pickers = {
+        "Quire_DrawFillColor": canvas.set_float_fill_color,
+        "Quire_DrawLineColor": canvas.set_float_line_color,
+        "Quire_DrawFontColor": canvas.set_font_color,
+    }
+    for picker in window.findChildren(ColorPickerButton):
+        slot = pickers.get(picker.objectName())
+        if slot is not None:
+            picker.color_applied.connect(slot)
 
     # Toolbar widgets that were never connected
     for combo in window.findChildren(QComboBox):

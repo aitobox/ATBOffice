@@ -269,6 +269,18 @@ class CanvasEditingMixin:
         """Set font color (hex string or 'auto') for selection."""
         self.format_range(lambda r: setattr(r, "color", color))
 
+    def set_float_fill_color(self, color: str) -> bool:
+        """Fill the selected shape or text box (Drawing toolbar / ribbon picker)."""
+        from atboffice.modules.writer.views import canvas_object_commands
+
+        return canvas_object_commands.set_fill_color(self, color)
+
+    def set_float_line_color(self, color: str) -> bool:
+        """Set the outline colour of the selected object (Drawing toolbar / ribbon picker)."""
+        from atboffice.modules.writer.views import canvas_object_commands
+
+        return canvas_object_commands.set_line_color(self, color)
+
     def set_highlight_color(self, color: str | None) -> None:
         """Highlight the selection with a Word highlight colour; ``None``/"none" removes it.
 

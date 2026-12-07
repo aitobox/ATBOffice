@@ -477,6 +477,121 @@ class CaretController(QObject):
         inf = info(self.doc, pid)
         return inf["p"] if inf and "p" in inf else None
 
+    def _story_paras(self, pid: int) -> list[Paragraph]:
+        """Paragraphs of the story holding paragraph ``pid``, in reading order."""
+        inf = info(self.doc, pid)
+        story = inf.get("story") if inf else None
+        return story.paras if story is not None else all_paragraphs(self.doc)
+
+    # -----------------------------------------------------------------------
+    # Shape / text box stories (#513)
+    # -----------------------------------------------------------------------
+
+    def drawing_owner(self, pos: DocPos | None = None) -> Any | None:
+        """The shape or text box whose story holds ``pos`` (default: the caret), else None."""
+        inf = info(self.doc, (pos or self.pos).para_id)
+        return inf.get("owner") if inf else None
+
+    def drawing_frame(self, owner: Any) -> tuple[int, Any] | None:
+        """``(page_index, float_box)`` of the page box ``owner`` is laid out in."""
+        pages = self.pagination.pages if self.pagination else []
+        for idx, page in enumerate(pages):
+            for fb in getattr(page, "float_boxes", ()):
+                if fb.item is owner:
+                    return idx, fb
+        return None
+
+    def _drawing_text_blocks(self, owner: Any) -> list[Any]:
+        from atboffice.modules.writer.views.shape_painter import layout_shape_text, shape_view
+
+        return layout_shape_text(shape_view(owner), self.doc)
+
+    def drawing_lines(self, owner: Any, fb: Any) -> Iterator[tuple[Paragraph, Any, float, float]]:
+        """``(paragraph, line, line_left_pt, line_top_pt)`` for the text laid out in ``owner``."""
+        for tb in self._drawing_text_blocks(owner):
+            if tb.kind == "line":
+                if tb.para is not None:
+                    yield tb.para, tb.layout, fb.x + tb.x, fb.y + tb.y
+            elif tb.kind == "table":
+                for para, playout, p_top, cell_x in iter_table_paragraphs(
+                    tb.layout, fb.x + tb.x, fb.y + tb.y
+                ):
+                    for line in playout.lines:
+                        yield para, line, cell_x + line.indent_left, p_top + line.top
+
+    def _drawing_pos_to_canvas(self, owner: Any, pos: DocPos) -> tuple[int, QPointF, float] | None:
+        frame = self.drawing_frame(owner)
+        if frame is None:
+            return None
+        page_idx, fb = frame
+        fallback: tuple[int, QPointF, float] | None = None
+        for para, line, x0, y in self.drawing_lines(owner, fb):
+            if para.id != pos.para_id:
+                continue
+            h = max(line.height, 14.0)
+            if not line.portions:
+                return page_idx, QPointF(x0, y), h
+            l_start = line.portions[0].char_offset
+            l_end = line.portions[-1].char_offset + line.portions[-1].length
+            x = x0 + self.line_geometry(line).offset_to_pt(pos.offset)
+            if l_start <= pos.offset <= l_end:
+                return page_idx, QPointF(x, y), h
+            fallback = (page_idx, QPointF(x, y), h)
+        if fallback is not None:
+            return fallback
+        return page_idx, QPointF(fb.x + 7.2, fb.y + 3.6), 14.0
+
+    def _drawing_canvas_to_pos(self, owner: Any, fb: Any, point_pt: QPointF) -> DocPos:
+        best: tuple[Paragraph, Any, float] | None = None
+        best_dy = float("inf")
+        ty = point_pt.y()
+        for para, line, x0, y in self.drawing_lines(owner, fb):
+            bottom = y + max(line.height, 14.0)
+            dy = 0.0 if y <= ty <= bottom else min(abs(ty - y), abs(ty - bottom))
+            if dy < best_dy:
+                best_dy, best = dy, (para, line, x0)
+                if dy == 0.0:
+                    break
+        if best is None:
+            first = next((b for b in owner.story.blocks if isinstance(b, Paragraph)), None)
+            return DocPos(first.id if first else self.pos.para_id, 0)
+        para, line, x0 = best
+        if not line.portions:
+            return DocPos(para.id, 0)
+        return DocPos(para.id, self.line_geometry(line).pt_to_offset(point_pt.x() - x0))
+
+    def enter_drawing_story(self, owner: Any, point_pt: QPointF | None = None) -> bool:
+        """Place the caret in ``owner``'s story: at ``point_pt`` (page points) or its end."""
+        story = getattr(owner, "story", None)
+        paras = [b for b in story.blocks if isinstance(b, Paragraph)] if story else []
+        if not paras:
+            return False
+        frame = self.drawing_frame(owner)
+        if point_pt is not None and frame is not None:
+            pos = self._drawing_canvas_to_pos(owner, frame[1], point_pt)
+        else:
+            pos = DocPos(paras[-1].id, plen(paras[-1]))
+        self.set_pos(pos)
+        return True
+
+    def leave_drawing_story(self) -> Any | None:
+        """Move the caret out of a shape story to the shape's anchor; return the shape."""
+        owner = self.drawing_owner()
+        if owner is None:
+            return None
+        for entry in list(self.doc._idx.values()):
+            para = entry["p"]
+            offset = 0
+            for run in para.runs:
+                if run is owner:
+                    self.set_pos(DocPos(para.id, offset))
+                    return owner
+                offset += ilen(run)
+        first_p = self._first_paragraph()
+        if first_p is not None:
+            self.set_pos(DocPos(first_p.id, 0))
+        return owner
+
     def _ensure_valid_pos(self) -> None:
         p = self._paragraph_by_id(self.pos.para_id)
         if not p:
@@ -513,6 +628,12 @@ class CaretController(QObject):
         """Convert a document position to page index, page point (pt), and caret height (pt)."""
         if not self.pagination or not self.pagination.pages:
             return 0, QPointF(90.0, 72.0), 15.6
+
+        owner = self.drawing_owner(pos)
+        if owner is not None:
+            in_shape = self._drawing_pos_to_canvas(owner, pos)
+            if in_shape is not None:
+                return in_shape
 
         target_pid = pos.para_id
         target_off = pos.offset
@@ -614,6 +735,13 @@ class CaretController(QObject):
 
         clamped_page = max(0, min(page_idx, len(self.pagination.pages) - 1))
         page = self.pagination.pages[clamped_page]
+
+        # While editing a shape's text, hit-testing on its page stays inside that story.
+        owner = self.drawing_owner()
+        if owner is not None:
+            frame = self.drawing_frame(owner)
+            if frame is not None and frame[0] == clamped_page:
+                return self._drawing_canvas_to_pos(owner, frame[1], point_pt)
 
         # Find closest fragment on this single page by vertical position (single pass)
         target_y = point_pt.y()
@@ -827,9 +955,10 @@ class CaretController(QObject):
         self.caret_changed.emit()
 
     def select_all(self) -> None:
-        """Select all text in document."""
-        first_p = self._first_paragraph()
-        last_p = self._last_paragraph()
+        """Select all text in the caret's story (the body, or a shape / header story)."""
+        paras = self._story_paras(self.pos.para_id)
+        first_p = paras[0] if paras else None
+        last_p = paras[-1] if paras else None
         if not first_p or not last_p:
             return
         self.pending_r_pr = None
@@ -853,7 +982,7 @@ class CaretController(QObject):
             # Move to end of previous paragraph
             inf = info(self.doc, self.pos.para_id)
             if inf and "p" in inf:
-                paras = all_paragraphs(self.doc)
+                paras = self._story_paras(self.pos.para_id)
                 idx = inf["p"]._o
                 if idx > 0:
                     prev_p = paras[idx - 1]
@@ -876,7 +1005,7 @@ class CaretController(QObject):
             # Move to start of next paragraph
             inf = info(self.doc, self.pos.para_id)
             if inf and "p" in inf:
-                paras = all_paragraphs(self.doc)
+                paras = self._story_paras(self.pos.para_id)
                 idx = inf["p"]._o
                 if idx + 1 < len(paras):
                     next_p = paras[idx + 1]
@@ -925,7 +1054,7 @@ class CaretController(QObject):
         if pos.offset == 0:
             inf = info(self.doc, p.id)
             if inf and "p" in inf:
-                paras = all_paragraphs(self.doc)
+                paras = self._story_paras(p.id)
                 idx = inf["p"]._o
                 if idx > 0:
                     prev_p = paras[idx - 1]
@@ -946,7 +1075,7 @@ class CaretController(QObject):
         if pos.offset >= len(txt):
             inf = info(self.doc, p.id)
             if inf and "p" in inf:
-                paras = all_paragraphs(self.doc)
+                paras = self._story_paras(p.id)
                 idx = inf["p"]._o
                 if idx + 1 < len(paras):
                     next_p = paras[idx + 1]
@@ -999,14 +1128,16 @@ class CaretController(QObject):
         self.set_pos(new_pos, extend_selection=extend)
 
     def move_doc_start(self, extend: bool = False) -> None:
-        """Move caret to start of document."""
-        first_p = self._first_paragraph()
+        """Move caret to start of the caret's story."""
+        paras = self._story_paras(self.pos.para_id)
+        first_p = paras[0] if paras else None
         if first_p:
             self.set_pos(DocPos(first_p.id, 0), extend_selection=extend)
 
     def move_doc_end(self, extend: bool = False) -> None:
-        """Move caret to end of document."""
-        last_p = self._last_paragraph()
+        """Move caret to end of the caret's story."""
+        paras = self._story_paras(self.pos.para_id)
+        last_p = paras[-1] if paras else None
         if last_p:
             self.set_pos(DocPos(last_p.id, plen(last_p)), extend_selection=extend)
 
@@ -1061,7 +1192,7 @@ class CaretController(QObject):
 
             inf_s = info(self.doc, p_start.id)
             inf_e = info(self.doc, p_end.id)
-            paras = all_paragraphs(self.doc)
+            paras = self._story_paras(p_start.id)
             idx_s = p_start._o
             idx_e = p_end._o
 
@@ -1317,7 +1448,7 @@ class CaretController(QObject):
             inf = info(self.doc, p.id)
             if not inf or "p" not in inf:
                 return
-            paras = all_paragraphs(self.doc)
+            paras = self._story_paras(p.id)
             idx = inf["p"]._o
             if idx > 0:
                 prev_p = paras[idx - 1]
@@ -1357,7 +1488,7 @@ class CaretController(QObject):
             inf = info(self.doc, p.id)
             if not inf or "p" not in inf:
                 return
-            paras = all_paragraphs(self.doc)
+            paras = self._story_paras(p.id)
             idx = inf["p"]._o
             if idx + 1 < len(paras):
                 next_p = paras[idx + 1]
@@ -1440,6 +1571,8 @@ class CaretController(QObject):
                 or (dirty_para_ids and any(pid not in idx for pid in dirty_para_ids))
             ):
                 reindex(self.doc)
+        if self._refresh_drawing_text(dirty_para_ids, structural):
+            return
 
         prev_pagination = self.pagination
         if (
@@ -1472,6 +1605,36 @@ class CaretController(QObject):
         self.document_modified.emit()
         self.selection_changed.emit()
         self.caret_changed.emit()
+
+    def _refresh_drawing_text(self, dirty_para_ids: set[int] | None, structural: bool) -> bool:
+        """Re-lay out shape text after an edit; True when the page layout is unaffected.
+
+        Text inside a floating shape never moves body text, so a plain typing edit there
+        only drops the shape's cached text layout instead of repaginating the document.
+        """
+        from atboffice.modules.writer.views.shape_painter import invalidate_shape_text
+
+        touched = [self.drawing_owner(DocPos(pid, 0)) for pid in dirty_para_ids or ()]
+        caret_owner = self.drawing_owner()
+        for owner in [*touched, caret_owner]:
+            if owner is not None:
+                invalidate_shape_text(owner)
+                owner._story_edited = True
+        if structural:
+            from atboffice.modules.writer.models.document import drawing_stories
+
+            for owner, _story in drawing_stories(self.doc):
+                invalidate_shape_text(owner)
+            return False
+        if not touched or any(owner is None for owner in touched):
+            return False
+        if any(self.drawing_frame(owner) is None for owner in touched):
+            return False
+        self._restart_blink()
+        self.document_modified.emit()
+        self.selection_changed.emit()
+        self.caret_changed.emit()
+        return True
 
     def handle_key_event(self, event: QKeyEvent) -> bool:
         """Process keyboard navigation and editing shortcuts."""

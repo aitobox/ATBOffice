@@ -423,7 +423,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wa_insert", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
-        self.action_registry.set_handler("wordartEdit", self.open_wordart_gallery)
+        self.action_registry.set_handler("wordartEdit", self.edit_selected_wordart)
 
         # Standard toolbar dropdowns
         self.action_registry.set_handler("tb_table_drop", lambda: canvas.insert_table(2, 2))
@@ -1874,6 +1874,20 @@ class QuireWindow(BaseOfficeWindow):
         self.notify_selection_context(ctx_kind)
         self._sync_object_action_states(item is not None)
         self._sync_toolbar_states()
+
+    def edit_selected_wordart(self) -> bool:
+        """Edit WordArt Text: edit the selected WordArt in place, else open the gallery."""
+        canvas = self.writer_view.canvas_view
+        item = canvas.selected_float()
+        raw = getattr(item, "raw_data", None) if item is not None else None
+        if isinstance(raw, dict) and isinstance(raw.get("wordart_spec"), dict):
+            from atboffice.modules.writer.views.canvas_object_commands import wa_format
+
+            ok = wa_format(canvas, parent=self)
+            if ok:
+                self.set_modified(True)
+            return ok
+        return bool(self.open_wordart_gallery())
 
     def _sync_object_action_states(self, has_float: bool | None = None) -> None:
         """Enable or disable float-scoped object commands based on canvas float selection."""
