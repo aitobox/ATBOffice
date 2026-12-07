@@ -664,34 +664,19 @@ class CanvasObjectPaintMixin:
         painter.setPen(sep_pen)
         painter.drawLine(QPointF(sep_x, sep_y), QPointF(sep_x + sep_w, sep_y))
 
-        # 2. Footnote paragraph fragments
+        # 2. Footnote paragraphs with the same text painting as the body (colours,
+        # decorations, tabs, inline graphics) (#519)
         for frag in fn_area.fragments:
             frag_top = fn_area.y + frag.top
             for line in frag.lines:
-                line_y = frag_top + line.top
-                cur_x = page.body_left + line.indent_left
-                for po in line.portions:
-                    po_w = po.width
-                    if po.type == PortionType.TEXT and po.text:
-                        font_family = po.font_family or "Times New Roman"
-                        font_size_pt = po.font_size or 10.0
-                        font, _fm = self._get_font_and_metrics(
-                            font_family,
-                            font_size_pt,
-                            bool(getattr(po, "bold", False)),
-                            bool(getattr(po, "italic", False)),
-                        )
-                        painter.setFont(font)
-
-                        x_px = page_rect.left() + self.pt_to_px(cur_x)
-                        y_px = page_rect.top() + self.pt_to_px(line_y)
-                        baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
-
-                        painter.setPen(QPen(QColor(0, 0, 0)))
-                        painter.drawText(
-                            QPointF(x_px, baseline_px - self.pt_to_px(po.baseline_shift)), po.text
-                        )
-                    cur_x += po_w
+                self._paint_line_portions(
+                    painter,
+                    page_rect,
+                    line,
+                    page.body_left + line.indent_left,
+                    frag_top + line.top,
+                    check_spell=False,
+                )
 
     def _paint_table_layout(
         self,

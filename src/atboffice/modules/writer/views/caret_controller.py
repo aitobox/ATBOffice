@@ -658,6 +658,35 @@ class CaretController(QObject):
             for line in frag.lines:
                 yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
 
+    def note_story(self, pos: DocPos | None = None) -> Any | None:
+        """The footnote story holding ``pos`` (default: the caret), else None (#519)."""
+        inf = info(self.doc, (pos or self.pos).para_id)
+        story = inf.get("story") if inf else None
+        if story is None or inf.get("owner") is not None:
+            return None
+        return story if any(story is s for s in self.doc.fn.values()) else None
+
+    def footnote_lines(self, page: Any) -> Iterator[tuple[Paragraph, Any, float, float]]:
+        """``(paragraph, line, left, top)`` of the footnotes laid out at the foot of ``page``."""
+        area = getattr(page, "footnote_area", None)
+        if area is None:
+            return
+        for frag in area.fragments:
+            if frag.paragraph is None:
+                continue
+            top = area.y + frag.top
+            for line in frag.lines:
+                yield frag.paragraph, line, page.body_left + line.indent_left, top + line.top
+
+    def _footnote_page(self, para_id: int) -> int | None:
+        for idx, page in enumerate(self.pagination.pages if self.pagination else []):
+            area = getattr(page, "footnote_area", None)
+            if area is not None and any(
+                f.paragraph is not None and f.paragraph.id == para_id for f in area.fragments
+            ):
+                return idx
+        return None
+
     def _lines_pos_to_canvas(
         self, page_idx: int, lines: Iterator[tuple[Paragraph, Any, float, float]], pos: DocPos
     ) -> tuple[int, QPointF, float] | None:
@@ -801,6 +830,14 @@ class CaretController(QObject):
             in_shape = self._drawing_pos_to_canvas(owner, pos)
             if in_shape is not None:
                 return in_shape
+        if self.note_story(pos) is not None:
+            fn_page = self._footnote_page(pos.para_id)
+            if fn_page is not None:
+                found = self._lines_pos_to_canvas(
+                    fn_page, self.footnote_lines(self.pagination.pages[fn_page]), pos
+                )
+                if found is not None:
+                    return found
         hf_story = self.hf_story(pos)
         if hf_story is not None:
             frame = self.hf_frame(hf_story)
@@ -918,6 +955,17 @@ class CaretController(QObject):
             if frame is not None and frame[0] == clamped_page:
                 return self._drawing_canvas_to_pos(owner, frame[1], point_pt)
 
+        # The footnote area at the foot of the page, and editing inside a footnote (#519).
+        area = getattr(page, "footnote_area", None)
+        if (
+            area is not None
+            and area.fragments
+            and (point_pt.y() >= area.y or self.note_story() is not None)
+        ):
+            found = self._lines_canvas_to_pos(self.footnote_lines(page), point_pt)
+            if found is not None:
+                return found
+
         # While editing a header / footer, hit-testing stays in that page's header / footer.
         hf_story = self.hf_story()
         if hf_story is not None:
@@ -934,31 +982,48 @@ class CaretController(QObject):
                     self.hf_page = clamped_page
                     return found
 
-        # Find closest fragment on this single page by vertical position (single pass)
+        # The region under the point, then the column under it by X (#519), then the
+        # closest fragment of that column by vertical position.
         target_y = point_pt.y()
+        target_x = point_pt.x()
         best_col: ColumnFrame | None = None
         best_frag: PageFragment | None = None
         min_y_dist = float("inf")
-        found_exact = False
 
-        for reg in page.regions:
-            for col in reg.columns:
+        def _region_dist(reg: Any) -> float:
+            top = page.body_top + reg.top
+            bottom = top + reg.height
+            return (
+                0.0
+                if top <= target_y <= bottom
+                else min(abs(target_y - top), abs(target_y - bottom))
+            )
+
+        def _col_dist(col: ColumnFrame) -> float:
+            left = page.body_left + col.left
+            right = left + col.width
+            return (
+                0.0
+                if left <= target_x <= right
+                else min(abs(target_x - left), abs(target_x - right))
+            )
+
+        regions = sorted(
+            (r for r in page.regions if any(c.fragments for c in r.columns)), key=_region_dist
+        )
+        for reg in regions[:1]:
+            for col in sorted((c for c in reg.columns if c.fragments), key=_col_dist)[:1]:
                 col_base_y = page.body_top + col.top
                 for frag in col.fragments:
                     f_top = col_base_y + frag.top
                     f_bottom = f_top + frag.height
                     if f_top <= target_y <= f_bottom:
                         best_col, best_frag = col, frag
-                        found_exact = True
                         break
                     dist = min(abs(target_y - f_top), abs(target_y - f_bottom))
                     if dist < min_y_dist:
                         min_y_dist = dist
                         best_col, best_frag = col, frag
-                if found_exact:
-                    break
-            if found_exact:
-                break
 
         if best_col is None or best_frag is None:
             first_p = self._first_paragraph()

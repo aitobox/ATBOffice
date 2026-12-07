@@ -287,6 +287,19 @@ class CanvasEditingMixin:
         """Set font color (hex string or 'auto') for selection."""
         self.format_range(lambda r: setattr(r, "color", color))
 
+    def update_fields(self, all_fields: bool = False) -> int:
+        """F9: update the fields in the selection (or every field) as one undo step."""
+        from atboffice.modules.writer.views import doc_actions
+
+        count = [0]
+
+        def run() -> bool:
+            count[0] = doc_actions.update_fields(self, all_fields)
+            return count[0] > 0
+
+        self.run_undoable(run, safe_tr("更新域"))
+        return count[0]
+
     def set_float_fill_color(self, color: str) -> bool:
         """Fill the selected shape or text box (Drawing toolbar / ribbon picker)."""
         from atboffice.modules.writer.views import canvas_object_commands

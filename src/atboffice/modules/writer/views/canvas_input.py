@@ -954,6 +954,10 @@ class CanvasInputMixin:
             self.open_spelling_dialog()
             event.accept()
             return
+        if event.key() == Qt.Key.Key_F9 and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            self.update_fields()  # Update Field (#519)
+            event.accept()
+            return
 
         if (
             event.key() == Qt.Key.Key_Escape

@@ -1027,8 +1027,8 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_cross_ref_dialog(self) -> CrossRefDialog:
-        dlg = CrossRefDialog(self)
         canvas = self.writer_view.canvas_view
+        dlg = CrossRefDialog(self, doc=canvas.doc)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(
                 lambda: doc_actions.insert_cross_reference(canvas, dlg.get_cross_ref_data())
