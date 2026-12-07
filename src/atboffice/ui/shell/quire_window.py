@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +69,8 @@ from atboffice.ui.shell.quire_toolbars import (
     build_quire_toolbars,
     retranslate_quire_toolbars,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _document_plain_text(doc: Any) -> str:
@@ -2343,20 +2346,28 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.models.drawing import PictureItem
 
         name = f"WordArt: {str(spec.get('text', 'WordArt'))[:20]}"
+        canvas = self.writer_view.canvas_view
+
+        def pictures() -> list[PictureItem]:
+            return [
+                it for p in canvas.doc.main.paras for it in p.runs if isinstance(it, PictureItem)
+            ]
+
+        before = {id(pic) for pic in pictures()}
         ok = self.insert_image_bytes(data, "png", name)
         if not ok:
             return False
-        canvas = self.writer_view.canvas_view
+        new_pics = [pic for pic in pictures() if id(pic) not in before]
+        if len(new_pics) != 1:
+            logger.warning("WordArt insert: expected one new picture, found %d", len(new_pics))
+            return True
+        pic = new_pics[0]
         w_pt, h_pt = wordart_box(spec)
-        for p in reversed(canvas.doc.main.paras):
-            pic = next((it for it in reversed(p.runs) if isinstance(it, PictureItem)), None)
-            if pic is not None:
-                pic.width = w_pt
-                pic.height = h_pt
-                pic.raw_data["wordart_spec"] = spec
-                pic.raw_data["is_wordart"] = True
-                canvas.refresh_layout()
-                break
+        pic.width = w_pt
+        pic.height = h_pt
+        pic.raw_data["wordart_spec"] = spec
+        pic.raw_data["is_wordart"] = True
+        canvas.refresh_layout()
         return True
 
     def insert_image_bytes(self, data: bytes, ext: str = "png", name: str = "") -> bool:
