@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from atboffice.modules.presentation.io.alternate_content import render_preserved
+from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
 from atboffice.modules.presentation.io.writer_text import text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
@@ -324,7 +325,17 @@ def shape_to_xml(
     preserved = render_preserved(shape, id_resolver, media_resolver)
     if preserved is not None:
         return preserved
+    xml = _shape_body_to_xml(shape, id_resolver, design, media_resolver, lang)
+    return decorate_cnvpr(xml, shape, media_resolver)
 
+
+def _shape_body_to_xml(
+    shape: Shape,
+    id_resolver: Callable[[str], str],
+    design: DesignTemplate | None,
+    media_resolver: Callable[[str], str] | None,
+    lang: str,
+) -> str:
     shape_id = id_resolver(shape.id)
 
     # 0. SmartArt Diagram GraphicFrame
@@ -404,14 +415,12 @@ def shape_to_xml(
     if shape.is_connector and (shape.cxn_start or shape.cxn_end or is_named_conn):
         c_nv_pr = non_visual_properties_to_xml(shape_id, shape)
         cxn_tags = []
-        if shape.cxn_start:
-            s_id = escape_xml(str(shape.cxn_start.get("id", "")))
-            s_idx = shape.cxn_start.get("idx", 0)
-            cxn_tags.append(f'<a:stCxn id="{s_id}" idx="{s_idx}"/>')
-        if shape.cxn_end:
-            e_id = escape_xml(str(shape.cxn_end.get("id", "")))
-            e_idx = shape.cxn_end.get("idx", 0)
-            cxn_tags.append(f'<a:endCxn id="{e_id}" idx="{e_idx}"/>')
+        for tag, end in (("a:stCxn", shape.cxn_start), ("a:endCxn", shape.cxn_end)):
+            if end and end.get("id") not in (None, ""):
+                # Connection targets are the numeric cNvPr ids of the shapes on this slide.
+                num_id = id_resolver(str(end["id"]))
+                idx = int(end.get("idx", 0) or 0)
+                cxn_tags.append(f'<{tag} id="{num_id}" idx="{idx}"/>')
         c_nv_cxn_pr = f"<p:cNvCxnSpPr>{''.join(cxn_tags)}</p:cNvCxnSpPr>"
         nv_cxn_sp_pr = f"<p:nvCxnSpPr>{c_nv_pr}{c_nv_cxn_pr}<p:nvPr/></p:nvCxnSpPr>"
         sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")

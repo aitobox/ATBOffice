@@ -54,6 +54,7 @@ from atboffice.modules.presentation.io.pptx_common import (  # noqa: F401  re-ex
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.io.pptx_links import resolve_slide_jumps
 from atboffice.modules.presentation.io.pptx_shape_parser import PptxShapeParserMixin
 from atboffice.modules.presentation.io.pptx_slide_extras import PptxSlideExtrasMixin
 from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
@@ -223,6 +224,12 @@ class PptxReader(
                         slide._original_state = slide.to_dict()
                         pres.slides.append(slide)
                         slide_part_map[slide.id] = slide_path
+
+        part_to_id = {part: sid for sid, part in slide_part_map.items()}
+        resolve_slide_jumps(pres.slides, part_to_id)
+        for slide in pres.slides:
+            if getattr(slide, "_original_state", None) is not None:
+                slide._original_state = slide.to_dict()
 
         # If presentation had zero slides, create default slide
         if not pres.slides:
@@ -591,6 +598,9 @@ class PptxReader(
                 slide.bg = copy.deepcopy(layout_info.bg)
             elif layout_info and layout_info.master and layout_info.master.bg:
                 slide.bg = copy.deepcopy(layout_info.master.bg)
+            if slide.bg is not None:
+                # Shown for rendering, but owned by the layout/master: not written back.
+                slide._inherited_bg = slide.bg.to_dict()
 
         if c_sld is not None:
             sp_tree = _get_child(c_sld, "spTree")

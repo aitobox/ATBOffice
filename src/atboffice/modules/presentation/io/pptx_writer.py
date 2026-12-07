@@ -65,6 +65,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_DIAGRAM_LAYOUT,
     REL_DIAGRAM_STYLE,
     REL_HANDOUT_MASTER,
+    REL_HYPERLINK,
     REL_IMAGE,
     REL_MEDIA,
     REL_NOTES_MASTER,
@@ -118,6 +119,7 @@ class PptxWriter:
         self._chart_counter = 1
         self._diagram_counter = 0
         self._created_notes_master = False
+        self._slide_parts: dict[str, str] = {}
 
     def _resolve_main_content_type(self) -> str:
         if self.format == "ppsx":
@@ -246,6 +248,9 @@ class PptxWriter:
                 REL_HANDOUT_MASTER, "handoutMasters/handoutMaster1.xml"
             )
 
+        self._slide_parts = {
+            s.id: f"ppt/slides/slide{i}.xml" for i, s in enumerate(self.pres.slides, start=1)
+        }
         for i, slide in enumerate(self.pres.slides, start=1):
             slide_part = f"ppt/slides/slide{i}.xml"
             s_rels = RelationshipBuilder()
@@ -424,10 +429,15 @@ class PptxWriter:
     def _make_media_resolver(
         self, slide: Slide, slide_part: str, slide_rels: RelationshipBuilder
     ) -> Callable[[str], str]:
-        """Resolver that writes media, chart and diagram parts for one slide."""
+        """Resolver that writes media, chart, diagram and hyperlink parts for one slide."""
+        link_cache: dict[str, str] = {}
         media_cache: dict[str, dict[str, str]] = {}
 
         def media_resolver(media_key: str) -> str:
+            if media_key.startswith(("hlink:", "sldjump:")):
+                if media_key not in link_cache:
+                    link_cache[media_key] = self._link_rel(media_key, slide_rels)
+                return link_cache[media_key]
             if media_key.startswith(("media_poster:", "media_p14:", "media_file:")):
                 prefix, shape_id = media_key.split(":", 1)
                 if shape_id not in media_cache:
@@ -632,6 +642,16 @@ class PptxWriter:
 
         return media_resolver
 
+    def _link_rel(self, key: str, slide_rels: RelationshipBuilder) -> str:
+        """Relationship for an ``hlink:<url>`` or ``sldjump:<slide id|part:name>`` key."""
+        if key.startswith("hlink:"):
+            return slide_rels.add(REL_HYPERLINK, key[6:], target_mode="External")
+        ref = key[len("sldjump:") :]
+        part = ref[5:] if ref.startswith("part:") else self._slide_parts.get(ref, "")
+        if not part:
+            return ""
+        return slide_rels.add(REL_SLIDE, f"../slides/{posixpath.basename(part)}")
+
     def _seed_part_counters(self) -> None:
         """Start new media/chart/diagram part numbers above those already in the package.
 
@@ -765,6 +785,13 @@ class PptxWriter:
                 num_str = p[len("ppt/slides/slide") : -4]
                 if num_str.isdigit():
                     max_slide_num = max(max_slide_num, int(num_str))
+
+        # Name every slide part first so links can jump to slides written later.
+        for slide in self.pres.slides:
+            if not slide_part_map.get(slide.id):
+                max_slide_num += 1
+                slide_part_map[slide.id] = f"ppt/slides/slide{max_slide_num}.xml"
+        self._slide_parts = dict(slide_part_map)
 
         # Check each slide in presentation
         for slide in self.pres.slides:

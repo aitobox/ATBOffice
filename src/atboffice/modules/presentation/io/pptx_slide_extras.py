@@ -261,10 +261,14 @@ class PptxSlideExtrasMixin:
                 eff = EMPH_MAP.get(pid, "growShrink")
             elif cls == "path":
                 eff = "custom"
+                motion = next((c for c in ctn.iter() if _local_tag(c.tag) == "animMotion"), None)
+                path_pts = _parse_motion_path(_get_attr(motion, "path", "") or "")
             else:
                 eff = "fade"
 
             by = "para" if para_idx is not None else "all"
+            if cls != "path":
+                path_pts = []
 
             anim = Animation(
                 id=f"a_{uuid.uuid4().hex[:6]}",
@@ -277,6 +281,7 @@ class PptxSlideExtrasMixin:
                 delay=delay,
                 by=by,
                 para=para_idx,
+                pts=path_pts,
             )
             animations.append(anim)
 
@@ -582,3 +587,20 @@ class PptxSlideExtrasMixin:
                     LoadWarning(scope="comments", location=part_path, message=str(exc))
                 )
                 continue
+
+
+def _parse_motion_path(path: str) -> list[list[float]]:
+    """Points of a DrawingML motion path (``M x y L x y ... E``)."""
+    pts: list[list[float]] = []
+    tokens = path.replace(",", " ").split()
+    i = 0
+    while i < len(tokens):
+        if tokens[i] in ("M", "L") and i + 2 < len(tokens):
+            try:
+                pts.append([float(tokens[i + 1]), float(tokens[i + 2])])
+            except ValueError:
+                pass
+            i += 3
+        else:
+            i += 1
+    return pts
