@@ -2796,6 +2796,17 @@ class DocxReader:
                     tbl_bds_elem = child
                 elif local == "tblInd" and tbl_ind_elem is None:
                     tbl_ind_elem = child
+                elif local == "tblCellSpacing":
+                    spacing = _local_attrs(child)
+                    if spacing.get("type", "dxa") == "dxa":
+                        try:
+                            tbl_pr.cell_spacing = float(spacing.get("w", "0") or 0) / 20.0
+                        except ValueError:
+                            tbl_pr.cell_spacing = 0.0
+                elif local == "tblLayout":
+                    tbl_pr.layout = (
+                        "fixed" if _local_attrs(child).get("type") == "fixed" else "autofit"
+                    )
                 elif local == "shd" and tbl_shd_elem is None:
                     tbl_shd_elem = child
                 elif local == "tblLook" and tbl_look_elem is None:

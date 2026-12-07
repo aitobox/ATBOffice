@@ -481,6 +481,8 @@ class TableProperties:
         default_factory=lambda: {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
     )
     cell_mar_explicit: bool = field(default=False, repr=False, compare=False)
+    cell_spacing: float = 0.0  # w:tblCellSpacing (pt); 0 = none
+    layout: str = "autofit"  # w:tblLayout: "autofit" or "fixed"
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 

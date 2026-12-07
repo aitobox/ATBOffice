@@ -393,27 +393,32 @@ class CanvasInputMixin:
         pos_pt = self._event_pos(event)
         if event.button() == Qt.MouseButton.LeftButton:
             if self._resizing_table and self._resize_info:
-                table = self._resize_info["table"]
-                idx = self._resize_info["index"]
-                kind = self._resize_info["kind"]
-                init_sz = self._resize_info["initial_size"]
+                info_ = self._resize_info
+                table = info_["table"]
+                idx = info_["index"]
+                kind = info_["kind"]
+                init_sz = info_["initial_size"]
 
-                if kind == "col":
-                    delta_px = pos_pt.x() - self._resize_info["start_pt"].x()
-                    delta_pt = self.px_to_pt(delta_px)
-                    if 0 <= idx < len(table.grid):
+                def resize() -> bool:
+                    if kind == "col":
+                        delta_pt = self.px_to_pt(pos_pt.x() - info_["start_pt"].x())
+                        if not 0 <= idx < len(table.grid) or abs(delta_pt) < 0.5:
+                            return False
                         table.grid[idx] = max(12.0, round(init_sz + delta_pt, 2))
-                elif kind == "row":
-                    delta_px = pos_pt.y() - self._resize_info["start_pt"].y()
-                    delta_pt = self.px_to_pt(delta_px)
-                    if 0 <= idx < len(table.rows):
-                        table.rows[idx].tr_pr.h = max(12.0, round(init_sz + delta_pt, 2))
-                        table.rows[idx].tr_pr.h_rule = "exact"
+                        return True
+                    delta_pt = self.px_to_pt(pos_pt.y() - info_["start_pt"].y())
+                    if not 0 <= idx < len(table.rows) or abs(delta_pt) < 0.5:
+                        return False
+                    table.rows[idx].tr_pr.h = max(12.0, round(init_sz + delta_pt, 2))
+                    table.rows[idx].tr_pr.h_rule = "exact"
+                    return True
 
                 self._resizing_table = False
                 self._resize_info = None
                 self._resize_guide_pos = None
-                self.refresh_layout()
+                # One undo step that marks the document modified (#516).
+                if self.run_undoable(resize, safe_tr("调整表格大小")) is False:
+                    self.refresh_layout()
                 return
 
             if self._float_drag is not None:

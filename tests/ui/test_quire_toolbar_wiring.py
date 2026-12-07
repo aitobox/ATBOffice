@@ -121,7 +121,8 @@ def test_table_operations(qtbot) -> None:
 
     # Distribute rows & cols
     canvas.distribute_table_rows()
-    assert all(r.tr_pr.h == 24.0 for r in tbl.rows)
+    # Every row gets the average of the current row heights (#516)
+    assert len({r.tr_pr.h for r in tbl.rows}) == 1 and tbl.rows[0].tr_pr.h > 0
 
     canvas.distribute_table_cols()
     assert tbl.grid[0] == tbl.grid[1]
@@ -209,7 +210,7 @@ def test_quire_window_caret_sync_and_table_context(qtbot) -> None:
     assert win.toolbars["tables"].isVisible()
 
 
-def test_quire_window_table_actions_via_registry(qtbot) -> None:
+def test_quire_window_table_actions_via_registry(qtbot, monkeypatch) -> None:
     from atboffice.ui.shell.quire_window import QuireWindow
 
     win = QuireWindow()
@@ -222,12 +223,18 @@ def test_quire_window_table_actions_via_registry(qtbot) -> None:
 
     # Trigger distRows & distCols via action_registry
     win.action_registry.trigger_action("distRows")
-    assert all(r.tr_pr.h == 24.0 for r in tbl.rows)
+    # Every row gets the average of the current row heights (#516)
+    assert len({r.tr_pr.h for r in tbl.rows}) == 1 and tbl.rows[0].tr_pr.h > 0
 
     win.action_registry.trigger_action("distCols")
     assert tbl.grid[0] == tbl.grid[1]
 
-    # Trigger splitCells
+    # Trigger splitCells: it opens the Split Cells dialog (default 2 columns x 1 row)
+    from PySide6.QtWidgets import QDialog
+
+    from atboffice.modules.writer.dialogs.table_dialogs import SplitCellsDialog
+
+    monkeypatch.setattr(SplitCellsDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     win.action_registry.trigger_action("splitCells")
     assert len(tbl.rows[0].cells) > 2
 

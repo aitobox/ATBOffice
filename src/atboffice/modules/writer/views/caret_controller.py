@@ -1370,6 +1370,9 @@ class CaretController(QObject):
                     seen_ids: set[int] = set()
                     for row in tbl.rows:
                         for cell in row.cells:
+                            # Cells continuing a vertical merge are hidden: Tab skips them.
+                            if getattr(cell.tc_pr, "v_merge", None) == "continue":
+                                continue
                             if id(cell) not in seen_ids:
                                 seen_ids.add(id(cell))
                                 ordered_cells.append(cell)

@@ -365,7 +365,7 @@ class QuireWindow(BaseOfficeWindow):
 
         # Table operations
         self.action_registry.set_handler("mergeCells", canvas.merge_table_cells)
-        self.action_registry.set_handler("splitCells", lambda: canvas.split_table_cells(1, 2))
+        self.action_registry.set_handler("splitCells", self.open_split_cells_dialog)
         self.action_registry.set_handler("distRows", canvas.distribute_table_rows)
         self.action_registry.set_handler("distCols", canvas.distribute_table_cols)
         self.action_registry.set_handler("sortAsc", lambda: canvas.sort_table(ascending=True))
@@ -738,6 +738,7 @@ class QuireWindow(BaseOfficeWindow):
         dlg = BordersShadingDialog(
             parent=self,
             borders=dict(ctx["tbl"].tbl_pr.borders) if ctx else None,
+            shading=copy.deepcopy(ctx["tbl"].tbl_pr.shd) if ctx else None,
             target_type="table" if ctx else "paragraph",
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -748,6 +749,8 @@ class QuireWindow(BaseOfficeWindow):
                 shading = props.get("shading")
                 if ctx is not None and props.get("apply_to") in (None, "table"):
                     ctx["tbl"].tbl_pr.borders = borders
+                    if shading is not None:  # table shading was dropped before #516
+                        ctx["tbl"].tbl_pr.shd = copy.deepcopy(shading)
                 elif ctx is not None and props.get("apply_to") == "cell":
                     ctx["cell"].tc_pr.borders = borders
                     if shading is not None:
@@ -780,8 +783,10 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         dlg = InsertTableDialog(parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            cols, rows, _fit, _width = dlg.get_dimensions()
-            self._apply_dialog(lambda: canvas.insert_table(rows=rows, cols=cols))
+            cols, rows, fit, width = dlg.get_dimensions()
+            self._apply_dialog(
+                lambda: canvas.insert_table(rows=rows, cols=cols, fit=fit, col_width=width)
+            )
         return dlg
 
     def open_table_properties_dialog(self) -> Any:
@@ -916,16 +921,24 @@ class QuireWindow(BaseOfficeWindow):
             self.status_bar.setVisible(bool(data["status_bar"]))
 
     def _apply_split_cells(self, dims: tuple[int, int, bool]) -> None:
-        rows, cols, _merge_first = dims
+        cols, rows, merge_first = dims  # SplitCellsDialog.get_dimensions order (#516)
         canvas = self.writer_view.canvas_view
         if canvas.get_current_table_context() is None:
             return
-        self._apply_dialog(lambda: canvas.split_table_cells(num_rows=rows, num_cols=cols))
+        self._apply_dialog(
+            lambda: canvas.split_table_cells(num_rows=rows, num_cols=cols, merge_first=merge_first)
+        )
 
     def _apply_table_sort(self, criteria: dict[str, Any]) -> None:
         canvas = self.writer_view.canvas_view
-        ascending = bool((criteria.get("key1") or {}).get("ascending", True))
-        self._apply_dialog(lambda: canvas.sort_table(ascending=ascending))
+        keys = []
+        for name in ("key1", "key2", "key3"):
+            key = criteria.get(name) or {}
+            col = int(key.get("column", -1))
+            if col >= 0:
+                keys.append((col, str(key.get("type", "text")), bool(key.get("ascending", True))))
+        has_header = bool(criteria.get("has_header", False))
+        self._apply_dialog(lambda: canvas.sort_table(keys=keys, has_header=has_header))
 
     # --- Quire Missing Dialog Cluster Openers ---
     def open_break_dialog(self) -> BreakDialog:
@@ -1138,7 +1151,11 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_table_sort_dialog(self) -> TableSortDialog:
-        dlg = TableSortDialog(parent=self)
+        ctx = self.writer_view.canvas_view.get_current_table_context()
+        n_cols = len(ctx["tbl"].grid) if ctx else 3
+        dlg = TableSortDialog(column_count=n_cols, parent=self)
+        if ctx:
+            dlg.combo_col1.setCurrentIndex(min(ctx["col_idx"], n_cols - 1))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_table_sort(dlg.get_sort_criteria())
         return dlg

@@ -49,6 +49,7 @@ from atboffice.modules.writer.models.revision import (
     toggle_tracking,
 )
 from atboffice.modules.writer.models.table import (
+    cell_at,
     create_simple_table,
     delete_cols,
     delete_rows,
@@ -376,9 +377,28 @@ class CanvasEditingMixin:
         return None
 
     @_undoable("插入表格")
-    def insert_table(self, rows: int = 2, cols: int = 2) -> None:
-        """Insert a new table at the current position."""
-        tbl = create_simple_table(rows, cols)
+    def insert_table(
+        self,
+        rows: int = 2,
+        cols: int = 2,
+        fit: str = "fixed",
+        col_width: float | None = None,
+    ) -> None:
+        """Insert a new table at the current position.
+
+        ``fit`` follows the Insert Table dialog: ``fixed`` (``col_width`` points per
+        column, or the text width shared out), ``contents`` (autofit to contents) or
+        ``window`` (100 % of the text width).
+        """
+        widths = [float(col_width)] * cols if fit == "fixed" and col_width else None
+        tbl = create_simple_table(rows, cols, col_widths=widths)
+        if fit == "contents":
+            tbl.tbl_pr.layout = "autofit"
+            tbl.tbl_pr.w, tbl.tbl_pr.w_type = 0.0, "auto"
+        elif fit == "window":
+            tbl.tbl_pr.w, tbl.tbl_pr.w_type = 5000.0, "pct"
+        else:
+            tbl.tbl_pr.layout = "fixed"
         inf = info(self.doc, self.controller.pos.para_id)
         story = inf["story"] if inf and "story" in inf else self.doc.main
         curr_p = self.controller._paragraph_by_id(self.controller.pos.para_id)
@@ -451,26 +471,78 @@ class CanvasEditingMixin:
                 self.controller.selection = Selection(self.controller.pos, self.controller.pos)
                 self.controller.caret_changed.emit()
 
+    def _selected_cell_box(self) -> tuple[Any, int, int, int, int] | None:
+        """``(table, r0, r1, c0, c1)`` spanned by the selection's end cells in one table."""
+        from atboffice.modules.writer.models.table import cell_coords
+
+        sel = self.controller.selection
+        ends = []
+        for pos in (sel.anchor, sel.focus):
+            inf = info(self.doc, pos.para_id)
+            parents = inf.get("parents") if inf else None
+            if not parents:
+                return None
+            ends.append(parents[-1])
+        if ends[0]["tbl"] is not ends[1]["tbl"]:
+            return None
+        tbl = ends[0]["tbl"]
+        entries = [cell_coords(tbl, end["cell"]) for end in ends]
+        if any(e is None for e in entries):
+            return None
+        r0 = min(e.row_idx for e in entries)  # type: ignore[union-attr]
+        r1 = max(e.row_idx + e.rowspan - 1 for e in entries)  # type: ignore[union-attr]
+        c0 = min(e.col_idx for e in entries)  # type: ignore[union-attr]
+        c1 = max(e.col_idx + e.span - 1 for e in entries)  # type: ignore[union-attr]
+        return tbl, r0, r1, c0, c1
+
+    def _caret_into_cell(self, cell: Any) -> None:
+        reindex(self.doc)
+        first = next((b for b in cell.blocks if isinstance(b, Paragraph)), None)
+        if first is not None:
+            self.controller.pos = DocPos(first.id, 0)
+            self.controller.selection = Selection(self.controller.pos, self.controller.pos)
+
+    def _merge_selected_cells(self) -> Any | None:
+        box = self._selected_cell_box()
+        if box is None:
+            return None
+        tbl, r0, r1, c0, c1 = box
+        if r0 == r1 and c0 == c1:
+            return None
+        merged = merge_cells(tbl, r0, r1, c0, c1)
+        self._caret_into_cell(merged)
+        return merged
+
     @_undoable("合并单元格")
     def merge_table_cells(self) -> None:
-        """Merge cells in the current table."""
+        """Merge the selected rectangle of cells (or the cell with its right neighbour)."""
+        if self._merge_selected_cells() is not None:
+            self._on_formatting_applied()
+            return
         ctx = self.get_current_table_context()
         if not ctx:
             return
         tbl = ctx["tbl"]
         r_idx = ctx["row_idx"]
         c_idx = ctx["col_idx"]
-        if c_idx + 1 < len(tbl.grid):
-            merge_cells(tbl, r_idx, r_idx, c_idx, c_idx + 1)
+        span = max(1, getattr(ctx["cell"].tc_pr, "grid_span", 1) or 1)
+        if c_idx + span < len(tbl.grid):
+            merged = merge_cells(tbl, r_idx, r_idx, c_idx, c_idx + span)
+            self._caret_into_cell(merged)
             self._on_formatting_applied()
 
     @_undoable("拆分单元格")
-    def split_table_cells(self, num_rows: int = 1, num_cols: int = 2) -> None:
-        """Split the current cell into num_rows x num_cols."""
+    def split_table_cells(
+        self, num_rows: int = 1, num_cols: int = 2, merge_first: bool = False
+    ) -> None:
+        """Split the current cell (or, with ``merge_first``, the merged selection)."""
+        target = self._merge_selected_cells() if merge_first else None
         ctx = self.get_current_table_context()
         if not ctx or not ctx["cell"]:
             return
-        split_cells(ctx["tbl"], ctx["cell"], num_rows, num_cols)
+        cell = target if target is not None else ctx["cell"]
+        split_cells(ctx["tbl"], cell, num_rows, num_cols)
+        self._caret_into_cell(cell)
         self._on_formatting_applied()
 
     @_undoable("平均分布各行")
@@ -480,10 +552,31 @@ class CanvasEditingMixin:
         if not ctx:
             return
         tbl = ctx["tbl"]
-        for row in tbl.rows:
-            row.tr_pr.h = 24.0
-            row.tr_pr.h_rule = "exact"
+        heights = self._laid_out_row_heights(tbl)
+        avg = sum(heights) / len(heights) if heights else 0.0
+        if avg <= 0.0:
+            return
+        for row in tbl.rows:  # Word: every row gets the average of the current heights
+            row.tr_pr.h = round(avg, 2)
+            row.tr_pr.h_rule = "atLeast"
         self._on_formatting_applied()
+
+    def _laid_out_row_heights(self, tbl: Any) -> list[float]:
+        """Current height of each row of ``tbl`` (layout, else its height property)."""
+        found: dict[int, float] = {}
+        for page in getattr(self.pagination, "pages", []):
+            for reg in page.regions:
+                for col in reg.columns:
+                    for frag in col.fragments:
+                        tl = frag.table_layout
+                        if tl is None or getattr(tl, "table", None) is not tbl:
+                            continue
+                        for rl in tl.rows:
+                            found[rl.row_idx] = max(found.get(rl.row_idx, 0.0), rl.height)
+        out = []
+        for i, row in enumerate(tbl.rows):
+            out.append(found.get(i) or float(getattr(row.tr_pr, "h", 0.0) or 0.0) or 14.0)
+        return out
 
     @_undoable("平均分布各列")
     def distribute_table_cols(self) -> None:
@@ -498,27 +591,45 @@ class CanvasEditingMixin:
         self._on_formatting_applied()
 
     @_undoable("排序")
-    def sort_table(self, ascending: bool = True) -> None:
-        """Sort data rows of the current table by the current column text."""
+    def sort_table(
+        self,
+        ascending: bool = True,
+        keys: list[tuple[int, str, bool]] | None = None,
+        has_header: bool = True,
+    ) -> None:
+        """Sort the table's rows by up to three ``(grid column, type, ascending)`` keys.
+
+        Types are ``text``, ``number`` or ``date``; rows whose key is empty or does not
+        parse sort last. Tables with vertically merged cells are left unchanged, as Word
+        refuses to sort them.
+        """
         ctx = self.get_current_table_context()
         if not ctx:
             return
         tbl = ctx["tbl"]
-        c_idx = ctx["col_idx"]
-        if len(tbl.rows) > 1:
-            grid = table_map(tbl)
+        keys = keys or [(ctx["col_idx"], "text", ascending)]
+        if any(c.tc_pr.v_merge for row in tbl.rows for c in row.cells):
+            return
+        start = 1 if has_header else 0
+        idxs = list(range(start, len(tbl.rows)))
+        if len(idxs) < 2:
+            return
 
-            def _key(row_entry: list):
-                if c_idx < len(row_entry):
-                    p = row_entry[c_idx].cell.blocks[0] if row_entry[c_idx].cell.blocks else None
-                    return ptext(p) if p else ""
+        def text_of(r: int, c: int) -> str:
+            cell = cell_at(tbl, r, c)
+            if cell is None:
                 return ""
+            return " ".join(ptext(b) for b in cell.blocks if isinstance(b, Paragraph)).strip()
 
-            header = tbl.rows[0]
-            rest = tbl.rows[1:]
-            rest.sort(key=lambda r: _key(grid[tbl.rows.index(r)]), reverse=not ascending)
-            tbl.rows = [header] + rest
-            self._on_formatting_applied()
+        # Stable sorts from the least significant key keep earlier keys dominant.
+        for col, kind, asc in reversed(keys):
+            values = {r: _sort_value(text_of(r, col), kind) for r in idxs}
+            present = [r for r in idxs if values[r] is not None]
+            missing = [r for r in idxs if values[r] is None]
+            present.sort(key=lambda r: values[r], reverse=not asc)  # type: ignore[arg-type,return-value]
+            idxs = present + missing
+        tbl.rows = tbl.rows[:start] + [tbl.rows[r] for r in idxs]
+        self._on_formatting_applied()
 
     @_undoable("自动求和")
     def auto_sum_table(self) -> None:
@@ -529,10 +640,11 @@ class CanvasEditingMixin:
         tbl = ctx["tbl"]
         r_idx = ctx["row_idx"]
         c_idx = ctx["col_idx"]
-        grid = table_map(tbl)
         total = 0.0
         for r in range(r_idx):
-            cell = grid[r][c_idx].cell
+            cell = cell_at(tbl, r, c_idx)  # grid column, merged cells included (#516)
+            if cell is None or getattr(cell.tc_pr, "v_merge", None) == "continue":
+                continue
             for b in cell.blocks:
                 if isinstance(b, Paragraph):
                     txt = ptext(b).strip()
@@ -764,3 +876,26 @@ class CanvasEditingMixin:
         item.rotation = (float(getattr(item, "rotation", 0.0)) + float(angle)) % 360.0
         self._on_formatting_applied()
         return True
+
+
+def _sort_value(text: str, kind: str) -> Any:
+    """Sort key of a cell's text for a Table Sort ``kind`` (None when it does not parse)."""
+    import datetime as _dt
+    import re as _re
+
+    if not text:
+        return None
+    if kind == "number":
+        m = _re.search(r"-?\d[\d,]*\.?\d*", text)
+        try:
+            return float(m.group(0).replace(",", "")) if m else None
+        except ValueError:
+            return None
+    if kind == "date":
+        for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d.%m.%Y", "%Y年%m月%d日", "%B %d, %Y"):
+            try:
+                return _dt.datetime.strptime(text, fmt)
+            except ValueError:
+                continue
+        return None
+    return text.casefold()

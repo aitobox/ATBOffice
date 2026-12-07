@@ -1210,11 +1210,19 @@ class DocxWriter:
             w_elem.set(_w("w"), w_val)
             w_elem.set(_w("type"), tbl.tbl_pr.w_type)
 
+        if tbl.tbl_pr.cell_spacing > 0:
+            sp_elem = ET.SubElement(tbl_pr_elem, _w("tblCellSpacing"))
+            sp_elem.set(_w("w"), str(pt_to_dxa(tbl.tbl_pr.cell_spacing)))
+            sp_elem.set(_w("type"), "dxa")
+
         # Table Indent (w:tblInd)
         if tbl.tbl_pr.ind is not None:
             ind_elem = ET.SubElement(tbl_pr_elem, _w("tblInd"))
             ind_elem.set(_w("w"), str(pt_to_dxa(tbl.tbl_pr.ind)))
             ind_elem.set(_w("type"), "dxa")
+
+        if tbl.tbl_pr.layout == "fixed":
+            ET.SubElement(tbl_pr_elem, _w("tblLayout")).set(_w("type"), "fixed")
 
         # Table Cell Margins (w:tblCellMar)
         if tbl.tbl_pr.cell_mar:

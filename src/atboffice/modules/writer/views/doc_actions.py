@@ -737,17 +737,73 @@ def auto_summarize(canvas: Any, data: dict[str, Any]) -> bool:
 
 
 def table_insert_cells(canvas: Any, action: str) -> None:
-    if action in ("down", "row"):
-        canvas.insert_table_row(above=False)
-    elif action in ("right", "col"):
-        canvas.insert_table_col(left=False)
+    """Insert Cells: ``right``/``down`` shift cells, ``row``/``col`` insert whole lines (#516)."""
+    if action == "row":
+        canvas.insert_table_row(above=True)
+    elif action == "col":
+        canvas.insert_table_col(left=True)
+    elif action in ("right", "down"):
+        canvas.run_undoable(lambda: _shift_cells(canvas, action, insert=True))
 
 
 def table_delete_cells(canvas: Any, action: str) -> None:
-    if action in ("up", "row"):
+    """Delete Cells: ``left``/``up`` shift cells, ``row``/``col`` delete whole lines (#516)."""
+    if action == "row":
         canvas.delete_table_row()
-    elif action in ("left", "col"):
+    elif action == "col":
         canvas.delete_table_col()
+    elif action in ("left", "up"):
+        canvas.run_undoable(lambda: _shift_cells(canvas, action, insert=False))
+
+
+def _empty_blocks() -> list[Any]:
+    from atboffice.modules.writer.models.document import TextItem
+
+    return [Paragraph(runs=[TextItem()])]
+
+
+def _shift_cells(canvas: Any, action: str, *, insert: bool) -> bool:
+    """Shift the active cell's neighbours like Word's Insert / Delete Cells dialogs."""
+    import copy
+
+    from atboffice.modules.writer.models.document import Cell
+    from atboffice.modules.writer.models.table import cell_at, insert_rows
+
+    ctx = canvas.get_current_table_context()
+    if ctx is None:
+        return False
+    tbl, r_idx, c_idx, cell = ctx["tbl"], ctx["row_idx"], ctx["col_idx"], ctx["cell"]
+    row = tbl.rows[r_idx]
+    pos = next((i for i, c in enumerate(row.cells) if c is cell), None)
+    if pos is None:
+        return False
+    if action in ("right", "left"):
+        if insert:  # a new cell before the active one; the row grows to the right
+            width = tbl.grid[min(c_idx, len(tbl.grid) - 1)] if tbl.grid else 72.0
+            new = Cell(tc_pr=copy.deepcopy(cell.tc_pr), blocks=_empty_blocks())
+            new.tc_pr.grid_span, new.tc_pr.v_merge = 1, None
+            row.cells.insert(pos, new)
+            spans = sum(max(1, c.tc_pr.grid_span or 1) for c in row.cells)
+            while len(tbl.grid) < spans + int(row.tr_pr.grid_before or 0):
+                tbl.grid.append(round(width, 2))
+            canvas._caret_into_cell(new)  # the new cell is active, as in Word
+        else:  # cells to the right move left; the row ends one cell shorter
+            if len(row.cells) <= 1:
+                return False
+            del row.cells[pos]
+        return True
+    # Up / down: move the contents of this grid column by one row.
+    if insert:
+        insert_rows(tbl, len(tbl.rows) - 1, count=1, above=False)
+    cells = [cell_at(tbl, r, c_idx) for r in range(r_idx, len(tbl.rows))]
+    if any(c is None or c.tc_pr.v_merge for c in cells):
+        return False
+    contents = [c.blocks for c in cells]  # type: ignore[union-attr]
+    shifted = [_empty_blocks(), *contents[:-1]] if insert else [*contents[1:], _empty_blocks()]
+    for target, blocks in zip(cells, shifted, strict=True):
+        target.blocks = blocks  # type: ignore[union-attr]
+    canvas._caret_into_cell(cells[0])
+    return True
 
 
 def table_autoformat(canvas: Any, settings: dict[str, Any]) -> None:
@@ -812,16 +868,21 @@ def _format_number(value: float, fmt: str) -> str:
 
 
 def _neighbour_numbers(ctx: dict[str, Any], direction: str) -> list[float]:
+    from atboffice.modules.writer.models.table import table_map
+
     tbl, r_idx, c_idx = ctx["tbl"], ctx["row_idx"], ctx["col_idx"]
+    grid = table_map(tbl)  # grid coordinates, not list positions (#516)
     cells: list[Any] = []
-    if direction == "ABOVE":
-        cells = [row.cells[c_idx] for row in tbl.rows[:r_idx] if c_idx < len(row.cells)]
-    elif direction == "BELOW":
-        cells = [row.cells[c_idx] for row in tbl.rows[r_idx + 1 :] if c_idx < len(row.cells)]
+    if direction in ("ABOVE", "BELOW"):
+        rows = grid[:r_idx] if direction == "ABOVE" else grid[r_idx + 1 :]
+        for row_entries in rows:
+            for e in row_entries:
+                if not e.is_hidden and e.col_idx <= c_idx < e.col_idx + e.span:
+                    cells.append(e.cell)
     elif direction == "LEFT":
-        cells = tbl.rows[r_idx].cells[:c_idx]
+        cells = [e.cell for e in grid[r_idx] if e.col_idx < c_idx and not e.is_hidden]
     elif direction == "RIGHT":
-        cells = tbl.rows[r_idx].cells[c_idx + 1 :]
+        cells = [e.cell for e in grid[r_idx] if e.col_idx > c_idx and not e.is_hidden]
     out: list[float] = []
     for cell in cells:
         text = " ".join(ptext(b) for b in cell.blocks if isinstance(b, Paragraph))
