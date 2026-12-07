@@ -134,26 +134,35 @@ class GridDataMixin:
         self.mark_dirty()
         self.viewport().update()
 
-    def convert_table_to_range(self, target_table: dict | None = None) -> None:
-        """Convert list/table back to normal range."""
+    def convert_table_to_range(self, target_table: Any | None = None) -> None:
+        """Convert list/table back to normal range (and drop the list's AutoFilter)."""
         win = self.window()
         if win is not self and hasattr(win, "convert_table_to_range"):
             win.convert_table_to_range()
+
+        def bounds(t: Any) -> tuple[int, int, int, int]:
+            if isinstance(t, dict):
+                return (t.get("r1", 0), t.get("c1", 0), t.get("r2", 0), t.get("c2", 0))
+            return (t.r1, t.c1, t.r2, t.c2)
+
+        removed: list[tuple[int, int, int, int]] = []
         if hasattr(self.model, "tables"):
             if target_table is not None and target_table in self.model.tables:
                 self.model.tables.remove(target_table)
+                removed.append(bounds(target_table))
             else:
                 pr = self.selection.primary_range
-                self.model.tables = [
-                    t
-                    for t in self.model.tables
-                    if not (
-                        t.get("r1", 0) <= pr.min_r
-                        and t.get("r2", 0) >= pr.max_r
-                        and t.get("c1", 0) <= pr.min_c
-                        and t.get("c2", 0) >= pr.max_c
-                    )
-                ]
+                keep = []
+                for t in self.model.tables:
+                    r1, c1, r2, c2 = bounds(t)
+                    if r1 <= pr.min_r and r2 >= pr.max_r and c1 <= pr.min_c and c2 >= pr.max_c:
+                        removed.append((r1, c1, r2, c2))
+                    else:
+                        keep.append(t)
+                self.model.tables = keep
+        af = getattr(self.model, "auto_filter", None)
+        if af is not None and (af.r1, af.c1, af.r2, af.c2) in removed:
+            self.model.auto_filter = None
         self.mark_dirty()
         self.viewport().update()
 
