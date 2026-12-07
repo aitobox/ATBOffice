@@ -14,12 +14,13 @@ five-step loop every core feature must pass:
 ```python
 from tests.gui.closed_loop import ClosedLoop
 
+
 def test_closed_loop_ledger_bold(qtbot, tmp_path):
     loop = ClosedLoop(LedgerWindow, tmp_path, qtbot)
     try:
-        loop.edit(do_bold, is_bold)              # steps 1, 2, 4 (+1 undo step)
-        loop.undo_redo(not_bold, is_bold)        # steps 3, 4
-        loop.save_and_reopen(is_bold)            # step 5
+        loop.edit(do_bold, is_bold)  # steps 1, 2, 4 (+1 undo step)
+        loop.undo_redo(not_bold, is_bold)  # steps 3, 4
+        loop.save_and_reopen(is_bold)  # step 5
     finally:
         loop.close()
 ```
