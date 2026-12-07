@@ -581,6 +581,8 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("break", self.open_break_dialog)
         self.action_registry.set_handler("dropCap", self.open_drop_cap_dialog)
         self.action_registry.set_handler("bulletsNumbering", self.open_bullets_numbering_dialog)
+        self.action_registry.set_handler("insertEquation", self.open_equation_dialog)
+        canvas.equation_edit_requested.connect(self.open_equation_dialog)
         self.action_registry.set_handler("textDirection", self.open_text_direction_dialog)
         self.action_registry.set_handler("watermark", self.open_watermark_dialog)
         self.action_registry.set_handler("pageNumbers", self.open_page_numbers_dialog)
@@ -632,6 +634,7 @@ class QuireWindow(BaseOfficeWindow):
         ("insert_reference", "indexTables", "索引和目录(&d)...", "插入目录或索引"),
         ("insert", "field", "域(&F)...", "插入域"),
         ("insert", "bookmark", "书签(&k)...", "插入书签"),
+        ("insert", "insertEquation", "公式(&Q)...", "插入公式"),
         ("format", "bulletsNumbering", "项目符号和编号(&N)...", "项目符号和编号"),
         ("format", "dropCap", "首字下沉(&D)...", "首字下沉"),
         ("format", "textDirection", "更改文字方向(&D)", "更改文字方向"),
@@ -1107,6 +1110,23 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(lambda: doc_actions.insert_break(canvas, *dlg.get_break_type()))
+        return dlg
+
+    def open_equation_dialog(self, item: Any = None) -> Any:
+        """Insert > Equation, or edit the equation that was double-clicked (#522)."""
+        from atboffice.modules.writer.dialogs.equation_dialog import EquationDialog
+
+        canvas = self.writer_view.canvas_view
+        if not hasattr(item, "nodes"):
+            item = None
+        dlg = EquationDialog(nodes=list(item.nodes) if item is not None else None, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            nodes = dlg.get_nodes()
+            if item is not None:
+                canvas.edit_equation(item, nodes)
+            else:
+                canvas.insert_equation(nodes)
+            self.set_modified(True)
         return dlg
 
     def open_bullets_numbering_dialog(self) -> Any:

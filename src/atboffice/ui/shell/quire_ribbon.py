@@ -363,7 +363,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="符号",
-                    items=(RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),),
+                    items=(
+                        RibbonItemSpec(cmd="insertEquation", size="large", label="公式(&Q)..."),
+                        RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),
+                    ),
                 ),
             ),
         ),

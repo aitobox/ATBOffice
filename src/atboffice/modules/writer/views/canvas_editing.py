@@ -17,6 +17,7 @@ from atboffice.modules.writer.models.document import (
     Story,
     TextItem,
     all_stories,
+    ilen,
     info,
     normalize,
     paras_between,
@@ -286,6 +287,54 @@ class CanvasEditingMixin:
     def set_font_color(self, color: str) -> None:
         """Set font color (hex string or 'auto') for selection."""
         self.format_range(lambda r: setattr(r, "color", color))
+
+    @_undoable("插入公式")
+    def insert_equation(self, nodes: list[Any]) -> Any | None:
+        """Insert > Equation: an OMML equation at the caret (#522)."""
+        from atboffice.modules.writer.models.omml import OfficeMathItem
+
+        if not nodes:
+            return None
+        ctl = self.controller
+        if not ctl.selection.is_collapsed:
+            ctl.delete_selection()
+        p = ctl._paragraph_by_id(ctl.pos.para_id)
+        if p is None:
+            return None
+        item = OfficeMathItem(nodes=list(nodes))
+        ctl._insert_run_item_at(p, ctl.pos.offset, item)
+        ctl.pos = DocPos(p.id, ctl.pos.offset + 1)
+        ctl.selection = Selection(ctl.pos, ctl.pos)
+        ctl.repaginate_and_refresh()
+        return item
+
+    def edit_equation(self, item: Any, nodes: list[Any]) -> bool:
+        """Replace an equation's content (double-click to edit) as one undo step."""
+        if not nodes:
+            return False
+
+        def apply() -> bool:
+            item.nodes = list(nodes)
+            item.raw_xml = None  # saved from the edited nodes from now on
+            item.layout_box = None
+            return True
+
+        return bool(self.run_undoable(apply, safe_tr("编辑公式")))
+
+    def equation_at(self, pos: DocPos) -> Any | None:
+        """The equation at (or just before) ``pos``, else None."""
+        from atboffice.modules.writer.models.omml import OfficeMathItem
+
+        p = self.controller._paragraph_by_id(pos.para_id)
+        if p is None:
+            return None
+        cur = 0
+        for it in p.runs:
+            n = ilen(it)
+            if isinstance(it, OfficeMathItem) and cur <= pos.offset <= cur + n:
+                return it
+            cur += n
+        return None
 
     def update_fields(self, all_fields: bool = False) -> int:
         """F9: update the fields in the selection (or every field) as one undo step."""

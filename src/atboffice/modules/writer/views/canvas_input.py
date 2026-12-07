@@ -463,6 +463,10 @@ class CanvasInputMixin:
             fb = self._text_float_at(page_idx, pt_doc)
             if fb is not None and self.edit_float_text(fb.item, pt_doc):
                 return
+            equation = self.equation_at(self.controller.canvas_to_pos(page_idx, pt_doc))
+            if equation is not None:
+                self.equation_edit_requested.emit(equation)
+                return
             kind = self.header_footer_zone(page_idx, pt_doc)
             if kind is not None:
                 self.enter_header_footer_mode(kind, page_idx, pt_doc)

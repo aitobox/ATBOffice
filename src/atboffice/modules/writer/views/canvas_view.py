@@ -89,6 +89,7 @@ class WriterCanvasView(
     float_selected = Signal(object)  # PictureItem / ShapeItem / None
     table_tool_changed = Signal(object)  # "draw" / "erase" / None
     document_replaced = Signal(object)  # the new Document (open / new / template)
+    equation_edit_requested = Signal(object)  # OfficeMathItem double-clicked (#522)
 
     def __init__(
         self,
