@@ -28,10 +28,24 @@ on:
         required: true
         type: boolean
         default: true
+      macos_target:
+        description: 'macOS packaging target (all = DMG + MAS PKG)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - dmg
+          - mas-pkg
+      macos_build_number:
+        description: 'Optional numeric macOS CFBundleVersion override (defaults to GitHub run number)'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build-macos:
-    name: Build macOS ARM DMG
+    name: Build macOS ARM DMG & MAS PKG
     runs-on: macos-latest
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
     steps:
@@ -47,9 +61,9 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install nuitka zstandard dmgbuild .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, xlrd
+          python -m pip install nuitka zstandard dmgbuild "PySide6>=6.6,<6.11" .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, xlrd
 
-      - name: Build and Sign macOS DMG
+      - name: Build and Sign macOS Packages
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -57,14 +71,26 @@ jobs:
           MAC_CERTS_P12_BASE64: ${{ secrets.MAC_CERTS_P12_BASE64 }}
           MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
           MAC_PROVISION_PROFILE_BASE64: ${{ secrets.MAC_PROVISION_PROFILE_BASE64 }}
+          RELEASE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+          MACOS_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_target || 'all' }}
+          MACOS_BUILD_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_build_number != '' && inputs.macos_build_number || github.run_number }}
         run: |
-          python scripts/build/build_macos.py --strict-signing --output-dir dist --version "${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
+          python scripts/build/build_macos.py --strict-signing --target "${MACOS_TARGET}" --build-number "${MACOS_BUILD_NUMBER}" --output-dir dist --version "${RELEASE_VERSION}"
 
-      - name: Upload macOS Artifact
+      - name: Upload macOS DMG Artifact
+        if: github.event_name == 'push' || inputs.macos_target == 'all' || inputs.macos_target == 'dmg'
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
           path: dist/*.dmg
+          if-no-files-found: error
+
+      - name: Upload macOS MAS PKG Artifact
+        if: github.event_name == 'push' || inputs.macos_target == 'all' || inputs.macos_target == 'mas-pkg'
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-mas-pkg
+          path: dist/*.pkg
           if-no-files-found: error
 
   build-linux:
