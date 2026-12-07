@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QWidget
 
-from atboffice.core.action_registry import ActionRegistry
+from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.search import SearchController, WriterSearchAdapter
@@ -68,6 +69,8 @@ from atboffice.ui.shell.quire_toolbars import (
     build_quire_toolbars,
     retranslate_quire_toolbars,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _document_plain_text(doc: Any) -> str:
@@ -507,9 +510,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler(
             "rev_reject_all", lambda: canvas.reject_current_revision(all_revisions=True)
         )
-        self.action_registry.set_handler(
-            "rev_delete_all_comments", lambda: setattr(canvas.doc, "comments", [])
-        )
+        self.action_registry.set_handler("rev_delete_all_comments", self.delete_all_comments)
 
         # Drawing toolbar dropdowns and object actions
         self.action_registry.set_handler(
@@ -522,12 +523,31 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler(
             "draw_nudge_down", lambda: self.nudge_selected_object(0, 1)
         )
-        self.action_registry.set_handler(
-            "draw_align_left", lambda: self.align_selected_objects("left")
-        )
-        self.action_registry.set_handler(
-            "draw_rotate_right", lambda: self.rotate_selected_object(90)
-        )
+        # The Draw menu adds these lazily; the drawing context pane needs them now.
+        from atboffice.ui.icons import get_office_icon
+
+        for aid, label, tip, icon, handler in (
+            (
+                "draw_align_left",
+                "左对齐",
+                "将选定对象靠左对齐",
+                "alignL",
+                lambda: self.align_selected_objects("left"),
+            ),
+            (
+                "draw_rotate_right",
+                "向右旋转 90°",
+                "将选定对象向右旋转 90°",
+                "rotateR",
+                lambda: self.rotate_selected_object(90),
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(id=aid, label=label, tip=tip, icon=get_office_icon(icon)),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
         self.action_registry.set_handler("as_lines", lambda: self.insert_shape("line"))
         self.action_registry.set_handler("as_connectors", lambda: self.insert_shape("connector"))
         self.action_registry.set_handler("as_basic", lambda: self.insert_shape("basic"))
@@ -1164,7 +1184,7 @@ class QuireWindow(BaseOfficeWindow):
             doc_name = self.current_file_path.name
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            doc_name = f"{self.default_doc_name} [{tag}: {self.active_template.name}]"
+            doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
@@ -2103,13 +2123,46 @@ class QuireWindow(BaseOfficeWindow):
         self._apply_dialog(mutate)
         self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
 
+    def document_statistics(self) -> dict[str, int]:
+        """Page, word, character, paragraph and line counts for File > Properties."""
+        from atboffice.modules.writer.dialogs.word_count_dlg import calculate_document_statistics
+
+        canvas = self.writer_view.canvas_view
+        st = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
+        return {
+            "pages": st.pages,
+            "paragraphs": st.paragraphs,
+            "lines": st.lines,
+            "words": st.words,
+            "characters_no_spaces": st.chars_no_spaces,
+            "characters_with_spaces": st.chars_with_spaces,
+        }
+
+    def delete_all_comments(self) -> bool:
+        """Delete every comment and its anchors in one undoable step."""
+        from atboffice.modules.writer.models.revision import delete_comment
+
+        canvas = self.writer_view.canvas_view
+
+        def mutate() -> bool:
+            ids = [cid for cid, c in canvas.doc.comments.items() if not getattr(c, "parent", None)]
+            if not ids:
+                return False
+            for cid in ids:
+                delete_comment(canvas.doc, cid)
+            return True
+
+        return bool(canvas.run_undoable(mutate, label=safe_tr("删除文档中的所有批注")))
+
     def set_table_cell_valign(self, align: str) -> None:
         """Set vertical alignment of current table cell ('top', 'center', 'bottom') undoably."""
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
         if not ctx:
             return
-        cell = ctx["tbl"].rows[ctx["row_idx"]].cells[ctx["col_idx"]]
+        cell = ctx.get("cell")  # col_idx is a grid column; merged rows have fewer cells
+        if cell is None:
+            return
 
         def mutate() -> None:
             if hasattr(cell, "tc_pr") and cell.tc_pr:
@@ -2343,20 +2396,28 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.models.drawing import PictureItem
 
         name = f"WordArt: {str(spec.get('text', 'WordArt'))[:20]}"
+        canvas = self.writer_view.canvas_view
+
+        def pictures() -> list[PictureItem]:
+            return [
+                it for p in canvas.doc.main.paras for it in p.runs if isinstance(it, PictureItem)
+            ]
+
+        before = {id(pic) for pic in pictures()}
         ok = self.insert_image_bytes(data, "png", name)
         if not ok:
             return False
-        canvas = self.writer_view.canvas_view
+        new_pics = [pic for pic in pictures() if id(pic) not in before]
+        if len(new_pics) != 1:
+            logger.warning("WordArt insert: expected one new picture, found %d", len(new_pics))
+            return True
+        pic = new_pics[0]
         w_pt, h_pt = wordart_box(spec)
-        for p in reversed(canvas.doc.main.paras):
-            pic = next((it for it in reversed(p.runs) if isinstance(it, PictureItem)), None)
-            if pic is not None:
-                pic.width = w_pt
-                pic.height = h_pt
-                pic.raw_data["wordart_spec"] = spec
-                pic.raw_data["is_wordart"] = True
-                canvas.refresh_layout()
-                break
+        pic.width = w_pt
+        pic.height = h_pt
+        pic.raw_data["wordart_spec"] = spec
+        pic.raw_data["is_wordart"] = True
+        canvas.refresh_layout()
         return True
 
     def insert_image_bytes(self, data: bytes, ext: str = "png", name: str = "") -> bool:

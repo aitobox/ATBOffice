@@ -1557,7 +1557,7 @@ def _serialize_worksheet(
                 dv_attrs.append(f'operator="{dv.operator}"')
             if dv.allow_blank:
                 dv_attrs.append('allowBlank="1"')
-            if dv.show_dropdown:
+            if not dv.show_dropdown:  # showDropDown="1" hides the in-cell arrow (ECMA-376)
                 dv_attrs.append('showDropDown="1"')
             if dv.show_input_message:
                 dv_attrs.append('showInputMessage="1"')
@@ -1948,18 +1948,32 @@ def _serialize_drawings(
         anchor_type_val = (
             obj.anchor_type.value if hasattr(obj.anchor_type, "value") else str(obj.anchor_type)
         )
-
-        parts.append(
-            f'<xdr:twoCellAnchor editAs="{anchor_type_val}">'
+        from_xml = (
             f"<xdr:from><xdr:col>{f_col}</xdr:col><xdr:colOff>{f_col_off}</xdr:colOff>"
             f"<xdr:row>{f_row}</xdr:row><xdr:rowOff>{f_row_off}</xdr:rowOff></xdr:from>"
-            f"<xdr:to><xdr:col>{t_col}</xdr:col><xdr:colOff>{t_col_off}</xdr:colOff>"
-            f"<xdr:row>{t_row}</xdr:row><xdr:rowOff>{t_row_off}</xdr:rowOff></xdr:to>"
         )
+        ax, ay, aw, ah = (int(v) for v in (getattr(obj, "abs_rect", None) or (0, 0, 120, 80)))
+        ext_xml = f'<xdr:ext cx="{max(1, aw) * 9525}" cy="{max(1, ah) * 9525}"/>'
+        resolved = getattr(obj, "anchor_resolved", True)
+
+        if anchor_type_val == "absolute" and resolved:
+            # Placed by sheet position, not by cells (e.g. shapes split out of a group).
+            tag = "absoluteAnchor"
+            parts.append(f'<xdr:absoluteAnchor><xdr:pos x="{ax * 9525}" y="{ay * 9525}"/>{ext_xml}')
+        elif anchor_type_val == "oneCell" and resolved:
+            tag = "oneCellAnchor"
+            parts.append(f"<xdr:oneCellAnchor>{from_xml}{ext_xml}")
+        else:
+            tag = "twoCellAnchor"
+            parts.append(
+                f'<xdr:twoCellAnchor editAs="{anchor_type_val}">{from_xml}'
+                f"<xdr:to><xdr:col>{t_col}</xdr:col><xdr:colOff>{t_col_off}</xdr:colOff>"
+                f"<xdr:row>{t_row}</xdr:row><xdr:rowOff>{t_row_off}</xdr:rowOff></xdr:to>"
+            )
 
         parts.append(_object_xml(obj, image_rids, geom_map, chart_rids=chart_rids))
 
-        parts.append("<xdr:clientData/></xdr:twoCellAnchor>")
+        parts.append(f"<xdr:clientData/></xdr:{tag}>")
 
     parts.append("</xdr:wsDr>")
     return "".join(parts).encode("utf-8")

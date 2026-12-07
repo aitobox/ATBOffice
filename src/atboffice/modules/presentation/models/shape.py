@@ -226,6 +226,8 @@ class Shape:
     crop: dict[str, float] | None = None
     tbl: dict[str, Any] | None = None
     link: dict[str, Any] | None = None
+    # Alternative text (p:cNvPr descr) for accessibility and web export
+    alt: str = ""
     sa: dict[str, Any] | None = None
     chart: dict[str, Any] | None = None
     poly: list[list[float]] | None = None
@@ -326,6 +328,8 @@ class Shape:
             d["tbl"] = copy.deepcopy(self.tbl)
         if self.link:
             d["link"] = copy.deepcopy(self.link)
+        if self.alt:
+            d["alt"] = self.alt
         if self.sa:
             d["sa"] = copy.deepcopy(self.sa)
         if self.chart:
@@ -370,6 +374,7 @@ class Shape:
             crop=dict(data.get("crop")) if data.get("crop") else None,
             tbl=copy.deepcopy(data.get("tbl")),
             link=copy.deepcopy(data.get("link")),
+            alt=str(data.get("alt", "") or ""),
             sa=copy.deepcopy(data.get("sa")),
             chart=copy.deepcopy(data.get("chart")),
             poly=[list(pt) for pt in data["poly"]] if "poly" in data and data["poly"] else None,
