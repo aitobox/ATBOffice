@@ -715,11 +715,9 @@ class SheetTabBar(QWidget):
             counter += 1
             copy_name = f"{base_name} ({counter})"
 
-        # Shallow copy cell contents
-        copy_sheet = SheetDataModel(name=copy_name)
-        for coord, cell in src.cells.items():
-            copy_sheet.cells[coord] = cell
-        copy_sheet.merges = list(src.merges)
+        # Deep copy: editing the duplicate must never change the original sheet.
+        copy_sheet = copy.deepcopy(src)
+        copy_sheet.name = copy_name
 
         insert_idx = index + 1
         new_sheet = self._workbook.add_sheet(name=copy_name, index=insert_idx, sheet=copy_sheet)
