@@ -72,6 +72,7 @@ class LedgerWindow(
             model=self.spreadsheet_view.model,
             selection=self.spreadsheet_view.selection,
             spreadsheet_view=self.spreadsheet_view,
+            edit_runner=lambda mutate, action: self.run_cell_edit(mutate, action),
         )
         self.search_controller.set_adapter(self.search_adapter)
         self._find_replace_dialog: FindReplaceDialog | None = None
@@ -367,6 +368,17 @@ class LedgerWindow(
             parent=self,
         )
 
+        self.action_registry.register_action(
+            ActionSpec(
+                id="sheet_zoom",
+                label="显示比例",
+                icon=get_office_icon("zoom"),
+                tip="设置工作表的显示比例",
+                handler=self.show_zoom_dialog,
+            ),
+            parent=self,
+        )
+
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)
@@ -452,7 +464,7 @@ class LedgerWindow(
             doc_name = self.current_file_path.name
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            doc_name = f"{self.default_doc_name} [{tag}: {self.active_template.name}]"
+            doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
@@ -487,6 +499,11 @@ class LedgerWindow(
         self.is_read_only_import = False
         self.spreadsheet_view.workbook = WorkbookModel()
         return True
+
+    def document_statistics(self) -> dict[str, int]:
+        """Sheet count for File > Properties."""
+        workbook = getattr(self.spreadsheet_view, "workbook", None)
+        return {"sheets": len(getattr(workbook, "sheets", []) or [])}
 
     def save_file(
         self,

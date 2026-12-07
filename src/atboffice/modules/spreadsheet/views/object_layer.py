@@ -1118,7 +1118,7 @@ class SpreadsheetObjectLayer(QWidget):
     def mark_dirty(self) -> None:
         """Mark parent window and document dirty."""
         win = self.window()
-        if hasattr(win, "set_dirty"):
-            win.set_dirty(True)
+        if hasattr(win, "set_modified"):
+            win.set_modified(True)
         elif hasattr(win, "is_dirty"):
             win.is_dirty = True

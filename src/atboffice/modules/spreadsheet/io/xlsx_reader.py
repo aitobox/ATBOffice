@@ -1466,7 +1466,8 @@ def _parse_worksheet(
             v_type = _attr(dv_el, "type", "any")
             op = _attr(dv_el, "operator", "between")
             allow_blank = _attr(dv_el, "allowBlank") not in ("0", "false")
-            show_dropdown = _attr(dv_el, "showDropDown") not in ("0", "false")
+            # ECMA-376 inverts the name: showDropDown="1" *suppresses* the in-cell list arrow.
+            show_dropdown = _attr(dv_el, "showDropDown") not in ("1", "true")
             show_input_msg = _attr(dv_el, "showInputMessage") in ("1", "true")
             show_err_alert = _attr(dv_el, "showErrorMessage") not in ("0", "false")
             err_style = _attr(dv_el, "errorStyle", "stop")

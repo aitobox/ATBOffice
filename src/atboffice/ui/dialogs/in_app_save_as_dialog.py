@@ -109,6 +109,8 @@ class SecurityOptionsDialog(QDialog):
         self.edit_modify_pwd.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_modify_pwd.setText(self._options.get("modify_password", ""))
         form.addRow(safe_tr("修改权限密码(&M):"), self.edit_modify_pwd)
+        # Not enforced yet: hidden rather than offered as a control with no effect.
+        form.setRowVisible(self.edit_modify_pwd, False)
 
         layout.addLayout(form)
 
@@ -125,6 +127,8 @@ class SecurityOptionsDialog(QDialog):
         self.chk_read_only = QCheckBox(safe_tr("建议以只读方式打开(&R)"), self)
         self.chk_read_only.setChecked(bool(self._options.get("read_only_recommended", False)))
         layout.addWidget(self.chk_read_only)
+        for widget in (sep, lbl_share, self.chk_read_only):  # not enforced yet
+            widget.setVisible(False)
 
         lbl_note = QLabel(
             safe_tr(

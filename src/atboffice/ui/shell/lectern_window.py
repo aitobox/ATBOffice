@@ -2371,7 +2371,7 @@ class LecternWindow(BaseOfficeWindow):
             doc_name = self.current_file_path.name
         elif getattr(self, "active_template", None) is not None:
             tag = safe_tr("基于模板")
-            doc_name = f"{self.default_doc_name} [{tag}: {self.active_template.name}]"
+            doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
@@ -2427,6 +2427,36 @@ class LecternWindow(BaseOfficeWindow):
                 ed.setFocus()
             return
         super().focus_document()
+
+    def document_statistics(self) -> dict[str, int]:
+        """Slide, paragraph and word counts for File > Properties."""
+        pres = getattr(self, "presentation", None)
+        slides = list(getattr(pres, "slides", []) or [])
+        paragraphs = words = chars = chars_ns = 0
+
+        def walk(shapes: list[Any]) -> None:
+            nonlocal paragraphs, words, chars, chars_ns
+            for sh in shapes:
+                text = getattr(sh, "text", None)
+                for para in getattr(text, "paragraphs", []) or []:
+                    line = "".join(getattr(r, "text", "") or "" for r in para.runs)
+                    if line.strip():
+                        paragraphs += 1
+                    words += len(line.split())
+                    chars += len(line)
+                    chars_ns += len("".join(line.split()))
+                walk(getattr(sh, "kids", None) or [])
+
+        for slide in slides:
+            walk(slide.shapes)
+        return {
+            "slides": len(slides),
+            "pages": len(slides),
+            "paragraphs": paragraphs,
+            "words": words,
+            "characters_with_spaces": chars,
+            "characters_no_spaces": chars_ns,
+        }
 
     def undo_service(self) -> Any | None:
         history = getattr(self, "history", None)
