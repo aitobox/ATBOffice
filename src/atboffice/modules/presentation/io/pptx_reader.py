@@ -228,8 +228,35 @@ class PptxReader(
         if not pres.slides:
             pres.add_slide(layout="title")
 
+        pres.props["_original_designs"] = {
+            d_id: _design_snapshot(pres.designs[d_id])
+            for d_id in pres.props.get("_design_parts", {})
+            if d_id in pres.designs
+        }
+        self._parse_show_settings(pres_part, pres_rels, pres)
+
         pres.load_warnings = list(self._warnings)
         return pres
+
+    def _parse_show_settings(
+        self, pres_part: str, pres_rels: list[Any], pres: Presentation
+    ) -> None:
+        """Load Set Up Show options from ``ppt/presProps.xml``."""
+        from atboffice.modules.presentation.io.writer_patch import read_show_settings
+
+        for rel in pres_rels:
+            if rel.type.endswith("/presProps"):
+                part = _resolve_path(pres_part, rel.target)
+                if self.package.has_part(part):
+                    pres.props["_pres_props_part"] = part
+                    try:
+                        pres.show = read_show_settings(self.package.read_part(part))
+                    except Exception as exc:
+                        self._warnings.append(
+                            LoadWarning(scope="presProps", location=part, message=str(exc))
+                        )
+                break
+        pres.props["_original_show"] = pres.show.to_dict()
 
     @staticmethod
     def _extract_sp_plain_text(sp: ET.Element) -> str:
@@ -538,6 +565,10 @@ class PptxReader(
                     },
                 )
                 pres.designs[m_info.design.id] = m_info.design
+                pres.props.setdefault("_design_parts", {})[m_info.design.id] = {
+                    "master": m_info.master_path,
+                    "theme": m_info.theme_path,
+                }
             slide.design_id = m_info.design.id
 
         # 1. Slide Shapes
@@ -642,3 +673,12 @@ def read_pptx(source: Path | str | bytes | io.BytesIO) -> Presentation:
     if isinstance(source, io.BytesIO):
         source = source.getvalue()
     return PptxReader.from_bytes(source)
+
+
+def _design_snapshot(design: Any) -> dict[str, Any]:
+    """The design fields the lossless writer patches back into theme/master parts."""
+    return {
+        "colors": design.colors.to_dict(),
+        "fonts": dict(design.fonts),
+        "bg": design.bg.to_dict() if design.bg is not None else None,
+    }

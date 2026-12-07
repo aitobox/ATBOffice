@@ -8,15 +8,22 @@ from __future__ import annotations
 import io
 import os
 import posixpath
+import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
+from atboffice.modules.presentation.io.writer_patch import (
+    patch_master_bg_xml,
+    patch_pres_props_xml,
+    patch_theme_xml,
+)
 from atboffice.modules.presentation.io.writer_slide import notes_slide_to_xml, slide_to_xml
 from atboffice.modules.presentation.io.writer_templates import (
     build_app_properties_xml,
     build_core_properties_xml,
     build_handout_master_xml,
     build_notes_master_xml,
-    build_pres_props_xml,
     build_slide_layout_xml,
     build_slide_master_xml,
     build_table_styles_xml,
@@ -63,6 +70,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_NOTES_MASTER,
     REL_NOTES_SLIDE,
     REL_OFFICE_DOCUMENT,
+    REL_PRES_PROPS,
     REL_SLIDE,
     REL_SLIDE_LAYOUT,
     REL_SLIDE_MASTER,
@@ -109,6 +117,7 @@ class PptxWriter:
         self._media_counter = 1
         self._chart_counter = 1
         self._diagram_counter = 0
+        self._created_notes_master = False
 
     def _resolve_main_content_type(self) -> str:
         if self.format == "ppsx":
@@ -248,222 +257,7 @@ class PptxWriter:
             )
             s_rels.add(REL_SLIDE_LAYOUT, layout_target)
 
-            # Media resolver for embedded pictures, multimedia and charts
-            def make_media_resolver(slide_rels: RelationshipBuilder):
-                media_cache: dict[str, dict[str, str]] = {}
-
-                def media_resolver(media_key: str) -> str:
-                    if media_key.startswith(("media_poster:", "media_p14:", "media_file:")):
-                        prefix, shape_id = media_key.split(":", 1)
-                        if shape_id not in media_cache:
-                            target_shape = next(
-                                (sh for sh in slide.shapes if sh.id == shape_id), None
-                            )
-                            m_item = target_shape.media_item if target_shape else None
-                            media_map = self.pres.props.get("_media_map", {})
-
-                            # 1. Media binary Part
-                            raw_media = m_item.media_bytes if m_item else None
-                            if raw_media is None and m_item and m_item.media_path:
-                                raw_media = media_map.get(m_item.media_path)
-                                if raw_media is None and os.path.exists(m_item.media_path):
-                                    try:
-                                        raw_media = Path(m_item.media_path).read_bytes()
-                                    except OSError:
-                                        pass
-                            if raw_media is None:
-                                raw_media = b""
-
-                            m_ext = m_item.extension if m_item else "mp4"
-                            m_filename = f"media{self._media_counter}.{m_ext}"
-                            self._media_counter += 1
-                            m_part = f"ppt/media/{m_filename}"
-                            ct = (
-                                m_item.content_type if m_item else None
-                            ) or guess_media_content_type(m_filename)
-                            self.pkg_writer.replace_part(m_part, raw_media, content_type=ct)
-
-                            p14_rid = slide_rels.add(REL_MEDIA, f"../media/{m_filename}")
-                            if m_item and m_item.is_audio:
-                                file_rid = slide_rels.add(REL_AUDIO, f"../media/{m_filename}")
-                            else:
-                                file_rid = slide_rels.add(REL_VIDEO, f"../media/{m_filename}")
-
-                            # 2. Poster image Part
-                            raw_poster = m_item.poster_bytes if m_item else None
-                            if raw_poster is None and m_item and m_item.poster_path:
-                                raw_poster = media_map.get(m_item.poster_path)
-                            if raw_poster is None and target_shape and target_shape.media:
-                                raw_poster = media_map.get(target_shape.media)
-                                if raw_poster is None and os.path.exists(target_shape.media):
-                                    try:
-                                        raw_poster = Path(target_shape.media).read_bytes()
-                                    except OSError:
-                                        pass
-                            if raw_poster is None:
-                                # Default minimal 1x1 transparent PNG
-                                raw_poster = (
-                                    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
-                                    b"\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
-                                    b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-                                )
-
-                            p_ext = "png"
-                            if m_item and m_item.poster_path and "." in m_item.poster_path:
-                                cand = m_item.poster_path.rsplit(".", 1)[-1].lower()
-                                if cand in ("png", "jpg", "jpeg", "gif", "bmp", "webp"):
-                                    p_ext = cand
-                            elif target_shape and target_shape.media and "." in target_shape.media:
-                                cand = target_shape.media.rsplit(".", 1)[-1].lower()
-                                if cand in ("png", "jpg", "jpeg", "gif", "bmp", "webp"):
-                                    p_ext = cand
-
-                            p_filename = f"image{self._media_counter}.{p_ext}"
-                            self._media_counter += 1
-                            p_part = f"ppt/media/{p_filename}"
-                            self.pkg_writer.replace_part(
-                                p_part, raw_poster, content_type=f"image/{p_ext}"
-                            )
-                            poster_rid = slide_rels.add(REL_IMAGE, f"../media/{p_filename}")
-
-                            media_cache[shape_id] = {
-                                "poster": poster_rid,
-                                "p14": p14_rid,
-                                "file": file_rid,
-                            }
-
-                        info = media_cache[shape_id]
-                        if prefix == "media_poster":
-                            return info["poster"]
-                        elif prefix == "media_p14":
-                            return info["p14"]
-                        else:
-                            return info["file"]
-
-                    if media_key.startswith("diagram_"):
-                        prefix, shape_id = media_key.split(":", 1)
-                        diag_kind = prefix.split("_", 1)[1]
-                        if shape_id not in media_cache:
-                            target_shape = next(
-                                (sh for sh in slide.shapes if sh.id == shape_id), None
-                            )
-                            if target_shape and getattr(target_shape, "sa", None):
-                                self._diagram_counter += 1
-                                slide_num = "".join(ch for ch in slide_part if ch.isdigit()) or "1"
-                                diag_tag = f"diag_s{slide_num}_{self._diagram_counter}"
-                                sa_data = target_shape.sa
-                                l_name = sa_data.get("layout", "process")
-                                c_name = sa_data.get("colors", "ocean")
-                                s_name = sa_data.get("style", "moderate")
-                                d_xml = data_xml(sa_data, key=diag_tag).encode("utf-8")
-                                l_xml = layout_xml(l_name).encode("utf-8")
-                                c_xml = colors_xml(c_name).encode("utf-8")
-                                q_xml = style_xml(s_name).encode("utf-8")
-
-                                d_part = f"ppt/diagrams/data_{diag_tag}.xml"
-                                l_part = f"ppt/diagrams/layout_{diag_tag}.xml"
-                                c_part = f"ppt/diagrams/colors_{diag_tag}.xml"
-                                q_part = f"ppt/diagrams/quickStyle_{diag_tag}.xml"
-
-                                pw = self.pkg_writer
-                                pw.replace_part(d_part, d_xml, content_type=CT_DIAGRAM_DATA)
-                                pw.replace_part(l_part, l_xml, content_type=CT_DIAGRAM_LAYOUT)
-                                pw.replace_part(c_part, c_xml, content_type=CT_DIAGRAM_COLORS)
-                                pw.replace_part(q_part, q_xml, content_type=CT_DIAGRAM_STYLE)
-
-                                dm_target = f"../diagrams/data_{diag_tag}.xml"
-                                lo_target = f"../diagrams/layout_{diag_tag}.xml"
-                                cs_target = f"../diagrams/colors_{diag_tag}.xml"
-                                qs_target = f"../diagrams/quickStyle_{diag_tag}.xml"
-
-                                dm_rid = slide_rels.add(REL_DIAGRAM_DATA, dm_target)
-                                lo_rid = slide_rels.add(REL_DIAGRAM_LAYOUT, lo_target)
-                                cs_rid = slide_rels.add(REL_DIAGRAM_COLORS, cs_target)
-                                qs_rid = slide_rels.add(REL_DIAGRAM_STYLE, qs_target)
-
-                                media_cache[shape_id] = {
-                                    "dm": dm_rid,
-                                    "lo": lo_rid,
-                                    "cs": cs_rid,
-                                    "qs": qs_rid,
-                                }
-                        if shape_id in media_cache:
-                            return media_cache[shape_id].get(diag_kind, "")
-
-                    if media_key.startswith("chart:"):
-                        chart_id = media_key.split(":", 1)[1]
-                        c_idx = self._chart_counter
-                        self._chart_counter += 1
-                        chart_shape = next((sh for sh in slide.shapes if sh.id == chart_id), None)
-                        c_data = chart_shape.chart if chart_shape and chart_shape.chart else {}
-                        from atboffice.modules.presentation.chart.io import (
-                            chart_to_xml,
-                            create_embedded_workbook,
-                        )
-                        from atboffice.modules.presentation.chart.model import ChartData
-
-                        c_xml = chart_to_xml(c_data).encode("utf-8")
-                        chart_part = f"ppt/charts/chart{c_idx}.xml"
-                        self.pkg_writer.replace_part(
-                            chart_part,
-                            c_xml,
-                            content_type="application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
-                        )
-
-                        chart_data_obj = (
-                            c_data if isinstance(c_data, ChartData) else ChartData.from_dict(c_data)
-                        )
-                        wb_bytes = (
-                            chart_data_obj.embedded_workbook
-                            if chart_data_obj.embedded_workbook
-                            else create_embedded_workbook(chart_data_obj)
-                        )
-                        if wb_bytes:
-                            wb_part = f"ppt/embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx"
-                            self.pkg_writer.replace_part(
-                                wb_part,
-                                wb_bytes,
-                                content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            )
-                            c_rels = RelationshipBuilder()
-                            c_rels.add(
-                                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
-                                f"../embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx",
-                            )
-                            self.pkg_writer.replace_part(
-                                f"ppt/charts/_rels/chart{c_idx}.xml.rels",
-                                c_rels.to_xml(),
-                                content_type="application/vnd.openxmlformats-package.relationships+xml",
-                            )
-
-                        return slide_rels.add(
-                            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
-                            f"../charts/chart{c_idx}.xml",
-                        )
-
-                    media_map = self.pres.props.get("_media_map", {})
-                    raw_bytes = media_map.get(media_key)
-                    if raw_bytes is None and os.path.exists(media_key):
-                        try:
-                            raw_bytes = Path(media_key).read_bytes()
-                        except OSError:
-                            pass
-                    if raw_bytes is None:
-                        raw_bytes = b""
-
-                    ext = "png"
-                    if "." in media_key:
-                        ext = media_key.rsplit(".", 1)[-1].lower()
-
-                    m_filename = f"image{self._media_counter}.{ext}"
-                    self._media_counter += 1
-                    m_part = f"ppt/media/{m_filename}"
-                    self.pkg_writer.replace_part(m_part, raw_bytes, content_type=f"image/{ext}")
-                    return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
-
-                return media_resolver
-
-            resolver = make_media_resolver(s_rels)
+            resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
             self.pkg_writer.replace_part(slide_part, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
@@ -525,8 +319,11 @@ class PptxWriter:
 
         # Auxiliary Parts
         self.pkg_writer.replace_part(
-            "ppt/presProps.xml", build_pres_props_xml().encode("utf-8"), content_type=CT_PRES_PROPS
+            "ppt/presProps.xml",
+            patch_pres_props_xml(None, self.pres.show),
+            content_type=CT_PRES_PROPS,
         )
+        pres_rels.add(REL_PRES_PROPS, "presProps.xml")
         self.pkg_writer.replace_part(
             "ppt/viewProps.xml", build_view_props_xml().encode("utf-8"), content_type=CT_VIEW_PROPS
         )
@@ -624,11 +421,339 @@ class PptxWriter:
             pres_part, final_pres_xml.encode("utf-8"), content_type=main_ct
         )
 
+    def _make_media_resolver(
+        self, slide: Slide, slide_part: str, slide_rels: RelationshipBuilder
+    ) -> Callable[[str], str]:
+        """Resolver that writes media, chart and diagram parts for one slide."""
+        media_cache: dict[str, dict[str, str]] = {}
+
+        def media_resolver(media_key: str) -> str:
+            if media_key.startswith(("media_poster:", "media_p14:", "media_file:")):
+                prefix, shape_id = media_key.split(":", 1)
+                if shape_id not in media_cache:
+                    target_shape = next((sh for sh in slide.shapes if sh.id == shape_id), None)
+                    m_item = target_shape.media_item if target_shape else None
+                    media_map = self.pres.props.get("_media_map", {})
+
+                    # 1. Media binary Part
+                    raw_media = m_item.media_bytes if m_item else None
+                    if raw_media is None and m_item and m_item.media_path:
+                        raw_media = media_map.get(m_item.media_path)
+                        if raw_media is None and os.path.exists(m_item.media_path):
+                            try:
+                                raw_media = Path(m_item.media_path).read_bytes()
+                            except OSError:
+                                pass
+                    if raw_media is None:
+                        raw_media = b""
+
+                    m_ext = m_item.extension if m_item else "mp4"
+                    m_filename = f"media{self._media_counter}.{m_ext}"
+                    self._media_counter += 1
+                    m_part = f"ppt/media/{m_filename}"
+                    ct = (m_item.content_type if m_item else None) or guess_media_content_type(
+                        m_filename
+                    )
+                    self.pkg_writer.replace_part(m_part, raw_media, content_type=ct)
+
+                    p14_rid = slide_rels.add(REL_MEDIA, f"../media/{m_filename}")
+                    if m_item and m_item.is_audio:
+                        file_rid = slide_rels.add(REL_AUDIO, f"../media/{m_filename}")
+                    else:
+                        file_rid = slide_rels.add(REL_VIDEO, f"../media/{m_filename}")
+
+                    # 2. Poster image Part
+                    raw_poster = m_item.poster_bytes if m_item else None
+                    if raw_poster is None and m_item and m_item.poster_path:
+                        raw_poster = media_map.get(m_item.poster_path)
+                    if raw_poster is None and target_shape and target_shape.media:
+                        raw_poster = media_map.get(target_shape.media)
+                        if raw_poster is None and os.path.exists(target_shape.media):
+                            try:
+                                raw_poster = Path(target_shape.media).read_bytes()
+                            except OSError:
+                                pass
+                    if raw_poster is None:
+                        # Default minimal 1x1 transparent PNG
+                        raw_poster = (
+                            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06"
+                            b"\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
+                            b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+                        )
+
+                    p_ext = "png"
+                    if m_item and m_item.poster_path and "." in m_item.poster_path:
+                        cand = m_item.poster_path.rsplit(".", 1)[-1].lower()
+                        if cand in ("png", "jpg", "jpeg", "gif", "bmp", "webp"):
+                            p_ext = cand
+                    elif target_shape and target_shape.media and "." in target_shape.media:
+                        cand = target_shape.media.rsplit(".", 1)[-1].lower()
+                        if cand in ("png", "jpg", "jpeg", "gif", "bmp", "webp"):
+                            p_ext = cand
+
+                    p_filename = f"image{self._media_counter}.{p_ext}"
+                    self._media_counter += 1
+                    p_part = f"ppt/media/{p_filename}"
+                    self.pkg_writer.replace_part(p_part, raw_poster, content_type=f"image/{p_ext}")
+                    poster_rid = slide_rels.add(REL_IMAGE, f"../media/{p_filename}")
+
+                    media_cache[shape_id] = {
+                        "poster": poster_rid,
+                        "p14": p14_rid,
+                        "file": file_rid,
+                    }
+
+                info = media_cache[shape_id]
+                if prefix == "media_poster":
+                    return info["poster"]
+                elif prefix == "media_p14":
+                    return info["p14"]
+                else:
+                    return info["file"]
+
+            if media_key.startswith("diagram_"):
+                prefix, shape_id = media_key.split(":", 1)
+                diag_kind = prefix.split("_", 1)[1]
+                if shape_id not in media_cache:
+                    target_shape = next((sh for sh in slide.shapes if sh.id == shape_id), None)
+                    if target_shape and getattr(target_shape, "sa", None):
+                        self._diagram_counter += 1
+                        slide_num = "".join(ch for ch in slide_part if ch.isdigit()) or "1"
+                        diag_tag = f"diag_s{slide_num}_{self._diagram_counter}"
+                        sa_data = target_shape.sa
+                        l_name = sa_data.get("layout", "process")
+                        c_name = sa_data.get("colors", "ocean")
+                        s_name = sa_data.get("style", "moderate")
+                        d_xml = data_xml(sa_data, key=diag_tag).encode("utf-8")
+                        l_xml = layout_xml(l_name).encode("utf-8")
+                        c_xml = colors_xml(c_name).encode("utf-8")
+                        q_xml = style_xml(s_name).encode("utf-8")
+
+                        d_part = f"ppt/diagrams/data_{diag_tag}.xml"
+                        l_part = f"ppt/diagrams/layout_{diag_tag}.xml"
+                        c_part = f"ppt/diagrams/colors_{diag_tag}.xml"
+                        q_part = f"ppt/diagrams/quickStyle_{diag_tag}.xml"
+
+                        pw = self.pkg_writer
+                        pw.replace_part(d_part, d_xml, content_type=CT_DIAGRAM_DATA)
+                        pw.replace_part(l_part, l_xml, content_type=CT_DIAGRAM_LAYOUT)
+                        pw.replace_part(c_part, c_xml, content_type=CT_DIAGRAM_COLORS)
+                        pw.replace_part(q_part, q_xml, content_type=CT_DIAGRAM_STYLE)
+
+                        dm_target = f"../diagrams/data_{diag_tag}.xml"
+                        lo_target = f"../diagrams/layout_{diag_tag}.xml"
+                        cs_target = f"../diagrams/colors_{diag_tag}.xml"
+                        qs_target = f"../diagrams/quickStyle_{diag_tag}.xml"
+
+                        dm_rid = slide_rels.add(REL_DIAGRAM_DATA, dm_target)
+                        lo_rid = slide_rels.add(REL_DIAGRAM_LAYOUT, lo_target)
+                        cs_rid = slide_rels.add(REL_DIAGRAM_COLORS, cs_target)
+                        qs_rid = slide_rels.add(REL_DIAGRAM_STYLE, qs_target)
+
+                        media_cache[shape_id] = {
+                            "dm": dm_rid,
+                            "lo": lo_rid,
+                            "cs": cs_rid,
+                            "qs": qs_rid,
+                        }
+                if shape_id in media_cache:
+                    return media_cache[shape_id].get(diag_kind, "")
+
+            if media_key.startswith("chart:"):
+                chart_id = media_key.split(":", 1)[1]
+                c_idx = self._chart_counter
+                self._chart_counter += 1
+                chart_shape = next((sh for sh in slide.shapes if sh.id == chart_id), None)
+                c_data = chart_shape.chart if chart_shape and chart_shape.chart else {}
+                from atboffice.modules.presentation.chart.io import (
+                    chart_to_xml,
+                    create_embedded_workbook,
+                )
+                from atboffice.modules.presentation.chart.model import ChartData
+
+                c_xml = chart_to_xml(c_data).encode("utf-8")
+                chart_part = f"ppt/charts/chart{c_idx}.xml"
+                self.pkg_writer.replace_part(
+                    chart_part,
+                    c_xml,
+                    content_type="application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+                )
+
+                chart_data_obj = (
+                    c_data if isinstance(c_data, ChartData) else ChartData.from_dict(c_data)
+                )
+                wb_bytes = (
+                    chart_data_obj.embedded_workbook
+                    if chart_data_obj.embedded_workbook
+                    else create_embedded_workbook(chart_data_obj)
+                )
+                if wb_bytes:
+                    wb_part = f"ppt/embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx"
+                    self.pkg_writer.replace_part(
+                        wb_part,
+                        wb_bytes,
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                    c_rels = RelationshipBuilder()
+                    c_rels.add(
+                        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
+                        f"../embeddings/Microsoft_Excel_Worksheet{c_idx}.xlsx",
+                    )
+                    self.pkg_writer.replace_part(
+                        f"ppt/charts/_rels/chart{c_idx}.xml.rels",
+                        c_rels.to_xml(),
+                        content_type="application/vnd.openxmlformats-package.relationships+xml",
+                    )
+
+                return slide_rels.add(
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart",
+                    f"../charts/chart{c_idx}.xml",
+                )
+
+            media_map = self.pres.props.get("_media_map", {})
+            raw_bytes = media_map.get(media_key)
+            if raw_bytes is None and os.path.exists(media_key):
+                try:
+                    raw_bytes = Path(media_key).read_bytes()
+                except OSError:
+                    pass
+            if raw_bytes is None:
+                raw_bytes = b""
+
+            ext = "png"
+            if "." in media_key:
+                ext = media_key.rsplit(".", 1)[-1].lower()
+
+            m_filename = f"image{self._media_counter}.{ext}"
+            self._media_counter += 1
+            m_part = f"ppt/media/{m_filename}"
+            self.pkg_writer.replace_part(m_part, raw_bytes, content_type=f"image/{ext}")
+            return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
+
+        return media_resolver
+
+    def _seed_part_counters(self) -> None:
+        """Start new media/chart/diagram part numbers above those already in the package.
+
+        Without this a re-serialized slide would write ``ppt/media/image1.png`` over
+        a picture another, untouched slide still points at.
+        """
+        assert self.source_pkg is not None
+        media_max = chart_max = 0
+        diagrams = 0
+        for part in self.source_pkg.parts():
+            if part.startswith("ppt/media/"):
+                m = re.search(r"(\d+)\.[^./]+$", part)
+                if m:
+                    media_max = max(media_max, int(m.group(1)))
+            elif part.startswith("ppt/charts/chart") and part.endswith(".xml"):
+                m = re.search(r"chart(\d+)\.xml$", part)
+                if m:
+                    chart_max = max(chart_max, int(m.group(1)))
+            elif part.startswith("ppt/diagrams/data"):
+                diagrams += 1
+        self._media_counter = media_max + 1
+        self._chart_counter = chart_max + 1
+        self._diagram_counter = diagrams
+
+    def _write_lossless_notes(
+        self, slide: Slide, slide_part: str, s_rels: RelationshipBuilder
+    ) -> None:
+        """Write, rewrite or drop the speaker notes part of a re-serialized slide."""
+        assert self.source_pkg is not None
+        orig = getattr(slide, "_original_state", None) or {}
+        text = slide.notes or ""
+        targets = s_rels.targets_of(REL_NOTES_SLIDE)
+        if targets and orig.get("notes", "") == text:
+            return  # untouched notes keep their original part byte-for-byte
+        if not text.strip():
+            for target in s_rels.remove_type(REL_NOTES_SLIDE):
+                notes_part = posixpath.normpath(posixpath.join("ppt/slides", target))
+                self.pkg_writer.delete_part(notes_part)
+                self.pkg_writer.delete_part(
+                    f"ppt/notesSlides/_rels/{posixpath.basename(notes_part)}.rels"
+                )
+            return
+        if targets:
+            notes_part = posixpath.normpath(posixpath.join("ppt/slides", targets[0]))
+        else:
+            num = "".join(ch for ch in posixpath.basename(slide_part) if ch.isdigit()) or "1"
+            notes_part = f"ppt/notesSlides/notesSlide{num}.xml"
+            while self.source_pkg.has_part(notes_part):
+                num += "0"
+                notes_part = f"ppt/notesSlides/notesSlide{num}.xml"
+            s_rels.add(REL_NOTES_SLIDE, f"../notesSlides/{posixpath.basename(notes_part)}")
+        self.pkg_writer.replace_part(
+            notes_part,
+            notes_slide_to_xml(text).encode("utf-8"),
+            content_type=CT_NOTES_SLIDE,
+        )
+        nm_part = self._ensure_lossless_notes_master()
+        n_rels = RelationshipBuilder()
+        n_rels.add(REL_NOTES_MASTER, f"../notesMasters/{posixpath.basename(nm_part)}")
+        n_rels.add(REL_SLIDE, f"../slides/{posixpath.basename(slide_part)}")
+        self.pkg_writer.replace_part(
+            f"ppt/notesSlides/_rels/{posixpath.basename(notes_part)}.rels",
+            n_rels.to_xml(),
+            content_type="application/vnd.openxmlformats-package.relationships+xml",
+        )
+
+    def _ensure_lossless_notes_master(self) -> str:
+        """Return the notes master part, creating one when the source had none."""
+        assert self.source_pkg is not None
+        nm_part = self.pres.props.get("_notes_master_part") or "ppt/notesMasters/notesMaster1.xml"
+        if not self.source_pkg.has_part(nm_part) and not self._created_notes_master:
+            self._created_notes_master = True
+            self.pkg_writer.replace_part(
+                nm_part,
+                build_notes_master_xml(self.pres.notes_master).encode("utf-8"),
+                content_type=CT_NOTES_MASTER,
+            )
+            if self.source_pkg.has_part("ppt/theme/theme1.xml"):
+                nm_rels = RelationshipBuilder()
+                nm_rels.add(REL_THEME, "../theme/theme1.xml")
+                self.pkg_writer.replace_part(
+                    f"ppt/notesMasters/_rels/{posixpath.basename(nm_part)}.rels",
+                    nm_rels.to_xml(),
+                    content_type="application/vnd.openxmlformats-package.relationships+xml",
+                )
+        return nm_part
+
+    def _patch_lossless_designs(self) -> None:
+        """Patch theme colours/fonts and master backgrounds of edited designs."""
+        assert self.source_pkg is not None
+        parts: dict[str, dict[str, str]] = self.pres.props.get("_design_parts", {})
+        originals: dict[str, dict[str, Any]] = self.pres.props.get("_original_designs", {})
+        for d_id, loc in parts.items():
+            design = self.pres.designs.get(d_id)
+            orig = originals.get(d_id)
+            if design is None or orig is None:
+                continue
+            theme = loc.get("theme") or ""
+            if (
+                design.colors.to_dict() != orig["colors"] or dict(design.fonts) != orig["fonts"]
+            ) and self.source_pkg.has_part(theme):
+                self.pkg_writer.replace_part(
+                    theme,
+                    patch_theme_xml(self.source_pkg.read_part(theme), design),
+                    content_type=CT_THEME,
+                )
+            master = loc.get("master") or ""
+            bg = design.bg.to_dict() if design.bg is not None else None
+            if bg != orig["bg"] and self.source_pkg.has_part(master):
+                self.pkg_writer.replace_part(
+                    master,
+                    patch_master_bg_xml(self.source_pkg.read_part(master), design),
+                    content_type=CT_SLIDE_MASTER,
+                )
+
     def _write_lossless_roundtrip(self) -> None:
         """Preserve unmodified slides, masters, themes, and media byte-for-byte."""
         assert self.source_pkg is not None
         main_ct = self._resolve_main_content_type()
         slide_part_map: dict[str, str] = self.pres.props.get("_slide_part_map", {})
+
+        self._seed_part_counters()
 
         # Track existing slide parts
         existing_parts_set = set(slide_part_map.values())
@@ -676,87 +801,18 @@ class PptxWriter:
 
             slide_part = part_name
 
-            def make_media_resolver(slide_rels: RelationshipBuilder):
-                media_cache: dict[str, dict[str, str]] = {}
-
-                def media_resolver(media_key: str) -> str:
-                    if media_key.startswith("diagram_"):
-                        prefix, shape_id = media_key.split(":", 1)
-                        diag_kind = prefix.split("_", 1)[1]
-                        if shape_id not in media_cache:
-                            target_shape = next(
-                                (sh for sh in slide.shapes if sh.id == shape_id), None
-                            )
-                            if target_shape and getattr(target_shape, "sa", None):
-                                self._diagram_counter += 1
-                                slide_num = "".join(ch for ch in slide_part if ch.isdigit()) or "1"
-                                diag_tag = f"diag_s{slide_num}_{self._diagram_counter}"
-                                sa_data = target_shape.sa
-                                l_name = sa_data.get("layout", "process")
-                                c_name = sa_data.get("colors", "ocean")
-                                s_name = sa_data.get("style", "moderate")
-                                d_xml = data_xml(sa_data, key=diag_tag).encode("utf-8")
-                                l_xml = layout_xml(l_name).encode("utf-8")
-                                c_xml = colors_xml(c_name).encode("utf-8")
-                                q_xml = style_xml(s_name).encode("utf-8")
-
-                                d_part = f"ppt/diagrams/data_{diag_tag}.xml"
-                                l_part = f"ppt/diagrams/layout_{diag_tag}.xml"
-                                c_part = f"ppt/diagrams/colors_{diag_tag}.xml"
-                                q_part = f"ppt/diagrams/quickStyle_{diag_tag}.xml"
-
-                                pw = self.pkg_writer
-                                pw.replace_part(d_part, d_xml, content_type=CT_DIAGRAM_DATA)
-                                pw.replace_part(l_part, l_xml, content_type=CT_DIAGRAM_LAYOUT)
-                                pw.replace_part(c_part, c_xml, content_type=CT_DIAGRAM_COLORS)
-                                pw.replace_part(q_part, q_xml, content_type=CT_DIAGRAM_STYLE)
-
-                                dm_target = f"../diagrams/data_{diag_tag}.xml"
-                                lo_target = f"../diagrams/layout_{diag_tag}.xml"
-                                cs_target = f"../diagrams/colors_{diag_tag}.xml"
-                                qs_target = f"../diagrams/quickStyle_{diag_tag}.xml"
-
-                                dm_rid = slide_rels.add(REL_DIAGRAM_DATA, dm_target)
-                                lo_rid = slide_rels.add(REL_DIAGRAM_LAYOUT, lo_target)
-                                cs_rid = slide_rels.add(REL_DIAGRAM_COLORS, cs_target)
-                                qs_rid = slide_rels.add(REL_DIAGRAM_STYLE, qs_target)
-
-                                media_cache[shape_id] = {
-                                    "dm": dm_rid,
-                                    "lo": lo_rid,
-                                    "cs": cs_rid,
-                                    "qs": qs_rid,
-                                }
-                        if shape_id in media_cache:
-                            return media_cache[shape_id].get(diag_kind, "")
-
-                    media_map = self.pres.props.get("_media_map", {})
-                    raw_bytes = media_map.get(media_key)
-                    if raw_bytes is None and os.path.exists(media_key):
-                        try:
-                            raw_bytes = Path(media_key).read_bytes()
-                        except OSError:
-                            pass
-                    if raw_bytes is None:
-                        raw_bytes = b""
-
-                    ext = "png"
-                    if "." in media_key:
-                        ext = media_key.rsplit(".", 1)[-1].lower()
-
-                    m_filename = f"image{self._media_counter}.{ext}"
-                    self._media_counter += 1
-                    m_part = f"ppt/media/{m_filename}"
-                    self.pkg_writer.replace_part(m_part, raw_bytes, content_type=f"image/{ext}")
-                    return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
-
-                return media_resolver
-
-            resolver = make_media_resolver(s_rels)
+            resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
             self.pkg_writer.replace_part(part_name, s_xml.encode("utf-8"), content_type=CT_SLIDE)
 
+            self._write_lossless_notes(slide, part_name, s_rels)
+
             # Comments on this modified slide
+            if not slide.comments:
+                for target in s_rels.remove_type(REL_COMMENTS):
+                    self.pkg_writer.delete_part(
+                        posixpath.normpath(posixpath.join("ppt/slides", target))
+                    )
             if slide.comments:
                 cm_lst_elem = ET.Element(f"{{{NS_P}}}cmLst")
                 for cm in slide.comments:
@@ -891,7 +947,12 @@ class PptxWriter:
                     hm_rel_target = hm_part[4:] if hm_part.startswith("ppt/") else hm_part
                     new_hm_rid = pres_rels.add(REL_HANDOUT_MASTER, hm_rel_target)
 
-        if nm_dirty:
+        if self._created_notes_master and not pres_rels.has_type(REL_NOTES_MASTER):
+            nm_part = self.pres.props.get("_notes_master_part") or (
+                "ppt/notesMasters/notesMaster1.xml"
+            )
+            new_nm_rid = pres_rels.add(REL_NOTES_MASTER, nm_part[4:])
+        if nm_dirty and not self._created_notes_master:
             nm_part = self.pres.props.get("_notes_master_part") or (
                 "ppt/notesMasters/notesMaster1.xml"
             )
@@ -916,6 +977,16 @@ class PptxWriter:
                 if not pres_rels.has_type(REL_NOTES_MASTER):
                     nm_rel_target = nm_part[4:] if nm_part.startswith("ppt/") else nm_part
                     new_nm_rid = pres_rels.add(REL_NOTES_MASTER, nm_rel_target)
+
+        self._patch_lossless_designs()
+        if self.pres.show.to_dict() != self.pres.props.get("_original_show"):
+            pp_part = self.pres.props.get("_pres_props_part") or "ppt/presProps.xml"
+            src = self.source_pkg.read_part(pp_part) if self.source_pkg.has_part(pp_part) else None
+            self.pkg_writer.replace_part(
+                pp_part, patch_pres_props_xml(src, self.pres.show), content_type=CT_PRES_PROPS
+            )
+            if src is None and not pres_rels.has_type(REL_PRES_PROPS):
+                pres_rels.add(REL_PRES_PROPS, pp_part[4:])
 
         self.pkg_writer.replace_part(
             pres_rels_path,
