@@ -2104,6 +2104,21 @@ class QuireWindow(BaseOfficeWindow):
         self._apply_dialog(mutate)
         self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
 
+    def document_statistics(self) -> dict[str, int]:
+        """Page, word, character, paragraph and line counts for File > Properties."""
+        from atboffice.modules.writer.dialogs.word_count_dlg import calculate_document_statistics
+
+        canvas = self.writer_view.canvas_view
+        st = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
+        return {
+            "pages": st.pages,
+            "paragraphs": st.paragraphs,
+            "lines": st.lines,
+            "words": st.words,
+            "characters_no_spaces": st.chars_no_spaces,
+            "characters_with_spaces": st.chars_with_spaces,
+        }
+
     def delete_all_comments(self) -> bool:
         """Delete every comment and its anchors in one undoable step."""
         from atboffice.modules.writer.models.revision import delete_comment

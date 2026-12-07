@@ -500,6 +500,11 @@ class LedgerWindow(
         self.spreadsheet_view.workbook = WorkbookModel()
         return True
 
+    def document_statistics(self) -> dict[str, int]:
+        """Sheet count for File > Properties."""
+        workbook = getattr(self.spreadsheet_view, "workbook", None)
+        return {"sheets": len(getattr(workbook, "sheets", []) or [])}
+
     def save_file(
         self,
         file_path: str | Path | None = None,

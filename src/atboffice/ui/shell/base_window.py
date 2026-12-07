@@ -80,6 +80,7 @@ class BaseOfficeWindow(QMainWindow):
         self._classic_toolbar_visibility: dict[str, bool] = {}
         self.task_pane_dock: Any | None = None
         self.clipboard_pane: Any | None = None
+        self._doc_props: Any | None = None
         self.context_pane_controller: Any | None = None
         self.command_search_box: Any | None = None
         self._document_metadata: Any | None = None
@@ -593,6 +594,8 @@ class BaseOfficeWindow(QMainWindow):
 
         self.current_file_path = path
         self.active_template = None
+        self._doc_props = self._load_doc_props(path, self._pending_package_password)
+        self._document_metadata = None
         self._package_password = self._pending_package_password
         self._pending_package_password = None
         self.set_modified(False)
@@ -907,6 +910,7 @@ class BaseOfficeWindow(QMainWindow):
                 )
                 return False
 
+            self._write_doc_props(staged_temp_path)
             self.encrypt_saved_package(staged_temp_path, target.suffix)
 
             # Atomically replace target
@@ -1448,28 +1452,101 @@ class BaseOfficeWindow(QMainWindow):
             self.set_document_metadata(dlg.metadata)
         return res
 
+    # -- Document properties (docProps/core.xml, app.xml, custom.xml) ----------
+
+    @staticmethod
+    def _load_doc_props(path: Path, password: str | None) -> Any:
+        """Read the properties of an opened OOXML package (None for other formats)."""
+        from atboffice.vfs.doc_props import OOXML_SUFFIXES, read_doc_props
+
+        if path.suffix.lower() not in OOXML_SUFFIXES:
+            return None
+        try:
+            data = path.read_bytes()
+            from atboffice.vfs.crypto import decrypt_package, is_encrypted_package
+
+            if is_encrypted_package(data):
+                if not password:
+                    return None
+                data = decrypt_package(data, password)
+            return read_doc_props(data)
+        except Exception:
+            logger.exception("Could not read document properties of %s", path)
+            return None
+
+    def _write_doc_props(self, staged: Path) -> None:
+        """Write the File > Properties values into a freshly saved OOXML package."""
+        props = getattr(self, "_doc_props", None)
+        if props is None:
+            return
+        from atboffice.vfs.doc_props import OOXML_SUFFIXES, apply_doc_props
+
+        if staged.suffix.lower() not in OOXML_SUFFIXES:
+            return
+        staged.write_bytes(apply_doc_props(staged.read_bytes(), props))
+
+    def document_statistics(self) -> dict[str, int]:
+        """Counts for the Statistics tab (subclass hook): pages, words, sheets, slides..."""
+        return {}
+
     def get_document_metadata(self) -> Any:
         """Return document metadata for properties dialog."""
         import datetime
 
         from atboffice.ui.dialogs.document_properties_dialog import DocumentMetadata
+        from atboffice.vfs.doc_props import DocProps
 
+        props = getattr(self, "_doc_props", None) or DocProps()
         now = datetime.datetime.now()
+        path = self.current_file_path
+        modified = props.modified
+        if modified is None and path is not None and path.exists():
+            modified = datetime.datetime.fromtimestamp(path.stat().st_mtime)
         meta = DocumentMetadata(
-            file_path=self.current_file_path,
+            file_path=path,
             file_type=f"{self.app_name} 文档",
-            title=self.current_file_path.stem if self.current_file_path else self.default_doc_name,
-            created=now,
-            modified=now,
+            title=props.title,
+            subject=props.subject,
+            author=props.author,
+            manager=props.manager,
+            company=props.company,
+            category=props.category,
+            keywords=props.keywords,
+            comments=props.comments,
+            hyperlink_base=props.hyperlink_base,
+            template=props.template or "Normal",
+            created=props.created or now,
+            modified=modified or now,
             accessed=now,
+            last_saved_by=props.last_saved_by,
+            revision=props.revision or 1,
+            total_editing_time=props.total_editing_time,
+            custom_properties={k: dict(v) for k, v in props.custom.items()},
         )
-        if hasattr(self, "_document_metadata") and self._document_metadata is not None:
-            meta = self._document_metadata
-            meta.file_path = self.current_file_path
+        for key, value in self.document_statistics().items():
+            if hasattr(meta, key):
+                setattr(meta, key, int(value))
         return meta
 
     def set_document_metadata(self, metadata: Any) -> None:
-        """Store updated document metadata."""
+        """Store edited properties; they are written into the package on the next save."""
+        from atboffice.vfs.doc_props import DocProps
+
+        props = getattr(self, "_doc_props", None) or DocProps()
+        for attr in (
+            "title",
+            "subject",
+            "author",
+            "manager",
+            "company",
+            "category",
+            "keywords",
+            "comments",
+            "hyperlink_base",
+        ):
+            setattr(props, attr, str(getattr(metadata, attr, "") or ""))
+        props.custom = {k: dict(v) for k, v in metadata.custom_properties.items()}
+        self._doc_props = props
         self._document_metadata = metadata
         self.set_modified(True)
 
