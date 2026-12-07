@@ -36,7 +36,10 @@ def test_release_workflow_syntax():
     assert "version" in dispatch_inputs
     assert "platform" in dispatch_inputs
     assert "publish_release" in dispatch_inputs
+    assert "macos_target" in dispatch_inputs
+    assert "macos_build_number" in dispatch_inputs
     assert dispatch_inputs["platform"]["options"] == ["all", "macos", "linux", "windows"]
+    assert dispatch_inputs["macos_target"]["options"] == ["all", "dmg", "mas-pkg"]
 
     # Verify jobs
     jobs = data["jobs"]
@@ -45,6 +48,18 @@ def test_release_workflow_syntax():
     assert "build-windows" in jobs
     assert "publish-release" in jobs
     assert jobs["publish-release"]["needs"] == ["build-macos", "build-linux", "build-windows"]
+
+    macos_steps = jobs["build-macos"]["steps"]
+    install_step = next(s for s in macos_steps if s.get("name") == "Install build dependencies")
+    assert "PySide6>=6.6,<6.11" in install_step["run"]
+
+    dmg_upload = next(s for s in macos_steps if s.get("name") == "Upload macOS DMG Artifact")
+    assert dmg_upload["with"]["name"] == "macos-dmg"
+    assert dmg_upload["with"]["path"] == "dist/*.dmg"
+
+    pkg_upload = next(s for s in macos_steps if s.get("name") == "Upload macOS MAS PKG Artifact")
+    assert pkg_upload["with"]["name"] == "macos-mas-pkg"
+    assert pkg_upload["with"]["path"] == "dist/*.pkg"
 
 
 def test_no_malformed_github_env_in_workflow():

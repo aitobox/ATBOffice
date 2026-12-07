@@ -42,8 +42,16 @@ class ATBApplication(QApplication):
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
         )
         super().__init__(argv if argv is not None else sys.argv)
-        self.setApplicationName("ATBOffice")
-        self.setOrganizationName("ATBOffice")
+        from atboffice.core.distribution import is_mas_build
+
+        if is_mas_build():
+            self.setOrganizationName("AiToBox")
+            self.setOrganizationDomain("aitobox.com")
+            self.setApplicationName("atboffice")
+            self.setApplicationDisplayName("ATBOffice")
+        else:
+            self.setApplicationName("ATBOffice")
+            self.setOrganizationName("ATBOffice")
 
         from atboffice.resources.icons import get_app_icon
 
