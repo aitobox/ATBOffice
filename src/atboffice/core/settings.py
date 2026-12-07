@@ -11,7 +11,12 @@ from typing import Any
 
 from PySide6.QtCore import QSettings
 
+from atboffice.core.distribution import is_mas_build
+
 logger = logging.getLogger(__name__)
+
+MAS_ORGANIZATION_DOMAIN = "aitobox.com"
+MAS_APPLICATION_NAME = "atboffice"
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     # General
@@ -49,13 +54,28 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 
+def create_qsettings(
+    organization: str = "ATBOffice",
+    application: str = "ATBOffice",
+    settings_cls: type[QSettings] | None = None,
+) -> QSettings:
+    """Create QSettings targeting the bundle preference domain under MAS App Sandbox."""
+    cls = settings_cls if settings_cls is not None else QSettings
+    if is_mas_build():
+        return cls(MAS_ORGANIZATION_DOMAIN, MAS_APPLICATION_NAME)
+    return cls(organization, application)
+
+
 class AppSettings:
     """Singleton wrapper around QSettings providing schema validation and typed access."""
 
     _instance: AppSettings | None = None
 
     def __init__(self, organization: str = "ATBOffice", application: str = "ATBOffice") -> None:
-        self._qsettings = QSettings(organization, application)
+        if organization == "ATBOffice" and application == "ATBOffice":
+            self._qsettings = create_qsettings(organization, application)
+        else:
+            self._qsettings = QSettings(organization, application)
 
     @classmethod
     def get_instance(cls) -> AppSettings:

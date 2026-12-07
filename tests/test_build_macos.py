@@ -17,12 +17,21 @@ import pytest
 
 from scripts.build.build_macos import (
     DEFAULT_ENTITLEMENTS_PATH,
+    MAS_ENTITLEMENTS_PATH,
+    MAS_INHERIT_ENTITLEMENTS_PATH,
     _is_macho_file,
+    _parse_otool_minos_versions,
     _resolve_macos_bundle_version,
     build_dmg_settings,
     build_macos,
+    build_macos_targets,
     create_dmg,
+    create_mas_pkg,
+    decode_provisioning_profile,
+    detect_min_macos_version,
+    embed_provisioning_profile,
     notarize_and_staple,
+    patch_mas_info_plist,
     relocate_macos_bundle_resources,
     run_nuitka_build,
     setup_temp_keychain,
@@ -621,3 +630,390 @@ def test_create_dmg_real_macos_preserves_symlinks_and_branding(tmp_path):
         assert (relocated_link / "marker.txt").read_text(encoding="utf-8") == "ok"
     finally:
         subprocess.run(["hdiutil", "detach", str(mount_dir)], check=False, capture_output=True)
+
+
+def test_mas_entitlements_plists_are_valid():
+    assert MAS_ENTITLEMENTS_PATH.is_file()
+    mas_data = plistlib.loads(MAS_ENTITLEMENTS_PATH.read_bytes())
+    assert mas_data["com.apple.security.app-sandbox"] is True
+    assert mas_data["com.apple.security.files.user-selected.read-write"] is True
+    assert mas_data["com.apple.security.print"] is True
+    for forbidden in (
+        "com.apple.security.cs.disable-library-validation",
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.cs.allow-unsigned-executable-memory",
+        "com.apple.security.get-task-allow",
+    ):
+        assert forbidden not in mas_data
+
+    assert MAS_INHERIT_ENTITLEMENTS_PATH.is_file()
+    inherit_data = plistlib.loads(MAS_INHERIT_ENTITLEMENTS_PATH.read_bytes())
+    assert inherit_data == {
+        "com.apple.security.app-sandbox": True,
+        "com.apple.security.inherit": True,
+    }
+
+
+@patch("subprocess.run")
+def test_setup_temp_keychain_discovers_developer_id_and_mas_identities(mock_run, tmp_path):
+    codesign_out = (
+        '  1) AAAA1111 "Developer ID Application: AiToBox (TEAM123)"\n'
+        '  2) BBBB2222 "Apple Distribution: AiToBox (TEAM123)"\n'
+        "     2 valid identities found\n"
+    )
+    all_out = (
+        '  1) AAAA1111 "Developer ID Application: AiToBox (TEAM123)"\n'
+        '  2) BBBB2222 "Apple Distribution: AiToBox (TEAM123)"\n'
+        '  3) CCCC3333 "3rd Party Mac Developer Installer: AiToBox (TEAM123)"\n'
+        "     3 valid identities found\n"
+    )
+
+    def _fake_security(cmd, **kwargs):
+        if cmd[:3] == ["security", "list-keychains", "-d"]:
+            return MagicMock(
+                returncode=0,
+                stdout='    "/Users/test/Library/Keychains/login.keychain-db"\n',
+            )
+        if cmd[:4] == ["security", "find-identity", "-v", "-p"]:
+            return MagicMock(returncode=0, stdout=codesign_out)
+        if cmd[:3] == ["security", "find-identity", "-v"]:
+            return MagicMock(returncode=0, stdout=all_out)
+        return MagicMock(returncode=0, stdout="")
+
+    mock_run.side_effect = _fake_security
+    import base64
+
+    env = {
+        "MAC_CERTS_P12_BASE64": base64.b64encode(b"fake-p12").decode("ascii"),
+        "MAC_CERTS_PASSWORD": "pw",
+    }
+    ctx = None
+    try:
+        with patch.dict("os.environ", env, clear=True):
+            ctx = setup_temp_keychain()
+        assert ctx is not None
+        assert ctx.identity == "Developer ID Application: AiToBox (TEAM123)"
+        assert ctx.mas_app_identity == "Apple Distribution: AiToBox (TEAM123)"
+        assert ctx.mas_installer_identity == "3rd Party Mac Developer Installer: AiToBox (TEAM123)"
+
+        import_cmd = [
+            call.args[0]
+            for call in mock_run.call_args_list
+            if call.args[0][:2] == ["security", "import"]
+        ][0]
+        assert "/usr/bin/productbuild" in import_cmd
+    finally:
+        if ctx is not None and ctx.keychain_path.parent.exists():
+            shutil.rmtree(ctx.keychain_path.parent, ignore_errors=True)
+
+
+def test_decode_and_embed_provisioning_profile(tmp_path):
+    import base64
+
+    raw = b"mock-cms-provisioning-profile"
+    encoded = base64.b64encode(raw).decode("ascii")
+    encoded_with_whitespace = f"  {encoded[:8]}\n{encoded[8:]}  "
+
+    assert decode_provisioning_profile("") is None
+    assert decode_provisioning_profile(encoded_with_whitespace) == raw
+
+    with pytest.raises(RuntimeError, match="Invalid MAC_PROVISION_PROFILE_BASE64"):
+        decode_provisioning_profile("!!!not-base64!!!")
+
+    app_path = tmp_path / "ATBOffice.app"
+    app_path.mkdir()
+    embedded = embed_provisioning_profile(app_path, raw)
+    assert embedded == app_path / "Contents" / "embedded.provisionprofile"
+    assert embedded.read_bytes() == raw
+
+
+def test_parse_otool_minos_versions_and_detect_min_macos_version(tmp_path):
+    sample_otool = """
+/tmp/foo:
+Load command 8
+      cmd LC_LOAD_DYLIB
+  cmdsize 56
+     name @rpath/QtCore (offset 24)
+   current version 6.10.2
+compatibility version 6.0.0
+Load command 9
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 13.5
+      sdk 15.0
+Load command 10
+      cmd LC_VERSION_MIN_MACOSX
+  cmdsize 16
+  version 11.0
+      sdk 11.0
+"""
+    assert _parse_otool_minos_versions(sample_otool) == ["13.5", "11.0"]
+
+    app_path = tmp_path / "ATBOffice.app"
+    _write_file(app_path / "Contents" / "Info.plist", plistlib.dumps({"CFBundleExecutable": "app"}))
+    _write_file(app_path / "Contents" / "MacOS" / "app", MACHO_64_LE)
+
+    with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout=sample_otool)):
+        assert detect_min_macos_version(app_path) == "13.5"
+
+    older_otool = "cmd LC_BUILD_VERSION\nminos 11.0\n"
+    with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout=older_otool)):
+        assert detect_min_macos_version(app_path) == "12.0"
+
+
+def test_patch_mas_info_plist(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    _write_file(
+        app_path / "Contents" / "Info.plist",
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": "atboffice_launcher",
+                "CFBundleName": "ATBOffice",
+            }
+        ),
+    )
+    _write_file(app_path / "Contents" / "MacOS" / "atboffice_launcher", MACHO_64_LE)
+
+    with patch("scripts.build.build_macos.detect_min_macos_version", return_value="13.0"):
+        updated = patch_mas_info_plist(app_path, version="v0.8.0", build_number="42")
+
+    assert updated["CFBundleIdentifier"] == "com.aitobox.atboffice"
+    assert updated["CFBundleShortVersionString"] == "0.8.0"
+    assert updated["CFBundleVersion"] == "42"
+    assert updated["LSApplicationCategoryType"] == "public.app-category.productivity"
+    assert updated["LSMinimumSystemVersion"] == "13.0"
+    assert updated["ATBOfficeDistributionChannel"] == "mas"
+
+    persisted = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
+    assert persisted == updated
+
+    with pytest.raises(ValueError, match="CFBundleVersion"):
+        patch_mas_info_plist(app_path, version="0.8.0", build_number="bad-build")
+
+    with pytest.raises(ValueError, match="CFBundleVersion"):
+        patch_mas_info_plist(app_path, version="0.8.0", build_number="1.2.3.4")
+
+
+@patch("subprocess.run")
+def test_sign_app_bundle_mas_mode_uses_mas_entitlements_and_no_runtime_flag(mock_run, tmp_path):
+    paths = _build_mock_app(tmp_path)
+    (paths["app"] / "Contents" / "embedded.provisionprofile").write_bytes(b"profile")
+    keychain = tmp_path / "build.keychain"
+    keychain.write_text("", encoding="utf-8")
+
+    captured_main_entitlements: dict[str, object] = {}
+
+    def _fake_subprocess(cmd, **kwargs):
+        if cmd[:3] == ["security", "cms", "-D"]:
+            profile_plist = plistlib.dumps(
+                {
+                    "Entitlements": {
+                        "com.apple.application-identifier": "TEAM123.com.aitobox.atboffice",
+                        "com.apple.developer.team-identifier": "TEAM123",
+                    }
+                }
+            )
+            return MagicMock(returncode=0, stdout=profile_plist)
+        if (
+            Path(cmd[0]).name == "codesign"
+            and "--entitlements" in cmd
+            and cmd[-1] == str(paths["app"])
+        ):
+            ent_path = Path(cmd[cmd.index("--entitlements") + 1])
+            captured_main_entitlements.update(plistlib.loads(ent_path.read_bytes()))
+        return MagicMock(returncode=0, stdout="")
+
+    mock_run.side_effect = _fake_subprocess
+
+    sign_app_bundle(
+        paths["app"],
+        identity="Apple Distribution: AiToBox (TEAM123)",
+        keychain_path=keychain,
+        mode="mas",
+    )
+
+    codesign_calls = [
+        call.args[0]
+        for call in mock_run.call_args_list
+        if Path(call.args[0][0]).name == "codesign" and "--verify" not in call.args[0]
+    ]
+    assert codesign_calls
+
+    for cmd in codesign_calls:
+        target = cmd[-1]
+        assert "--timestamp" in cmd
+        assert "--options" not in cmd
+        assert "runtime" not in cmd
+        if target in {
+            str(paths["top_so"]),
+            str(paths["relocated_qt_so"]),
+            str(paths["relocated_qt_dylib"]),
+            str(paths["fw_root"]),
+        }:
+            assert "--entitlements" not in cmd
+        elif target in {str(paths["helper_exec"]), str(paths["helper_app"])}:
+            assert "--entitlements" in cmd
+            assert cmd[cmd.index("--entitlements") + 1] == str(MAS_INHERIT_ENTITLEMENTS_PATH)
+        elif target == str(paths["app"]):
+            assert "--entitlements" in cmd
+
+    assert captured_main_entitlements["com.apple.security.app-sandbox"] is True
+    assert captured_main_entitlements["com.apple.security.files.user-selected.read-write"] is True
+    assert captured_main_entitlements["com.apple.security.print"] is True
+    assert (
+        captured_main_entitlements["com.apple.application-identifier"]
+        == "TEAM123.com.aitobox.atboffice"
+    )
+    assert captured_main_entitlements["com.apple.developer.team-identifier"] == "TEAM123"
+
+
+@patch("subprocess.run")
+def test_create_mas_pkg_signed_and_verified(mock_run, tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    app_path.mkdir()
+    pkg_path = tmp_path / "out" / "ATBOffice-0.8.0-macos-arm64-mas.pkg"
+    keychain = tmp_path / "build.keychain"
+    keychain.write_text("", encoding="utf-8")
+
+    def _fake_run(cmd, check=True):
+        if Path(cmd[0]).name == "productbuild":
+            Path(cmd[-1]).write_bytes(b"xar-pkg-data")
+        return MagicMock(returncode=0)
+
+    mock_run.side_effect = _fake_run
+
+    out = create_mas_pkg(
+        app_path,
+        pkg_path,
+        installer_identity="3rd Party Mac Developer Installer: AiToBox (TEAM123)",
+        keychain_path=keychain,
+    )
+
+    assert out == pkg_path
+    assert pkg_path.is_file()
+    calls = [call.args[0] for call in mock_run.call_args_list]
+    assert Path(calls[0][0]).name == "productbuild"
+    assert "--component" in calls[0]
+    assert "/Applications" in calls[0]
+    assert "--sign" in calls[0]
+    assert "3rd Party Mac Developer Installer: AiToBox (TEAM123)" in calls[0]
+    assert Path(calls[1][0]).name == "pkgutil"
+    assert calls[1][1:] == ["--check-signature", str(pkg_path)]
+
+
+def test_create_mas_pkg_raises_when_missing_or_empty(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    app_path.mkdir()
+    pkg_path = tmp_path / "empty.pkg"
+
+    with patch("subprocess.run", return_value=MagicMock(returncode=0)):
+        with pytest.raises(RuntimeError, match="missing or empty"):
+            create_mas_pkg(app_path, pkg_path)
+
+
+def test_build_macos_targets_all_runs_nuitka_once(tmp_path):
+    raw_app = tmp_path / "raw" / "ATBOffice.app"
+    _write_file(raw_app / "Contents" / "Info.plist", plistlib.dumps({"CFBundleExecutable": "app"}))
+    _write_file(raw_app / "Contents" / "MacOS" / "app", MACHO_64_LE)
+    _write_file(raw_app / "Contents" / "Resources" / "data.txt", b"hello")
+    (raw_app / "Contents" / "MacOS" / "data.txt").symlink_to("../Resources/data.txt")
+
+    def _fake_dmg(app_path, dmg_output_path):
+        dmg_output_path.write_bytes(b"dmg-bytes")
+        return dmg_output_path
+
+    def _fake_pkg(app_path, pkg_output_path, **kwargs):
+        assert (app_path / "Contents" / "embedded.provisionprofile").read_bytes() == b"prof"
+        info = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
+        assert info["ATBOfficeDistributionChannel"] == "mas"
+        assert info["CFBundleVersion"] == "99"
+        pkg_output_path.write_bytes(b"pkg-bytes")
+        return pkg_output_path
+
+    import base64
+
+    with (
+        patch.dict(
+            "os.environ",
+            {"MAC_PROVISION_PROFILE_BASE64": base64.b64encode(b"prof").decode("ascii")},
+            clear=True,
+        ),
+        patch("scripts.build.build_macos.run_nuitka_build", return_value=raw_app) as mock_nuitka,
+        patch("scripts.build.build_macos.detect_min_macos_version", return_value="12.0"),
+        patch("scripts.build.build_macos.create_dmg", side_effect=_fake_dmg),
+        patch("scripts.build.build_macos.create_mas_pkg", side_effect=_fake_pkg),
+    ):
+        artifacts = build_macos_targets(
+            output_dir=tmp_path / "dist",
+            target="all",
+            skip_signing=True,
+            skip_notarize=True,
+            version="0.8.0",
+            build_number="99",
+        )
+
+    assert mock_nuitka.call_count == 1
+    assert artifacts["dmg"].name == "ATBOffice-0.8.0-macos-arm64.dmg"
+    assert artifacts["mas-pkg"].name == "ATBOffice-0.8.0-macos-arm64-mas.pkg"
+    assert artifacts["dmg"].is_file()
+    assert artifacts["mas-pkg"].is_file()
+
+
+def test_build_macos_targets_strict_signing_fails_fast_before_nuitka_when_mas_missing(tmp_path):
+    from scripts.build.build_macos import KeychainContext
+
+    ctx = KeychainContext(
+        keychain_path=tmp_path / "k.keychain",
+        keychain_password="pw",
+        identity="Developer ID Application: Test (TEAM)",
+        mas_app_identity=None,
+        mas_installer_identity=None,
+    )
+
+    with (
+        patch.dict(
+            "os.environ",
+            {
+                "APPLE_ID": "a@b.com",
+                "APPLE_PASSWORD": "pw",
+                "APPLE_TEAM_ID": "TEAM",
+            },
+            clear=True,
+        ),
+        patch("scripts.build.build_macos.setup_temp_keychain", return_value=ctx),
+        patch("scripts.build.build_macos.cleanup_temp_keychain"),
+        patch("scripts.build.build_macos.run_nuitka_build") as mock_nuitka,
+    ):
+        with pytest.raises(RuntimeError, match="Mac App Store distribution certificate"):
+            build_macos_targets(output_dir=tmp_path, target="mas-pkg", strict_signing=True)
+
+    assert mock_nuitka.call_count == 0
+
+
+@pytest.mark.skipif(
+    sys.platform != "darwin" or not Path("/usr/bin/productbuild").exists(),
+    reason="Requires macOS /usr/bin/productbuild",
+)
+def test_create_mas_pkg_real_macos_productbuild(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    _write_file(
+        app_path / "Contents" / "Info.plist",
+        plistlib.dumps(
+            {
+                "CFBundleIdentifier": "com.aitobox.atboffice",
+                "CFBundleExecutable": "ATBOffice",
+                "CFBundleName": "ATBOffice",
+                "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": "0.8.0",
+                "CFBundleVersion": "1",
+            }
+        ),
+    )
+    exec_path = _write_file(app_path / "Contents" / "MacOS" / "ATBOffice", b"#!/bin/sh\nexit 0\n")
+    exec_path.chmod(0o755)
+
+    pkg_path = tmp_path / "ATBOffice-0.8.0-macos-arm64-mas.pkg"
+    result = create_mas_pkg(app_path, pkg_path)
+    assert result == pkg_path
+    assert pkg_path.is_file() and pkg_path.stat().st_size > 0

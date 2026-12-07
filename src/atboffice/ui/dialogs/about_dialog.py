@@ -71,9 +71,13 @@ class AboutDialog(QDialog):
         self.btn_licenses.clicked.connect(self._on_open_licenses)
         btn_layout.addWidget(self.btn_licenses)
 
+        from atboffice.core.distribution import is_mas_build
+
         self.btn_check_update = QPushButton(self)
         self.btn_check_update.clicked.connect(self._on_check_update)
         btn_layout.addWidget(self.btn_check_update)
+        if is_mas_build():
+            self.btn_check_update.setVisible(False)
 
         btn_layout.addStretch(1)
 

@@ -27,12 +27,18 @@ def main(argv: list[str] | None = None) -> int:
     default_out = get_project_root() / "dist"
 
     # macOS subparser
-    macos_parser = subparsers.add_parser("macos", help="Build macOS DMG")
+    macos_parser = subparsers.add_parser("macos", help="Build macOS DMG and/or MAS PKG")
     macos_parser.add_argument(
         "--output-dir",
         type=Path,
         default=default_out,
-        help="Directory to place the final DMG.",
+        help="Directory to place the final package(s).",
+    )
+    macos_parser.add_argument(
+        "--target",
+        choices=("dmg", "mas-pkg", "all"),
+        default="dmg",
+        help="macOS package target to build (dmg, mas-pkg, or all).",
     )
     macos_parser.add_argument(
         "--skip-signing",
@@ -47,13 +53,19 @@ def main(argv: list[str] | None = None) -> int:
     macos_parser.add_argument(
         "--strict-signing",
         action="store_true",
-        help="Fail build if Developer ID certificate or Apple credentials are missing.",
+        help="Fail build if required Apple certificates or credentials are missing.",
     )
     macos_parser.add_argument(
         "--version",
         type=str,
         default=None,
         help="Explicit version string.",
+    )
+    macos_parser.add_argument(
+        "--build-number",
+        type=str,
+        default=None,
+        help="Numeric CFBundleVersion override for Mac App Store builds.",
     )
 
     # Linux subparser
@@ -126,10 +138,12 @@ def main(argv: list[str] | None = None) -> int:
 
         build_macos(
             output_dir=args.output_dir,
+            target=getattr(args, "target", "dmg"),
             skip_signing=getattr(args, "skip_signing", False),
             skip_notarize=getattr(args, "skip_notarize", False),
             strict_signing=getattr(args, "strict_signing", False),
             version=getattr(args, "version", None),
+            build_number=getattr(args, "build_number", None),
         )
     elif target_platform == "linux":
         from scripts.build.build_linux import build_linux

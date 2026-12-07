@@ -510,12 +510,18 @@ class StartCenterWindow(BaseOfficeWindow):
         self.btn_settings.clicked.connect(self._on_settings_clicked)
         self.btn_about = QPushButton(sidebar)
         self.btn_about.clicked.connect(self.show_about)
+        from atboffice.core.distribution import is_mas_build
+
         self.btn_update = QPushButton(sidebar)
         self.btn_update.clicked.connect(self.check_for_updates)
         grid.addWidget(self.btn_themes, 0, 0)
         grid.addWidget(self.btn_settings, 0, 1)
-        grid.addWidget(self.btn_about, 1, 0)
-        grid.addWidget(self.btn_update, 1, 1)
+        if is_mas_build():
+            self.btn_update.setVisible(False)
+            grid.addWidget(self.btn_about, 1, 0, 1, 2)
+        else:
+            grid.addWidget(self.btn_about, 1, 0)
+            grid.addWidget(self.btn_update, 1, 1)
         layout.addLayout(grid)
         return sidebar
 

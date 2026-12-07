@@ -357,8 +357,11 @@ class ScoutWidget(QWidget):
         act_help.setShortcut("F1")
         act_help.triggered.connect(self._on_open_help)
 
-        act_update = menu.addAction(safe_tr("检查软件更新 (&U)..."))
-        act_update.triggered.connect(self._on_check_update)
+        from atboffice.core.distribution import is_mas_build
+
+        if not is_mas_build():
+            act_update = menu.addAction(safe_tr("检查软件更新 (&U)..."))
+            act_update.triggered.connect(self._on_check_update)
 
         menu.addSeparator()
 
