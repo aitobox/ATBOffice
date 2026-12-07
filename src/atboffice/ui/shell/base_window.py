@@ -1212,7 +1212,7 @@ class BaseOfficeWindow(QMainWindow):
         from PySide6.QtCore import Qt
 
         from atboffice.ui.components.task_pane import TaskPaneDock
-        from atboffice.ui.panes.clipboard_pane import ClipboardTaskPane
+        from atboffice.ui.panes.clipboard_pane import ClipboardHistory, ClipboardTaskPane
 
         if self.task_pane_dock is None:
             self.task_pane_dock = TaskPaneDock(self)
@@ -1221,7 +1221,9 @@ class BaseOfficeWindow(QMainWindow):
             self.task_pane_dock.visibilityChanged.connect(self._on_task_pane_visibility_changed)
 
             # Register 24-item Office Clipboard Task Pane
-            self.clipboard_pane = ClipboardTaskPane(parent=self.task_pane_dock)
+            self.clipboard_pane = ClipboardTaskPane(
+                parent=self.task_pane_dock, history=ClipboardHistory.instance()
+            )
             self.clipboard_pane.item_clicked.connect(self._on_clipboard_item_clicked)
             self.clipboard_pane.paste_all_requested.connect(self._on_clipboard_paste_all)
             self.task_pane_dock.register_pane("clipboard", safe_tr("剪贴板"), self.clipboard_pane)
@@ -1252,36 +1254,67 @@ class BaseOfficeWindow(QMainWindow):
 
         return self.command_search_box
 
-    def _on_clipboard_item_clicked(self, item: Any) -> None:
-        """Paste a clip: images go through the editor's picture adapter, the rest via Paste."""
+    def _paste_into_document(self) -> None:
+        """Paste the system clipboard into the document (not into the task pane's focus)."""
+        target = self.centralWidget()
+        if target is not None and hasattr(target, "paste"):
+            target.paste()
+        else:
+            self.paste()
+
+    def _paste_clip_image(self, item: Any) -> bool:
+        """Insert an image clip through the editor's picture adapter."""
         mime = getattr(item, "mime_data", None)
-        if (
+        if not (
             getattr(item, "item_type", "") == "image"
             and mime is not None
             and mime.hasImage()
             and hasattr(self, "insert_image_bytes")
         ):
-            from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-            from PySide6.QtGui import QImage
+            return False
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QImage
 
-            image = QImage(mime.imageData())
-            if not image.isNull():
-                buf = QByteArray()
-                dev = QBuffer(buf)
-                dev.open(QIODevice.OpenModeFlag.WriteOnly)
-                image.save(dev, "PNG")
-                dev.close()
-                if self.insert_image_bytes(bytes(buf.data()), "png", safe_tr("剪贴板图片")):
-                    return
-        self.paste()
+        image = QImage(mime.imageData())
+        if image.isNull():
+            return False
+        buf = QByteArray()
+        dev = QBuffer(buf)
+        dev.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(dev, "PNG")
+        dev.close()
+        return bool(self.insert_image_bytes(bytes(buf.data()), "png", safe_tr("剪贴板图片")))
+
+    def _on_clipboard_item_clicked(self, item: Any) -> None:
+        """Paste a clip: images go through the editor's picture adapter, the rest via Paste."""
+        if not self._paste_clip_image(item):
+            self._paste_into_document()
 
     def _on_clipboard_paste_all(self, items: list[Any]) -> None:
-        """Handle Paste All by executing paste for all clippings."""
+        """Paste All: text clips as one paste separated by line breaks, images in order.
+
+        Line breaks become paragraph breaks in Quire and Lectern and successive rows
+        in Ledger.
+        """
+        from atboffice.ui.panes.clipboard_pane import ClipItem
+
+        history = getattr(self.clipboard_pane, "history", None)
+        texts: list[str] = []
+
+        def flush_text() -> None:
+            if not texts or history is None:
+                return
+            history.put_on_clipboard(ClipItem(text="\n".join(texts)))
+            texts.clear()
+            self._paste_into_document()
+
         for item in items:
-            if hasattr(self, "clipboard_pane") and self.clipboard_pane is not None:
-                self.clipboard_pane.paste_item(item)
-            else:
-                self.paste()
+            if getattr(item, "item_type", "") == "image":
+                flush_text()
+                self._paste_clip_image(item)
+            elif getattr(item, "text", ""):
+                texts.append(item.text.rstrip("\r\n"))
+        flush_text()
 
     def open_clipboard_pane(self) -> None:
         """Open or activate the Office Clipboard task pane."""

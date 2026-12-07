@@ -390,3 +390,17 @@ class SpreadsheetView(QWidget):
             self.sheet_tab_bar.retranslate_ui()
         if hasattr(self, "object_layer") and self.object_layer is not None:
             self.object_layer.retranslate_ui()
+
+    # -- clipboard (window Edit commands and the Office Clipboard pane land here) --
+
+    def cut(self) -> None:
+        """Cut the selected object or cells."""
+        self.grid.cut()
+
+    def copy(self) -> None:
+        """Copy the selected object or cells."""
+        self.grid.copy()
+
+    def paste(self) -> None:
+        """Paste into the selected object or at the active cell."""
+        self.grid.paste()
