@@ -72,6 +72,7 @@ class LedgerWindow(
             model=self.spreadsheet_view.model,
             selection=self.spreadsheet_view.selection,
             spreadsheet_view=self.spreadsheet_view,
+            edit_runner=lambda mutate, action: self.run_cell_edit(mutate, action),
         )
         self.search_controller.set_adapter(self.search_adapter)
         self._find_replace_dialog: FindReplaceDialog | None = None
