@@ -64,6 +64,7 @@ REL_DIAGRAM_STYLE = (
 REL_COMMENT_AUTHORS = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/commentAuthors"
 )
+REL_PRES_PROPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps"
 REL_COMMENTS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 REL_AUTHORS_MODERN = "http://schemas.microsoft.com/office/2018/10/relationships/authors"
 REL_COMMENTS_MODERN = "http://schemas.microsoft.com/office/2018/10/relationships/comments"
@@ -197,6 +198,16 @@ class RelationshipBuilder:
             }
         )
         return rel_id
+
+    def targets_of(self, rel_type: str) -> list[str]:
+        """Targets of every relationship of ``rel_type``."""
+        return [r["target"] for r in self._rels if r["type"] == rel_type]
+
+    def remove_type(self, rel_type: str) -> list[str]:
+        """Drop every relationship of ``rel_type``; return their targets."""
+        removed = self.targets_of(rel_type)
+        self._rels = [r for r in self._rels if r["type"] != rel_type]
+        return removed
 
     def to_xml(self) -> bytes:
         """Serialize relationship list into .rels XML bytes."""

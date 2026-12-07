@@ -239,6 +239,10 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_file, "print", "file_print", shortcut=QKeySequence.StandardKey.Print)
         menu_file.addSeparator()
 
+        self._reg_act(menu_file, "export_pdf", "file_export_pdf")
+        self._reg_act(menu_file, "security_options", "file_security_options")
+        menu_file.addSeparator()
+
         self._reg_act(menu_file, "properties", "file_properties")
         menu_file.addSeparator()
 
@@ -624,6 +628,8 @@ class MacMenuBar(QMenuBar):
         connect_if("file_print", "print_workbook")
         connect_if("file_print", "print_document")
         connect_if("file_print_preview", "print_preview")
+        connect_if("file_export_pdf", "export_pdf")
+        connect_if("file_security_options", "show_security_options")
         connect_if("file_close", "close")
 
         connect_if("edit_undo", "undo")
@@ -689,7 +695,7 @@ class MacMenuBar(QMenuBar):
 
         connect_if("window_minimize", "showMinimized")
         connect_if("window_zoom", "toggle_maximized")
-        connect_if("window_bring_all", "raise_")
+        connect_if("window_bring_all", "bring_all_to_front")
 
         connect_if("help_contents", "show_help")
         connect_if("help_assistant", "toggle_assistant")
@@ -739,512 +745,532 @@ class MacMenuBar(QMenuBar):
         if "help" in self.menu_map:
             self.menu_map["help"].setTitle(safe_tr("帮助"))
 
+        # Source (zh-CN) labels; translated when applied below. Action specs keep the
+        # source text so every later language switch translates from it again.
+        def _src(text: str) -> str:
+            return text
+
         # App-contextual document labels
         if self.app_type == "quire":
-            new_text, new_tip = safe_tr("新建文档"), safe_tr("创建空白文档")
-            save_text, save_tip = safe_tr("保存当前文档"), safe_tr("保存当前文本文档")
-            close_text, close_tip = safe_tr("关闭文档"), safe_tr("关闭当前文档窗口")
+            new_text, new_tip = _src("新建文档"), _src("创建空白文档")
+            save_text, save_tip = _src("保存当前文档"), _src("保存当前文本文档")
+            close_text, close_tip = _src("关闭文档"), _src("关闭当前文档窗口")
         elif self.app_type == "ledger":
-            new_text, new_tip = safe_tr("新建工作簿"), safe_tr("创建空白工作簿")
-            save_text, save_tip = safe_tr("保存当前工作簿"), safe_tr("保存当前电子表格")
-            close_text, close_tip = safe_tr("关闭工作簿"), safe_tr("关闭当前工作簿窗口")
+            new_text, new_tip = _src("新建工作簿"), _src("创建空白工作簿")
+            save_text, save_tip = _src("保存当前工作簿"), _src("保存当前电子表格")
+            close_text, close_tip = _src("关闭工作簿"), _src("关闭当前工作簿窗口")
         elif self.app_type == "lectern":
-            new_text, new_tip = safe_tr("新建演示文稿"), safe_tr("创建空白演示文稿")
-            save_text, save_tip = safe_tr("保存当前演示文稿"), safe_tr("保存当前幻灯片演示")
-            close_text, close_tip = safe_tr("关闭演示文稿"), safe_tr("关闭当前演示窗口")
+            new_text, new_tip = _src("新建演示文稿"), _src("创建空白演示文稿")
+            save_text, save_tip = _src("保存当前演示文稿"), _src("保存当前幻灯片演示")
+            close_text, close_tip = _src("关闭演示文稿"), _src("关闭当前演示窗口")
         else:
-            new_text, new_tip = safe_tr("新建"), safe_tr("创建新文件")
-            save_text, save_tip = safe_tr("保存"), safe_tr("保存当前文件")
-            close_text, close_tip = safe_tr("关闭"), safe_tr("关闭当前窗口")
+            new_text, new_tip = _src("新建"), _src("创建新文件")
+            save_text, save_tip = _src("保存"), _src("保存当前文件")
+            close_text, close_tip = _src("关闭"), _src("关闭当前窗口")
 
         translations: dict[str, tuple[str, str]] = {
             # File
             "file_new": (new_text, new_tip),
             "new": (new_text, new_tip),
-            "file_open": (safe_tr("打开…"), safe_tr("打开现有文档或文件")),
-            "open": (safe_tr("打开…"), safe_tr("打开现有文档或文件")),
+            "file_open": (_src("打开…"), _src("打开现有文档或文件")),
+            "open": (_src("打开…"), _src("打开现有文档或文件")),
             "file_save": (save_text, save_tip),
             "save": (save_text, save_tip),
-            "file_save_as": (safe_tr("另存为…"), safe_tr("将当前文件保存到新路径")),
-            "save_as": (safe_tr("另存为…"), safe_tr("将当前文件保存到新路径")),
-            "file_print": (safe_tr("打印…"), safe_tr("调用打印机配置打印文档")),
-            "print": (safe_tr("打印…"), safe_tr("调用打印机配置打印文档")),
+            "file_save_as": (_src("另存为…"), _src("将当前文件保存到新路径")),
+            "save_as": (_src("另存为…"), _src("将当前文件保存到新路径")),
+            "file_print": (_src("打印…"), _src("调用打印机配置打印文档")),
+            "print": (_src("打印…"), _src("调用打印机配置打印文档")),
             "file_page_setup": (
-                safe_tr("页面设置(&U)…"),
-                safe_tr("设置纸张大小、方向、页边距和页眉页脚"),
+                _src("页面设置(&U)…"),
+                _src("设置纸张大小、方向、页边距和页眉页脚"),
             ),
             "pageSetup": (
-                safe_tr("页面设置(&U)…"),
-                safe_tr("设置纸张大小、方向、页边距和页眉页脚"),
+                _src("页面设置(&U)…"),
+                _src("设置纸张大小、方向、页边距和页眉页脚"),
             ),
             "file_print_preview": (
-                safe_tr("打印预览"),
-                safe_tr("打开全功能交互式打印预览视口"),
+                _src("打印预览"),
+                _src("打开全功能交互式打印预览视口"),
             ),
             "printPreview": (
-                safe_tr("打印预览"),
-                safe_tr("打开全功能交互式打印预览视口"),
+                _src("打印预览"),
+                _src("打开全功能交互式打印预览视口"),
+            ),
+            "file_export_pdf": (
+                _src("导出为 PDF(&D)..."),
+                _src("将当前文档导出为 PDF 文件"),
+            ),
+            "export_pdf": (
+                _src("导出为 PDF(&D)..."),
+                _src("将当前文档导出为 PDF 文件"),
+            ),
+            "file_security_options": (
+                _src("安全选项(&Y)..."),
+                _src("设置、更改或删除打开此文档所需的密码"),
+            ),
+            "security_options": (
+                _src("安全选项(&Y)..."),
+                _src("设置、更改或删除打开此文档所需的密码"),
             ),
             "file_properties": (
-                safe_tr("属性(&I)"),
-                safe_tr("查看或编辑文档摘要及统计属性"),
+                _src("属性(&I)"),
+                _src("查看或编辑文档摘要及统计属性"),
             ),
             "properties": (
-                safe_tr("属性(&I)"),
-                safe_tr("查看或编辑文档摘要及统计属性"),
+                _src("属性(&I)"),
+                _src("查看或编辑文档摘要及统计属性"),
             ),
             "file_close": (close_text, close_tip),
             "close": (close_text, close_tip),
             # Edit
             "edit_office_clipboard": (
-                safe_tr("Office 剪贴板(&B)…"),
-                safe_tr("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
+                _src("Office 剪贴板(&B)…"),
+                _src("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
             ),
             "officeClipboard": (
-                safe_tr("Office 剪贴板(&B)…"),
-                safe_tr("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
+                _src("Office 剪贴板(&B)…"),
+                _src("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
             ),
-            "edit_undo": (safe_tr("撤销"), safe_tr("撤销上一步操作")),
-            "undo": (safe_tr("撤销"), safe_tr("撤销上一步操作")),
-            "edit_redo": (safe_tr("重做"), safe_tr("恢复撤销的操作")),
-            "redo": (safe_tr("重做"), safe_tr("恢复撤销的操作")),
-            "edit_cut": (safe_tr("剪切"), safe_tr("剪切选中内容")),
-            "cut": (safe_tr("剪切"), safe_tr("剪切选中内容")),
-            "edit_copy": (safe_tr("复制"), safe_tr("复制选中内容")),
-            "copy": (safe_tr("复制"), safe_tr("复制选中内容")),
-            "edit_paste": (safe_tr("粘贴"), safe_tr("粘贴剪贴板内容")),
-            "paste": (safe_tr("粘贴"), safe_tr("粘贴剪贴板内容")),
-            "edit_select_all": (safe_tr("全选"), safe_tr("选定当前文档全部内容")),
-            "selectAll": (safe_tr("全选"), safe_tr("选定当前文档全部内容")),
-            "edit_find": (safe_tr("查找…"), safe_tr("在当前文档或工作表中查找文本")),
-            "find": (safe_tr("查找…"), safe_tr("在当前文档或工作表中查找文本")),
-            "edit_replace": (safe_tr("替换…"), safe_tr("查找并替换指定文本")),
-            "replace": (safe_tr("替换…"), safe_tr("查找并替换指定文本")),
+            "edit_undo": (_src("撤销"), _src("撤销上一步操作")),
+            "undo": (_src("撤销"), _src("撤销上一步操作")),
+            "edit_redo": (_src("重做"), _src("恢复撤销的操作")),
+            "redo": (_src("重做"), _src("恢复撤销的操作")),
+            "edit_cut": (_src("剪切"), _src("剪切选中内容")),
+            "cut": (_src("剪切"), _src("剪切选中内容")),
+            "edit_copy": (_src("复制"), _src("复制选中内容")),
+            "copy": (_src("复制"), _src("复制选中内容")),
+            "edit_paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
+            "paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
+            "edit_select_all": (_src("全选"), _src("选定当前文档全部内容")),
+            "selectAll": (_src("全选"), _src("选定当前文档全部内容")),
+            "edit_find": (_src("查找…"), _src("在当前文档或工作表中查找文本")),
+            "find": (_src("查找…"), _src("在当前文档或工作表中查找文本")),
+            "edit_replace": (_src("替换…"), _src("查找并替换指定文本")),
+            "replace": (_src("替换…"), _src("查找并替换指定文本")),
             "edit_format_cells": (
-                safe_tr("设置单元格格式…"),
-                safe_tr("打开单元格格式设置对话框"),
+                _src("设置单元格格式…"),
+                _src("打开单元格格式设置对话框"),
             ),
             "format_cells": (
-                safe_tr("设置单元格格式…"),
-                safe_tr("打开单元格格式设置对话框"),
+                _src("设置单元格格式…"),
+                _src("打开单元格格式设置对话框"),
             ),
             # View
-            "view_normal": (safe_tr("普通(&N)"), safe_tr("切换到普通视图草稿模式")),
-            "view_page_break": (safe_tr("分页预览(&P)"), safe_tr("切换到分页符预览视图")),
-            "view_web": (safe_tr("Web 版式(&W)"), safe_tr("切换到 Web 版式视图")),
-            "view_print": (safe_tr("页面(&P)"), safe_tr("切换到页面排版视图")),
-            "view_reading": (safe_tr("阅读版式(&R)"), safe_tr("切换到双页或舒适阅读版式")),
-            "view_outline": (safe_tr("大纲(&O)"), safe_tr("切换到大纲视图")),
+            "view_normal": (_src("普通(&N)"), _src("切换到普通视图草稿模式")),
+            "view_page_break": (_src("分页预览(&P)"), _src("切换到分页符预览视图")),
+            "view_web": (_src("Web 版式(&W)"), _src("切换到 Web 版式视图")),
+            "view_print": (_src("页面(&P)"), _src("切换到页面排版视图")),
+            "view_reading": (_src("阅读版式(&R)"), _src("切换到双页或舒适阅读版式")),
+            "view_outline": (_src("大纲(&O)"), _src("切换到大纲视图")),
             "viewMaster": (
-                safe_tr("幻灯片母版(&M)"),
-                safe_tr("切换为幻灯片母版视图"),
+                _src("幻灯片母版(&M)"),
+                _src("切换为幻灯片母版视图"),
             ),
             "view_handout_master": (
-                safe_tr("讲义母版(&H)"),
-                safe_tr("切换为讲义母版视图"),
+                _src("讲义母版(&H)"),
+                _src("切换为讲义母版视图"),
             ),
             "view_notes_master": (
-                safe_tr("备注母版(&N)"),
-                safe_tr("切换为备注母版视图"),
+                _src("备注母版(&N)"),
+                _src("切换为备注母版视图"),
             ),
             "view_task_pane": (
-                safe_tr("任务窗格(&K)"),
-                safe_tr("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
+                _src("任务窗格(&K)"),
+                _src("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
             ),
             "taskPane": (
-                safe_tr("任务窗格(&K)"),
-                safe_tr("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
+                _src("任务窗格(&K)"),
+                _src("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
             ),
-            "view_doc_map": (safe_tr("文档结构图(&D)"), safe_tr("显示或隐藏左侧文档结构图导航")),
-            "view_thumbnails": (safe_tr("缩略图(&T)"), safe_tr("显示或隐藏左侧页面缩略图导航")),
-            "view_ruler": (safe_tr("标尺(&R)"), safe_tr("显示或隐藏标尺")),
-            "view_fullscreen": (safe_tr("全屏(&F)"), safe_tr("进入或退出全屏模式")),
-            "view_zoom_in": (safe_tr("放大"), safe_tr("放大视图")),
-            "zoom_in": (safe_tr("放大"), safe_tr("放大视图")),
-            "view_zoom_out": (safe_tr("缩小"), safe_tr("缩小视图")),
-            "zoom_out": (safe_tr("缩小"), safe_tr("缩小视图")),
-            "view_zoom_reset": (safe_tr("实际大小"), safe_tr("重置视图比例")),
-            "zoom_reset": (safe_tr("实际大小"), safe_tr("重置视图比例")),
+            "view_doc_map": (_src("文档结构图(&D)"), _src("显示或隐藏左侧文档结构图导航")),
+            "view_thumbnails": (_src("缩略图(&T)"), _src("显示或隐藏左侧页面缩略图导航")),
+            "view_ruler": (_src("标尺(&R)"), _src("显示或隐藏标尺")),
+            "view_fullscreen": (_src("全屏(&F)"), _src("进入或退出全屏模式")),
+            "view_zoom_in": (_src("放大"), _src("放大视图")),
+            "zoom_in": (_src("放大"), _src("放大视图")),
+            "view_zoom_out": (_src("缩小"), _src("缩小视图")),
+            "zoom_out": (_src("缩小"), _src("缩小视图")),
+            "view_zoom_reset": (_src("实际大小"), _src("重置视图比例")),
+            "zoom_reset": (_src("实际大小"), _src("重置视图比例")),
             "theme_apple": (
-                safe_tr("Apple 现代"),
-                safe_tr("切换为 Apple HIG 现代浅色视觉风格"),
+                _src("Apple 现代"),
+                _src("切换为 Apple HIG 现代浅色视觉风格"),
             ),
             "theme_luna_blue": (
-                safe_tr("Office 2003 经典蓝"),
-                safe_tr("切换为经典 Luna 蓝色视觉风格"),
+                _src("Office 2003 经典蓝"),
+                _src("切换为经典 Luna 蓝色视觉风格"),
             ),
             "theme_luna_silver": (
-                safe_tr("Office 2003 典雅银"),
-                safe_tr("切换为经典 Luna 银色视觉风格"),
+                _src("Office 2003 典雅银"),
+                _src("切换为经典 Luna 银色视觉风格"),
             ),
             "theme_luna_olive": (
-                safe_tr("Office 2003 橄榄绿"),
-                safe_tr("切换为经典 Luna 橄榄绿视觉风格"),
+                _src("Office 2003 橄榄绿"),
+                _src("切换为经典 Luna 橄榄绿视觉风格"),
             ),
             "theme_classic": (
-                safe_tr("Windows 经典"),
-                safe_tr("切换为经典 Windows 灰阶视觉风格"),
+                _src("Windows 经典"),
+                _src("切换为经典 Windows 灰阶视觉风格"),
             ),
             "theme_paper": (
-                safe_tr("暖纸青绿"),
-                safe_tr("切换为温暖纸张色调与青绿色点缀配色"),
+                _src("暖纸青绿"),
+                _src("切换为温暖纸张色调与青绿色点缀配色"),
             ),
             "theme_style_classic": (
-                safe_tr("经典 Office 2003 样式"),
-                safe_tr("使用经典渐变立体工具栏与传统菜单"),
+                _src("经典 Office 2003 样式"),
+                _src("使用经典渐变立体工具栏与传统菜单"),
             ),
             "theme_style_paper": (
-                safe_tr("Paper 现代扁平样式"),
-                safe_tr("使用柔和扁平圆角控件与传统菜单工具栏"),
+                _src("Paper 现代扁平样式"),
+                _src("使用柔和扁平圆角控件与传统菜单工具栏"),
             ),
             "theme_style_ribbon": (
-                safe_tr("Ribbon 功能区样式"),
-                safe_tr("使用柔和扁平选项卡式功能区布局"),
+                _src("Ribbon 功能区样式"),
+                _src("使用柔和扁平选项卡式功能区布局"),
             ),
             "theme_selector": (
-                safe_tr("主题选择器…"),
-                safe_tr("打开外观主题卡片预览与实时切换对话框"),
+                _src("主题选择器…"),
+                _src("打开外观主题卡片预览与实时切换对话框"),
             ),
             # Insert
             "insert_page_break": (
-                safe_tr("分页符"),
-                safe_tr("在光标所在处插入分页符"),
+                _src("分页符"),
+                _src("在光标所在处插入分页符"),
             ),
             "insert_page_number": (
-                safe_tr("页码…"),
-                safe_tr("插入文档当前页码及总页数"),
+                _src("页码…"),
+                _src("插入文档当前页码及总页数"),
             ),
             "insert_date_time": (
-                safe_tr("日期和时间…"),
-                safe_tr("插入系统当前格式化日期和时间"),
+                _src("日期和时间…"),
+                _src("插入系统当前格式化日期和时间"),
             ),
-            "insert_symbol": (safe_tr("特殊符号…"), safe_tr("插入特殊符号或常用字符")),
+            "insert_symbol": (_src("特殊符号…"), _src("插入特殊符号或常用字符")),
             "insert_function": (
-                safe_tr("函数(&F)..."),
-                safe_tr("搜索并插入公式计算函数 (Shift+F3)"),
+                _src("函数(&F)..."),
+                _src("搜索并插入公式计算函数 (Shift+F3)"),
             ),
             "insert_picture": (
-                safe_tr("图片来自文件…"),
-                safe_tr("从本地磁盘导入图像至画布"),
+                _src("图片来自文件…"),
+                _src("从本地磁盘导入图像至画布"),
             ),
             "insert_clipart": (
-                safe_tr("剪贴画(&C)..."),
-                safe_tr("从内置矢量图库选择并插入剪贴画"),
+                _src("剪贴画(&C)..."),
+                _src("从内置矢量图库选择并插入剪贴画"),
             ),
             "insert_wordart": (
-                safe_tr("艺术字(&W)..."),
-                safe_tr("选择样式并插入艺术字 (WordArt)"),
+                _src("艺术字(&W)..."),
+                _src("选择样式并插入艺术字 (WordArt)"),
             ),
             "insert_shape": (
-                safe_tr("自选图形"),
-                safe_tr("插入矩形、线条、箭头等几何矢量图形"),
+                _src("自选图形"),
+                _src("插入矩形、线条、箭头等几何矢量图形"),
             ),
             "insert_hyperlink": (
-                safe_tr("超链接…"),
-                safe_tr("插入或编辑网页、书签跳转超链接"),
+                _src("超链接…"),
+                _src("插入或编辑网页、书签跳转超链接"),
             ),
             "hyperlink": (
-                safe_tr("超链接…"),
-                safe_tr("插入或编辑网页、书签跳转超链接"),
+                _src("超链接…"),
+                _src("插入或编辑网页、书签跳转超链接"),
             ),
             # Format
-            "format_font": (safe_tr("字体…"), safe_tr("设置文本字体、字号、字形与特效")),
+            "format_font": (_src("字体…"), _src("设置文本字体、字号、字形与特效")),
             "format_paragraph": (
-                safe_tr("段落…"),
-                safe_tr("设置行距、段前段后间距与缩进对齐"),
+                _src("段落…"),
+                _src("设置行距、段前段后间距与缩进对齐"),
             ),
             "format_bullets": (
-                safe_tr("项目符号"),
-                safe_tr("开启或关闭段落项目符号列表"),
+                _src("项目符号"),
+                _src("开启或关闭段落项目符号列表"),
             ),
-            "bullets": (safe_tr("项目符号"), safe_tr("开启或关闭段落项目符号列表")),
+            "bullets": (_src("项目符号"), _src("开启或关闭段落项目符号列表")),
             "format_numbering": (
-                safe_tr("项目编号"),
-                safe_tr("开启或关闭段落顺序编号列表"),
+                _src("项目编号"),
+                _src("开启或关闭段落顺序编号列表"),
             ),
             "numbering": (
-                safe_tr("项目编号"),
-                safe_tr("开启或关闭段落顺序编号列表"),
+                _src("项目编号"),
+                _src("开启或关闭段落顺序编号列表"),
             ),
             "format_borders": (
-                safe_tr("边框和底纹…"),
-                safe_tr("配置表格或段落的边框样式与填充底纹"),
+                _src("边框和底纹…"),
+                _src("配置表格或段落的边框样式与填充底纹"),
             ),
             "format_tabs": (
-                safe_tr("制表位…"),
-                safe_tr("设置水平标尺上的制表位对齐与前导符"),
+                _src("制表位…"),
+                _src("设置水平标尺上的制表位对齐与前导符"),
             ),
             "format_styles": (
-                safe_tr("样式和格式…"),
-                safe_tr("打开样式面板应用正文或标题层级样式"),
+                _src("样式和格式…"),
+                _src("打开样式面板应用正文或标题层级样式"),
             ),
             "stylesPane": (
-                safe_tr("样式和格式…"),
-                safe_tr("打开样式面板应用正文或标题层级样式"),
+                _src("样式和格式…"),
+                _src("打开样式面板应用正文或标题层级样式"),
             ),
             "background": (
-                safe_tr("背景(&K)..."),
-                safe_tr("设置幻灯片背景格式与填充效果"),
+                _src("背景(&K)..."),
+                _src("设置幻灯片背景格式与填充效果"),
             ),
             "format_background": (
-                safe_tr("背景(&K)..."),
-                safe_tr("设置幻灯片背景格式与填充效果"),
+                _src("背景(&K)..."),
+                _src("设置幻灯片背景格式与填充效果"),
             ),
             # Tools
             "tools_spelling": (
-                safe_tr("拼写和语法检查…"),
-                safe_tr("运行词典校对并审查拼写错误 (F7)"),
+                _src("拼写和语法检查…"),
+                _src("运行词典校对并审查拼写错误 (F7)"),
             ),
             "spelling": (
-                safe_tr("拼写和语法检查…"),
-                safe_tr("运行词典校对并审查拼写错误 (F7)"),
+                _src("拼写和语法检查…"),
+                _src("运行词典校对并审查拼写错误 (F7)"),
             ),
             "research": (
-                safe_tr("信息检索(&R)..."),
-                safe_tr("信息检索与翻译 (Alt+Click)"),
+                _src("信息检索(&R)..."),
+                _src("信息检索与翻译 (Alt+Click)"),
             ),
             "tools_research": (
-                safe_tr("信息检索(&R)..."),
-                safe_tr("信息检索与翻译 (Alt+Click)"),
+                _src("信息检索(&R)..."),
+                _src("信息检索与翻译 (Alt+Click)"),
             ),
             "thesaurus": (
-                safe_tr("同义词库(&T)..."),
-                safe_tr("在离线同义词库中查阅同义词与反义词 (Shift+F7)"),
+                _src("同义词库(&T)..."),
+                _src("在离线同义词库中查阅同义词与反义词 (Shift+F7)"),
             ),
             "tools_word_count": (
-                safe_tr("字数统计(&W)..."),
-                safe_tr("统计文档页数、字数、段落数及字符数"),
+                _src("字数统计(&W)..."),
+                _src("统计文档页数、字数、段落数及字符数"),
             ),
             "wordCount": (
-                safe_tr("字数统计(&W)..."),
-                safe_tr("统计文档页数、字数、段落数及字符数"),
+                _src("字数统计(&W)..."),
+                _src("统计文档页数、字数、段落数及字符数"),
             ),
             "tools_language": (
-                safe_tr("语言选择…"),
-                safe_tr("配置文本校对及界面显示语言"),
+                _src("语言选择…"),
+                _src("配置文本校对及界面显示语言"),
             ),
             "tools_options": (
-                safe_tr("选项…"),
-                safe_tr("设置全局偏好、自动保存周期与外观主题"),
+                _src("选项…"),
+                _src("设置全局偏好、自动保存周期与外观主题"),
             ),
             "tools_goal_seek": (
-                safe_tr("单变量求解(&G)..."),
-                safe_tr("通过调整输入单元格使公式达到目标值"),
+                _src("单变量求解(&G)..."),
+                _src("通过调整输入单元格使公式达到目标值"),
             ),
             "goalSeek": (
-                safe_tr("单变量求解(&G)..."),
-                safe_tr("通过调整输入单元格使公式达到目标值"),
+                _src("单变量求解(&G)..."),
+                _src("通过调整输入单元格使公式达到目标值"),
             ),
             "tools_solver": (
-                safe_tr("规划求解(&V)..."),
-                safe_tr("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
+                _src("规划求解(&V)..."),
+                _src("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
             ),
             "solver": (
-                safe_tr("规划求解(&V)..."),
-                safe_tr("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
+                _src("规划求解(&V)..."),
+                _src("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
             ),
             # Table (Quire)
-            "table_draw": (safe_tr("绘制表格"), safe_tr("使用画笔自由绘制表格线网格")),
-            "drawTable": (safe_tr("绘制表格"), safe_tr("使用画笔自由绘制表格线网格")),
+            "table_draw": (_src("绘制表格"), _src("使用画笔自由绘制表格线网格")),
+            "drawTable": (_src("绘制表格"), _src("使用画笔自由绘制表格线网格")),
             "table_insert": (
-                safe_tr("插入表格…"),
-                safe_tr("指定行数与列数快速插入规整网格"),
+                _src("插入表格…"),
+                _src("指定行数与列数快速插入规整网格"),
             ),
             "table_delete": (
-                safe_tr("删除表格"),
-                safe_tr("删除当前选中的行、列或整个表格"),
+                _src("删除表格"),
+                _src("删除当前选中的行、列或整个表格"),
             ),
             "table_select": (
-                safe_tr("选定单元格"),
-                safe_tr("选定光标所在的行、列或单元格"),
+                _src("选定单元格"),
+                _src("选定光标所在的行、列或单元格"),
             ),
             "table_merge": (
-                safe_tr("合并单元格"),
-                safe_tr("将选中的多个连续单元格合并为单个单元格"),
+                _src("合并单元格"),
+                _src("将选中的多个连续单元格合并为单个单元格"),
             ),
             "mergeCells": (
-                safe_tr("合并单元格"),
-                safe_tr("将选中的多个连续单元格合并为单个单元格"),
+                _src("合并单元格"),
+                _src("将选中的多个连续单元格合并为单个单元格"),
             ),
             "table_split": (
-                safe_tr("拆分单元格…"),
-                safe_tr("将单元格按行列数重新拆分为多个小单元格"),
+                _src("拆分单元格…"),
+                _src("将单元格按行列数重新拆分为多个小单元格"),
             ),
             "splitCells": (
-                safe_tr("拆分单元格…"),
-                safe_tr("将单元格按行列数重新拆分为多个小单元格"),
+                _src("拆分单元格…"),
+                _src("将单元格按行列数重新拆分为多个小单元格"),
             ),
             "table_properties": (
-                safe_tr("表格属性…"),
-                safe_tr("配置表格尺寸、对齐方式、文本环绕及边距"),
+                _src("表格属性…"),
+                _src("配置表格尺寸、对齐方式、文本环绕及边距"),
             ),
             # Data (Ledger)
             "data_sort_asc": (
-                safe_tr("升序排序"),
-                safe_tr("按选中列的值进行递增从小到大排序"),
+                _src("升序排序"),
+                _src("按选中列的值进行递增从小到大排序"),
             ),
             "sortAsc": (
-                safe_tr("升序排序"),
-                safe_tr("按选中列的值进行递增从小到大排序"),
+                _src("升序排序"),
+                _src("按选中列的值进行递增从小到大排序"),
             ),
             "data_sort_desc": (
-                safe_tr("降序排序"),
-                safe_tr("按选中列的值进行递减从大到小排序"),
+                _src("降序排序"),
+                _src("按选中列的值进行递减从大到小排序"),
             ),
             "sortDesc": (
-                safe_tr("降序排序"),
-                safe_tr("按选中列的值进行递减从大到小排序"),
+                _src("降序排序"),
+                _src("按选中列的值进行递减从大到小排序"),
             ),
             "data_filter": (
-                safe_tr("自动筛选"),
-                safe_tr("在表头显示下拉箭头以快速筛选行数据"),
+                _src("自动筛选"),
+                _src("在表头显示下拉箭头以快速筛选行数据"),
             ),
             "data_validation": (
-                safe_tr("数据有效性…"),
-                safe_tr("限制输入范围并设置错误警报提示"),
+                _src("数据有效性…"),
+                _src("限制输入范围并设置错误警报提示"),
             ),
-            "clearAll": (safe_tr("全部(&A)"), safe_tr("清除选定单元格的内容、格式和批注")),
-            "clearFormats": (safe_tr("格式(&F)"), safe_tr("仅清除选定单元格的格式")),
-            "clearContents": (safe_tr("内容(&C)"), safe_tr("仅清除选定单元格的内容 (Del)")),
-            "clearComments": (safe_tr("批注(&M)"), safe_tr("删除选定单元格中的批注")),
+            "clearAll": (_src("全部(&A)"), _src("清除选定单元格的内容、格式和批注")),
+            "clearFormats": (_src("格式(&F)"), _src("仅清除选定单元格的格式")),
+            "clearContents": (_src("内容(&C)"), _src("仅清除选定单元格的内容 (Del)")),
+            "clearComments": (_src("批注(&M)"), _src("删除选定单元格中的批注")),
             "headerFooter": (
-                safe_tr("页眉和页脚(&H)..."),
-                safe_tr("设置打印时每页顶端与底端显示的文字"),
+                _src("页眉和页脚(&H)..."),
+                _src("设置打印时每页顶端与底端显示的文字"),
             ),
             "defineName": (
-                safe_tr("定义(&D)..."),
-                safe_tr("为选定单元格区域命名，以便在公式中引用"),
+                _src("定义(&D)..."),
+                _src("为选定单元格区域命名，以便在公式中引用"),
             ),
             "insertComment": (
-                safe_tr("批注(&M)"),
-                safe_tr("插入新批注")
-                if self.app_type == "quire"
-                else safe_tr("为活动单元格添加批注"),
+                _src("批注(&M)"),
+                _src("插入新批注") if self.app_type == "quire" else _src("为活动单元格添加批注"),
             ),
-            "insertChart": (safe_tr("图表(&H)..."), safe_tr("启动图表向导，根据选定数据创建图表")),
+            "insertChart": (_src("图表(&H)..."), _src("启动图表向导，根据选定数据创建图表")),
             "autoFormat": (
-                safe_tr("自动套用格式(&A)..."),
-                safe_tr("为选定的数据列表套用一组预设表格格式"),
+                _src("自动套用格式(&A)..."),
+                _src("为选定的数据列表套用一组预设表格格式"),
             ),
             "condFormat": (
-                safe_tr("条件格式(&D)..."),
-                safe_tr("根据单元格的值自动改变字体、底纹、色阶、数据条或图标"),
+                _src("条件格式(&D)..."),
+                _src("根据单元格的值自动改变字体、底纹、色阶、数据条或图标"),
             ),
-            "scenarios": (safe_tr("方案(&E)..."), safe_tr("创建、显示和汇总假设分析方案")),
+            "scenarios": (_src("方案(&E)..."), _src("创建、显示和汇总假设分析方案")),
             "protectSheet": (
-                safe_tr("保护工作表(&P)..."),
-                safe_tr("防止对锁定单元格和工作表结构进行修改"),
+                _src("保护工作表(&P)..."),
+                _src("防止对锁定单元格和工作表结构进行修改"),
             ),
             "protectWorkbook": (
-                safe_tr("保护工作簿(&W)..."),
-                safe_tr("保护工作簿结构与窗口不被更改"),
+                _src("保护工作簿(&W)..."),
+                _src("保护工作簿结构与窗口不被更改"),
             ),
-            "sortDlg": (safe_tr("排序(&S)..."), safe_tr("按一个或多个关键字对选定区域排序")),
+            "sortDlg": (_src("排序(&S)..."), _src("按一个或多个关键字对选定区域排序")),
             "advancedFilter": (
-                safe_tr("高级筛选(&A)..."),
-                safe_tr("使用条件区域筛选列表，或将结果复制到其他位置"),
+                _src("高级筛选(&A)..."),
+                _src("使用条件区域筛选列表，或将结果复制到其他位置"),
             ),
-            "showAllFilter": (safe_tr("全部显示(&S)"), safe_tr("取消高级筛选并显示全部行")),
+            "showAllFilter": (_src("全部显示(&S)"), _src("取消高级筛选并显示全部行")),
             "dataTable": (
-                safe_tr("模拟运算表(&T)..."),
-                safe_tr("用一个或两个输入变量计算公式的多组结果"),
+                _src("模拟运算表(&T)..."),
+                _src("用一个或两个输入变量计算公式的多组结果"),
             ),
             "textToColumns": (
-                safe_tr("分列(&E)..."),
-                safe_tr("按分隔符或固定宽度把一列文本拆分成多列"),
+                _src("分列(&E)..."),
+                _src("按分隔符或固定宽度把一列文本拆分成多列"),
             ),
             "consolidate": (
-                safe_tr("合并计算(&N)..."),
-                safe_tr("汇总多个区域中的数据到一个区域"),
+                _src("合并计算(&N)..."),
+                _src("汇总多个区域中的数据到一个区域"),
             ),
             "data_subtotals": (
-                safe_tr("分类汇总…"),
-                safe_tr("自动对分组行计算求和或平均值汇总"),
+                _src("分类汇总…"),
+                _src("自动对分组行计算求和或平均值汇总"),
             ),
-            "data_hide_detail": (safe_tr("隐藏明细数据(&H)"), safe_tr("折叠所选分组")),
-            "outlineHideDetail": (safe_tr("隐藏明细数据(&H)"), safe_tr("折叠所选分组")),
-            "data_show_detail": (safe_tr("显示明细数据(&S)"), safe_tr("展开所选分组")),
-            "outlineShowDetail": (safe_tr("显示明细数据(&S)"), safe_tr("展开所选分组")),
-            "data_group": (safe_tr("组合(&G)…"), safe_tr("将所选行或列组合为一个分组")),
-            "outlineGroup": (safe_tr("组合(&G)…"), safe_tr("将所选行或列组合为一个分组")),
-            "data_ungroup": (safe_tr("取消组合(&U)…"), safe_tr("取消所选行或列的分组")),
-            "outlineUngroup": (safe_tr("取消组合(&U)…"), safe_tr("取消所选行或列的分组")),
-            "data_clear_outline": (safe_tr("清除分级显示(&C)"), safe_tr("删除工作表上的全部分组")),
-            "outlineClear": (safe_tr("清除分级显示(&C)"), safe_tr("删除工作表上的全部分组")),
-            "data_import_html": (safe_tr("导入网页表格(&W)…"), safe_tr("从 HTML 文件导入表格数据")),
-            "importHtml": (safe_tr("导入网页表格(&W)…"), safe_tr("从 HTML 文件导入表格数据")),
-            "window_split": (safe_tr("拆分(&S)"), safe_tr("将窗口拆分为可分别滚动的两个窗格")),
-            "windowSplit": (safe_tr("拆分(&S)"), safe_tr("将窗口拆分为可分别滚动的两个窗格")),
+            "data_hide_detail": (_src("隐藏明细数据(&H)"), _src("折叠所选分组")),
+            "outlineHideDetail": (_src("隐藏明细数据(&H)"), _src("折叠所选分组")),
+            "data_show_detail": (_src("显示明细数据(&S)"), _src("展开所选分组")),
+            "outlineShowDetail": (_src("显示明细数据(&S)"), _src("展开所选分组")),
+            "data_group": (_src("组合(&G)…"), _src("将所选行或列组合为一个分组")),
+            "outlineGroup": (_src("组合(&G)…"), _src("将所选行或列组合为一个分组")),
+            "data_ungroup": (_src("取消组合(&U)…"), _src("取消所选行或列的分组")),
+            "outlineUngroup": (_src("取消组合(&U)…"), _src("取消所选行或列的分组")),
+            "data_clear_outline": (_src("清除分级显示(&C)"), _src("删除工作表上的全部分组")),
+            "outlineClear": (_src("清除分级显示(&C)"), _src("删除工作表上的全部分组")),
+            "data_import_html": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
+            "importHtml": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
+            "window_split": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
+            "windowSplit": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
             "data_pivottable": (
-                safe_tr("数据透视表向导…"),
-                safe_tr("从现有工作表数据创建多维交互汇总视图"),
+                _src("数据透视表向导…"),
+                _src("从现有工作表数据创建多维交互汇总视图"),
             ),
             # Slide Show (Lectern)
             "slideshow_start": (
-                safe_tr("观看放映"),
-                safe_tr("从第 1 张幻灯片开始全屏播放 (F5)"),
+                _src("观看放映"),
+                _src("从第 1 张幻灯片开始全屏播放 (F5)"),
             ),
             "start_slideshow": (
-                safe_tr("观看放映"),
-                safe_tr("从第 1 张幻灯片开始全屏播放 (F5)"),
+                _src("观看放映"),
+                _src("从第 1 张幻灯片开始全屏播放 (F5)"),
             ),
             "slideshow_current": (
-                safe_tr("从当前幻灯片放映"),
-                safe_tr("从当前选中页开始全屏放映 (Shift+F5)"),
+                _src("从当前幻灯片放映"),
+                _src("从当前选中页开始全屏放映 (Shift+F5)"),
             ),
             "start_slideshow_current": (
-                safe_tr("从当前幻灯片放映"),
-                safe_tr("从当前选中页开始全屏放映 (Shift+F5)"),
+                _src("从当前幻灯片放映"),
+                _src("从当前选中页开始全屏放映 (Shift+F5)"),
             ),
             "slideshow_setup": (
-                safe_tr("设置放映方式…"),
-                safe_tr("配置放映类型、循环播放模式与换片方式"),
+                _src("设置放映方式…"),
+                _src("配置放映类型、循环播放模式与换片方式"),
             ),
             "slideshow_record": (
-                safe_tr("录制旁白…"),
-                safe_tr("在幻灯片播放过程中同步录制语音解说"),
+                _src("录制旁白…"),
+                _src("在幻灯片播放过程中同步录制语音解说"),
             ),
             "slideshow_rehearse": (
-                safe_tr("排练计时"),
-                safe_tr("演练演示文稿并记录每张幻灯片切换间隔"),
+                _src("排练计时"),
+                _src("演练演示文稿并记录每张幻灯片切换间隔"),
             ),
             "slideshow_transition": (
-                safe_tr("幻灯片切换…"),
-                safe_tr("配置选定幻灯片的入场转场动效与声音"),
+                _src("幻灯片切换…"),
+                _src("配置选定幻灯片的入场转场动效与声音"),
             ),
             # Window
-            "window_minimize": (safe_tr("最小化"), safe_tr("将窗口最小化到程序坞")),
-            "window_zoom": (safe_tr("缩放窗口"), safe_tr("最大化或恢复窗口尺寸")),
+            "window_minimize": (_src("最小化"), _src("将窗口最小化到程序坞")),
+            "window_zoom": (_src("缩放窗口"), _src("最大化或恢复窗口尺寸")),
             "window_bring_all": (
-                safe_tr("前置全部窗口"),
-                safe_tr("将应用程序所有窗口移到最前面"),
+                _src("前置全部窗口"),
+                _src("将应用程序所有窗口移到最前面"),
             ),
             # Help
-            "help_contents": (safe_tr("ATBOffice 帮助"), safe_tr("打开用户帮助文档")),
-            "help": (safe_tr("ATBOffice 帮助"), safe_tr("打开用户帮助文档")),
+            "help_contents": (_src("ATBOffice 帮助"), _src("打开用户帮助文档")),
+            "help": (_src("ATBOffice 帮助"), _src("打开用户帮助文档")),
             "help_assistant": (
-                safe_tr("Office 伴侣助手(&O)..."),
-                safe_tr("显示或隐藏 Scout 桌面伴侣助手"),
+                _src("Office 伴侣助手(&O)..."),
+                _src("显示或隐藏 Scout 桌面伴侣助手"),
             ),
             "check_updates": (
-                safe_tr("检查软件更新(&U)..."),
-                safe_tr("检查 ATBOffice 最新版本与更新日志"),
+                _src("检查软件更新(&U)..."),
+                _src("检查 ATBOffice 最新版本与更新日志"),
             ),
-            "help_about": (safe_tr("关于 ATBOffice"), safe_tr("查看应用程序版本信息")),
-            "about": (safe_tr("关于 ATBOffice"), safe_tr("查看应用程序版本信息")),
+            "help_about": (_src("关于 ATBOffice"), _src("查看应用程序版本信息")),
+            "about": (_src("关于 ATBOffice"), _src("查看应用程序版本信息")),
         }
 
-        for key, (text, tooltip) in translations.items():
+        for key, (src_text, src_tip) in translations.items():
             if key in self.action_map:
                 action = self.action_map[key]
+                text, tooltip = safe_tr(src_text), safe_tr(src_tip)
                 action.setText(text)
                 action.setToolTip(tooltip)
                 action.setStatusTip(tooltip)
                 if hasattr(self, "action_registry") and self.action_registry is not None:
                     spec = self.action_registry._specs.get(key)
                     if spec is not None:
-                        spec.label = text
-                        spec.tip = tooltip
+                        spec.label = src_text
+                        spec.tip = src_tip
 
 
 def setup_mac_menu(window: QMainWindow, app_type: str = "generic") -> MacMenuBar:

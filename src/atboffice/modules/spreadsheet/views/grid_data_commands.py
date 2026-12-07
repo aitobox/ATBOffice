@@ -63,11 +63,11 @@ class GridDataMixin:
     def table_at(self, r: int, c: int) -> Any | None:
         """Check if cell (r, c) is part of a list/table."""
         for t in getattr(self.model, "tables", []):
-            if hasattr(t, "range"):
-                r1, c1, r2, c2 = t.range
-            elif isinstance(t, dict):
+            if isinstance(t, dict):
                 r1, c1 = t.get("r1", 0), t.get("c1", 0)
                 r2, c2 = t.get("r2", 0), t.get("c2", 0)
+            elif all(hasattr(t, k) for k in ("r1", "c1", "r2", "c2")):
+                r1, c1, r2, c2 = t.r1, t.c1, t.r2, t.c2
             else:
                 continue
             if r1 <= r <= r2 and c1 <= c <= c2:
@@ -75,8 +75,8 @@ class GridDataMixin:
 
         af = getattr(self.model, "auto_filter", None)
         if af is not None:
-            r1, c1 = getattr(af, "min_r", 0), getattr(af, "min_c", 0)
-            r2, c2 = getattr(af, "max_r", 0), getattr(af, "max_c", 0)
+            r1, c1 = getattr(af, "r1", 0), getattr(af, "c1", 0)
+            r2, c2 = getattr(af, "r2", 0), getattr(af, "c2", 0)
             if r1 <= r <= r2 and c1 <= c <= c2:
                 return af
 
@@ -94,16 +94,28 @@ class GridDataMixin:
         pr = self.selection.primary_range
         if not hasattr(self.model, "tables"):
             self.model.tables = []
-        table_info = {
-            "name": f"Table{len(self.model.tables) + 1}",
-            "r1": pr.min_r,
-            "c1": pr.min_c,
-            "r2": pr.max_r,
-            "c2": pr.max_c,
-            "has_headers": True,
-            "totalRow": False,
-        }
-        self.model.tables.append(table_info)
+        from atboffice.modules.spreadsheet.models.sheet_model import Table, TableColumn
+
+        next_id = 1 + max((getattr(t, "id", 0) for t in self.model.tables), default=0)
+        columns = []
+        for i, c in enumerate(range(pr.min_c, pr.max_c + 1), start=1):
+            head = self.model.get_cell_value(pr.min_r, c)
+            columns.append(
+                TableColumn(id=i, name=str(head) if head not in (None, "") else f"Column{i}")
+            )
+        self.model.tables.append(
+            Table(
+                id=next_id,
+                name=f"Table{next_id}",
+                display_name=f"Table{next_id}",
+                r1=pr.min_r,
+                c1=pr.min_c,
+                r2=pr.max_r,
+                c2=pr.max_c,
+                columns=columns,
+                has_auto_filter=True,
+            )
+        )
         self.toggle_auto_filter()
         self.mark_dirty()
         self.viewport().update()
@@ -115,31 +127,42 @@ class GridDataMixin:
             win.toggle_total_row()
         active_pos = self.selection.active_cell
         tbl = target_table or (self.table_at(*active_pos) if hasattr(self, "table_at") else None)
-        if tbl is not None:
+        if isinstance(tbl, dict):
             tbl["totalRow"] = not tbl.get("totalRow", False)
+        elif tbl is not None and hasattr(tbl, "totals_row_count"):
+            tbl.totals_row_count = 0 if tbl.totals_row_count else 1
         self.mark_dirty()
         self.viewport().update()
 
-    def convert_table_to_range(self, target_table: dict | None = None) -> None:
-        """Convert list/table back to normal range."""
+    def convert_table_to_range(self, target_table: Any | None = None) -> None:
+        """Convert list/table back to normal range (and drop the list's AutoFilter)."""
         win = self.window()
         if win is not self and hasattr(win, "convert_table_to_range"):
             win.convert_table_to_range()
+
+        def bounds(t: Any) -> tuple[int, int, int, int]:
+            if isinstance(t, dict):
+                return (t.get("r1", 0), t.get("c1", 0), t.get("r2", 0), t.get("c2", 0))
+            return (t.r1, t.c1, t.r2, t.c2)
+
+        removed: list[tuple[int, int, int, int]] = []
         if hasattr(self.model, "tables"):
             if target_table is not None and target_table in self.model.tables:
                 self.model.tables.remove(target_table)
+                removed.append(bounds(target_table))
             else:
                 pr = self.selection.primary_range
-                self.model.tables = [
-                    t
-                    for t in self.model.tables
-                    if not (
-                        t.get("r1", 0) <= pr.min_r
-                        and t.get("r2", 0) >= pr.max_r
-                        and t.get("c1", 0) <= pr.min_c
-                        and t.get("c2", 0) >= pr.max_c
-                    )
-                ]
+                keep = []
+                for t in self.model.tables:
+                    r1, c1, r2, c2 = bounds(t)
+                    if r1 <= pr.min_r and r2 >= pr.max_r and c1 <= pr.min_c and c2 >= pr.max_c:
+                        removed.append((r1, c1, r2, c2))
+                    else:
+                        keep.append(t)
+                self.model.tables = keep
+        af = getattr(self.model, "auto_filter", None)
+        if af is not None and (af.r1, af.c1, af.r2, af.c2) in removed:
+            self.model.auto_filter = None
         self.mark_dirty()
         self.viewport().update()
 

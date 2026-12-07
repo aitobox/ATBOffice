@@ -228,7 +228,7 @@ class TemplatesDialog(QDialog):
         self.combo_category.clear()
         self.combo_category.addItem(safe_tr("所有分类"), "")
         for cat in cats:
-            self.combo_category.addItem(cat, cat)
+            self.combo_category.addItem(safe_tr(cat), cat)
         self.combo_category.blockSignals(False)
 
     def _on_category_changed(self) -> None:
@@ -246,7 +246,7 @@ class TemplatesDialog(QDialog):
 
         self.list_widget.clear()
         for tpl in templates:
-            item_text = f"{tpl.icon}  {tpl.name}"
+            item_text = f"{tpl.icon}  {safe_tr(tpl.name)}"
             item = QListWidgetItem(item_text)
             item.setData(Qt.ItemDataRole.UserRole, tpl.id)
             self.list_widget.addItem(item)
@@ -278,16 +278,16 @@ class TemplatesDialog(QDialog):
 
         if tpl:
             self.lbl_preview_icon.setText(tpl.icon)
-            self.lbl_preview_title.setText(tpl.name)
+            self.lbl_preview_title.setText(safe_tr(tpl.name))
             app_names = {
                 "quire": "Quire " + safe_tr("文本文档"),
                 "ledger": "Ledger " + safe_tr("电子表格"),
                 "lectern": "Lectern " + safe_tr("演示文稿"),
             }
             app_str = app_names.get(tpl.app.lower(), tpl.app.capitalize())
-            meta_str = f"{app_str} · {tpl.category}" if tpl.category else app_str
+            meta_str = f"{app_str} · {safe_tr(tpl.category)}" if tpl.category else app_str
             self.lbl_preview_meta.setText(meta_str)
-            self.lbl_preview_desc.setText(tpl.description or safe_tr("标准内置文档模板"))
+            self.lbl_preview_desc.setText(safe_tr(tpl.description or "标准内置文档模板"))
             self.btn_create.setEnabled(True)
 
     def _clear_preview(self) -> None:
