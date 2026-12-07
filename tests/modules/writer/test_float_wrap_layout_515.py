@@ -114,7 +114,9 @@ def test_float_moves_to_the_page_its_anchor_paragraph_lands_on() -> None:
         for fr in col.fragments
         if fr.paragraph is anchor and fr.line_start_idx == 0
     ]
-    float_pages = [i for i, pg in enumerate(res.pages) if any(b.item is pic for b in pg.float_boxes)]
+    float_pages = [
+        i for i, pg in enumerate(res.pages) if any(b.item is pic for b in pg.float_boxes)
+    ]
     assert len(float_pages) == 1
     assert float_pages == anchor_pages
 
