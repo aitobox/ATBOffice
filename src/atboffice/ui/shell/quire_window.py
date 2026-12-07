@@ -268,6 +268,18 @@ class QuireWindow(BaseOfficeWindow):
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
 
+    def _document_has_revisions(self) -> bool:
+        """Tracked changes exist (cached per layout pass, which every edit replaces)."""
+        from atboffice.modules.writer.models.revision import has_revisions
+
+        canvas = self.writer_view.canvas_view
+        key = id(canvas.pagination)
+        cached = getattr(self, "_has_revisions_cache", None)
+        if cached is None or cached[0] != key:
+            cached = (key, has_revisions(canvas.doc))
+            self._has_revisions_cache = cached
+        return cached[1]
+
     def _bind_action_handlers(self) -> None:
         """Bind window callbacks to core action IDs in ActionRegistry."""
         canvas = self.writer_view.canvas_view
@@ -376,7 +388,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("trackChanges", canvas.toggle_track_changes)
         self.action_registry.set_handler("acceptChange", canvas.accept_current_revision)
         self.action_registry.set_handler("rejectChange", canvas.reject_current_revision)
-        self.action_registry.set_handler("insertComment", canvas.insert_comment)
+        self.action_registry.set_handler("insertComment", self.writer_view._on_new_comment)
         self.action_registry.set_handler(
             "reviewingPane",
             lambda: self.writer_view.set_review_pane_visible(
@@ -1730,7 +1742,9 @@ class QuireWindow(BaseOfficeWindow):
             safe_single_shot(0, self, self._end_caret_sync_turn)
         canvas = self.writer_view.canvas_view
         in_table = canvas.get_current_table_context() is not None
-        has_revisions = bool(getattr(canvas.doc, "comments", [])) or is_tracking(canvas.doc)
+        has_revisions = self._document_has_revisions() or bool(
+            getattr(canvas.doc, "comments", None)
+        )
         self.update_context_toolbars(
             {
                 "in_table": in_table,
@@ -1758,6 +1772,7 @@ class QuireWindow(BaseOfficeWindow):
         self.styles_pane.clear_formatting_requested.connect(
             self.writer_view.canvas_view.clear_formatting
         )
+        self.writer_view.canvas_view.document_replaced.connect(self.styles_pane.set_document)
 
         self.task_pane_dock.register_pane(
             "styles",
@@ -2321,7 +2336,7 @@ class QuireWindow(BaseOfficeWindow):
                     act.setEnabled(in_table)
 
             # 7. Contextual enable/disable for Review actions
-            has_revisions = bool(getattr(canvas.doc, "comments", [])) or is_tracking(canvas.doc)
+            has_revisions = self._document_has_revisions()
             for aid in [
                 "acceptChange",
                 "rejectChange",

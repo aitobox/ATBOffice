@@ -175,6 +175,9 @@ class DocxWriter:
     """Serializes Quire Document into ECMA-376 compliant DOCX or DOCM packages."""
 
     def __init__(self, doc: Document) -> None:
+        # w:ins / w:del ids must be unique in the package; edits made with Track Changes
+        # share one stamp per author and minute, so every element gets its own id (#518).
+        self._rev_seq = 0
         self.doc = doc
         self.doc_format = getattr(doc, "_doc_format", "docx")
         self.source_pkg: SourcePackage | None = getattr(doc, "_source_pkg", None)
@@ -713,13 +716,13 @@ class DocxWriter:
             r_pr_elem = ET.Element(_w("rPr"))
             if mark_ins is not None:
                 ins = ET.SubElement(r_pr_elem, _w("ins"))
-                ins.set(_w("id"), str(mark_ins.id))
+                ins.set(_w("id"), self._rev_id())
                 ins.set(_w("author"), mark_ins.author)
                 if mark_ins.date:
                     ins.set(_w("date"), mark_ins.date)
             if mark_del is not None:
                 del_elem = ET.SubElement(r_pr_elem, _w("del"))
-                del_elem.set(_w("id"), str(mark_del.id))
+                del_elem.set(_w("id"), self._rev_id())
                 del_elem.set(_w("author"), mark_del.author)
                 if mark_del.date:
                     del_elem.set(_w("date"), mark_del.date)
@@ -839,14 +842,14 @@ class DocxWriter:
 
             if ins_info:
                 ins_elem = ET.SubElement(target_container, _w("ins"))
-                ins_elem.set(_w("id"), str(ins_info.id))
+                ins_elem.set(_w("id"), self._rev_id())
                 ins_elem.set(_w("author"), ins_info.author)
                 if ins_info.date:
                     ins_elem.set(_w("date"), ins_info.date)
                 target_container = ins_elem
             elif del_info:
                 del_elem = ET.SubElement(target_container, _w("del"))
-                del_elem.set(_w("id"), str(del_info.id))
+                del_elem.set(_w("id"), self._rev_id())
                 del_elem.set(_w("author"), del_info.author)
                 if del_info.date:
                     del_elem.set(_w("date"), del_info.date)
@@ -1185,6 +1188,18 @@ class DocxWriter:
             lang_elem.set(_w("val"), r_pr.lang)
             if r_pr.lang_ea:
                 lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
+
+        if r_pr.chg is not None:  # tracked formatting change (#518)
+            chg = ET.SubElement(r_pr_elem, _w("rPrChange"))
+            chg.set(_w("id"), self._rev_id())
+            chg.set(_w("author"), r_pr.chg.author or "Author")
+            if r_pr.chg.date:
+                chg.set(_w("date"), r_pr.chg.date)
+            old = RunProperties()
+            for key, value in (r_pr.chg.old or {}).items():
+                if hasattr(old, key) and key not in ("ins", "del_rev", "chg"):
+                    setattr(old, key, value)
+            self._populate_r_pr(ET.SubElement(chg, _w("rPr")), old)
 
     def _serialize_table(self, tbl: Table, hf_id_map: dict[str, str] | None = None) -> ET.Element:
         """Serialize Table into <w:tbl>."""
@@ -1917,6 +1932,10 @@ class DocxWriter:
         graphic = ET.SubElement(container, _a("graphic"))
         graphic_data = ET.SubElement(graphic, _a("graphicData"))
         return drawing_el, graphic_data
+
+    def _rev_id(self) -> str:
+        self._rev_seq += 1
+        return str(self._rev_seq)
 
     def _sync_txbx_content(self, elem: Any, item: ShapeItem) -> None:
         """Rewrite every ``w:txbxContent`` of a loaded shape from its edited story (#513).

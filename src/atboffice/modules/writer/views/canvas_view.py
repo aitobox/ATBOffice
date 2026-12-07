@@ -88,6 +88,7 @@ class WriterCanvasView(
     header_footer_requested = Signal(str)  # "hdr" / "ftr"
     float_selected = Signal(object)  # PictureItem / ShapeItem / None
     table_tool_changed = Signal(object)  # "draw" / "erase" / None
+    document_replaced = Signal(object)  # the new Document (open / new / template)
 
     def __init__(
         self,
@@ -217,6 +218,7 @@ class WriterCanvasView(
         self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
+        self.document_replaced.emit(self.doc)
 
     def refresh_layout(self) -> None:
         """Repaginate the current document in place after an edit.

@@ -1998,6 +1998,12 @@ class DocxReader:
                 r_pr_elem = _find_elem(elem, "rPr", W_NAMESPACES)
 
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
+            if inherited_r_pr is not None:
+                # A run inside w:ins / w:del keeps that revision (its own rPr replaced it).
+                if inherited_r_pr.ins is not None and r_pr.ins is None:
+                    r_pr.ins = inherited_r_pr.ins
+                if inherited_r_pr.del_rev is not None and r_pr.del_rev is None:
+                    r_pr.del_rev = inherited_r_pr.del_rev
             if link_info:
                 r_pr.link = link_info  # type: ignore[attr-defined]
             else:
@@ -2663,6 +2669,22 @@ class DocxReader:
                 d["vert"] = _get_w_attr(child, "val", _W_VAL, "baseline")
             elif tag == "rtl":
                 d["rtl"] = _bool_val(child, True)
+            elif tag == "rPrChange":
+                # Tracked formatting change: the run's previous direct formatting (#518).
+                c_attrs = _local_attrs(child)
+                old_el = next((c for c in child if _local_tag_str(c.tag) == "rPr"), None)
+                old = (
+                    {
+                        k: v
+                        for k, v in vars(self._parse_r_pr(old_el)).items()
+                        if k not in ("ins", "del_rev", "chg")
+                    }
+                    if old_el is not None
+                    else {}
+                )
+                d["chg"] = RevisionStamp(
+                    author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
+                )
             elif capture_revs:
                 if tag == "ins" and ins_elem is None:
                     wlocal = w_cache.get(ctag)

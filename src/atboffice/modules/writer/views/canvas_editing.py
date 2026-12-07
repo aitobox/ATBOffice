@@ -43,7 +43,6 @@ from atboffice.modules.writer.models.revision import (
     accept_all_revisions,
     accept_revision,
     insert_comment,
-    list_revisions,
     reject_all_revisions,
     reject_revision,
     toggle_tracking,
@@ -137,7 +136,25 @@ class CanvasEditingMixin:
         self._on_formatting_applied()
 
     def format_range(self, fn: Callable[[RunProperties], None]) -> None:
-        """Apply a formatting function to all runs in the current selection (one undo step)."""
+        """Apply a formatting function to all runs in the current selection (one undo step).
+
+        With Track Changes on, each run records its previous formatting (``w:rPrChange``).
+        """
+        if self.controller.tracking():
+            stamp = self.controller.revision_stamp()
+            apply = fn
+
+            def fn(r: RunProperties) -> None:
+                if r.chg is None:
+                    old = {
+                        k: copy.deepcopy(v)
+                        for k, v in vars(r).items()
+                        if k not in ("ins", "del_rev", "chg")
+                    }
+                    r.chg = copy.deepcopy(stamp)
+                    r.chg.old = old
+                apply(r)
+
         with self.controller.edit_scope("设置格式"):
             self._format_range(fn)
 
@@ -669,9 +686,7 @@ class CanvasEditingMixin:
         if all_revisions:
             accept_all_revisions(self.doc)
         else:
-            revs = list_revisions(self.doc)
-            if revs:
-                accept_revision(self.doc, revs[0])
+            self._resolve_revision_at_caret(accept=True)
         self._on_formatting_applied()
 
     @_undoable_document("拒绝修订")
@@ -680,14 +695,33 @@ class CanvasEditingMixin:
         if all_revisions:
             reject_all_revisions(self.doc)
         else:
-            revs = list_revisions(self.doc)
-            if revs:
-                reject_revision(self.doc, revs[0])
+            self._resolve_revision_at_caret(accept=False)
         self._on_formatting_applied()
 
+    def _resolve_revision_at_caret(self, accept: bool) -> bool:
+        """Accept / reject the revision at (else after) the caret or selection start (#518)."""
+        from atboffice.modules.writer.models.revision import revision_near
+
+        start, _end = self.controller.selection.ordered_range(self.doc)
+        para = self.controller._paragraph_by_id(start.para_id)
+        if para is None:
+            return False
+        rev = revision_near(self.doc, para, start.offset)
+        if rev is None:
+            return False
+        (accept_revision if accept else reject_revision)(self.doc, rev)
+        reindex(self.doc)
+        target = rev.para if info(self.doc, rev.para) else para
+        if info(self.doc, target):
+            off = min(rev.start, plen(target))
+            self.controller.pos = DocPos(target.id, off)
+            self.controller.selection = Selection(self.controller.pos, self.controller.pos)
+        return True
+
     @_undoable("插入批注", ("comments",))
-    def insert_comment(self, author: str = "User", text: str = "") -> None:
-        """Insert a comment on the current paragraph/selection."""
+    def insert_comment(self, author: str | None = None, text: str = "") -> None:
+        """Insert a comment with ``text`` on the current paragraph/selection."""
+        author = author or self.controller.revision_author
         p = self.controller._paragraph_by_id(self.controller.pos.para_id)
         if p is not None:
             a, b = self.controller.selection.ordered_range(self.doc)
@@ -697,7 +731,7 @@ class CanvasEditingMixin:
                 self.doc,
                 (p, s),
                 (p, max(s + 1, e)),
-                text=text or safe_tr("新批注"),
+                text=text,
                 author=author,
             )
             self._on_formatting_applied()

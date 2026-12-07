@@ -44,6 +44,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
+    RevisionStamp,
     RunProperties,
 )
 from atboffice.modules.writer.views.line_geometry import (
@@ -217,6 +218,55 @@ def delete_range_in_paragraph(p: Paragraph, start_off: int, end_off: int) -> Non
     p.runs = new_runs
 
 
+def track_delete_in_paragraph(
+    p: Paragraph, start_off: int, end_off: int, stamp: RevisionStamp
+) -> int:
+    """Delete ``[start_off, end_off)`` with Track Changes on; return characters removed.
+
+    Text the same author inserted is removed for real (as in Word); everything else
+    stays in the paragraph marked ``del_rev`` so it shows struck through and can be
+    accepted or rejected.
+    """
+    if start_off >= end_off:
+        return 0
+    out: list[Any] = []
+    removed = 0
+    pos = 0
+    for it in p.runs:
+        n = ilen(it)
+        s, e = pos, pos + n
+        pos = e
+        if n == 0 or e <= start_off or s >= end_off:
+            out.append(it)
+            continue
+        a, b = max(s, start_off) - s, min(e, end_off) - s
+        pieces: list[tuple[Any, bool]] = []
+        if it.t == "text":
+            text = it.text
+            if a > 0:
+                pieces.append((TextItem(text[:a], copy.deepcopy(it.r_pr)), False))
+            pieces.append((TextItem(text[a:b], copy.deepcopy(it.r_pr)), True))
+            if b < len(text):
+                pieces.append((TextItem(text[b:], copy.deepcopy(it.r_pr)), False))
+        else:
+            pieces.append((it, True))
+        for piece, inside in pieces:
+            if not inside:
+                out.append(piece)
+                continue
+            rp = piece.r_pr
+            if rp is not None and rp.ins is not None and rp.ins.author == stamp.author:
+                removed += ilen(piece)  # undoing one's own insertion
+                continue
+            if rp is None:
+                rp = piece.r_pr = RunProperties()
+            if rp.del_rev is None:
+                rp.del_rev = copy.deepcopy(stamp)
+            out.append(piece)
+    p.runs = out
+    return removed
+
+
 def split_paragraph(p: Paragraph, offset: int) -> Paragraph:
     """Split a paragraph at character offset, returning the new second paragraph."""
     p2 = Paragraph(p_pr=copy.deepcopy(p.p_pr), r_pr=copy.deepcopy(p.r_pr))
@@ -321,6 +371,8 @@ class CaretController(QObject):
 
         # Page whose header / footer the caret is being shown in (#517).
         self.hf_page: int | None = None
+        # Author recorded on Track Changes revisions and comments (#518).
+        self.revision_author: str = "User"
 
         # Blinking timer (500 ms)
         self._blink_timer = QTimer(self)
@@ -675,6 +727,37 @@ class CaretController(QObject):
         if first_p is not None:
             self.set_pos(DocPos(first_p.id, 0))
         return owner
+
+    # -----------------------------------------------------------------------
+    # Track Changes (#518)
+    # -----------------------------------------------------------------------
+
+    def tracking(self) -> bool:
+        """True when Track Changes records edits as revisions."""
+        return bool(self.doc.settings.get("track", False))
+
+    def revision_stamp(self) -> RevisionStamp:
+        """Author and minute of a new revision (equal stamps merge into one revision)."""
+        import datetime as _dt
+
+        now = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:00Z")
+        return RevisionStamp(author=self.revision_author or "User", date=now)
+
+    def _tracked_insert_props(self, p: Paragraph, offset: int) -> RunProperties:
+        """Run properties for text typed at ``offset`` with Track Changes on."""
+        base = self.pending_r_pr
+        if base is None:
+            pos = 0
+            for it in p.runs:
+                n = ilen(it)
+                if it.t == "text" and pos < offset <= pos + n:
+                    base = it.r_pr
+                    break
+                pos += n
+        rp = copy.deepcopy(base) if base is not None else copy.deepcopy(p.r_pr) or RunProperties()
+        rp.del_rev = None
+        rp.ins = self.revision_stamp()
+        return rp
 
     def _ensure_valid_pos(self) -> None:
         p = self._paragraph_by_id(self.pos.para_id)
@@ -1292,6 +1375,20 @@ class CaretController(QObject):
             return False
 
         same_para = start.para_id == end.para_id
+        if self.tracking():
+            stamp = self.revision_stamp()
+            paras = self._story_paras(p_start.id)
+            span = paras[p_start._o : p_end._o + 1] if p_start._o <= p_end._o else [p_start]
+            for para in span:
+                s = start.offset if para is p_start else 0
+                e = end.offset if para is p_end else plen(para)
+                track_delete_in_paragraph(para, s, e, stamp)
+                if para is not p_end:
+                    para.mark_del = copy.deepcopy(stamp)
+            self.pos = start
+            self.selection = Selection(start, start)
+            self.repaginate_and_refresh()
+            return True
         if same_para:
             delete_range_in_paragraph(p_start, start.offset, end.offset)
         else:
@@ -1368,6 +1465,11 @@ class CaretController(QObject):
             text = self.autocorrect.smart_char(text, prev_ch)
 
         effective_pr = r_pr_override if r_pr_override is not None else self.pending_r_pr
+        if self.tracking():
+            effective_pr = self._tracked_insert_props(p, self.pos.offset)
+            if r_pr_override is not None:
+                effective_pr = copy.deepcopy(r_pr_override)
+                effective_pr.ins = self.revision_stamp()
         insert_text_in_paragraph(p, self.pos.offset, text, r_pr=effective_pr)
         self.pos = DocPos(p.id, self.pos.offset + len(text))
         self.selection = Selection(self.pos, self.pos)
@@ -1549,11 +1651,26 @@ class CaretController(QObject):
             return
 
         if self.pos.offset > 0:
-            delete_range_in_paragraph(p, self.pos.offset - 1, self.pos.offset)
+            if self.tracking():
+                track_delete_in_paragraph(
+                    p, self.pos.offset - 1, self.pos.offset, self.revision_stamp()
+                )
+            else:
+                delete_range_in_paragraph(p, self.pos.offset - 1, self.pos.offset)
             self.pos = DocPos(p.id, self.pos.offset - 1)
             self.selection = Selection(self.pos, self.pos)
             self.preferred_x = None
             self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
+        elif self.tracking():
+            # The previous paragraph's mark is marked deleted instead of merging.
+            paras = self._story_paras(p.id)
+            idx = p._o
+            if idx > 0:
+                prev_p = paras[idx - 1]
+                prev_p.mark_del = self.revision_stamp()
+                self.pos = DocPos(prev_p.id, plen(prev_p))
+                self.selection = Selection(self.pos, self.pos)
+                self.repaginate_and_refresh()
         else:
             # At offset 0: merge with preceding paragraph ONLY within the same container
             inf = info(self.doc, p.id)
@@ -1591,9 +1708,20 @@ class CaretController(QObject):
 
         length = plen(p)
         if self.pos.offset < length:
-            delete_range_in_paragraph(p, self.pos.offset, self.pos.offset + 1)
+            if self.tracking():
+                removed = track_delete_in_paragraph(
+                    p, self.pos.offset, self.pos.offset + 1, self.revision_stamp()
+                )
+                if not removed:  # the struck-through character stays: step over it
+                    self.pos = DocPos(p.id, self.pos.offset + 1)
+                    self.selection = Selection(self.pos, self.pos)
+            else:
+                delete_range_in_paragraph(p, self.pos.offset, self.pos.offset + 1)
             self.preferred_x = None
             self.repaginate_and_refresh(dirty_para_ids={p.id}, structural=False)
+        elif self.tracking():
+            p.mark_del = self.revision_stamp()
+            self.repaginate_and_refresh()
         else:
             # At offset == plen: merge next paragraph ONLY within the same container
             inf = info(self.doc, p.id)
@@ -1638,6 +1766,8 @@ class CaretController(QObject):
             self.pos = DocPos(p.id, len(stripped_text))
 
         p2 = split_paragraph(p, self.pos.offset)
+        if self.tracking():
+            p.mark_ins = self.revision_stamp()  # the new paragraph mark is an insertion
 
         # Insert p2 after p in its owning container (main story, table cell, hf, etc.)
         inf = info(self.doc, p.id)

@@ -150,6 +150,13 @@ class WriterView(QWidget):
         self.review_toolbar.previous_requested.connect(self._on_prev_review_item)
         self.review_toolbar.next_requested.connect(self._on_next_review_item)
         self.review_pane.item_activated.connect(self._on_review_item_activated)
+        self.review_pane.routes_edits = True
+        self.review_pane.comment_edit_requested.connect(self.edit_comment)
+        self.review_pane.comment_reply_requested.connect(self.reply_comment)
+        self.review_pane.comment_delete_requested.connect(self.delete_comment)
+        self.review_pane.revision_resolve_requested.connect(self._resolve_pane_revision)
+        # Panes follow the document across open / new / template load (#518).
+        self.canvas_view.document_replaced.connect(self.review_pane.set_document)
 
         self.retranslate_ui()
 
@@ -341,71 +348,126 @@ class WriterView(QWidget):
         self.canvas_view.controller.set_caret(para.id, start)
         self.canvas_view.update()
 
-    def _on_accept_change(self) -> None:
-        """Accept change at current caret or selection."""
-        doc = self.canvas_view.doc
-        from atboffice.modules.writer.models.revision import accept_revision, list_revisions
+    def _after_review_edit(self) -> None:
+        self.review_pane.refresh_items()
+        self.canvas_view.viewport().update()
 
-        revs = list_revisions(doc)
-        if revs:
-            accept_revision(doc, revs[0])
-            self.canvas_view.update()
-            self.review_pane.refresh_items()
+    def _on_accept_change(self) -> None:
+        """Accept the change at (else after) the caret, as one undo step (#518)."""
+        self.canvas_view.accept_current_revision()
+        self._after_review_edit()
 
     def _on_accept_all_changes(self) -> None:
-        """Accept all changes in document."""
-        doc = self.canvas_view.doc
-        from atboffice.modules.writer.models.revision import accept_all_revisions
-
-        accept_all_revisions(doc)
-        self.canvas_view.update()
-        self.review_pane.refresh_items()
+        self.canvas_view.accept_current_revision(all_revisions=True)
+        self._after_review_edit()
 
     def _on_reject_change(self) -> None:
-        """Reject change at current caret or selection."""
-        doc = self.canvas_view.doc
-        from atboffice.modules.writer.models.revision import list_revisions, reject_revision
-
-        revs = list_revisions(doc)
-        if revs:
-            reject_revision(doc, revs[0])
-            self.canvas_view.update()
-            self.review_pane.refresh_items()
+        """Reject the change at (else after) the caret, as one undo step (#518)."""
+        self.canvas_view.reject_current_revision()
+        self._after_review_edit()
 
     def _on_reject_all_changes(self) -> None:
-        """Reject all changes in document."""
-        doc = self.canvas_view.doc
-        from atboffice.modules.writer.models.revision import reject_all_revisions
+        self.canvas_view.reject_current_revision(all_revisions=True)
+        self._after_review_edit()
 
-        reject_all_revisions(doc)
-        self.canvas_view.update()
-        self.review_pane.refresh_items()
+    def _comment_id_at_caret(self) -> str | None:
+        from atboffice.modules.writer.models.revision import comment_at
+
+        ctl = self.canvas_view.controller
+        p = ctl._paragraph_by_id(ctl.pos.para_id)
+        return comment_at(self.canvas_view.doc, p, ctl.pos.offset) if p is not None else None
 
     def _on_delete_comment(self) -> None:
-        """Delete active or first comment in document."""
+        """Delete the comment at the caret (else the first one), undoably."""
         doc = self.canvas_view.doc
-        from atboffice.modules.writer.models.revision import delete_comment
-
-        if doc.comments:
-            first_id = next(iter(doc.comments.keys()))
-            delete_comment(doc, first_id)
-            self.canvas_view.update()
-            self.review_pane.refresh_items()
+        cid = self._comment_id_at_caret() or next(iter(doc.comments.keys()), None)
+        if cid is not None:
+            self.delete_comment(cid)
 
     def _on_delete_all_comments(self) -> None:
-        """Delete all comments in document."""
-        doc = self.canvas_view.doc
         from atboffice.modules.writer.models.revision import delete_comment
 
-        for cid in list(doc.comments.keys()):
-            delete_comment(doc, cid)
-        self.canvas_view.update()
-        self.review_pane.refresh_items()
+        doc = self.canvas_view.doc
+        ids = list(doc.comments.keys())
+        if ids:
+            self.canvas_view.run_undoable(
+                lambda: all([delete_comment(doc, cid) or True for cid in ids]),
+                safe_tr("删除所有批注"),
+            )
+            self._after_review_edit()
+
+    def delete_comment(self, comment_id: str) -> bool:
+        from atboffice.modules.writer.models.revision import delete_comment
+
+        doc = self.canvas_view.doc
+        ok = bool(self.canvas_view.run_undoable(lambda: delete_comment(doc, comment_id)))
+        self._after_review_edit()
+        return ok
+
+    def _ask_comment_text(self, title: str, initial: str = "") -> str | None:
+        from PySide6.QtWidgets import QDialog
+
+        from atboffice.modules.writer.views.review_pane import CommentEditDialog
+
+        dlg = CommentEditDialog(title, initial, parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dlg.get_text()
 
     def _on_new_comment(self) -> None:
-        """Insert new comment at caret via undoable canvas action."""
-        self.canvas_view.insert_comment(author="Author", text=safe_tr("新批注"))
-        self.review_pane.refresh_items()
+        """Insert Comment: type the comment text, then it is anchored at the selection."""
+        text = self._ask_comment_text(safe_tr("插入批注"))
+        if text is None:
+            return
+        self.canvas_view.insert_comment(text=text)
+        self._after_review_edit()
+
+    def edit_comment(self, comment_id: str) -> bool:
+        """Edit a comment's text (Reviewing Pane double-click / Edit Comment)."""
+        from atboffice.modules.writer.models.revision import comment_text, edit_comment
+
+        doc = self.canvas_view.doc
+        cmt = doc.comments.get(str(comment_id))
+        if cmt is None:
+            return False
+        text = self._ask_comment_text(safe_tr("编辑批注"), comment_text(cmt))
+        if text is None:
+            return False
+        ok = bool(
+            self.canvas_view.run_undoable(
+                lambda: edit_comment(doc, comment_id, text), safe_tr("编辑批注")
+            )
+        )
+        self._after_review_edit()
+        return ok
+
+    def reply_comment(self, comment_id: str) -> bool:
+        """Reply to a comment (Reviewing Pane / balloon context menu)."""
+        from atboffice.modules.writer.models.revision import reply_comment
+
+        text = self._ask_comment_text(safe_tr("答复批注"))
+        if text is None:
+            return False
+        doc = self.canvas_view.doc
+        author = self.canvas_view.controller.revision_author
+        ok = bool(
+            self.canvas_view.run_undoable(
+                lambda: reply_comment(doc, comment_id, text=text, author=author) is not None,
+                safe_tr("答复批注"),
+            )
+        )
+        self._after_review_edit()
+        return ok
+
+    def _resolve_pane_revision(self, rev: Any, accept: bool) -> None:
+        from atboffice.modules.writer.models.revision import accept_revision, reject_revision
+
+        doc = self.canvas_view.doc
+        self.canvas_view.run_undoable(
+            lambda: (accept_revision if accept else reject_revision)(doc, rev) or True,
+            safe_tr("接受修订") if accept else safe_tr("拒绝修订"),
+        )
+        self._after_review_edit()
 
     def _on_prev_review_item(self) -> None:
         cur = self.review_pane.list_widget.currentRow()
