@@ -4594,6 +4594,7 @@
   "Rotate &Right 90°": "右へ 90 度回転(&R)",
   "Rotate Left 90°": "左へ 90 度回転",
   "Rotate or Fl&ip": "回転/反転(&I)",
+  "Rotate the selected object 90° right": "選択したオブジェクトを右へ 90° 回転します",
   "Rotation: {0}°": "回転: {0}°",
   "Round Diagonal Corner Rectangle": "対角する 2 つの角を丸めた四角形",
   "Round Dot": "丸点線",

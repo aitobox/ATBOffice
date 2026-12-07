@@ -335,6 +335,9 @@ class CommandSearchBox(QWidget):
         self.icon_btn.setStyleSheet("border: none; background: transparent; padding: 0px;")
         self.icon_btn.move(6, 4)
 
+        self.icon_btn.setToolTip(safe_tr("搜索"))
+        self.icon_btn.clicked.connect(self._on_icon_clicked)
+
         self.line_edit.textChanged.connect(self._on_text_changed)
         self.line_edit.returnPressed.connect(self._on_return_pressed)
         self.line_edit.installEventFilter(self)
@@ -375,6 +378,22 @@ class CommandSearchBox(QWidget):
         pos = self.line_edit.mapToGlobal(QPoint(0, self.line_edit.height() + 1))
         self.popup.move(pos)
         self.popup.setFixedWidth(max(self.line_edit.width(), 260))
+
+    def _on_icon_clicked(self) -> None:
+        """Magnifier: search for the typed text, or list recent commands when empty."""
+        self.line_edit.setFocus()
+        if self.line_edit.text().strip():
+            self._on_text_changed(self.line_edit.text())
+        else:
+            self.show_recent()
+
+    def _is_offered(self, aid: str) -> bool:
+        """Only commands this window shows and can run are offered."""
+        spec = getattr(self.action_registry, "_specs", {}).get(aid)
+        action = getattr(self.action_registry, "_actions", {}).get(aid)
+        if spec is None or action is None or spec.handler is None:
+            return False
+        return bool(action.isVisible())
 
     def _on_return_pressed(self) -> None:
         if self.popup.isVisible():
@@ -452,7 +471,11 @@ class CommandSearchBox(QWidget):
             return []
         crumbs = self._menu_breadcrumbs()
         specs = getattr(self.action_registry, "_specs", {})
-        return [self._result_for(aid, 1.0, crumbs) for aid in recent_commands() if aid in specs]
+        return [
+            self._result_for(aid, 1.0, crumbs)
+            for aid in recent_commands()
+            if aid in specs and self._is_offered(aid)
+        ]
 
     def show_recent(self) -> bool:
         results = self.recent_results()
@@ -489,6 +512,8 @@ class CommandSearchBox(QWidget):
         crumbs = self._menu_breadcrumbs()
 
         for aid, spec in specs.items():
+            if not self._is_offered(aid):
+                continue
             action = actions.get(aid)
             label = (action.text() if action is not None else "") or spec.label or ""
             label = label.replace("&", "")

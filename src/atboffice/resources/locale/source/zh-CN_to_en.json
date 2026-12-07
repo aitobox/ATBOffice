@@ -3251,6 +3251,7 @@
   "将连续分隔符视为单个分隔符(&o)": "Treat consecutive delimiters as &one",
   "将选中的多个连续单元格合并为单个单元格": "Merge the selected adjacent cells into one cell",
   "将选定对象向前移动一层": "Bring the selected object forward one layer",
+  "将选定对象向右旋转 90°": "Rotate the selected object 90° right",
   "将选定对象向后移动一层": "Send the selected object backward one layer",
   "将选定对象垂直居中": "Align the selected objects to the middle",
   "将选定对象垂直等间距分布": "Distribute the selected objects vertically",

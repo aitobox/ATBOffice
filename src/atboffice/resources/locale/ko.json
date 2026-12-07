@@ -4594,6 +4594,7 @@
   "Rotate &Right 90°": "오른쪽으로 90도 회전(&R)",
   "Rotate Left 90°": "왼쪽으로 90도 회전",
   "Rotate or Fl&ip": "회전/대칭(&I)",
+  "Rotate the selected object 90° right": "선택한 개체를 오른쪽으로 90° 회전합니다",
   "Rotation: {0}°": "회전: {0}°",
   "Round Diagonal Corner Rectangle": "대각선 방향의 모서리가 둥근 사각형",
   "Round Dot": "둥근 점선",

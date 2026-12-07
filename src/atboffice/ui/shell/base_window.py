@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QShowEvent
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShowEvent
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
 
@@ -259,6 +259,7 @@ class BaseOfficeWindow(QMainWindow):
             theme_key,
             style_key if style_key is not None else self.current_style,
         )
+        self._sync_task_pane_shortcut(ui_style == "ribbon")
         if ui_style != "ribbon":
             if self._ribbon_toolbar_host is not None:
                 self._ribbon_toolbar_host.hide()
@@ -318,6 +319,22 @@ class BaseOfficeWindow(QMainWindow):
         if self._ribbon_bar is not None:
             self._ribbon_bar.refresh_context()
             self._ribbon_bar.fit_groups()
+
+    def _sync_task_pane_shortcut(self, ribbon_mode: bool) -> None:
+        """Ctrl+F1 collapses the Ribbon (Office 2007+) or toggles the task pane (2003).
+
+        Both bindings at once make Qt treat the key as ambiguous and run neither.
+        """
+        reg = getattr(self, "action_registry", None)
+        action = reg.get_action("taskPane") if reg is not None else None
+        if action is None:
+            return
+        if ribbon_mode:
+            if not action.shortcut().isEmpty():
+                self._task_pane_shortcut = action.shortcut()
+                action.setShortcut(QKeySequence())
+        elif action.shortcut().isEmpty() and getattr(self, "_task_pane_shortcut", None):
+            action.setShortcut(self._task_pane_shortcut)
 
     def apply_theme(self, theme_name: str, style_name: str | None = None) -> None:
         """Apply color theme and UI style to window."""
@@ -612,6 +629,20 @@ class BaseOfficeWindow(QMainWindow):
             logger.warning("Could not add %s to the recent files", path, exc_info=True)
 
         return True
+
+    def bring_all_to_front(self) -> None:
+        """Window > Bring All to Front: raise every suite window, this one last."""
+        from atboffice.core.window_manager import WindowManager
+
+        wm = WindowManager.get_instance()
+        windows = [w for w in list(wm.active_windows) if w is not self]
+        if wm.start_center is not None and wm.start_center.isVisible():
+            windows.insert(0, wm.start_center)
+        for win in [*windows, self]:
+            if win.isMinimized():
+                win.showNormal()
+            win.raise_()
+        self.activateWindow()
 
     def toggle_fullscreen(self) -> None:
         """Toggle fullscreen mode."""
