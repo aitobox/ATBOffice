@@ -496,14 +496,13 @@ class QuireToolBarCluster:
         zoom_combo.setObjectName("Quire_ZoomCombo")
         zoom_combo.setEditable(True)
         zoom_combo.addItems(
-            [
-                "500%",
+            [  # the canvas zooms 50 % - 400 % (#521)
+                "400%",
                 "200%",
                 "150%",
                 "100%",
                 "75%",
                 "50%",
-                "25%",
                 safe_tr("页宽"),
                 safe_tr("整页"),
             ]

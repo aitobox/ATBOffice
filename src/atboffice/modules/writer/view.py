@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import Document, Paragraph, info
@@ -75,12 +75,17 @@ class WriterView(QWidget):
         self.canvas_view = WriterCanvasView(doc=doc, parent=self.center_stack)
         self.center_stack.addWidget(self.canvas_view)
 
+        # Outline View scrolls: the widget grows to its content inside a scroll area (#521).
+        self.outline_scroll = QScrollArea(self.center_stack)
+        self.outline_scroll.setWidgetResizable(True)
         self.outline_widget = OutlineViewWidget(
             doc=self.canvas_view.doc,
             controller=self.canvas_view.controller,
-            parent=self.center_stack,
+            parent=self.outline_scroll,
         )
-        self.center_stack.addWidget(self.outline_widget)
+        self.outline_widget.edit_runner = self.canvas_view.run_undoable
+        self.outline_scroll.setWidget(self.outline_widget)
+        self.center_stack.addWidget(self.outline_scroll)
         layout.addWidget(self.center_stack, 1, 1)
 
         # 5. Collapsible Reviewing Pane on the right
@@ -227,8 +232,8 @@ class WriterView(QWidget):
             self.v_ruler.update_geometry_from_canvas()
 
     def _on_outline_structure_changed(self) -> None:
-        self.canvas_view.set_document(self.canvas_view.doc)
-        self.canvas_view.controller.document_modified.emit()
+        # Relayout in place: set_document() would clear the undo history (#521).
+        self.canvas_view.refresh_layout()
 
     def _on_zoom_changed(self, zoom: float) -> None:
         self._last_ruler_key = None
@@ -254,11 +259,9 @@ class WriterView(QWidget):
 
         p = self.h_ruler._active_para
         cur_tabs = p.p_pr.tabs if p else []
-        def_tab = 36.0
-        if hasattr(self.canvas_view.doc, "settings") and hasattr(
-            self.canvas_view.doc.settings, "def_tab"
-        ):
-            def_tab = float(self.canvas_view.doc.settings.def_tab)
+        from atboffice.modules.writer.layout.portions import default_tab_pitch
+
+        def_tab = default_tab_pitch(self.canvas_view.doc)  # w:defaultTabStop (#521)
 
         dlg = TabsDialog(parent=self, tabs=cur_tabs, default_tab=def_tab)
         if dlg.exec():
@@ -648,13 +651,13 @@ class WriterView(QWidget):
     def toggle_mail_merge_preview(self) -> bool:
         """Toggle mail merge preview mode on current document."""
         res = self.mailmerge_engine.toggle_preview(self.canvas_view.doc)
-        self.canvas_view.update()
+        self.canvas_view.refresh_layout()  # merged text changes line breaks (#521)
         return res
 
     def step_mail_merge_record(self, delta: int) -> int:
         """Navigate mail merge record in preview mode."""
         rec = self.mailmerge_engine.step(self.canvas_view.doc, delta)
-        self.canvas_view.update()
+        self.canvas_view.refresh_layout()  # merged text changes line breaks (#521)
         return rec
 
 

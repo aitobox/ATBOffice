@@ -262,6 +262,19 @@ class CanvasInputMixin:
             return event.position().toPoint()
         return event.pos()
 
+    def open_external_link(self, link: dict[str, Any]) -> bool:
+        """Ctrl+click on an http(s) / mailto hyperlink opens it (#521)."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        url = str(link.get("url") or "").strip()
+        if not url:
+            return False
+        qurl = QUrl(url)
+        if qurl.scheme().lower() not in ("http", "https", "mailto"):
+            return False
+        return bool(QDesktopServices.openUrl(qurl))
+
     def jump_to_bookmark(self, name: str) -> bool:
         """Jump to bookmark target by scrolling canvas and setting caret position."""
         from atboffice.modules.writer.models.field import find_bookmarks
@@ -314,7 +327,13 @@ class CanvasInputMixin:
                 if 0 <= item_idx < len(p.runs):
                     it = p.runs[item_idx]
                     link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    if link and isinstance(link, dict) and "anchor" in link:
+                    ctrl = bool(
+                        event.modifiers()
+                        & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+                    )
+                    if ctrl and isinstance(link, dict) and self.open_external_link(link):
+                        return
+                    if link and isinstance(link, dict) and link.get("anchor"):
                         if self.jump_to_bookmark(link["anchor"]):
                             return
 
@@ -375,7 +394,7 @@ class CanvasInputMixin:
                 if 0 <= item_idx < len(p.runs):
                     it = p.runs[item_idx]
                     link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    if link and isinstance(link, dict) and "anchor" in link:
+                    if link and isinstance(link, dict) and (link.get("anchor") or link.get("url")):
                         is_link = True
             if is_link:
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
@@ -982,7 +1001,9 @@ class CanvasInputMixin:
         """Open Spelling and Grammar check modal dialog (F7)."""
         from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
 
-        dlg = SpellingGrammarDialog(self.doc, controller=self.controller, parent=self)
+        dlg = SpellingGrammarDialog(
+            self.doc, controller=self.controller, parent=self, edit_runner=self.run_undoable
+        )
         dlg.exec()
         self.viewport().update()
 
@@ -1058,9 +1079,14 @@ class CanvasInputMixin:
         menu.exec(event.globalPos())
 
     def _replace_word_in_para(self, p: Paragraph, start: int, end: int, replacement: str) -> None:
-        """Replace text span in paragraph and refresh canvas."""
-        delete_range_in_paragraph(p, start, end)
-        insert_text_in_paragraph(p, start, replacement)
+        """Replace a misspelled word from the context menu as one undo step (#521)."""
+
+        def replace() -> bool:
+            delete_range_in_paragraph(p, start, end)
+            insert_text_in_paragraph(p, start, replacement)
+            return True
+
+        self.run_undoable(replace, safe_tr("更改"))
         self.controller.pos = DocPos(p.id, start + len(replacement))
         self.controller.selection = Selection(self.controller.pos, self.controller.pos)
         self.controller.repaginate_and_refresh()
@@ -1166,8 +1192,11 @@ class CanvasInputMixin:
                         if idx > 0:
                             self.controller.insert_paragraph_break()
                         for run_text, run_pr in runs:
-                            if run_text:
-                                self.controller.insert_text(run_text, r_pr_override=run_pr)
+                            for k, piece in enumerate(run_text.split("\t")):
+                                if k:  # pasted tabs become real tab characters
+                                    self.controller.insert_tab()
+                                if piece:
+                                    self.controller.insert_text(piece, r_pr_override=run_pr)
                 self.scroll_to_caret()
                 self.viewport().update()
                 return

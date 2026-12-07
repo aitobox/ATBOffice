@@ -752,21 +752,30 @@ class CanvasEditingMixin:
     @_undoable("大纲级别")
     def change_outline_level(self, delta: int) -> None:
         """Promote (delta < 0) or demote (delta > 0) outline level."""
+        from atboffice.modules.writer.layout.toc import get_paragraph_heading_level
+
+        # ``outline_level`` is 0-based (0 = Level 1), like DOCX w:outlineLvl (#521).
         for p in self._get_selected_paragraphs():
             if p.p_pr is None:
                 p.p_pr = ParagraphProperties()
-            curr = p.p_pr.outline_level or 1
-            new_lvl = max(1, min(9, curr + delta))
-            p.p_pr.outline_level = new_lvl
+            curr = get_paragraph_heading_level(self.doc, p)  # 1-based, None = body text
+            if curr is None:
+                if delta >= 0:
+                    continue  # body text cannot be demoted further
+                new_lvl: int | None = 9
+            else:
+                new_lvl = curr + delta
+                new_lvl = None if new_lvl > 9 else max(1, new_lvl)
+            p.p_pr.outline_level = None if new_lvl is None else new_lvl - 1
         self._on_formatting_applied()
 
     @_undoable("大纲级别")
     def set_outline_level(self, level: int | None) -> None:
-        """Set outline level (1-9 or None for body text)."""
+        """Set outline level ``level`` 1-9 (stored 0-based), or None for body text."""
         for p in self._get_selected_paragraphs():
             if p.p_pr is None:
                 p.p_pr = ParagraphProperties()
-            p.p_pr.outline_level = level
+            p.p_pr.outline_level = None if level is None else max(0, min(8, level - 1))
         self._on_formatting_applied()
 
     @_undoable("移动段落")
