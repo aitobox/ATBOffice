@@ -516,6 +516,7 @@ class LecternToolBarCluster:
             tb, "print", "打印(&P)...", "打印演示文稿 (Ctrl+P)", QKeySequence.StandardKey.Print
         )
         self._add(tb, "printPreview", "打印预览(&V)", "打印预览")
+        self._add(tb, "export_pdf", "导出为 PDF(&D)...", "将当前文档导出为 PDF 文件")
         self._add(tb, "spelling", "拼写检查(&S)...", "拼写检查 (F7)", "F7")
 
         tb.add_office_separator()

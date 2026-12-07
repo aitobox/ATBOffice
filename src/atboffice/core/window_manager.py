@@ -370,6 +370,21 @@ class WindowManager(QObject):
             return self.open_lectern(template_id=template_id)
         return self.open_quire(template_id=template_id)
 
+    def open_recovery_draft(self, path: str | Path) -> BaseOfficeWindow | None:
+        """Restore a crash-recovery draft into a new window of the matching editor."""
+        app_type = self.detect_app_type(path)
+        if app_type == "ledger":
+            win = self.open_ledger()
+        elif app_type == "lectern":
+            win = self.open_lectern()
+        else:
+            win = self.open_quire()
+        if not win.restore_recovery_draft(path):
+            win.set_modified(False)
+            win.close()
+            return None
+        return win
+
     def open_file_auto(self, path: str | Path) -> BaseOfficeWindow:
         """Open a file with appropriate office window based on its extension.
 

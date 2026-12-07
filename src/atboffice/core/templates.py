@@ -11,14 +11,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from atboffice.core.i18n import safe_tr
-
 logger = logging.getLogger(__name__)
 
 
 def _build_ignoring_window(build: Callable[[str], Any], template_id: str, win: Any = None) -> Any:
     """Built-in builders make the document from the template ID alone."""
     return build(template_id)
+
+
+def _src(text: str) -> str:
+    """Mark zh-CN source text: names are stored untranslated and shown via ``safe_tr``
+    so they follow every language switch."""
+    return text
 
 
 @dataclass
@@ -126,73 +130,73 @@ class TemplateRegistry:
         quire_items = [
             (
                 "letter",
-                safe_tr("当代信函"),
-                safe_tr("信函与传真"),
+                _src("当代信函"),
+                _src("信函与传真"),
                 "✉️",
-                safe_tr("包含公司抬头与日期格式的正式商业信函"),
+                _src("包含公司抬头与日期格式的正式商业信函"),
             ),
             (
                 "memo",
-                safe_tr("专业备忘录"),
-                safe_tr("备忘录"),
+                _src("专业备忘录"),
+                _src("备忘录"),
                 "📝",
-                safe_tr("标准企业内部备忘录格式"),
+                _src("标准企业内部备忘录格式"),
             ),
             (
                 "fax",
-                safe_tr("优雅传真"),
-                safe_tr("信函与传真"),
+                _src("优雅传真"),
+                _src("信函与传真"),
                 "📠",
-                safe_tr("经典传真封面与内容排版"),
+                _src("经典传真封面与内容排版"),
             ),
             (
                 "resume",
-                safe_tr("个人简历"),
-                safe_tr("其它文档"),
+                _src("个人简历"),
+                _src("其它文档"),
                 "👤",
-                safe_tr("清晰专业的求职履历布局"),
+                _src("清晰专业的求职履历布局"),
             ),
             (
                 "report",
-                safe_tr("专业业务报告"),
-                safe_tr("报告"),
+                _src("专业业务报告"),
+                _src("报告"),
                 "📊",
-                safe_tr("带有标题、目录与段落样式的正式报告"),
+                _src("带有标题、目录与段落样式的正式报告"),
             ),
             (
                 "agenda",
-                safe_tr("会议议程"),
-                safe_tr("其它文档"),
+                _src("会议议程"),
+                _src("其它文档"),
                 "📋",
-                safe_tr("会议时间节点与议题安排表"),
+                _src("会议时间节点与议题安排表"),
             ),
             (
                 "minutes",
-                safe_tr("会议纪要"),
-                safe_tr("其它文档"),
+                _src("会议纪要"),
+                _src("其它文档"),
                 "🗒️",
-                safe_tr("参会人员、决议与待办事项追踪"),
+                _src("参会人员、决议与待办事项追踪"),
             ),
             (
                 "todo",
-                safe_tr("待办清单"),
-                safe_tr("其它文档"),
+                _src("待办清单"),
+                _src("其它文档"),
                 "☑️",
-                safe_tr("清单核对与跟进模板"),
+                _src("清单核对与跟进模板"),
             ),
             (
                 "flyer",
-                safe_tr("活动传单"),
-                safe_tr("其它文档"),
+                _src("活动传单"),
+                _src("其它文档"),
                 "📢",
-                safe_tr("高视觉冲击力的活动宣传单页"),
+                _src("高视觉冲击力的活动宣传单页"),
             ),
             (
                 "recipe",
-                safe_tr("食谱卡片"),
-                safe_tr("其它文档"),
+                _src("食谱卡片"),
+                _src("其它文档"),
                 "🍳",
-                safe_tr("配料表与制作步骤卡片"),
+                _src("配料表与制作步骤卡片"),
             ),
         ]
         from atboffice.modules.writer.templates import build_quire_template
@@ -214,59 +218,59 @@ class TemplateRegistry:
         ledger_items = [
             (
                 "loan",
-                safe_tr("贷款分期偿还表"),
-                safe_tr("电子表格"),
+                _src("贷款分期偿还表"),
+                _src("电子表格"),
                 "🏦",
-                safe_tr("包含 PMT 计算与 60 期还款明细"),
+                _src("包含 PMT 计算与 60 期还款明细"),
             ),
             (
                 "expense",
-                safe_tr("差旅报销单"),
-                safe_tr("电子表格"),
+                _src("差旅报销单"),
+                _src("电子表格"),
                 "🧾",
-                safe_tr("差旅支出明细与自动统计汇总"),
+                _src("差旅支出明细与自动统计汇总"),
             ),
             (
                 "invoice",
-                safe_tr("销售发票"),
-                safe_tr("电子表格"),
+                _src("销售发票"),
+                _src("电子表格"),
                 "💰",
-                safe_tr("含税率计算与客户账单凭证"),
+                _src("含税率计算与客户账单凭证"),
             ),
             (
                 "timecard",
-                safe_tr("考勤工时卡"),
-                safe_tr("电子表格"),
+                _src("考勤工时卡"),
+                _src("电子表格"),
                 "⏱️",
-                safe_tr("员工上下班打卡与加班核算"),
+                _src("员工上下班打卡与加班核算"),
             ),
             (
                 "budget",
-                safe_tr("个人月度预算"),
-                safe_tr("电子表格"),
+                _src("个人月度预算"),
+                _src("电子表格"),
                 "📊",
-                safe_tr("月度收支预算与实际差异对比"),
+                _src("月度收支预算与实际差异对比"),
             ),
             (
                 "tasks",
-                safe_tr("项目任务追踪表"),
-                safe_tr("电子表格"),
+                _src("项目任务追踪表"),
+                _src("电子表格"),
                 "📌",
-                safe_tr("任务责任人、截止日与状态跟踪"),
+                _src("任务责任人、截止日与状态跟踪"),
             ),
             (
                 "shopping",
-                safe_tr("采购购物清单"),
-                safe_tr("电子表格"),
+                _src("采购购物清单"),
+                _src("电子表格"),
                 "🛒",
-                safe_tr("品类预算与采购结算清单"),
+                _src("品类预算与采购结算清单"),
             ),
             (
                 "schedule",
-                safe_tr("周程安排表"),
-                safe_tr("电子表格"),
+                _src("周程安排表"),
+                _src("电子表格"),
                 "📅",
-                safe_tr("每周时间日程安排与备忘"),
+                _src("每周时间日程安排与备忘"),
             ),
         ]
         from atboffice.modules.spreadsheet.templates import build_ledger_template
@@ -288,31 +292,31 @@ class TemplateRegistry:
         lectern_items = [
             (
                 "status",
-                safe_tr("项目状态汇报"),
-                safe_tr("演示文稿"),
+                _src("项目状态汇报"),
+                _src("演示文稿"),
                 "📈",
-                safe_tr("蓝图设计风格的进度汇报幻灯片"),
+                _src("蓝图设计风格的进度汇报幻灯片"),
             ),
             (
                 "meeting",
-                safe_tr("团队例会"),
-                safe_tr("演示文稿"),
+                _src("团队例会"),
+                _src("演示文稿"),
                 "👥",
-                safe_tr("草地设计风格的周会演示幻灯片"),
+                _src("草地设计风格的周会演示幻灯片"),
             ),
             (
                 "lesson",
-                safe_tr("课程教案"),
-                safe_tr("演示文稿"),
+                _src("课程教案"),
+                _src("演示文稿"),
                 "🎓",
-                safe_tr("羊皮纸风格的课程讲义"),
+                _src("羊皮纸风格的课程讲义"),
             ),
             (
                 "event",
-                safe_tr("活动通告"),
-                safe_tr("演示文稿"),
+                _src("活动通告"),
+                _src("演示文稿"),
                 "🎉",
-                safe_tr("暗夜风格的活动宣讲与通告"),
+                _src("暗夜风格的活动宣讲与通告"),
             ),
         ]
         from atboffice.modules.presentation.templates import build_lectern_template

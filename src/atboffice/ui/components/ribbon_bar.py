@@ -486,6 +486,17 @@ class RibbonGroupWidget(QWidget):
     ) -> None:
         if not is_alive(btn):
             return
+        # UI honesty: a command the editor hides (or never registered) gets no button.
+        if item.cmd:
+            offered = action.isVisible() if action is not None else False
+            if action is None and (item.drop or item.menu_builder is not None):
+                offered = True
+            if not offered:
+                btn.setProperty("hiddenByAction", True)
+                btn.setVisible(False)
+            elif btn.property("hiddenByAction"):
+                btn.setProperty("hiddenByAction", False)
+                btn.setVisible(True)
         if item.size == "small":
             btn.setText("")
             tip = safe_tr(item.label) if item.label else (action.text() if action else "")

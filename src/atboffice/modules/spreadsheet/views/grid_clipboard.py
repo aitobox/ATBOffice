@@ -479,20 +479,19 @@ class GridClipboardMixin:
                 for c0 in range(start_c, start_c + tile_w, dest_w):
                     for m in copied_merges:
                         if transpose:
-                            tr_rg = SelectionRange(
-                                r0 + m["c1"],
-                                c0 + m["r1"],
-                                r0 + m["c2"],
-                                c0 + m["r2"],
-                            )
+                            rect = (r0 + m["c1"], c0 + m["r1"], r0 + m["c2"], c0 + m["r2"])
                         else:
-                            tr_rg = SelectionRange(
-                                r0 + m["r1"],
-                                c0 + m["c1"],
-                                r0 + m["r2"],
-                                c0 + m["c2"],
-                            )
-                        new_merges.append(tr_rg)
+                            rect = (r0 + m["r1"], c0 + m["c1"], r0 + m["r2"], c0 + m["c2"])
+                        # Pasted merges replace the ones they overlap (model stores tuples).
+                        new_merges = [
+                            old
+                            for old in new_merges
+                            if old[2] < rect[0]
+                            or old[0] > rect[2]
+                            or old[3] < rect[1]
+                            or old[1] > rect[3]
+                        ]
+                        new_merges.append(rect)
             self.model.merges = new_merges
 
         # Comments

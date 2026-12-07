@@ -326,7 +326,7 @@ class TestTableListContextMenuActions:
 
         tbl = viewport.table_at(1, 1)
         assert tbl is not None
-        assert tbl["totalRow"] is False
+        assert tbl.totals_row_count == 0  # Create List builds a Table model (issue #503)
 
         # Cell inside table
         menu_inside = viewport._build_cell_menu(1, 1)
@@ -335,7 +335,7 @@ class TestTableListContextMenuActions:
 
         # Toggle total row
         viewport.toggle_total_row(tbl)
-        assert tbl["totalRow"] is True
+        assert tbl.totals_row_count == 1
 
         # Convert back to range
         viewport.convert_table_to_range(tbl)

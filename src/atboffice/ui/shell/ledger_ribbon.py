@@ -106,6 +106,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "view_fullscreen": "fullScreen",
         "taskPane": "taskpane",
         "window_zoom": "zoom",
+        "sheet_zoom": "zoom",
         "windowSplit": "split",
         "window_bring_all": "arrangeAll",
         "window_minimize": "collapse",
@@ -135,7 +136,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     def _zoom_combo(parent: QWidget) -> QWidget:
         return make_mirrored_combo(
             getattr(window, "zoom_combo", None),
-            window._on_zoom_combo_changed,
+            window._apply_zoom,
             78,
             "显示比例",
             parent,
@@ -182,7 +183,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "pageSetup",
         "printPreview",
         "print",
+        "export_pdf",
         "-",
+        "security_options",
         "properties",
         "-",
         "tools_options",
@@ -515,7 +518,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
-                        RibbonItemSpec(cmd="window_zoom", size="large", label="显示比例"),
+                        RibbonItemSpec(cmd="sheet_zoom", size="large", label="显示比例"),
                         RibbonItemSpec(widget_factory=_zoom_combo),
                     ),
                 ),

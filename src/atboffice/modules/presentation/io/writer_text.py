@@ -5,8 +5,12 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
+from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
     escape_xml,
@@ -19,6 +23,24 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     TextRun,
 )
+
+# Set by ``slide_to_xml`` while a slide is serialized: resolves ``hlink:``/``sldjump:``
+# keys into relationship ids so run hyperlinks can be written.
+LINK_RESOLVER: ContextVar[Callable[[str], str] | None] = ContextVar(
+    "pptx_link_resolver", default=None
+)
+
+
+def _run_link(link: str) -> dict[str, Any]:
+    """Text-run link (a URL, slide part or ``ppaction://`` jump) as a ``Shape.link`` dict."""
+    if link.startswith("ppaction://hlinkshowjump"):
+        jump = link.split("jump=", 1)[-1]
+        action = next((k for k, v in SHOW_JUMPS.items() if v == jump), None)
+        return {"actions": {"click": {"action": action}}} if action else {}
+    m = re.match(r"^(?:\.\./slides/)?(slide\d+\.xml)$", link)
+    if m:
+        return {"actions": {"click": {"action": "slide", "slide": f"part:{m.group(1)}"}}}
+    return {"url": link, "kind": "external"}
 
 
 def run_props_to_xml(
@@ -62,13 +84,18 @@ def run_props_to_xml(
 
     font = run.font if isinstance(run, TextRun) else run.get("font")
     if font:
-        typeface = escape_xml(font)
-        inner_xml += f'<a:latin typeface="{typeface}"/>'
-        inner_xml += f'<a:cs typeface="{typeface}"/>'
+        inner_xml += f'<a:latin typeface="{escape_xml(font)}"/>'
 
     font_ea = run.font_ea if isinstance(run, TextRun) else run.get("fontEA")
     if font_ea:
         inner_xml += f'<a:ea typeface="{escape_xml(font_ea)}"/>'
+    if font:
+        inner_xml += f'<a:cs typeface="{escape_xml(font)}"/>'
+
+    link = run.link if isinstance(run, TextRun) else run.get("link")
+    resolver = LINK_RESOLVER.get()
+    if link and resolver is not None and tag == "a:rPr":
+        inner_xml += hlinks_xml(_run_link(str(link)), resolver)
 
     attr_str = f" {' '.join(attrs)}" if attrs else ""
     if inner_xml:
@@ -96,8 +123,9 @@ def bullet_to_xml(
         return xml + "<a:buNone/>"
     if b_type == "char":
         return xml + f'<a:buFont typeface="Arial"/><a:buChar char="{escape_xml(b_char)}"/>'
-    if b_type == "auto":
-        return xml + '<a:buAutoNum type="arabicPeriod"/>'
+    if b_type in ("auto", "num"):
+        scheme = "arabicPeriod" if isinstance(bullet, BulletInfo) else bullet.get("scheme")
+        return xml + f'<a:buAutoNum type="{escape_xml(scheme or "arabicPeriod")}"/>'
     return xml
 
 

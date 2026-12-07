@@ -710,8 +710,8 @@ class MailMergeWizardDialog(QDialog):
         if self.writer_view and hasattr(self.writer_view, "canvas_view"):
             cv = self.writer_view.canvas_view
             controller = cv.controller
-            para = controller.caret_para
-            offset = controller.caret_offset
+            para = controller._paragraph_by_id(controller.pos.para_id)
+            offset = controller.pos.offset
             if para is not None:
                 return para, offset
 

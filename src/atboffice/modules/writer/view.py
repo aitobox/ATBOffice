@@ -570,11 +570,15 @@ class WriterView(QWidget):
 
         def _on_field(name: str) -> None:
             controller = self.canvas_view.controller
-            para = controller.caret_para
-            offset = controller.caret_offset
-            if para is not None:
+            para = controller._paragraph_by_id(controller.pos.para_id)
+            offset = controller.pos.offset
+            if para is None:
+                return
+
+            def mutate() -> None:
                 self.mailmerge_engine.insert_field(para, offset, name)
-                self.canvas_view.update()
+
+            self.canvas_view.run_undoable(mutate, label=safe_tr("插入合并域"))
 
         dlg.field_selected.connect(_on_field)
         dlg.exec()

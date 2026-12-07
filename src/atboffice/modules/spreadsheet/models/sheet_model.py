@@ -356,11 +356,12 @@ class SheetGeometry:
         # Sparse calculation
         base = target_r * self.default_row_height
         diff = 0
+        # A hidden row contributes 0 whatever its custom height (matches row_size).
         for r, h in self.custom_row_heights.items():
-            if r < target_r:
+            if r < target_r and r not in self.hidden_rows:
                 diff += h - self.default_row_height
         for r in self.hidden_rows:
-            if r < target_r and r not in self.custom_row_heights:
+            if r < target_r:
                 diff -= self.default_row_height
         return base + diff
 
@@ -372,17 +373,20 @@ class SheetGeometry:
         base = target_c * self.default_col_width
         diff = 0
         for c, w in self.custom_col_widths.items():
-            if c < target_c:
+            if c < target_c and c not in self.hidden_cols:
                 diff += w - self.default_col_width
         for c in self.hidden_cols:
-            if c < target_c and c not in self.custom_col_widths:
+            if c < target_c:
                 diff -= self.default_col_width
         return base + diff
 
     def find_row_at(self, y: int) -> int:
         """Find the 0-based row index at pixel offset y."""
-        if y <= 0:
-            return 0
+        if y <= 0 and self.default_row_height > 0:
+            r = 0  # first visible row: leading hidden rows take no space
+            while r < self.max_rows - 1 and self.row_size(r) <= 0:
+                r += 1
+            return r
         if self.default_row_height <= 0:
             pos = 0
             last_visible = 0
@@ -421,8 +425,11 @@ class SheetGeometry:
 
     def find_col_at(self, x: int) -> int:
         """Find the 0-based column index at pixel offset x."""
-        if x <= 0:
-            return 0
+        if x <= 0 and self.default_col_width > 0:
+            c = 0  # first visible column
+            while c < self.max_cols - 1 and self.col_size(c) <= 0:
+                c += 1
+            return c
         if self.default_col_width <= 0:
             pos = 0
             last_visible = 0

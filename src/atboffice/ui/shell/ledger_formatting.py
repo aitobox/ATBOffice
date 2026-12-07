@@ -139,6 +139,21 @@ class LedgerFormattingMixin:
         finally:
             combo.blockSignals(False)
 
+    def show_zoom_dialog(self) -> None:
+        """View > Zoom: pick a sheet zoom level (or fit the selection)."""
+        from PySide6.QtWidgets import QInputDialog
+
+        presets = ["200%", "100%", "75%", "50%", "25%", safe_tr("选定区域")]
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        current = f"{round(float(getattr(grid, 'zoom', 1.0) or 1.0) * 100)}%"
+        if current not in presets:
+            presets.insert(0, current)
+        text, ok = QInputDialog.getItem(
+            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        )
+        if ok and text:
+            self._apply_zoom(text)
+
     def _apply_zoom(self, zoom_text: str) -> None:
         if zoom_text.strip() in ("选定区域", safe_tr("选定区域"), "Selection"):
             commands = getattr(self, "ledger_commands", None)
