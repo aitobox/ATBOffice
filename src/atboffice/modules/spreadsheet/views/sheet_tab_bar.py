@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QToolButton,
     QWidget,
 )
@@ -614,6 +615,8 @@ class SheetTabBar(QWidget):
     # Inline Renaming
     def start_rename(self, index: int) -> None:
         """Begin in-place renaming of tab at index."""
+        if self.structure_locked():
+            return
         if not (0 <= index < len(self._workbook.sheets)):
             return
 
@@ -696,8 +699,29 @@ class SheetTabBar(QWidget):
         self._strip.update()
 
     # Context Menu & Actions
-    def insert_sheet(self, name: str | None = None, index: int | None = None) -> SheetDataModel:
+    def structure_locked(self) -> bool:
+        """Workbook structure protection: warn and return True when sheets may not change."""
+        from atboffice.modules.spreadsheet.dialogs.protect_dialog import workbook_is_protected
+
+        attrs = (getattr(self._workbook, "extra", {}) or {}).get("protection") or {}
+        if not workbook_is_protected(self._workbook) or attrs.get("lockStructure") not in (
+            "1",
+            "true",
+        ):
+            return False
+        QMessageBox.information(
+            self,
+            safe_tr("工作簿受保护"),
+            safe_tr("工作簿有保护，不能更改其结构。"),
+        )
+        return True
+
+    def insert_sheet(
+        self, name: str | None = None, index: int | None = None
+    ) -> SheetDataModel | None:
         """Insert new sheet into workbook, activate it, and return model."""
+        if self.structure_locked():
+            return None
         new_sheet = self._workbook.add_sheet(name=name, index=index)
         new_idx = self._workbook.sheet_index(new_sheet)
         self.set_active_index(new_idx)
@@ -707,6 +731,8 @@ class SheetTabBar(QWidget):
 
     def delete_sheet(self, index: int) -> bool:
         """Delete worksheet at index. Protects against removing only sheet."""
+        if self.structure_locked():
+            return False
         if len(self._workbook.sheets) <= 1:
             return False
         if not (0 <= index < len(self._workbook.sheets)):
@@ -721,6 +747,8 @@ class SheetTabBar(QWidget):
 
     def duplicate_sheet(self, index: int) -> SheetDataModel | None:
         """Duplicate worksheet at index and insert copy adjacent to it."""
+        if self.structure_locked():
+            return None
         if not (0 <= index < len(self._workbook.sheets)):
             return None
 
@@ -803,6 +831,8 @@ class SheetTabBar(QWidget):
                         dest_idx = target_idx - 1
                     else:
                         dest_idx = target_idx
+                    if self.structure_locked():
+                        return
                     self._workbook.move_sheet(index, dest_idx)
                     self.set_active_index(dest_idx)
                     self.mark_dirty()

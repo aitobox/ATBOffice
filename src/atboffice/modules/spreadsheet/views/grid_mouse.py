@@ -523,6 +523,9 @@ class GridMouseMixin:
                 self.extend_selection_to(hit.row, hit.col)
             else:
                 self.select_at(hit.row, hit.col)
+                # A plain click on a hyperlink follows it on release (not after a drag).
+                if self.link_at(hit.row, hit.col) is not None:
+                    self._link_press = (hit.row, hit.col)
             self.cell_selected.emit(*self.selection.active_cell)
             self.pivot_selection_changed.emit(self.pivot_table_at(hit.row, hit.col))
             self.reveal(hit.row, hit.col)
@@ -828,6 +831,17 @@ class GridMouseMixin:
             event.accept()
             return
         self._stop_auto_scroll()
+        link_press = getattr(self, "_link_press", None)
+        self._link_press = None
+        if link_press is not None and event.button() == Qt.MouseButton.LeftButton:
+            pr = self.selection.primary_range
+            rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+            block = self.merge_rect(*link_press) or (*link_press, *link_press)
+            if rect == tuple(block):
+                self._drag_mode = HitZone.NONE
+                self.open_hyperlink(*link_press)
+                event.accept()
+                return
         if self._drag_mode == HitZone.FILL_HANDLE:
             QToolTip.hideText()
             if (

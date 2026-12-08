@@ -2793,6 +2793,9 @@ def write_xlsx(
     Returns:
         Complete serialized XLSX ZIP package as bytes.
     """
+    from atboffice.modules.spreadsheet.models.defined_names import sync_print_names
+
+    sync_print_names(workbook)  # Page Setup print area / titles -> _xlnm.* names
     source_pkg: SourcePackage | None = None
     if source_opc is not None:
         if isinstance(source_opc, SourcePackage):

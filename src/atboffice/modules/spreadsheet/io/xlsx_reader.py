@@ -2365,4 +2365,7 @@ def read_xlsx(
 
         wb.dirty = False
 
+    from atboffice.modules.spreadsheet.models.defined_names import apply_print_names
+
+    apply_print_names(wb)
     return wb

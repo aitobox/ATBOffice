@@ -161,6 +161,9 @@ class SpreadsheetView(QWidget):
                 self.grid.row_header_width, self.grid.col_header_height
             )
             self._sync_object_layer_scroll()
+        pane = getattr(self, "split_grid", None)
+        if pane is not None and getattr(pane, "object_layer", None) is not None:
+            pane.object_layer.setGeometry(pane.viewport().rect())
 
     @property
     def workbook(self) -> WorkbookModel:
@@ -307,9 +310,36 @@ class SpreadsheetView(QWidget):
             )
             pane.workbook = self._workbook
             pane.setObjectName("splitPane")
+            # The pane edits like the main grid: its own in-cell editor, one shared
+            # undo history, and the sheet's floating objects drawn over it too.
+            pane.history = self.grid.history
+            pane.editor_controller = EditorController(
+                viewport=pane,
+                model=self.grid.model,
+                selection=self.grid.selection,
+                formula_bar=None,
+                parent=pane,
+            )
+            pane.editor_controller.cell_committed.connect(lambda *_: self.grid.viewport().update())
+            layer = SpreadsheetObjectLayer(model=self.grid.model, parent=pane.viewport())
+            layer.set_zoom(pane.zoom)
+            layer.set_header_dimensions(pane.row_header_width, pane.col_header_height)
+            pane.object_layer = layer
+
+            def _sync_layer(_v: int = 0, p: Any = pane, ly: Any = layer) -> None:
+                ly.set_scroll_offset(p.horizontalScrollBar().value(), p.verticalScrollBar().value())
+
+            pane.horizontalScrollBar().valueChanged.connect(_sync_layer)
+            pane.verticalScrollBar().valueChanged.connect(_sync_layer)
+            pane.header_dimensions_changed.connect(layer.set_header_dimensions)
+            layer.object_modified.connect(lambda *_: self.object_layer.update())
+            self.object_layer.object_modified.connect(lambda *_: layer.update())
+            layer.show()
             splitter.addWidget(pane)
+            splitter.splitterMoved.connect(lambda *_: layer.setGeometry(pane.viewport().rect()))
             splitter.addWidget(self.grid)
             splitter.setSizes([1, 1])
+            layer.setGeometry(pane.viewport().rect())
             self.split_grid = pane
             self._split_splitter = splitter
             for a, b in ((self.grid, pane), (pane, self.grid)):

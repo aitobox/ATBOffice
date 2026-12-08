@@ -169,3 +169,70 @@ def target_range(dn: DefinedName) -> tuple[str | None, int, int, int, int] | Non
     if isinstance(ast, AreaRefNode):
         return (ast.sheet, ast.r1, ast.c1, ast.r2, ast.c2)
     return None
+
+
+# Excel keeps a sheet's print area and print titles as sheet-scoped built-in names.
+PRINT_AREA = "_xlnm.Print_Area"
+PRINT_TITLES = "_xlnm.Print_Titles"
+
+
+def sync_print_names(workbook: Any) -> None:
+    """Write each sheet's Page Setup print area / titles as ``_xlnm.*`` names."""
+    from atboffice.modules.spreadsheet.calc.references import (
+        abs_range_name,
+        col_name,
+        quote_sheet,
+    )
+    from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+    names = read(workbook)
+    old = [(d.name, d.ref, d.local_sheet_id) for d in names]
+    names = [d for d in names if d.name not in (PRINT_AREA, PRINT_TITLES)]
+    for idx, sheet in enumerate(getattr(workbook, "sheets", None) or []):
+        setup = get_print_setup(sheet)
+        q = quote_sheet(sheet.name)
+        if setup.print_area:
+            r1, c1, r2, c2 = setup.print_area
+            ref = abs_range_name({"r1": r1, "c1": c1, "r2": r2, "c2": c2})
+            names.append(DefinedName(PRINT_AREA, f"{q}!{ref}", idx))
+        parts = []
+        if setup.title_rows:
+            parts.append(f"{q}!${setup.title_rows[0] + 1}:${setup.title_rows[1] + 1}")
+        if setup.title_cols:
+            parts.append(f"{q}!${col_name(setup.title_cols[0])}:${col_name(setup.title_cols[1])}")
+        if parts:
+            names.append(DefinedName(PRINT_TITLES, ",".join(parts), idx))
+    if [(d.name, d.ref, d.local_sheet_id) for d in names] != old:
+        write(workbook, names)
+
+
+def apply_print_names(workbook: Any) -> None:
+    """Load ``_xlnm.Print_Area`` / ``Print_Titles`` into each sheet's Page Setup."""
+    from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, parse_range
+    from atboffice.modules.spreadsheet.printing.setup import get_print_setup, set_print_setup
+    from atboffice.modules.spreadsheet.tools.chart_builder import split_sheet_ref
+
+    sheets = list(getattr(workbook, "sheets", None) or [])
+    for dn in read(workbook):
+        if dn.name not in (PRINT_AREA, PRINT_TITLES) or dn.local_sheet_id is None:
+            continue
+        if not 0 <= dn.local_sheet_id < len(sheets):
+            continue
+        sheet = sheets[dn.local_sheet_id]
+        setup = get_print_setup(sheet)
+        for part in dn.ref.split(","):
+            rg = parse_range(split_sheet_ref(part)[1])
+            if rg is None:
+                continue
+            if dn.name == PRINT_AREA:
+                setup.print_area = (rg["r1"], rg["c1"], rg["r2"], rg["c2"])
+                break
+            if rg["c1"] == 0 and rg["c2"] == MAXC - 1:
+                setup.title_rows = (rg["r1"], rg["r2"])
+            elif rg["r1"] == 0 and rg["r2"] == MAXR - 1:
+                setup.title_cols = (rg["c1"], rg["c2"])
+        was_dirty = getattr(sheet, "dirty", False)
+        set_print_setup(sheet, setup)
+        if "print_setup_loaded" in sheet.extra:
+            sheet.extra["print_setup_loaded"] = setup.to_dict()
+        sheet.dirty = was_dirty  # loading is not an edit

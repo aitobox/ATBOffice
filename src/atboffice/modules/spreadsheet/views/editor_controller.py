@@ -391,6 +391,11 @@ class EditorController(QObject):
         m = merge(r, c) if merge is not None else None
         if m is not None:
             r, c = m[0], m[1]
+        # Every way into the editor (typing, F2, double-click, Formula Bar) is guarded.
+        guard = getattr(self.viewport, "guard_cell", None)
+        if guard is not None and guard(r, c):
+            self._update_formula_bar_from_model()
+            return
 
         self.active_row = r
         self.active_col = c
@@ -399,7 +404,7 @@ class EditorController(QObject):
 
         cell = self.model.get_cell(r, c)
         if cell is not None and cell.formula:
-            self.original_text = f"={cell.formula}"
+            self.original_text = "=" + cell.formula.lstrip("=")
         elif cell is not None and cell.value is not None:
             self.original_text = str(cell.value)
         else:
@@ -944,8 +949,11 @@ class EditorController(QObject):
             return
         r, c = self.selection.active_cell
         cell = self.model.get_cell(r, c)
-        if cell is not None and cell.formula:
-            self.formula_bar.set_cell_text(f"={cell.formula}")
+        hidden = getattr(self.viewport, "formula_hidden", None)
+        if hidden is not None and hidden(r, c):
+            self.formula_bar.set_cell_text("")  # protected sheet hides the content
+        elif cell is not None and cell.formula:
+            self.formula_bar.set_cell_text("=" + cell.formula.lstrip("="))
         elif cell is not None and cell.value is not None:
             self.formula_bar.set_cell_text(str(cell.value))
         else:

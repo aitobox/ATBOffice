@@ -127,10 +127,14 @@ def test_dragging_absolute_object_moves_by_the_mouse_delta(win: LedgerWindow) ->
     layer.add_object(obj)
     layer.select_object(obj)
     start = layer.get_object_rect(obj).center()
-    layer.mousePressEvent(_mouse(QMouseEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton))
+    layer.mousePressEvent(
+        _mouse(QMouseEvent.Type.MouseButtonPress, start, Qt.MouseButton.LeftButton)
+    )
     for step in (10, 20, 30):
         layer.mouseMoveEvent(
-            _mouse(QMouseEvent.Type.MouseMove, start + QPoint(step, step), Qt.MouseButton.LeftButton)
+            _mouse(
+                QMouseEvent.Type.MouseMove, start + QPoint(step, step), Qt.MouseButton.LeftButton
+            )
         )
     layer.mouseReleaseEvent(
         _mouse(QMouseEvent.Type.MouseButtonRelease, start + QPoint(30, 30), Qt.MouseButton.NoButton)

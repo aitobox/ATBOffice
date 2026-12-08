@@ -32,6 +32,14 @@ if TYPE_CHECKING:
     pass
 
 
+def open_url(url: str) -> bool:
+    """Open an external hyperlink target with the system handler."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+
+    return bool(QDesktopServices.openUrl(QUrl.fromUserInput(url)))
+
+
 class GridCellCommandsMixin:
     """Insert/delete/resize/hide rows and columns, comments, hyperlinks and format dialogs."""
 
@@ -504,24 +512,61 @@ class GridCellCommandsMixin:
         """Edit hyperlink in cell (r, c)."""
         self.insert_hyperlink(r, c)
 
-    def open_hyperlink(self, r: int, c: int) -> None:
-        """Open hyperlink in cell (r, c)."""
-        links = getattr(self.model, "links", [])
-
+    def link_at(self, r: int, c: int) -> dict[str, Any] | None:
+        """The hyperlink of cell (r, c), if any."""
         cname = cell_name(r, c)
-        target = None
-        for link_item in links:
+        for link_item in getattr(self.model, "links", []):
             if isinstance(link_item, dict) and (
                 link_item.get("ref") == cname
                 or (link_item.get("r") == r and link_item.get("c") == c)
             ):
-                target = link_item.get("target")
-                break
-        if target:
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
+                return link_item
+        return None
 
-            QDesktopServices.openUrl(QUrl(target))
+    def open_hyperlink(self, r: int, c: int) -> bool:
+        """Follow the hyperlink of cell (r, c): a web/file target or a place in the workbook."""
+        link = self.link_at(r, c)
+        if link is None:
+            return False
+        target = str(link.get("target") or "")
+        location = str(link.get("location") or "")
+        if target.startswith("#") and not location:
+            target, location = "", target[1:]
+        if target:
+            return open_url(target)
+        if location:
+            return self.go_to_location(location)
+        return False
+
+    def go_to_location(self, location: str) -> bool:
+        """Select a ``Sheet!A1`` / ``'My Sheet'!B2:C4`` / defined-name location."""
+        from atboffice.modules.spreadsheet.calc.references import parse_range
+        from atboffice.modules.spreadsheet.models import defined_names
+        from atboffice.modules.spreadsheet.tools.chart_builder import split_sheet_ref
+
+        wb = self._resolve_workbook()
+        sheet_name, local = split_sheet_ref(location)
+        rng = parse_range(local) if local else None
+        if rng is None and wb is not None:
+            dn = defined_names.lookup(wb, local, self.model.name)
+            target = defined_names.target_range(dn) if dn is not None else None
+            if target is None:
+                return False
+            sheet_name = target[0] or sheet_name
+            rng = {"r1": target[1], "c1": target[2], "r2": target[3], "c2": target[4]}
+        if rng is None:
+            return False
+        if sheet_name and wb is not None and sheet_name.lower() != self.model.name.lower():
+            sheet = wb.get_sheet_by_name(sheet_name)
+            if sheet is None:
+                return False
+            wb.set_active_sheet_index(wb.sheet_index(sheet))
+        self.selection.select_cell(rng["r1"], rng["c1"])
+        if (rng["r2"], rng["c2"]) != (rng["r1"], rng["c1"]):
+            self.selection.extend_to(rng["r2"], rng["c2"])
+        self.reveal(rng["r1"], rng["c1"])
+        self.viewport().update()
+        return True
 
     def remove_hyperlink(self, r: int, c: int) -> None:
         """Remove hyperlink from cell (r, c)."""
@@ -554,6 +599,8 @@ class GridCellCommandsMixin:
             FormatCellsDialog,
         )
 
+        if self.guard_protect("formatCells", cell_edit=True):
+            return
         r, c = self.selection.active_cell
         target = self.model.get_cell(r, c)
         dlg = FormatCellsDialog(

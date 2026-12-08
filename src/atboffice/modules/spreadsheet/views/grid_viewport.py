@@ -1224,8 +1224,46 @@ class GridViewport(
         get = getattr(self.model, "get_merge_range", None)
         return get(r, c) if get is not None else None
 
+    def _protection_attrs(self) -> dict[str, Any] | None:
+        """The sheetProtection attributes when the sheet is protected, else None."""
+        prot = getattr(self.model, "protection", None)
+        if not prot or not prot.get("enabled", False):
+            return None
+        return prot.get("attrs", {}) or {}
+
+    def cell_locked(self, r: int, c: int) -> bool:
+        """True when the sheet is protected and (r, c) is a locked cell."""
+        if self._protection_attrs() is None:
+            return False
+        cell = self.model.get_cell(r, c)
+        return cell is None or bool(getattr(cell, "locked", True))
+
+    def formula_hidden(self, r: int, c: int) -> bool:
+        """Format Cells > Protection > Hidden on a protected sheet hides the formula."""
+        if self._protection_attrs() is None:
+            return False
+        cell = self.model.get_cell(r, c)
+        return cell is not None and bool(getattr(cell, "hidden", False))
+
+    def can_select(self, r: int, c: int) -> bool:
+        """selectLockedCells / selectUnlockedCells of a protected sheet."""
+        attrs = self._protection_attrs()
+        if attrs is None:
+            return True
+        if attrs.get("selectUnlockedCells") in ("1", "true"):
+            return False
+        return not (attrs.get("selectLockedCells") in ("1", "true") and self.cell_locked(r, c))
+
+    def guard_cell(self, r: int, c: int) -> bool:
+        """Warn and return True when (r, c) may not be edited."""
+        if not self.cell_locked(r, c):
+            return False
+        return self.guard_protect(cell_edit=False)
+
     def select_at(self, r: int, c: int) -> None:
         """Select (r, c); inside a merge, select the whole merge with its top-left active."""
+        if not self.can_select(r, c):
+            return
         m = self.merge_rect(r, c)
         if m is None:
             self.selection.select_cell(r, c)

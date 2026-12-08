@@ -9,6 +9,7 @@ with Ledger's handlers and implements the smaller commands that had no handler.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import (
@@ -35,6 +36,27 @@ CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_
 # Disabled placeholder rows shown in empty undo/redo drop-downs.
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 GROUP_REASON = "请先选择多个图形对象再组合（多选功能将在后续版本提供）"
+
+
+def _sections(code: str) -> dict[str, str]:
+    """Split Excel header/footer codes into "L", "C", "R" sections."""
+    if not re.search(r"&[LCR]", code or ""):
+        return {"L": "", "C": code or "", "R": ""}
+    parts = {"L": "", "C": "", "R": ""}
+    for m in re.finditer(r"&([LCR])(.*?)(?=&[LCR]|$)", code, re.S):
+        parts[m.group(1)] = m.group(2)
+    return parts
+
+
+def centre_section(code: str) -> str:
+    return _sections(code)["C"]
+
+
+def with_centre_section(code: str, centre: str) -> str:
+    """``code`` with its centre section replaced (left/right sections kept)."""
+    parts = _sections(code)
+    parts["C"] = centre
+    return "".join(f"&{k}{v}" for k, v in parts.items() if v)
 
 
 class HeaderFooterDialog(QDialog):
@@ -203,12 +225,20 @@ class LedgerCommands:
 
     # ---------------------------------------------------------------- View
     def header_footer(self) -> None:
-        data = self.sheet.extra.get("header_footer") or {}
-        dlg = HeaderFooterDialog(data.get("header", ""), data.get("footer", ""), self.w)
+        """View > Header and Footer: the centre sections of the sheet's page setup."""
+        from atboffice.modules.spreadsheet.printing.setup import (
+            get_print_setup,
+            set_print_setup,
+        )
+
+        setup = get_print_setup(self.sheet)
+        dlg = HeaderFooterDialog(centre_section(setup.header), centre_section(setup.footer), self.w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         header, footer = dlg.values()
-        self.sheet.extra["header_footer"] = {"header": header, "footer": footer}
+        setup.header = with_centre_section(setup.header, header)
+        setup.footer = with_centre_section(setup.footer, footer)
+        set_print_setup(self.sheet, setup)
         self.w.set_modified(True)
 
     def zoom_to_selection(self) -> None:
@@ -446,6 +476,24 @@ class LedgerCommands:
         self.w.run_cell_edit(mutate, "paste")
         return True
 
+    def freeze(self, rows: int, cols: int) -> None:
+        """Window > Freeze Panes family: rows/columns above/left stay in view."""
+        grid = self.grid
+        if grid is None or (grid.freeze_rows, grid.freeze_cols) == (rows, cols):
+            return
+        grid.set_freeze_panes(rows, cols)
+        self.sheet.dirty = True
+        self.w.set_modified(True)
+
+    def freeze_panes(self) -> None:
+        """Freeze above and left of the active cell (Excel 2003 toggles it off again)."""
+        grid = self.grid
+        if grid is not None and (grid.freeze_rows or grid.freeze_cols):
+            self.freeze(0, 0)
+            return
+        r, c = self.view.selection.active_cell
+        self.freeze(r, c)
+
     def toggle_split(self) -> None:
         split = self.w.spreadsheet_view.toggle_split()
         act = self.w.action_registry.get_action("windowSplit")
@@ -488,6 +536,10 @@ class LedgerCommands:
             "outlineClear": self.outline_clear,
             "importHtml": self.import_html,
             "windowSplit": self.toggle_split,
+            "freezePanes": self.freeze_panes,
+            "freezeTopRow": lambda: self.freeze(1, 0),
+            "freezeFirstCol": lambda: self.freeze(0, 1),
+            "unfreezePanes": lambda: self.freeze(0, 0),
             # Toolbar buttons
             "drawBorder": self.draw_border,
             "draw_ungroup": self.ungroup,

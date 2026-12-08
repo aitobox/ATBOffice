@@ -872,12 +872,20 @@ class LedgerWindow(
         dlg.exec()
 
     def print_workbook(self) -> None:
-        """Print current workbook sheets."""
-        self.print_document()
+        """File > Print > Entire workbook: every sheet, in tab order, as one job."""
+        self._print_all_sheets = True
+        try:
+            self.print_document()
+        finally:
+            self._print_all_sheets = False
 
     def print_preview(self, printer: QPrinter | None = None) -> bool:
-        """Open print preview window."""
-        return super().print_preview(printer)
+        """Open print preview window (margin guides are drawn only here)."""
+        self._in_print_preview = True
+        try:
+            return super().print_preview(printer)
+        finally:
+            self._in_print_preview = False
 
     def render_to_printer(
         self,
@@ -892,22 +900,53 @@ class LedgerWindow(
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         grid = self.spreadsheet_view.grid
-        sheet = grid.model
-        setup = dataclasses.replace(get_print_setup(sheet))
-        if repeat_header_rows:
-            setup.title_rows = (0, repeat_header_rows - 1)
-        if show_gridlines is not None:
-            setup.gridlines = show_gridlines
         path = self.current_file_path
-        render_sheet(
-            printer,
-            grid,
-            sheet,
-            setup,
-            file_name=path.name if path else self.default_doc_name,
-            file_path=str(path) if path else "",
-            show_margins=bool(getattr(self, "_preview_show_margins", False)),
+        # Margin guides belong to Print Preview only, never to paper or PDF.
+        show_margins = bool(getattr(self, "_in_print_preview", False)) and bool(
+            getattr(self, "_preview_show_margins", False)
         )
+
+        def setup_for(sheet: Any) -> Any:
+            setup = dataclasses.replace(get_print_setup(sheet))
+            if repeat_header_rows:
+                setup.title_rows = (0, repeat_header_rows - 1)
+            if show_gridlines is not None:
+                setup.gridlines = show_gridlines
+            return setup
+
+        kwargs = {
+            "file_name": path.name if path else self.default_doc_name,
+            "file_path": str(path) if path else "",
+            "show_margins": show_margins,
+        }
+        wb = self.spreadsheet_view.workbook
+        if not getattr(self, "_print_all_sheets", False) or wb is None or len(wb.sheets) < 2:
+            render_sheet(printer, grid, grid.model, setup_for(grid.model), **kwargs)
+            return
+
+        from atboffice.modules.spreadsheet.printing.render import (
+            begin_points_painter,
+            configure_page,
+        )
+
+        active = wb.active_sheet_index
+        configure_page(printer, *setup_for(wb.sheets[0]).paper_size())
+        painter = begin_points_painter(printer)
+        try:
+            for idx, sheet in enumerate(list(wb.sheets)):
+                wb.set_active_sheet_index(idx)  # the grid paints the active sheet
+                render_sheet(
+                    printer,
+                    grid,
+                    sheet,
+                    setup_for(sheet),
+                    painter=painter,
+                    first_on_new_page=idx > 0,
+                    **kwargs,
+                )
+        finally:
+            painter.end()
+            wb.set_active_sheet_index(active)
 
     def open_page_setup(self) -> bool:
         """File > Page Setup for the active sheet; returns True when settings changed."""
