@@ -476,6 +476,18 @@ class HorizontalRuler(QWidget):
         text_l = self.text_left_ruler()
         text_r = self.text_right_ruler()
 
+        # "Move Table Column" markers sit on top of indents and margins (#516).
+        table_idx = self._table_marker_at(x)
+        if table_idx >= 0:
+            self._drag_kind = "table_col"
+            self._drag_tab_index = table_idx
+            self._drag_start_x = x
+            self._drag_current_x = x
+            self._drag_current_y = y
+            self.guide_line_requested.emit(self.ruler_x_to_canvas_x(x), True)
+            event.accept()
+            return
+
         # Check indent markers first
         marker_rects = self._get_marker_rects()
         for kind in ("first", "left", "hang", "right"):
@@ -541,7 +553,7 @@ class HorizontalRuler(QWidget):
         # Cursor update when hovering over margins
         text_l = self.text_left_ruler()
         text_r = self.text_right_ruler()
-        if abs(x - text_l) <= 4.0 or abs(x - text_r) <= 4.0:
+        if abs(x - text_l) <= 4.0 or abs(x - text_r) <= 4.0 or self._table_marker_at(x) >= 0:
             self.setCursor(Qt.CursorShape.SizeHorCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -575,6 +587,14 @@ class HorizontalRuler(QWidget):
         y = float(event.position().y())
         raw_pt = self.ruler_x_to_pt(x)
         pt = snap_to_grid(raw_pt, self._unit, disable_snap=alt_pressed)
+
+        if kind == "table_col":
+            self._move_table_column(
+                self._drag_tab_index, (x - self._drag_start_x) / self.px_per_pt()
+            )
+            self.update()
+            event.accept()
+            return
 
         p = self._active_para
         if not p:
@@ -702,6 +722,48 @@ class HorizontalRuler(QWidget):
 
         self.update()
         event.accept()
+
+    def _table_marker_at(self, x: float) -> int:
+        """Index of the table column marker under ruler ``x``, or -1."""
+        for idx, pos in enumerate(self.table_markers):
+            if abs(x - self.pt_to_ruler_x(pos)) <= 4.0:
+                return idx
+        return -1
+
+    def _move_table_column(self, idx: int, delta_pt: float) -> None:
+        """Drag table column boundary ``idx`` by ``delta_pt`` as one undoable edit.
+
+        Boundary 0 moves the table's left edge (indent), the last one its right edge;
+        an inner boundary resizes the columns on both sides so the table keeps its width.
+        """
+        from atboffice.core.i18n import safe_tr
+        from atboffice.modules.writer.views.rulers.markers import _current_table
+
+        canvas = self._active_canvas
+        tbl = _current_table(canvas) if canvas is not None else None
+        if canvas is None or tbl is None or abs(delta_pt) < 0.5:
+            return
+        grid = tbl.grid
+        n = len(grid)
+        if not 0 <= idx <= n:
+            return
+        min_w = 12.0
+
+        def move() -> bool:
+            if idx == 0:
+                d = min(delta_pt, grid[0] - min_w)
+                tbl.tbl_pr.ind = round((tbl.tbl_pr.ind or 0.0) + d, 2)
+                grid[0] = round(grid[0] - d, 2)
+            elif idx == n:
+                grid[-1] = round(max(min_w, grid[-1] + delta_pt), 2)
+            else:
+                d = max(min_w - grid[idx - 1], min(delta_pt, grid[idx] - min_w))
+                grid[idx - 1] = round(grid[idx - 1] + d, 2)
+                grid[idx] = round(grid[idx] - d, 2)
+            return True
+
+        canvas.run_undoable(move, safe_tr("调整表格大小"))
+        self.update_geometry_from_canvas()
 
     def open_tabs_dialog(self) -> None:
         """Programmatically trigger tabs dialog request."""
