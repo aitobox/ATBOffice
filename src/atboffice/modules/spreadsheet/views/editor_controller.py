@@ -12,15 +12,15 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Final
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent
-from PySide6.QtWidgets import QLineEdit, QWidget
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeyEvent, QPalette, QTextCursor
+from PySide6.QtWidgets import QFrame, QLabel, QListWidget, QPlainTextEdit, QWidget
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
 from atboffice.modules.spreadsheet.calc.parser import parse, tokenize
-from atboffice.modules.spreadsheet.calc.references import cell_name
+from atboffice.modules.spreadsheet.calc.references import cell_name, toggle_abs
 from atboffice.modules.spreadsheet.calc.tokens import TokenType
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionModel,
@@ -30,6 +30,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.modules.spreadsheet.views import formula_assist
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.formula_bar import FormulaBar
@@ -68,28 +69,188 @@ HIGHLIGHT_PALETTE: Final[list[QColor]] = [
 ]
 
 
-class InCellEditor(QLineEdit):
-    """Floating QLineEdit overlaying the active grid cell."""
+class InCellEditor(QPlainTextEdit):
+    """Floating multiline editor overlaying the active grid cell.
+
+    Keeps the QLineEdit-style API (``text``, ``setText``, ``cursorPosition``...)
+    the controller and callers use. Alt+Enter starts a new line, F4 cycles the
+    ``$`` signs of the reference at the caret, and while a formula is typed a
+    function-name list and the current function's argument hint are shown.
+    """
 
     commit_requested = Signal()
     commit_and_move_requested = Signal(int, int)
     array_commit_requested = Signal()  # Ctrl+Shift+Enter
     cancel_requested = Signal()
     f2_pressed = Signal()
+    text_changed = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFrame(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setTabChangesFocus(False)
+        self.document().setDocumentMargin(1)
         self.setStyleSheet(
-            "QLineEdit { border: 2px solid #214283; background: #ffffff; padding: 1px; }"
+            "QPlainTextEdit { border: 2px solid #214283; background: #ffffff; padding: 0px; }"
         )
+        self._align = Qt.AlignmentFlag.AlignLeft
+        self.textChanged.connect(lambda: self.text_changed.emit(self.text()))
+
+        host = parent if parent is not None else self
+        self.completion_list = QListWidget(host)
+        self.completion_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.completion_list.itemClicked.connect(lambda _item: self.accept_completion())
+        self.completion_list.hide()
+        self.signature_tip = QLabel(host)
+        self.signature_tip.setTextFormat(Qt.TextFormat.RichText)
+        self.signature_tip.setAutoFillBackground(True)
+        self.signature_tip.setBackgroundRole(QPalette.ColorRole.ToolTipBase)
+        self.signature_tip.setForegroundRole(QPalette.ColorRole.ToolTipText)
+        self.signature_tip.setFrameShape(QFrame.Shape.Box)
+        self.signature_tip.hide()
+        self.textChanged.connect(self.update_assist)
+        self.cursorPositionChanged.connect(self.update_assist)
         self.hide()
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
+    # -- QLineEdit-compatible API -------------------------------------------
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:  # noqa: N802 - Qt naming
+        """Replace the text and put the caret at the end, as QLineEdit does."""
+        self.setPlainText(text)
+        self.moveCursor(QTextCursor.MoveOperation.End)
+
+    def cursorPosition(self) -> int:  # noqa: N802
+        return self.textCursor().position()
+
+    def setCursorPosition(self, pos: int) -> None:  # noqa: N802
+        cur = self.textCursor()
+        cur.setPosition(max(0, min(pos, len(self.text()))))
+        self.setTextCursor(cur)
+
+    def hasSelectedText(self) -> bool:  # noqa: N802
+        return self.textCursor().hasSelection()
+
+    def selectedText(self) -> str:  # noqa: N802
+        return self.textCursor().selectedText().replace("\u2029", "\n")
+
+    def selectionStart(self) -> int:  # noqa: N802
+        cur = self.textCursor()
+        return cur.selectionStart() if cur.hasSelection() else -1
+
+    def insert(self, text: str) -> None:
+        self.insertPlainText(text)
+
+    def alignment(self) -> Qt.AlignmentFlag:
+        return self._align
+
+    def setAlignment(self, align: Qt.AlignmentFlag) -> None:  # noqa: N802
+        self._align = align
+        opt = self.document().defaultTextOption()
+        opt.setAlignment(align)
+        self.document().setDefaultTextOption(opt)
+
+    def line_count(self) -> int:
+        return self.text().count("\n") + 1
+
+    def hideEvent(self, event: Any) -> None:  # noqa: N802
+        self.hide_assist()
+        super().hideEvent(event)
+
+    # -- formula assist -------------------------------------------------------
+    def hide_assist(self) -> None:
+        self.completion_list.hide()
+        self.signature_tip.hide()
+
+    def update_assist(self) -> None:
+        """Refresh the function list and argument hint for the caret position."""
+        if not self.isVisible():
+            self.hide_assist()
+            return
+        text, pos = self.text(), self.cursorPosition()
+        prefix = formula_assist.completion_prefix(text, pos)
+        names = formula_assist.completions(prefix) if prefix else []
+        if names and not (len(names) == 1 and names[0] == prefix.upper()):
+            self.completion_list.clear()
+            self.completion_list.addItems(names)
+            self.completion_list.setCurrentRow(0)
+            row_h = max(16, self.completion_list.sizeHintForRow(0))
+            self.completion_list.setGeometry(
+                self.x(), self.y() + self.height(), 180, row_h * min(8, len(names)) + 4
+            )
+            self.completion_list.show()
+            self.completion_list.raise_()
+        else:
+            self.completion_list.hide()
+        ctx = formula_assist.call_context(text, pos)
+        if ctx is not None and not self.completion_list.isVisible():
+            self.signature_tip.setText(formula_assist.signature_html(*ctx))
+            self.signature_tip.adjustSize()
+            self.signature_tip.move(self.x(), self.y() + self.height() + 1)
+            self.signature_tip.show()
+            self.signature_tip.raise_()
+        else:
+            self.signature_tip.hide()
+
+    def accept_completion(self) -> bool:
+        """Replace the typed prefix with the chosen function name and ``(``."""
+        item = self.completion_list.currentItem()
+        if not self.completion_list.isVisible() or item is None:
+            return False
+        text, pos = self.text(), self.cursorPosition()
+        prefix = formula_assist.completion_prefix(text, pos) or ""
+        name = item.text() + "("
+        cur = self.textCursor()
+        cur.setPosition(pos - len(prefix))
+        cur.setPosition(pos, QTextCursor.MoveMode.KeepAnchor)
+        cur.insertText(name)
+        self.setTextCursor(cur)
+        self.completion_list.hide()
+        self.update_assist()
+        return True
+
+    def toggle_absolute(self) -> bool:
+        """F4: cycle A1 -> $A$1 -> A$1 -> $A1 for the reference at the caret."""
+        cur = self.textCursor()
+        start, end = cur.selectionStart(), cur.selectionEnd()
+        res = toggle_abs(self.text(), start, end)
+        if res is None:
+            return False
+        self.setText(res["text"])
+        sel = self.textCursor()
+        sel.setPosition(res["start"])
+        sel.setPosition(res["caret"], QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(sel)
+        return True
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         key = event.key()
         modifiers = event.modifiers()
+        popup = self.completion_list.isVisible()
+
+        if popup and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            row = self.completion_list.currentRow() + (1 if key == Qt.Key.Key_Down else -1)
+            self.completion_list.setCurrentRow(max(0, min(row, self.completion_list.count() - 1)))
+            event.accept()
+            return
+        if popup and key == Qt.Key.Key_Tab and not modifiers & Qt.KeyboardModifier.ShiftModifier:
+            self.accept_completion()
+            event.accept()
+            return
+        if popup and key == Qt.Key.Key_Escape:
+            self.completion_list.hide()
+            event.accept()
+            return
 
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if modifiers & Qt.KeyboardModifier.AltModifier:
+                self.insertPlainText("\n")  # Alt+Enter: line break inside the cell
+                event.accept()
+                return
             if (
                 modifiers & Qt.KeyboardModifier.ControlModifier
                 and modifiers & Qt.KeyboardModifier.ShiftModifier
@@ -124,6 +285,11 @@ class InCellEditor(QLineEdit):
 
         if key == Qt.Key.Key_F2:
             self.f2_pressed.emit()
+            event.accept()
+            return
+
+        if key == Qt.Key.Key_F4 and self.text().startswith("="):
+            self.toggle_absolute()
             event.accept()
             return
 
@@ -162,7 +328,7 @@ class EditorController(QObject):
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
-        self.in_cell_editor.textChanged.connect(self._on_in_cell_text_changed)
+        self.in_cell_editor.text_changed.connect(self._on_in_cell_text_changed)
         self.in_cell_editor.commit_requested.connect(self.commit)
         self.in_cell_editor.array_commit_requested.connect(self.commit_array)
         self.in_cell_editor.commit_and_move_requested.connect(self.commit_and_move)
@@ -218,9 +384,18 @@ class EditorController(QObject):
         *,
         focus_in_cell: bool = True,
     ) -> None:
-        """Activate editing on cell (r, c)."""
+        """Activate editing on cell (r, c); inside a merged range, on its top-left cell."""
         if self.is_active:
             self.commit()
+        merge = getattr(self.model, "get_merge_range", None)
+        m = merge(r, c) if merge is not None else None
+        if m is not None:
+            r, c = m[0], m[1]
+        # Every way into the editor (typing, F2, double-click, Formula Bar) is guarded.
+        guard = getattr(self.viewport, "guard_cell", None)
+        if guard is not None and guard(r, c):
+            self._update_formula_bar_from_model()
+            return
 
         self.active_row = r
         self.active_col = c
@@ -229,7 +404,7 @@ class EditorController(QObject):
 
         cell = self.model.get_cell(r, c)
         if cell is not None and cell.formula:
-            self.original_text = f"={cell.formula}"
+            self.original_text = "=" + cell.formula.lstrip("=")
         elif cell is not None and cell.value is not None:
             self.original_text = str(cell.value)
         else:
@@ -308,10 +483,12 @@ class EditorController(QObject):
 
         # Grow horizontally to fit text without clipping
         fm = QFontMetrics(self.in_cell_editor.font())
-        text_w = fm.horizontalAdvance(self.in_cell_editor.text()) + 16
+        lines = self.in_cell_editor.text().split("\n")
+        text_w = max(fm.horizontalAdvance(line) for line in lines) + 16
         vw = vp.viewport().width()
         w = max(rect.width(), min(vw - rect.x() - 2, text_w))
-        h = max(rect.height(), round(20 * zoom))
+        # Alt+Enter lines make the editor grow downwards while typing.
+        h = max(rect.height(), round(20 * zoom), len(lines) * fm.lineSpacing() + 8)
 
         self.in_cell_editor.setGeometry(rect.x(), rect.y(), w, h)
 
@@ -417,14 +594,7 @@ class EditorController(QObject):
                     val = str(val)
             except Exception:
                 val = "#VALUE!"
-
-            cell = self.model.get_cell(r, c)
-            if cell is None:
-                cell = CellData(value=val, formula=formula_body)
-                self.model.set_cell(r, c, cell)
-            else:
-                cell.formula = formula_body
-                cell.value = val
+            # The cell is written only after data validation accepts the entry.
         else:
             # Literal value (preserve intentional whitespace on strings)
             parsed_val: Any = raw_text
@@ -450,7 +620,9 @@ class EditorController(QObject):
             validate_cell_value,
         )
 
-        is_valid, dv = validate_cell_value(self.model, r, c, candidate_val)
+        is_valid, dv = validate_cell_value(
+            self.model, r, c, candidate_val, getattr(self.viewport, "workbook", None)
+        )
         if not is_valid and dv is not None and dv.show_error_alert:
             from PySide6.QtWidgets import QMessageBox
 
@@ -508,6 +680,11 @@ class EditorController(QObject):
                 cell.value = parsed_val
                 cell.formula = None
                 cell.spill_origin = None  # typed over a spill: blocks it (#SPILL!)
+
+        if "\n" in raw_text or cell.wrap_text:
+            fit = getattr(self.viewport, "autofit_rows", None)
+            if fit is not None:
+                fit([r], only_auto=True)
 
         wb = getattr(self.viewport, "workbook", None)
         if wb is not None and hasattr(wb, "recalculate"):
@@ -772,8 +949,11 @@ class EditorController(QObject):
             return
         r, c = self.selection.active_cell
         cell = self.model.get_cell(r, c)
-        if cell is not None and cell.formula:
-            self.formula_bar.set_cell_text(f"={cell.formula}")
+        hidden = getattr(self.viewport, "formula_hidden", None)
+        if hidden is not None and hidden(r, c):
+            self.formula_bar.set_cell_text("")  # protected sheet hides the content
+        elif cell is not None and cell.formula:
+            self.formula_bar.set_cell_text("=" + cell.formula.lstrip("="))
         elif cell is not None and cell.value is not None:
             self.formula_bar.set_cell_text(str(cell.value))
         else:

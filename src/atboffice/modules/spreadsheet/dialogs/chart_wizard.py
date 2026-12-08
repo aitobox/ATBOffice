@@ -236,8 +236,12 @@ class ChartWizardDialog(QDialog):
         initial_range: str = "$A$1:$D$5",
         parent: QWidget | None = None,
         anchor_cell: tuple[int, int] | None = None,
+        edit_chart: FloatingObject | None = None,
+        start_step: int = 0,
     ) -> None:
         super().__init__(parent)
+        # An existing chart to change in place (Chart Type / Source Data / Options).
+        self.edit_chart = edit_chart
         self.sheet_model = sheet_model
         # (row, col) of the top-left cell the new chart is anchored to
         self.anchor_cell = anchor_cell
@@ -288,6 +292,9 @@ class ChartWizardDialog(QDialog):
             self.existing_sheet_name = sheet_model.name
 
         self._init_ui()
+        if edit_chart is not None and isinstance(edit_chart.chart_data, dict):
+            self.load_spec(edit_chart.chart_data.get("source") or {})
+            self.current_step = max(0, min(3, start_step))
         self._update_step_view()
 
     def _init_ui(self) -> None:
@@ -582,6 +589,9 @@ class ChartWizardDialog(QDialog):
         tab_axes = QWidget()
         v_axes = QVBoxLayout(tab_axes)
         grp_x = QGroupBox(safe_tr("分类(X)轴"), tab_axes)
+        grp_x.setCheckable(True)
+        grp_x.setChecked(True)
+        self.grp_axis_x = grp_x
         v_x = QVBoxLayout(grp_x)
         self.check_axis_x = QCheckBox(safe_tr("自动(&A)"), grp_x)
         self.check_axis_x.setChecked(True)
@@ -589,6 +599,9 @@ class ChartWizardDialog(QDialog):
         v_axes.addWidget(grp_x)
 
         grp_y = QGroupBox(safe_tr("数值(Y)轴"), tab_axes)
+        grp_y.setCheckable(True)
+        grp_y.setChecked(True)
+        self.grp_axis_y = grp_y
         v_y = QVBoxLayout(grp_y)
         self.check_axis_y = QCheckBox(safe_tr("自动(&U)"), grp_y)
         self.check_axis_y.setChecked(True)
@@ -743,6 +756,8 @@ class ChartWizardDialog(QDialog):
         self.show_major_x_grid = self.check_major_x_grid.isChecked()
         self.show_major_y_grid = self.check_major_y_grid.isChecked()
         self.show_data_table = self.check_show_data_table.isChecked()
+        self.legend_placement = self._checked_key(self._legend_radios(), "right")
+        self.data_labels_type = self._checked_key(self._label_radios(), "none")
         self.location_as_new_sheet = self.radio_loc_new.isChecked()
         self.new_sheet_name = self.edit_new_sheet_name.text().strip() or "Chart1"
         self.existing_sheet_name = self.combo_sheets.currentText() or "Sheet1"
@@ -754,6 +769,18 @@ class ChartWizardDialog(QDialog):
 
         spec = self.get_chart_spec()
         chart_data = build_chart_data(spec, self.workbook_model, self.sheet_model)
+
+        if self.edit_chart is not None:
+            # Keep the colours the person gave existing series.
+            old = (self.edit_chart.chart_data or {}).get("series") or []
+            for i, ser in enumerate(chart_data["series"]):
+                if i < len(old) and old[i].get("color"):
+                    ser["color"] = old[i]["color"]
+            self.edit_chart.chart_data = chart_data
+            if self.chart_title:
+                self.edit_chart.name = self.chart_title
+            self.accept()
+            return
 
         if self.location_as_new_sheet:
             from_pt, to_pt = CellAnchorPoint(col=0, row=0), CellAnchorPoint(col=10, row=28)
@@ -828,6 +855,9 @@ class ChartWizardDialog(QDialog):
             "show_major_y_grid": self.show_major_y_grid,
             "data_labels": self.data_labels_type,
             "show_data_table": self.show_data_table,
+            "show_legend_keys": self.check_show_legend_keys.isChecked(),
+            "show_x_axis": self.grp_axis_x.isChecked(),
+            "show_y_axis": self.grp_axis_y.isChecked(),
             "as_new_sheet": self.location_as_new_sheet,
             "sheet_name": (
                 self.new_sheet_name if self.location_as_new_sheet else self.existing_sheet_name
@@ -835,6 +865,72 @@ class ChartWizardDialog(QDialog):
             "series": [dict(s) for s in self.series_list],
             "custom_series": ([dict(s) for s in self.series_list] if self._series_dirty else []),
         }
+
+    def _legend_radios(self) -> dict[str, QRadioButton]:
+        return {
+            "bottom": self.radio_leg_bottom,
+            "corner": self.radio_leg_corner,
+            "top": self.radio_leg_top,
+            "right": self.radio_leg_right,
+            "left": self.radio_leg_left,
+        }
+
+    def _label_radios(self) -> dict[str, QRadioButton]:
+        return {
+            "none": self.radio_lbl_none,
+            "series": self.radio_lbl_series,
+            "category": self.radio_lbl_cat,
+            "value": self.radio_lbl_val,
+            "percent": self.radio_lbl_pct,
+        }
+
+    @staticmethod
+    def _checked_key(radios: dict[str, QRadioButton], default: str) -> str:
+        return next((k for k, rb in radios.items() if rb.isChecked()), default)
+
+    def load_spec(self, spec: dict[str, Any]) -> None:
+        """Fill every step from a chart's saved ``source`` spec (editing a chart)."""
+        type_id = str(spec.get("type") or "column")
+        for row, item in enumerate(CHART_TYPES):
+            if item["id"] == type_id:
+                self.list_types.setCurrentRow(row)
+                subs = [sub[0] for sub in item["subtypes"]]
+                sub = str(spec.get("sub_type") or "")
+                if sub in subs:
+                    self.list_subtypes.setCurrentRow(subs.index(sub))
+                break
+        if spec.get("data_range"):
+            self.data_range = str(spec["data_range"])
+            self.edit_data_range.setText(self.data_range)
+        rows = spec.get("series_in") == "rows"
+        self.radio_series_rows.setChecked(rows)
+        self.radio_series_cols.setChecked(not rows)
+        custom = spec.get("custom_series") or []
+        if custom:
+            self.series_list = [dict(x) for x in custom]
+            self._syncing_series = True
+            self.list_series.clear()
+            for idx, ser in enumerate(self.series_list):
+                self.list_series.addItem(ser.get("name") or safe_tr("系列{0}", idx + 1))
+            self._syncing_series = False
+            self.list_series.setCurrentRow(0)
+            self._series_dirty = True
+        self.edit_title.setText(str(spec.get("title") or ""))
+        self.edit_x_title.setText(str(spec.get("x_axis_title") or ""))
+        self.edit_y_title.setText(str(spec.get("y_axis_title") or ""))
+        self.check_show_legend.setChecked(bool(spec.get("show_legend", True)))
+        self._legend_radios().get(
+            str(spec.get("legend_placement") or "right"), self.radio_leg_right
+        ).setChecked(True)
+        self.check_major_x_grid.setChecked(bool(spec.get("show_major_x_grid", False)))
+        self.check_major_y_grid.setChecked(bool(spec.get("show_major_y_grid", True)))
+        self._label_radios().get(
+            str(spec.get("data_labels") or "none"), self.radio_lbl_none
+        ).setChecked(True)
+        self.check_show_data_table.setChecked(bool(spec.get("show_data_table", False)))
+        self.check_show_legend_keys.setChecked(bool(spec.get("show_legend_keys", False)))
+        self.grp_axis_x.setChecked(spec.get("show_x_axis", True) is not False)
+        self.grp_axis_y.setChecked(spec.get("show_y_axis", True) is not False)
 
     def set_sheet_model(self, sheet_model: SheetDataModel | None) -> None:
         """Switch target sheet model cleanly without retaining stale reference."""

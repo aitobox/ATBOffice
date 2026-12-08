@@ -10,7 +10,6 @@ with Ledger's handlers and implements the smaller commands that had no handler.
 from __future__ import annotations
 
 import re
-from html import escape
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import (
@@ -25,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.calc.references import abs_range_name, parse_cell
+from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
 if TYPE_CHECKING:
@@ -38,7 +37,26 @@ CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 GROUP_REASON = "请先选择多个图形对象再组合（多选功能将在后续版本提供）"
 
-_NAME_RE = re.compile(r"^[A-Za-z_一-鿿\\][A-Za-z0-9_.一-鿿]*$")
+
+def _sections(code: str) -> dict[str, str]:
+    """Split Excel header/footer codes into "L", "C", "R" sections."""
+    if not re.search(r"&[LCR]", code or ""):
+        return {"L": "", "C": code or "", "R": ""}
+    parts = {"L": "", "C": "", "R": ""}
+    for m in re.finditer(r"&([LCR])(.*?)(?=&[LCR]|$)", code, re.S):
+        parts[m.group(1)] = m.group(2)
+    return parts
+
+
+def centre_section(code: str) -> str:
+    return _sections(code)["C"]
+
+
+def with_centre_section(code: str, centre: str) -> str:
+    """``code`` with its centre section replaced (left/right sections kept)."""
+    parts = _sections(code)
+    parts["C"] = centre
+    return "".join(f"&{k}{v}" for k, v in parts.items() if v)
 
 
 class HeaderFooterDialog(QDialog):
@@ -180,48 +198,47 @@ class LedgerCommands:
         self.w.run_cell_edit(mutate, "insert_symbol")
 
     def define_name(self, name: str | None = None) -> bool:
-        """Insert > Name > Define for the current selection."""
-        rect = self._range()
-        ref = abs_range_name({"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3]})
-        sheet_name = self.sheet.name
-        quoted = sheet_name if re.fullmatch(r"\w+", sheet_name) else f"'{sheet_name}'"
-        target = f"{quoted}!{ref}"
+        """Insert > Name > Define: name the selection; without a name, open the dialog."""
+        from atboffice.modules.spreadsheet.models import defined_names
+
         if name is None:
-            name, ok = QInputDialog.getText(
-                self.w,
-                safe_tr("定义名称"),
-                safe_tr("在当前工作簿中的名称(&W)（引用位置：{0}）:").format(target),
+            from atboffice.modules.spreadsheet.dialogs.name_manager_dialog import (
+                run_name_manager,
             )
-            if not ok:
-                return False
-        name = (name or "").strip()
-        if not _NAME_RE.match(name) or parse_cell(name) is not None:
+
+            return run_name_manager(self.view, self.w)
+        name = name.strip()
+        if not defined_names.is_valid_name(name):
             QMessageBox.warning(
                 self.w, safe_tr("定义名称"), safe_tr("输入的名称无效：{0}").format(name)
             )
             return False
-        wb = self.view.workbook
-        xml = wb.extra.get("defined_names") or "<definedNames></definedNames>"
-        xml = re.sub(
-            rf'<definedName\b[^>]*\bname="{re.escape(escape(name))}"[^>]*>.*?</definedName>',
-            "",
-            xml,
-            flags=re.S | re.I,
+        rect = self._range()
+        ref = abs_range_name({"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3]})
+        target = f"{quote_sheet(self.sheet.name)}!{ref}"
+        return bool(
+            self.grid.structural_edit(
+                "define_name",
+                lambda wb: defined_names.set_name(wb, name, target),
+            )
         )
-        entry = f'<definedName name="{escape(name)}">{escape(target)}</definedName>'
-        xml = xml.replace("</definedNames>", entry + "</definedNames>", 1)
-        wb.extra["defined_names"] = xml
-        self.w.set_modified(True)
-        return True
 
     # ---------------------------------------------------------------- View
     def header_footer(self) -> None:
-        data = self.sheet.extra.get("header_footer") or {}
-        dlg = HeaderFooterDialog(data.get("header", ""), data.get("footer", ""), self.w)
+        """View > Header and Footer: the centre sections of the sheet's page setup."""
+        from atboffice.modules.spreadsheet.printing.setup import (
+            get_print_setup,
+            set_print_setup,
+        )
+
+        setup = get_print_setup(self.sheet)
+        dlg = HeaderFooterDialog(centre_section(setup.header), centre_section(setup.footer), self.w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         header, footer = dlg.values()
-        self.sheet.extra["header_footer"] = {"header": header, "footer": footer}
+        setup.header = with_centre_section(setup.header, header)
+        setup.footer = with_centre_section(setup.footer, footer)
+        set_print_setup(self.sheet, setup)
         self.w.set_modified(True)
 
     def zoom_to_selection(self) -> None:
@@ -279,8 +296,11 @@ class LedgerCommands:
         new_cf = dlg.get_conditional_format()
         if existing is not None:
             idx = sheet.conditional_formats.index(existing)
-            sheet.conditional_formats[idx] = new_cf
-        else:
+            if new_cf.rules:
+                sheet.conditional_formats[idx] = new_cf
+            else:  # every condition deleted: the format goes
+                del sheet.conditional_formats[idx]
+        elif new_cf.rules:
             sheet.add_conditional_format(new_cf)
         sheet.extra["cf_dirty"] = True
         sheet.dirty = True
@@ -456,6 +476,24 @@ class LedgerCommands:
         self.w.run_cell_edit(mutate, "paste")
         return True
 
+    def freeze(self, rows: int, cols: int) -> None:
+        """Window > Freeze Panes family: rows/columns above/left stay in view."""
+        grid = self.grid
+        if grid is None or (grid.freeze_rows, grid.freeze_cols) == (rows, cols):
+            return
+        grid.set_freeze_panes(rows, cols)
+        self.sheet.dirty = True
+        self.w.set_modified(True)
+
+    def freeze_panes(self) -> None:
+        """Freeze above and left of the active cell (Excel 2003 toggles it off again)."""
+        grid = self.grid
+        if grid is not None and (grid.freeze_rows or grid.freeze_cols):
+            self.freeze(0, 0)
+            return
+        r, c = self.view.selection.active_cell
+        self.freeze(r, c)
+
     def toggle_split(self) -> None:
         split = self.w.spreadsheet_view.toggle_split()
         act = self.w.action_registry.get_action("windowSplit")
@@ -473,7 +511,7 @@ class LedgerCommands:
             "data_validation": w.data_validation,
             "insert_page_break": self.toggle_page_break,
             "insert_symbol": self.insert_symbol,
-            "insert_shape": lambda: w.insert_shape("rect"),
+            "insert_shape": w.choose_shape,
             "format_font": lambda: self.grid.open_format_cells_dialog(2),
             "format_borders": lambda: self.grid.open_format_cells_dialog(3),
             "selectAll": self.select_all,
@@ -498,6 +536,10 @@ class LedgerCommands:
             "outlineClear": self.outline_clear,
             "importHtml": self.import_html,
             "windowSplit": self.toggle_split,
+            "freezePanes": self.freeze_panes,
+            "freezeTopRow": lambda: self.freeze(1, 0),
+            "freezeFirstCol": lambda: self.freeze(0, 1),
+            "unfreezePanes": lambda: self.freeze(0, 0),
             # Toolbar buttons
             "drawBorder": self.draw_border,
             "draw_ungroup": self.ungroup,

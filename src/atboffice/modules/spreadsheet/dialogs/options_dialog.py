@@ -62,6 +62,47 @@ class LedgerOptionsDialog(QDialog):
         self.custom_lists: list[list[str]] = list(self.options.get("custom_lists", []))
 
         self._init_ui()
+        if self.options:
+            self.set_options(self.options)
+
+    def set_options(self, opts: dict[str, Any]) -> None:
+        """Show ``opts`` (as returned by :meth:`get_options`) in the widgets."""
+        checks = {
+            "show_formula_bar": self.chk_formula_bar,
+            "show_status_bar": self.chk_status_bar,
+            "show_page_breaks": self.chk_page_breaks,
+            "show_formulas": self.chk_formulas,
+            "show_gridlines": self.chk_gridlines,
+            "show_headers": self.chk_row_col_headers,
+            "show_zeros": self.chk_zero_values,
+            "show_tabs": self.chk_sheet_tabs,
+            "iteration": self.chk_iteration,
+            "edit_in_cell": self.chk_edit_in_cell,
+            "drag_and_drop": self.chk_drag_drop,
+            "bg_error_checking": self.chk_bg_error_check,
+            "read_only_recommended": self.chk_read_only_rec,
+            "show_screentips": self.chk_show_screentips,
+        }
+        for key, chk in checks.items():
+            if key in opts:
+                chk.setChecked(bool(opts[key]))
+        if "calc_mode" in opts:
+            manual = opts["calc_mode"] == "manual"
+            self.radio_calc_manual.setChecked(manual)
+            self.radio_calc_auto.setChecked(not manual)
+        if "max_iterations" in opts:
+            self.spin_max_iter.setValue(int(opts["max_iterations"]))
+        if "max_change" in opts:
+            self.spin_max_change.setValue(float(opts["max_change"]))
+        if "sheets_count" in opts:
+            self.spin_sheets_count.setValue(int(opts["sheets_count"]))
+        if opts.get("default_font"):
+            self.combo_std_font.setCurrentText(str(opts["default_font"]))
+        if opts.get("default_size"):
+            self.combo_std_size.setCurrentText(str(opts["default_size"]))
+        if opts.get("username"):
+            self.edit_username.setText(str(opts["username"]))
+        self.custom_lists = [list(cl) for cl in opts.get("custom_lists", [])]
 
     def _init_ui(self) -> None:
         self.setWindowTitle(safe_tr("选项"))

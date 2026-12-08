@@ -18,6 +18,7 @@ from typing import Any
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import cell_name, col_name
+from atboffice.modules.spreadsheet.models import outline
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 from atboffice.modules.spreadsheet.tools.chart_builder import resolve_range
 
@@ -78,21 +79,10 @@ def shift_rows(sheet: Any, at: int, count: int) -> None:
     """
     if count == 0:
         return
-    new_cells: dict[tuple[int, int], CellData] = {}
-    for (r, c), cell in sheet.cells.items():
-        if r >= at:
-            new_cells[(r + count, c)] = cell
-        else:
-            new_cells[(r, c)] = cell
-    sheet.cells = new_cells
-    merges = []
-    for mr1, mc1, mr2, mc2 in sheet.merges:
-        if mr1 >= at:
-            merges.append((mr1 + count, mc1, mr2 + count, mc2))
-        else:
-            merges.append((mr1, mc1, mr2, mc2))
-    sheet.merges = merges
-    sheet.dirty = True
+    from atboffice.modules.spreadsheet.models import structure
+
+    # Whole rows move with everything addressed by them; formulas follow.
+    structure.shift_rows(None, sheet, at, count)
 
 
 AGGREGATES: dict[str, Callable[[list[Any]], Any]] = {
@@ -208,12 +198,17 @@ def apply_subtotals(sheet: Any, rect: Rect, cfg: dict[str, Any]) -> Rect:
             summary_at = out
             out += 1
         write_summary(summary_at, label, start, end)
+        outline.group(sheet, "row", start, end)  # level 2: the group's detail rows
         if cfg.get("page_break"):
             breaks.append(summary_at + 1)
     if grand_at is None:
         grand_at = out
         out += 1
     write_summary(grand_at, safe_tr("总计"), first_data or r1 + 1, last_data or r1 + 1)
+    # Level 1 wraps every group and its summary (not the grand total), as in Excel.
+    lo, hi = (r1 + 1, grand_at - 1) if below else (grand_at + 1, out - 1)
+    if hi >= lo:
+        outline.group(sheet, "row", lo, hi)
     if breaks:
         breaks = breaks[:-1]  # no break after the last group
         sheet.view_state.row_breaks = sorted(set(sheet.view_state.row_breaks) | set(breaks))
@@ -674,3 +669,96 @@ def suggest_fixed_breaks(lines: list[str]) -> list[int]:
         if all(p[pos - 1] == " " for p in padded) and any(p[pos] != " " for p in padded):
             breaks.append(pos)
     return breaks
+
+
+def split_delimited(
+    line: str, delims: list[str], qualifier: str | None = '"', consecutive: bool = False
+) -> list[str]:
+    """Split one line of delimited text (Data > Text to Columns, Text Import).
+
+    Delimiters inside ``qualifier`` quotes are kept; a doubled qualifier is a
+    literal quote. With ``consecutive`` a run of delimiters counts as one.
+    """
+    fields: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    i = 0
+    n = len(line)
+    last_was_delim = False
+    while i < n:
+        ch = line[i]
+        if qualifier and ch == qualifier:
+            if quoted and i + 1 < n and line[i + 1] == qualifier:
+                buf.append(qualifier)
+                i += 2
+                continue
+            quoted = not quoted
+            last_was_delim = False
+            i += 1
+            continue
+        if not quoted and ch in delims:
+            if not (consecutive and last_was_delim):
+                fields.append("".join(buf))
+                buf = []
+            last_was_delim = True
+            i += 1
+            continue
+        buf.append(ch)
+        last_was_delim = False
+        i += 1
+    fields.append("".join(buf))
+    return fields
+
+
+def parse_date_text(text: str, order: str = "YMD") -> int | None:
+    """Serial number of a date written in ``order`` (YMD, MDY or DMY), or None."""
+    import re
+
+    from atboffice.modules.spreadsheet.calc.coercion import date_to_serial
+
+    parts = [p for p in re.split(r"[^0-9]+", str(text).strip()) if p]
+    if len(parts) != 3:
+        return None
+    nums = [int(p) for p in parts]
+    pos = {k: order.upper().index(k) for k in "YMD"}
+    y, m, d = nums[pos["Y"]], nums[pos["M"]], nums[pos["D"]]
+    if y < 100:
+        y += 2000 if y < 30 else 1900  # Excel's two-digit year window
+    if not (1 <= m <= 12 and 1 <= d <= 31):
+        return None
+    serial = date_to_serial(y, m, d)
+    return serial if isinstance(serial, int) else None
+
+
+def remove_duplicates(sheet: Any, rect: Rect, cols: list[int], has_header: bool = True) -> int:
+    """Data > Remove Duplicates: keep the first row of each group of equal ``cols``.
+
+    Only the cells of ``rect`` move (rows below the kept ones shift up inside
+    the range, as in Excel). Returns how many rows were removed.
+    """
+    r1, c1, r2, c2 = rect
+    start = r1 + 1 if has_header else r1
+    seen: set[tuple[Any, ...]] = set()
+    keep: list[int] = []
+    for r in range(start, r2 + 1):
+        key = tuple(
+            str(v).lower() if isinstance(v, str) else v
+            for v in (sheet.get_cell_value(r, c) for c in cols)
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        keep.append(r)
+    removed = (r2 - start + 1) - len(keep)
+    if not removed:
+        return 0
+    rows = {r: {c: sheet.cells.get((r, c)) for c in range(c1, c2 + 1)} for r in keep}
+    for r in range(start, r2 + 1):
+        for c in range(c1, c2 + 1):
+            sheet.cells.pop((r, c), None)
+    for i, r in enumerate(keep):
+        for c, cell in rows[r].items():
+            if cell is not None:
+                sheet.cells[(start + i, c)] = cell
+    sheet.dirty = True
+    return removed

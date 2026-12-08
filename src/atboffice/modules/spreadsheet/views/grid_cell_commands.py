@@ -5,13 +5,18 @@
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import (
     QFontMetrics,
 )
 from PySide6.QtWidgets import (
+    QDialog,
     QInputDialog,
+    QMessageBox,
 )
 
 from atboffice.core.i18n import safe_tr
@@ -21,13 +26,33 @@ from atboffice.modules.spreadsheet.calc.references import (
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
 )
-from atboffice.modules.spreadsheet.models.sheet_model import (
-    CellData,
-)
 from atboffice.modules.spreadsheet.views.autofill import AutoFillEngine
+from atboffice.ui.components.undo_history import entry_label
 
 if TYPE_CHECKING:
     pass
+
+
+def _undoable(action: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Run the decorated grid command as one undo step (marks the document dirty)."""
+
+    def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            with self.undoable_edit(action):
+                return fn(self, *args, **kwargs)
+
+        return wrapper
+
+    return deco
+
+
+def open_url(url: str) -> bool:
+    """Open an external hyperlink target with the system handler."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+
+    return bool(QDesktopServices.openUrl(QUrl.fromUserInput(url)))
 
 
 class GridCellCommandsMixin:
@@ -78,6 +103,7 @@ class GridCellCommandsMixin:
             for (r, c) in affected_coords
         }
         before_sel = self.selection.snapshot()
+        before_merges = list(self.model.merges)
 
         AutoFillEngine.auto_fill(
             self.model,
@@ -94,6 +120,7 @@ class GridCellCommandsMixin:
             for (r, c) in affected_coords
         }
         after_sel = self.selection.snapshot()
+        after_merges = list(self.model.merges)
 
         self._record_entry(
             {
@@ -101,6 +128,8 @@ class GridCellCommandsMixin:
                 "affected_coords": affected_coords,
                 "before_delta_cells": before_delta,
                 "after_delta_cells": after_delta,
+                "before_merges": before_merges,
+                "after_merges": after_merges,
                 "before_sel": before_sel,
                 "after_sel": after_sel,
             }
@@ -112,110 +141,137 @@ class GridCellCommandsMixin:
             self.workbook.recalculate()
         self.viewport().update()
 
-    def insert_selected_cols(self) -> None:
+    def structural_edit(self, action: str, mutate: Callable[[Any], None]) -> bool:
+        """Run ``mutate(workbook)`` (a :mod:`models.structure` edit) as one undo step.
+
+        The whole structural state of every sheet is captured, because formulas
+        on other sheets and defined names move too. Returns False when the edit
+        was refused (it would split a merged range or table).
+        """
+        from atboffice.modules.spreadsheet.models import structure
+
+        wb = self._resolve_workbook()
+        sheets = list(getattr(wb, "sheets", None) or [self.model])
+        if self.model not in sheets:
+            sheets.append(self.model)
+        before = structure.capture(wb, sheets)
+        sel_before = self.selection.snapshot()
+        try:
+            mutate(wb)
+        except structure.StructureError:
+            structure.restore(wb, before)
+            QMessageBox.warning(
+                self,
+                safe_tr("Ledger 电子表格"),
+                safe_tr("无法对合并单元格或表格的一部分进行此操作。"),
+            )
+            return False
+        after = structure.capture(wb, sheets)
+        sel_after = self.selection.snapshot()
+        entry: dict[str, Any] = {"action": action, "sheet": self.model}
+
+        def apply(snap: dict[str, Any], sel: Any) -> None:
+            self._activate_sheet(entry["sheet"])
+            structure.restore(wb, snap)
+            if sel:
+                self.selection.restore_snapshot(sel)
+            self._after_structural_edit()
+
+        self.history.record(
+            entry_label(entry),
+            lambda: apply(before, sel_before),
+            lambda: apply(after, sel_after),
+            data=entry,
+        )
+        self._after_structural_edit()
+        return True
+
+    def _after_structural_edit(self) -> None:
+        self._recalculate_workbook()
+        self.mark_dirty()
+        self._update_scrollbars()
+        self.viewport().update()
+
+    def _recalculate_workbook(self) -> None:
+        wb = self._resolve_workbook()
+        if wb is not None and hasattr(wb, "recalculate"):
+            wb.recalculate()
+        else:
+            self._recalculate()
+
+    def _shift_lines(self, axis: str, insert: bool) -> bool:
+        from atboffice.modules.spreadsheet.models import structure
+
+        key = ("insert" if insert else "delete") + ("Rows" if axis == "r" else "Columns")
+        if self.guard_protect(key):
+            return False
+        pr = self.selection.primary_range
+        lo, hi = (pr.min_r, pr.max_r) if axis == "r" else (pr.min_c, pr.max_c)
+        n = hi - lo + 1
+        fn = structure.shift_rows if axis == "r" else structure.shift_cols
+        action = ("insert_" if insert else "delete_") + ("rows" if axis == "r" else "cols")
+        return self.structural_edit(action, lambda wb: fn(wb, self.model, lo, n if insert else -n))
+
+    def insert_selected_cols(self) -> bool:
         """Insert columns to the left of the current selection."""
-        with self.undoable_edit("insert_cols"):
-            if self.guard_protect("insertColumns"):
-                return
-            pr = self.selection.primary_range
-            c1, c2 = pr.min_c, pr.max_c
-            count = c2 - c1 + 1
-            new_cells: dict[tuple[int, int], CellData] = {}
-            for (r, c), cell in self.model.cells.items():
-                if c >= c1:
-                    new_cells[(r, c + count)] = cell
-                else:
-                    new_cells[(r, c)] = cell
-            self.model.cells = new_cells
-            new_merges: list[tuple[int, int, int, int]] = []
-            for mr1, mc1, mr2, mc2 in self.model.merges:
-                if mc1 >= c1:
-                    new_merges.append((mr1, mc1 + count, mr2, mc2 + count))
-                elif mc2 >= c1:
-                    new_merges.append((mr1, mc1, mr2, mc2 + count))
-                else:
-                    new_merges.append((mr1, mc1, mr2, mc2))
-            self.model.merges = new_merges
-            self.viewport().update()
+        return self._shift_lines("c", True)
 
-    def delete_selected_cols(self) -> None:
+    def delete_selected_cols(self) -> bool:
         """Delete columns in the current selection."""
-        with self.undoable_edit("delete_cols"):
-            if self.guard_protect("deleteColumns"):
-                return
-            pr = self.selection.primary_range
-            c1, c2 = pr.min_c, pr.max_c
-            count = c2 - c1 + 1
-            new_cells: dict[tuple[int, int], CellData] = {}
-            for (r, c), cell in self.model.cells.items():
-                if c1 <= c <= c2:
-                    continue
-                elif c > c2:
-                    new_cells[(r, c - count)] = cell
-                else:
-                    new_cells[(r, c)] = cell
-            self.model.cells = new_cells
-            new_merges: list[tuple[int, int, int, int]] = []
-            for mr1, mc1, mr2, mc2 in self.model.merges:
-                if mc1 > c2:
-                    new_merges.append((mr1, mc1 - count, mr2, mc2 - count))
-                elif mc2 < c1:
-                    new_merges.append((mr1, mc1, mr2, mc2))
-            self.model.merges = new_merges
-            self.viewport().update()
+        return self._shift_lines("c", False)
 
-    def insert_selected_rows(self) -> None:
+    def insert_selected_rows(self) -> bool:
         """Insert rows above the current selection."""
-        with self.undoable_edit("insert_rows"):
-            if self.guard_protect("insertRows"):
-                return
-            pr = self.selection.primary_range
-            r1, r2 = pr.min_r, pr.max_r
-            count = r2 - r1 + 1
-            new_cells: dict[tuple[int, int], CellData] = {}
-            for (r, c), cell in self.model.cells.items():
-                if r >= r1:
-                    new_cells[(r + count, c)] = cell
-                else:
-                    new_cells[(r, c)] = cell
-            self.model.cells = new_cells
-            new_merges: list[tuple[int, int, int, int]] = []
-            for mr1, mc1, mr2, mc2 in self.model.merges:
-                if mr1 >= r1:
-                    new_merges.append((mr1 + count, mc1, mr2 + count, mc2))
-                elif mr2 >= r1:
-                    new_merges.append((mr1, mc1, mr2 + count, mc2))
-                else:
-                    new_merges.append((mr1, mc1, mr2, mc2))
-            self.model.merges = new_merges
-            self.viewport().update()
+        return self._shift_lines("r", True)
 
-    def delete_selected_rows(self) -> None:
+    def delete_selected_rows(self) -> bool:
         """Delete rows in the current selection."""
-        with self.undoable_edit("delete_rows"):
-            if self.guard_protect("deleteRows"):
-                return
-            pr = self.selection.primary_range
-            r1, r2 = pr.min_r, pr.max_r
-            count = r2 - r1 + 1
-            new_cells: dict[tuple[int, int], CellData] = {}
-            for (r, c), cell in self.model.cells.items():
-                if r1 <= r <= r2:
-                    continue
-                elif r > r2:
-                    new_cells[(r - count, c)] = cell
-                else:
-                    new_cells[(r, c)] = cell
-            self.model.cells = new_cells
-            new_merges: list[tuple[int, int, int, int]] = []
-            for mr1, mc1, mr2, mc2 in self.model.merges:
-                if mr1 > r2:
-                    new_merges.append((mr1 - count, mc1, mr2 - count, mc2))
-                elif mr2 < r1:
-                    new_merges.append((mr1, mc1, mr2, mc2))
-            self.model.merges = new_merges
-            self.viewport().update()
+        return self._shift_lines("r", False)
 
+    def shift_selected_cells(self, mode: str) -> bool:
+        """Insert (``down``/``right``) or delete (``up``/``left``) the selected cells."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        insert = mode in ("down", "right")
+        axis = "Columns" if mode in ("left", "right") else "Rows"
+        if self.guard_protect(("insert" if insert else "delete") + axis):
+            return False
+        pr = self.selection.primary_range
+        rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+        action = "insert_cells" if insert else "delete_cells"
+        return self.structural_edit(
+            action, lambda wb: structure.shift_cells(wb, self.model, rect, mode)
+        )
+
+    def insert_cells_dialog(self) -> bool:
+        """Insert > Cells...: ask which way the neighbours move, then insert."""
+        from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+
+        dlg = InsertCellsDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        choice = dlg.get_action()
+        if choice == "row":
+            return self._shift_lines("r", True)
+        if choice == "col":
+            return self._shift_lines("c", True)
+        return self.shift_selected_cells(choice)
+
+    def delete_cells_dialog(self) -> bool:
+        """Edit > Delete...: ask which way the neighbours move, then delete."""
+        from atboffice.modules.writer.dialogs.table_dialogs import DeleteCellsDialog
+
+        dlg = DeleteCellsDialog(self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        choice = dlg.get_action()
+        if choice == "row":
+            return self._shift_lines("r", False)
+        if choice == "col":
+            return self._shift_lines("c", False)
+        return self.shift_selected_cells(choice)
+
+    @_undoable("col_width")
     def set_col_width_dialog(self) -> None:
         """Show dialog to set column width for selected columns."""
         if self.guard_protect("formatColumns"):
@@ -236,6 +292,7 @@ class GridCellCommandsMixin:
             self._update_scrollbars()
             self.viewport().update()
 
+    @_undoable("row_height")
     def set_row_height_dialog(self) -> None:
         """Show dialog to set row height for selected rows."""
         if self.guard_protect("formatRows"):
@@ -256,26 +313,72 @@ class GridCellCommandsMixin:
             self._update_scrollbars()
             self.viewport().update()
 
+    def fit_row_height(self, r: int) -> int:
+        """Height that shows every used cell of row ``r`` with its font and wrapping."""
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QFont
+
+        geo = self.geometry_mapper
+        best = geo.default_row_height
+        for (cr, c), cell in self.model.cells.items():
+            if cr != r:
+                continue
+            text = self.model.get_formatted_text(r, c)
+            if not text:
+                continue
+            font = QFont(cell.font_family or "Arial")
+            font.setPointSizeF(float(cell.font_size or 10))
+            font.setBold(cell.bold)
+            font.setItalic(cell.italic)
+            fm = QFontMetrics(font)
+            if cell.wrap_text:
+                m = self.merge_rect(r, c)
+                c2 = m[3] if m is not None else c
+                width = max(1, geo.col_pos(c2 + 1) - geo.col_pos(c) - 6)
+                h = fm.boundingRect(
+                    QRect(0, 0, width, 100_000), int(Qt.TextFlag.TextWordWrap), text
+                ).height()
+            else:
+                h = fm.lineSpacing() * (text.count("\n") + 1)
+            best = max(best, h + 6)
+        return min(best, 546)  # Excel's 409 pt ceiling
+
+    def autofit_rows(self, rows: list[int], *, only_auto: bool = False) -> bool:
+        """AutoFit ``rows`` as one undo step; ``only_auto`` skips rows given a fixed height."""
+        geo = self.geometry_mapper
+        auto: set[int] = self.model.extra.setdefault("auto_height_rows", set())
+        before: dict[int, int] = {}
+        after: dict[int, int] = {}
+        for r in rows:
+            if only_auto and r in geo.custom_row_heights and r not in auto:
+                continue
+            h = self.fit_row_height(r)
+            if geo.row_size(r) != h:
+                before[r] = geo.row_size(r)
+                after[r] = h
+        if not after:
+            return False
+        for r, h in after.items():
+            geo.set_row_height(r, h)
+            auto.add(r)
+        self._record_entry({"action": "row_resize", "before_sizes": before, "after_sizes": after})
+        self.mark_dirty()
+        self._update_scrollbars()
+        self.viewport().update()
+        return True
+
     def autofit_selected_rows(self) -> None:
-        """Autofit row heights for selected rows based on cell contents."""
+        """Format > Row > AutoFit for the selected rows."""
         if self.guard_protect("formatRows"):
             return
         pr = self.selection.primary_range
-        fm = QFontMetrics(self.font())
-        default_h = 20
-        for r in range(pr.min_r, pr.max_r + 1):
-            max_h = default_h
-            for c in range(min(100, self.selection.max_cols)):
-                cell = self.model.get_cell(r, c)
-                if cell is not None and cell.value is not None and str(cell.value) != "":
-                    lines = str(cell.value).split("\n")
-                    needed_h = max(default_h, len(lines) * (fm.height() + 4) + 4)
-                    if needed_h > max_h:
-                        max_h = min(needed_h, 409)
-            self.geometry_mapper.set_row_height(r, max_h)
-        self._update_scrollbars()
-        self.viewport().update()
+        used = {r for (r, _c) in self.model.cells}
+        rows = [r for r in range(pr.min_r, pr.max_r + 1) if r in used]
+        if pr.max_r - pr.min_r < 10_000:
+            rows = list(range(pr.min_r, pr.max_r + 1))
+        self.autofit_rows(rows)
 
+    @_undoable("col_width")
     def autofit_selected_cols(self) -> None:
         """Autofit column widths for selected columns based on cell contents."""
         if self.guard_protect("formatColumns"):
@@ -296,6 +399,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("col_width")
     def set_standard_col_width_dialog(self) -> None:
         """Show dialog to set standard column width."""
         if self.guard_protect("formatColumns"):
@@ -316,6 +420,7 @@ class GridCellCommandsMixin:
             self._update_scrollbars()
             self.viewport().update()
 
+    @_undoable("format")
     def hide_selected_cols(self) -> None:
         """Hide columns in current selection."""
         if self.guard_protect("formatColumns"):
@@ -326,6 +431,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def unhide_selected_cols(self) -> None:
         """Unhide columns in and around current selection."""
         if self.guard_protect("formatColumns"):
@@ -338,6 +444,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def hide_selected_rows(self) -> None:
         """Hide rows in current selection."""
         if self.guard_protect("formatRows"):
@@ -348,6 +455,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def unhide_selected_rows(self) -> None:
         """Unhide rows in and around current selection."""
         if self.guard_protect("formatRows"):
@@ -360,41 +468,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
-    def insert_cells_dialog(self) -> None:
-        """Insert cells shifting down in current column span."""
-        if self.guard_protect("insertRows"):
-            return
-        pr = self.selection.primary_range
-        count = pr.max_r - pr.min_r + 1
-        new_cells: dict[tuple[int, int], CellData] = {}
-        for (r, c), cell in self.model.cells.items():
-            if pr.min_c <= c <= pr.max_c and r >= pr.min_r:
-                new_cells[(r + count, c)] = cell
-            else:
-                new_cells[(r, c)] = cell
-        self.model.cells = new_cells
-        self.viewport().update()
-
-    def delete_cells_dialog(self) -> None:
-        """Delete cells shifting up in current column span."""
-        if self.guard_protect("deleteRows"):
-            return
-        pr = self.selection.primary_range
-        count = pr.max_r - pr.min_r + 1
-        new_cells: dict[tuple[int, int], CellData] = {}
-        for (r, c), cell in self.model.cells.items():
-            if pr.min_c <= c <= pr.max_c:
-                if pr.min_r <= r <= pr.max_r:
-                    continue
-                elif r > pr.max_r:
-                    new_cells[(r - count, c)] = cell
-                else:
-                    new_cells[(r, c)] = cell
-            else:
-                new_cells[(r, c)] = cell
-        self.model.cells = new_cells
-        self.viewport().update()
-
+    @_undoable("comment")
     def insert_comment(self, r: int, c: int) -> None:
         """Insert a comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -406,6 +480,7 @@ class GridCellCommandsMixin:
             self.model.set_comment(r, c, text, visible=True)
             self.viewport().update()
 
+    @_undoable("comment")
     def edit_comment(self, r: int, c: int) -> None:
         """Edit existing comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -419,6 +494,7 @@ class GridCellCommandsMixin:
             self.model.set_comment(r, c, text, visible=True)
             self.viewport().update()
 
+    @_undoable("comment")
     def delete_comment(self, r: int, c: int) -> None:
         """Delete comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -426,6 +502,7 @@ class GridCellCommandsMixin:
         self.model.delete_comment(r, c)
         self.viewport().update()
 
+    @_undoable("comment")
     def toggle_comment_visibility(self, r: int, c: int) -> None:
         """Toggle comment visibility on cell (r, c)."""
         cm = self.model.get_comment(r, c)
@@ -446,6 +523,7 @@ class GridCellCommandsMixin:
                 return True
         return False
 
+    @_undoable("hyperlink")
     def insert_hyperlink(self, r: int, c: int) -> None:
         """Insert hyperlink into cell (r, c)."""
         win = self.window()
@@ -462,25 +540,63 @@ class GridCellCommandsMixin:
         """Edit hyperlink in cell (r, c)."""
         self.insert_hyperlink(r, c)
 
-    def open_hyperlink(self, r: int, c: int) -> None:
-        """Open hyperlink in cell (r, c)."""
-        links = getattr(self.model, "links", [])
-
+    def link_at(self, r: int, c: int) -> dict[str, Any] | None:
+        """The hyperlink of cell (r, c), if any."""
         cname = cell_name(r, c)
-        target = None
-        for link_item in links:
+        for link_item in getattr(self.model, "links", []):
             if isinstance(link_item, dict) and (
                 link_item.get("ref") == cname
                 or (link_item.get("r") == r and link_item.get("c") == c)
             ):
-                target = link_item.get("target")
-                break
+                return link_item
+        return None
+
+    def open_hyperlink(self, r: int, c: int) -> bool:
+        """Follow the hyperlink of cell (r, c): a web/file target or a place in the workbook."""
+        link = self.link_at(r, c)
+        if link is None:
+            return False
+        target = str(link.get("target") or "")
+        location = str(link.get("location") or "")
+        if target.startswith("#") and not location:
+            target, location = "", target[1:]
         if target:
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
+            return open_url(target)
+        if location:
+            return self.go_to_location(location)
+        return False
 
-            QDesktopServices.openUrl(QUrl(target))
+    def go_to_location(self, location: str) -> bool:
+        """Select a ``Sheet!A1`` / ``'My Sheet'!B2:C4`` / defined-name location."""
+        from atboffice.modules.spreadsheet.calc.references import parse_range
+        from atboffice.modules.spreadsheet.models import defined_names
+        from atboffice.modules.spreadsheet.tools.chart_builder import split_sheet_ref
 
+        wb = self._resolve_workbook()
+        sheet_name, local = split_sheet_ref(location)
+        rng = parse_range(local) if local else None
+        if rng is None and wb is not None:
+            dn = defined_names.lookup(wb, local, self.model.name)
+            target = defined_names.target_range(dn) if dn is not None else None
+            if target is None:
+                return False
+            sheet_name = target[0] or sheet_name
+            rng = {"r1": target[1], "c1": target[2], "r2": target[3], "c2": target[4]}
+        if rng is None:
+            return False
+        if sheet_name and wb is not None and sheet_name.lower() != self.model.name.lower():
+            sheet = wb.get_sheet_by_name(sheet_name)
+            if sheet is None:
+                return False
+            wb.set_active_sheet_index(wb.sheet_index(sheet))
+        self.selection.select_cell(rng["r1"], rng["c1"])
+        if (rng["r2"], rng["c2"]) != (rng["r1"], rng["c1"]):
+            self.selection.extend_to(rng["r2"], rng["c2"])
+        self.reveal(rng["r1"], rng["c1"])
+        self.viewport().update()
+        return True
+
+    @_undoable("hyperlink")
     def remove_hyperlink(self, r: int, c: int) -> None:
         """Remove hyperlink from cell (r, c)."""
         links = getattr(self.model, "links", [])
@@ -501,9 +617,10 @@ class GridCellCommandsMixin:
 
     def open_format_object_dialog(self, obj: Any) -> None:
         """Open formatting dialog for the selected floating object."""
-        win = self.window()
-        if hasattr(win, "format_object"):
-            win.format_object()
+        if self.object_layer is not None:
+            if obj is not None:
+                self.object_layer.select_object(obj)
+            self.object_layer.open_format_dialog(obj)
 
     def open_format_cells_dialog(self, initial_tab: int = 0) -> None:
         """Open the classic 6-tab Format Cells dialog for the active selection."""
@@ -511,6 +628,8 @@ class GridCellCommandsMixin:
             FormatCellsDialog,
         )
 
+        if self.guard_protect("formatCells", cell_edit=True):
+            return
         r, c = self.selection.active_cell
         target = self.model.get_cell(r, c)
         dlg = FormatCellsDialog(
@@ -520,7 +639,23 @@ class GridCellCommandsMixin:
             initial_tab=initial_tab,
             parent=self,
         )
-        if dlg.exec():
+        pr = self.selection.primary_range
+        with self.undoable_edit("format", scope="selection"):
+            accepted = dlg.exec()
+            if accepted:
+                # Wrapped text grows rows that have no fixed height.
+                rows = sorted(
+                    {
+                        r
+                        for (r, c), cell in self.model.cells.items()
+                        if cell.wrap_text
+                        and pr.min_r <= r <= pr.max_r
+                        and pr.min_c <= c <= pr.max_c
+                    }
+                )
+                if rows:
+                    self.autofit_rows(rows, only_auto=True)
+        if accepted:
             self.viewport().update()
             # If top-level window has set_modified, flag it
             top = self.window()

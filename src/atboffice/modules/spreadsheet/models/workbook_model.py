@@ -239,4 +239,9 @@ class WorkbookModel(QObject):
         from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
 
         graph = DependencyGraph()
-        return graph.recalculate(self)
+        result = graph.recalculate(self)
+        # Charts drawn from cell ranges follow the new values.
+        from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
+
+        sync_range_charts(self)
+        return result

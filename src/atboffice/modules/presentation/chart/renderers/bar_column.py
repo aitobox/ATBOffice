@@ -9,7 +9,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
-from atboffice.modules.presentation.chart.renderers.common import get_series_color
+from atboffice.modules.presentation.chart.renderers.common import get_series_color, label_text
 from atboffice.modules.presentation.chart.renderers.three_d import draw_box, is_deep
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
@@ -129,7 +129,11 @@ def draw_columns(
 
                 _paint_bar(painter, bar_rect, col, dep)
                 if chart.labels and bar_rect.height() > 12:
-                    lbl_text = f"{v:.1f}%" if is_pct else format_val(v)
+                    lbl_text = (
+                        label_text(chart, s, ci, v)
+                        if chart.lbl_kind not in ("", "value")
+                        else (f"{v:.1f}%" if is_pct else format_val(v))
+                    )
                     painter.setPen(QPen(QColor("#FFFFFF")))
                     painter.drawText(bar_rect, int(Qt.AlignmentFlag.AlignCenter), lbl_text)
         return
@@ -162,7 +166,7 @@ def draw_columns(
             painter.drawText(
                 QRectF(bar_rect.left() - 10, lbl_y, bar_w + 20, 12),
                 int(Qt.AlignmentFlag.AlignCenter),
-                format_val(v),
+                label_text(chart, s, ci, v),
             )
 
 

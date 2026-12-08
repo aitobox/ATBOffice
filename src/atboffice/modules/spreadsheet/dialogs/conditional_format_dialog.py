@@ -64,6 +64,31 @@ if TYPE_CHECKING:
     pass
 
 
+_EDITABLE_KINDS = {
+    KIND_CELL_IS,
+    KIND_FORMULA,
+    KIND_SCALE2,
+    KIND_SCALE3,
+    KIND_DATA_BAR,
+    KIND_ICON_SET,
+}
+_RULE_LABELS = {
+    "duplicateValues": "重复值",
+    "uniqueValues": "唯一值",
+    "top10": "前 10 项",
+    "aboveAverage": "高于平均值",
+    "containsText": "包含文本",
+    "notContainsText": "不包含文本",
+    "beginsWith": "开头是",
+    "endsWith": "结尾是",
+    "containsBlanks": "空值",
+    "notContainsBlanks": "无空值",
+    "containsErrors": "错误",
+    "notContainsErrors": "无错误",
+    "timePeriod": "发生日期",
+}
+
+
 class ConditionRow(QGroupBox):
     """Single condition rule row in classic Excel 2003 style."""
 
@@ -77,6 +102,9 @@ class ConditionRow(QGroupBox):
         self._loaded_cfvos: list[CFVO] | None = None
         self._loaded_data_bar: DataBarRule | None = None
         self._loaded_icon_set: IconSetRule | None = None
+        # The rule as loaded: kept whole so fields this row cannot edit survive
+        # (duplicate/unique, top 10, above average, text rules, stop if true...).
+        self._loaded_rule: CFRule | None = None
 
         self.setTitle(safe_tr("Condition {0}").format(index + 1))
         layout = QVBoxLayout(self)
@@ -148,6 +176,8 @@ class ConditionRow(QGroupBox):
         bottom_layout.addWidget(self.preview_label)
         bottom_layout.addWidget(self.preview_box)
         bottom_layout.addStretch()
+        self.chk_stop = QCheckBox(safe_tr("如果为真则停止(&S)"), self)
+        bottom_layout.addWidget(self.chk_stop)
         bottom_layout.addWidget(self.btn_format)
         layout.addLayout(bottom_layout)
 
@@ -238,6 +268,22 @@ class ConditionRow(QGroupBox):
         self.preview_box.setStyleSheet(style)
 
     def to_rule(self, priority: int = 1) -> CFRule:
+        """The rule as edited; a loaded rule of a kind this row cannot edit is kept as is."""
+        import copy as _copy
+
+        kind = self.combo_type.currentData()
+        loaded = self._loaded_rule
+        if loaded is not None and kind not in _EDITABLE_KINDS and kind == loaded.type:
+            rule = _copy.deepcopy(loaded)
+            rule.bg_color, rule.fg_color = self.bg_color, self.fg_color
+            rule.bold, rule.italic = self.bold, self.italic
+        else:
+            rule = self._build_rule(priority)
+        rule.priority = priority
+        rule.stop_if_true = self.chk_stop.isChecked()
+        return rule
+
+    def _build_rule(self, priority: int = 1) -> CFRule:
         kind = self.combo_type.currentData()
         if kind in (KIND_SCALE2, KIND_SCALE3):
             stops = self._scale_stops()
@@ -327,6 +373,12 @@ class ConditionRow(QGroupBox):
 
     def load_rule(self, rule: CFRule) -> None:
         kind = rule.type
+        self._loaded_rule = rule
+        self.chk_stop.setChecked(bool(rule.stop_if_true))
+        if kind not in _EDITABLE_KINDS and rule.color_scale is None and rule.data_bar is None:
+            if rule.icon_set is None and self.combo_type.findData(kind) < 0:
+                # Shown by name; its settings are kept unchanged.
+                self.combo_type.addItem(safe_tr(_RULE_LABELS.get(kind, kind)), kind)
         self._loaded_cfvos = None
         self._loaded_data_bar = None
         self._loaded_icon_set = None
@@ -502,30 +554,27 @@ class ConditionalFormatDialog(QDialog):
         self.main_layout.addLayout(btn_layout)
 
         if existing_cf and existing_cf.rules:
-            for rule in existing_cf.rules[:3]:
+            for rule in existing_cf.rules:
                 row = self._add_row()
                 row.load_rule(rule)
         else:
             self._add_row()
 
     def _add_row(self) -> ConditionRow:
-        if len(self.rows) >= 3:
-            return self.rows[-1]
         row = ConditionRow(len(self.rows), self)
         self.rows.append(row)
         self.rows_layout.addWidget(row)
-        self.btn_add.setEnabled(len(self.rows) < 3)
-        self.btn_delete.setEnabled(len(self.rows) > 1)
+        self.btn_delete.setEnabled(True)
         return row
 
     def _delete_last_row(self) -> None:
-        if len(self.rows) <= 1:
+        """Delete the last condition; deleting every one removes the format."""
+        if not self.rows:
             return
         row = self.rows.pop()
         self.rows_layout.removeWidget(row)
         row.deleteLater()
-        self.btn_add.setEnabled(len(self.rows) < 3)
-        self.btn_delete.setEnabled(len(self.rows) > 1)
+        self.btn_delete.setEnabled(bool(self.rows))
 
     def get_conditional_format(self) -> ConditionalFormat:
         rules = [row.to_rule(priority=idx + 1) for idx, row in enumerate(self.rows)]
