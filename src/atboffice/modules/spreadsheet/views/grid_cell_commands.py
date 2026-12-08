@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +31,20 @@ from atboffice.ui.components.undo_history import entry_label
 
 if TYPE_CHECKING:
     pass
+
+
+def _undoable(action: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Run the decorated grid command as one undo step (marks the document dirty)."""
+
+    def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            with self.undoable_edit(action):
+                return fn(self, *args, **kwargs)
+
+        return wrapper
+
+    return deco
 
 
 def open_url(url: str) -> bool:
@@ -256,6 +271,7 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", False)
         return self.shift_selected_cells(choice)
 
+    @_undoable("col_width")
     def set_col_width_dialog(self) -> None:
         """Show dialog to set column width for selected columns."""
         if self.guard_protect("formatColumns"):
@@ -276,6 +292,7 @@ class GridCellCommandsMixin:
             self._update_scrollbars()
             self.viewport().update()
 
+    @_undoable("row_height")
     def set_row_height_dialog(self) -> None:
         """Show dialog to set row height for selected rows."""
         if self.guard_protect("formatRows"):
@@ -361,6 +378,7 @@ class GridCellCommandsMixin:
             rows = list(range(pr.min_r, pr.max_r + 1))
         self.autofit_rows(rows)
 
+    @_undoable("col_width")
     def autofit_selected_cols(self) -> None:
         """Autofit column widths for selected columns based on cell contents."""
         if self.guard_protect("formatColumns"):
@@ -381,6 +399,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("col_width")
     def set_standard_col_width_dialog(self) -> None:
         """Show dialog to set standard column width."""
         if self.guard_protect("formatColumns"):
@@ -401,6 +420,7 @@ class GridCellCommandsMixin:
             self._update_scrollbars()
             self.viewport().update()
 
+    @_undoable("format")
     def hide_selected_cols(self) -> None:
         """Hide columns in current selection."""
         if self.guard_protect("formatColumns"):
@@ -411,6 +431,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def unhide_selected_cols(self) -> None:
         """Unhide columns in and around current selection."""
         if self.guard_protect("formatColumns"):
@@ -423,6 +444,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def hide_selected_rows(self) -> None:
         """Hide rows in current selection."""
         if self.guard_protect("formatRows"):
@@ -433,6 +455,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("format")
     def unhide_selected_rows(self) -> None:
         """Unhide rows in and around current selection."""
         if self.guard_protect("formatRows"):
@@ -445,6 +468,7 @@ class GridCellCommandsMixin:
         self._update_scrollbars()
         self.viewport().update()
 
+    @_undoable("comment")
     def insert_comment(self, r: int, c: int) -> None:
         """Insert a comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -456,6 +480,7 @@ class GridCellCommandsMixin:
             self.model.set_comment(r, c, text, visible=True)
             self.viewport().update()
 
+    @_undoable("comment")
     def edit_comment(self, r: int, c: int) -> None:
         """Edit existing comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -469,6 +494,7 @@ class GridCellCommandsMixin:
             self.model.set_comment(r, c, text, visible=True)
             self.viewport().update()
 
+    @_undoable("comment")
     def delete_comment(self, r: int, c: int) -> None:
         """Delete comment on cell (r, c)."""
         if self.guard_protect(cell_edit=True):
@@ -476,6 +502,7 @@ class GridCellCommandsMixin:
         self.model.delete_comment(r, c)
         self.viewport().update()
 
+    @_undoable("comment")
     def toggle_comment_visibility(self, r: int, c: int) -> None:
         """Toggle comment visibility on cell (r, c)."""
         cm = self.model.get_comment(r, c)
@@ -496,6 +523,7 @@ class GridCellCommandsMixin:
                 return True
         return False
 
+    @_undoable("hyperlink")
     def insert_hyperlink(self, r: int, c: int) -> None:
         """Insert hyperlink into cell (r, c)."""
         win = self.window()
@@ -568,6 +596,7 @@ class GridCellCommandsMixin:
         self.viewport().update()
         return True
 
+    @_undoable("hyperlink")
     def remove_hyperlink(self, r: int, c: int) -> None:
         """Remove hyperlink from cell (r, c)."""
         links = getattr(self.model, "links", [])

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ from atboffice.ui.shell.ledger_toolbars import (
     retranslate_ledger_toolbars,
 )
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+
+logger = logging.getLogger(__name__)
 
 
 class LedgerWindow(
@@ -868,8 +871,53 @@ class LedgerWindow(
         """Open Excel 2003 classic Ledger Options dialog."""
         from atboffice.modules.spreadsheet.dialogs.options_dialog import LedgerOptionsDialog
 
-        dlg = LedgerOptionsDialog(parent=self)
-        dlg.exec()
+        dlg = LedgerOptionsDialog(initial_options=self.ledger_options(), parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        opts = dlg.get_options()
+        import json
+
+        from atboffice.core.settings import get_app_settings
+
+        get_app_settings().set_value("ledger/options", json.dumps(opts))
+        self.apply_ledger_options(opts)
+
+    def ledger_options(self) -> dict[str, Any]:
+        """Tools > Options as last saved, with the window's current view state."""
+        import json
+
+        from atboffice.core.settings import get_app_settings
+
+        try:
+            saved = json.loads(get_app_settings().get_value("ledger/options", "") or "{}")
+        except (TypeError, ValueError):
+            logger.exception("Unreadable Ledger options; using defaults")
+            saved = {}
+        view = self.spreadsheet_view
+        saved.update(
+            {
+                "show_formula_bar": view.formula_bar.isVisibleTo(self) or not self.isVisible(),
+                "show_status_bar": self.statusBar().isVisibleTo(self) or not self.isVisible(),
+                "show_gridlines": bool(getattr(view.grid, "show_grid_lines", True)),
+                "show_tabs": not view.sheet_tab_bar.isHidden(),
+            }
+        )
+        return saved
+
+    def apply_ledger_options(self, opts: dict[str, Any]) -> None:
+        """Apply the View options of Tools > Options to this window."""
+        view = self.spreadsheet_view
+        view.formula_bar.setVisible(bool(opts.get("show_formula_bar", True)))
+        self.statusBar().setVisible(bool(opts.get("show_status_bar", True)))
+        view.sheet_tab_bar.setVisible(bool(opts.get("show_tabs", True)))
+        # Gridlines are a setting of the active sheet (saved as showGridLines).
+        vs = getattr(view.model, "view_state", None)
+        show = bool(opts.get("show_gridlines", True))
+        if vs is not None and vs.show_grid_lines != show:
+            vs.show_grid_lines = show
+            view.model.dirty = True
+            self.set_modified(True)
+        view.grid.viewport().update()
 
     def print_workbook(self) -> None:
         """File > Print > Entire workbook: every sheet, in tab order, as one job."""

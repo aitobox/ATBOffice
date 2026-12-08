@@ -312,6 +312,12 @@ class LedgerAuditingMixin:
 
     def watch_window(self) -> None:
         """Open or activate watch window for inspecting formula values."""
+        current = getattr(self.spreadsheet_view, "workbook", None)
+        if self._watch_window is not None and self._watch_window.workbook is not current:
+            # Another document is loaded in this window: watch the new workbook.
+            self._watch_window.workbook = current
+            if getattr(self, "current_file_path", None):
+                self._watch_window.book_name = self.current_file_path.name
         if self._watch_window is None:
             from atboffice.modules.spreadsheet.dialogs.watch_window_dialog import (
                 WatchWindowDialog,

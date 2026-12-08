@@ -459,6 +459,22 @@ class SpreadsheetView(QWidget):
         self.formula_bar.name_box.setText(dn.name)
         return True
 
+    # View > Zoom steps, as in Excel 2003's zoom list.
+    ZOOM_STEPS = (0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
+
+    def zoom_in(self) -> None:
+        """Next larger zoom step (status bar and ribbon follow grid.zoom_changed)."""
+        z = self.grid.zoom
+        self.grid.set_zoom(next((s for s in self.ZOOM_STEPS if s > z + 1e-6), self.ZOOM_STEPS[-1]))
+
+    def zoom_out(self) -> None:
+        z = self.grid.zoom
+        smaller = [s for s in self.ZOOM_STEPS if s < z - 1e-6]
+        self.grid.set_zoom(smaller[-1] if smaller else self.ZOOM_STEPS[0])
+
+    def zoom_reset(self) -> None:
+        self.grid.set_zoom(1.0)
+
     def retranslate_ui(self) -> None:
         """Retranslate all UI strings in this view."""
         self.formula_bar.retranslate_ui()

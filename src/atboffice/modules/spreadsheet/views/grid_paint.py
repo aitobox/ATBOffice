@@ -1116,23 +1116,15 @@ class GridPaintMixin:
         col_w = item_rect.width()
         row_h = item_rect.height()
 
+        x1, y1, x2, y2 = col_x, row_y, col_x + col_w, row_y + row_h
         painter.save()
-        if b_top and b_top.style != "none":
-            col = QColor(b_top.color) if b_top.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_top.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y, col_x + col_w, row_y)
-        if b_bottom and b_bottom.style != "none":
-            col = QColor(b_bottom.color) if b_bottom.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_bottom.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y + row_h, col_x + col_w, row_y + row_h)
-        if b_left and b_left.style != "none":
-            col = QColor(b_left.color) if b_left.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_left.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y, col_x, row_y + row_h)
-        if b_right and b_right.style != "none":
-            col = QColor(b_right.color) if b_right.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_right.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x + col_w, row_y, col_x + col_w, row_y + row_h)
+        _draw_border_line(painter, b_top, x1, y1, x2, y1, True)
+        _draw_border_line(painter, b_bottom, x1, y2, x2, y2, True)
+        _draw_border_line(painter, b_left, x1, y1, x1, y2, False)
+        _draw_border_line(painter, b_right, x2, y1, x2, y2, False)
+        if cell is not None:
+            _draw_border_line(painter, cell.border_diag_down, x1, y1, x2, y2, None)
+            _draw_border_line(painter, cell.border_diag_up, x1, y2, x2, y1, None)
         painter.restore()
 
     def _paint_cell_item_text(
@@ -1229,6 +1221,13 @@ class GridPaintMixin:
         font.setBold(is_bold)
         font.setItalic(is_italic)
         font.setUnderline(cell.underline)
+        font.setStrikeOut(bool(cell.strike))
+        # Superscript / subscript: smaller text raised or lowered by a third.
+        vert_shift = 0.0
+        if cell.vert_align in ("superscript", "subscript") and font.pointSizeF() > 0:
+            full = font.pointSizeF()
+            font.setPointSizeF(max(1.0, full * 0.65))
+            vert_shift = full * (-0.33 if cell.vert_align == "superscript" else 0.25)
         cell_fm = self._fm(font)
 
         fmt_res = self._format_cell_for_paint(cell, disp_val, cell_fm, col_w)
@@ -1363,7 +1362,7 @@ class GridPaintMixin:
             painter.drawText(scaled_rect, align_flag, text)
             painter.restore()
         else:
-            painter.drawText(text_rect, align_flag, text)
+            painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
 
     def _paint_offscreen_overflow(
@@ -1608,3 +1607,46 @@ class GridPaintMixin:
                 curr_x += run_w
 
         painter.restore()
+
+
+# Excel border style -> (pen width, Qt pen style)
+_BORDER_PENS: dict[str, tuple[float, Qt.PenStyle]] = {
+    "thin": (1, Qt.PenStyle.SolidLine),
+    "hair": (1, Qt.PenStyle.DotLine),
+    "dotted": (1, Qt.PenStyle.DotLine),
+    "dashed": (1, Qt.PenStyle.DashLine),
+    "dashDot": (1, Qt.PenStyle.DashDotLine),
+    "dashDotDot": (1, Qt.PenStyle.DashDotDotLine),
+    "medium": (2, Qt.PenStyle.SolidLine),
+    "mediumDashed": (2, Qt.PenStyle.DashLine),
+    "mediumDashDot": (2, Qt.PenStyle.DashDotLine),
+    "mediumDashDotDot": (2, Qt.PenStyle.DashDotDotLine),
+    "slantDashDot": (2, Qt.PenStyle.DashDotLine),
+    "thick": (3, Qt.PenStyle.SolidLine),
+}
+
+
+def _draw_border_line(
+    painter: QPainter,
+    border: Any,
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    horizontal: bool | None,
+) -> None:
+    """One cell edge in its Excel line style; ``double`` draws two thin lines."""
+    if border is None or not border.style or border.style == "none":
+        return
+    col = QColor(border.color) if border.color else QColor(Qt.GlobalColor.black)
+    if border.style == "double" and horizontal is not None:
+        painter.setPen(QPen(col, 1))
+        dx, dy = (0, 1) if horizontal else (1, 0)
+        painter.drawLine(x1 - dx, y1 - dy, x2 - dx, y2 - dy)
+        painter.drawLine(x1 + dx, y1 + dy, x2 + dx, y2 + dy)
+        return
+    width, style = _BORDER_PENS.get(border.style, (1, Qt.PenStyle.SolidLine))
+    pen = QPen(col, width)
+    pen.setStyle(style)
+    painter.setPen(pen)
+    painter.drawLine(x1, y1, x2, y2)

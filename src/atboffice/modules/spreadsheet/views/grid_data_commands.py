@@ -385,10 +385,15 @@ class GridDataMixin:
             menu.exec(self._global_pos(rect.bottomLeft()))
 
     def add_watch(self, r: int, c: int) -> None:
-        """Add cell to Watch Window dialog."""
+        """Context menu > Add Watch: open the Watch Window with this cell in it."""
         win = self.window()
-        if hasattr(win, "show_watch_window"):
-            win.show_watch_window(True)
+        if not hasattr(win, "watch_window"):
+            return
+        win.watch_window()
+        dlg = getattr(win, "_watch_window", None)
+        if dlg is not None:
+            dlg.add_watch(self.model.name, r, c)
+            dlg.refresh_watches()
 
     def _update_filter_status(self, af: Any) -> None:
         """Calculate visible vs total records and show in status bar."""

@@ -1637,8 +1637,16 @@ def _page_setup(sheet: Any) -> Any:
     return get_print_setup(sheet)
 
 
+def _tab_color_xml(sheet: Any) -> str:
+    color = (getattr(sheet, "extra", {}) or {}).get("tab_color")
+    return f'<tabColor rgb="FF{_hex6(color, "FFFFFF")}"/>' if color else ""
+
+
 def _sheet_pr_xml(sheet: Any) -> str:
-    return '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if _page_setup(sheet).fit_to else ""
+    inner = _tab_color_xml(sheet)
+    if _page_setup(sheet).fit_to:
+        inner += '<pageSetUpPr fitToPage="1"/>'
+    return f"<sheetPr>{inner}</sheetPr>" if inner else ""
 
 
 def _page_setup_block_xml(sheet: Any) -> str:
@@ -2672,6 +2680,19 @@ def _splice_dirty_worksheet_extras(
     """Update views, columns, protection, autofilter, and hyperlinks on a modified source sheet."""
     root = parse_lxml(ws_bytes)
     ns = namespace_of(root)
+    extra = sheet.extra
+    if extra.get("tab_color") != extra.get("tab_color_loaded"):
+        pr = find_local(root, "sheetPr")
+        if pr is None:
+            pr = LET.Element(f"{{{ns}}}sheetPr" if ns else "sheetPr")
+            root.insert(0, pr)
+        old_tc = find_local(pr, "tabColor")
+        if old_tc is not None:
+            pr.remove(old_tc)
+        if extra.get("tab_color"):
+            tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
+            tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
+            pr.insert(0, tc)  # tabColor is sheetPr's first child
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)

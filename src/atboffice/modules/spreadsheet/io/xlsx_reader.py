@@ -1025,6 +1025,10 @@ def _parse_worksheet(
 
     # 0. Sheet properties & Protection
     spr = _find_child(root, "sheetPr")
+    tab_rgb = _attr(_find_child(spr, "tabColor"), "rgb") if spr is not None else None
+    if tab_rgb and len(tab_rgb) >= 6:
+        sheet.extra["tab_color"] = "#" + tab_rgb[-6:].upper()
+        sheet.extra["tab_color_loaded"] = sheet.extra["tab_color"]
     if spr is not None:
         c_name = _attr(spr, "codeName")
         if c_name:

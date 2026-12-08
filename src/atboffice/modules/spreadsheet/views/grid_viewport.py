@@ -1430,6 +1430,7 @@ class GridViewport(
             "before_data_validations": copy.deepcopy(model.data_validations),
             "before_conditional_formats": copy.deepcopy(model.conditional_formats),
             "before_row_heights": dict(model.geometry.custom_row_heights),
+            "before_geometry": _geometry_state(model.geometry),
             "before_sel": self.selection.snapshot(),
         }
 
@@ -1457,6 +1458,7 @@ class GridViewport(
             ("data_validations", copy.deepcopy(model.data_validations)),
             ("conditional_formats", copy.deepcopy(model.conditional_formats)),
             ("row_heights", dict(model.geometry.custom_row_heights)),
+            ("geometry", _geometry_state(model.geometry)),
         ):
             was = before_state.get(f"before_{key}")
             if was is not None and was != now:
@@ -1494,6 +1496,7 @@ class GridViewport(
                 "data_validations",
                 "conditional_formats",
                 "row_heights",
+                "geometry",
             ):
                 if entry.get(f"before_{key}") == entry.get(f"after_{key}"):
                     entry.pop(f"before_{key}", None)
@@ -1625,6 +1628,14 @@ class GridViewport(
         for key in ("data_validations", "conditional_formats"):
             if f"{side}_{key}" in cmd:
                 setattr(self.model, key, copy.deepcopy(cmd[f"{side}_{key}"]))
+        if f"{side}_geometry" in cmd:
+            widths, default_w, hidden_r, hidden_c = cmd[f"{side}_geometry"]
+            geo = self.model.geometry
+            geo.custom_col_widths = dict(widths)
+            geo.default_col_width = default_w
+            geo.hidden_rows = set(hidden_r)
+            geo.hidden_cols = set(hidden_c)
+            self._update_scrollbars()
         if f"{side}_row_heights" in cmd:
             self.model.geometry.custom_row_heights = dict(cmd[f"{side}_row_heights"])
             self._update_scrollbars()
@@ -1645,3 +1656,13 @@ class GridViewport(
             self._recalculate()
         self.mark_dirty()
         self.viewport().update()
+
+
+def _geometry_state(geo: Any) -> tuple[dict[int, int], int, frozenset[int], frozenset[int]]:
+    """Column widths, standard width and hidden rows/columns, for undo."""
+    return (
+        dict(geo.custom_col_widths),
+        geo.default_col_width,
+        frozenset(geo.hidden_rows),
+        frozenset(geo.hidden_cols),
+    )
