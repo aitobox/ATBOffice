@@ -441,6 +441,9 @@ class LecternCommands:
     def apply_shadow(self, key: str) -> None:
         self._styled(shape_styles.apply_shadow, key, safe_tr("已应用阴影样式"))
 
+    def apply_draw_weight(self, points: float) -> None:
+        self._styled(shape_styles.apply_line_weight, points, safe_tr("已设置线条粗细"))
+
     def picture_weight(self, points: float) -> None:
         items = [it for it in self.selected_items() if it.model.type == "image"]
         if not self._require(bool(items), safe_tr("请先选择一张图片")):
@@ -497,7 +500,7 @@ class LecternCommands:
         shapes = self.selected_shapes()
         if not self._require(bool(shapes), safe_tr("请先选择要设置格式的对象")):
             return
-        dlg = FormatShapeDialog(shapes, parent=self.w)
+        dlg = FormatShapeDialog(shapes, parent=self.w, presentation=self.pres)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh([s.id for s in shapes], safe_tr("已设置对象格式"))
 
@@ -506,7 +509,9 @@ class LecternCommands:
         items = [
             it
             for it in self.selected_items()
-            if it.model.type == "wordart" or str(it.model.name).startswith("WordArt")
+            if it.model.type == "wordart"
+            or bool(getattr(it.model, "wordart", None))
+            or str(it.model.name).startswith("WordArt")
         ]
         self._require(bool(items), safe_tr("请先选择艺术字"))
         return items
@@ -546,6 +551,9 @@ class LecternCommands:
         items = self._wordart_items()
         for it in items:
             it.model.wa_align = align
+            if getattr(it.model, "wordart", None):
+                it.model.wordart["align"] = align
+                self._rerender_wordart(it)
             if it.model.text:
                 code = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}[align]
                 for p in it.model.text.paragraphs:
@@ -1280,6 +1288,7 @@ class LecternCommands:
             handlers[f"tbl_shade_{key}"] = lambda c=color: self.table_shading(c)
         for key, pts in PICTURE_WEIGHTS.items():
             handlers[f"pic_weight_{key}"] = lambda p=pts: self.picture_weight(p)
+            handlers[f"draw_weight_{key}"] = lambda p=pts: self.apply_draw_weight(p)
         for key in shape_styles.DASH_STYLES:
             handlers[f"draw_dash_{key}"] = lambda k=key: self.apply_dash(k)
         for key in shape_styles.ARROW_STYLES:

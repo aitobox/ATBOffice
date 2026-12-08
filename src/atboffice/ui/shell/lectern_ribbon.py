@@ -36,6 +36,12 @@ def _lectern_selected_kind(window: Any) -> str | None:
         stype = getattr(shape, "type", "") if shape else ""
         if stype == "table" or (shape and getattr(shape, "tbl", None)):
             return "table"
+        if (
+            stype == "wordart"
+            or (shape and getattr(shape, "wordart", None))
+            or (shape and getattr(shape, "name", "").startswith("WordArt"))
+        ):
+            return "wordart"
         if stype in ("image", "picture") or (shape and getattr(shape, "media_item", None)):
             return "picture"
         if (
@@ -44,8 +50,6 @@ def _lectern_selected_kind(window: Any) -> str | None:
             or (shape and getattr(shape, "sa", None))
         ):
             return "smartart"
-        if stype == "wordart" or (shape and getattr(shape, "name", "").startswith("WordArt")):
-            return "wordart"
     return "drawing"
 
 

@@ -394,25 +394,72 @@ class LecternWindow(BaseOfficeWindow):
             "ashape_lines", lambda: self.set_drawing_tool({"kind": "line", "geom": "line"})
         )
         self.action_registry.set_handler(
+            "ashape_line_arrow",
+            lambda: self.set_drawing_tool(
+                {
+                    "kind": "line",
+                    "geom": "line",
+                    "tail": {"type": "triangle", "w": "med", "len": "med"},
+                }
+            ),
+        )
+        self.action_registry.set_handler(
+            "ashape_line_double_arrow",
+            lambda: self.set_drawing_tool(
+                {
+                    "kind": "line",
+                    "geom": "line",
+                    "head": {"type": "triangle", "w": "med", "len": "med"},
+                    "tail": {"type": "triangle", "w": "med", "len": "med"},
+                }
+            ),
+        )
+        self.action_registry.set_handler(
+            "ashape_conn_straight",
+            lambda: self.set_drawing_tool({"kind": "line", "geom": "straightConnector1"}),
+        )
+        self.action_registry.set_handler(
             "ashape_connectors",
-            lambda: self.set_drawing_tool({"kind": "line", "geom": "bentConnector"}),
+            lambda: self.set_drawing_tool({"kind": "line", "geom": "bentConnector2"}),
+        )
+        self.action_registry.set_handler(
+            "ashape_conn_elbow",
+            lambda: self.set_drawing_tool({"kind": "line", "geom": "bentConnector3"}),
+        )
+        self.action_registry.set_handler(
+            "ashape_conn_curved",
+            lambda: self.set_drawing_tool({"kind": "line", "geom": "curvedConnector3"}),
         )
         self.action_registry.set_handler(
             "ashape_basic", lambda: self.set_drawing_tool({"kind": "shape", "geom": "rect"})
         )
+        for aid, geom in (
+            ("ashape_basic_roundrect", "roundRect"),
+            ("ashape_basic_oval", "ellipse"),
+            ("ashape_basic_triangle", "triangle"),
+            ("ashape_basic_diamond", "diamond"),
+            ("ashape_basic_parallelogram", "parallelogram"),
+            ("ashape_basic_trapezoid", "trapezoid"),
+            ("ashape_arrow_left", "leftArrow"),
+            ("ashape_arrow_up", "upArrow"),
+            ("ashape_arrow_down", "downArrow"),
+            ("ashape_arrow_leftright", "leftRightArrow"),
+            ("ashape_flowchart", "flowChartProcess"),
+            ("ashape_fc_decision", "flowChartDecision"),
+            ("ashape_fc_terminator", "flowChartTerminator"),
+            ("ashape_fc_data", "flowChartData"),
+            ("ashape_stars", "star5"),
+            ("ashape_star_4", "star4"),
+            ("ashape_star_8", "star8"),
+            ("ashape_callouts", "wedgeRectCallout"),
+            ("ashape_callout_round", "wedgeRoundRectCallout"),
+            ("ashape_callout_cloud", "cloudCallout"),
+        ):
+            self.action_registry.set_handler(
+                aid, lambda g=geom: self.set_drawing_tool({"kind": "shape", "geom": g})
+            )
         self.action_registry.set_handler(
             "ashape_arrows", lambda: self.set_drawing_tool({"kind": "line", "geom": "rightArrow"})
-        )
-        self.action_registry.set_handler(
-            "ashape_flowchart",
-            lambda: self.set_drawing_tool({"kind": "shape", "geom": "flowChartProcess"}),
-        )
-        self.action_registry.set_handler(
-            "ashape_stars", lambda: self.set_drawing_tool({"kind": "shape", "geom": "star5"})
-        )
-        self.action_registry.set_handler(
-            "ashape_callouts",
-            lambda: self.set_drawing_tool({"kind": "shape", "geom": "wedgeRectCallout"}),
         )
 
         # 8. Shape z-order & Grouping
@@ -494,7 +541,7 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("draw_insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wa_insert", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
-        self.action_registry.set_handler("wordartEdit", self.open_wordart_gallery)
+        self.action_registry.set_handler("wordartEdit", self.edit_selected_wordart)
         self.action_registry.set_handler("waSameHeight", self.toggle_wordart_same_height)
         self.action_registry.set_handler("waVertical", self.toggle_wordart_vertical)
         self.action_registry.set_handler("wa_shape_plain", lambda: self.set_wordart_shape("plain"))
@@ -1268,53 +1315,109 @@ class LecternWindow(BaseOfficeWindow):
         self.set_modified(True)
         self.show_status_message(safe_tr("向左旋转 90°"))
 
-    def toggle_picture_crop(self) -> None:
-        shape = self._get_active_picture_shape()
-        if shape:
-            # Keep shape.crop strictly dict[str, float] | None for OOXML round-trip safety.
-            if isinstance(shape.crop, dict) and any(float(v) != 0.0 for v in shape.crop.values()):
-                shape.crop = None
-            else:
-                shape.crop = {"l": 0.05, "t": 0.05, "r": 0.05, "b": 0.05}
-            ws = getattr(self.presentation_view, "workspace", None)
-            if ws and ws.scene:
-                item = ws.scene.get_shape_item(shape.id)
-                if item is not None:
-                    item.update()
-            self.show_status_message(safe_tr("裁剪图片"))
-            self.set_modified(True)
-
-    def reset_picture(self) -> None:
+    def _refresh_picture_or_wordart_shape(self, shape: Any, kind: str = "shape") -> None:
+        """Repaint item, invalidate cached pixmap, update thumbnail and mark dirty."""
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and ws.scene:
+            item = ws.scene.get_shape_item(shape.id)
+            if item is not None:
+                if hasattr(item, "_cached_media_key"):
+                    item._cached_media_key = None
+                item.prepareGeometryChange()
+                item.update()
+            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit(kind)
+        self.set_modified(True)
+
+    def toggle_picture_crop(self) -> None:
+        shape = self._get_active_picture_shape()
+        if not shape:
+            return
+        ws = getattr(self.presentation_view, "workspace", None)
+        item = ws.scene.get_shape_item(shape.id) if ws and ws.scene else None
+        if item is not None and hasattr(item, "set_crop_mode"):
+            new_mode = not getattr(item, "crop_mode", False)
+            item.set_crop_mode(new_mode)
+            act = self.action_registry.get_action("picCrop")
+            if act is not None:
+                from PySide6.QtCore import QSignalBlocker
+
+                with QSignalBlocker(act):
+                    act.setChecked(new_mode)
+            self.show_status_message(safe_tr("裁剪图片"))
+            return
+        # Fallback if no canvas item is attached
+        if isinstance(shape.crop, dict) and any(float(v) != 0.0 for v in shape.crop.values()):
+            shape.crop = None
+        else:
+            shape.crop = {"l": 0.05, "t": 0.05, "r": 0.05, "b": 0.05}
+        self._refresh_picture_or_wordart_shape(shape, "picture")
+        self.show_status_message(safe_tr("裁剪图片"))
+
+    def reset_picture(self) -> None:
+        from atboffice.modules.presentation.tools.pictures import fit_size, image_size
+        from atboffice.modules.presentation.views.picture_painter import picture_bytes
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = self.presentation_view.presentation
+        if ws and ws.scene:
             for item in ws.scene.selectedItems():
-                if hasattr(item, "model") and item.model:
-                    item.model.rot = 0.0
+                shape = getattr(item, "model", None)
+                if not shape:
+                    continue
+                shape.rot = 0.0
+                shape.flip_h = False
+                shape.flip_v = False
+                shape.crop = None
+                shape.brightness = 0.0
+                shape.contrast = 0.0
+                shape.color_mode = "auto"
+                shape.clr_change = None
+                raw = picture_bytes(shape, pres)
+                if raw:
+                    dims = image_size(raw)
+                    if dims is not None:
+                        nw, nh = fit_size(
+                            dims[0], dims[1], float(pres.w or 960.0), float(pres.h or 540.0)
+                        )
+                        shape.w = nw
+                        shape.h = nh
+                if hasattr(item, "set_crop_mode"):
+                    item.set_crop_mode(False)
+                if hasattr(item, "sync_from_model"):
+                    item.sync_from_model()
+                else:
                     item.setRotation(0.0)
                     item.update()
+            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit("picture")
         self.show_status_message(safe_tr("重设图片"))
         self.set_modified(True)
 
     def adjust_picture_contrast(self, delta: float) -> None:
         shape = self._get_active_picture_shape()
         if shape:
-            shape.contrast = getattr(shape, "contrast", 1.0) + delta
+            cur = float(getattr(shape, "contrast", 0.0) or 0.0)
+            shape.contrast = max(-1.0, min(1.0, round(cur + delta, 2)))
+            self._refresh_picture_or_wordart_shape(shape, "picture")
             self.show_status_message(safe_tr("调整对比度"))
-            self.set_modified(True)
 
     def adjust_picture_brightness(self, delta: float) -> None:
         shape = self._get_active_picture_shape()
         if shape:
-            shape.brightness = getattr(shape, "brightness", 1.0) + delta
+            cur = float(getattr(shape, "brightness", 0.0) or 0.0)
+            shape.brightness = max(-1.0, min(1.0, round(cur + delta, 2)))
+            self._refresh_picture_or_wordart_shape(shape, "picture")
             self.show_status_message(safe_tr("调整亮度"))
-            self.set_modified(True)
 
     def set_picture_color_mode(self, mode: str) -> None:
         shape = self._get_active_picture_shape()
         if shape:
             shape.color_mode = mode
+            self._refresh_picture_or_wordart_shape(shape, "picture")
             self.show_status_message(safe_tr("图片颜色模式: {0}", mode))
-            self.set_modified(True)
 
     def _get_active_wordart_shape(self) -> Any | None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -1323,38 +1426,105 @@ class LecternWindow(BaseOfficeWindow):
         for item in ws.scene.selectedItems():
             shape = getattr(item, "model", None)
             if shape and (
-                shape.type == "wordart" or getattr(shape, "name", "").startswith("WordArt")
+                shape.type == "wordart"
+                or bool(getattr(shape, "wordart", None))
+                or getattr(shape, "name", "").startswith("WordArt")
             ):
                 return shape
         return None
 
+    def _rerender_wordart_shape(self, shape: Any, resize: bool = False) -> None:
+        from atboffice.modules.common.wordart_gallery import render_wordart_png, wordart_box
+
+        spec = getattr(shape, "wordart", None)
+        pres = self.presentation_view.presentation
+        if not spec or not getattr(shape, "media", None) or pres is None:
+            self._refresh_picture_or_wordart_shape(shape, "wordart")
+            return
+        pres.props.setdefault("_media_map", {})[shape.media] = render_wordart_png(spec)
+        if resize:
+            w, h = wordart_box(spec)
+            shape.w = min(w + 12.0, float(pres.w or 960.0) * 0.9)
+            shape.h = min(h + 12.0, float(pres.h or 540.0) * 0.9)
+            ws = getattr(self.presentation_view, "workspace", None)
+            if ws and ws.scene:
+                item = ws.scene.get_shape_item(shape.id)
+                if item is not None and hasattr(item, "sync_from_model"):
+                    item.sync_from_model()
+        self._refresh_picture_or_wordart_shape(shape, "wordart")
+
+    def edit_selected_wordart(self) -> None:
+        """Open EditWordArtTextDialog to edit the active WordArt shape in place."""
+        from atboffice.modules.presentation.dialogs.wordart_gallery_dialog import (
+            EditWordArtTextDialog,
+        )
+
+        shape = self._get_active_wordart_shape()
+        if not shape:
+            self.open_wordart_gallery()
+            return
+        spec = getattr(shape, "wordart", None) or {}
+        dlg = EditWordArtTextDialog(
+            initial_text=str(spec.get("text") or shape.name.removeprefix("WordArt: ")),
+            initial_font=str(spec.get("font") or "Arial Black"),
+            initial_size=int(spec.get("size") or 36),
+            bold=bool(spec.get("bold", True)),
+            italic=bool(spec.get("italic", False)),
+            parent=self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            data = dlg.get_wordart_data()
+            if isinstance(getattr(shape, "wordart", None), dict):
+                shape.wordart.update(data)
+            else:
+                from dataclasses import asdict
+
+                from atboffice.modules.common.wordart_gallery import WordArtStyle
+
+                shape.wordart = {"style": asdict(WordArtStyle(id=1, name="Classic")), **data}
+            shape.name = f"WordArt: {str(data.get('text', ''))[:20]}"
+            self._rerender_wordart_shape(shape, resize=True)
+            self.show_status_message(safe_tr("已更新艺术字内容"))
+
     def toggle_wordart_same_height(self) -> None:
         shape = self._get_active_wordart_shape()
         if shape:
-            shape.same_height = not getattr(shape, "same_height", False)
+            new_val = not getattr(shape, "same_height", False)
+            shape.same_height = new_val
+            if isinstance(getattr(shape, "wordart", None), dict):
+                shape.wordart["same_height"] = new_val
+            self._rerender_wordart_shape(shape)
             self.show_status_message(safe_tr("艺术字同样高度"))
-            self.set_modified(True)
 
     def toggle_wordart_vertical(self) -> None:
         shape = self._get_active_wordart_shape()
         if shape:
-            shape.vertical = not getattr(shape, "vertical", False)
+            new_val = not getattr(shape, "vertical", False)
+            shape.vertical = new_val
+            if isinstance(getattr(shape, "wordart", None), dict):
+                shape.wordart["vertical"] = new_val
+            self._rerender_wordart_shape(shape, resize=True)
             self.show_status_message(safe_tr("艺术字垂直文字"))
-            self.set_modified(True)
 
     def set_wordart_shape(self, shape_name: str) -> None:
         shape = self._get_active_wordart_shape()
         if shape:
             shape.wa_shape = shape_name
+            if isinstance(getattr(shape, "wordart", None), dict):
+                style = shape.wordart.setdefault("style", {})
+                if isinstance(style, dict):
+                    style["warp"] = shape_name
+            self._rerender_wordart_shape(shape)
             self.show_status_message(safe_tr("艺术字形状: {0}", shape_name))
-            self.set_modified(True)
 
     def set_wordart_align(self, alignment: str) -> None:
         shape = self._get_active_wordart_shape()
         if shape:
             shape.wa_align = alignment
+            if isinstance(getattr(shape, "wordart", None), dict):
+                shape.wordart["align"] = alignment
+            self._rerender_wordart_shape(shape)
             self.show_status_message(safe_tr("艺术字对齐: {0}", alignment))
-            self.set_modified(True)
 
     def toggle_hide_slide(self) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -1828,10 +1998,54 @@ class LecternWindow(BaseOfficeWindow):
             self.show_status_message(safe_tr("选项设置已更新"))
 
     def open_fill_effects_dialog(self) -> None:
+        import copy
+        import uuid
+
         from atboffice.modules.presentation.dialogs import FillEffectsDialog
 
-        dlg = FillEffectsDialog(parent=self)
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        scene = getattr(ws, "scene", None) if ws is not None else None
+        selected = (
+            [it for it in scene.selected_shape_items()]
+            if scene is not None and hasattr(scene, "selected_shape_items")
+            else []
+        )
+        design = (
+            pres.get_design_for_slide(ws.current_slide)
+            if pres is not None and ws is not None and ws.current_slide is not None
+            else None
+        )
+        initial_fill = (
+            selected[0].model.fill
+            if selected
+            else (ws.current_slide.bg if ws and ws.current_slide else None)
+        )
+        dlg = FillEffectsDialog(initial_fill=initial_fill, design=design, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
+            fill = dlg.get_fill()
+            if (
+                fill is not None
+                and getattr(fill, "type", "") == "img"
+                and getattr(fill, "image_path", None)
+                and pres is not None
+            ):
+                p = Path(str(fill.image_path))
+                if p.is_file():
+                    ext = p.suffix.lstrip(".").lower() or "png"
+                    key = f"ppt/media/fill_{uuid.uuid4().hex[:8]}.{ext}"
+                    pres.props.setdefault("_media_map", {})[key] = p.read_bytes()
+                    fill.image_path = key
+            if selected:
+                for it in selected:
+                    it.model.fill = copy.deepcopy(fill)
+                    it.update()
+            elif ws is not None and scene is not None and ws.current_slide is not None:
+                scene.set_slide_background(copy.deepcopy(fill), bool(ws.current_slide.hide_master))
+            if ws is not None:
+                if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                    ws._refresh_current_thumbnail()
+                ws.content_edited.emit("fill")
             self.show_status_message(safe_tr("填充效果已配置"))
             self.set_modified(True)
 
@@ -2332,6 +2546,12 @@ class LecternWindow(BaseOfficeWindow):
             stype = getattr(shape, "type", "") if shape else ""
             if stype in ("table",) or (shape and getattr(shape, "tbl", None)):
                 is_table = True
+            elif (
+                stype in ("wordart",)
+                or (shape and getattr(shape, "wordart", None))
+                or (shape and getattr(shape, "name", "").startswith("WordArt"))
+            ):
+                is_wordart = True
             elif stype in ("image", "picture") or (shape and getattr(shape, "media_item", None)):
                 is_picture = True
             elif (
@@ -2340,10 +2560,6 @@ class LecternWindow(BaseOfficeWindow):
                 or (shape and getattr(shape, "sa", None))
             ):
                 is_diagram = True
-            elif stype in ("wordart",) or (
-                shape and getattr(shape, "name", "").startswith("WordArt")
-            ):
-                is_wordart = True
 
         self.update_context_toolbars(
             {

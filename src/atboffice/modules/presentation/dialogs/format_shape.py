@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -91,20 +93,50 @@ class ColorsLinesTab(QWidget):
         self.fill_group = QGroupBox(safe_tr("Fill"))
         fill_layout = QFormLayout(self.fill_group)
 
-        init_fill_color = self.shape.fill.color if self.shape.fill.type == "solid" else "#FFFFFF"
+        self._effects_fill: Fill | None = None
+        self.fill_mode_lbl = QLabel(safe_tr("Mode:"))
+        self.fill_mode_combo = QComboBox()
+        cur_ftype = getattr(self.shape.fill, "type", "none") if self.shape.fill else "none"
+        if cur_ftype not in ("none", "solid"):
+            self.fill_mode_combo.addItem(safe_tr("Keep existing"), "keep")
+        self.fill_mode_combo.addItem(safe_tr("No Fill"), "none")
+        self.fill_mode_combo.addItem(safe_tr("Solid"), "solid")
+        mode_key = "keep" if cur_ftype not in ("none", "solid") else cur_ftype
+        midx = self.fill_mode_combo.findData(mode_key)
+        if midx >= 0:
+            self.fill_mode_combo.setCurrentIndex(midx)
+
+        init_fill_color = (
+            self.shape.fill.color
+            if self.shape.fill and self.shape.fill.type == "solid"
+            else "#FFFFFF"
+        )
         if not init_fill_color or not init_fill_color.startswith("#"):
             init_fill_color = "#336699"
         self.fill_color_btn = ColorButton(init_fill_color)
+        self.fill_color_btn.colorChanged.connect(lambda _c: self._select_solid_fill_mode())
 
-        init_trans = int(round((1.0 - getattr(self.shape.fill, "alpha", 1.0)) * 100))
+        init_trans = (
+            int(round((1.0 - getattr(self.shape.fill, "alpha", 1.0)) * 100))
+            if self.shape.fill
+            else 0
+        )
         self.transparency_spin = QSpinBox()
         self.transparency_spin.setRange(0, 100)
         self.transparency_spin.setValue(max(0, min(100, init_trans)))
         self.transparency_spin.setSuffix(" %")
+        self.transparency_spin.valueChanged.connect(lambda _v: self._select_solid_fill_mode())
+
+        self.fill_effects_btn = QPushButton(safe_tr("Fill Effects..."))
+        self.fill_effects_btn.clicked.connect(self._open_fill_effects)
 
         self.fill_color_label = QLabel(safe_tr("Color:"))
         self.transparency_label = QLabel(safe_tr("Transparency:"))
-        fill_layout.addRow(self.fill_color_label, self.fill_color_btn)
+        fill_layout.addRow(self.fill_mode_lbl, self.fill_mode_combo)
+        fill_row = QHBoxLayout()
+        fill_row.addWidget(self.fill_color_btn, 1)
+        fill_row.addWidget(self.fill_effects_btn)
+        fill_layout.addRow(self.fill_color_label, fill_row)
         fill_layout.addRow(self.transparency_label, self.transparency_spin)
         layout.addWidget(self.fill_group)
 
@@ -130,12 +162,17 @@ class ColorsLinesTab(QWidget):
         self.line_cmpd_combo.addItem(safe_tr("Thick Thin"), "thickThin")
         self.line_cmpd_combo.addItem(safe_tr("Thin Thick"), "thinThick")
         self.line_cmpd_combo.addItem(safe_tr("Triple"), "tri")
+        cur_cmpd = getattr(self.shape.line, "cmpd", "sng") or "sng"
+        cidx = self.line_cmpd_combo.findData(cur_cmpd)
+        if cidx >= 0:
+            self.line_cmpd_combo.setCurrentIndex(cidx)
 
         self.line_weight_spin = QDoubleSpinBox()
         self.line_weight_spin.setRange(0.0, 1584.0)
         self.line_weight_spin.setSingleStep(0.25)
         self.line_weight_spin.setDecimals(2)
-        self.line_weight_spin.setValue(getattr(self.shape.line, "width", 0.75))
+        init_w = 0.0 if self.shape.line.type == "none" else getattr(self.shape.line, "width", 0.75)
+        self.line_weight_spin.setValue(init_w)
         self.line_weight_spin.setSuffix(" pt")
 
         self.line_color_label = QLabel(safe_tr("Color:"))
@@ -169,6 +206,13 @@ class ColorsLinesTab(QWidget):
         self.arrow_end_size = QComboBox()
         self.arrow_end_size.addItems(["small", "med", "large"])
 
+        self._load_arrow_combo(
+            getattr(self.shape.line, "head", None), self.arrow_begin_style, self.arrow_begin_size
+        )
+        self._load_arrow_combo(
+            getattr(self.shape.line, "tail", None), self.arrow_end_style, self.arrow_end_size
+        )
+
         self.arrow_begin_style_lbl = QLabel(safe_tr("Begin style:"))
         self.arrow_begin_size_lbl = QLabel(safe_tr("Begin size:"))
         self.arrow_end_style_lbl = QLabel(safe_tr("End style:"))
@@ -187,9 +231,42 @@ class ColorsLinesTab(QWidget):
         layout.addWidget(self.arrows_group)
         layout.addStretch()
 
+    @staticmethod
+    def _load_arrow_combo(
+        arrow: dict[str, Any] | None, style_cb: QComboBox, size_cb: QComboBox
+    ) -> None:
+        if not arrow:
+            return
+        atype = str(arrow.get("type", "none"))
+        idx = style_cb.findText(atype)
+        if idx >= 0:
+            style_cb.setCurrentIndex(idx)
+        sz = str(arrow.get("w") or arrow.get("len") or "med")
+        sz_map = {"sm": "small", "lg": "large"}
+        sz_idx = size_cb.findText(sz_map.get(sz, sz))
+        if sz_idx >= 0:
+            size_cb.setCurrentIndex(sz_idx)
+
+    def _select_solid_fill_mode(self) -> None:
+        idx = self.fill_mode_combo.findData("solid")
+        if idx >= 0 and self.fill_mode_combo.currentData() != "effects":
+            self.fill_mode_combo.setCurrentIndex(idx)
+
+    def _open_fill_effects(self) -> None:
+        from atboffice.modules.presentation.dialogs.fill_effects_dialog import FillEffectsDialog
+
+        dlg = FillEffectsDialog(initial_fill=self._effects_fill or self.shape.fill, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._effects_fill = dlg.get_fill()
+            if self.fill_mode_combo.findData("effects") < 0:
+                self.fill_mode_combo.addItem(safe_tr("Fill Effects"), "effects")
+            self.fill_mode_combo.setCurrentIndex(self.fill_mode_combo.findData("effects"))
+
     def retranslate_ui(self) -> None:
         self.fill_group.setTitle(safe_tr("Fill"))
+        self.fill_mode_lbl.setText(safe_tr("Mode:"))
         self.fill_color_label.setText(safe_tr("Color:"))
+        self.fill_effects_btn.setText(safe_tr("Fill Effects..."))
         self.transparency_label.setText(safe_tr("Transparency:"))
         self.line_group.setTitle(safe_tr("Line"))
         self.line_color_label.setText(safe_tr("Color:"))
@@ -206,11 +283,20 @@ class ColorsLinesTab(QWidget):
 class SizeTab(QWidget):
     """Size and rotation tab for FormatShapeDialog."""
 
-    def __init__(self, shape: Shape, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        shape: Shape,
+        parent: QWidget | None = None,
+        presentation: Any | None = None,
+    ) -> None:
         super().__init__(parent)
         self.shape = shape
+        self.presentation = presentation
         self._orig_w = max(0.01, float(shape.w))
         self._orig_h = max(0.01, float(shape.h))
+        self.size_dirty = False
+        self.rot_dirty = False
+        self.lock_dirty = False
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -235,6 +321,7 @@ class SizeTab(QWidget):
         self.rot_spin.setRange(-360.0, 360.0)
         self.rot_spin.setValue(self.shape.rot)
         self.rot_spin.setSuffix("°")
+        self.rot_spin.valueChanged.connect(lambda _v: setattr(self, "rot_dirty", True))
 
         self.height_lbl = QLabel(safe_tr("Height:"))
         self.width_lbl = QLabel(safe_tr("Width:"))
@@ -253,6 +340,7 @@ class SizeTab(QWidget):
         scale_layout = QVBoxLayout(self.scale_group)
         self.lock_aspect_chk = QCheckBox(safe_tr("Lock aspect ratio"))
         self.lock_aspect_chk.setChecked(bool(getattr(self.shape, "lock_aspect", False)))
+        self.lock_aspect_chk.toggled.connect(lambda _v: setattr(self, "lock_dirty", True))
         scale_layout.addWidget(self.lock_aspect_chk)
         layout.addWidget(self.scale_group)
 
@@ -267,6 +355,7 @@ class SizeTab(QWidget):
         layout.addStretch()
 
     def _on_w_changed(self, new_w: float) -> None:
+        self.size_dirty = True
         if self.lock_aspect_chk.isChecked() and self._orig_w > 0:
             ratio = new_w / self._orig_w
             self.height_spin.blockSignals(True)
@@ -274,6 +363,7 @@ class SizeTab(QWidget):
             self.height_spin.blockSignals(False)
 
     def _on_h_changed(self, new_h: float) -> None:
+        self.size_dirty = True
         if self.lock_aspect_chk.isChecked() and self._orig_h > 0:
             ratio = new_h / self._orig_h
             self.width_spin.blockSignals(True)
@@ -281,8 +371,20 @@ class SizeTab(QWidget):
             self.width_spin.blockSignals(False)
 
     def _on_reset_pic_size(self) -> None:
-        self.width_spin.setValue(self._orig_w)
-        self.height_spin.setValue(self._orig_h)
+        from atboffice.modules.presentation.tools.pictures import fit_size, image_size
+        from atboffice.modules.presentation.views.picture_painter import picture_bytes
+
+        target_w, target_h = self._orig_w, self._orig_h
+        raw = picture_bytes(self.shape, self.presentation)
+        if raw:
+            dims = image_size(raw)
+            if dims is not None:
+                pw = float(getattr(self.presentation, "w", 960.0) or 960.0)
+                ph = float(getattr(self.presentation, "h", 540.0) or 540.0)
+                target_w, target_h = fit_size(dims[0], dims[1], pw, ph)
+        self.width_spin.setValue(target_w)
+        self.height_spin.setValue(target_h)
+        self.size_dirty = True
 
     def retranslate_ui(self) -> None:
         self.size_group.setTitle(safe_tr("Size and rotate"))
@@ -302,6 +404,7 @@ class PositionTab(QWidget):
     def __init__(self, shape: Shape, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.shape = shape
+        self.pos_dirty = False
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -314,11 +417,13 @@ class PositionTab(QWidget):
         self.x_spin.setRange(-4000.0, 4000.0)
         self.x_spin.setValue(self.shape.x)
         self.x_spin.setSuffix(" pt")
+        self.x_spin.valueChanged.connect(lambda _v: setattr(self, "pos_dirty", True))
 
         self.y_spin = QDoubleSpinBox()
         self.y_spin.setRange(-4000.0, 4000.0)
         self.y_spin.setValue(self.shape.y)
         self.y_spin.setSuffix(" pt")
+        self.y_spin.valueChanged.connect(lambda _v: setattr(self, "pos_dirty", True))
 
         self.x_lbl = QLabel(safe_tr("Horizontal:"))
         self.y_lbl = QLabel(safe_tr("Vertical:"))
@@ -357,23 +462,30 @@ class PictureTab(QWidget):
         self.color_mode_combo = QComboBox()
         self.color_mode_combo.addItem(safe_tr("Automatic"), "auto")
         self.color_mode_combo.addItem(safe_tr("Grayscale"), "gray")
-        self.color_mode_combo.addItem(safe_tr("Black & White"), "bi")
-        self.color_mode_combo.addItem(safe_tr("Washout"), "wash")
+        self.color_mode_combo.addItem(safe_tr("Black & White"), "bw")
+        self.color_mode_combo.addItem(safe_tr("Washout"), "washout")
 
-        cur_img = getattr(self.shape, "img", {}) or {}
-        cur_mode = cur_img.get("mode", "auto")
+        mode_alias = {"bi": "bw", "wash": "washout"}
+        cur_mode = mode_alias.get(
+            str(getattr(self.shape, "color_mode", "auto") or "auto"),
+            str(getattr(self.shape, "color_mode", "auto") or "auto"),
+        )
         idx = self.color_mode_combo.findData(cur_mode)
         if idx >= 0:
             self.color_mode_combo.setCurrentIndex(idx)
 
         self.brightness_spin = QSpinBox()
         self.brightness_spin.setRange(-100, 100)
-        self.brightness_spin.setValue(int(cur_img.get("bright", 0)))
+        self.brightness_spin.setValue(
+            int(round(float(getattr(self.shape, "brightness", 0.0) or 0.0) * 100.0))
+        )
         self.brightness_spin.setSuffix(" %")
 
         self.contrast_spin = QSpinBox()
         self.contrast_spin.setRange(-100, 100)
-        self.contrast_spin.setValue(int(cur_img.get("contrast", 0)))
+        self.contrast_spin.setValue(
+            int(round(float(getattr(self.shape, "contrast", 0.0) or 0.0) * 100.0))
+        )
         self.contrast_spin.setSuffix(" %")
 
         self.mode_lbl = QLabel(safe_tr("Color:"))
@@ -446,6 +558,7 @@ class TextBoxTab(QWidget):
     def __init__(self, shape: Shape, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.shape = shape
+        self.text_dirty = False
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -464,6 +577,9 @@ class TextBoxTab(QWidget):
         idx = self.vert_anchor_combo.findData(tb.anchor)
         if idx >= 0:
             self.vert_anchor_combo.setCurrentIndex(idx)
+        self.vert_anchor_combo.currentIndexChanged.connect(
+            lambda _i: setattr(self, "text_dirty", True)
+        )
 
         self.vert_anchor_lbl = QLabel(safe_tr("Text anchor point:"))
         align_layout.addRow(self.vert_anchor_lbl, self.vert_anchor_combo)
@@ -478,21 +594,25 @@ class TextBoxTab(QWidget):
         self.margin_left_spin.setRange(0.0, 500.0)
         self.margin_left_spin.setValue(insets[0])
         self.margin_left_spin.setSuffix(" pt")
+        self.margin_left_spin.valueChanged.connect(lambda _v: setattr(self, "text_dirty", True))
 
         self.margin_top_spin = QDoubleSpinBox()
         self.margin_top_spin.setRange(0.0, 500.0)
         self.margin_top_spin.setValue(insets[1])
         self.margin_top_spin.setSuffix(" pt")
+        self.margin_top_spin.valueChanged.connect(lambda _v: setattr(self, "text_dirty", True))
 
         self.margin_right_spin = QDoubleSpinBox()
         self.margin_right_spin.setRange(0.0, 500.0)
         self.margin_right_spin.setValue(insets[2])
         self.margin_right_spin.setSuffix(" pt")
+        self.margin_right_spin.valueChanged.connect(lambda _v: setattr(self, "text_dirty", True))
 
         self.margin_bottom_spin = QDoubleSpinBox()
         self.margin_bottom_spin.setRange(0.0, 500.0)
         self.margin_bottom_spin.setValue(insets[3])
         self.margin_bottom_spin.setSuffix(" pt")
+        self.margin_bottom_spin.valueChanged.connect(lambda _v: setattr(self, "text_dirty", True))
 
         self.margin_left_lbl = QLabel(safe_tr("Left:"))
         self.margin_right_lbl = QLabel(safe_tr("Right:"))
@@ -517,10 +637,12 @@ class TextBoxTab(QWidget):
 
         self.word_wrap_chk = QCheckBox(safe_tr("Word wrap text in AutoShape"))
         self.word_wrap_chk.setChecked(bool(tb.wrap))
+        self.word_wrap_chk.toggled.connect(lambda _v: setattr(self, "text_dirty", True))
         wrap_layout.addWidget(self.word_wrap_chk)
 
         self.vert_text_chk = QCheckBox(safe_tr("Rotate text within AutoShape by 90° (Vertical)"))
         self.vert_text_chk.setChecked(tb.vert == "vert")
+        self.vert_text_chk.toggled.connect(lambda _v: setattr(self, "text_dirty", True))
         wrap_layout.addWidget(self.vert_text_chk)
 
         layout.addWidget(self.wrap_group)
@@ -582,10 +704,12 @@ class FormatShapeDialog(QDialog):
         self,
         shapes: list[Shape],
         parent: QWidget | None = None,
+        presentation: Any | None = None,
     ) -> None:
         super().__init__(parent)
         self.shapes: list[Shape] = shapes or [Shape(id="temp")]
         self.s0: Shape = self.shapes[0]
+        self.presentation = presentation
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -597,7 +721,7 @@ class FormatShapeDialog(QDialog):
 
         # Tabs
         self.color_lines_tab = ColorsLinesTab(self.s0, self)
-        self.size_tab = SizeTab(self.s0, self)
+        self.size_tab = SizeTab(self.s0, self, presentation=self.presentation)
         self.pos_tab = PositionTab(self.s0, self)
 
         self.tab_widget.addTab(self.color_lines_tab, safe_tr("Colors and Lines"))
@@ -636,8 +760,22 @@ class FormatShapeDialog(QDialog):
             title = safe_tr("Format AutoShape")
         self.setWindowTitle(title)
 
+    @staticmethod
+    def _scale_group_kids(shape: Shape, sx: float, sy: float, ox: float, oy: float) -> None:
+        """Proportionally scale group children around (ox, oy)."""
+        for kid in shape.kids or []:
+            kid.x = round(ox + (kid.x - ox) * sx, 2)
+            kid.y = round(oy + (kid.y - oy) * sy, 2)
+            kid.w = max(1.0, round(kid.w * sx, 2))
+            kid.h = max(1.0, round(kid.h * sy, 2))
+            if getattr(kid, "kids", None):
+                FormatShapeDialog._scale_group_kids(kid, sx, sy, ox, oy)
+
     def apply_changes(self) -> None:
         """Apply dialog input changes to target shapes."""
+        import copy
+
+        fill_mode = self.color_lines_tab.fill_mode_combo.currentData()
         fill_color = self.color_lines_tab.fill_color_btn.get_color()
         transparency = self.color_lines_tab.transparency_spin.value()
         alpha = max(0.0, min(1.0, round(1.0 - (transparency / 100.0), 2)))
@@ -645,6 +783,14 @@ class FormatShapeDialog(QDialog):
         line_color = self.color_lines_tab.line_color_btn.get_color()
         line_weight = self.color_lines_tab.line_weight_spin.value()
         line_dash = self.color_lines_tab.line_dash_combo.currentText()
+        line_cmpd = self.color_lines_tab.line_cmpd_combo.currentData() or "sng"
+
+        h_type = self.color_lines_tab.arrow_begin_style.currentText()
+        h_size = self.color_lines_tab.arrow_begin_size.currentText()
+        t_type = self.color_lines_tab.arrow_end_style.currentText()
+        t_size = self.color_lines_tab.arrow_end_size.currentText()
+        head_dict = {"type": h_type, "w": h_size, "len": h_size} if h_type != "none" else None
+        tail_dict = {"type": t_type, "w": t_size, "len": t_size} if t_type != "none" else None
 
         new_w = max(1.0, self.size_tab.width_spin.value())
         new_h = max(1.0, self.size_tab.height_spin.value())
@@ -666,40 +812,107 @@ class FormatShapeDialog(QDialog):
         vert = "vert" if self.text_tab.vert_text_chk.isChecked() else None
 
         alt_text = self.web_tab.alt_text_edit.toPlainText().strip()
+        apply_size = self.size_tab.size_dirty or len(self.shapes) == 1
+        apply_rot = self.size_tab.rot_dirty or len(self.shapes) == 1
+        apply_lock = self.size_tab.lock_dirty or len(self.shapes) == 1
+        apply_pos = self.pos_tab.pos_dirty or len(self.shapes) == 1
 
         for s in self.shapes:
-            # Colors & lines
-            s.fill = Fill.solid(color=fill_color, alpha=alpha)
-            s.line = Line(color=line_color, width=line_weight, dash=line_dash)
+            # Fill
+            if fill_mode == "none":
+                s.fill = Fill.none()
+            elif fill_mode == "effects" and self.color_lines_tab._effects_fill is not None:
+                eff_fill = copy.deepcopy(self.color_lines_tab._effects_fill)
+                if (
+                    getattr(eff_fill, "type", "") == "img"
+                    and getattr(eff_fill, "image_path", None)
+                    and self.presentation is not None
+                ):
+                    import uuid
+                    from pathlib import Path
 
-            # Size & Position
-            s.w = new_w
-            s.h = new_h
-            s.rot = rot
-            setattr(s, "lock_aspect", lock_aspect)
-            s.x = new_x
-            s.y = new_y
+                    p = Path(str(eff_fill.image_path))
+                    if p.is_file():
+                        ext = p.suffix.lstrip(".").lower() or "png"
+                        key = f"ppt/media/fill_{uuid.uuid4().hex[:8]}.{ext}"
+                        self.presentation.props.setdefault("_media_map", {})[key] = p.read_bytes()
+                        eff_fill.image_path = key
+                s.fill = eff_fill
+            elif fill_mode == "solid":
+                s.fill = Fill.solid(color=fill_color, alpha=alpha)
+
+            # Line
+            if line_weight <= 0.0:
+                s.line = Line.none()
+            else:
+                s.line = Line(
+                    color=line_color,
+                    width=line_weight,
+                    dash=line_dash,
+                    cmpd=line_cmpd,
+                    head=dict(head_dict) if head_dict else None,
+                    tail=dict(tail_dict) if tail_dict else None,
+                )
+
+            # Position & Size
+            if apply_pos:
+                dx = new_x - s.x
+                dy = new_y - s.y
+                if dx or dy:
+                    s.translate(dx, dy)
+            if apply_size:
+                old_w = max(1.0, float(s.w))
+                old_h = max(1.0, float(s.h))
+                sx = new_w / old_w
+                sy = new_h / old_h
+                ox, oy = s.x, s.y
+                s.w = new_w
+                s.h = new_h
+                if s.type == "group" and s.kids:
+                    self._scale_group_kids(s, sx, sy, ox, oy)
+                    if getattr(s, "sa", None):
+                        from atboffice.modules.presentation.smartart.engine import relayout
+
+                        relayout(s)
+            if apply_rot:
+                s.rot = rot
+            if apply_lock:
+                setattr(s, "lock_aspect", lock_aspect)
 
             # Picture tab
             if self.pic_tab is not None and s.type == "image":
-                mode = self.pic_tab.color_mode_combo.currentData()
-                bright = self.pic_tab.brightness_spin.value()
-                contrast = self.pic_tab.contrast_spin.value()
-                setattr(s, "img", {"mode": mode, "bright": bright, "contrast": contrast})
+                mode = str(self.pic_tab.color_mode_combo.currentData() or "auto")
+                bright = max(-1.0, min(1.0, round(self.pic_tab.brightness_spin.value() / 100.0, 2)))
+                contrast = max(-1.0, min(1.0, round(self.pic_tab.contrast_spin.value() / 100.0, 2)))
+                s.color_mode = mode
+                s.brightness = bright
+                s.contrast = contrast
 
-                crop_l = self.pic_tab.crop_left_spin.value() / 100.0
-                crop_t = self.pic_tab.crop_top_spin.value() / 100.0
-                crop_r = self.pic_tab.crop_right_spin.value() / 100.0
-                crop_b = self.pic_tab.crop_bottom_spin.value() / 100.0
-                s.crop = {"l": crop_l, "t": crop_t, "r": crop_r, "b": crop_b}
+                crop_l = max(0.0, min(0.95, self.pic_tab.crop_left_spin.value() / 100.0))
+                crop_r = max(0.0, min(0.95, self.pic_tab.crop_right_spin.value() / 100.0))
+                crop_t = max(0.0, min(0.95, self.pic_tab.crop_top_spin.value() / 100.0))
+                crop_b = max(0.0, min(0.95, self.pic_tab.crop_bottom_spin.value() / 100.0))
+                if crop_l + crop_r >= 0.95:
+                    scale_lr = 0.94 / (crop_l + crop_r)
+                    crop_l = round(crop_l * scale_lr, 4)
+                    crop_r = round(crop_r * scale_lr, 4)
+                if crop_t + crop_b >= 0.95:
+                    scale_tb = 0.94 / (crop_t + crop_b)
+                    crop_t = round(crop_t * scale_tb, 4)
+                    crop_b = round(crop_b * scale_tb, 4)
+                if crop_l == 0.0 and crop_t == 0.0 and crop_r == 0.0 and crop_b == 0.0:
+                    s.crop = None
+                else:
+                    s.crop = {"l": crop_l, "t": crop_t, "r": crop_r, "b": crop_b}
 
-            # Text box
-            if s.text is None:
-                s.text = TextBody()
-            s.text.anchor = anchor
-            s.text.insets = insets
-            s.text.wrap = wrap
-            s.text.vert = vert
+            # Text box (do not attach empty TextBody to non-text shapes unless edited)
+            if s.text is not None or self.text_tab.text_dirty:
+                if s.text is None:
+                    s.text = TextBody()
+                s.text.anchor = anchor
+                s.text.insets = insets
+                s.text.wrap = wrap
+                s.text.vert = vert
 
             # Web / Alt
             setattr(s, "alt", alt_text)

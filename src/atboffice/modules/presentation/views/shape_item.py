@@ -241,10 +241,41 @@ class TransformHandleItem(QGraphicsItem):
             painter.drawEllipse(r)
 
         else:
-            # Standard sizing square handle
-            painter.setPen(QPen(QColor(40, 40, 40), 1.0))
-            painter.setBrush(QBrush(QColor(255, 255, 255)))
-            painter.drawRect(r)
+            if getattr(self._parent_shape, "crop_mode", False) and self.handle_type in (
+                HandleType.NW,
+                HandleType.N,
+                HandleType.NE,
+                HandleType.E,
+                HandleType.SE,
+                HandleType.S,
+                HandleType.SW,
+                HandleType.W,
+            ):
+                painter.setPen(QPen(QColor(20, 20, 20), 2.5))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                ht = self.handle_type
+                arm = s * 0.85
+                if ht == HandleType.NW:
+                    painter.drawLine(QPointF(0.0, arm), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(arm, 0.0))
+                elif ht == HandleType.NE:
+                    painter.drawLine(QPointF(-arm, 0.0), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, arm))
+                elif ht == HandleType.SE:
+                    painter.drawLine(QPointF(-arm, 0.0), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, -arm))
+                elif ht == HandleType.SW:
+                    painter.drawLine(QPointF(0.0, -arm), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(arm, 0.0))
+                elif ht in (HandleType.N, HandleType.S):
+                    painter.drawLine(QPointF(-arm * 0.7, 0.0), QPointF(arm * 0.7, 0.0))
+                else:
+                    painter.drawLine(QPointF(0.0, -arm * 0.7), QPointF(0.0, arm * 0.7))
+            else:
+                # Standard sizing square handle
+                painter.setPen(QPen(QColor(40, 40, 40), 1.0))
+                painter.setBrush(QBrush(QColor(255, 255, 255)))
+                painter.drawRect(r)
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -308,12 +339,23 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # Handles
         self._handles: list[TransformHandleItem] = []
+        self._syncing_geometry: bool = False
+        self.crop_mode: bool = False
         self._drag_start_scene_pos = QPointF()
         self._drag_initial_rect = QRectF(shape.x, shape.y, shape.w, shape.h)
         self._drag_initial_rot = shape.rot
         self._drag_initial_adj = dict(shape.adj or {})
+        self._drag_initial_kids: list[Shape] = []
+        self._drag_initial_crop: dict[str, float] = {}
         self._create_handles()
         self._update_handles_visibility()
+
+    def set_crop_mode(self, active: bool) -> None:
+        """Toggle interactive picture crop handles."""
+        self.crop_mode = bool(active)
+        for hd in self._handles:
+            hd.update()
+        self.update()
 
     @property
     def shape_data(self) -> Shape:
@@ -1120,9 +1162,16 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         painter.restore()
 
-    def _paint_table(self, painter: QPainter, w: float, h: float) -> None:
+    def _paint_table(
+        self,
+        painter: QPainter,
+        w: float,
+        h: float,
+        tbl_data: dict[str, Any] | None = None,
+    ) -> None:
         """Render table grid cells, borders, fills, and multiline text runs with font colors."""
-        tbl_data = self.model.tbl or {}
+        if tbl_data is None:
+            tbl_data = self.model.tbl or {}
         cols = tbl_data.get("cols", [])
         rows = tbl_data.get("rows", [])
         if not rows:
@@ -1330,6 +1379,18 @@ class ShapeGraphicsItem(QGraphicsObject):
                 self._paint_group_kids(
                     painter, kid.kids, kid.x, kid.y, depth=depth + 1, max_depth=max_depth
                 )
+            elif kid.is_chart:
+                from atboffice.modules.presentation.chart.model import ChartData
+                from atboffice.modules.presentation.chart.painter import ChartPainter
+
+                c_data = (
+                    kid.chart
+                    if isinstance(kid.chart, ChartData)
+                    else ChartData.from_dict(kid.chart)
+                )
+                ChartPainter.paint_chart(painter, c_data, QRectF(0.0, 0.0, kw, kh))
+            elif kid.type == "table" or bool(kid.tbl):
+                self._paint_table(painter, kw, kh, tbl_data=kid.tbl)
             elif kid.type == "image" or kid.media_item:
                 raw = picture_bytes(kid, pres)
                 if raw:
@@ -1349,13 +1410,36 @@ class ShapeGraphicsItem(QGraphicsObject):
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
             else:
-                path = flip_transform(kw, kh, kid.flip_h, kid.flip_v).map(
-                    create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
-                )
-                line_pen = self._build_line_pen(getattr(kid, "line", None))
+                flip_xf = flip_transform(kw, kh, kid.flip_h, kid.flip_v)
+                if getattr(kid, "shadow", None):
+                    sh_path = flip_xf.map(
+                        create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
+                    )
+                    painter.save()
+                    sh_ang = math.radians(kid.shadow.angle)
+                    painter.translate(
+                        math.cos(sh_ang) * kid.shadow.dist,
+                        math.sin(sh_ang) * kid.shadow.dist,
+                    )
+                    sh_col = QColor(kid.shadow.color)
+                    sh_col.setAlphaF(kid.shadow.alpha)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QBrush(sh_col))
+                    painter.drawPath(sh_path)
+                    painter.restore()
+
+                path = flip_xf.map(create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path))
+                line_obj = getattr(kid, "line", None)
+                line_pen = self._build_line_pen(line_obj)
                 self._paint_fill_and_line(
                     painter, path, kw, kh, getattr(kid, "fill", None), line_pen
                 )
+                if (
+                    line_obj is not None
+                    and line_obj.type != "none"
+                    and (line_obj.head or line_obj.tail)
+                ):
+                    self._paint_line_ends(painter, path, line_obj, line_pen)
 
                 if kid.text and not kid.text.is_empty():
                     from atboffice.modules.presentation.views.text_editor import (
@@ -1523,12 +1607,19 @@ class ShapeGraphicsItem(QGraphicsObject):
             self.prepareGeometryChange()
             self._update_handles_visibility(bool(value))
         elif change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
+            if not self.isSelected() and getattr(self, "crop_mode", False):
+                self.set_crop_mode(False)
             self._update_handles_visibility(self.isSelected())
         elif change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
             new_pos: QPointF = value
-            # Update shape model coordinates
-            self.model.x = round(new_pos.x(), 2)
-            self.model.y = round(new_pos.y(), 2)
+            if not getattr(self, "_syncing_geometry", False):
+                dx = new_pos.x() - self.model.x
+                dy = new_pos.y() - self.model.y
+                self.model.x = round(new_pos.x(), 2)
+                self.model.y = round(new_pos.y(), 2)
+                if (abs(dx) > 1e-6 or abs(dy) > 1e-6) and self.model.kids:
+                    for kid in self.model.kids:
+                        kid.translate(dx, dy)
             sc = self.scene()
             if sc and hasattr(sc, "update_connected_connectors"):
                 sc.update_connected_connectors(self.model.id)
@@ -1694,6 +1785,8 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._drag_initial_pos = QPointF(self.pos())
         self._drag_initial_rot = self.model.rot
         self._drag_initial_adj = dict(self.model.adj or {})
+        self._drag_initial_kids = copy.deepcopy(self.model.kids) if self.model.kids else []
+        self._drag_initial_crop = dict(self.model.crop or {})
 
     def update_handle_drag(
         self,
@@ -1862,6 +1955,62 @@ class ShapeGraphicsItem(QGraphicsObject):
                 bottom = cy + 5.0
             new_h = 10.0
 
+        if getattr(self, "crop_mode", False) and (
+            self.model.type == "image" or self.model.media_item
+        ):
+            c0 = getattr(self, "_drag_initial_crop", {}) or {}
+            cl = float(c0.get("l", 0.0) or 0.0)
+            ct = float(c0.get("t", 0.0) or 0.0)
+            cr = float(c0.get("r", 0.0) or 0.0)
+            cb = float(c0.get("b", 0.0) or 0.0)
+            vis_w0 = max(0.05, 1.0 - cl - cr)
+            vis_h0 = max(0.05, 1.0 - ct - cb)
+            full_w = init_w / vis_w0
+            full_h = init_h / vis_h0
+
+            if "w" in handle_type:
+                cl = max(0.0, min(0.9 - cr, cl + dx / full_w))
+                left = (cl - float(c0.get("l", 0.0) or 0.0)) * full_w
+            if "e" in handle_type:
+                cr = max(0.0, min(0.9 - cl, cr - dx / full_w))
+                right = init_w - (cr - float(c0.get("r", 0.0) or 0.0)) * full_w
+            if "n" in handle_type:
+                ct = max(0.0, min(0.9 - cb, ct + dy / full_h))
+                top = (ct - float(c0.get("t", 0.0) or 0.0)) * full_h
+            if "s" in handle_type:
+                cb = max(0.0, min(0.9 - ct, cb - dy / full_h))
+                bottom = init_h - (cb - float(c0.get("b", 0.0) or 0.0)) * full_h
+            new_w = max(10.0, right - left)
+            new_h = max(10.0, bottom - top)
+            crop_vals = {
+                "l": round(cl, 4),
+                "t": round(ct, 4),
+                "r": round(cr, 4),
+                "b": round(cb, 4),
+            }
+            self.model.crop = crop_vals if any(abs(v) > 1e-4 for v in crop_vals.values()) else None
+            init_pos = getattr(self, "_drag_initial_pos", QPointF(init_r.x(), init_r.y()))
+            dcx = (left + new_w / 2.0) - (init_w / 2.0)
+            dcy = (top + new_h / 2.0) - (init_h / 2.0)
+            new_cx = init_pos.x() + init_w / 2.0 + (dcx * cos_a - dcy * sin_a)
+            new_cy = init_pos.y() + init_h / 2.0 + (dcx * sin_a + dcy * cos_a)
+            new_tl = QPointF(new_cx - new_w / 2.0, new_cy - new_h / 2.0)
+            self.prepareGeometryChange()
+            self.model.w = round(new_w, 2)
+            self.model.h = round(new_h, 2)
+            self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
+            self._syncing_geometry = True
+            try:
+                self.setPos(new_tl)
+            finally:
+                self._syncing_geometry = False
+            self.model.x = round(new_tl.x(), 2)
+            self.model.y = round(new_tl.y(), 2)
+            self._position_handles()
+            self.update()
+            self.geometryChanged.emit()
+            return
+
         init_pos = getattr(self, "_drag_initial_pos", QPointF(init_r.x(), init_r.y()))
         dcx = (left + new_w / 2.0) - (init_w / 2.0)
         dcy = (top + new_h / 2.0) - (init_h / 2.0)
@@ -1873,9 +2022,38 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.model.w = round(new_w, 2)
         self.model.h = round(new_h, 2)
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
-        self.setPos(new_top_left_scene)
+        self._syncing_geometry = True
+        try:
+            self.setPos(new_top_left_scene)
+        finally:
+            self._syncing_geometry = False
         self.model.x = round(new_top_left_scene.x(), 2)
         self.model.y = round(new_top_left_scene.y(), 2)
+
+        if self.model.is_diagram or bool(self.model.sa):
+            from atboffice.modules.presentation.smartart.engine import relayout
+
+            relayout(self.model, self._current_design())
+        elif self.model.kids and getattr(self, "_drag_initial_kids", None):
+            sx = self.model.w / max(init_w, 1e-6)
+            sy = self.model.h / max(init_h, 1e-6)
+            ox0, oy0 = init_r.x(), init_r.y()
+            ox1, oy1 = self.model.x, self.model.y
+
+            def _remap(src: Shape, dst: Shape) -> None:
+                dst.x = round(ox1 + (src.x - ox0) * sx, 2)
+                dst.y = round(oy1 + (src.y - oy0) * sy, 2)
+                dst.w = round(max(1.0, src.w * sx), 2)
+                dst.h = round(max(1.0, src.h * sy), 2)
+                if src.poly:
+                    dst.poly = [
+                        [ox1 + (pt[0] - ox0) * sx, oy1 + (pt[1] - oy0) * sy] for pt in src.poly
+                    ]
+                for sk, dk in zip(src.kids, dst.kids):
+                    _remap(sk, dk)
+
+            for sk, dk in zip(self._drag_initial_kids, self.model.kids):
+                _remap(sk, dk)
 
         self._position_handles()
         self.update()
@@ -1887,7 +2065,11 @@ class ShapeGraphicsItem(QGraphicsObject):
     def update_from_model(self) -> None:
         """Refresh graphics item state from underlying Shape model."""
         self.prepareGeometryChange()
-        self.setPos(self.model.x, self.model.y)
+        self._syncing_geometry = True
+        try:
+            self.setPos(self.model.x, self.model.y)
+        finally:
+            self._syncing_geometry = False
         self.setRotation(self.model.rot)
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
         self._position_handles()

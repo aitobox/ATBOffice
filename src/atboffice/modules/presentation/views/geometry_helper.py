@@ -267,6 +267,133 @@ def create_shape_path(
         path.lineTo(0.0, shaft_bot)
         path.closeSubpath()
 
+    elif geom == "leftArrow":
+        adj1 = float(adj.get("adj1", 50000))
+        adj2 = float(adj.get("adj2", 50000))
+        shaft_h = (h * adj1) / 100000.0
+        head_w = min(w, (min(w, h) * adj2) / 100000.0)
+        shaft_top = (h - shaft_h) / 2.0
+        shaft_bot = shaft_top + shaft_h
+
+        path.moveTo(w, shaft_top)
+        path.lineTo(head_w, shaft_top)
+        path.lineTo(head_w, 0.0)
+        path.lineTo(0.0, h / 2.0)
+        path.lineTo(head_w, h)
+        path.lineTo(head_w, shaft_bot)
+        path.lineTo(w, shaft_bot)
+        path.closeSubpath()
+
+    elif geom == "upArrow":
+        adj1 = float(adj.get("adj1", 50000))
+        adj2 = float(adj.get("adj2", 50000))
+        shaft_w = (w * adj1) / 100000.0
+        head_h = min(h, (min(w, h) * adj2) / 100000.0)
+        shaft_l = (w - shaft_w) / 2.0
+        shaft_r = shaft_l + shaft_w
+
+        path.moveTo(shaft_l, h)
+        path.lineTo(shaft_l, head_h)
+        path.lineTo(0.0, head_h)
+        path.lineTo(w / 2.0, 0.0)
+        path.lineTo(w, head_h)
+        path.lineTo(shaft_r, head_h)
+        path.lineTo(shaft_r, h)
+        path.closeSubpath()
+
+    elif geom == "downArrow":
+        adj1 = float(adj.get("adj1", 50000))
+        adj2 = float(adj.get("adj2", 50000))
+        shaft_w = (w * adj1) / 100000.0
+        head_h = min(h, (min(w, h) * adj2) / 100000.0)
+        shaft_l = (w - shaft_w) / 2.0
+        shaft_r = shaft_l + shaft_w
+        shaft_b = max(0.0, h - head_h)
+
+        path.moveTo(shaft_l, 0.0)
+        path.lineTo(shaft_r, 0.0)
+        path.lineTo(shaft_r, shaft_b)
+        path.lineTo(w, shaft_b)
+        path.lineTo(w / 2.0, h)
+        path.lineTo(0.0, shaft_b)
+        path.lineTo(shaft_l, shaft_b)
+        path.closeSubpath()
+
+    elif geom == "leftRightArrow":
+        adj1 = float(adj.get("adj1", 50000))
+        adj2 = float(adj.get("adj2", 50000))
+        shaft_h = (h * adj1) / 100000.0
+        head_w = min(w * 0.4, (min(w, h) * adj2) / 100000.0)
+        shaft_top = (h - shaft_h) / 2.0
+        shaft_bot = shaft_top + shaft_h
+
+        path.moveTo(0.0, h / 2.0)
+        path.lineTo(head_w, 0.0)
+        path.lineTo(head_w, shaft_top)
+        path.lineTo(w - head_w, shaft_top)
+        path.lineTo(w - head_w, 0.0)
+        path.lineTo(w, h / 2.0)
+        path.lineTo(w - head_w, h)
+        path.lineTo(w - head_w, shaft_bot)
+        path.lineTo(head_w, shaft_bot)
+        path.lineTo(head_w, h)
+        path.closeSubpath()
+
+    elif geom == "flowChartProcess":
+        path.addRect(0.0, 0.0, w, h)
+
+    elif geom == "flowChartDecision":
+        path.moveTo(w / 2.0, 0.0)
+        path.lineTo(w, h / 2.0)
+        path.lineTo(w / 2.0, h)
+        path.lineTo(0.0, h / 2.0)
+        path.closeSubpath()
+
+    elif geom == "flowChartTerminator":
+        r = min(w, h) / 2.0
+        path.addRoundedRect(0.0, 0.0, w, h, r, r)
+
+    elif geom == "flowChartData":
+        dx = w * 0.2
+        path.moveTo(dx, 0.0)
+        path.lineTo(w, 0.0)
+        path.lineTo(w - dx, h)
+        path.lineTo(0.0, h)
+        path.closeSubpath()
+
+    elif geom in ("wedgeRectCallout", "wedgeRoundRectCallout"):
+        box_h = h * 0.78
+        tail_x = w * 0.25
+        tail_tip_x = w * 0.15
+        tail_w = w * 0.16
+        if geom == "wedgeRoundRectCallout":
+            r = min(w, box_h) * 0.15
+            path.addRoundedRect(0.0, 0.0, w, box_h, r, r)
+            wedge = QPainterPath()
+            wedge.moveTo(tail_x, box_h - 1.0)
+            wedge.lineTo(tail_tip_x, h)
+            wedge.lineTo(tail_x + tail_w, box_h - 1.0)
+            wedge.closeSubpath()
+            path = path.united(wedge)
+        else:
+            path.moveTo(0.0, 0.0)
+            path.lineTo(w, 0.0)
+            path.lineTo(w, box_h)
+            path.lineTo(tail_x + tail_w, box_h)
+            path.lineTo(tail_tip_x, h)
+            path.lineTo(tail_x, box_h)
+            path.lineTo(0.0, box_h)
+            path.closeSubpath()
+
+    elif geom == "cloudCallout":
+        box_h = h * 0.78
+        path.addEllipse(w * 0.05, box_h * 0.25, w * 0.35, box_h * 0.55)
+        path.addEllipse(w * 0.22, box_h * 0.05, w * 0.45, box_h * 0.65)
+        path.addEllipse(w * 0.55, box_h * 0.15, w * 0.4, box_h * 0.6)
+        path.addEllipse(w * 0.25, box_h * 0.35, w * 0.5, box_h * 0.6)
+        path.addEllipse(w * 0.16, h * 0.78, w * 0.08, h * 0.1)
+        path.addEllipse(w * 0.08, h * 0.88, w * 0.05, h * 0.08)
+
     elif geom in ("line", "straightConnector1"):
         path.moveTo(0.0, 0.0)
         path.lineTo(w, h)

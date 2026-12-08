@@ -115,6 +115,7 @@ class Line:
     width: float = 0.75  # in points
     dash: str = "solid"  # "solid", "dash", "dot", "lgDashDotDot", etc.
     custom_dash: list[float] | None = None
+    cmpd: str = "sng"  # "sng", "dbl", "thickThin", "thinThick", "tri"
     tail: dict[str, Any] | None = None
     head: dict[str, Any] | None = None
 
@@ -126,6 +127,8 @@ class Line:
         if self.type == "none":
             return {"t": "none"}
         d: dict[str, Any] = {"c": self.color, "w": self.width, "dash": self.dash}
+        if self.cmpd and self.cmpd != "sng":
+            d["cmpd"] = self.cmpd
         if self.custom_dash:
             d["custom_dash"] = list(self.custom_dash)
         if self.tail:
@@ -143,6 +146,7 @@ class Line:
             color=data.get("c", "tx1"),
             width=float(data.get("w", 0.75)),
             dash=data.get("dash", "solid"),
+            cmpd=str(data.get("cmpd", "sng") or "sng"),
             custom_dash=[float(x) for x in data["custom_dash"]] if "custom_dash" in data else None,
             tail=dict(data.get("tail")) if data.get("tail") else None,
             head=dict(data.get("head")) if data.get("head") else None,
@@ -236,14 +240,25 @@ class Shape:
     cxn_end: dict[str, Any] | None = None
     # Picture "Set Transparent Color": hex colour rendered fully transparent (a:clrChange)
     clr_change: str | None = None
+    # Picture color adjustments: brightness/contrast in [-1.0, 1.0],
+    # color_mode in auto/gray/bw/washout
+    brightness: float = 0.0
+    contrast: float = 0.0
+    color_mode: str = "auto"
     # WordArt inserted as a rendered picture: text/style/warp so it can be re-rendered
     wordart: dict[str, Any] | None = None
     # AltContentSource when loaded from an mc:AlternateContent block (verbatim write-back).
     alt_content: Any = field(default=None, repr=False, compare=False)
 
     def translate(self, dx: float, dy: float) -> None:
-        self.x += dx
-        self.y += dy
+        self.x = round(self.x + dx, 2)
+        self.y = round(self.y + dy, 2)
+        if self.poly:
+            self.poly = [[pt[0] + dx, pt[1] + dy] for pt in self.poly]
+        if isinstance(self.adj, dict):
+            for k in ("p1", "p2"):
+                if isinstance(self.adj.get(k), (list, tuple)) and len(self.adj[k]) >= 2:
+                    self.adj[k] = [round(self.adj[k][0] + dx, 2), round(self.adj[k][1] + dy, 2)]
         for kid in self.kids:
             kid.translate(dx, dy)
 
@@ -344,6 +359,12 @@ class Shape:
             d["cxn_end"] = copy.deepcopy(self.cxn_end)
         if self.clr_change:
             d["clr_change"] = self.clr_change
+        if abs(self.brightness) > 1e-4:
+            d["brightness"] = round(self.brightness, 3)
+        if abs(self.contrast) > 1e-4:
+            d["contrast"] = round(self.contrast, 3)
+        if self.color_mode and self.color_mode != "auto":
+            d["color_mode"] = self.color_mode
         if self.wordart:
             d["wordart"] = copy.deepcopy(self.wordart)
         return d
@@ -382,5 +403,8 @@ class Shape:
             cxn_start=copy.deepcopy(data.get("cxn_start")) if data.get("cxn_start") else None,
             cxn_end=copy.deepcopy(data.get("cxn_end")) if data.get("cxn_end") else None,
             clr_change=data.get("clr_change"),
+            brightness=float(data.get("brightness", 0.0) or 0.0),
+            contrast=float(data.get("contrast", 0.0) or 0.0),
+            color_mode=str(data.get("color_mode", "auto") or "auto"),
             wordart=copy.deepcopy(data.get("wordart")),
         )
