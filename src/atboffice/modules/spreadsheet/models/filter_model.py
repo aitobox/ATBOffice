@@ -128,6 +128,10 @@ def excel_sort_key(val: Any, desc: bool = False, case_sensitive: bool = False) -
     return ExcelSortItem(val, desc=desc, case_sensitive=case_sensitive)
 
 
+class SortMergeError(ValueError):
+    """The rows to sort contain merged cells (Excel refuses this too)."""
+
+
 def sort_sheet_range(
     model: SheetDataModel,
     r1: int,
@@ -139,24 +143,26 @@ def sort_sheet_range(
     case_sensitive: bool = False,
 ) -> None:
     """Sort rows within the range (r1, c1, r2, c2) by up to 3 keys.
-    Preserves all cell properties, formulas, formats, and custom row heights.
+
+    Whole rows of the range move together: values, formats, formulas (relative
+    row references follow the row, as when copied), comments, hyperlinks and
+    custom row heights. Raises :class:`SortMergeError` when merged cells lie in
+    the rows to sort.
     """
+    from atboffice.modules.spreadsheet.calc.references import translate
+
     start_r = r1 + 1 if has_header else r1
     if start_r >= r2:
         return
+    for m in model.merges:
+        if not (m[2] < start_r or m[0] > r2 or m[3] < c1 or m[1] > c2):
+            raise SortMergeError(m)
 
     num_rows = r2 - start_r + 1
     row_records: list[dict[str, Any]] = []
-
     for idx in range(num_rows):
         orig_r = start_r + idx
-        # Extract row cells
-        cells = {
-            c: model.get_cell(orig_r, c)
-            for c in range(c1, c2 + 1)
-            if model.get_cell(orig_r, c) is not None
-        }
-        # Extract sort key values
+        cells = {c: cell for c in range(c1, c2 + 1) if (cell := model.get_cell(orig_r, c))}
         key_items = tuple(
             excel_sort_key(
                 model.get_cell_value(orig_r, col),
@@ -169,6 +175,11 @@ def sort_sheet_range(
             {
                 "orig_r": orig_r,
                 "cells": cells,
+                "comments": {
+                    c: cm
+                    for (rr, c), cm in model.comments.items()
+                    if rr == orig_r and c1 <= c <= c2
+                },
                 "height": model.geometry.custom_row_heights.get(orig_r),
                 "sort_key": key_items,
             }
@@ -176,23 +187,31 @@ def sort_sheet_range(
 
     # Stable sort
     row_records.sort(key=lambda item: item["sort_key"])
+    new_row = {rec["orig_r"]: start_r + i for i, rec in enumerate(row_records)}
 
-    # Clear old cell positions in range
     for r in range(start_r, r2 + 1):
         for c in range(c1, c2 + 1):
-            if (r, c) in model.cells:
-                del model.cells[(r, c)]
+            model.cells.pop((r, c), None)
+            model.comments.pop((r, c), None)
 
-    # Write sorted rows back
     for idx, rec in enumerate(row_records):
         dest_r = start_r + idx
+        dr = dest_r - rec["orig_r"]
         for c, cell_data in rec["cells"].items():
+            if cell_data.formula and dr:
+                cell_data.formula = translate(cell_data.formula, dr, 0)
             model.set_cell(dest_r, c, cell_data)
-
+        for c, cm in rec["comments"].items():
+            model.comments[(dest_r, c)] = cm
         if rec["height"] is not None:
             model.geometry.set_row_height(dest_r, rec["height"])
         elif dest_r in model.geometry.custom_row_heights:
             del model.geometry.custom_row_heights[dest_r]
+
+    # Hyperlinks on sorted rows follow them.
+    for lk in model.links:
+        if isinstance(lk, dict) and "r" in lk and c1 <= int(lk.get("c", -1)) <= c2:
+            lk["r"] = new_row.get(int(lk["r"]), int(lk["r"]))
 
 
 # -----------------------------------------------------------------------------

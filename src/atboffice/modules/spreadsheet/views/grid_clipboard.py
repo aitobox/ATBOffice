@@ -13,16 +13,12 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.calc.parser import parse, to_text
 from atboffice.modules.spreadsheet.calc.references import (
-    adjust_move,
     cell_name,
-    map_ast,
-    ref_err,
+    quote_sheet,
     translate,
     transpose_formula,
 )
-from atboffice.modules.spreadsheet.calc.tokens import CellRefNode
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
 )
@@ -46,8 +42,8 @@ class GridClipboardMixin:
             self.object_layer is not None
             and getattr(self.object_layer, "selected_object", None) is not None
         ):
-            self.object_layer.copy_selected()
-            self.object_layer.delete_selected()
+            self.object_layer.cut_selected()
+            self._internal_clipboard = None  # one clipboard: the object replaces cells
             return
 
         self.copy()
@@ -61,8 +57,11 @@ class GridClipboardMixin:
             and getattr(self.object_layer, "selected_object", None) is not None
         ):
             self.object_layer.copy_selected()
+            self._internal_clipboard = None  # one clipboard: the object replaces cells
             return
 
+        if self.object_layer is not None:
+            self.object_layer.clear_clipboard()
         pr = self.selection.primary_range
         # Calculate sparse bounds to prevent 10^6 iteration on whole column/row selection
         max_alloc_r = max(
@@ -129,6 +128,7 @@ class GridClipboardMixin:
             "col_widths": col_widths,
             "merges": copied_merges,
             "comments": copied_comments,
+            "sheet": self.model,
             "cells": {
                 (r - pr.min_r, c - pr.min_c): (
                     self.model.get_cell(r, c).clone() if self.model.get_cell(r, c) else None
@@ -167,17 +167,22 @@ class GridClipboardMixin:
             return
         if (
             self.object_layer is not None
-            and getattr(self.object_layer, "selected_object", None) is not None
+            and self.object_layer.has_clipboard_object
+            and not self._internal_clipboard
         ):
+            # An object was copied or cut last; it pastes even with nothing selected.
             self.object_layer.paste()
             return
 
+        clip = self._internal_clipboard
+        if clip and clip.get("is_cut") and clip.get("range") is not None:
+            self._paste_cut(clip)
+            return
         before_state = self._snapshot_state()
         ar, ac = self.selection.active_cell
-        if self._internal_clipboard:
-            cells_data = self._internal_clipboard.get("cells", {})
-            is_cut = self._internal_clipboard.get("is_cut", False)
-            src_range = self._internal_clipboard.get("range")
+        if clip:
+            cells_data = clip.get("cells", {})
+            src_range = clip.get("range")
             for (dr, dc), cell_copy in cells_data.items():
                 target_r, target_c = ar + dr, ac + dc
                 if cell_copy is not None:
@@ -188,18 +193,8 @@ class GridClipboardMixin:
                         cloned.formula = translate(cloned.formula, shift_r, shift_c)
                     self.model.set_cell(target_r, target_c, cloned)
                 else:
-                    self.model.set_cell(target_r, target_c, CellData())
-            if is_cut and src_range:
-                for r in range(src_range.min_r, src_range.max_r + 1):
-                    for c in range(src_range.min_c, src_range.max_c + 1):
-                        tr = ar + (r - src_range.min_r)
-                        tc = ac + (c - src_range.min_c)
-                        if not (
-                            src_range.min_r <= tr <= src_range.max_r
-                            and src_range.min_c <= tc <= src_range.max_c
-                        ):
-                            self.model.set_cell(r, c, CellData())
-                self._internal_clipboard = None
+                    self.model.cells.pop((target_r, target_c), None)
+            self._paste_merges_and_comments(clip, ar, ac)
         else:
             text = QApplication.clipboard().text()
             if text:
@@ -216,7 +211,47 @@ class GridClipboardMixin:
                         except ValueError:
                             pass
                         self.model.set_cell_value(ar + dr, ac + dc, val)
+        self._recalculate_workbook()
         self._commit_undo(before_state, action="paste")
+
+    def _paste_merges_and_comments(self, clip: dict[str, Any], ar: int, ac: int) -> None:
+        """Copy-paste: the copied merges and comments land at the active cell."""
+        h, w = clip.get("h", 1), clip.get("w", 1)
+        dest = (ar, ac, ar + h - 1, ac + w - 1)
+        merges = [
+            m
+            for m in self.model.merges
+            if m[2] < dest[0] or m[0] > dest[2] or m[3] < dest[1] or m[1] > dest[3]
+        ]
+        for m in clip.get("merges", []):
+            merges.append((ar + m["r1"], ac + m["c1"], ar + m["r2"], ac + m["c2"]))
+        self.model.merges = merges
+        for (i, j), cm in clip.get("comments", {}).items():
+            self.model.set_comment(ar + i, ac + j, cm.text, cm.author, cm.visible)
+
+    def _paste_cut(self, clip: dict[str, Any]) -> bool:
+        """Cut-paste moves the cut block (Excel semantics), as one undo step."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        src: SelectionRange = clip["range"]
+        src_sheet = clip.get("sheet") or self.model
+        wb = self._resolve_workbook()
+        if wb is not None and src_sheet not in list(wb.sheets):
+            self._internal_clipboard = None
+            return False
+        eff = clip.get("effective_range") or src
+        rect = (src.min_r, src.min_c, eff.max_r, eff.max_c)
+        ar, ac = self.selection.active_cell
+        dst_sheet = self.model
+        ok = self.structural_edit(
+            "paste",
+            lambda book: structure.move_cells(book, src_sheet, rect, dst_sheet, ar, ac),
+        )
+        if ok:
+            self._internal_clipboard = None
+            self.selection.select_cell(ar, ac)
+            self.selection.extend_to(ar + rect[2] - rect[0], ac + rect[3] - rect[1])
+        return ok
 
     def paste_special(self, options: dict[str, Any] | None = None) -> None:
         """Paste values / special options from clipboard with real business transformations."""
@@ -267,6 +302,8 @@ class GridClipboardMixin:
 
         before_state = self._snapshot_state()
 
+        src_sheet = self._internal_clipboard.get("sheet")
+        pasted_dv: list[tuple[tuple[int, int], Any]] = []
         src_h = self._internal_clipboard.get("h", 1)
         src_w = self._internal_clipboard.get("w", 1)
         src_cells = self._internal_clipboard.get("cells", {})
@@ -375,8 +412,8 @@ class GridClipboardMixin:
                 if is_link:
                     src_abs_r = src_range.min_r + src_i
                     src_abs_c = src_range.min_c + src_j
-                    sheet_name = getattr(self.model, "name", "")
-                    sheet_ref = f"{sheet_name}!" if sheet_name else ""
+                    origin = src_sheet if src_sheet is not None else self.model
+                    sheet_ref = quote_sheet(origin.name) + "!"
                     ref_str = cell_name(src_abs_r, src_abs_c, False, False)
                     new_cell.formula = f"={sheet_ref}{ref_str}"
                     new_cell.value = None
@@ -384,19 +421,14 @@ class GridClipboardMixin:
                     continue
 
                 if what == "comments":
-                    src_abs_r = src_range.min_r + src_i
-                    src_abs_c = src_range.min_c + src_j
-                    cm = self.model.get_comment(src_abs_r, src_abs_c)
-                    if cm:
-                        self.model.set_comment(target_r, target_c, cm.text, cm.author, cm.visible)
-                    continue
+                    continue  # pasted below from the copied comments
 
                 if what == "validation":
                     src_abs_r = src_range.min_r + src_i
                     src_abs_c = src_range.min_c + src_j
-                    dv = self.model.get_validation_at(src_abs_r, src_abs_c)
-                    if dv and hasattr(self.model, "add_data_validation"):
-                        self.model.add_data_validation(dv)
+                    origin = src_sheet if src_sheet is not None else self.model
+                    dv = origin.get_validation_at(src_abs_r, src_abs_c)
+                    pasted_dv.append(((target_r, target_c), dv))
                     continue
 
                 if take_val or take_formula:
@@ -508,12 +540,73 @@ class GridClipboardMixin:
                             target_cc = c0 + cj
                         self.model.set_comment(target_cr, target_cc, cm.text, cm.author, cm.visible)
 
+        if what == "validation":
+            self._paste_validation(pasted_dv)
+
         self.selection.select_cell(start_r, start_c)
         if tile_h > 1 or tile_w > 1:
             self.selection.extend_to(start_r + tile_h - 1, start_c + tile_w - 1)
 
+        self._recalculate_workbook()
         self._commit_undo(before_state, action="paste_special")
         self.viewport().update()
+
+    def _move_block(self, src: SelectionRange, to: SelectionRange) -> bool:
+        """Drag-move: the block and everything pointing at it moves (one undo step)."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        rect = (src.min_r, src.min_c, src.max_r, src.max_c)
+        ok = self.structural_edit(
+            "move",
+            lambda wb: structure.move_cells(wb, self.model, rect, self.model, to.min_r, to.min_c),
+        )
+        if ok:
+            self.selection.select_cell(to.min_r, to.min_c)
+            self.selection.extend_to(to.max_r, to.max_c)
+            self.viewport().update()
+        return ok
+
+    def _paste_validation(self, pasted: list[tuple[tuple[int, int], Any]]) -> None:
+        """Paste Special > Validation: each target cell takes its source cell's rule.
+
+        Existing rules give up the target cells; rules over huge ranges (whole
+        columns) are left alone and the pasted rule, placed last, wins.
+        """
+        import copy as _copy
+
+        targets = {pos for pos, _ in pasted}
+        kept = []
+        for dv in self.model.data_validations:
+            area = sum((r2 - r1 + 1) * (c2 - c1 + 1) for r1, c1, r2, c2 in dv.ranges)
+            if area > 100_000:
+                kept.append(dv)
+                continue
+            cells = {
+                (r, c)
+                for r1, c1, r2, c2 in dv.ranges
+                for r in range(r1, r2 + 1)
+                for c in range(c1, c2 + 1)
+            }
+            if not cells & targets:
+                kept.append(dv)
+                continue
+            rest = sorted(cells - targets)
+            if rest:
+                trimmed = _copy.deepcopy(dv)
+                trimmed.ranges = [(r, c, r, c) for r, c in rest]
+                trimmed.sqref = " ".join(cell_name(r, c) for r, c in rest)
+                kept.append(trimmed)
+        groups: dict[int, tuple[Any, list[tuple[int, int]]]] = {}
+        for pos, dv in pasted:
+            if dv is not None:
+                groups.setdefault(id(dv), (dv, []))[1].append(pos)
+        new_rules = []
+        for dv, cells_list in groups.values():
+            new_dv = _copy.deepcopy(dv)
+            new_dv.ranges = [(r, c, r, c) for r, c in cells_list]
+            new_dv.sqref = " ".join(cell_name(r, c) for r, c in cells_list)
+            new_rules.append(new_dv)
+        self.model.data_validations = kept + new_rules
 
     def clear_contents(self) -> None:
         """Clear values and formulas in the current selection with sparse optimization."""
@@ -594,6 +687,9 @@ class GridClipboardMixin:
             if ret != QMessageBox.StandardButton.Ok:
                 return False
 
+        if not copy:
+            return self._move_block(src, to)
+
         # Snapshot state for undo/redo
         before_cells = {k: v.clone() for k, v in self.model.cells.items()}
         before_merges = list(self.model.merges)
@@ -633,160 +729,46 @@ class GridClipboardMixin:
                 if src.min_r <= r <= src.max_r and src.min_c <= c <= src.max_c:
                     src_comments[(r - src.min_r, c - src.min_c)] = cm
 
-        if copy:
-            # Remove merges overlapping destination
-            self.model.merges = [
-                m
-                for m in self.model.merges
-                if not (
-                    max(m[0], to.min_r) <= min(m[2], to.max_r)
-                    and max(m[1], to.min_c) <= min(m[3], to.max_c)
+        # Remove merges overlapping destination
+        self.model.merges = [
+            m
+            for m in self.model.merges
+            if not (
+                max(m[0], to.min_r) <= min(m[2], to.max_r)
+                and max(m[1], to.min_c) <= min(m[3], to.max_c)
+            )
+        ]
+        # Write cells to destination with translated formulas
+        for (dr_i, dc_j), cell in src_cells.items():
+            tr = to.min_r + dr_i
+            tc = to.min_c + dc_j
+            if cell is not None:
+                new_cell = cell.clone()
+                if new_cell.formula:
+                    new_cell.formula = translate(new_cell.formula, dr, dc)
+                self.model.set_cell(tr, tc, new_cell)
+            else:
+                self.model.set_cell(tr, tc, CellData())
+        # Replicate merges
+        for sm in src_merges:
+            self.model.merges.append(
+                (
+                    to.min_r + sm[0],
+                    to.min_c + sm[1],
+                    to.min_r + sm[2],
+                    to.min_c + sm[3],
                 )
-            ]
-            # Write cells to destination with translated formulas
-            for (dr_i, dc_j), cell in src_cells.items():
-                tr = to.min_r + dr_i
-                tc = to.min_c + dc_j
-                if cell is not None:
-                    new_cell = cell.clone()
-                    if new_cell.formula:
-                        new_cell.formula = translate(new_cell.formula, dr, dc)
-                    self.model.set_cell(tr, tc, new_cell)
-                else:
-                    self.model.set_cell(tr, tc, CellData())
-            # Replicate merges
-            for sm in src_merges:
-                self.model.merges.append(
-                    (
-                        to.min_r + sm[0],
-                        to.min_c + sm[1],
-                        to.min_r + sm[2],
-                        to.min_c + sm[3],
-                    )
+            )
+        # Replicate comments
+        if hasattr(self.model, "set_comment"):
+            for (dr_i, dc_j), cm in src_comments.items():
+                self.model.set_comment(
+                    to.min_r + dr_i,
+                    to.min_c + dc_j,
+                    text=cm.text,
+                    author=cm.author,
+                    visible=cm.visible,
                 )
-            # Replicate comments
-            if hasattr(self.model, "set_comment"):
-                for (dr_i, dc_j), cm in src_comments.items():
-                    self.model.set_comment(
-                        to.min_r + dr_i,
-                        to.min_c + dc_j,
-                        text=cm.text,
-                        author=cm.author,
-                        visible=cm.visible,
-                    )
-
-        else:
-            # Move
-            sheet_name = getattr(self.model, "sheet_name", "Sheet1")
-            src_dict = {
-                "r1": src.min_r,
-                "c1": src.min_c,
-                "r2": src.max_r,
-                "c2": src.max_c,
-                "sheet": sheet_name,
-            }
-
-            # Update external formulas pointing to moved source or overwritten destination
-            for (r, c), cell in list(self.model.cells.items()):
-                if src.min_r <= r <= src.max_r and src.min_c <= c <= src.max_c:
-                    continue
-                if cell and cell.formula:
-                    try:
-                        ast = parse(cell.formula)
-
-                        # Check if formula references overwritten cells in destination
-                        def mapper_dest(n):
-                            if isinstance(n, CellRefNode):
-                                if (
-                                    to.min_r <= n.r <= to.max_r
-                                    and to.min_c <= n.c <= to.max_c
-                                    and not (
-                                        src.min_r <= n.r <= src.max_r
-                                        and src.min_c <= n.c <= src.max_c
-                                    )
-                                ):
-                                    return ref_err(n)
-                            return None
-
-                        ast_dest = map_ast(ast, mapper_dest)
-                        if ast_dest is not None:
-                            ast = ast_dest
-
-                        new_ast, ch = adjust_move(
-                            ast, src_dict, dr, dc, home=sheet_name, to_sheet=sheet_name
-                        )
-                        pref = "=" if cell.formula.startswith("=") else ""
-                        cell.formula = pref + to_text(new_ast)
-                    except Exception:
-                        pass
-
-            # Clear source cells that do not overlap destination
-            for r in range(src.min_r, src.max_r + 1):
-                for c in range(src.min_c, src.max_c + 1):
-                    if not (to.min_r <= r <= to.max_r and to.min_c <= c <= to.max_c):
-                        self.model.set_cell(r, c, CellData())
-
-            # Write moved cells to destination
-            for (dr_i, dc_j), cell in src_cells.items():
-                tr = to.min_r + dr_i
-                tc = to.min_c + dc_j
-                if cell is not None:
-                    new_cell = cell.clone()
-                    if new_cell.formula:
-                        try:
-                            ast = parse(new_cell.formula)
-                            new_ast, ch = adjust_move(
-                                ast, src_dict, dr, dc, home=sheet_name, to_sheet=sheet_name
-                            )
-                            pref = "=" if new_cell.formula.startswith("=") else ""
-                            new_cell.formula = pref + to_text(new_ast)
-                        except Exception:
-                            pass
-                    self.model.set_cell(tr, tc, new_cell)
-                else:
-                    self.model.set_cell(tr, tc, CellData())
-
-            # Remove source merges and destination overwritten merges
-            self.model.merges = [
-                m
-                for m in self.model.merges
-                if not (
-                    (
-                        m[0] >= src.min_r
-                        and m[2] <= src.max_r
-                        and m[1] >= src.min_c
-                        and m[3] <= src.max_c
-                    )
-                    or (
-                        max(m[0], to.min_r) <= min(m[2], to.max_r)
-                        and max(m[1], to.min_c) <= min(m[3], to.max_c)
-                    )
-                )
-            ]
-            for sm in src_merges:
-                self.model.merges.append(
-                    (
-                        to.min_r + sm[0],
-                        to.min_c + sm[1],
-                        to.min_r + sm[2],
-                        to.min_c + sm[3],
-                    )
-                )
-
-            # Move comments
-            if hasattr(self.model, "comments"):
-                for r in range(src.min_r, src.max_r + 1):
-                    for c in range(src.min_c, src.max_c + 1):
-                        if (r, c) in self.model.comments:
-                            del self.model.comments[(r, c)]
-                for (dr_i, dc_j), cm in src_comments.items():
-                    self.model.set_comment(
-                        to.min_r + dr_i,
-                        to.min_c + dc_j,
-                        text=cm.text,
-                        author=cm.author,
-                        visible=cm.visible,
-                    )
 
         # Update selection
         self.selection.select_cell(to.min_r, to.min_c)

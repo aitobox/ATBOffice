@@ -133,11 +133,25 @@ class ChartPainter:
             "colPct",
             "line",
             "lineMarkers",
+            "lineStacked",
             "area",
             "areaStacked",
             "areaPct",
         )
         dep = (0.0, 0.0)
+        table_area: QRectF | None = None
+        if chart.data_table and kind in cartesian_col_line and chart.series:
+            # Data table under the plot: one row per series.
+            t_font = QFont("sans-serif")
+            t_font.setPointSizeF(max(7.0, chart.fsz * 0.8))
+            row_h = QFontMetricsF(t_font).height() + 4.0
+            table_h = min(plot_area.height() * 0.45, row_h * len(chart.series))
+            table_area = QRectF(
+                plot_area.left(), plot_area.bottom() - table_h, plot_area.width(), table_h
+            )
+            plot_area = QRectF(
+                plot_area.left(), plot_area.top(), plot_area.width(), plot_area.height() - table_h
+            )
         if kind in cartesian_col_line:
             plot_rect, dep = cls._draw_cartesian_axes_and_grid(
                 painter, chart, plot_area, is_bar=False
@@ -156,7 +170,7 @@ class ChartPainter:
             draw_columns(painter, chart, plot_rect, dep)
         elif kind in ("bar", "barStacked", "barPct"):
             draw_bars(painter, chart, plot_rect, dep)
-        elif kind in ("line", "lineMarkers"):
+        elif kind in ("line", "lineMarkers", "lineStacked"):
             draw_lines(painter, chart, plot_rect)
         elif kind in ("area", "areaStacked", "areaPct"):
             draw_areas(painter, chart, plot_rect)
@@ -164,10 +178,52 @@ class ChartPainter:
             draw_pie_doughnut(painter, chart, plot_rect)
         elif kind in ("scatter", "bubble"):
             draw_scatter_bubble(painter, chart, plot_rect)
-        elif kind in ("radar", "radarFilled"):
+        elif kind in ("radar", "radarFilled", "radarMarkers"):
             draw_radar(painter, chart, plot_rect)
+        if table_area is not None:
+            cls._draw_data_table(painter, chart, plot_rect, table_area)
 
         painter.restore()
+
+    @classmethod
+    def _draw_data_table(
+        cls, painter: QPainter, chart: ChartData, plot_rect: QRectF, area: QRectF
+    ) -> None:
+        """Chart Options > Data Table: series values under each category column."""
+        font = QFont("sans-serif")
+        font.setPointSizeF(max(7.0, chart.fsz * 0.8))
+        painter.setFont(font)
+        n_cats = max(1, len(chart.cats or [""]))
+        slot_w = plot_rect.width() / n_cats
+        row_h = area.height() / max(1, len(chart.series))
+        painter.setPen(QPen(QColor("#868686"), 0.75))
+        for si, ser in enumerate(chart.series):
+            y = area.top() + si * row_h
+            painter.drawLine(QPointF(area.left(), y), QPointF(plot_rect.right(), y))
+            if chart.data_table_keys:
+                key = min(8.0, row_h - 4.0)
+                painter.fillRect(
+                    QRectF(area.left() + 2, y + (row_h - key) / 2.0, key, key),
+                    get_series_color(ser, si),
+                )
+            painter.drawText(
+                QRectF(area.left(), y, plot_rect.left() - area.left() - 4, row_h),
+                int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
+                ser.name,
+            )
+            for ci in range(n_cats):
+                v = ser.vals[ci] if ci < len(ser.vals) else None
+                painter.drawText(
+                    QRectF(plot_rect.left() + ci * slot_w, y, slot_w, row_h),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    "" if v is None else format_val(v),
+                )
+        painter.drawLine(
+            QPointF(area.left(), area.bottom()), QPointF(plot_rect.right(), area.bottom())
+        )
+        for ci in range(n_cats + 1):
+            x = plot_rect.left() + ci * slot_w
+            painter.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
 
     @classmethod
     def _draw_cartesian_axes_and_grid(
@@ -186,13 +242,15 @@ class ChartPainter:
         font.setPointSizeF(max(7.0, chart.fsz * 0.85))
         painter.setFont(font)
         fm = QFontMetricsF(font)
+        hide_cat = bool((chart.ax.get("c") or {}).get("delete"))
+        hide_val = bool((chart.ax.get("v") or {}).get("delete"))
 
         # Determine value range
         series = chart.series or []
         is_pct = chart.kind in ("colPct", "barPct", "areaPct")
         if is_pct:
             lo, hi = 0.0, 100.0
-        elif chart.kind in ("colStacked", "barStacked", "areaStacked"):
+        elif chart.kind in ("colStacked", "barStacked", "areaStacked", "lineStacked"):
             n_cats = len(chart.cats or [""])
             sums = [0.0] * n_cats
             for s in series:
@@ -237,7 +295,7 @@ class ChartPainter:
                     painter.drawLine(QPointF(x, plot_rect.top()), QPointF(x, plot_rect.bottom()))
 
                 painter.setPen(QPen(QColor("#555555")))
-                tick_str = f"{tick:.0f}%" if is_pct else format_val(tick)
+                tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
                 painter.drawText(
                     QRectF(x - 20, plot_rect.bottom() + 2, 40, bottom_margin),
                     int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
@@ -252,7 +310,7 @@ class ChartPainter:
                 painter.drawText(
                     QRectF(area.left(), cy, left_margin - 4, slot_h),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
-                    cat,
+                    "" if hide_cat else cat,
                 )
 
             # Axis lines
@@ -293,7 +351,7 @@ class ChartPainter:
                     painter.drawLine(QPointF(plot_rect.left(), y), QPointF(plot_rect.right(), y))
 
                 painter.setPen(QPen(QColor("#555555")))
-                tick_str = f"{tick:.0f}%" if is_pct else format_val(tick)
+                tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
                 painter.drawText(
                     QRectF(area.left(), y - fm.height() / 2.0, left_margin - 4, fm.height()),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
@@ -309,7 +367,7 @@ class ChartPainter:
                 painter.drawText(
                     QRectF(cx, plot_rect.bottom() + 3, slot_w, bottom_margin),
                     int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
-                    cat,
+                    "" if hide_cat else cat,
                 )
 
             # Axis lines

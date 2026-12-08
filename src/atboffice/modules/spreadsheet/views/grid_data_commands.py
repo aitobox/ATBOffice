@@ -12,6 +12,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import (
     QMenu,
+    QMessageBox,
 )
 
 from atboffice.core.i18n import safe_tr
@@ -31,7 +32,7 @@ class GridDataMixin:
             return
         from atboffice.modules.spreadsheet.models.validation import get_list_items
 
-        items = get_list_items(self.model, dv, ar, ac)
+        items = get_list_items(self.model, dv, ar, ac, self._resolve_workbook())
         if not items:
             return
 
@@ -43,6 +44,7 @@ class GridDataMixin:
                 if hasattr(self, "undoable_edit"):
                     with self.undoable_edit("edit"):
                         self.model.set_cell_value(ar, ac, val)
+                        self._recalculate_workbook()
                 else:
                     self.model.set_cell_value(ar, ac, val)
                 if (
@@ -335,21 +337,18 @@ class GridDataMixin:
         menu.exec(pt)
 
     def open_chart_type_dialog(self, obj: Any) -> None:
-        """Open chart type selector for chart object."""
-        win = self.window()
-        if win is not self and hasattr(win, "chart_wizard"):
-            win.chart_wizard()
-        else:
-            from atboffice.modules.spreadsheet.dialogs.chart_wizard import (
-                ChartWizardDialog,
-            )
+        """Chart Type for an existing chart: edited in place by the object layer."""
+        if self.object_layer is not None:
+            self.object_layer.open_chart_type_dialog(obj)
 
-            dlg = ChartWizardDialog(parent=self)
-            dlg.exec()
+    def open_chart_source_dialog(self, obj: Any) -> None:
+        if self.object_layer is not None:
+            self.object_layer.open_chart_source_dialog(obj)
 
     def open_chart_options_dialog(self, obj: Any) -> None:
-        """Open chart wizard / options for chart object."""
-        self.open_chart_type_dialog(obj)
+        """Chart Options for an existing chart: edited in place by the object layer."""
+        if self.object_layer is not None:
+            self.object_layer.open_chart_options_dialog(obj)
 
     def edit_object_text(self, obj: Any) -> None:
         """Begin editing text inside shape/textbox."""
@@ -386,10 +385,15 @@ class GridDataMixin:
             menu.exec(self._global_pos(rect.bottomLeft()))
 
     def add_watch(self, r: int, c: int) -> None:
-        """Add cell to Watch Window dialog."""
+        """Context menu > Add Watch: open the Watch Window with this cell in it."""
         win = self.window()
-        if hasattr(win, "show_watch_window"):
-            win.show_watch_window(True)
+        if not hasattr(win, "watch_window"):
+            return
+        win.watch_window()
+        dlg = getattr(win, "_watch_window", None)
+        if dlg is not None:
+            dlg.add_watch(self.model.name, r, c)
+            dlg.refresh_watches()
 
     def _update_filter_status(self, af: Any) -> None:
         """Calculate visible vs total records and show in status bar."""
@@ -493,14 +497,27 @@ class GridDataMixin:
         self._update_scrollbars()
         self.viewport().update()
 
-    def _open_filter_dropdown(self, col: int) -> None:
-        """Open the AutoFilter dropdown popup for the specified column."""
+    def filter_at(self, row: int | None, col: int) -> Any:
+        """The AutoFilter whose arrow is at (row, col): the sheet's or a table's."""
         af = getattr(self.model, "auto_filter", None)
+        if af is not None and af.c1 <= col <= af.c2 and row in (None, af.r1):
+            return af
+        from atboffice.modules.spreadsheet.models.filter_model import AutoFilter
+
+        for tbl in getattr(self.model, "tables", None) or ():
+            if tbl.has_auto_filter and tbl.r1 == row and tbl.c1 <= col <= tbl.c2:
+                t_af = getattr(tbl, "auto_filter", None)
+                if t_af is None:
+                    t_af = AutoFilter(tbl.r1, tbl.c1, tbl.r2, tbl.c2)
+                    tbl.auto_filter = t_af  # type: ignore[attr-defined]
+                return t_af
+        return None
+
+    def _open_filter_dropdown(self, col: int, row: int | None = None) -> None:
+        """Open the AutoFilter dropdown popup for the specified column."""
+        af = self.filter_at(row, col)
         if af is None or not hasattr(af, "r1") or not hasattr(af, "c1") or not hasattr(af, "c2"):
             return
-        from atboffice.modules.spreadsheet.models.filter_model import (
-            sort_sheet_range,
-        )
         from atboffice.modules.spreadsheet.views.filter_dropdown import (
             FilterDropdownPopup,
         )
@@ -508,16 +525,7 @@ class GridDataMixin:
         dropdown = FilterDropdownPopup(self.model, af, col, self.viewport())
 
         def on_sort(desc: bool) -> None:
-            sort_sheet_range(
-                self.model,
-                af.r1,
-                af.c1,
-                af.r2,
-                af.c2,
-                [(col, desc)],
-                has_header=True,
-            )
-            self.viewport().update()
+            self.sort_range(af.r1, af.c1, af.r2, af.c2, [(col, desc)], has_header=True)
 
         dropdown.filter_applied.connect(lambda crit: self._apply_column_filter(af, col, crit))
         dropdown.filter_cleared.connect(lambda: self._clear_column_filter(af, col))
@@ -571,6 +579,37 @@ class GridDataMixin:
         self.model.auto_filter = af
         self.viewport().update()
 
+    def sort_range(
+        self,
+        r1: int,
+        c1: int,
+        r2: int,
+        c2: int,
+        keys: list[tuple[int, bool]],
+        has_header: bool = True,
+        case_sensitive: bool = False,
+    ) -> bool:
+        """Sort rows as one undo step: protection checked, formulas recalculated."""
+        from atboffice.modules.spreadsheet.models.filter_model import (
+            SortMergeError,
+            sort_sheet_range,
+        )
+
+        if self.guard_protect("sort"):
+            return False
+        try:
+            with self.undoable_edit("sort"):
+                sort_sheet_range(self.model, r1, c1, r2, c2, keys, has_header, case_sensitive)
+                self._recalculate_workbook()
+        except SortMergeError:
+            QMessageBox.warning(
+                self, safe_tr("排序"), safe_tr("此操作要求合并单元格都具有相同大小。")
+            )
+            return False
+        self.mark_dirty()
+        self.viewport().update()
+        return True
+
     def open_sort_dialog(self) -> None:
         """Open SortDialog for current selection or surrounding data range."""
         pr = self.selection.primary_range
@@ -586,16 +625,12 @@ class GridDataMixin:
             r1, c1, r2, c2 = min_r, min_c, max_r, max_c
 
         from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
-        from atboffice.modules.spreadsheet.models.filter_model import (
-            sort_sheet_range,
-        )
 
         dlg = SortDialog(self.model, r1, c1, r2, c2, self)
         if dlg.exec() == SortDialog.DialogCode.Accepted:
             keys = dlg.get_sort_keys()
             if keys:
-                sort_sheet_range(
-                    self.model,
+                self.sort_range(
                     r1,
                     c1,
                     r2,
@@ -604,4 +639,3 @@ class GridDataMixin:
                     has_header=dlg.has_header(),
                     case_sensitive=dlg.is_case_sensitive(),
                 )
-                self.viewport().update()

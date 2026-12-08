@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.model import CH_PALETTE, ChartData
-from atboffice.modules.presentation.chart.renderers.common import resolve_color
+from atboffice.modules.presentation.chart.renderers.common import label_text, resolve_color
 
 
 def draw_pie_doughnut(
@@ -38,7 +38,15 @@ def draw_pie_doughnut(
 
     center = plot_rect.center()
     radius = min(plot_rect.width(), plot_rect.height()) / 2.0 * 0.85
+    explode = max(0.0, min(400.0, float(s0.expl or 0.0))) / 100.0
+    if explode:
+        radius /= 1.0 + explode  # leave room for the pulled-out slices
     inner_radius = radius * hole_ratio
+    # 3-D pie: a flattened disc standing on a darker rim.
+    tilt = 0.6 if chart.view3d and not is_doughnut else 1.0
+    rim = radius * 0.18 if tilt < 1.0 else 0.0
+    if rim:
+        center = QPointF(center.x(), center.y() - rim / 2.0)
 
     start_angle = 90.0  # 12 o'clock
 
@@ -56,15 +64,28 @@ def draw_pie_doughnut(
         painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
         painter.setBrush(QBrush(col))
 
+        mid = math.radians(start_angle - span_angle / 2.0)
+        off = radius * explode
+        cx = center.x() + off * math.cos(mid)
+        cy = center.y() - off * math.sin(mid) * tilt
+        outer_rect = QRectF(cx - radius, cy - radius * tilt, radius * 2, radius * 2 * tilt)
+        if rim:
+            side = QPainterPath()
+            side.moveTo(QPointF(cx, cy + rim))
+            side.arcTo(outer_rect.translated(0, rim), start_angle, -span_angle)
+            side.closeSubpath()
+            painter.setBrush(QBrush(col.darker(140)))
+            painter.drawPath(side)
+            painter.setBrush(QBrush(col))
+
         path = QPainterPath()
-        outer_rect = QRectF(center.x() - radius, center.y() - radius, radius * 2, radius * 2)
 
         if is_doughnut and inner_radius > 0:
             inner_rect = QRectF(
-                center.x() - inner_radius,
-                center.y() - inner_radius,
+                cx - inner_radius,
+                cy - inner_radius * tilt,
                 inner_radius * 2,
-                inner_radius * 2,
+                inner_radius * 2 * tilt,
             )
             # Outer arc
             path.arcMoveTo(outer_rect, start_angle)
@@ -73,7 +94,7 @@ def draw_pie_doughnut(
             path.arcTo(inner_rect, start_angle - span_angle, span_angle)
             path.closeSubpath()
         else:
-            path.moveTo(center)
+            path.moveTo(QPointF(cx, cy))
             path.arcTo(outer_rect, start_angle, -span_angle)
             path.closeSubpath()
 
@@ -83,10 +104,11 @@ def draw_pie_doughnut(
         if chart.labels and span_angle > 15.0:
             mid_angle = math.radians(start_angle - span_angle / 2.0)
             label_r = (radius + inner_radius) / 2.0
-            lx = center.x() + label_r * math.cos(mid_angle)
-            ly = center.y() - label_r * math.sin(mid_angle)
+            lx = cx + label_r * math.cos(mid_angle)
+            ly = cy - label_r * math.sin(mid_angle) * tilt
 
-            pct_str = f"{(val / total) * 100:.0f}%"
+            pct = (val / total) * 100
+            pct_str = label_text(chart, s0, i, val, pct) if chart.lbl_kind else f"{pct:.0f}%"
             painter.setPen(QPen(QColor("#FFFFFF")))
             painter.drawText(
                 QRectF(lx - 25, ly - 8, 50, 16),
