@@ -12,8 +12,10 @@ from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import (
     draw_marker,
     get_series_color,
+    label_text,
+    smooth_path,
 )
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
 
 
 def draw_lines(
@@ -28,9 +30,21 @@ def draw_lines(
     if n_cats == 0 or not series:
         return
 
-    all_vals = [v for s in series for v in s.vals]
+    if chart.kind == "lineStacked":
+        # Each line sits on the running total of the series before it.
+        acc = [0.0] * n_cats
+        stacked = []
+        for s in series:
+            vals = [acc[ci] + (s.vals[ci] if ci < len(s.vals) else 0.0) for ci in range(n_cats)]
+            acc = vals
+            stacked.append(vals)
+    else:
+        stacked = [list(s.vals) for s in series]
+    all_vals = [v for vals in stacked for v in vals]
     lo = min(all_vals) if all_vals else 0.0
     hi = max(all_vals) if all_vals else 1.0
+    if chart.kind == "lineStacked":
+        lo = min(0.0, lo)
 
     sc = scale(lo, hi, chart.ax.get("v"), length=plot_rect.height(), label_sz=chart.fsz)
     min_v, max_v = sc["min"], sc["max"]
@@ -54,16 +68,20 @@ def draw_lines(
 
         pts: list[QPointF] = []
         for ci in range(n_cats):
-            if ci < len(s.vals):
-                pts.append(QPointF(cat_x(ci), val_y(s.vals[ci])))
+            if ci < len(stacked[si]):
+                pts.append(QPointF(cat_x(ci), val_y(stacked[si][ci])))
 
         if not pts:
             continue
 
-        path = QPainterPath()
-        path.moveTo(pts[0])
-        for p in pts[1:]:
-            path.lineTo(p)
+        if s.smooth:
+            path = smooth_path(pts)
+        else:
+            path = QPainterPath()
+            path.moveTo(pts[0])
+            for p in pts[1:]:
+                path.lineTo(p)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
         # Draw markers if lineMarkers or custom marker
@@ -77,7 +95,7 @@ def draw_lines(
         if chart.labels:
             painter.setPen(QPen(QColor("#333333")))
             for ci, pt in enumerate(pts):
-                val_str = format_val(s.vals[ci])
+                val_str = label_text(chart, s, ci, s.vals[ci])
                 painter.drawText(
                     QRectF(pt.x() - 25, pt.y() - 16, 50, 14),
                     int(Qt.AlignmentFlag.AlignCenter),

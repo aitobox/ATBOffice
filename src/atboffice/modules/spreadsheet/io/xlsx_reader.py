@@ -1732,6 +1732,13 @@ def _parse_worksheet_drawings(
                                         chart_bytes, worksheet_defaults=True
                                     )
                                     chart_dict = parsed_chart.to_dict()
+                                    from atboffice.modules.spreadsheet.tools.chart_builder import (
+                                        source_from_chart_xml,
+                                    )
+
+                                    source = source_from_chart_xml(chart_bytes, parsed_chart.kind)
+                                    if source is not None:
+                                        chart_dict["source"] = source
                                 except Exception:
                                     logger.warning("Failed to parse chart XML %s", chart_target)
 

@@ -335,21 +335,18 @@ class GridDataMixin:
         menu.exec(pt)
 
     def open_chart_type_dialog(self, obj: Any) -> None:
-        """Open chart type selector for chart object."""
-        win = self.window()
-        if win is not self and hasattr(win, "chart_wizard"):
-            win.chart_wizard()
-        else:
-            from atboffice.modules.spreadsheet.dialogs.chart_wizard import (
-                ChartWizardDialog,
-            )
+        """Chart Type for an existing chart: edited in place by the object layer."""
+        if self.object_layer is not None:
+            self.object_layer.open_chart_type_dialog(obj)
 
-            dlg = ChartWizardDialog(parent=self)
-            dlg.exec()
+    def open_chart_source_dialog(self, obj: Any) -> None:
+        if self.object_layer is not None:
+            self.object_layer.open_chart_source_dialog(obj)
 
     def open_chart_options_dialog(self, obj: Any) -> None:
-        """Open chart wizard / options for chart object."""
-        self.open_chart_type_dialog(obj)
+        """Chart Options for an existing chart: edited in place by the object layer."""
+        if self.object_layer is not None:
+            self.object_layer.open_chart_options_dialog(obj)
 
     def edit_object_text(self, obj: Any) -> None:
         """Begin editing text inside shape/textbox."""
