@@ -371,30 +371,51 @@ def test_load_data_source_from_csv_disk(tmp_path: Path) -> None:
 
 
 def test_insert_address_block_and_greeting_line() -> None:
+    from atboffice.modules.writer.models.document import reindex
+
     doc = Document()
     p = Paragraph(runs=[TextItem("Header")])
-    doc.main.paras = [p]
+    greeting_p = Paragraph()
+    doc.main.blocks = [p, greeting_p]
+    reindex(doc)
 
     headers = ["Title", "First Name", "Last Name", "Address Line 1", "City", "State", "ZIP Code"]
-    rows = [["Mr.", "John", "Doe", "123 Main St", "Springfield", "IL", "62701"]]
+    rows = [
+        ["Mr.", "John", "Doe", "123 Main St", "Springfield", "IL", "62701"],
+        ["", "", "", "9 Elm Rd", "Austin", "TX", "73301"],
+    ]
     ds = MailMergeDataSource(name="Contacts", fields=headers, rows=rows)
     engine = MailMergeEngine(data_source=ds)
 
-    # Insert greeting line
-    greeting_p = Paragraph()
-    doc.main.paras.append(greeting_p)
     engine.insert_greeting_line(greeting_p, 0, greeting="Dear", salutation=":")
-    p_text = "".join(r.text for r in greeting_p.runs if isinstance(r, TextItem))
-    assert "Dear" in p_text
-    assert "«First_Name»" in p_text or "«Title»" in p_text
-
-    # Insert address block
     created_paras = engine.insert_address_block(doc, insert_after_p=p)
-    assert len(created_paras) > 0
-    all_addr_text = " ".join(
-        "".join(r.text for r in cp.runs if isinstance(r, TextItem)) for cp in created_paras
-    )
-    assert "«City»" in all_addr_text or "«State»" in all_addr_text
+    assert len(created_paras) == 1
+    assert doc.main.blocks[1] is created_paras[0]  # really in the document
+
+    def text(para: Paragraph) -> str:
+        return "".join(
+            r.text if isinstance(r, TextItem) else "\n"
+            for r in para.runs
+            if isinstance(r, TextItem) or getattr(r, "t", "") == "br"
+        )
+
+    assert text(created_paras[0]) == "«AddressBlock»"
+    assert text(greeting_p) == "«GreetingLine»"
+
+    # Preview renders the recipient's address without empty lines, and the greeting.
+    engine.toggle_preview(doc)
+    assert text(created_paras[0]) == "Mr. John Doe\n123 Main St\nSpringfield, IL 62701"
+    assert text(greeting_p) == "Dear Mr. John Doe:"
+    engine.step(doc, 1)
+    assert text(created_paras[0]) == "9 Elm Rd\nAustin, TX 73301"
+    assert text(greeting_p) == "Dear Sir or Madam:"
+
+    merged = engine.build_merged_document(doc)
+    assert merged is not None
+    merged_text = "\n".join(text(mp) for mp in merged.main.paras)
+    assert "Mr. John Doe\n123 Main St\nSpringfield, IL 62701" in merged_text
+    assert "Dear Sir or Madam:" in merged_text
+    assert "«" not in merged_text
 
 
 def test_writer_view_mailmerge_integration(qapp) -> None:

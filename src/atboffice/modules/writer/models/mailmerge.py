@@ -76,6 +76,38 @@ FIELD_ALIASES: dict[str, list[str]] = {
 }
 
 
+# Word's ADDRESSBLOCK / GREETINGLINE templates: ``<<text _TOKEN_ text>>`` segments are
+# kept only when the token's field has a value; ``_BEFORE_`` / ``_AFTER_`` are literals.
+ADDRESS_TEMPLATE = (
+    "<<_TITLE0_ >><<_FIRST0_>><< _LAST0_>>\n<<_COMPANY_>>\n<<_STREET1_>>\n<<_STREET2_>>"
+    "\n<<_CITY_>><<, _STATE_>><< _POSTAL_>>\n<<_COUNTRY_>>"
+)
+TEMPLATE_TOKENS: dict[str, str] = {
+    "TITLE0": "Title",
+    "FIRST0": "First Name",
+    "LAST0": "Last Name",
+    "COMPANY": "Company Name",
+    "STREET1": "Address Line 1",
+    "STREET2": "Address Line 2",
+    "CITY": "City",
+    "STATE": "State",
+    "POSTAL": "ZIP Code",
+    "COUNTRY": "Country",
+}
+_SEGMENT_RE = re.compile(r"<<(.*?)>>", re.DOTALL)
+_TOKEN_RE = re.compile(r"_([A-Z0-9]+)_")
+
+
+def greeting_instruction(greeting: str = "Dear", salutation: str = ",") -> str:
+    """GREETINGLINE field code in Word's format, e.g. ``Dear Mr. Smith,``."""
+    fmt = f"<<_BEFORE_ {greeting} >><<_TITLE0_ >><<_FIRST0_ >><<_LAST0_>><<_AFTER_ {salutation}>>"
+    fallback = f"{greeting} Sir or Madam{salutation}"
+    return f'GREETINGLINE \\f "{fmt}" \\l 1033 \\e "{fallback}"'
+
+
+ADDRESS_INSTRUCTION = "ADDRESSBLOCK \\c 2 \\l 1033"
+
+
 def norm_field_name(name: str) -> str:
     """Normalize field name for comparison (lowercased alphanumeric)."""
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
@@ -280,6 +312,23 @@ class MailMergeEngine:
             rec_num = (self.current_record if record_index is None else record_index) + 1
             return str(rec_num)
 
+        if t in ("ADDRESSBLOCK", "GREETINGLINE"):
+            if not self.preview and record_index is None:
+                return "«AddressBlock»" if t == "ADDRESSBLOCK" else "«GreetingLine»"
+            if t == "ADDRESSBLOCK":
+                text, _named = self._fill_template(ADDRESS_TEMPLATE, record_index)
+                lines = [ln.strip() for ln in text.split("\n")]
+                return "\n".join(ln for ln in lines if ln)  # blank-line suppression
+            fmt = f.sw.get(r"\f")
+            text, named = self._fill_template(
+                fmt if isinstance(fmt, str) else greeting_instruction().split('"')[1],
+                record_index,
+            )
+            fallback = f.sw.get(r"\e")
+            if not named and isinstance(fallback, str):
+                return fallback
+            return " ".join(text.split())
+
         if t == "MERGEFIELD":
             field_name = f.args[0] if f.args else ""
             if not self.preview and record_index is None:
@@ -309,6 +358,29 @@ class MailMergeEngine:
             return result_text
 
         return ""
+
+    def _fill_template(self, template: str, record_index: int | None) -> tuple[str, bool]:
+        """Expand ``<<..._TOKEN_...>>`` segments; also whether any named field had a value."""
+        named = False
+
+        def segment(m: re.Match[str]) -> str:
+            nonlocal named
+            inner = m.group(1)
+            tm = _TOKEN_RE.search(inner)
+            if tm is None:
+                return inner
+            before, after = inner[: tm.start()], inner[tm.end() :]
+            tok = tm.group(1)
+            if tok in ("BEFORE", "AFTER"):
+                return (before + after).lstrip()
+            field_name = TEMPLATE_TOKENS.get(tok)
+            val = self.value(field_name, record_index=record_index) if field_name else ""
+            if not val:
+                return ""
+            named = True
+            return f"{before}{val}{after}"
+
+        return _SEGMENT_RE.sub(segment, template), named
 
     def toggle_preview(self, doc: Document) -> bool:
         """Toggle preview mode on/off and refresh all fields in the document."""
@@ -356,6 +428,17 @@ class MailMergeEngine:
         ]
         p.runs[idx:idx] = items
 
+    def _field_runs(self, instr: str, r_pr: RunProperties | None) -> list[RunItem]:
+        from atboffice.modules.writer.models.field import field_result_runs
+
+        ftype = instr.split(None, 1)[0]
+        return [
+            FieldBeginItem(field_type=ftype, instr=instr, r_pr=r_pr),
+            FieldSeparateItem(r_pr=r_pr),
+            *field_result_runs(self.evaluate_merge_instruction(instr), r_pr),
+            FieldEndItem(r_pr=r_pr),
+        ]
+
     def insert_greeting_line(
         self,
         p: Paragraph,
@@ -364,41 +447,24 @@ class MailMergeEngine:
         salutation: str = ",",
         r_pr: RunProperties | None = None,
     ) -> None:
-        """Insert standard Greeting Line (e.g. 'Dear «Title» «First_Name» «Last_Name»,')."""
+        """Insert a Word GREETINGLINE field (``Dear Mr. Smith,``) at ``offset`` of ``p``."""
         from atboffice.modules.writer.models.document import split_at
 
         idx = split_at(p, offset)
-        runs_to_insert: list[RunItem] = [TextItem(text=f"{greeting} ", r_pr=r_pr)]
+        p.runs[idx:idx] = self._field_runs(greeting_instruction(greeting, salutation), r_pr)
 
-        # Find available title/first/last fields
-        fields_to_add: list[str] = []
-        if self.data_source:
-            if self.data_source.find_field_index("Title") >= 0:
-                fields_to_add.append("Title")
-            if self.data_source.find_field_index("First Name") >= 0:
-                fields_to_add.append("First Name")
-            if self.data_source.find_field_index("Last Name") >= 0:
-                fields_to_add.append("Last Name")
+    def insert_address_block_field(
+        self, p: Paragraph, offset: int, r_pr: RunProperties | None = None
+    ) -> None:
+        """Insert a Word ADDRESSBLOCK field at ``offset`` of ``p``.
 
-        if not fields_to_add:
-            fields_to_add = ["First Name", "Last Name"]
+        In preview and merge it expands to the recipient's address lines, without the
+        lines whose fields are empty.
+        """
+        from atboffice.modules.writer.models.document import split_at
 
-        for i, fn in enumerate(fields_to_add):
-            if i > 0:
-                runs_to_insert.append(TextItem(text=" ", r_pr=r_pr))
-            safe_fn = fn.replace(" ", "_")
-            instr = f"MERGEFIELD {safe_fn}"
-            runs_to_insert.extend(
-                [
-                    FieldBeginItem(field_type="MERGEFIELD", instr=instr, r_pr=r_pr),
-                    FieldSeparateItem(r_pr=r_pr),
-                    TextItem(text=f"«{safe_fn}»", r_pr=r_pr),
-                    FieldEndItem(r_pr=r_pr),
-                ]
-            )
-
-        runs_to_insert.append(TextItem(text=salutation, r_pr=r_pr))
-        p.runs[idx:idx] = runs_to_insert
+        idx = split_at(p, offset)
+        p.runs[idx:idx] = self._field_runs(ADDRESS_INSTRUCTION, r_pr)
 
     def insert_address_block(
         self,
@@ -406,61 +472,20 @@ class MailMergeEngine:
         insert_after_p: Paragraph,
         r_pr: RunProperties | None = None,
     ) -> list[Paragraph]:
-        """Insert standard Word Address Block paragraphs with blank-line suppression."""
-        # 1. Name line
-        # 2. Company Name line
-        # 3. Address Line 1
-        # 4. Address Line 2
-        # 5. City, State ZIP Code
-        lines = [
-            ["Title", "First Name", "Last Name"],
-            ["Company Name"],
-            ["Address Line 1"],
-            ["Address Line 2"],
-            [("City", ", "), ("State", " "), ("ZIP Code", "")],
-        ]
+        """Insert a new paragraph holding an ADDRESSBLOCK field after ``insert_after_p``."""
+        from atboffice.modules.writer.models.document import info, reindex
 
-        created_paras: list[Paragraph] = []
-        for line_spec in lines:
-            p = Paragraph()
-            p._was_address_block = True  # type: ignore[attr-defined]
-
-            first_item = True
-            for item in line_spec:
-                if isinstance(item, tuple):
-                    fn, sep = item
-                else:
-                    fn, sep = item, " "
-
-                if self.data_source and self.data_source.find_field_index(fn) < 0:
-                    continue
-
-                if not first_item and sep:
-                    p.runs.append(TextItem(text=sep, r_pr=r_pr))
-
-                safe_fn = fn.replace(" ", "_")
-                instr = f"MERGEFIELD {safe_fn}"
-                p.runs.extend(
-                    [
-                        FieldBeginItem(field_type="MERGEFIELD", instr=instr, r_pr=r_pr),
-                        FieldSeparateItem(r_pr=r_pr),
-                        TextItem(text=f"«{safe_fn}»", r_pr=r_pr),
-                        FieldEndItem(r_pr=r_pr),
-                    ]
-                )
-                first_item = False
-
-            if p.runs:
-                created_paras.append(p)
-
-        # Insert created paragraphs into doc.main after insert_after_p
-        try:
-            target_idx = doc.main.paras.index(insert_after_p) + 1
-        except ValueError:
-            target_idx = len(doc.main.paras)
-
-        doc.main.paras[target_idx:target_idx] = created_paras
-        return created_paras
+        p = Paragraph(p_pr=copy.deepcopy(insert_after_p.p_pr))
+        self.insert_address_block_field(p, 0, r_pr)
+        inf = info(doc, insert_after_p)
+        cont = inf["cont"] if inf else doc.main
+        blocks = cont if isinstance(cont, list) else cont.blocks
+        if insert_after_p in blocks:
+            blocks.insert(blocks.index(insert_after_p) + 1, p)
+        else:
+            blocks.append(p)
+        reindex(doc)
+        return [p]
 
     def _clone_and_merge_paragraph(
         self,
@@ -482,7 +507,11 @@ class MailMergeEngine:
         for it in src_p.runs:
             if isinstance(it, FieldBeginItem):
                 instr = (it.instr or it.field_type).strip()
-                if re.match(r"^(MERGEFIELD|MERGEREC|MERGESEQ)\b", instr, re.IGNORECASE):
+                if re.match(
+                    r"^(MERGEFIELD|MERGEREC|MERGESEQ|ADDRESSBLOCK|GREETINGLINE)\b",
+                    instr,
+                    re.IGNORECASE,
+                ):
                     fb_item = it
                     continue
                 out_runs.append(copy.deepcopy(it))
@@ -493,7 +522,9 @@ class MailMergeEngine:
                 instr = (fb_item.instr or fb_item.field_type).strip()
                 val = self.evaluate_merge_instruction(instr, record_index=record_idx)
                 if val:
-                    out_runs.append(TextItem(text=val, r_pr=copy.deepcopy(fb_item.r_pr)))
+                    from atboffice.modules.writer.models.field import field_result_runs
+
+                    out_runs.extend(field_result_runs(val, copy.deepcopy(fb_item.r_pr)))
                 fb_item = None
             elif fb_item is not None:
                 # Skip cached field results inside fb...fe
