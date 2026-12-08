@@ -19,6 +19,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
+from atboffice.modules.presentation.chart.scale import format_val
 
 THEME_COLOR_MAP = {
     "accent1": "#4F81BD",
@@ -175,6 +176,9 @@ def draw_legend(
 
     legend_pos: 'r' (Right), 'b' (Bottom), 't' (Top), 'l' (Left), 'none'.
     """
+    top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top
+    if top_aligned:
+        legend_pos = "r"
     if legend_pos == "none" or not items:
         return chart_rect
 
@@ -215,7 +219,11 @@ def draw_legend(
 
         # Draw vertical items centered vertically
         total_h = len(items) * (sw_size + gap) + (len(items) - 1) * gap
-        cur_y = max(leg_rect.top() + pad, leg_rect.center().y() - total_h / 2.0)
+        cur_y = (
+            leg_rect.top() + pad
+            if top_aligned
+            else max(leg_rect.top() + pad, leg_rect.center().y() - total_h / 2.0)
+        )
         x0 = leg_rect.left() + pad
 
         for name, col in items:
@@ -273,3 +281,32 @@ def draw_legend(
             cur_x += iw + item_spacing
 
     return rem_rect
+
+
+def label_text(chart: Any, series: Any, ci: int, value: float, pct: float | None = None) -> str:
+    """Data label for point ``ci`` as Chart Options > Data Labels asks for."""
+    kind = getattr(chart, "lbl_kind", "") or "value"
+    if kind == "series":
+        return str(series.name or "")
+    if kind == "category":
+        cats = chart.cats or []
+        return str(cats[ci]) if ci < len(cats) else ""
+    if kind == "percent" and pct is not None:
+        return f"{pct:.0f}%"
+    return format_val(value)
+
+
+def smooth_path(pts: list[QPointF]) -> QPainterPath:
+    """Catmull-Rom curve through ``pts`` (the "smoothed line" option)."""
+    path = QPainterPath()
+    if not pts:
+        return path
+    path.moveTo(pts[0])
+    for i in range(len(pts) - 1):
+        p0 = pts[i - 1] if i > 0 else pts[i]
+        p1, p2 = pts[i], pts[i + 1]
+        p3 = pts[i + 2] if i + 2 < len(pts) else p2
+        c1 = QPointF(p1.x() + (p2.x() - p0.x()) / 6.0, p1.y() + (p2.y() - p0.y()) / 6.0)
+        c2 = QPointF(p2.x() - (p3.x() - p1.x()) / 6.0, p2.y() - (p3.y() - p1.y()) / 6.0)
+        path.cubicTo(c1, c2, p2)
+    return path

@@ -223,21 +223,28 @@ def render_sheet(
     file_name: str = "",
     file_path: str = "",
     show_margins: bool = False,
+    painter: QPainter | None = None,
+    first_on_new_page: bool = True,
 ) -> PrintLayout:
     """Paint every page of ``sheet``; returns the computed layout.
 
     ``show_margins`` draws the Print Preview margin guides (never used for real output).
+    With ``painter`` the sheet continues a job already started (Print Entire
+    Workbook): it starts on a new page and the painter is left open.
     """
     layout = paginate(sheet, setup)
     page_w, page_h = setup.paper_size()
     m = setup.margins
     first_no = setup.first_page_number or 1
     total = len(layout.pages)
-    configure_page(printer, page_w, page_h)
-    painter = begin_points_painter(printer)
+    own = painter is None
+    if own:
+        configure_page(printer, page_w, page_h)
+        painter = begin_points_painter(printer)
+    assert painter is not None
     try:
         for i, page in enumerate(layout.pages):
-            if i:
+            if i or (not own and first_on_new_page):
                 new_page(printer, page_w, page_h)
             bw, bh = block_size(sheet.geometry, page, layout.scale, setup.headings)
             avail_w = page_w - m["left"] - m["right"]
@@ -269,7 +276,8 @@ def render_sheet(
             if show_margins:
                 _paint_margin_guides(painter, setup, page_w, page_h)
     finally:
-        painter.end()
+        if own:
+            painter.end()
     return layout
 
 
