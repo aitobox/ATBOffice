@@ -603,12 +603,50 @@ def all_stories(doc: Document) -> list[Story]:
     ]
 
 
+def _collect_drawing_stories(blocks: list[Any], out: list[tuple[Any, Story]]) -> None:
+    def visit_item(item: Any) -> None:
+        story = getattr(item, "story", None)
+        if isinstance(story, Story):
+            out.append((item, story))
+            _collect_drawing_stories(story.blocks, out)
+        for child in getattr(item, "children", None) or ():
+            child_item = getattr(child, "item", None)
+            if child_item is not None:
+                visit_item(child_item)
+
+    for block in blocks:
+        if isinstance(block, Paragraph):
+            for run in block.runs:
+                if getattr(run, "t", "") in ("shape", "textbox"):
+                    visit_item(run)
+        elif isinstance(block, Table):
+            for row in block.rows:
+                for cell in row.cells:
+                    _collect_drawing_stories(cell.blocks, out)
+
+
+def drawing_stories(doc: Document) -> list[tuple[Any, Story]]:
+    """``(owner, story)`` for every shape / text box text story, in document order.
+
+    The order is deterministic for a given document structure, so an index into this
+    list is a stable reference that survives deep copies (undo snapshots).
+    """
+    out: list[tuple[Any, Story]] = []
+    for st in all_stories(doc):
+        _collect_drawing_stories(st.blocks, out)
+    return out
+
+
 def reindex(doc: Document) -> dict[int, dict[str, Any]]:
-    """Build global fast-lookup index and reading order for all paragraphs in all stories."""
+    """Build global fast-lookup index and reading order for all paragraphs in all stories.
+
+    Shape and text box stories are indexed too; their entries carry ``owner`` (the
+    drawing object) so the caret can edit text inside them (#513).
+    """
     para_map: dict[int, dict[str, Any]] = {}
     tbl_map: dict[int, dict[str, Any]] = {}
 
-    def index_story(st: Story) -> None:
+    def index_story(st: Story, owner: Any = None) -> None:
         paras: list[Paragraph] = []
 
         def visitor(b: Any, cont: Any, i: int, cur_story: Any, parents: list[Any]) -> bool | None:
@@ -618,6 +656,8 @@ def reindex(doc: Document) -> dict[int, dict[str, Any]]:
                 b._o = len(paras)
                 paras.append(b)
                 para_map[b.id] = {"p": b, "cont": cont, "i": i, "story": st, "parents": parents}
+                if owner is not None:
+                    para_map[b.id]["owner"] = owner
             elif isinstance(b, Table):
                 tbl_map[b.id] = {"tbl": b, "cont": cont, "i": i, "story": st, "parents": parents}
             return None
@@ -627,6 +667,8 @@ def reindex(doc: Document) -> dict[int, dict[str, Any]]:
 
     for s in all_stories(doc):
         index_story(s)
+    for owner, st in drawing_stories(doc):
+        index_story(st, owner)
 
     doc._idx = para_map
     doc._tbls = tbl_map

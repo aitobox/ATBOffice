@@ -333,6 +333,10 @@ class TableAutoFormatDialog(QDialog):
         self.chk_last_col.setText(safe_tr("末列(&A)"))
 
 
+# Sort-by types in the order of the dialog's type combo boxes.
+_SORT_TYPES = ("text", "number", "date")
+
+
 class TableSortDialog(QDialog):
     """Sort Text or Table dialog with 3 sort tiers (排序)."""
 
@@ -415,17 +419,17 @@ class TableSortDialog(QDialog):
         return {
             "key1": {
                 "column": self.combo_col1.currentIndex(),
-                "type": self.combo_type1.currentText(),
+                "type": _SORT_TYPES[max(0, self.combo_type1.currentIndex())],
                 "ascending": self.radio_asc1.isChecked(),
             },
             "key2": {
                 "column": self.combo_col2.currentIndex() - 1,
-                "type": self.combo_type2.currentText(),
+                "type": _SORT_TYPES[max(0, self.combo_type2.currentIndex())],
                 "ascending": self.radio_asc2.isChecked(),
             },
             "key3": {
                 "column": self.combo_col3.currentIndex() - 1,
-                "type": self.combo_type3.currentText(),
+                "type": _SORT_TYPES[max(0, self.combo_type3.currentIndex())],
                 "ascending": self.radio_asc3.isChecked(),
             },
             "has_header": self.radio_has_header.isChecked(),

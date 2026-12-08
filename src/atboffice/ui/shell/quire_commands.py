@@ -40,6 +40,8 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wrap_tight",
     "wrap_behind",
     "wrap_front",
+    "wrap_through",
+    "wrap_top_bottom",
     "picRotate",
     "picCrop",
     "picReset",
@@ -63,19 +65,19 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "wa_shape_arch_down",
     "wa_shape_circle",
     "wa_wrap_mode",
+    "pic_color_mode",
+    "pic_line_style",
+    "pic_wrap_mode",
+    "draw_line_style",
+    "draw_dash_style",
+    "draw_arrow_style",
+    "draw_shadow_style",
 )
 
 # Commands of floating-object toolbars (Picture, Drawing, WordArt, wrapping) that are
 # not wired to canvas selection yet, so they stay disabled with OBJECT_REASON.
 OBJECT_COMMANDS: tuple[str, ...] = (
-    "pic_color_mode",
-    "pic_line_style",
-    "pic_wrap_mode",
-    "draw_arrow_style",
-    "draw_dash_style",
     "draw_group",
-    "draw_line_style",
-    "draw_shadow_style",
     "draw_ungroup",
     "selectObjects",
     "insertDiagram",
@@ -173,18 +175,29 @@ class QuireToolbarCommands:
         self.canvas.viewport().update()
 
     def switch_header_footer(self) -> None:
-        self.enter_header_footer("ftr" if self.hf_kind == "hdr" else "hdr")
+        self.canvas.enter_header_footer_mode("ftr" if self.hf_kind == "hdr" else "hdr")
+
+    def _hf_page(self) -> int:
+        ctl = self.canvas.controller
+        if ctl.hf_page is not None:
+            return ctl.hf_page
+        return ctl.pos_to_canvas(ctl.pos)[0]
 
     def show_adjacent_header_footer(self, step: int) -> None:
-        """Show Previous/Next: walk the sections' header/footer stories."""
-        doc = self.canvas.doc
-        sections = [doc.sect] + [
-            b.sect for b in doc.main.blocks if isinstance(b, Paragraph) and b.sect is not None
-        ]
-        if len(sections) < 2:
+        """Show Previous/Next: the header/footer of the previous / next section (#517)."""
+        pages = self.canvas.pagination.pages
+        if not pages:
+            return
+        cur = self._hf_page()
+        section_of = [getattr(pg, "section_index", 0) for pg in pages]
+        here = section_of[min(cur, len(pages) - 1)]
+        targets = [i for i, s in enumerate(section_of) if (s > here if step > 0 else s < here)]
+        if not targets:
             self._status(safe_tr("文档只有一节，没有其他页眉或页脚"))
             return
-        self.switch_header_footer()
+        target_sect = section_of[targets[0]] if step > 0 else section_of[targets[-1]]
+        page_idx = section_of.index(target_sect)  # first page of that section
+        self.canvas.enter_header_footer_mode(self.hf_kind, page_idx)
 
     def _hf_append(self, items: list[Any]) -> None:
         def mutate() -> None:
@@ -252,13 +265,36 @@ class QuireToolbarCommands:
         self.canvas.viewport().update()
 
     def hf_link_previous(self) -> None:
-        settings = self.canvas.doc.settings
-        settings["hfLinkToPrevious"] = not settings.get("hfLinkToPrevious", True)
-        self._status(
-            safe_tr("已链接到前一节")
-            if settings["hfLinkToPrevious"]
-            else safe_tr("已断开与前一节的链接")
-        )
+        """Link to Previous: the section shares (or stops sharing) the previous header."""
+        from atboffice.modules.writer.models.document import sections
+
+        canvas = self.canvas
+        pages = canvas.pagination.pages
+        if not pages:
+            return
+        page_idx = min(self._hf_page(), len(pages) - 1)
+        page = pages[page_idx]
+        sect = getattr(page, "section", None)
+        sect_list = [s["sect"] for s in sections(canvas.doc)]
+        idx = next((i for i, s in enumerate(sect_list) if s is sect), 0)
+        if idx == 0:
+            self._status(safe_tr("文档只有一节，没有其他页眉或页脚"))
+            return
+        kind = self.hf_kind
+        hf = page.header if kind == "hdr" else page.footer
+        refs = sect.refs.setdefault(kind, {})  # type: ignore[union-attr]
+        linked = "default" not in refs
+
+        def toggle() -> bool:
+            if linked:  # unlink: this section gets its own copy of what it shows now
+                doc_actions.new_hf_story(canvas.doc, sect, kind, hf.story if hf else None)
+            else:
+                refs.clear()
+            return True
+
+        self._apply(toggle)
+        canvas.enter_header_footer_mode(kind, page_idx)
+        self._status(safe_tr("已断开与前一节的链接") if linked else safe_tr("已链接到前一节"))
 
     # ------------------------------------------------------------------- Reviewing
     def set_revision_view(self, mode: str) -> None:
@@ -580,7 +616,34 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wrap_tight": lambda: canvas_object_commands.wrap_tight(canvas, status_cb=cmds._status),
         "wrap_behind": lambda: canvas_object_commands.wrap_behind(canvas, status_cb=cmds._status),
         "wrap_front": lambda: canvas_object_commands.wrap_front(canvas, status_cb=cmds._status),
-        "picRotate": lambda: canvas_object_commands.pic_rotate(canvas, status_cb=cmds._status),
+        "wrap_through": lambda: canvas_object_commands.wrap_through(canvas, status_cb=cmds._status),
+        "wrap_top_bottom": lambda: canvas_object_commands.wrap_top_bottom(
+            canvas, status_cb=cmds._status
+        ),
+        # "Rotate Left 90°": counter-clockwise, as its label says (#514).
+        "picRotate": lambda: canvas_object_commands.pic_rotate(
+            canvas, -90.0, status_cb=cmds._status
+        ),
+        # Drop-down buttons of the Picture / Drawing toolbars apply their listed preset.
+        "pic_color_mode": lambda: canvas_object_commands.pic_set_color_mode(
+            canvas, "gray", status_cb=cmds._status
+        ),
+        "pic_line_style": lambda: canvas_object_commands.draw_line_weight(
+            canvas, 0.75, status_cb=cmds._status
+        ),
+        "pic_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
+        "draw_line_style": lambda: canvas_object_commands.draw_line_weight(
+            canvas, 0.75, status_cb=cmds._status
+        ),
+        "draw_dash_style": lambda: canvas_object_commands.draw_dash_style(
+            canvas, "dash", status_cb=cmds._status
+        ),
+        "draw_arrow_style": lambda: canvas_object_commands.draw_arrow_style(
+            canvas, "style1", status_cb=cmds._status
+        ),
+        "draw_shadow_style": lambda: canvas_object_commands.draw_shadow_style(
+            canvas, True, status_cb=cmds._status
+        ),
         "picCrop": lambda: canvas_object_commands.pic_crop(canvas, status_cb=cmds._status),
         "picReset": lambda: canvas_object_commands.pic_reset(canvas, status_cb=cmds._status),
         "picMoreBright": lambda: canvas_object_commands.pic_adjust_brightness(
@@ -659,6 +722,19 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         if spec is not None and spec.handler is None:
             spec.disabled_reason = safe_tr(OBJECT_REASON)
             reg.set_enabled(aid, False)
+
+    # Drawing toolbar colour pickers (#514)
+    from atboffice.ui.components.color_picker import ColorPickerButton
+
+    pickers = {
+        "Quire_DrawFillColor": canvas.set_float_fill_color,
+        "Quire_DrawLineColor": canvas.set_float_line_color,
+        "Quire_DrawFontColor": canvas.set_font_color,
+    }
+    for picker in window.findChildren(ColorPickerButton):
+        slot = pickers.get(picker.objectName())
+        if slot is not None:
+            picker.color_applied.connect(slot)
 
     # Toolbar widgets that were never connected
     for combo in window.findChildren(QComboBox):

@@ -442,6 +442,12 @@ class FontDialog(QDialog):
 
         # Effects
         self.check_strike.setChecked(bool(self.props.strike))
+        # Hidden text, scale and raised/lowered position (dropped before #520).
+        self.check_hidden.setChecked(bool(getattr(self.props, "vanish", False)))
+        self.combo_scale.setCurrentText(f"{int(getattr(self.props, 'w_scale', 100) or 100)}%")
+        pos = float(getattr(self.props, "position", 0.0) or 0.0)
+        self.combo_position.setCurrentIndex(0 if pos == 0 else (1 if pos > 0 else 2))
+        self.spin_position_by.setValue(abs(pos))
         self.check_dstrike.setChecked(bool(self.props.dstrike))
         self.check_superscript.setChecked(self.props.vert == "superscript")
         self.check_subscript.setChecked(self.props.vert == "subscript")
@@ -522,6 +528,18 @@ class FontDialog(QDialog):
             res.kern = self.spin_kerning_min.value()
         else:
             res.kern = None
+
+        res.vanish = self.check_hidden.isChecked()
+        res.vanish_off = not res.vanish and (self.props.vanish or self.props.vanish_off)
+        try:
+            scale = int(float(self.combo_scale.currentText().rstrip("%").strip() or 100))
+        except ValueError:
+            scale = int(self.props.w_scale or 100)
+        res.w_scale = max(1, min(600, scale))
+        res.w_scale_explicit = res.w_scale != 100 or self.props.w_scale_explicit
+        pos_kind = self.combo_position.currentData()
+        by = float(self.spin_position_by.value())
+        res.position = by if pos_kind == "raised" else (-by if pos_kind == "lowered" else 0.0)
 
         return res
 

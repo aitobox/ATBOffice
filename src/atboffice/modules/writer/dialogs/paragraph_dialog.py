@@ -140,8 +140,8 @@ class ParagraphDialog(QDialog):
         self.lbl_outline = QLabel(self.group_general)
         self.combo_outline = QComboBox(self.group_general)
         self.combo_outline.addItem(safe_tr("正文文本"), None)
-        for i in range(1, 10):
-            self.combo_outline.addItem(safe_tr("{0} 级", i), i)
+        for i in range(1, 10):  # the model is 0-based: data 0 is "Level 1" (#521)
+            self.combo_outline.addItem(safe_tr("{0} 级", i), i - 1)
 
         gen_grid.addWidget(self.lbl_align, 0, 0)
         gen_grid.addWidget(self.combo_align, 0, 1)

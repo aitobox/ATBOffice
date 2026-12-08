@@ -31,11 +31,11 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import Document, Paragraph
 from atboffice.modules.writer.models.revision import (
     BalloonPlacement,
-    Comment,
     RevisionItem,
     accept_revision,
     author_color,
     comment_number,
+    comment_text,
     delete_comment,
     list_authors,
     list_revisions,
@@ -396,6 +396,8 @@ class ReviewPane(QWidget):
     item_activated = Signal(Paragraph, int, int)  # para, start, end
     comment_edit_requested = Signal(str)  # comment_id
     comment_reply_requested = Signal(str)  # parent comment_id
+    comment_delete_requested = Signal(str)  # comment_id
+    revision_resolve_requested = Signal(object, bool)  # revision, accept (undoable)
     revision_action_requested = Signal(object, bool)  # revision, accept
 
     def __init__(
@@ -405,6 +407,8 @@ class ReviewPane(QWidget):
     ) -> None:
         super().__init__(parent)
         self.doc = doc
+        # Set by the writer view: deletes / accepts go to it as undoable edits (#518).
+        self.routes_edits = False
         self.setObjectName("ReviewPane")
         self.setMinimumWidth(260)
         self._filter_comments: bool = True
@@ -567,13 +571,13 @@ class ReviewPane(QWidget):
             author = getattr(c, "author", "Author")
             initials = getattr(c, "initials", "") or author[:2].upper()
             color = author_color(author)
-            is_reply = bool(getattr(c, "parent", None))
+            is_reply = bool(getattr(c, "parent", None) or getattr(c, "parent_id", None))
             template = (
                 safe_tr("Comment [{0}{1}] (reply)") if is_reply else safe_tr("Comment [{0}{1}]")
             )
             head_title = template.format(initials, num)
             header = f"{head_title} {author}"
-            body = c.text if isinstance(c, Comment) else str(c)
+            body = comment_text(c)
 
             item = QListWidgetItem()
             widget = ReviewPaneItemWidget(header, body, color, self)
@@ -645,16 +649,21 @@ class ReviewPane(QWidget):
         menu.exec(self.list_widget.mapToGlobal(pos))
 
     def _handle_rev_action(self, rev: RevisionItem, accept: bool) -> None:
-        if self.doc:
-            if accept:
-                accept_revision(self.doc, rev)
-            else:
-                reject_revision(self.doc, rev)
+        if not self.doc:
+            return
+        if self.routes_edits:
+            self.revision_resolve_requested.emit(rev, accept)  # the view records undo
+        else:
+            (accept_revision if accept else reject_revision)(self.doc, rev)
             self.refresh_items()
-            self.revision_action_requested.emit(rev, accept)
+        self.revision_action_requested.emit(rev, accept)
 
     def _handle_del_comment(self, comment_id: str) -> None:
-        if self.doc:
+        if not self.doc:
+            return
+        if self.routes_edits:
+            self.comment_delete_requested.emit(comment_id)
+        else:
             delete_comment(self.doc, comment_id)
             self.refresh_items()
 

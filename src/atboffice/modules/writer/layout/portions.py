@@ -1877,6 +1877,10 @@ def layout_paragraph(
     line_idx = 0
     cur_line_top = 0.0
     tab_overhang_limit = 0.0
+    # Free horizontal spans of the current row beside floats, and the one being filled.
+    row_seg_index = 0
+    row_seg_count = 0
+    row_height = 0.0
 
     # Paragraph mark metrics for empty lines & picture minimum heights
     mark_r_pr = resolve_r_props_readonly(d, p, None, context=table_context)
@@ -1899,16 +1903,35 @@ def layout_paragraph(
         and sect.doc_grid.line_pitch > 0
     )
     doc_grid_pitch = sect.doc_grid.line_pitch
+    # Line height used to test lines against floats before they are packed: the tallest
+    # text of the paragraph, so no line's real extent reaches into an obstacle (#515).
+    est_line_h = mark_natural_height or 14.0
+    if has_floats:
+        for po in portions:
+            if po.counts_for_height and po.type is PortionType.TEXT:
+                est_line_h = max(
+                    est_line_h,
+                    po.font_size * get_line_factor(po.font_family),
+                    po.ascent + po.descent,
+                )
+        if line_rule == "exact":
+            est_line_h = line_mult
+        elif line_rule == "atLeast":
+            est_line_h = max(est_line_h, line_mult)
+        else:
+            est_line_h *= line_mult
+            if doc_grid_active and doc_grid_pitch > 0:  # lines snap up to the grid pitch
+                est_line_h = doc_grid_pitch * max(1, math.ceil(est_line_h / doc_grid_pitch - 0.02))
 
     def get_line_constraints() -> tuple[float, float]:
-        nonlocal cur_line_top
+        nonlocal cur_line_top, row_seg_count, row_seg_index
         base_avail = first_line_available if line_idx == 0 else subsequent_line_available
         base_indent = ind_left + (ind_first if line_idx == 0 else 0.0)
 
         if not has_floats:
             return base_avail, base_indent
 
-        est_h = mark_natural_height or 14.0
+        est_h = est_line_h
         for _ in range(10):
             line_abs_y = y_offset + cur_line_top
             segs = calculate_line_segments(
@@ -1919,22 +1942,27 @@ def layout_paragraph(
                 float_boxes=float_boxes,
             )
             if not segs:
+                # No usable span beside the obstacle(s): continue below them, never on top.
                 overlapping_bottoms = [
                     (fb.y + fb.h + fb.dist.bottom) - y_offset
                     for fb in float_boxes
-                    if fb.wrap_mode == WrapMode.TOP_BOTTOM
+                    if fb.wrap_mode not in (WrapMode.BEHIND, WrapMode.IN_FRONT, WrapMode.INLINE)
                     and (
                         line_abs_y + est_h > fb.y - fb.dist.top
                         and line_abs_y < fb.y + fb.h + fb.dist.bottom
                     )
                 ]
+                row_seg_index = row_seg_count = 0
                 if overlapping_bottoms:
-                    cur_line_top = max(cur_line_top, max(overlapping_bottoms))
+                    cur_line_top = max(cur_line_top + 0.01, max(overlapping_bottoms))
                 else:
                     cur_line_top += est_h
             else:
-                chosen_seg = max(segs, key=lambda s: s[1] - s[0])
-                seg_l, seg_r = chosen_seg
+                # Text flows into every free span of the row, left to right (WrapSide.BOTH);
+                # side / largest restrictions are already applied by the segment calculation.
+                segs = sorted(segs)
+                row_seg_count = len(segs)
+                seg_l, seg_r = segs[min(row_seg_index, row_seg_count - 1)]
                 if seg_l <= col_left + 0.01:
                     line_left = col_left + base_indent
                 else:
@@ -1962,6 +1990,7 @@ def layout_paragraph(
 
     def finalize_line(is_last: bool, is_hard: bool) -> LayoutLine:
         nonlocal line_idx, cur_line_top, tab_overhang_limit
+        nonlocal row_seg_index, row_seg_count, row_height
         tab_overhang_limit = 0.0
         if not has_floats:
             avail_w = first_line_available if line_idx == 0 else subsequent_line_available
@@ -2122,8 +2151,15 @@ def layout_paragraph(
             is_rtl=is_bidi_p,
             jc=resolved_jc,
         )
-        cur_line_top += height
         line_idx += 1
+        if has_floats and row_seg_index + 1 < row_seg_count:
+            # Another free span remains on this row: the next line starts there, same top.
+            row_seg_index += 1
+            row_height = max(row_height, height)
+        else:
+            cur_line_top += max(row_height, height)
+            row_seg_index = row_seg_count = 0
+            row_height = 0.0
         return line
 
     # Word wrap & portion packing loop

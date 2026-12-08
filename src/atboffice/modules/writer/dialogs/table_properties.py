@@ -34,6 +34,7 @@ from atboffice.modules.writer.models.properties import (
     RowProperties,
     TableProperties,
 )
+from atboffice.modules.writer.models.table import cell_at
 
 
 class TableOptionsDialog(QDialog):
@@ -267,8 +268,7 @@ class TablePropertiesDialog(QDialog):
             r_idx = min(self._row_idx, len(table.rows) - 1) if table.rows else 0
             row = table.rows[r_idx] if table.rows else None
             self._rp = copy.deepcopy(row.tr_pr) if row else RowProperties()
-            c_idx = min(self._col_idx, len(row.cells) - 1) if row and row.cells else 0
-            cell = row.cells[c_idx] if row and row.cells else None
+            cell = cell_at(table, r_idx, self._col_idx) if row is not None else None
             self._cp = copy.deepcopy(cell.tc_pr) if cell else CellProperties()
             col_w = (
                 table.grid[min(self._col_idx, len(table.grid) - 1)] if table.grid else tot_w / 3.0
@@ -282,8 +282,8 @@ class TablePropertiesDialog(QDialog):
             self._col_w = tot_w / 3.0
 
         self._table_margins = dict(self._tp.cell_mar)
-        self._cell_spacing = 0.0
-        self._auto_resize = True
+        self._cell_spacing = float(self._tp.cell_spacing or 0.0)
+        self._auto_resize = self._tp.layout != "fixed"
 
         self._cell_same_as_table = not bool(self._cp.tc_mar)
         self._cell_margins = dict(self._cp.tc_mar) or dict(self._table_margins)
@@ -384,7 +384,7 @@ class TablePropertiesDialog(QDialog):
         self.label_indent = QLabel(safe_tr("左边缩进(&I):"), self.group_table_align)
         self.spin_table_indent = QDoubleSpinBox(self.group_table_align)
         self.spin_table_indent.setRange(0.0, 500.0)
-        self.spin_table_indent.setValue(0.0)
+        self.spin_table_indent.setValue(float(self._tp.ind or 0.0))
         self.spin_table_indent.setSuffix(" pt")
 
         row_align.addWidget(self.radio_align_left)
@@ -401,6 +401,8 @@ class TablePropertiesDialog(QDialog):
         self.radio_wrap_none = QRadioButton(safe_tr("无(&N)"), self.group_table_wrap)
         self.radio_wrap_around = QRadioButton(safe_tr("环绕(&A)"), self.group_table_wrap)
         self.radio_wrap_none.setChecked(True)
+        # Text-wrapping (floating) tables are not laid out yet: no hollow option (#516).
+        self.group_table_wrap.setVisible(False)
 
         self.btn_group_wrap.addButton(self.radio_wrap_none, 0)
         self.btn_group_wrap.addButton(self.radio_wrap_around, 1)
@@ -562,10 +564,14 @@ class TablePropertiesDialog(QDialog):
         layout.addStretch(1)
 
     def _open_borders_shading(self) -> None:
-        dlg = BordersShadingDialog(self, borders=self._tp.borders, target_type="table")
+        dlg = BordersShadingDialog(
+            self, borders=self._tp.borders, shading=self._tp.shd, target_type="table"
+        )
         if dlg.exec():
             res = dlg.get_properties()
             self._tp.borders = res.get("borders", {})
+            if res.get("shading") is not None:
+                self._tp.shd = copy.deepcopy(res["shading"])
 
     def _open_table_options(self) -> None:
         dlg = TableOptionsDialog(
@@ -658,6 +664,10 @@ class TablePropertiesDialog(QDialog):
         else:
             jc = "left"
         self._tp.jc = jc
+        indent = float(self.spin_table_indent.value())
+        self._tp.ind = indent if indent > 0.0 or self._tp.ind is not None else None
+        self._tp.cell_spacing = float(self._cell_spacing)
+        self._tp.layout = "autofit" if self._auto_resize else "fixed"
 
         # Table Width
         if self.check_table_width.isChecked():
@@ -707,9 +717,13 @@ class TablePropertiesDialog(QDialog):
 
         # Table level
         table.tbl_pr.jc = tp.jc
+        table.tbl_pr.ind = tp.ind
+        table.tbl_pr.cell_spacing = tp.cell_spacing
+        table.tbl_pr.layout = tp.layout
         table.tbl_pr.w = tp.w
         table.tbl_pr.w_type = tp.w_type
         table.tbl_pr.borders = tp.borders
+        table.tbl_pr.shd = tp.shd
         table.tbl_pr.cell_mar = tp.cell_mar
 
         # Row level
@@ -721,11 +735,11 @@ class TablePropertiesDialog(QDialog):
             row.tr_pr.cant_split = rp.cant_split
             row.tr_pr.tbl_header = rp.tbl_header
 
-            # Cell level
-            c_idx = min(self._col_idx, len(row.cells) - 1) if row.cells else 0
-            if 0 <= c_idx < len(row.cells):
-                cell = row.cells[c_idx]
+            # Cell level: the cell covering the grid column, merged cells included
+            cell = cell_at(table, r_idx, self._col_idx)
+            if cell is not None:
                 cell.tc_pr.v_align = cp.v_align
+                cell.tc_pr.v_align_explicit = True
                 if cp.w > 0:
                     cell.tc_pr.w = cp.w
                 cell.tc_pr.tc_mar = cp.tc_mar

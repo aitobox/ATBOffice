@@ -349,6 +349,17 @@ class OfficeMathItem(RunItem):
         self.descent = 0.0
         self.layout_box = None
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> OfficeMathItem:
+        """Copy the equation without its layout cache: Qt paths in it cannot be copied
+        (undo snapshots deep-copy paragraphs); the copy is laid out again when painted."""
+        import copy
+
+        clone = OfficeMathItem.__new__(OfficeMathItem)
+        memo[id(self)] = clone
+        for key, value in self.__dict__.items():
+            setattr(clone, key, None if key == "layout_box" else copy.deepcopy(value, memo))
+        return clone
+
 
 # ---------------------------------------------------------------------------
 # Parser: XML -> Math AST

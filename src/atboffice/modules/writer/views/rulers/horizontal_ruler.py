@@ -5,8 +5,9 @@
 
 from __future__ import annotations
 
+import logging
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
@@ -43,6 +44,9 @@ from atboffice.modules.writer.views.rulers.types import (
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+
+
+logger = logging.getLogger(__name__)
 
 
 class HorizontalRuler(QWidget):
@@ -131,6 +135,16 @@ class HorizontalRuler(QWidget):
         if not math.isclose(self._zoom, zoom, abs_tol=1e-3):
             self._zoom = zoom
             self.update()
+
+    def _selected_paragraphs(self) -> list[Any]:
+        canvas = self._active_canvas
+        if canvas is None or canvas.controller.selection.is_collapsed:
+            return []
+        try:
+            return list(canvas._get_selected_paragraphs())
+        except Exception:
+            logger.exception("ruler: selected paragraphs unavailable")
+            return []
 
     def update_geometry_from_canvas(self) -> None:
         """Refresh page and paragraph positions from attached canvas view."""
@@ -613,7 +627,24 @@ class HorizontalRuler(QWidget):
         if self._active_canvas:
             import copy
 
-            if kind in ("first", "hang", "left", "right") and self._orig_indents is not None:
+            selected = self._selected_paragraphs()
+            if (
+                kind in ("first", "hang", "left", "right")
+                and self._orig_indents is not None
+                and len(selected) > 1
+            ):
+                # Several paragraphs selected: the ruler indents all of them (#521).
+                new_indents = (p.indent_left, p.indent_first, p.indent_right)
+                p.indent_left, p.indent_first, p.indent_right = self._orig_indents
+
+                def indent_all() -> bool:
+                    for para in selected:
+                        para.indent_left, para.indent_first, para.indent_right = new_indents
+                    return True
+
+                if new_indents != self._orig_indents:
+                    self._active_canvas.run_undoable(indent_all)
+            elif kind in ("first", "hang", "left", "right") and self._orig_indents is not None:
                 new_indents = (p.indent_left, p.indent_first, p.indent_right)
                 if new_indents != self._orig_indents:
                     self._active_canvas.push_undo_command(

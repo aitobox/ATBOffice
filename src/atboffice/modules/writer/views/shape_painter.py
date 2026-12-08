@@ -18,7 +18,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+)
 
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
@@ -53,6 +61,50 @@ class TextBlock:
     layout: Any
     x: float
     y: float
+    para: Any = None  # the story paragraph a "line" block belongs to
+
+
+_V_ANCHORS = {"top": "t", "center": "ctr", "middle": "ctr", "bottom": "b"}
+
+
+def shape_view(item: Any) -> ShapeItem:
+    """``item`` as a ``ShapeItem``: a ``TextBoxItem`` gets a rectangle sharing its story.
+
+    The view is cached on the text box and rebuilt when its size, margins or story change,
+    so text layout caching, painting, caret mapping and DOCX export share one shape model.
+    """
+    if isinstance(item, ShapeItem):
+        return item
+    from atboffice.drawing.dml import DmlFill
+    from atboffice.drawing.shape_style import DmlLine
+
+    key = (
+        item.width,
+        item.height,
+        tuple(item.internal_margins),
+        item.vertical_align,
+        id(item.story),
+        id(item.float_pr),
+    )
+    cached = getattr(item, "_shape_view", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    view = ShapeItem(
+        id=item.id,
+        name=item.name or f"TextBox {item.id}",
+        width=item.width,
+        height=item.height,
+        rotation=item.rotation,
+        float_pr=item.float_pr,
+        geometry="rect",
+        fill=DmlFill(kind="solid", color="#FFFFFF"),
+        line=DmlLine(visible=True, color="#000000", width=0.75),
+        story=item.story,
+        insets=tuple(item.internal_margins),
+        v_anchor=_V_ANCHORS.get(item.vertical_align, "t"),
+    )
+    item._shape_view = (key, view)
+    return view
 
 
 def _color(hex_color: str, alpha: float = 1.0) -> QColor:
@@ -105,6 +157,13 @@ def _left_aligned(p: Paragraph) -> Paragraph:
     probe = copy.copy(p)
     probe.p_pr = p_pr
     return probe
+
+
+def invalidate_shape_text(item: Any) -> None:
+    """Drop the cached text layout of a shape or text box after its story changed."""
+    for obj in (item, (getattr(item, "_shape_view", None) or (None, None))[1]):
+        if obj is not None and hasattr(obj, "_text_layout_cache"):
+            delattr(obj, "_text_layout_cache")
 
 
 def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
@@ -165,7 +224,7 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
                     # Overflowing unwrapped text grows from the alignment point, as in Word.
                     shift = {"center": overflow / 2.0, "right": overflow}.get(line.jc, 0.0)
                     x = left + line.indent_left - shift
-                    blocks.append(TextBlock("line", line, x, y + line.top))
+                    blocks.append(TextBlock("line", line, x, y + line.top, block))
                 y += pl.height + pl.space_after
                 prev = block
             elif getattr(block, "rows", None) is not None:
@@ -284,6 +343,7 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     if shape.flip_h or shape.flip_v:
         path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
     path.translate(rect.left(), rect.top())
+    _paint_shadow(painter, shape, path, scale)
     if shape.geometry not in OPEN_GEOMETRIES:
         brush = fill_brush(shape.fill, rect)
         if brush.style() != Qt.BrushStyle.NoBrush:
@@ -291,3 +351,55 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     pen = outline_pen(shape.line, scale)
     if pen.style() != Qt.PenStyle.NoPen:
         painter.strokePath(path, pen)
+        _paint_arrow_heads(painter, shape, path, pen)
+
+
+def _paint_shadow(painter: QPainter, shape: ShapeItem, path: QPainterPath, scale: float) -> None:
+    """Offset drop shadow (``a:outerShdw``) under the shape outline."""
+    from atboffice.modules.writer.views.picture_effects import shadow_spec
+
+    spec = shadow_spec(shape)
+    if spec is None:
+        return
+    rad = math.radians(float(spec["angle"]))
+    dist = float(spec["dist"]) * scale
+    color = _color(str(spec["color"]), float(spec["alpha"]))
+    shadow = path.translated(dist * math.cos(rad), dist * math.sin(rad))
+    if shape.geometry in OPEN_GEOMETRIES:
+        pen = outline_pen(shape.line, scale)
+        pen.setColor(color)
+        painter.strokePath(shadow, pen)
+    else:
+        painter.fillPath(shadow, QBrush(color))
+
+
+def _paint_arrow_heads(painter: QPainter, shape: ShapeItem, path: QPainterPath, pen: QPen) -> None:
+    """Filled arrow heads at the ends of an open path (``a:headEnd`` / ``a:tailEnd``)."""
+    line = shape.line
+    count = path.elementCount()
+    if line is None or count < 2:
+        return
+    first, second = path.elementAt(0), path.elementAt(1)
+    last, before = path.elementAt(count - 1), path.elementAt(count - 2)
+    size = max(6.0, pen.widthF() * 3.0)
+    for end, tip, base in (
+        (getattr(line, "head", None), first, second),
+        (getattr(line, "tail", None), last, before),
+    ):
+        if not isinstance(end, dict) or end.get("type", "none") == "none":
+            continue
+        ang = math.atan2(tip.y - base.y, tip.x - base.x)
+        tip_pt = QPointF(tip.x, tip.y)
+        wing = math.radians(25.0)
+        arrow = QPolygonF(
+            [
+                tip_pt,
+                QPointF(tip.x - size * math.cos(ang - wing), tip.y - size * math.sin(ang - wing)),
+                QPointF(tip.x - size * math.cos(ang + wing), tip.y - size * math.sin(ang + wing)),
+            ]
+        )
+        painter.save()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(pen.color())
+        painter.drawPolygon(arrow)
+        painter.restore()

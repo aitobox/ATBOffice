@@ -118,7 +118,7 @@ def test_quire_newly_wired_commands_and_crop(qtbot, tmp_path: Path) -> None:
     canvas.select_float(0, pic)
     assert reg.is_enabled("picCrop")
     assert reg.trigger_action("picCrop") is True
-    assert pic.crop.left > 0.0
+    assert canvas.crop_mode  # Crop toggles crop mode; handle drags crop (#514)
     win.set_modified(False)
 
 
