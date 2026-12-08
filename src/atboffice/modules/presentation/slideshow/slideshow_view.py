@@ -170,8 +170,10 @@ class SlideShowView(QWidget):
             self.resize(960, 540)
 
         # Initialize slide animations and render first slide immediately
+        self._media_players: dict[str, Any] = {}
         self._init_current_slide_animations()
         self._load_current_slide_image()
+        self._start_slide_media()
         self._schedule_auto_advance()
         self._idle_timer.start()
 
@@ -460,8 +462,76 @@ class SlideShowView(QWidget):
         if self.order:
             self._transition_to_pos(len(self.order) - 1)
 
+    def _stop_slide_media(self, release_all: bool = False) -> None:
+        """Stop or release active media players on slide exit / show end."""
+        slide = self.current_slide
+        for sid, player in list(self._media_players.items()):
+            pb = getattr(getattr(player, "media_item", None), "playback", None)
+            if not release_all and pb and getattr(pb, "play_across_slides", False):
+                continue
+            player.release()
+            self._media_players.pop(sid, None)
+        if release_all and slide is not None:
+            for player in list(self._media_players.values()):
+                player.release()
+            self._media_players.clear()
+
+    def _start_slide_media(self) -> None:
+        """Start any audio/video shapes configured for auto-play on the active slide."""
+        from atboffice.modules.presentation.views.media_playback import MediaPlayback
+
+        slide = self.current_slide
+        if slide is None:
+            return
+        for sh in slide.shapes:
+            mi = getattr(sh, "media_item", None)
+            if mi is None or not (getattr(mi, "is_audio", False) or getattr(mi, "is_video", False)):
+                continue
+            pb = getattr(mi, "playback", None)
+            if pb and getattr(pb, "auto_play", False):
+                player = self._media_players.get(sh.id)
+                if player is None:
+                    player = MediaPlayback(mi, self.update, self, presentation=self.presentation)
+                    self._media_players[sh.id] = player
+                player.play()
+
+    def _toggle_media_at(self, pt: tuple[float, float]) -> bool:
+        """Toggle play/pause if click hits a media shape on the current slide."""
+        from atboffice.modules.presentation.views.media_playback import MediaPlayback
+
+        slide = self.current_slide
+        if slide is None:
+            return False
+        px, py = pt
+        for sh in reversed(slide.shapes):
+            mi = getattr(sh, "media_item", None)
+            if mi is None or not (getattr(mi, "is_audio", False) or getattr(mi, "is_video", False)):
+                continue
+            if sh.x <= px <= sh.x + sh.w and sh.y <= py <= sh.y + sh.h:
+                player = self._media_players.get(sh.id)
+                if player is None:
+                    player = MediaPlayback(mi, self.update, self, presentation=self.presentation)
+                    self._media_players[sh.id] = player
+                    player.play()
+                else:
+                    q_player = getattr(player, "player", None)
+                    q_state = getattr(q_player, "playbackState", lambda: None)()
+                    playing_enum = getattr(
+                        getattr(q_player, "PlaybackState", None),
+                        "PlayingState",
+                        None,
+                    )
+                    if playing_enum is not None and q_state == playing_enum:
+                        player.pause()
+                    else:
+                        player.play()
+                self.update()
+                return True
+        return False
+
     def _transition_to_pos(self, new_pos: int) -> None:
         """Transition from current slide to new_pos."""
+        self._stop_slide_media(release_all=False)
         self._auto_timer.stop()
         self._anim_player.stop()
         old_idx = self.current_slide_index
@@ -474,6 +544,7 @@ class SlideShowView(QWidget):
         self._img_prev = self._img_curr or self._get_slide_image(old_idx)
         self._init_current_slide_animations()
         self._load_current_slide_image()
+        self._start_slide_media()
 
         # Get transition definition
         slide = self.current_slide
@@ -589,6 +660,7 @@ class SlideShowView(QWidget):
                             )
                             slide.shapes.append(ink_shape)
 
+        self._stop_slide_media(release_all=True)
         self.transition_player.stop()
         self._anim_player.stop()
         self._auto_timer.stop()
@@ -820,6 +892,9 @@ class SlideShowView(QWidget):
             self._mouse_down = False
             event.accept()
             if self.pen_tool == "arrow":
+                pt = self._map_to_slide_coords(event.position())
+                if pt is not None and self._toggle_media_at(pt):
+                    return
                 self.next_slide()
             return
         super().mouseReleaseEvent(event)
@@ -1031,6 +1106,20 @@ class SlideShowView(QWidget):
                 painter.drawImage(stage_rect, frame_img)
             elif self._img_curr:
                 painter.drawImage(stage_rect, self._img_curr)
+
+            # Draw active live video frames over their shape bounds
+            slide = self.current_slide
+            if slide is not None and getattr(self, "_media_players", None):
+                sx_s = sw / pw
+                sy_s = sh / ph
+                for sh_m in slide.shapes:
+                    mp = self._media_players.get(sh_m.id)
+                    frame = getattr(mp, "current_frame", None) if mp is not None else None
+                    if frame is not None and not frame.isNull():
+                        v_rect = QRectF(
+                            ox + sh_m.x * sx_s, oy + sh_m.y * sy_s, sh_m.w * sx_s, sh_m.h * sy_s
+                        )
+                        painter.drawImage(v_rect, frame)
 
             # Draw ink annotation strokes for current slide
             strokes = self.ink_strokes.get(self.current_slide_index, [])

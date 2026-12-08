@@ -547,9 +547,17 @@ class ShapeGraphicsItem(QGraphicsObject):
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
 
         # 1. Shadow effect
+        local_poly = self._local_poly(self.model)
         if self.model.shadow:
             sh_path = flip_xf.map(
-                create_shape_path(self.model.geom, w, h, self.model.adj, self.model.custom_path)
+                create_shape_path(
+                    self.model.geom,
+                    w,
+                    h,
+                    self.model.adj,
+                    self.model.custom_path,
+                    poly=local_poly,
+                )
             )
             painter.save()
             sh_dist = self.model.shadow.dist
@@ -566,7 +574,14 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # 2. Main shape path
         path = flip_xf.map(
-            create_shape_path(self.model.geom, w, h, self.model.adj, self.model.custom_path)
+            create_shape_path(
+                self.model.geom,
+                w,
+                h,
+                self.model.adj,
+                self.model.custom_path,
+                poly=local_poly,
+            )
         )
 
         # An empty placeholder is only an editing aid: print and export leave it out.
@@ -1049,14 +1064,23 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.setBrush(QBrush(pen.color()))
         painter.restore()
 
+    @staticmethod
+    def _local_poly(sh: Shape) -> list[list[float]] | None:
+        if not getattr(sh, "poly", None):
+            return None
+        return [[float(pt[0]) - sh.x, float(pt[1]) - sh.y] for pt in sh.poly]
+
     def toggle_media_preview(self) -> bool:
         """Play / pause the embedded audio or video (real playback when available)."""
         from atboffice.modules.presentation.views.media_playback import MediaPlayback
 
         self._is_preview_playing = not self._is_preview_playing
         if self._media_playback is None and self.model.media_item is not None:
+            pres = getattr(self.scene(), "presentation", None) if self.scene() else None
             # Parented to the item: the player (and its callbacks) die with it
-            self._media_playback = MediaPlayback(self.model.media_item, self.update, self)
+            self._media_playback = MediaPlayback(
+                self.model.media_item, self.update, self, presentation=pres
+            )
         playback = self._media_playback
         if playback is not None:
             if self._is_preview_playing:
@@ -1070,9 +1094,22 @@ class ShapeGraphicsItem(QGraphicsObject):
         """Paint image poster frame or multimedia playback preview overlay."""
         m_item = self.model.media_item
 
-        # 1. Background / Poster frame
+        # 1. Background / Live video frame / Poster frame
         drawn_image = False
-        poster_bytes = picture_bytes(self.model, getattr(self.scene(), "presentation", None))
+        live_frame = (
+            getattr(self._media_playback, "current_frame", None)
+            if self._is_preview_playing and self._media_playback is not None
+            else None
+        )
+        if live_frame is not None and not live_frame.isNull():
+            painter.drawImage(QRectF(0.0, 0.0, w, h), live_frame)
+            drawn_image = True
+
+        poster_bytes = (
+            None
+            if drawn_image
+            else picture_bytes(self.model, getattr(self.scene(), "presentation", None))
+        )
 
         if poster_bytes:
             m_id = str(getattr(m_item, "id", "") or self.model.media or self.model.id)
@@ -1529,9 +1566,10 @@ class ShapeGraphicsItem(QGraphicsObject):
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
             else:
                 flip_xf = flip_transform(kw, kh, kid.flip_h, kid.flip_v)
+                kid_poly = self._local_poly(kid)
                 if getattr(kid, "shadow", None):
                     sh_path = flip_xf.map(
-                        create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
+                        create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
                     )
                     painter.save()
                     sh_ang = math.radians(kid.shadow.angle)
@@ -1546,7 +1584,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                     painter.drawPath(sh_path)
                     painter.restore()
 
-                path = flip_xf.map(create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path))
+                path = flip_xf.map(
+                    create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
+                )
                 line_obj = getattr(kid, "line", None)
                 line_pen = self._build_line_pen(line_obj)
                 self._paint_fill_and_line(

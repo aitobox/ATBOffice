@@ -116,6 +116,7 @@ def create_shape_path(
     h: float,
     adj: dict[str, Any] | None = None,
     custom_path: dict[str, Any] | None = None,
+    poly: list[list[float]] | None = None,
 ) -> QPainterPath:
     """Generate a vector QPainterPath for the given geometry preset or custom path."""
     path = QPainterPath()
@@ -130,6 +131,19 @@ def create_shape_path(
             for pt in pts[1:]:
                 path.lineTo(float(pt[0]), float(pt[1]))
             return path
+
+    poly_pts = poly if poly else adj.get("poly")
+    if geom in ("poly", "freeform") and poly_pts and len(poly_pts) >= 2:
+        path.moveTo(float(poly_pts[0][0]), float(poly_pts[0][1]))
+        for pt in poly_pts[1:]:
+            path.lineTo(float(pt[0]), float(pt[1]))
+        if (
+            len(poly_pts) >= 3
+            and abs(float(poly_pts[-1][0]) - float(poly_pts[0][0])) < 1e-3
+            and abs(float(poly_pts[-1][1]) - float(poly_pts[0][1])) < 1e-3
+        ):
+            path.closeSubpath()
+        return path
 
     if (geom == "custom" or custom_path) and custom_path and "paths" in custom_path:
         for p_info in custom_path["paths"]:

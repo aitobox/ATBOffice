@@ -403,4 +403,54 @@ def transform_to_xml(
 def geometry_to_xml(shape: Any) -> str:
     """Generate preset or custom geometry XML (<a:prstGeom> or <a:custGeom>)."""
     geom = getattr(shape, "geom", "rect") or "rect"
+    if geom in ("poly", "freeform") and getattr(shape, "poly", None):
+        sx = float(getattr(shape, "x", 0.0) or 0.0)
+        sy = float(getattr(shape, "y", 0.0) or 0.0)
+        w_emu = max(1, pt_to_emu(max(1.0, float(getattr(shape, "w", 1.0) or 1.0))))
+        h_emu = max(1, pt_to_emu(max(1.0, float(getattr(shape, "h", 1.0) or 1.0))))
+        cmds: list[str] = []
+        for idx, pt in enumerate(shape.poly):
+            px_emu = pt_to_emu(float(pt[0]) - sx)
+            py_emu = pt_to_emu(float(pt[1]) - sy)
+            tag = "a:moveTo" if idx == 0 else "a:lnTo"
+            cmds.append(f'<{tag}><a:pt x="{px_emu}" y="{py_emu}"/></{tag}>')
+        return (
+            "<a:custGeom>"
+            "<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+            '<a:rect l="0" t="0" r="r" b="b"/>'
+            f'<a:pathLst><a:path w="{w_emu}" h="{h_emu}">{"".join(cmds)}</a:path></a:pathLst>'
+            "</a:custGeom>"
+        )
+    if geom == "custom" and getattr(shape, "custom_path", None):
+        paths = shape.custom_path.get("paths") or []
+        p_xml: list[str] = []
+        for p_info in paths:
+            pw_emu = max(1, pt_to_emu(float(p_info.get("w", getattr(shape, "w", 100.0)) or 100.0)))
+            ph_emu = max(1, pt_to_emu(float(p_info.get("h", getattr(shape, "h", 100.0)) or 100.0)))
+            cmds = []
+            for cmd in p_info.get("cmds", []):
+                op = cmd[0]
+                if op == "M" and len(cmd) >= 3:
+                    x_e, y_e = pt_to_emu(cmd[1]), pt_to_emu(cmd[2])
+                    cmds.append(f'<a:moveTo><a:pt x="{x_e}" y="{y_e}"/></a:moveTo>')
+                elif op == "L" and len(cmd) >= 3:
+                    cmds.append(
+                        f'<a:lnTo><a:pt x="{pt_to_emu(cmd[1])}" y="{pt_to_emu(cmd[2])}"/></a:lnTo>'
+                    )
+                elif op == "C" and len(cmd) >= 7:
+                    pts = "".join(
+                        f'<a:pt x="{pt_to_emu(cmd[i])}" y="{pt_to_emu(cmd[i + 1])}"/>'
+                        for i in (1, 3, 5)
+                    )
+                    cmds.append(f"<a:cubicBezTo>{pts}</a:cubicBezTo>")
+                elif op == "Z":
+                    cmds.append("<a:close/>")
+            p_xml.append(f'<a:path w="{pw_emu}" h="{ph_emu}">{"".join(cmds)}</a:path>')
+        return (
+            "<a:custGeom>"
+            "<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+            '<a:rect l="0" t="0" r="r" b="b"/>'
+            f"<a:pathLst>{''.join(p_xml)}</a:pathLst>"
+            "</a:custGeom>"
+        )
     return f'<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>'

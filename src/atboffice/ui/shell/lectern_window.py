@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from atboffice.core.action_registry import ActionRegistry
+from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.view import PresentationView
 from atboffice.ui.components.color_picker import ColorPickerButton
@@ -344,6 +344,22 @@ class LecternWindow(BaseOfficeWindow):
         # 4. Standard Extras
         self.action_registry.set_handler("insertChart", self.insert_chart)
         self.action_registry.set_handler("insertTable", self.insert_table)
+        for mid, mlabel, mtip, mfn in (
+            ("insertAudio", "插入音频(&A)...", "从文件插入音频", self.insert_audio_from_file),
+            ("insertVideo", "插入视频(&V)...", "从文件插入视频", self.insert_video_from_file),
+        ):
+            if not self.action_registry.has_action(mid):
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=mid,
+                        label=safe_tr(mlabel),
+                        tip=safe_tr(mtip),
+                        handler=mfn,
+                    ),
+                    parent=self,
+                )
+            else:
+                self.action_registry.set_handler(mid, mfn)
         self.action_registry.set_handler("tb_tables", self.toggle_tables_toolbar)
         self.action_registry.set_handler("showGrid", self.toggle_grid)
         self.action_registry.set_handler("viewGray", lambda: self.set_view_color_mode("grayscale"))
@@ -709,18 +725,51 @@ class LecternWindow(BaseOfficeWindow):
                     return sh
         return None
 
+    def _target_diagram_node_id(self, diag: Any, flat_tree: list[Any]) -> str:
+        """Return currently selected SmartArt node ID from task pane, else last node."""
+        pane = getattr(self, "smartart_pane", None)
+        if (
+            pane is not None
+            and getattr(pane, "current_shape", None) is diag
+            and getattr(pane, "active_item_id", None)
+        ):
+            tid = str(pane.active_item_id)
+            if any(entry["item"].id == tid for entry in flat_tree):
+                return tid
+        return flat_tree[-1]["item"].id if flat_tree else ""
+
+    def _finish_diagram_mutation(self, diag: Any, items: list[Any], select: bool = True) -> None:
+        from atboffice.modules.presentation.smartart.engine import relayout
+
+        diag.sa["items"] = [it.to_dict() if hasattr(it, "to_dict") else it for it in items]
+        relayout(diag)
+        ws = self.presentation_view.workspace
+        if hasattr(ws, "scene") and ws.scene and hasattr(ws, "current_slide"):
+            ws.scene.load_slide(ws.current_slide)
+            if select and hasattr(diag, "id") and hasattr(ws.scene, "get_shape_item"):
+                item = ws.scene.get_shape_item(diag.id)
+                if item:
+                    item.setSelected(True)
+            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit("smartart")
+        pane = getattr(self, "smartart_pane", None)
+        if pane is not None and getattr(pane, "current_shape", None) is diag:
+            pane.set_diagram(diag)
+        self.set_modified(True)
+
     def _on_diagram_add_shape(self, pos: str = "after") -> None:
         diag = self._get_active_diagram_shape()
         if not diag or not diag.sa:
             return
-        from atboffice.modules.presentation.smartart.engine import SmartArtEngine, relayout
+        from atboffice.modules.presentation.smartart.engine import SmartArtEngine
         from atboffice.modules.presentation.smartart.item import SmartArtItem, outline
 
         eng = SmartArtEngine()
         raw_items = diag.sa.get("items", [])
         items = [SmartArtItem.from_dict(it) if isinstance(it, dict) else it for it in raw_items]
         flat_tree = outline(items)
-        target_id = flat_tree[-1]["item"].id if flat_tree else ""
+        target_id = self._target_diagram_node_id(diag, flat_tree)
 
         if pos == "after":
             eng.add_after(items, target_id, safe_tr("新项目"))
@@ -731,22 +780,13 @@ class LecternWindow(BaseOfficeWindow):
         elif pos == "below":
             eng.add_below(items, target_id, safe_tr("新项目"))
 
-        diag.sa["items"] = items
-        relayout(diag)
-        ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene and hasattr(ws, "current_slide"):
-            ws.scene.load_slide(ws.current_slide)
-            if hasattr(diag, "id") and hasattr(ws.scene, "get_shape_item"):
-                item = ws.scene.get_shape_item(diag.id)
-                if item:
-                    item.setSelected(True)
-        self.set_modified(True)
+        self._finish_diagram_mutation(diag, items)
 
     def _on_diagram_promote(self) -> None:
         diag = self._get_active_diagram_shape()
         if not diag or not diag.sa:
             return
-        from atboffice.modules.presentation.smartart.engine import SmartArtEngine, relayout
+        from atboffice.modules.presentation.smartart.engine import SmartArtEngine
         from atboffice.modules.presentation.smartart.item import SmartArtItem, outline
 
         eng = SmartArtEngine()
@@ -755,24 +795,15 @@ class LecternWindow(BaseOfficeWindow):
         flat_tree = outline(items)
         if not flat_tree:
             return
-        target_id = flat_tree[-1]["item"].id
+        target_id = self._target_diagram_node_id(diag, flat_tree)
         if eng.promote(items, target_id):
-            diag.sa["items"] = items
-            relayout(diag)
-            ws = self.presentation_view.workspace
-            if hasattr(ws, "scene") and ws.scene and hasattr(ws, "current_slide"):
-                ws.scene.load_slide(ws.current_slide)
-                if hasattr(diag, "id") and hasattr(ws.scene, "get_shape_item"):
-                    item = ws.scene.get_shape_item(diag.id)
-                    if item:
-                        item.setSelected(True)
-            self.set_modified(True)
+            self._finish_diagram_mutation(diag, items)
 
     def _on_diagram_demote(self) -> None:
         diag = self._get_active_diagram_shape()
         if not diag or not diag.sa:
             return
-        from atboffice.modules.presentation.smartart.engine import SmartArtEngine, relayout
+        from atboffice.modules.presentation.smartart.engine import SmartArtEngine
         from atboffice.modules.presentation.smartart.item import SmartArtItem, outline
 
         eng = SmartArtEngine()
@@ -781,24 +812,15 @@ class LecternWindow(BaseOfficeWindow):
         flat_tree = outline(items)
         if not flat_tree:
             return
-        target_id = flat_tree[-1]["item"].id
+        target_id = self._target_diagram_node_id(diag, flat_tree)
         if eng.demote(items, target_id):
-            diag.sa["items"] = items
-            relayout(diag)
-            ws = self.presentation_view.workspace
-            if hasattr(ws, "scene") and ws.scene and hasattr(ws, "current_slide"):
-                ws.scene.load_slide(ws.current_slide)
-                if hasattr(diag, "id") and hasattr(ws.scene, "get_shape_item"):
-                    item = ws.scene.get_shape_item(diag.id)
-                    if item:
-                        item.setSelected(True)
-            self.set_modified(True)
+            self._finish_diagram_mutation(diag, items)
 
     def _on_diagram_move(self, direction: str = "up") -> None:
         diag = self._get_active_diagram_shape()
         if not diag or not diag.sa:
             return
-        from atboffice.modules.presentation.smartart.engine import SmartArtEngine, relayout
+        from atboffice.modules.presentation.smartart.engine import SmartArtEngine
         from atboffice.modules.presentation.smartart.item import SmartArtItem, outline
 
         eng = SmartArtEngine()
@@ -807,18 +829,13 @@ class LecternWindow(BaseOfficeWindow):
         flat_tree = outline(items)
         if not flat_tree:
             return
-        target_id = flat_tree[-1]["item"].id
+        target_id = self._target_diagram_node_id(diag, flat_tree)
         if direction == "up":
             changed = eng.move_up(items, target_id)
         else:
             changed = eng.move_down(items, target_id)
         if changed:
-            diag.sa["items"] = items
-            relayout(diag)
-            ws = self.presentation_view.workspace
-            if hasattr(ws, "scene") and ws.scene and hasattr(ws, "current_slide"):
-                ws.scene.load_slide(ws.current_slide)
-            self.set_modified(True)
+            self._finish_diagram_mutation(diag, items, select=False)
 
     def _on_diagram_to_shapes(self) -> None:
         diag = self._get_active_diagram_shape()
@@ -1210,12 +1227,98 @@ class LecternWindow(BaseOfficeWindow):
         dlg = DatasheetDialog(chart=data, parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
-        chart_shape.chart = dlg.get_chart_data().to_dict()
-        item = self.presentation_view.workspace.scene.get_shape_item(chart_shape.id)
+        new_data = dlg.get_chart_data()
+        chart_shape.chart = new_data.to_dict()
+        ws = self.presentation_view.workspace
+        item = ws.scene.get_shape_item(chart_shape.id) if ws and ws.scene else None
         if item is not None:
-            item.update()
+            if hasattr(item, "set_chart_data"):
+                item.set_chart_data(new_data)
+            else:
+                item.update()
+        if ws is not None:
+            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit("chart")
         self.set_modified(True)
         return True
+
+    def _insert_media_from_file(self, media_kind: str, path: str | Path | None = None) -> Any:
+        import uuid
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from atboffice.modules.presentation.models.media_item import MediaItem
+        from atboffice.modules.presentation.models.shape import Shape
+        from atboffice.modules.presentation.tools.pictures import unique_shape_id
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        if not ws or not ws.current_slide or pres is None:
+            return None
+        is_audio = media_kind == "audio"
+        if path is None:
+            title = safe_tr("插入音频") if is_audio else safe_tr("插入视频")
+            flt = (
+                safe_tr("音频文件") + " (*.mp3 *.wav *.m4a *.ogg *.flac)"
+                if is_audio
+                else safe_tr("视频文件") + " (*.mp4 *.mov *.avi *.wmv *.mkv)"
+            )
+            chosen, _ = QFileDialog.getOpenFileName(
+                self, title, "", flt + ";;" + safe_tr("所有文件") + " (*)"
+            )
+            if not chosen:
+                return None
+            path = chosen
+        p = Path(path)
+        try:
+            data = p.read_bytes()
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                safe_tr("插入媒体"),
+                safe_tr("无法读取媒体文件“{0}”：{1}").format(p.name, exc.strerror or str(exc)),
+            )
+            return None
+        ext = p.suffix.lstrip(".").lower() or ("mp3" if is_audio else "mp4")
+        media_key = f"ppt/media/media_{uuid.uuid4().hex[:8]}.{ext}"
+        pres.props.setdefault("_media_map", {})[media_key] = data
+        w, h = (96.0, 96.0) if is_audio else (360.0, 220.0)
+        x = (float(pres.w or 960.0) - w) / 2.0
+        y = (float(pres.h or 540.0) - h) / 2.0
+        mi = MediaItem(
+            media_type="audio" if is_audio else "video",
+            media_path=media_key,
+            media_bytes=data,
+            original_element="audioFile" if is_audio else "videoFile",
+        )
+        sid = unique_shape_id(ws.current_slide, "med")
+        sh = Shape(
+            id=sid,
+            type="image",
+            geom="rect",
+            name=p.name,
+            x=round(x, 2),
+            y=round(y, 2),
+            w=w,
+            h=h,
+            media=media_key,
+            media_item=mi,
+        )
+        added = self.add_shape(
+            sh, message=safe_tr("已插入音频") if is_audio else safe_tr("已插入视频")
+        )
+        if added is not None:
+            ws.content_edited.emit("media")
+        return added
+
+    def insert_audio_from_file(self, path: str | Path | None = None) -> Any:
+        """Insert an embedded audio clip onto the current slide."""
+        return self._insert_media_from_file("audio", path)
+
+    def insert_video_from_file(self, path: str | Path | None = None) -> Any:
+        """Insert an embedded video clip onto the current slide."""
+        return self._insert_media_from_file("video", path)
 
     def add_shape(self, shape: Any, message: str = "") -> Any:
         """Add ``shape`` to the slide being edited, select it and mark the document dirty.

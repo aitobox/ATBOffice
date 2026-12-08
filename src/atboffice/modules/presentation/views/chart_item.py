@@ -74,3 +74,6 @@ class ChartGraphicsItem(ShapeGraphicsItem):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new_chart = dlg.get_chart_data()
             self.set_chart_data(new_chart)
+            sc = self.scene()
+            if sc is not None and hasattr(sc, "contentEdited"):
+                sc.contentEdited.emit()

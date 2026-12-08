@@ -344,6 +344,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     label="符号",
                     items=(RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),),
                 ),
+                RibbonGroupSpec(
+                    label="媒体",
+                    items=(
+                        RibbonItemSpec(cmd="insertVideo", size="small", label="视频"),
+                        RibbonItemSpec(cmd="insertAudio", size="small", label="音频"),
+                    ),
+                ),
             ),
         ),
         RibbonTabSpec(
