@@ -57,6 +57,7 @@ class Xfrm:
     ch_cy: int = 0
     flip_h: bool = False
     flip_v: bool = False
+    rot: int = 0  # 60000ths of a degree
 
 
 def _int_attr(el: ET.Element | None, name: str) -> int:
@@ -110,6 +111,7 @@ def element_xfrm(el: ET.Element) -> Xfrm | None:
         ch_cy=_int_attr(ch_ext, "cy"),
         flip_h=_bool_attr(xfrm, "flipH"),
         flip_v=_bool_attr(xfrm, "flipV"),
+        rot=_int_attr(xfrm, "rot"),
     )
 
 
@@ -349,6 +351,7 @@ def _parse_sp(
     xf = element_xfrm(el)
     if xf is not None:
         obj.flip_h, obj.flip_v = xf.flip_h, xf.flip_v
+        obj.rotation = xf.rot / 60000.0
 
     font_ref = first_color(_style_ref(style, "fontRef")[1], ctx.theme)
     text, font_sz, font_fam, txt_col = _parse_text(el, ctx, font_ref[0] if font_ref else "#000000")
@@ -384,6 +387,7 @@ _SIGNATURE_ATTRS = (
     "geometry",
     "flip_h",
     "flip_v",
+    "rotation",
     "z_index",
 )
 

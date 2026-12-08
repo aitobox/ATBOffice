@@ -1,0 +1,635 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Structural edits of a worksheet: inserting and deleting rows, columns and cells.
+
+Every function here moves *everything* that is addressed by cell position, not just
+cell contents: formulas on every sheet (through :func:`calc.references.adjust`),
+defined names, merges, comments, hyperlinks, conditional formats, data validations,
+the AutoFilter, tables, row/column sizes and hidden flags, outline levels and
+floating objects. Renaming a sheet rewrites every formula and defined name that
+names it.
+
+:func:`capture` / :func:`restore` snapshot that whole state so the caller can
+record one undo step for the edit.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from atboffice.modules.spreadsheet.calc.references import (
+    MAXC,
+    MAXR,
+    adjust,
+    map_ast,
+    parse_range,
+    range_name,
+    rename_sheet,
+)
+from atboffice.modules.spreadsheet.calc.tokens import AreaRefNode, ASTNode, CellRefNode
+
+logger = logging.getLogger(__name__)
+
+Rect = tuple[int, int, int, int]
+
+# Sheet attributes a structural edit can change; captured for undo.
+_SHEET_ATTRS = (
+    "cells",
+    "merges",
+    "comments",
+    "links",
+    "conditional_formats",
+    "data_validations",
+    "auto_filter",
+    "tables",
+    "drawings",
+    "invalid_circles",
+)
+_OUTLINE_KEYS = ("outline_rows", "outline_cols")
+
+
+class StructureError(ValueError):
+    """The edit would split a merged range or a table, so it is refused."""
+
+
+# --------------------------------------------------------------------- snapshot
+
+
+def capture(workbook: Any, sheets: list[Any] | None = None) -> dict[str, Any]:
+    """Deep copy of everything a structural edit or sheet rename can change."""
+    if sheets is None:
+        sheets = list(getattr(workbook, "sheets", None) or [])
+    snap: dict[str, Any] = {"sheets": []}
+    for sh in sheets:
+        geo = sh.geometry
+        state = {a: copy.deepcopy(getattr(sh, a)) for a in _SHEET_ATTRS if hasattr(sh, a)}
+        state["name"] = sh.name
+        state["geometry"] = (
+            dict(geo.custom_row_heights),
+            dict(geo.custom_col_widths),
+            set(geo.hidden_rows),
+            set(geo.hidden_cols),
+        )
+        state["outline"] = {k: dict(sh.extra[k]) for k in _OUTLINE_KEYS if k in sh.extra}
+        snap["sheets"].append((sh, state))
+    if workbook is not None:
+        extra = getattr(workbook, "extra", {})
+        snap["defined_names"] = extra.get("defined_names")
+    return snap
+
+
+def restore(workbook: Any, snap: dict[str, Any]) -> None:
+    """Put the sheets back to a :func:`capture` (the snapshot stays reusable)."""
+    for sh, state in snap["sheets"]:
+        for a in _SHEET_ATTRS:
+            if a in state:
+                setattr(sh, a, copy.deepcopy(state[a]))
+        if sh.name != state["name"]:
+            old_name, sh.name = sh.name, state["name"]
+            signal = getattr(workbook, "sheet_renamed", None)
+            if signal is not None and hasattr(workbook, "sheet_index"):
+                signal.emit(workbook.sheet_index(sh), old_name, sh.name)
+        geo = sh.geometry
+        rows, cols, hr, hc = state["geometry"]
+        geo.custom_row_heights = dict(rows)
+        geo.custom_col_widths = dict(cols)
+        geo.hidden_rows = set(hr)
+        geo.hidden_cols = set(hc)
+        for k in _OUTLINE_KEYS:
+            if k in state["outline"]:
+                sh.extra[k] = dict(state["outline"][k])
+            else:
+                sh.extra.pop(k, None)
+        sh.dirty = True
+    if workbook is not None and "defined_names" in snap:
+        if snap["defined_names"] is None:
+            workbook.extra.pop("defined_names", None)
+        else:
+            workbook.extra["defined_names"] = snap["defined_names"]
+
+
+# ------------------------------------------------------------------ primitives
+
+
+def _mover(at: int, n: int) -> Callable[[int], int | None]:
+    """Index map for inserting (n > 0) or deleting (n < 0) |n| lines at ``at``."""
+    cnt = abs(n)
+
+    def mv(x: int) -> int | None:
+        if n > 0:
+            return x + cnt if x >= at else x
+        if x < at:
+            return x
+        if x >= at + cnt:
+            return x - cnt
+        return None
+
+    return mv
+
+
+def _span(lo: int, hi: int, at: int, n: int) -> tuple[int, int] | None:
+    """Map an inclusive 1-D span; None when it was deleted entirely."""
+    cnt = abs(n)
+    if n > 0:
+        return (lo + cnt if lo >= at else lo, hi + cnt if hi >= at else hi)
+    d0, d1 = at, at + cnt - 1
+    if hi < d0:
+        return (lo, hi)
+    if lo > d1:
+        return (lo - cnt, hi - cnt)
+    if lo >= d0 and hi <= d1:
+        return None
+    return (lo if lo < d0 else d0, hi - cnt if hi > d1 else d0 - 1)
+
+
+class _Op:
+    """One structural edit: ``n`` lines at ``at`` along ``axis`` ("r" or "c").
+
+    ``band`` limits it to a block of the other axis (insert/delete cells); None
+    means whole rows or columns.
+    """
+
+    def __init__(self, axis: str, at: int, n: int, band: tuple[int, int] | None = None) -> None:
+        self.axis = axis
+        self.at = at
+        self.n = n
+        self.band = band
+        self.mv = _mover(at, n)
+
+    def in_band(self, lo: int, hi: int) -> bool:
+        return self.band is None or (lo >= self.band[0] and hi <= self.band[1])
+
+    def point(self, r: int, c: int) -> tuple[int, int] | None:
+        if self.axis == "r":
+            if not self.in_band(c, c):
+                return (r, c)
+            nr = self.mv(r)
+            return None if nr is None else (nr, c)
+        if not self.in_band(r, r):
+            return (r, c)
+        nc = self.mv(c)
+        return None if nc is None else (r, nc)
+
+    def rect(self, rect: Rect) -> Rect | None:
+        r1, c1, r2, c2 = rect
+        if self.axis == "r":
+            if not self.in_band(c1, c2):
+                return rect
+            s = _span(r1, r2, self.at, self.n)
+            return None if s is None else (s[0], c1, min(s[1], MAXR - 1), c2)
+        if not self.in_band(r1, r2):
+            return rect
+        s = _span(c1, c2, self.at, self.n)
+        return None if s is None else (r1, s[0], r2, min(s[1], MAXC - 1))
+
+    def straddles(self, rect: Rect) -> bool:
+        """True when a band edit cuts through ``rect`` (a merge or table)."""
+        if self.band is None:
+            return False
+        r1, c1, r2, c2 = rect
+        lo, hi = (c1, c2) if self.axis == "r" else (r1, r2)
+        start, end = (r1, r2) if self.axis == "r" else (c1, c2)
+        overlaps = not (hi < self.band[0] or lo > self.band[1])
+        affected = end >= self.at
+        return overlaps and affected and not self.in_band(lo, hi)
+
+
+def _adjust_formula(text: str, op: _Op, target: str, home: str | None) -> str | None:
+    """``text`` with references into ``target`` moved by ``op``; None when unchanged."""
+    from atboffice.modules.spreadsheet.calc.parser import parse, to_text
+
+    try:
+        ast = parse(text)
+    except Exception:
+        return None
+    spec = {"axis": op.axis, "at": op.at, "n": op.n, "sheet": target}
+    changed = False
+
+    def mapper(node: ASTNode) -> ASTNode | None:
+        nonlocal changed
+        if not isinstance(node, (CellRefNode, AreaRefNode)):
+            return None
+        if op.band is not None:
+            if isinstance(node, CellRefNode):
+                lo = hi = node.c if op.axis == "r" else node.r
+            else:
+                if node.kind:
+                    return None
+                lo, hi = (node.c1, node.c2) if op.axis == "r" else (node.r1, node.r2)
+            if not op.in_band(lo, hi):
+                return None
+        new, ch = adjust(node, spec, home)
+        if ch:
+            changed = True
+            return new
+        return None
+
+    out = map_ast(ast, mapper)
+    if not changed or out is None:
+        return None
+    prefix = "=" if text.startswith("=") else ""
+    return prefix + to_text(out)
+
+
+def _sqref(ranges: list[Rect]) -> str:
+    return " ".join(range_name({"r1": a, "c1": b, "r2": c, "c2": d}) for a, b, c, d in ranges)
+
+
+def _map_ranges(obj: Any, op: _Op) -> bool:
+    """Move ``obj.ranges`` (CF / DV); False when every range was deleted."""
+    out = [nr for rg in obj.ranges if (nr := op.rect(tuple(rg))) is not None]
+    if out != [tuple(r) for r in obj.ranges]:
+        obj.ranges = out
+        if hasattr(obj, "sqref"):
+            obj.sqref = _sqref(out)
+    return bool(out)
+
+
+# ------------------------------------------------------------------ the edit
+
+
+def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
+    for rect in list(sheet.merges) + [(t.r1, t.c1, t.r2, t.c2) for t in sheet.tables]:
+        if op.straddles(rect):
+            raise StructureError(rect)
+
+    # Formulas on every sheet, then defined names.
+    sheets = list(getattr(workbook, "sheets", None) or [sheet])
+    for sh in sheets:
+        for cell in sh.cells.values():
+            if cell.formula:
+                new = _adjust_formula(cell.formula, op, sheet.name, sh.name)
+                if new is not None:
+                    cell.formula = new
+    if workbook is not None:
+        _adjust_defined_names(workbook, lambda t: _adjust_formula(t, op, sheet.name, None))
+    for sh in sheets:
+        _adjust_chart_sources(sh, lambda t, home=sh.name: _adjust_formula(t, op, sheet.name, home))
+
+    # Cells and comments.
+    cells = {}
+    for (r, c), cell in sheet.cells.items():
+        p = op.point(r, c)
+        if p is not None:
+            cells[p] = cell
+    sheet.cells = cells
+    sheet.comments = {
+        p: cm for (r, c), cm in sheet.comments.items() if (p := op.point(r, c)) is not None
+    }
+
+    # Merges: deleted or shrunk to one cell -> dropped.
+    merges = []
+    for m in sheet.merges:
+        nm = op.rect(m)
+        if nm is not None and (nm[0] != nm[2] or nm[1] != nm[3]):
+            merges.append(nm)
+    sheet.merges = merges
+
+    # Hyperlinks.
+    links = []
+    for lk in sheet.links:
+        if not isinstance(lk, dict):
+            links.append(lk)
+            continue
+        lk = dict(lk)
+        if "r" in lk and "c" in lk:
+            p = op.point(int(lk["r"]), int(lk["c"]))
+            if p is None:
+                continue
+            lk["r"], lk["c"] = p
+        if lk.get("ref"):
+            rg = parse_range(str(lk["ref"]))
+            if rg is not None:
+                nr = op.rect((rg["r1"], rg["c1"], rg["r2"], rg["c2"]))
+                if nr is None:
+                    continue
+                lk["ref"] = range_name({"r1": nr[0], "c1": nr[1], "r2": nr[2], "c2": nr[3]})
+        links.append(lk)
+    sheet.links = links
+
+    sheet.conditional_formats = [cf for cf in sheet.conditional_formats if _map_ranges(cf, op)]
+    sheet.data_validations = [dv for dv in sheet.data_validations if _map_ranges(dv, op)]
+    sheet.invalid_circles = []
+
+    af = sheet.auto_filter
+    if af is not None:
+        nr = op.rect((af.r1, af.c1, af.r2, af.c2))
+        if nr is None:
+            sheet.auto_filter = None
+        else:
+            if op.axis == "c" and op.band is None:
+                cols = {}
+                for off, crit in af.cols.items():
+                    nc = op.mv(af.c1 + off)
+                    if nc is not None:
+                        cols[nc - nr[1]] = crit
+                af.cols = cols
+            af.r1, af.c1, af.r2, af.c2 = nr
+            af.filtered_rows = {
+                p[0] for r in af.filtered_rows if (p := op.point(r, af.c1)) is not None
+            }
+
+    tables = []
+    for t in sheet.tables:
+        nr = op.rect((t.r1, t.c1, t.r2, t.c2))
+        if nr is None:
+            continue
+        t.r1, t.c1, t.r2, t.c2 = nr
+        t.ref = range_name({"r1": nr[0], "c1": nr[1], "r2": nr[2], "c2": nr[3]})
+        tables.append(t)
+    sheet.tables = tables
+
+    if op.band is None:
+        _shift_lines(sheet, op)
+    _shift_drawings(sheet, op)
+    sheet.dirty = True
+
+
+def _shift_lines(sheet: Any, op: _Op) -> None:
+    """Whole rows/columns: sizes, hidden flags and outline levels follow."""
+    geo = sheet.geometry
+    if op.axis == "r":
+        geo.custom_row_heights = _remap_dict(geo.custom_row_heights, op.mv)
+        geo.hidden_rows = {y for x in geo.hidden_rows if (y := op.mv(x)) is not None}
+        key = "outline_rows"
+    else:
+        geo.custom_col_widths = _remap_dict(geo.custom_col_widths, op.mv)
+        geo.hidden_cols = {y for x in geo.hidden_cols if (y := op.mv(x)) is not None}
+        key = "outline_cols"
+    if key in sheet.extra:
+        sheet.extra[key] = _remap_dict(sheet.extra[key], op.mv)
+
+
+def _remap_dict(d: dict[int, Any], mv: Callable[[int], int | None]) -> dict[int, Any]:
+    return {y: v for x, v in d.items() if (y := mv(x)) is not None}
+
+
+def _shift_drawings(sheet: Any, op: _Op) -> None:
+    """Cell-anchored objects move with their cells; a deleted anchor snaps to ``at``."""
+    for obj in sheet.drawings:
+        kind = getattr(getattr(obj, "anchor_type", None), "value", "absolute")
+        if kind == "absolute":
+            continue
+        points = [obj.from_point] + ([obj.to_point] if kind == "twoCell" else [])
+        for pt in points:
+            pos = op.point(pt.row, pt.col)
+            if pos is None:
+                if op.axis == "r":
+                    pt.row, pt.row_off = op.at, 0
+                else:
+                    pt.col, pt.col_off = op.at, 0
+            else:
+                pt.row, pt.col = pos
+
+
+def _adjust_chart_sources(sheet: Any, fn: Callable[[str], str | None]) -> None:
+    """Range charts keep pointing at the same cells after rows/columns move."""
+    for obj in getattr(sheet, "drawings", None) or []:
+        cdata = getattr(obj, "chart_data", None)
+        source = cdata.get("source") if isinstance(cdata, dict) else None
+        if not isinstance(source, dict):
+            continue
+        rng = source.get("data_range")
+        if rng:
+            new = fn("=" + str(rng).lstrip("="))
+            if new is not None:
+                source["data_range"] = new if str(rng).startswith("=") else new[1:]
+        for ser in source.get("custom_series") or []:
+            for key in ("name", "values", "x_values"):
+                text = ser.get(key)
+                if isinstance(text, str) and text.startswith("="):
+                    new = fn(text)
+                    if new is not None:
+                        ser[key] = new
+
+
+def _adjust_defined_names(workbook: Any, fn: Callable[[str], str | None]) -> None:
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    names = defined_names.read(workbook)
+    changed = False
+    for dn in names:
+        new = fn(dn.ref)
+        if new is not None:
+            dn.ref = new
+            changed = True
+    if changed:
+        defined_names.write(workbook, names)
+
+
+# -------------------------------------------------------------------- public API
+
+
+def shift_rows(workbook: Any, sheet: Any, at: int, n: int) -> None:
+    """Insert (n > 0) or delete (n < 0) whole rows at 0-based row ``at``."""
+    _apply(workbook, sheet, _Op("r", at, n))
+
+
+def shift_cols(workbook: Any, sheet: Any, at: int, n: int) -> None:
+    """Insert (n > 0) or delete (n < 0) whole columns at 0-based column ``at``."""
+    _apply(workbook, sheet, _Op("c", at, n))
+
+
+def shift_cells(workbook: Any, sheet: Any, rect: Rect, mode: str) -> None:
+    """Insert or delete the cells of ``rect``, moving their neighbours.
+
+    ``mode`` is ``"down"`` / ``"right"`` (insert) or ``"up"`` / ``"left"`` (delete).
+    Raises :class:`StructureError` when the move would split a merged range or table.
+    """
+    r1, c1, r2, c2 = rect
+    if mode in ("down", "up"):
+        n = r2 - r1 + 1
+        op = _Op("r", r1, n if mode == "down" else -n, (c1, c2))
+    elif mode in ("right", "left"):
+        n = c2 - c1 + 1
+        op = _Op("c", c1, n if mode == "right" else -n, (r1, r2))
+    else:
+        raise ValueError(mode)
+    _apply(workbook, sheet, op)
+
+
+def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
+    """Rewrite formulas and defined names naming sheet ``old`` (None: sheet deleted)."""
+    from atboffice.modules.spreadsheet.calc.parser import parse, to_text
+
+    def fix(text: str) -> str | None:
+        try:
+            ast = parse(text)
+        except Exception:
+            return None
+        out, changed = rename_sheet(ast, old, new)
+        if not changed:
+            return None
+        return ("=" if text.startswith("=") else "") + to_text(out)
+
+    for sh in list(getattr(workbook, "sheets", None) or []):
+        for cell in sh.cells.values():
+            if cell.formula:
+                fixed = fix(cell.formula)
+                if fixed is not None:
+                    cell.formula = fixed
+    _adjust_defined_names(workbook, fix)
+
+
+def _inside(rect: Rect, r: int, c: int) -> bool:
+    return rect[0] <= r <= rect[2] and rect[1] <= c <= rect[3]
+
+
+def _overlaps(a: Rect, b: Rect) -> bool:
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
+
+
+def _qualify_outside(text: str, rect: Rect, sheet_name: str) -> str:
+    """Give unqualified references outside ``rect`` the source sheet's name.
+
+    A formula moved to another sheet keeps pointing at the cells it used on the
+    sheet it came from, as in Excel.
+    """
+    from atboffice.modules.spreadsheet.calc.parser import parse, to_text
+
+    try:
+        ast = parse(text)
+    except Exception:
+        return text
+    changed = False
+
+    def mapper(node: ASTNode) -> ASTNode | None:
+        nonlocal changed
+        if not isinstance(node, (CellRefNode, AreaRefNode)) or node.sheet is not None:
+            return None
+        if isinstance(node, CellRefNode):
+            inside = _inside(rect, node.r, node.c)
+        else:
+            inside = (
+                not node.kind
+                and _inside(rect, node.r1, node.c1)
+                and _inside(rect, node.r2, node.c2)
+            )
+        if inside:
+            return None
+        changed = True
+        res = copy.copy(node)
+        res.sheet = sheet_name
+        return res
+
+    out = map_ast(ast, mapper)
+    if not changed or out is None:
+        return text
+    return ("=" if text.startswith("=") else "") + to_text(out)
+
+
+def move_cells(
+    workbook: Any, src_sheet: Any, rect: Rect, dst_sheet: Any, dst_r: int, dst_c: int
+) -> None:
+    """Cut-and-paste ``rect`` of ``src_sheet`` so its top-left lands on (dst_r, dst_c).
+
+    Contents, formats, comments, merges and hyperlinks move. Formulas *inside* the
+    block keep pointing at the same cells (references into the block follow it);
+    formulas elsewhere that point into the block follow it too, and references to
+    destination cells that the block overwrote become ``#REF!``, as in Excel.
+    """
+    from atboffice.modules.spreadsheet.calc.parser import parse, to_text
+    from atboffice.modules.spreadsheet.calc.references import adjust_move, ref_err
+
+    dr, dc = dst_r - rect[0], dst_c - rect[1]
+    dst: Rect = (rect[0] + dr, rect[1] + dc, rect[2] + dr, rect[3] + dc)
+    same = src_sheet is dst_sheet
+    if same and dr == 0 and dc == 0:
+        return
+    src_spec = {"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3], "sheet": src_sheet.name}
+    dst_name = dst_sheet.name
+
+    def fix(text: str, home: str) -> str | None:
+        try:
+            ast = parse(text)
+        except Exception:
+            return None
+        changed = False
+
+        def lost(node: ASTNode) -> ASTNode | None:
+            # References to destination cells the block overwrites are lost.
+            nonlocal changed
+            if not isinstance(node, CellRefNode):
+                return None
+            sheet = node.sheet or home
+            if getattr(node, "book", None) or str(sheet).lower() != dst_name.lower():
+                return None
+            if _inside(dst, node.r, node.c) and not (same and _inside(rect, node.r, node.c)):
+                changed = True
+                return ref_err(node)
+            return None
+
+        out = map_ast(ast, lost) or ast
+        out, moved = adjust_move(out, src_spec, dr, dc, home=home, to_sheet=dst_name)
+        if not (changed or moved):
+            return None
+        return ("=" if text.startswith("=") else "") + to_text(out)
+
+    # Take the block out of the source sheet.
+    block = {
+        (r - rect[0], c - rect[1]): cell
+        for (r, c), cell in src_sheet.cells.items()
+        if _inside(rect, r, c)
+    }
+    notes = {
+        (r - rect[0], c - rect[1]): cm
+        for (r, c), cm in src_sheet.comments.items()
+        if _inside(rect, r, c)
+    }
+    merges = [
+        (m[0] + dr, m[1] + dc, m[2] + dr, m[3] + dc)
+        for m in src_sheet.merges
+        if _inside(rect, m[0], m[1]) and _inside(rect, m[2], m[3])
+    ]
+    links = []
+    kept_links = []
+    for lk in src_sheet.links:
+        if isinstance(lk, dict) and "r" in lk and _inside(rect, int(lk["r"]), int(lk["c"])):
+            links.append({**lk, "r": int(lk["r"]) + dr, "c": int(lk["c"]) + dc})
+        else:
+            kept_links.append(lk)
+    src_sheet.links = kept_links
+    for key in [k for k in src_sheet.cells if _inside(rect, *k)]:
+        del src_sheet.cells[key]
+    for key in [k for k in src_sheet.comments if _inside(rect, *k)]:
+        del src_sheet.comments[key]
+    src_sheet.merges = [m for m in src_sheet.merges if not _overlaps(m, rect)]
+
+    # Formulas everywhere else, and defined names.
+    for sh in list(getattr(workbook, "sheets", None) or [src_sheet]):
+        for cell in sh.cells.values():
+            if cell.formula:
+                new = fix(cell.formula, sh.name)
+                if new is not None:
+                    cell.formula = new
+    if workbook is not None:
+        _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name))
+    for cell in block.values():
+        if cell.formula:
+            text = cell.formula if same else _qualify_outside(cell.formula, rect, src_sheet.name)
+            new = fix(text, src_sheet.name)
+            if new is not None:
+                cell.formula = new
+            elif text != cell.formula:
+                cell.formula = text
+
+    # Overwrite the destination.
+    for key in [k for k in dst_sheet.cells if _inside(dst, *k)]:
+        del dst_sheet.cells[key]
+    for key in [k for k in dst_sheet.comments if _inside(dst, *k)]:
+        del dst_sheet.comments[key]
+    dst_sheet.merges = [m for m in dst_sheet.merges if not _overlaps(m, dst)] + merges
+    dst_sheet.links = [
+        lk
+        for lk in dst_sheet.links
+        if not (isinstance(lk, dict) and "r" in lk and _inside(dst, int(lk["r"]), int(lk["c"])))
+    ] + links
+    for (i, j), cell in block.items():
+        dst_sheet.cells[(dst[0] + i, dst[1] + j)] = cell
+    for (i, j), cm in notes.items():
+        dst_sheet.comments[(dst[0] + i, dst[1] + j)] = cm
+    src_sheet.dirty = dst_sheet.dirty = True

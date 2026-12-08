@@ -90,6 +90,8 @@ class SpreadsheetView(QWidget):
         # Connect navigation requests from NameBox
         self.formula_bar.navigate_requested.connect(self._on_navigate_requested)
         self.formula_bar.range_navigate_requested.connect(self._on_range_navigate_requested)
+        self.formula_bar.name_requested.connect(self.go_to_name)
+        self.formula_bar.names_provider = self.defined_name_list
 
         # Connect workbook signals for active sheet synchronization and cleanup
         self._workbook.active_sheet_changed.connect(self._on_active_sheet_changed)
@@ -159,6 +161,9 @@ class SpreadsheetView(QWidget):
                 self.grid.row_header_width, self.grid.col_header_height
             )
             self._sync_object_layer_scroll()
+        pane = getattr(self, "split_grid", None)
+        if pane is not None and getattr(pane, "object_layer", None) is not None:
+            pane.object_layer.setGeometry(pane.viewport().rect())
 
     @property
     def workbook(self) -> WorkbookModel:
@@ -305,9 +310,36 @@ class SpreadsheetView(QWidget):
             )
             pane.workbook = self._workbook
             pane.setObjectName("splitPane")
+            # The pane edits like the main grid: its own in-cell editor, one shared
+            # undo history, and the sheet's floating objects drawn over it too.
+            pane.history = self.grid.history
+            pane.editor_controller = EditorController(
+                viewport=pane,
+                model=self.grid.model,
+                selection=self.grid.selection,
+                formula_bar=None,
+                parent=pane,
+            )
+            pane.editor_controller.cell_committed.connect(lambda *_: self.grid.viewport().update())
+            layer = SpreadsheetObjectLayer(model=self.grid.model, parent=pane.viewport())
+            layer.set_zoom(pane.zoom)
+            layer.set_header_dimensions(pane.row_header_width, pane.col_header_height)
+            pane.object_layer = layer
+
+            def _sync_layer(_v: int = 0, p: Any = pane, ly: Any = layer) -> None:
+                ly.set_scroll_offset(p.horizontalScrollBar().value(), p.verticalScrollBar().value())
+
+            pane.horizontalScrollBar().valueChanged.connect(_sync_layer)
+            pane.verticalScrollBar().valueChanged.connect(_sync_layer)
+            pane.header_dimensions_changed.connect(layer.set_header_dimensions)
+            layer.object_modified.connect(lambda *_: self.object_layer.update())
+            self.object_layer.object_modified.connect(lambda *_: layer.update())
+            layer.show()
             splitter.addWidget(pane)
+            splitter.splitterMoved.connect(lambda *_: layer.setGeometry(pane.viewport().rect()))
             splitter.addWidget(self.grid)
             splitter.setSizes([1, 1])
+            layer.setGeometry(pane.viewport().rect())
             self.split_grid = pane
             self._split_splitter = splitter
             for a, b in ((self.grid, pane), (pane, self.grid)):
@@ -381,6 +413,67 @@ class SpreadsheetView(QWidget):
         self.selection.set_active_cell(r1, c1)
         self.grid.reveal(r1, c1)
         self.grid.viewport().update()
+
+    def defined_name_list(self) -> list[str]:
+        """Names usable on the active sheet, for the Name Box dropdown."""
+        from atboffice.modules.spreadsheet.models import defined_names
+
+        idx = self._workbook.active_sheet_index
+        names = {
+            dn.name
+            for dn in defined_names.visible(self._workbook)
+            if dn.local_sheet_id in (None, idx)
+        }
+        return sorted(names, key=str.lower)
+
+    def go_to_name(self, name: str) -> bool:
+        """Select the range a defined name refers to; an unknown valid name names the selection."""
+        from atboffice.modules.spreadsheet.models import defined_names
+
+        wb = self._workbook
+        dn = defined_names.lookup(wb, name, self.model.name)
+        if dn is None:
+            if not defined_names.is_valid_name(name):
+                return False
+            pr = self.selection.primary_range
+            from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
+
+            ref = (
+                quote_sheet(self.model.name)
+                + "!"
+                + abs_range_name({"r1": pr.min_r, "c1": pr.min_c, "r2": pr.max_r, "c2": pr.max_c})
+            )
+            return self.grid.structural_edit(
+                "define_name", lambda book: defined_names.set_name(book, name, ref)
+            )
+        target = defined_names.target_range(dn)
+        if target is None:
+            return False
+        sheet_name, r1, c1, r2, c2 = target
+        if sheet_name and sheet_name.lower() != self.model.name.lower():
+            sheet = wb.get_sheet_by_name(sheet_name)
+            if sheet is None:
+                return False
+            self.set_active_sheet_index(wb.sheet_index(sheet))
+        self._on_range_navigate_requested(r1, c1, r2, c2)
+        self.formula_bar.name_box.setText(dn.name)
+        return True
+
+    # View > Zoom steps, as in Excel 2003's zoom list.
+    ZOOM_STEPS = (0.1, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
+
+    def zoom_in(self) -> None:
+        """Next larger zoom step (status bar and ribbon follow grid.zoom_changed)."""
+        z = self.grid.zoom
+        self.grid.set_zoom(next((s for s in self.ZOOM_STEPS if s > z + 1e-6), self.ZOOM_STEPS[-1]))
+
+    def zoom_out(self) -> None:
+        z = self.grid.zoom
+        smaller = [s for s in self.ZOOM_STEPS if s < z - 1e-6]
+        self.grid.set_zoom(smaller[-1] if smaller else self.ZOOM_STEPS[0])
+
+    def zoom_reset(self) -> None:
+        self.grid.set_zoom(1.0)
 
     def retranslate_ui(self) -> None:
         """Retranslate all UI strings in this view."""

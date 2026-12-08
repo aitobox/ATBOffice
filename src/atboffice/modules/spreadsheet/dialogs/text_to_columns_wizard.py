@@ -607,13 +607,15 @@ class TextToColumnsWizard(QDialog):
             from atboffice.modules.spreadsheet.tools.data_tools import split_fixed_width
 
             return split_fixed_width(line, self.get_fixed_breaks())
-        delims = self._get_delimiters()
-        pattern = "|".join(re.escape(d) for d in delims)
-        if self.chk_consecutive.isChecked():
-            pattern = f"({pattern})+"
+        from atboffice.modules.spreadsheet.tools.data_tools import split_delimited
 
-        parts = re.split(pattern, line)
-        return [p.strip("\"'") for p in parts]
+        qual = self.combo_qualifier.currentText()
+        return split_delimited(
+            line,
+            self._get_delimiters(),
+            None if qual == "{none}" else qual,
+            self.chk_consecutive.isChecked(),
+        )
 
     def _refresh_split_preview(self) -> None:
         start = self.spin_start_row.value() - 1
@@ -721,6 +723,7 @@ class TextToColumnsWizard(QDialog):
         start = self.spin_start_row.value() - 1
         lines = self.raw_lines[start:]
         result: list[list[Any]] = []
+        self.date_columns: set[int] = set()  # output columns that hold date serials
         for line in lines:
             row_vals = self._split_line(line)
             processed_row = []
@@ -730,6 +733,14 @@ class TextToColumnsWizard(QDialog):
                     continue
                 elif fmt == "Text":
                     processed_row.append(str(val))
+                elif fmt.startswith("Date"):
+                    from atboffice.modules.spreadsheet.tools.data_tools import parse_date_text
+
+                    order = fmt[5:-1] if fmt.startswith("Date(") else "YMD"
+                    serial = parse_date_text(val, order)
+                    if serial is not None:
+                        self.date_columns.add(len(processed_row))
+                    processed_row.append(serial if serial is not None else str(val))
                 else:  # General: try numeric
                     val_str = str(val).strip()
                     try:
@@ -757,6 +768,9 @@ class TextToColumnsWizard(QDialog):
             for r_offset, row_data in enumerate(parsed_rows):
                 for c_offset, val in enumerate(row_data):
                     self.sheet_model.set_cell_value(dest_r + r_offset, dest_c + c_offset, val)
+                    if c_offset in self.date_columns and isinstance(val, int):
+                        cell = self.sheet_model.ensure_cell(dest_r + r_offset, dest_c + c_offset)
+                        cell.format_code = "yyyy/m/d"
 
         self.completed.emit(parsed_rows)
         self.accept()

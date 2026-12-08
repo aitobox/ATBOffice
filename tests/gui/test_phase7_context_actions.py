@@ -21,7 +21,7 @@ from unittest.mock import patch
 import pytest
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent, QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMenu
+from PySide6.QtWidgets import QApplication, QDialog, QMenu
 
 from atboffice.modules.spreadsheet.dialogs.paste_special_dialog import (
     PasteSpecialDialog,
@@ -454,9 +454,11 @@ class TestObjectLayerContextMenu:
             layer.select_object(shape)
 
             # Test start text editing with QInputDialog mock
-            with patch.object(QInputDialog, "getMultiLineText", return_value=("UpdatedText", True)):
-                layer.start_text_editing(shape)
-                assert shape.text == "UpdatedText"
+            # #528: text is edited in place over the shape.
+            assert layer.start_text_editing(shape)
+            layer._text_editor.setPlainText("UpdatedText")
+            layer.finish_text_editing(commit=True)
+            assert shape.text == "UpdatedText"
 
             # Test chart options dialog launch mock
             chart_obj = FloatingObject(id=2, name="Chart 1", kind="chart")

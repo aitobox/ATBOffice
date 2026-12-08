@@ -111,6 +111,22 @@ class SelectionModel(QObject):
         self.active_cell_changed.emit(r, c)
         self.selection_changed.emit()
 
+    def select_block(self, r1: int, c1: int, r2: int, c2: int) -> None:
+        """Select one block (a merged range) with its top-left cell active."""
+        self._active_cell = (r1, c1)
+        self._anchor_cell = (r1, c1)
+        self._ranges = [SelectionRange(r1, c1, r2, c2)]
+        self.active_cell_changed.emit(r1, c1)
+        self.selection_changed.emit()
+
+    def grow_last_range(self, rg: SelectionRange) -> None:
+        """Replace the range being extended (widened to whole merges); active cell stays."""
+        if self._ranges:
+            self._ranges[-1] = rg
+        else:
+            self._ranges = [rg]
+        self.selection_changed.emit()
+
     def extend_to(self, r: int, c: int) -> None:
         """Extend the current selection range from the anchor to (r, c)."""
         r = max(0, min(self.max_rows - 1, r))

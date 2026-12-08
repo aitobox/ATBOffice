@@ -20,8 +20,13 @@ WORKSHEET_CHART_FILL = "#FFFFFF"
 WORKSHEET_CHART_BORDER = "#868686"
 
 
-def chart_to_xml(chart: ChartData | dict[str, Any]) -> str:
-    """Serialize ChartData or dict into OpenXML DrawingML <c:chartSpace>."""
+def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None = None) -> str:
+    """Serialize ChartData or dict into OpenXML DrawingML <c:chartSpace>.
+
+    ``refs`` (``{"cat": f, "series": [{"name": f, "values": f}]}``) links the
+    series to worksheet ranges: they are written as ``<c:f>`` with the current
+    values as the cache, so Excel and our reader keep the chart live.
+    """
     if isinstance(chart, dict):
         chart_obj = ChartData.from_dict(chart)
     else:
@@ -58,11 +63,27 @@ def chart_to_xml(chart: ChartData | dict[str, Any]) -> str:
         legend_xml = f'<c:legend><c:legendPos val="{c.legend}"/><c:overlay val="0"/></c:legend>'
 
     # Categories XML for a series
+    refs = refs or {}
+    ref_series = refs.get("series") or []
+
     def cat_xml() -> str:
         pt_xmls = "".join(
             f'<c:pt idx="{i}"><c:v>{html.escape(cat)}</c:v></c:pt>' for i, cat in enumerate(cats)
         )
+        if refs.get("cat"):
+            return (
+                f"<c:cat><c:strRef><c:f>{html.escape(refs['cat'])}</c:f><c:strCache>"
+                f'<c:ptCount val="{len(cats)}"/>{pt_xmls}</c:strCache></c:strRef></c:cat>'
+            )
         return f'<c:cat><c:strLit><c:ptCount val="{len(cats)}"/>{pt_xmls}</c:strLit></c:cat>'
+
+    def val_ref_xml(vals: list[float], f: str, tag: str = "c:val") -> str:
+        pt_xmls = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(vals))
+        return (
+            f"<{tag}><c:numRef><c:f>{html.escape(f)}</c:f><c:numCache>"
+            f"<c:formatCode>General</c:formatCode>"
+            f'<c:ptCount val="{len(vals)}"/>{pt_xmls}</c:numCache></c:numRef></{tag}>'
+        )
 
     # Values XML for a series
     def val_xml(vals: list[float], tag: str = "c:val") -> str:
@@ -76,7 +97,15 @@ def chart_to_xml(chart: ChartData | dict[str, Any]) -> str:
     ser_xmls: list[str] = []
     for i, s in enumerate(series):
         s_name = html.escape(s.name or f"Series {i + 1}")
-        tx_xml = f"<c:tx><c:v>{s_name}</c:v></c:tx>"
+        s_ref = ref_series[i] if i < len(ref_series) else {}
+        if s_ref.get("name"):
+            tx_xml = (
+                f"<c:tx><c:strRef><c:f>{html.escape(s_ref['name'])}</c:f><c:strCache>"
+                f'<c:ptCount val="1"/><c:pt idx="0"><c:v>{s_name}</c:v></c:pt>'
+                f"</c:strCache></c:strRef></c:tx>"
+            )
+        else:
+            tx_xml = f"<c:tx><c:v>{s_name}</c:v></c:tx>"
         sp_pr = ""
         if s.color:
             hex_c = s.color.lstrip("#")
@@ -89,7 +118,10 @@ def chart_to_xml(chart: ChartData | dict[str, Any]) -> str:
             bubble_sz = val_xml(s.sizes or s.vals, tag="c:bubbleSize") if kind == "bubble" else ""
             ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{bubble_sz}"
         else:
-            ser_body = f"{tx_xml}{sp_pr}{cat_xml()}{val_xml(s.vals)}"
+            vals_xml = (
+                val_ref_xml(s.vals, s_ref["values"]) if s_ref.get("values") else val_xml(s.vals)
+            )
+            ser_body = f"{tx_xml}{sp_pr}{cat_xml()}{vals_xml}"
 
         ser_xmls.append(f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/>{ser_body}</c:ser>')
 

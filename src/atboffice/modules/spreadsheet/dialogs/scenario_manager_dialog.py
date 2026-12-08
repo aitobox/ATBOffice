@@ -319,6 +319,27 @@ class ScenarioManagerDialog(QDialog):
             self.lbl_changing_cells.clear()
             self.lbl_comment.clear()
 
+    @staticmethod
+    def expand_cells(text: str) -> list[str]:
+        """``B2,$B$4:$C$5`` -> each cell name (ranges expanded, $ dropped)."""
+        from atboffice.modules.spreadsheet.calc.references import cell_name, parse_range
+
+        cells: list[str] = []
+        for token in text.replace("$", "").split(","):
+            token = token.strip()
+            if not token:
+                continue
+            rg = parse_range(token.split("!")[-1])
+            if rg is None or (rg["r2"] - rg["r1"] + 1) * (rg["c2"] - rg["c1"] + 1) > 32:
+                cells.append(token)  # Excel allows up to 32 changing cells
+                continue
+            for r in range(rg["r1"], rg["r2"] + 1):
+                for c in range(rg["c1"], rg["c2"] + 1):
+                    name = cell_name(r, c)
+                    if name not in cells:
+                        cells.append(name)
+        return cells
+
     def _on_show(self) -> None:
         row = self.list_scenarios.currentRow()
         if not (0 <= row < len(self.scenarios)):
@@ -335,6 +356,9 @@ class ScenarioManagerDialog(QDialog):
                     except ValueError:
                         val = val_str
                     self.sheet_model.set_cell_value(r, c, val)
+            self.sheet_model.dirty = True
+        if self.workbook_model is not None and hasattr(self.workbook_model, "recalculate"):
+            self.workbook_model.recalculate()
         self.scenario_applied.emit(sc)
 
     def _on_add(self) -> None:
@@ -342,9 +366,15 @@ class ScenarioManagerDialog(QDialog):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             data = dlg.get_data()
             # Split changing cells (comma or colon range)
-            range_str = data["changing_cells"].replace("$", "")
-            tokens = [c.strip() for c in range_str.split(",") if c.strip()]
-            val_dlg = ScenarioValuesDialog(tokens, parent=self)
+            tokens = self.expand_cells(data["changing_cells"])
+            current = {}
+            if self.sheet_model is not None:
+                for ref in tokens:
+                    pos = parse_cell_reference(ref)
+                    if pos:
+                        v = self.sheet_model.get_cell_value(pos[1], pos[2])
+                        current[ref] = "" if v is None else str(v)
+            val_dlg = ScenarioValuesDialog(tokens, initial_values=current, parent=self)
             if val_dlg.exec() == QDialog.DialogCode.Accepted:
                 data["values"] = val_dlg.get_values()
                 self.scenarios.append(data)
@@ -374,6 +404,14 @@ class ScenarioManagerDialog(QDialog):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             data = dlg.get_data()
+            tokens = self.expand_cells(data["changing_cells"])
+            old_values = dict(sc.get("values") or {})
+            val_dlg = ScenarioValuesDialog(
+                tokens, initial_values={k: old_values.get(k, "") for k in tokens}, parent=self
+            )
+            if val_dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            data["values"] = val_dlg.get_values()
             sc.update(data)
             self._refresh_list()
             self.list_scenarios.setCurrentRow(row)
@@ -406,29 +444,24 @@ class ScenarioManagerDialog(QDialog):
         self.accept()
 
     def _on_merge(self) -> None:
-        sheets: list[str] = []
-        if self.sheet_model and hasattr(self.sheet_model, "workbook") and self.sheet_model.workbook:
-            wb = self.sheet_model.workbook
-            if hasattr(wb, "sheets"):
-                sheets = [s.name for s in wb.sheets if s != self.sheet_model]
-        if not sheets:
-            sheets = ["Sheet2", "Sheet3"]
-
-        dlg = MergeScenariosDialog(sheets=sheets, parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            sheet_name = dlg.get_selected_sheet()
-            merged_count = 0
-            wb = getattr(self.sheet_model, "workbook", None) if self.sheet_model else None
-            if wb:
-                target_sheet = next((s for s in wb.sheets if s.name == sheet_name), None)
-                if target_sheet and hasattr(target_sheet, "scenarios") and target_sheet.scenarios:
-                    merged_count = self.merge_scenarios(target_sheet.scenarios)
-            if merged_count == 0:
-                QMessageBox.information(
-                    self,
-                    safe_tr("合并方案"),
-                    safe_tr("未在工作表 {0} 中找到可合并的方案。", sheet_name),
-                )
+        wb = self.workbook_model
+        others = [sh for sh in getattr(wb, "sheets", []) or [] if sh is not self.sheet_model]
+        if not others:
+            QMessageBox.information(self, safe_tr("合并方案"), safe_tr("没有其他工作表可合并。"))
+            return
+        dlg = MergeScenariosDialog(sheets=[sh.name for sh in others], parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        sheet_name = dlg.get_selected_sheet()
+        source = next((sh for sh in others if sh.name == sheet_name), None)
+        items = source.extra.get("scenarios") if source is not None else None
+        merged_count = self.merge_scenarios(items or [])
+        if merged_count == 0:
+            QMessageBox.information(
+                self,
+                safe_tr("合并方案"),
+                safe_tr("未在工作表 {0} 中找到可合并的方案。", sheet_name),
+            )
 
     def merge_scenarios(self, new_scenarios: list[dict[str, Any]]) -> int:
         """Merge a list of scenarios into the current list, skipping duplicate names."""

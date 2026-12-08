@@ -121,7 +121,10 @@ def draw_radar(
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(path)
 
-            for pt in pts:
+            show_marker = chart.kind == "radarMarkers" or (
+                s.marker is not None and s.marker.get("sym") != "none"
+            )
+            for pt in pts if show_marker else []:
                 draw_marker(
                     painter,
                     "circle",

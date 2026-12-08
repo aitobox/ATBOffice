@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QCoreApplication, QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -29,13 +29,15 @@ from PySide6.QtGui import (
     QPainter,
     QPen,
     QPolygon,
+    QTextCursor,
 )
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QFrame, QMenu, QPlainTextEdit, QWidget
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
+    fill_brush,
     paint_geometry,
     paint_image,
 )
@@ -72,6 +74,7 @@ class HandleType(Enum):
     SW = 7
     W = 8
     BODY = 9
+    ROTATE = 10
 
 
 @dataclass
@@ -141,6 +144,7 @@ class FloatingObject:
     flip_h: bool = False
     flip_v: bool = False
     lock_aspect: bool = False
+    rotation: float = 0.0  # degrees clockwise about the centre
     # Group shapes: children are laid out in fractions of the parent frame.
     children: list[FloatingObject] = field(default_factory=list)
     group_frac: tuple[float, float, float, float] | None = None
@@ -194,6 +198,8 @@ class FloatingObject:
         for key in ("flip_h", "flip_v", "lock_aspect"):
             if getattr(self, key):
                 d[key] = True
+        if self.rotation:
+            d["rotation"] = self.rotation
         if self.children:
             d["children"] = [c.to_dict() for c in self.children]
         if self.group_frac is not None:
@@ -244,6 +250,7 @@ class FloatingObject:
             head_end=str(data.get("head_end", "")),
             tail_end=str(data.get("tail_end", "")),
             flip_h=bool(data.get("flip_h", False)),
+            rotation=float(data.get("rotation", 0.0) or 0.0),
             flip_v=bool(data.get("flip_v", False)),
             lock_aspect=bool(data.get("lock_aspect", False)),
             children=[cls.from_dict(c) for c in data.get("children") or []],
@@ -349,6 +356,77 @@ def rect_to_anchor(
     from_point = CellAnchorPoint(col=c1, col_off=off_c1, row=r1, row_off=off_r1)
     to_point = CellAnchorPoint(col=c2, col_off=off_c2, row=r2, row_off=off_r2)
     return from_point, to_point
+
+
+def object_sheet_rect(obj: FloatingObject, geometry: SheetGeometry) -> tuple[int, int, int, int]:
+    """The object's frame (x, y, w, h) in sheet pixels, whatever its anchor type."""
+    if obj.anchor_type == AnchorType.ABSOLUTE:
+        x, y, w, h = obj.abs_rect
+        return (int(x), int(y), int(w), int(h))
+    x1 = geometry.col_pos(obj.from_point.col) + obj.from_point.col_off
+    y1 = geometry.row_pos(obj.from_point.row) + obj.from_point.row_off
+    if obj.anchor_type == AnchorType.ONE_CELL:
+        return (int(x1), int(y1), int(obj.abs_rect[2]), int(obj.abs_rect[3]))
+    x2 = geometry.col_pos(obj.to_point.col) + obj.to_point.col_off
+    y2 = geometry.row_pos(obj.to_point.row) + obj.to_point.row_off
+    return (int(min(x1, x2)), int(min(y1, y2)), int(abs(x2 - x1)), int(abs(y2 - y1)))
+
+
+def _sheet_point(geometry: SheetGeometry, x: int, y: int) -> CellAnchorPoint:
+    c = geometry.find_col_at(x)
+    r = geometry.find_row_at(y)
+    return CellAnchorPoint(
+        col=c,
+        col_off=max(0, x - geometry.col_pos(c)),
+        row=r,
+        row_off=max(0, y - geometry.row_pos(r)),
+    )
+
+
+def set_object_sheet_rect(
+    obj: FloatingObject, geometry: SheetGeometry, x: int, y: int, w: int, h: int
+) -> None:
+    """Place the object at sheet pixels (x, y, w, h), keeping anchors and abs_rect in step.
+
+    All three representations stay consistent, so changing the anchor type later
+    (Format Object > Properties) never moves the object.
+    """
+    x, y, w, h = max(0, int(x)), max(0, int(y)), max(4, int(w)), max(4, int(h))
+    obj.from_point = _sheet_point(geometry, x, y)
+    obj.to_point = _sheet_point(geometry, x + w, y + h)
+    obj.abs_rect = (x, y, w, h)
+    obj.anchor_resolved = True
+
+
+class _ObjectTextEditor(QPlainTextEdit):
+    """In-place text editor shown over a shape while its text is edited."""
+
+    finished = Signal(bool)  # True: keep the text, False: cancel
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.Box)
+        self._done = False
+
+    def _finish(self, commit: bool) -> None:
+        if not self._done:
+            self._done = True
+            self.finished.emit(commit)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self._finish(False)
+            return
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (
+            event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self._finish(True)
+            return
+        super().keyPressEvent(event)
+
+    def focusOutEvent(self, event: Any) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self._finish(True)
 
 
 class SpreadsheetObjectLayer(QWidget):
@@ -515,6 +593,8 @@ class SpreadsheetObjectLayer(QWidget):
             HandleType.S: QRect(xc - half, y2 - half, sz, sz),
             HandleType.SW: QRect(x1 - half, y2 - half, sz, sz),
             HandleType.W: QRect(x1 - half, yc - half, sz, sz),
+            # Green rotation knob above the top edge
+            HandleType.ROTATE: QRect(xc - half, y1 - 20 - half, sz, sz),
         }
 
     def hit_test(self, x: int, y: int) -> tuple[FloatingObject | None, HandleType]:
@@ -597,6 +677,27 @@ class SpreadsheetObjectLayer(QWidget):
         """Copy the selected floating object to clipboard."""
         if self.selected_object is not None:
             self._clipboard_object = self.selected_object.clone()
+            self._clipboard_cut = False
+
+    def cut_selected(self) -> bool:
+        """Cut: copy the selected object, then delete it (one undo step)."""
+        if self.selected_object is None:
+            return False
+        self.copy_selected()
+        self._clipboard_cut = True
+        before = copy.deepcopy(getattr(self.model, "drawings", []))
+        target = self.selected_object
+        self.remove_object(target)
+        self._record_layer_snapshot(before, "剪切对象")
+        self.object_modified.emit(target)
+        return True
+
+    @property
+    def has_clipboard_object(self) -> bool:
+        return self._clipboard_object is not None
+
+    def clear_clipboard(self) -> None:
+        self._clipboard_object = None
 
     def paste(self) -> FloatingObject | None:
         """Paste clipboard object onto the active sheet with a slight offset."""
@@ -606,13 +707,19 @@ class SpreadsheetObjectLayer(QWidget):
         pasted = self._clipboard_object.clone()
         max_id = max([o.id for o in self.objects], default=0)
         pasted.id = max_id + 1
-        pasted.name = f"{pasted.name} (Copy)"
-
-        # Shift anchor slightly
-        pasted.from_point.col += 1
-        pasted.from_point.row += 1
-        pasted.to_point.col += 1
-        pasted.to_point.row += 1
+        if getattr(self, "_clipboard_cut", False):
+            # The first paste after Cut puts the object back where it was.
+            self._clipboard_cut = False
+        else:
+            pasted.name = f"{pasted.name} (Copy)"
+            # Shift slightly so the copy does not hide the original
+            pasted.from_point.col += 1
+            pasted.from_point.row += 1
+            pasted.to_point.col += 1
+            pasted.to_point.row += 1
+            if pasted.anchor_type == AnchorType.ABSOLUTE:
+                x, y, w, h = pasted.abs_rect
+                pasted.abs_rect = (x + 20, y + 20, w, h)
         pasted.z_index = len(self.objects)
 
         before = copy.deepcopy(getattr(self.model, "drawings", []))
@@ -676,7 +783,16 @@ class SpreadsheetObjectLayer(QWidget):
                 # Only draw if intersects visible widget region
                 if not rect.intersects(visible):
                     continue
-                self._paint_object(painter, obj, rect)
+                if obj.rotation:
+                    painter.save()
+                    c = QRectF(rect).center()
+                    painter.translate(c)
+                    painter.rotate(obj.rotation)
+                    painter.translate(-c)
+                    self._paint_object(painter, obj, rect)
+                    painter.restore()
+                else:
+                    self._paint_object(painter, obj, rect)
 
             # Draw selection adornments if an object is selected
             if self.selected_object is not None:
@@ -692,12 +808,14 @@ class SpreadsheetObjectLayer(QWidget):
                 self._paint_object(painter, sub, child_rect(rect, sub.group_frac))
             return
 
-        fill_col = QColor(obj.fill_color)
-        fill_col.setAlphaF(max(0.0, min(1.0, obj.fill_alpha)))
         line_col = QColor(obj.line_color)
-
-        pen = QPen(line_col, max(0.5, obj.line_width))
-        brush = QBrush(fill_col)
+        # fill_brush honours no fill, gradients, patterns and transparency.
+        brush = fill_brush(obj, QRectF(rect))
+        pen = (
+            QPen(line_col, max(0.5, obj.line_width))
+            if obj.line_visible
+            else QPen(Qt.PenStyle.NoPen)
+        )
         painter.setPen(pen)
         painter.setBrush(brush)
 
@@ -711,18 +829,19 @@ class SpreadsheetObjectLayer(QWidget):
             painter.drawRoundedRect(rect, 8.0, 8.0)
         elif obj.kind == "oval":
             painter.drawEllipse(rect)
-        elif obj.kind == "line":
-            painter.drawLine(rect.topLeft(), rect.bottomRight())
-        elif obj.kind == "arrow":
-            painter.drawLine(rect.topLeft(), rect.bottomRight())
-            # Arrow head
-            br = rect.bottomRight()
-            head = QPolygon([br, br + QPoint(-8, -4), br + QPoint(-4, -8)])
-            painter.drawPolygon(head)
+        elif obj.kind in ("line", "arrow"):
+            # Flips choose which corners the line joins.
+            x1, x2 = (rect.right(), rect.left()) if obj.flip_h else (rect.left(), rect.right())
+            y1, y2 = (rect.bottom(), rect.top()) if obj.flip_v else (rect.top(), rect.bottom())
+            painter.drawLine(QPoint(x1, y1), QPoint(x2, y2))
+            if obj.kind == "arrow":
+                sx = -1 if x2 >= x1 else 1
+                sy = -1 if y2 >= y1 else 1
+                tip = QPoint(x2, y2)
+                head = QPolygon([tip, tip + QPoint(8 * sx, 4 * sy), tip + QPoint(4 * sx, 8 * sy)])
+                painter.drawPolygon(head)
         elif obj.kind == "chart":
             try:
-                from PySide6.QtCore import QRectF
-
                 from atboffice.modules.presentation.chart.model import ChartData
                 from atboffice.modules.presentation.chart.painter import ChartPainter
 
@@ -775,8 +894,14 @@ class SpreadsheetObjectLayer(QWidget):
         painter.setBrush(handle_brush)
 
         handles = self._get_handles(rect)
-        for handle_rect in handles.values():
-            painter.drawRect(handle_rect)
+        for kind, handle_rect in handles.items():
+            if kind == HandleType.ROTATE:
+                painter.drawLine(QPoint(rect.center().x(), rect.top()), handle_rect.center())
+                painter.setBrush(QBrush(QColor(33, 115, 70)))
+                painter.drawEllipse(handle_rect)
+                painter.setBrush(handle_brush)
+            else:
+                painter.drawRect(handle_rect)
 
     # Mouse & Keyboard Events
     @guard_qt_event("spreadsheet_object_layer", "mouse_press")
@@ -827,6 +952,17 @@ class SpreadsheetObjectLayer(QWidget):
             dy = pos.y() - self._drag_start_pos.y()
             orig = self._drag_start_rect
 
+            if self._drag_mode == HandleType.ROTATE:
+                c = QRectF(orig).center()
+                ang = math.degrees(math.atan2(pos.y() - c.y(), pos.x() - c.x())) + 90.0
+                if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    ang = round(ang / 15.0) * 15.0  # Shift snaps to 15 degrees
+                self.selected_object.rotation = ang % 360.0
+                self.update()
+                self.object_modified.emit(self.selected_object)
+                event.accept()
+                return
+
             new_x, new_y = orig.x(), orig.y()
             new_w, new_h = orig.width(), orig.height()
 
@@ -862,23 +998,15 @@ class SpreadsheetObjectLayer(QWidget):
 
             new_rect = QRect(int(new_x), int(new_y), int(new_w), int(new_h))
 
-            # Update object anchors
+            # Viewport -> sheet pixels (ABSOLUTE objects store sheet pixels too).
             if self.model is not None:
-                p1, p2 = rect_to_anchor(
-                    rect=new_rect,
-                    geometry=self.model.geometry,
-                    scroll_x=self.scroll_x,
-                    scroll_y=self.scroll_y,
-                    row_header_width=self.row_header_width,
-                    col_header_height=self.col_header_height,
-                )
-                self.selected_object.from_point = p1
-                self.selected_object.to_point = p2
-                self.selected_object.abs_rect = (
-                    new_x,
-                    new_y,
-                    new_w,
-                    new_h,
+                set_object_sheet_rect(
+                    self.selected_object,
+                    self.model.geometry,
+                    new_rect.x() - self.row_header_width + self.scroll_x,
+                    new_rect.y() - self.col_header_height + self.scroll_y,
+                    new_rect.width(),
+                    new_rect.height(),
                 )
 
             self.update()
@@ -888,7 +1016,9 @@ class SpreadsheetObjectLayer(QWidget):
 
         # Update mouse cursor based on hover target
         _, handle = self.hit_test(pos.x(), pos.y())
-        if handle in (HandleType.NW, HandleType.SE):
+        if handle == HandleType.ROTATE:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        elif handle in (HandleType.NW, HandleType.SE):
             self.setCursor(Qt.CursorShape.SizeFDiagCursor)
         elif handle in (HandleType.NE, HandleType.SW):
             self.setCursor(Qt.CursorShape.SizeBDiagCursor)
@@ -948,6 +1078,11 @@ class SpreadsheetObjectLayer(QWidget):
                 self.copy_selected()
                 event.accept()
                 return
+            elif event.matches(QKeySequence.StandardKey.Cut):
+                self.cut_selected()
+                self._return_focus_to_grid()
+                event.accept()
+                return
             elif event.matches(QKeySequence.StandardKey.Paste):
                 if self.paste() is not None:
                     event.accept()
@@ -985,11 +1120,13 @@ class SpreadsheetObjectLayer(QWidget):
         menu.addSeparator()
 
         act_chart_type = None
+        act_chart_source = None
         act_chart_options = None
         act_edit_text = None
 
         if hit_obj.kind == "chart":
             act_chart_type = menu.addAction(safe_tr("图表类型(&Y)..."))
+            act_chart_source = menu.addAction(safe_tr("源数据(&S)..."))
             act_chart_options = menu.addAction(safe_tr("图表选项(&O)..."))
             menu.addSeparator()
         elif hit_obj.kind in ("rect", "roundRect", "oval", "textbox", "shape"):
@@ -1037,6 +1174,8 @@ class SpreadsheetObjectLayer(QWidget):
             self.delete_selected()
         elif act_chart_type is not None and action == act_chart_type:
             self.open_chart_type_dialog(sel)
+        elif act_chart_source is not None and action == act_chart_source:
+            self.open_chart_source_dialog(sel)
         elif act_chart_options is not None and action == act_chart_options:
             self.open_chart_options_dialog(sel)
         elif act_edit_text is not None and action == act_edit_text:
@@ -1052,25 +1191,81 @@ class SpreadsheetObjectLayer(QWidget):
         elif action == act_format:
             self.open_format_dialog(sel)
 
-    def start_text_editing(self, obj: FloatingObject | None = None) -> None:
-        """Edit text content of the selected shape or textbox."""
-        target = obj or self.selected_object
-        if target is None:
-            return
-        from PySide6.QtWidgets import QInputDialog
+    TEXT_KINDS = ("rect", "roundRect", "oval", "textbox", "shape")
 
-        before = copy.deepcopy(getattr(self.model, "drawings", []))
-        new_text, ok = QInputDialog.getMultiLineText(
-            self,
-            safe_tr("编辑文字"),
-            safe_tr("输入文本内容:"),
-            target.text or "",
+    def start_text_editing(self, obj: FloatingObject | None = None) -> bool:
+        """Edit the text of a shape or text box in place, over the object.
+
+        Clicking elsewhere (focus out) or Ctrl+Enter keeps the text; Esc cancels.
+        The change is one undo step.
+        """
+        target = obj or self.selected_object
+        if target is None or (target.kind not in self.TEXT_KINDS and not target.geometry):
+            return False
+        if target.kind in ("chart", "image", "group", "line", "arrow"):
+            return False
+        self.finish_text_editing(commit=True)
+        z = self.zoom
+        rect = self.get_object_rect(target)
+        editor = _ObjectTextEditor(self)
+        editor.setPlainText(target.text or "")
+        font = QFont(target.font_family, max(6, target.font_size))
+        if z != 1.0:
+            font.setPointSizeF(font.pointSizeF() * z)
+        editor.setFont(font)
+        editor.setGeometry(
+            QRect(
+                round(rect.x() * z),
+                round(rect.y() * z),
+                round(rect.width() * z),
+                round(rect.height() * z),
+            )
         )
-        if ok:
+        editor.finished.connect(self.finish_text_editing)
+        self._text_editor = editor
+        self._text_target = target
+        editor.show()
+        editor.setFocus()
+        editor.moveCursor(QTextCursor.MoveOperation.End)
+        return True
+
+    @property
+    def is_editing_text(self) -> bool:
+        return getattr(self, "_text_editor", None) is not None
+
+    def finish_text_editing(self, commit: bool = True) -> None:
+        editor = getattr(self, "_text_editor", None)
+        target = getattr(self, "_text_target", None)
+        if editor is None or target is None:
+            return
+        self._text_editor = None
+        self._text_target = None
+        new_text = editor.toPlainText()
+        editor.hide()
+        editor.deleteLater()
+        if commit and new_text != (target.text or ""):
+            before = copy.deepcopy(getattr(self.model, "drawings", []))
+            idx = next((i for i, o in enumerate(before) if o.id == target.id), None)
+            if idx is not None:
+                before[idx].text = target.text
             target.text = new_text
             self._record_layer_snapshot(before, "编辑文字")
-            self.update()
             self.mark_dirty()
+        self.update()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        pos = self._grid_pos(event.pos())
+        hit, _handle = self.hit_test(pos.x(), pos.y())
+        if hit is not None:
+            self.select_object(hit)
+            if hit.kind == "chart":
+                self.open_chart_options_dialog(hit)
+            elif not self.start_text_editing(hit):
+                self.open_format_dialog(hit)
+            event.accept()
+            return
+        event.ignore()
+        super().mouseDoubleClickEvent(event)
 
     def open_format_dialog(self, obj: FloatingObject | None = None) -> None:
         """Open Format Object dialog for the target floating object."""
@@ -1082,38 +1277,55 @@ class SpreadsheetObjectLayer(QWidget):
         )
 
         before = copy.deepcopy(getattr(self.model, "drawings", []))
-        dlg = FormatObjectDialog(target, parent=self)
+        geometry = self.model.geometry if self.model is not None else None
+        dlg = FormatObjectDialog(target, parent=self, geometry=geometry)
         if dlg.exec():
             self._record_layer_snapshot(before, "设置对象格式")
             self.update()
             self.mark_dirty()
 
-    def _open_chart_dialog(self, obj: FloatingObject | None = None) -> None:
-        """Open Chart Wizard dialog and record an undo snapshot on acceptance."""
+    def _workbook(self) -> Any:
+        w: Any = self.parentWidget()
+        while w is not None:
+            wb = getattr(w, "workbook", None)
+            if wb is not None and hasattr(wb, "sheets"):
+                return wb
+            w = w.parentWidget()
+        return None
+
+    def _open_chart_dialog(self, obj: FloatingObject | None = None, step: int = 0) -> bool:
+        """Edit the chart in place with the Chart Wizard, starting at ``step``; one undo step."""
         target = obj or self.selected_object
-        if target is None:
-            return
-        try:
-            from atboffice.modules.spreadsheet.dialogs.chart_wizard import (
-                ChartWizardDialog,
-            )
+        if target is None or target.kind != "chart":
+            return False
+        from atboffice.modules.spreadsheet.dialogs.chart_wizard import ChartWizardDialog
 
-            before = copy.deepcopy(getattr(self.model, "drawings", []))
-            dlg = ChartWizardDialog(parent=self)
-            if dlg.exec():
-                self._record_layer_snapshot(before, "更改图表类型")
-                self.update()
-                self.mark_dirty()
-        except ImportError:
-            pass
+        before = copy.deepcopy(getattr(self.model, "drawings", []))
+        dlg = ChartWizardDialog(
+            sheet_model=self.model,
+            workbook_model=self._workbook(),
+            parent=self,
+            edit_chart=target,
+            start_step=step,
+        )
+        if not dlg.exec():
+            return False
+        self._record_layer_snapshot(before, safe_tr("更改图表"))
+        self.update()
+        self.mark_dirty()
+        return True
 
-    def open_chart_type_dialog(self, obj: FloatingObject | None = None) -> None:
-        """Open Chart Type dialog."""
-        self._open_chart_dialog(obj)
+    def open_chart_type_dialog(self, obj: FloatingObject | None = None) -> bool:
+        """Chart > Chart Type: change the type of the selected chart."""
+        return self._open_chart_dialog(obj, 0)
 
-    def open_chart_options_dialog(self, obj: FloatingObject | None = None) -> None:
-        """Open Chart Options dialog."""
-        self._open_chart_dialog(obj)
+    def open_chart_source_dialog(self, obj: FloatingObject | None = None) -> bool:
+        """Chart > Source Data: change the ranges the chart plots."""
+        return self._open_chart_dialog(obj, 1)
+
+    def open_chart_options_dialog(self, obj: FloatingObject | None = None) -> bool:
+        """Chart > Chart Options: titles, axes, gridlines, legend, labels, data table."""
+        return self._open_chart_dialog(obj, 2)
 
     def mark_dirty(self) -> None:
         """Mark parent window and document dirty."""

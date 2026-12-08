@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
+    QMenu,
     QToolButton,
     QWidget,
 )
@@ -28,11 +31,15 @@ class FormulaBar(QWidget):
     commit_requested = Signal()
     cancel_requested = Signal()
     fx_requested = Signal()
+    # A defined name was typed or picked in the Name Box.
+    name_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._is_editing: bool = False
         self._internal_change: bool = False
+        # Returns the defined names listed in the Name Box dropdown.
+        self.names_provider: Callable[[], list[str]] | None = None
 
         self.setFixedHeight(26)
         layout = QHBoxLayout(self)
@@ -45,6 +52,13 @@ class FormulaBar(QWidget):
         self.name_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name_box.returnPressed.connect(self._on_name_box_return)
         layout.addWidget(self.name_box)
+
+        self.btn_names = QToolButton(self)
+        self.btn_names.setFixedSize(14, 20)
+        self.btn_names.setArrowType(Qt.ArrowType.DownArrow)
+        self.btn_names.setAutoRaise(True)
+        self.btn_names.clicked.connect(self.show_names_menu)
+        layout.addWidget(self.btn_names)
 
         # 2. Cancel Button ('✕')
         self.btn_cancel = QToolButton(self)
@@ -100,6 +114,7 @@ class FormulaBar(QWidget):
     def retranslate_ui(self) -> None:
         """Update localized UI text and tooltips."""
         self.name_box.setToolTip(safe_tr("名称框：跳转至指定单元格或区域"))
+        self.btn_names.setToolTip(safe_tr("定义的名称"))
         self.btn_cancel.setToolTip(safe_tr("取消 (Esc)"))
         self.btn_commit.setToolTip(safe_tr("输入 (Enter)"))
         self.btn_fx.setToolTip(safe_tr("插入函数"))
@@ -134,8 +149,28 @@ class FormulaBar(QWidget):
         self.btn_cancel.setEnabled(is_editing)
         self.btn_commit.setEnabled(is_editing)
 
+    def names_menu(self) -> QMenu:
+        """The Name Box dropdown: one entry per defined name."""
+        menu = QMenu(self)
+        names = self.names_provider() if self.names_provider is not None else []
+        if not names:
+            act = menu.addAction(safe_tr("（无定义的名称）"))
+            act.setEnabled(False)
+        for name in names:
+            act = menu.addAction(name)
+            act.triggered.connect(lambda _=False, n=name: self._pick_name(n))
+        return menu
+
+    def show_names_menu(self) -> None:
+        self.names_menu().exec(self.name_box.mapToGlobal(self.name_box.rect().bottomLeft()))
+
+    def _pick_name(self, name: str) -> None:
+        self.name_box.setText(name)
+        self.name_requested.emit(name)
+
     def _on_name_box_return(self) -> None:
-        text = self.name_box.text().strip().upper()
+        raw = self.name_box.text().strip()
+        text = raw.upper()
         if not text:
             return
 
@@ -150,6 +185,10 @@ class FormulaBar(QWidget):
         cell_info = parse_cell(text)
         if cell_info is not None:
             self.navigate_requested.emit(cell_info["r"], cell_info["c"])
+            return
+
+        # Anything else is a defined name: go to it, or name the selection.
+        self.name_requested.emit(raw)
 
     def _on_formula_text_changed(self, text: str) -> None:
         if self._internal_change:

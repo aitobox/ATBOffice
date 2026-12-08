@@ -99,6 +99,30 @@ def _eval_binary_scalar(op: str, left_val: Any, right_val: Any, ctx: EvalContext
     return VALUE
 
 
+def _eval_defined_name(node: NameNode, ctx: EvalContext) -> Any:
+    """Value of a workbook defined name (sheet scope first), or #NAME?."""
+    wb = ctx.workbook
+    if wb is None or not getattr(wb, "extra", None):
+        return NAME
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    dn = defined_names.lookup(wb, node.name, node.sheet or ctx.current_sheet)
+    if dn is None or not dn.ref.strip():
+        return NAME
+    guard = ("\0name", dn.name.lower(), dn.local_sheet_id or -1)
+    if guard in ctx.visiting:
+        return CYCLE
+    try:
+        ast = parse(dn.ref)
+    except Exception:
+        return NAME
+    ctx.visiting.add(guard)  # type: ignore[arg-type]
+    try:
+        return evaluate_ast(ast, ctx)
+    finally:
+        ctx.visiting.discard(guard)  # type: ignore[arg-type]
+
+
 def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
     """Recursively evaluate a formula AST against an evaluation context."""
     if ctx is None:
@@ -118,7 +142,7 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
         name_key = node.name.upper()
         if ctx.vars and name_key in ctx.vars:
             return ctx.vars[name_key]
-        return NAME
+        return _eval_defined_name(node, ctx)
 
     if isinstance(node, InvokeNode):
         fn_val = evaluate_ast(node.fn, ctx)

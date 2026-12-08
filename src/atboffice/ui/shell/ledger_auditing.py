@@ -247,21 +247,10 @@ class LedgerAuditingMixin:
             parent=self,
         )
         if dlg.exec():
-            from atboffice.modules.spreadsheet.models.validation import (
-                ValidationType,
-            )
+            from atboffice.modules.spreadsheet.models.validation import set_rule
 
             dv = dlg.get_data_validation()
-            if dv.type in (ValidationType.ANY.value, "none"):
-                new_dvs = []
-                for existing in sheet.data_validations:
-                    rem_ranges = [rng for rng in existing.ranges if rng not in ranges]
-                    if rem_ranges:
-                        existing.ranges = rem_ranges
-                        new_dvs.append(existing)
-                sheet.data_validations = new_dvs
-            else:
-                sheet.add_data_validation(dv)
+            self.run_cell_edit(lambda: set_rule(sheet, ranges, dv), "data_validation")
             self.spreadsheet_view.grid.viewport().update()
 
     def circle_invalid(self) -> None:
@@ -323,6 +312,12 @@ class LedgerAuditingMixin:
 
     def watch_window(self) -> None:
         """Open or activate watch window for inspecting formula values."""
+        current = getattr(self.spreadsheet_view, "workbook", None)
+        if self._watch_window is not None and self._watch_window.workbook is not current:
+            # Another document is loaded in this window: watch the new workbook.
+            self._watch_window.workbook = current
+            if getattr(self, "current_file_path", None):
+                self._watch_window.book_name = self.current_file_path.name
         if self._watch_window is None:
             from atboffice.modules.spreadsheet.dialogs.watch_window_dialog import (
                 WatchWindowDialog,
@@ -681,6 +676,9 @@ class LedgerAuditingMixin:
         """Open Excel 2003 classic Goal Seek (单变量求解) dialog."""
         from atboffice.modules.spreadsheet.dialogs.goal_seek_dlg import GoalSeekDialog
 
+        if self.spreadsheet_view.grid.guard_protect(cell_edit=True):
+            return
+
         sheet = getattr(self.spreadsheet_view, "model", None)
         sel = getattr(self.spreadsheet_view, "selection", None)
         r, c = sel.active_cell if sel else (0, 0)
@@ -693,7 +691,8 @@ class LedgerAuditingMixin:
             initial_c=c,
             parent=self,
         )
-        if dlg.exec():
+        # One undo step, dirty flag and recalculation come with _exec_cell_dialog.
+        if self._exec_cell_dialog(dlg, "goal_seek"):
             self.spreadsheet_view.grid.viewport().update()
 
     def _refresh_solver_views(self, report_sheet_name: str | None = None) -> None:

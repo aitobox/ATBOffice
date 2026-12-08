@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import re
+from typing import Any
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import (
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QToolButton,
     QWidget,
 )
@@ -535,19 +537,28 @@ class SheetTabBar(QWidget):
         """Return custom tab color for worksheet at index if set."""
         if 0 <= index < len(self._workbook.sheets):
             sheet = self._workbook.sheets[index]
-            return self._tab_colors.get(sheet)
+            color = (getattr(sheet, "extra", {}) or {}).get("tab_color")
+            return QColor(color) if color else None
         return None
 
     def set_tab_color(self, index: int, color: QColor | None) -> None:
         """Set custom tab color for worksheet at index."""
         if 0 <= index < len(self._workbook.sheets):
             sheet = self._workbook.sheets[index]
-            if color is not None and color.isValid():
-                self._tab_colors[sheet] = color
-            else:
-                self._tab_colors.pop(sheet, None)
+            old = sheet.extra.get("tab_color")
+            new = color.name().upper() if color is not None and color.isValid() else None
+
+            def apply(value: str | None) -> None:
+                if value:
+                    sheet.extra["tab_color"] = value
+                else:
+                    sheet.extra.pop("tab_color", None)
+                sheet.dirty = True  # saved in the sheet part (<tabColor>)
+                self._strip.update()
+
+            apply(new)
+            self._record(safe_tr("工作表标签颜色"), lambda: apply(old), lambda: apply(new))
             self.mark_dirty()
-            self._strip.update()
             if color:
                 self.sheet_color_requested.emit(index, color)
 
@@ -613,6 +624,8 @@ class SheetTabBar(QWidget):
     # Inline Renaming
     def start_rename(self, index: int) -> None:
         """Begin in-place renaming of tab at index."""
+        if self.structure_locked():
+            return
         if not (0 <= index < len(self._workbook.sheets)):
             return
 
@@ -659,7 +672,7 @@ class SheetTabBar(QWidget):
         # Validation 2: Conflict check
         try:
             self._workbook.validate_new_name(new_name_clean, current_index=idx)
-            self._workbook.rename_sheet(idx, new_name_clean)
+            self._rename_with_refs(idx, old_name, new_name_clean)
         except ValueError:
             self.cancel_rename()
             return False
@@ -668,6 +681,22 @@ class SheetTabBar(QWidget):
         self.mark_dirty()
         self.tab_rename_requested.emit(idx, new_name_clean)
         return True
+
+    def _rename_with_refs(self, idx: int, old_name: str, new_name: str) -> None:
+        """Rename the sheet and every formula and defined name naming it, as one undo step."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        def mutate(wb: Any) -> None:
+            structure.rename_sheet_refs(wb, old_name, new_name)
+            wb.rename_sheet(idx, new_name)
+
+        w: Any = self.parentWidget()
+        while w is not None and not hasattr(getattr(w, "grid", None), "structural_edit"):
+            w = w.parentWidget()
+        if w is None:
+            mutate(self._workbook)
+        else:
+            w.grid.structural_edit("rename_sheet", mutate)
 
     def cancel_rename(self) -> None:
         """Cancel inline rename and destroy editor."""
@@ -679,17 +708,54 @@ class SheetTabBar(QWidget):
         self._strip.update()
 
     # Context Menu & Actions
-    def insert_sheet(self, name: str | None = None, index: int | None = None) -> SheetDataModel:
+    def _record(self, label: str, undo: Any, redo: Any) -> None:
+        """Record an already-made sheet change on the document's undo history."""
+        w: Any = self.parentWidget()
+        while w is not None and getattr(getattr(w, "grid", None), "history", None) is None:
+            w = w.parentWidget()
+        if w is not None:
+            w.grid.history.record(label, undo, redo)
+
+    def structure_locked(self) -> bool:
+        """Workbook structure protection: warn and return True when sheets may not change."""
+        from atboffice.modules.spreadsheet.dialogs.protect_dialog import workbook_is_protected
+
+        attrs = (getattr(self._workbook, "extra", {}) or {}).get("protection") or {}
+        if not workbook_is_protected(self._workbook) or attrs.get("lockStructure") not in (
+            "1",
+            "true",
+        ):
+            return False
+        QMessageBox.information(
+            self,
+            safe_tr("工作簿受保护"),
+            safe_tr("工作簿有保护，不能更改其结构。"),
+        )
+        return True
+
+    def insert_sheet(
+        self, name: str | None = None, index: int | None = None
+    ) -> SheetDataModel | None:
         """Insert new sheet into workbook, activate it, and return model."""
+        if self.structure_locked():
+            return None
         new_sheet = self._workbook.add_sheet(name=name, index=index)
         new_idx = self._workbook.sheet_index(new_sheet)
         self.set_active_index(new_idx)
+        wb = self._workbook
+        self._record(
+            safe_tr("插入工作表"),
+            lambda: wb.remove_sheet(wb.sheet_index(new_sheet)),
+            lambda: wb.add_sheet(sheet=new_sheet, index=new_idx),
+        )
         self.mark_dirty()
         self.sheet_insert_requested.emit()
         return new_sheet
 
     def delete_sheet(self, index: int) -> bool:
         """Delete worksheet at index. Protects against removing only sheet."""
+        if self.structure_locked():
+            return False
         if len(self._workbook.sheets) <= 1:
             return False
         if not (0 <= index < len(self._workbook.sheets)):
@@ -698,12 +764,20 @@ class SheetTabBar(QWidget):
         removed = self._workbook.remove_sheet(index)
         self._tab_colors.pop(removed, None)
         self._selected_sheet_indices = {self.active_index}
+        wb = self._workbook
+        self._record(
+            safe_tr("删除工作表"),
+            lambda: wb.add_sheet(sheet=removed, index=index),
+            lambda: wb.remove_sheet(wb.sheet_index(removed)),
+        )
         self.mark_dirty()
         self.sheet_delete_requested.emit(index)
         return True
 
     def duplicate_sheet(self, index: int) -> SheetDataModel | None:
         """Duplicate worksheet at index and insert copy adjacent to it."""
+        if self.structure_locked():
+            return None
         if not (0 <= index < len(self._workbook.sheets)):
             return None
 
@@ -786,8 +860,16 @@ class SheetTabBar(QWidget):
                         dest_idx = target_idx - 1
                     else:
                         dest_idx = target_idx
+                    if self.structure_locked():
+                        return
                     self._workbook.move_sheet(index, dest_idx)
                     self.set_active_index(dest_idx)
+                    wb = self._workbook
+                    self._record(
+                        safe_tr("移动工作表"),
+                        lambda a=index, b=dest_idx: wb.move_sheet(b, a),
+                        lambda a=index, b=dest_idx: wb.move_sheet(a, b),
+                    )
                     self.mark_dirty()
         elif action == act_color:
             cur_color = self.tab_color(index) or QColor(255, 255, 255)

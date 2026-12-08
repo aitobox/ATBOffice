@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import weakref
@@ -404,11 +405,15 @@ class GridViewport(
     def clear_undo_stack(self) -> None:
         """Clear all undo and redo history and reset transient interaction states."""
         self.history.clear()
+        self._internal_clipboard = None
         self._reset_transient_state()
 
     def _reset_transient_state(self) -> None:
-        """Drop drag previews and the internal clipboard (another sheet is shown)."""
-        self._internal_clipboard = None
+        """Drop drag previews (another sheet is shown).
+
+        The internal clipboard stays: it records its source sheet, so a block
+        copied or cut on one sheet can be pasted on another.
+        """
         self._fill_preview_range = None
         self._move_preview_range = None
         self._move_src_range = None
@@ -690,16 +695,21 @@ class GridViewport(
                     hit_c = self.geometry_mapper.find_col_at(sx)
                     return HitResult(HitZone.BORDER, row=hit_r, col=hit_c)
 
-        # 4.5 AutoFilter Button area
+        # 4.5 AutoFilter Button area (sheet AutoFilter and table header rows)
+        bands = []
         af = getattr(self.model, "auto_filter", None)
         if af is not None and hasattr(af, "r1") and hasattr(af, "c1") and hasattr(af, "c2"):
-            r1 = af.r1
-            r_af_top = self.cell_rect(r1, af.c1)
+            bands.append((af.r1, af.c1, af.c2))
+        for tbl in getattr(self.model, "tables", None) or ():
+            if tbl.has_auto_filter and tbl.has_header:
+                bands.append((tbl.r1, tbl.c1, tbl.c2))
+        for r1, band_c1, band_c2 in bands:
+            r_af_top = self.cell_rect(r1, band_c1)
             row_y = r_af_top.top()
             row_h = self.geometry_mapper.row_size(r1)
             btn_size = min(16, max(12, row_h - 2))
             if row_y <= y <= row_y + row_h:
-                for c in range(af.c1, af.c2 + 1):
+                for c in range(band_c1, band_c2 + 1):
                     c_cell_rect = self.cell_rect(r1, c)
                     col_x = c_cell_rect.left()
                     col_w = c_cell_rect.width()
@@ -1186,13 +1196,19 @@ class GridViewport(
             dc = -1
 
         if dr != 0 or dc != 0:
+            # Step off the far edge of a merged range, not into its hidden cells.
+            m = self.merge_rect(r, c)
+            if m is not None:
+                r = m[2] if dr > 0 else m[0] if dr < 0 else r
+                c = m[3] if dc > 0 else m[1] if dc < 0 else c
             target_r = max(0, min(self.geometry_mapper.max_rows - 1, r + dr))
             target_c = max(0, min(self.geometry_mapper.max_cols - 1, c + dc))
 
             if extend_sel:
-                self.selection.extend_to(target_r, target_c)
+                self.extend_selection_to(target_r, target_c)
             else:
-                self.selection.select_cell(target_r, target_c)
+                self.select_at(target_r, target_c)
+                target_r, target_c = self.selection.active_cell
 
             self.reveal(target_r, target_c)
             self.cell_selected.emit(target_r, target_c)
@@ -1200,6 +1216,78 @@ class GridViewport(
             return
 
         super().keyPressEvent(event)
+
+    # -- merged ranges: selection snaps to whole merges ------------------------
+
+    def merge_rect(self, r: int, c: int) -> tuple[int, int, int, int] | None:
+        """The merged range holding (r, c), if any."""
+        get = getattr(self.model, "get_merge_range", None)
+        return get(r, c) if get is not None else None
+
+    def _protection_attrs(self) -> dict[str, Any] | None:
+        """The sheetProtection attributes when the sheet is protected, else None."""
+        prot = getattr(self.model, "protection", None)
+        if not prot or not prot.get("enabled", False):
+            return None
+        return prot.get("attrs", {}) or {}
+
+    def cell_locked(self, r: int, c: int) -> bool:
+        """True when the sheet is protected and (r, c) is a locked cell."""
+        if self._protection_attrs() is None:
+            return False
+        cell = self.model.get_cell(r, c)
+        return cell is None or bool(getattr(cell, "locked", True))
+
+    def formula_hidden(self, r: int, c: int) -> bool:
+        """Format Cells > Protection > Hidden on a protected sheet hides the formula."""
+        if self._protection_attrs() is None:
+            return False
+        cell = self.model.get_cell(r, c)
+        return cell is not None and bool(getattr(cell, "hidden", False))
+
+    def can_select(self, r: int, c: int) -> bool:
+        """selectLockedCells / selectUnlockedCells of a protected sheet."""
+        attrs = self._protection_attrs()
+        if attrs is None:
+            return True
+        if attrs.get("selectUnlockedCells") in ("1", "true"):
+            return False
+        return not (attrs.get("selectLockedCells") in ("1", "true") and self.cell_locked(r, c))
+
+    def guard_cell(self, r: int, c: int) -> bool:
+        """Warn and return True when (r, c) may not be edited."""
+        if not self.cell_locked(r, c):
+            return False
+        return self.guard_protect(cell_edit=False)
+
+    def select_at(self, r: int, c: int) -> None:
+        """Select (r, c); inside a merge, select the whole merge with its top-left active."""
+        if not self.can_select(r, c):
+            return
+        m = self.merge_rect(r, c)
+        if m is None:
+            self.selection.select_cell(r, c)
+        else:
+            self.selection.select_block(*m)
+
+    def extend_selection_to(self, r: int, c: int) -> None:
+        """Shift-extend to (r, c), widening the range until no merge is cut in half."""
+        self.selection.extend_to(r, c)
+        rg = self.selection.primary_range
+        r1, c1, r2, c2 = rg.min_r, rg.min_c, rg.max_r, rg.max_c
+        merges = getattr(self.model, "merges", [])
+        changed = True
+        while changed:
+            changed = False
+            for m in merges:
+                if m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2:
+                    continue
+                n = (min(r1, m[0]), min(c1, m[1]), max(r2, m[2]), max(c2, m[3]))
+                if n != (r1, c1, r2, c2):
+                    r1, c1, r2, c2 = n
+                    changed = True
+        if (r1, c1, r2, c2) != (rg.min_r, rg.min_c, rg.max_r, rg.max_c):
+            self.selection.grow_last_range(SelectionRange(r1, c1, r2, c2))
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """Handle viewport focus loss by cancelling any in-progress drag."""
@@ -1339,6 +1427,10 @@ class GridViewport(
             "before_merges": list(model.merges),
             "before_comments": _copy_comments(model),
             "before_links": _copy_links(model),
+            "before_data_validations": copy.deepcopy(model.data_validations),
+            "before_conditional_formats": copy.deepcopy(model.conditional_formats),
+            "before_row_heights": dict(model.geometry.custom_row_heights),
+            "before_geometry": _geometry_state(model.geometry),
             "before_sel": self.selection.snapshot(),
         }
 
@@ -1363,6 +1455,10 @@ class GridViewport(
             ("merges", list(model.merges)),
             ("comments", _copy_comments(model)),
             ("links", _copy_links(model)),
+            ("data_validations", copy.deepcopy(model.data_validations)),
+            ("conditional_formats", copy.deepcopy(model.conditional_formats)),
+            ("row_heights", dict(model.geometry.custom_row_heights)),
+            ("geometry", _geometry_state(model.geometry)),
         ):
             was = before_state.get(f"before_{key}")
             if was is not None and was != now:
@@ -1393,7 +1489,15 @@ class GridViewport(
             )
             entry["before_delta_cells"] = delta_before
             entry["after_delta_cells"] = delta_after
-            for key in ("merges", "comments", "links"):
+            for key in (
+                "merges",
+                "comments",
+                "links",
+                "data_validations",
+                "conditional_formats",
+                "row_heights",
+                "geometry",
+            ):
                 if entry.get(f"before_{key}") == entry.get(f"after_{key}"):
                     entry.pop(f"before_{key}", None)
                     entry.pop(f"after_{key}", None)
@@ -1521,6 +1625,20 @@ class GridViewport(
             self.model.links = [
                 dict(lk) if isinstance(lk, dict) else lk for lk in cmd[f"{side}_links"]
             ]
+        for key in ("data_validations", "conditional_formats"):
+            if f"{side}_{key}" in cmd:
+                setattr(self.model, key, copy.deepcopy(cmd[f"{side}_{key}"]))
+        if f"{side}_geometry" in cmd:
+            widths, default_w, hidden_r, hidden_c = cmd[f"{side}_geometry"]
+            geo = self.model.geometry
+            geo.custom_col_widths = dict(widths)
+            geo.default_col_width = default_w
+            geo.hidden_rows = set(hidden_r)
+            geo.hidden_cols = set(hidden_c)
+            self._update_scrollbars()
+        if f"{side}_row_heights" in cmd:
+            self.model.geometry.custom_row_heights = dict(cmd[f"{side}_row_heights"])
+            self._update_scrollbars()
         if hasattr(self.model, "comments") and f"{side}_comments" in cmd:
             self.model.comments = {
                 k: CellComment(**v.__dict__) for k, v in cmd[f"{side}_comments"].items()
@@ -1538,3 +1656,13 @@ class GridViewport(
             self._recalculate()
         self.mark_dirty()
         self.viewport().update()
+
+
+def _geometry_state(geo: Any) -> tuple[dict[int, int], int, frozenset[int], frozenset[int]]:
+    """Column widths, standard width and hidden rows/columns, for undo."""
+    return (
+        dict(geo.custom_col_widths),
+        geo.default_col_width,
+        frozenset(geo.hidden_rows),
+        frozenset(geo.hidden_cols),
+    )
