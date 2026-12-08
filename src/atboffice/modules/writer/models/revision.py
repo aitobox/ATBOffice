@@ -260,6 +260,38 @@ def list_revisions(doc: Document, story: Story | None = None) -> list[RevisionIt
     return out
 
 
+def has_revisions(doc: Document) -> bool:
+    """True when any story holds a tracked insertion, deletion or formatting change."""
+    for st in all_stories(doc):
+        for p in st.paras:
+            if p.mark_ins or p.mark_del or p.p_pr.chg:
+                return True
+            for it in p.runs:
+                rp = getattr(it, "r_pr", None)
+                if rp is not None and (rp.ins or rp.del_rev or rp.chg):
+                    return True
+    return False
+
+
+def revision_near(
+    doc: Document, para: Paragraph, offset: int, forward: bool = True
+) -> RevisionItem | None:
+    """The revision at ``(para, offset)``, else the next (or previous) one in its story."""
+    inf = info(doc, para)
+    story = inf["story"] if inf else doc.main
+    revs = list_revisions(doc, story)
+    if not revs:
+        return None
+    key = (para._o, offset)
+    for r in revs:
+        if r.para is para and (r.start <= offset < r.end or r.start == r.end == offset):
+            return r
+    ordered = sorted(revs, key=lambda r: (r.para._o, r.start))
+    if forward:
+        return next((r for r in ordered if (r.para._o, r.start) >= key), ordered[0])
+    return next((r for r in reversed(ordered) if (r.para._o, r.start) <= key), ordered[-1])
+
+
 def list_authors(doc: Document) -> list[str]:
     """Return all unique authors who contributed revisions or comments."""
     authors: set[str] = set()
@@ -510,16 +542,36 @@ def delete_all_comments(doc: Document) -> int:
     return count
 
 
+def comment_text(cmt: object) -> str:
+    """Plain text of a comment: a ``Comment``, a loaded comment ``Story`` or a dict."""
+    if isinstance(cmt, dict):
+        return str(cmt.get("text", ""))
+    blocks = getattr(cmt, "blocks", None)
+    if blocks is not None:
+        return "\n".join(plain_text(b) for b in blocks if isinstance(b, Paragraph))
+    return str(getattr(cmt, "text", "") or "")
+
+
 def edit_comment(doc: Document, comment_id: str, new_text: str) -> bool:
-    """Update text of an existing comment."""
+    """Update text of an existing comment (created here or loaded from a file)."""
     str_id = str(comment_id)
     cmt = doc.comments.get(str_id)
-    if not cmt:
+    if cmt is None:
         return False
-    if isinstance(cmt, Comment):
-        cmt.text = new_text
-    elif isinstance(cmt, dict):
+    if isinstance(cmt, dict):
         cmt["text"] = new_text
+        return True
+    style = None
+    old_blocks = getattr(cmt, "blocks", None) or []
+    first = next((b for b in old_blocks if isinstance(b, Paragraph)), None)
+    if first is not None:
+        style = first.p_pr.style
+    paras = [Paragraph(runs=[TextItem(text=line)]) for line in (new_text.split("\n") or [""])]
+    for para in paras:
+        if style:
+            para.p_pr.style = style
+    cmt.blocks = paras  # type: ignore[attr-defined]
+    doc._idx_dirty = True
     return True
 
 

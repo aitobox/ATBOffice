@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -25,17 +26,39 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.writer.models.drawing import WrapMode
+from atboffice.modules.writer.models.drawing import WrapMode, WrapSide
 from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
 
 _WRAP_CHOICES: tuple[tuple[str, str], ...] = (
     ("嵌入型", WrapMode.INLINE.value),
     ("四周型", WrapMode.SQUARE.value),
     ("紧密型", WrapMode.TIGHT.value),
+    ("穿越型", WrapMode.THROUGH.value),
     ("衬于文字下方", WrapMode.BEHIND.value),
     ("浮于文字上方", WrapMode.IN_FRONT.value),
     ("上下型", WrapMode.TOP_BOTTOM.value),
 )
+
+
+_SIDE_CHOICES: tuple[tuple[str, str], ...] = (
+    ("两边", WrapSide.BOTH.value),
+    ("只在左侧", WrapSide.LEFT.value),
+    ("只在右侧", WrapSide.RIGHT.value),
+    ("只在最宽一侧", WrapSide.LARGEST.value),
+)
+_REL_H: tuple[tuple[str, str], ...] = (
+    ("栏", "column"),
+    ("页边距", "margin"),
+    ("页面", "page"),
+    ("字符", "character"),
+)
+_REL_V: tuple[tuple[str, str], ...] = (
+    ("段落", "paragraph"),
+    ("页边距", "margin"),
+    ("页面", "page"),
+    ("文本行", "line"),
+)
+_DIST_LABELS = ("上(&T):", "下(&B):", "左(&L):", "右(&R):")
 
 
 def _normalize_hex(color: str | None, fallback: str) -> str:
@@ -139,6 +162,45 @@ class FormatObjectDialog(QDialog):
             self.combo_wrap.setCurrentIndex(idx)
         self.lbl_wrap.setBuddy(self.combo_wrap)
         form_wrap.addRow(self.lbl_wrap, self.combo_wrap)
+
+        # Wrap side, distance from text and position (floating objects only).
+        self.lbl_side = QLabel(self.grp_wrap)
+        self.combo_side = QComboBox(self.grp_wrap)
+        self.combo_side.setObjectName("FormatObjectWrapSideCombo")
+        for label_key, side_val in _SIDE_CHOICES:
+            self.combo_side.addItem(safe_tr(label_key), side_val)
+        side = getattr(getattr(fp, "side", None), "value", getattr(fp, "side", "both"))
+        self.combo_side.setCurrentIndex(max(0, self.combo_side.findData(str(side or "both"))))
+        form_wrap.addRow(self.lbl_side, self.combo_side)
+
+        self.lbl_dist = QLabel(self.grp_wrap)
+        form_wrap.addRow(self.lbl_dist)
+        dist = getattr(fp, "dist", None)
+        self.dist_labels: list[QLabel] = []
+        self.dist_spins: list[QDoubleSpinBox] = []
+        for attr in ("top", "bottom", "left", "right"):
+            lbl = QLabel(self.grp_wrap)
+            spin = QDoubleSpinBox(self.grp_wrap)
+            spin.setObjectName(f"FormatObjectDist{attr.capitalize()}Spin")
+            spin.setRange(0.0, 288.0)
+            spin.setDecimals(1)
+            spin.setSuffix(" pt")
+            spin.setValue(float(getattr(dist, attr, 0.0) or 0.0) if dist is not None else 0.0)
+            lbl.setBuddy(spin)
+            form_wrap.addRow(lbl, spin)
+            self.dist_labels.append(lbl)
+            self.dist_spins.append(spin)
+
+        self.lbl_pos_h = QLabel(self.grp_wrap)
+        self.spin_pos_h, self.combo_rel_h = self._position_row(
+            form_wrap, self.lbl_pos_h, getattr(fp, "pos_h", None), _REL_H, "H"
+        )
+        self.lbl_pos_v = QLabel(self.grp_wrap)
+        self.spin_pos_v, self.combo_rel_v = self._position_row(
+            form_wrap, self.lbl_pos_v, getattr(fp, "pos_v", None), _REL_V, "V"
+        )
+        self.combo_wrap.currentIndexChanged.connect(self._sync_float_controls)
+        self._sync_float_controls()
         layout.addWidget(self.grp_wrap)
 
         # 3. Colors, Line & Shadow
@@ -151,6 +213,10 @@ class FormatObjectDialog(QDialog):
         self.btn_fill_color.setObjectName("FormatObjectFillBtn")
         self.btn_fill_color.clicked.connect(self._choose_fill_color)
         form_style.addRow(self.lbl_fill_color, self.btn_fill_color)
+        self.btn_no_fill = QPushButton(self.grp_style)
+        self.btn_no_fill.setObjectName("FormatObjectNoFillBtn")
+        self.btn_no_fill.clicked.connect(lambda: self.set_fill_color(None))
+        form_style.addRow("", self.btn_no_fill)
 
         self.lbl_line_color = QLabel(self.grp_style)
         self.btn_line_color = QPushButton(self.grp_style)
@@ -191,6 +257,50 @@ class FormatObjectDialog(QDialog):
         layout.addWidget(self.button_box)
 
         self._refresh_color_buttons()
+
+    def _position_row(
+        self,
+        form: QFormLayout,
+        label: QLabel,
+        pos: Any,
+        choices: tuple[tuple[str, str], ...],
+        axis: str,
+    ) -> tuple[QDoubleSpinBox, QComboBox]:
+        row = QWidget(self.grp_wrap)
+        box = QHBoxLayout(row)
+        box.setContentsMargins(0, 0, 0, 0)
+        spin = QDoubleSpinBox(row)
+        spin.setObjectName(f"FormatObjectPos{axis}Spin")
+        spin.setRange(-2000.0, 2000.0)
+        spin.setDecimals(1)
+        spin.setSuffix(" pt")
+        spin.setValue(float(getattr(pos, "offset", 0.0) or 0.0))
+        combo = QComboBox(row)
+        combo.setObjectName(f"FormatObjectRel{axis}Combo")
+        for label_key, rel in choices:
+            combo.addItem(safe_tr(label_key), rel)
+        rel = str(getattr(pos, "rel", choices[0][1]) or choices[0][1])
+        combo.setCurrentIndex(max(0, combo.findData(rel)))
+        self._rel_label = getattr(self, "_rel_label", [])
+        rel_lbl = QLabel(row)
+        self._rel_label.append(rel_lbl)
+        box.addWidget(spin, 1)
+        box.addWidget(rel_lbl)
+        box.addWidget(combo, 1)
+        label.setBuddy(spin)
+        form.addRow(label, row)
+        return spin, combo
+
+    def _sync_float_controls(self) -> None:
+        """Wrap side and distances apply to wrapping floats; position to every float."""
+        mode = str(self.combo_wrap.currentData() or "")
+        floating = mode != WrapMode.INLINE.value
+        wraps = mode in (WrapMode.SQUARE.value, WrapMode.TIGHT.value, WrapMode.THROUGH.value)
+        self.combo_side.setEnabled(wraps)
+        for spin in self.dist_spins:
+            spin.setEnabled(floating)
+        for widget in (self.spin_pos_h, self.combo_rel_h, self.spin_pos_v, self.combo_rel_v):
+            widget.setEnabled(floating)
 
     def _apply_theme(self) -> None:
         tok = theme_tokens()
@@ -300,6 +410,10 @@ class FormatObjectDialog(QDialog):
             "fill_enabled": self._fill_enabled,
             "fill_color": self._fill_color,
             "shadow": bool(self.chk_shadow.isChecked()),
+            "wrap_side": str(self.combo_side.currentData() or WrapSide.BOTH.value),
+            "dist": tuple(float(spin.value()) for spin in self.dist_spins),
+            "pos_h": (float(self.spin_pos_h.value()), str(self.combo_rel_h.currentData())),
+            "pos_v": (float(self.spin_pos_v.value()), str(self.combo_rel_v.currentData())),
         }
 
     def retranslate_ui(self) -> None:
@@ -312,6 +426,19 @@ class FormatObjectDialog(QDialog):
 
         self.grp_wrap.setTitle(safe_tr("文字环绕"))
         self.lbl_wrap.setText(safe_tr("环绕方式"))
+        self.lbl_side.setText(safe_tr("环绕位置："))
+        for idx, (label_key, _side) in enumerate(_SIDE_CHOICES):
+            self.combo_side.setItemText(idx, safe_tr(label_key))
+        self.lbl_dist.setText(safe_tr("距正文"))
+        for lbl, key in zip(self.dist_labels, _DIST_LABELS, strict=True):
+            lbl.setText(safe_tr(key))
+        self.lbl_pos_h.setText(safe_tr("水平位置"))
+        self.lbl_pos_v.setText(safe_tr("垂直位置"))
+        for rel_lbl in self._rel_label:
+            rel_lbl.setText(safe_tr("相对于"))
+        for combo, choices in ((self.combo_rel_h, _REL_H), (self.combo_rel_v, _REL_V)):
+            for idx, (label_key, _rel) in enumerate(choices):
+                combo.setItemText(idx, safe_tr(label_key))
         cur_idx = self.combo_wrap.currentIndex()
         for idx, (label_key, _mode_val) in enumerate(_WRAP_CHOICES):
             self.combo_wrap.setItemText(idx, safe_tr(label_key))
@@ -320,6 +447,7 @@ class FormatObjectDialog(QDialog):
 
         self.grp_style.setTitle(safe_tr("颜色与线条"))
         self.lbl_fill_color.setText(safe_tr("填充颜色："))
+        self.btn_no_fill.setText(safe_tr("无填充颜色"))
         self.lbl_line_color.setText(safe_tr("线条颜色"))
         self.lbl_line_width.setText(safe_tr("粗细(&W)："))
         self.chk_shadow.setText(safe_tr("阴影(&S)"))

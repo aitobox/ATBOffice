@@ -43,6 +43,8 @@ class FloatBox:
     behind: bool = False
     item: Any = None
     lines: list[Any] = field(default_factory=list)
+    # Tight / through wrap outline in page points (None: the bounding rectangle).
+    polygon: list[tuple[float, float]] | None = None
 
 
 def resolve_frame_box(
@@ -234,6 +236,9 @@ def resolve_float_box(
     else:
         y = y0 + pos_v.offset
 
+    polygon = None
+    if f_pr.wrap in (WrapMode.TIGHT, WrapMode.THROUGH) and f_pr.wrap_polygon:
+        polygon = [(x + px * ow, y + py * oh) for px, py in f_pr.wrap_polygon]
     return FloatBox(
         x=round(x, 2),
         y=round(y, 2),
@@ -245,7 +250,31 @@ def resolve_float_box(
         z_index=f_pr.z_index,
         behind=f_pr.behind or (f_pr.wrap == WrapMode.BEHIND),
         item=item,
+        polygon=polygon,
     )
+
+
+def polygon_span(
+    polygon: list[tuple[float, float]], top: float, bottom: float
+) -> tuple[float, float] | None:
+    """Horizontal extent of ``polygon`` within the band ``top..bottom`` (None if outside)."""
+    xs: list[float] = []
+    pts = list(polygon)
+    if pts and pts[0] != pts[-1]:
+        pts.append(pts[0])
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:], strict=False):
+        for px, py in ((x1, y1), (x2, y2)):
+            if top <= py <= bottom:
+                xs.append(px)
+        if y1 == y2:
+            continue
+        for edge_y in (top, bottom):
+            t = (edge_y - y1) / (y2 - y1)
+            if 0.0 <= t <= 1.0:
+                xs.append(x1 + t * (x2 - x1))
+    if not xs:
+        return None
+    return min(xs), max(xs)
 
 
 def calculate_line_segments(
@@ -288,9 +317,14 @@ def calculate_line_segments(
         if fb.wrap_mode == WrapMode.TOP_BOTTOM:
             return []
 
-        # Square / Tight wrap exclusions
+        # Square wrap excludes the box; tight / through follow the wrap polygon.
         obs_l = fb.x - fb.dist.left
         obs_r = fb.x + fb.w + fb.dist.right
+        if fb.polygon and fb.wrap_mode in (WrapMode.TIGHT, WrapMode.THROUGH):
+            span = polygon_span(fb.polygon, y, y + line_height)
+            if span is None:
+                continue  # the outline does not reach this line
+            obs_l, obs_r = span[0] - fb.dist.left, span[1] + fb.dist.right
 
         # Apply side constraint
         if fb.side == WrapSide.LEFT:

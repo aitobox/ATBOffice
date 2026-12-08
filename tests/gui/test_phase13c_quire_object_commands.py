@@ -156,15 +156,15 @@ def test_picture_commands_and_reset_undo_redo(quire, tmp_path) -> None:
     pic = _insert_floating_picture(quire, tmp_path)
     orig_w, orig_h = pic.natural_width, pic.natural_height
 
-    # Rotate +90 mod 360
+    # "Rotate Left 90°" turns counter-clockwise, mod 360 (#514)
     assert reg.trigger_action("picRotate") is True
-    assert pic.rotation == 90.0
+    assert pic.rotation == 270.0
     assert reg.trigger_action("picRotate") is True
     assert reg.trigger_action("picRotate") is True
     assert reg.trigger_action("picRotate") is True
     assert pic.rotation == 0.0
     assert reg.trigger_action("picRotate") is True
-    assert pic.rotation == 90.0
+    assert pic.rotation == 270.0
 
     # Brightness & Contrast
     assert reg.trigger_action("picMoreBright") is True
@@ -219,7 +219,7 @@ def test_picture_commands_and_reset_undo_redo(quire, tmp_path) -> None:
     # Undo picReset restores pre-reset state
     assert canvas.undo() is True
     pre_reset = _all_pictures(canvas.doc)[0]
-    assert pre_reset.rotation == 90.0
+    assert pre_reset.rotation == 270.0
     assert pre_reset.grayscale is True
 
 
@@ -354,7 +354,7 @@ def test_object_commands_docx_roundtrip(quire, qtbot, tmp_path, monkeypatch) -> 
 
     rpics = _all_pictures(rdoc)
     assert len(rpics) == 1
-    assert rpics[0].rotation == pytest.approx(90.0, abs=0.5)
+    assert rpics[0].rotation == pytest.approx(270.0, abs=0.5)
     assert rpics[0].float_pr is not None
     assert rpics[0].float_pr.wrap == WrapMode.BEHIND
     assert rpics[0].float_pr.behind is True

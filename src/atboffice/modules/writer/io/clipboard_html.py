@@ -162,6 +162,8 @@ def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
         return []
 
     paragraphs: list[list[tuple[str, Any]]] = [[]]
+    # Indices of paragraphs that are empty on purpose (<p></p>, <p><br></p>): kept (#521).
+    kept_empty: set[int] = set()
     block_tags = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
     skip_tags = {"style", "script", "head", "meta", "title"}
 
@@ -184,8 +186,12 @@ def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
         if tag in skip_tags:
             return
         if tag == "br":
+            if not paragraphs[-1]:
+                kept_empty.add(len(paragraphs) - 1)
             paragraphs.append([])
             return
+        if tag in ("td", "th") and node.getprevious() is not None:
+            paragraphs[-1].append(("\t", cur_pr))  # cells of a row are tab separated
         nxt_pr = _apply_html_style(cur_pr, tag, dict(node.attrib)) if tag else cur_pr
         if tag in block_tags and node is not root and paragraphs[-1]:
             paragraphs.append([])
@@ -193,10 +199,16 @@ def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
         for child in node:
             _walk(child, nxt_pr)
             _append_text(child.tail, nxt_pr)
-        if tag in block_tags and node is not root and paragraphs[-1]:
-            paragraphs.append([])
+        if tag in block_tags and node is not root:
+            if paragraphs[-1]:
+                paragraphs.append([])
+            elif tag in ("p", "div") and not (node.text or "").strip() and len(node) <= 1:
+                kept_empty.add(len(paragraphs) - 1)  # an empty line
+                paragraphs.append([])
 
     _walk(root, RunProperties())
-    while len(paragraphs) > 1 and not paragraphs[-1]:
+    while len(paragraphs) > 1 and not paragraphs[-1] and len(paragraphs) - 1 not in kept_empty:
         paragraphs.pop()
-    return [runs for runs in paragraphs if runs] if any(paragraphs) else []
+    if not any(paragraphs):
+        return []
+    return [runs for i, runs in enumerate(paragraphs) if runs or i in kept_empty]

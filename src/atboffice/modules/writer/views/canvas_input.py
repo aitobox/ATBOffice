@@ -11,6 +11,7 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QRect,
+    QRectF,
     Qt,
 )
 from PySide6.QtGui import (
@@ -32,6 +33,7 @@ from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import (
     Paragraph,
+    Story,
     paras_between,
     plen,
     ptext,
@@ -45,6 +47,7 @@ from atboffice.modules.writer.views.caret_controller import (
     delete_range_in_paragraph,
     insert_text_in_paragraph,
 )
+from atboffice.modules.writer.views.float_edit import can_edit_text
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 
@@ -259,6 +262,19 @@ class CanvasInputMixin:
             return event.position().toPoint()
         return event.pos()
 
+    def open_external_link(self, link: dict[str, Any]) -> bool:
+        """Ctrl+click on an http(s) / mailto hyperlink opens it (#521)."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        url = str(link.get("url") or "").strip()
+        if not url:
+            return False
+        qurl = QUrl(url)
+        if qurl.scheme().lower() not in ("http", "https", "mailto"):
+            return False
+        return bool(QDesktopServices.openUrl(qurl))
+
     def jump_to_bookmark(self, name: str) -> bool:
         """Jump to bookmark target by scrolling canvas and setting caret position."""
         from atboffice.modules.writer.models.field import find_bookmarks
@@ -293,7 +309,10 @@ class CanvasInputMixin:
                 return
 
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-            if self._float_press(page_idx, pt_doc):
+            in_text = self._in_edited_shape(page_idx, pt_doc)
+            if not in_text and self.controller.drawing_owner() is not None:
+                self.controller.leave_drawing_story()
+            if not in_text and self._float_press(page_idx, pt_doc):
                 return
             self._commit_ime_if_composing()
             self.setFocus()
@@ -308,7 +327,13 @@ class CanvasInputMixin:
                 if 0 <= item_idx < len(p.runs):
                     it = p.runs[item_idx]
                     link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    if link and isinstance(link, dict) and "anchor" in link:
+                    ctrl = bool(
+                        event.modifiers()
+                        & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+                    )
+                    if ctrl and isinstance(link, dict) and self.open_external_link(link):
+                        return
+                    if link and isinstance(link, dict) and link.get("anchor"):
                         if self.jump_to_bookmark(link["anchor"]):
                             return
 
@@ -340,7 +365,9 @@ class CanvasInputMixin:
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-        if self._float_hover_cursor(pos_pt, page_idx=page_idx, pt_doc=pt_doc):
+        if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
+            pos_pt, page_idx=page_idx, pt_doc=pt_doc
+        ):
             return
 
         if self._is_dragging and (event.buttons() & Qt.MouseButton.LeftButton):
@@ -367,7 +394,7 @@ class CanvasInputMixin:
                 if 0 <= item_idx < len(p.runs):
                     it = p.runs[item_idx]
                     link = getattr(it.r_pr, "link", None) if hasattr(it, "r_pr") else None
-                    if link and isinstance(link, dict) and "anchor" in link:
+                    if link and isinstance(link, dict) and (link.get("anchor") or link.get("url")):
                         is_link = True
             if is_link:
                 self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
@@ -385,27 +412,32 @@ class CanvasInputMixin:
         pos_pt = self._event_pos(event)
         if event.button() == Qt.MouseButton.LeftButton:
             if self._resizing_table and self._resize_info:
-                table = self._resize_info["table"]
-                idx = self._resize_info["index"]
-                kind = self._resize_info["kind"]
-                init_sz = self._resize_info["initial_size"]
+                info_ = self._resize_info
+                table = info_["table"]
+                idx = info_["index"]
+                kind = info_["kind"]
+                init_sz = info_["initial_size"]
 
-                if kind == "col":
-                    delta_px = pos_pt.x() - self._resize_info["start_pt"].x()
-                    delta_pt = self.px_to_pt(delta_px)
-                    if 0 <= idx < len(table.grid):
+                def resize() -> bool:
+                    if kind == "col":
+                        delta_pt = self.px_to_pt(pos_pt.x() - info_["start_pt"].x())
+                        if not 0 <= idx < len(table.grid) or abs(delta_pt) < 0.5:
+                            return False
                         table.grid[idx] = max(12.0, round(init_sz + delta_pt, 2))
-                elif kind == "row":
-                    delta_px = pos_pt.y() - self._resize_info["start_pt"].y()
-                    delta_pt = self.px_to_pt(delta_px)
-                    if 0 <= idx < len(table.rows):
-                        table.rows[idx].tr_pr.h = max(12.0, round(init_sz + delta_pt, 2))
-                        table.rows[idx].tr_pr.h_rule = "exact"
+                        return True
+                    delta_pt = self.px_to_pt(pos_pt.y() - info_["start_pt"].y())
+                    if not 0 <= idx < len(table.rows) or abs(delta_pt) < 0.5:
+                        return False
+                    table.rows[idx].tr_pr.h = max(12.0, round(init_sz + delta_pt, 2))
+                    table.rows[idx].tr_pr.h_rule = "exact"
+                    return True
 
                 self._resizing_table = False
                 self._resize_info = None
                 self._resize_guide_pos = None
-                self.refresh_layout()
+                # One undo step that marks the document modified (#516).
+                if self.run_undoable(resize, safe_tr("调整表格大小")) is False:
+                    self.refresh_layout()
                 return
 
             if self._float_drag is not None:
@@ -424,9 +456,20 @@ class CanvasInputMixin:
         pos_pt = self._event_pos(event)
         if event.button() == Qt.MouseButton.LeftButton:
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+            if self._in_edited_shape(page_idx, pt_doc):
+                self.controller.select_word_at(self.controller.canvas_to_pos(page_idx, pt_doc))
+                self.viewport().update()
+                return
+            fb = self._text_float_at(page_idx, pt_doc)
+            if fb is not None and self.edit_float_text(fb.item, pt_doc):
+                return
+            equation = self.equation_at(self.controller.canvas_to_pos(page_idx, pt_doc))
+            if equation is not None:
+                self.equation_edit_requested.emit(equation)
+                return
             kind = self.header_footer_zone(page_idx, pt_doc)
             if kind is not None:
-                self.enter_header_footer_mode(kind)
+                self.enter_header_footer_mode(kind, page_idx, pt_doc)
                 return
             if self.hf_edit_kind is not None:
                 self.exit_header_footer_mode()
@@ -451,13 +494,70 @@ class CanvasInputMixin:
             return "ftr"
         return None
 
-    def enter_header_footer_mode(self, kind: str) -> None:
+    def enter_header_footer_mode(
+        self, kind: str, page_idx: int | None = None, point_pt: QPointF | None = None
+    ) -> None:
+        """Edit the header (``hdr``) or footer (``ftr``) of a page: the caret moves there."""
         self.hf_edit_kind = kind
         self.header_footer_requested.emit(kind)
+        self._place_caret_in_header_footer(kind, page_idx, point_pt)
         self.viewport().update()
+
+    def _place_caret_in_header_footer(
+        self, kind: str, page_idx: int | None, point_pt: QPointF | None
+    ) -> bool:
+        from atboffice.modules.writer.views import doc_actions
+
+        ctl = self.controller
+        pages = self.pagination.pages
+        if not pages:
+            return False
+        if page_idx is None:
+            page_idx = ctl.hf_page if ctl.hf_story() is not None else None
+            if page_idx is None:
+                page_idx = ctl.pos_to_canvas(ctl.pos)[0]
+        page_idx = max(0, min(page_idx, len(pages) - 1))
+        if ctl.hf_story() is None:
+            self._hf_body_pos = ctl.pos
+        page = pages[page_idx]
+        hf = page.header if kind == "hdr" else page.footer
+        if hf is None or hf.story is None:
+            sect = getattr(page, "section", None) or self.doc.sect
+            self.run_undoable(
+                lambda: doc_actions.new_hf_story(self.doc, sect, kind) is not None,
+                safe_tr("页眉和页脚"),
+            )
+            pages = self.pagination.pages
+            page = pages[min(page_idx, len(pages) - 1)]
+            hf = page.header if kind == "hdr" else page.footer
+            if hf is None or hf.story is None:
+                return False
+        ctl.hf_page = page_idx
+        pos = ctl._lines_canvas_to_pos(ctl.hf_lines(page, hf), point_pt) if point_pt else None
+        if pos is None:
+            first = next((b for b in hf.story.blocks if isinstance(b, Paragraph)), None)
+            if first is None:
+                return False
+            pos = DocPos(first.id, 0)
+        self.setFocus()
+        ctl.set_pos(pos)
+        return True
 
     def exit_header_footer_mode(self) -> None:
         self.hf_edit_kind = None
+        ctl = self.controller
+        if ctl.hf_story() is not None:  # back to the body where editing left it
+            body = getattr(self, "_hf_body_pos", None)
+            if (
+                body is None
+                or ctl.hf_story(body) is not None
+                or not ctl._paragraph_by_id(body.para_id)
+            ):
+                first = ctl._first_paragraph()
+                body = DocPos(first.id, 0) if first is not None else None
+            if body is not None:
+                ctl.set_pos(body)
+        ctl.hf_page = None
         self.viewport().update()
 
     # ------------------------------------------------------------ floating objects
@@ -475,6 +575,8 @@ class CanvasInputMixin:
 
     def select_float(self, page_idx: int | None, item: Any | None) -> None:
         selected = item if item is not None and page_idx is not None else None
+        if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
+            self.crop_mode = False
         self._float_sel = (page_idx, item) if selected is not None else None
         self.viewport().update()
         sig = getattr(self, "float_selected", None)
@@ -491,7 +593,7 @@ class CanvasInputMixin:
         order = [page_idx] + [i for i in range(len(pages)) if i != page_idx]
         for idx in order:  # relayout may move the object to another page
             if 0 <= idx < len(pages):
-                fb = float_edit.box_for_item(pages[idx], item)
+                fb = float_edit.box_for_item(pages[idx], item, self._line_geometry)
                 if fb is not None:
                     return idx, fb
         # Undo/redo replaces Paragraph/item instances with deep copies; rebind by identity key.
@@ -501,7 +603,7 @@ class CanvasInputMixin:
             item_cls = type(item)
             for idx in order:
                 if 0 <= idx < len(pages):
-                    for fb in getattr(pages[idx], "float_boxes", ()):
+                    for fb in float_edit.object_boxes(pages[idx], self._line_geometry):
                         cand = fb.item
                         if (
                             type(cand) is item_cls
@@ -525,12 +627,17 @@ class CanvasInputMixin:
             if handle is not None:
                 fb = found[1]
                 self._float_drag = float_edit.FloatDrag(
-                    page_idx, fb.item, handle, QPointF(pt), (fb.x, fb.y, fb.w, fb.h)
+                    page_idx,
+                    fb.item,
+                    handle,
+                    QPointF(pt),
+                    (fb.x, fb.y, fb.w, fb.h),
+                    crop=self.crop_mode and handle != "rot",
                 )
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt)
-        if fb is None or getattr(fb.item, "float_pr", None) is None:
+        fb = float_edit.float_at(page, pt, self._line_geometry)
+        if fb is None:
             if self._float_sel is not None:
                 self.select_float(None, None)
             return False
@@ -578,8 +685,77 @@ class CanvasInputMixin:
         if key == Qt.Key.Key_Escape:
             self.select_float(None, None)
             return True
+        item = self.selected_float()
+        if item is not None and can_edit_text(item):
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
+                return self.edit_float_text(item)
+            text = event.text()
+            if (
+                text
+                and text.isprintable()
+                and not event.modifiers()
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+            ):
+                # Typing on a selected text box types into it, as in Word.
+                self.edit_float_text(item)
+                return False
         self.select_float(None, None)  # typing returns to the text
         return False
+
+    # ------------------------------------------------------------ shape text (#513)
+    def _in_edited_shape(self, page_idx: int, pt: QPointF) -> bool:
+        """True when ``pt`` lies on the shape whose text the caret is editing."""
+        owner = self.controller.drawing_owner()
+        if owner is None:
+            return False
+        frame = self.controller.drawing_frame(owner)
+        if frame is None or frame[0] != page_idx:
+            return False
+        fb = frame[1]
+        return QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt)
+
+    def _text_float_at(self, page_idx: int, pt: QPointF) -> Any | None:
+        from atboffice.modules.writer.views import float_edit
+
+        pages = self.pagination.pages
+        if not pages:
+            return None
+        fb = float_edit.float_at(pages[max(0, min(page_idx, len(pages) - 1))], pt)
+        if fb is None or getattr(fb.item, "float_pr", None) is None:
+            return None  # inline shapes have no text frame on the page to edit in
+        return fb if can_edit_text(fb.item) else None
+
+    def edit_float_text(self, item: Any, point_pt: QPointF | None = None) -> bool:
+        """Put the caret into the text of a shape or text box (double-click, Enter, F2)."""
+        if not can_edit_text(item) or getattr(item, "float_pr", None) is None:
+            return False
+        story = getattr(item, "story", None)
+        if story is None or not any(isinstance(b, Paragraph) for b in story.blocks):
+
+            def add_story() -> bool:
+                if item.story is None:
+                    item.story = Story(kind="textbox")
+                item.story.blocks.append(Paragraph())
+                return True
+
+            self.run_undoable(add_story, safe_tr("编辑文字"))
+        self.select_float(None, None)
+        self._commit_ime_if_composing()
+        self.setFocus()
+        entered = self.controller.enter_drawing_story(item, point_pt)
+        self.viewport().update()
+        return entered
+
+    def leave_float_text(self) -> bool:
+        """Esc while editing shape text: leave the text and select the shape."""
+        owner = self.controller.leave_drawing_story()
+        if owner is None:
+            return False
+        frame = self.controller.drawing_frame(owner)
+        if frame is not None:
+            self.select_float(frame[0], owner)
+        self.viewport().update()
+        return True
 
     def _float_hover_cursor(
         self,
@@ -602,9 +778,12 @@ class CanvasInputMixin:
                 self.viewport().setCursor(float_edit.cursor_for(handle))
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt)
-        if fb is not None and getattr(fb.item, "float_pr", None) is not None:
-            self.viewport().setCursor(float_edit.cursor_for(None))
+        fb = float_edit.float_at(page, pt, self._line_geometry)
+        if fb is not None:
+            inline = getattr(fb.item, "float_pr", None) is None
+            self.viewport().setCursor(
+                Qt.CursorShape.ArrowCursor if inline else float_edit.cursor_for(None)
+            )
             return True
         return False
 
@@ -798,6 +977,18 @@ class CanvasInputMixin:
             self.open_spelling_dialog()
             event.accept()
             return
+        if event.key() == Qt.Key.Key_F9 and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+            self.update_fields()  # Update Field (#519)
+            event.accept()
+            return
+
+        if (
+            event.key() == Qt.Key.Key_Escape
+            and self.controller.selection.is_collapsed
+            and self.leave_float_text()
+        ):
+            event.accept()
+            return
 
         if self._float_sel is not None and self._float_key(event):
             event.accept()
@@ -814,7 +1005,9 @@ class CanvasInputMixin:
         """Open Spelling and Grammar check modal dialog (F7)."""
         from atboffice.modules.writer.dialogs.spelling_dialog import SpellingGrammarDialog
 
-        dlg = SpellingGrammarDialog(self.doc, controller=self.controller, parent=self)
+        dlg = SpellingGrammarDialog(
+            self.doc, controller=self.controller, parent=self, edit_runner=self.run_undoable
+        )
         dlg.exec()
         self.viewport().update()
 
@@ -890,9 +1083,14 @@ class CanvasInputMixin:
         menu.exec(event.globalPos())
 
     def _replace_word_in_para(self, p: Paragraph, start: int, end: int, replacement: str) -> None:
-        """Replace text span in paragraph and refresh canvas."""
-        delete_range_in_paragraph(p, start, end)
-        insert_text_in_paragraph(p, start, replacement)
+        """Replace a misspelled word from the context menu as one undo step (#521)."""
+
+        def replace() -> bool:
+            delete_range_in_paragraph(p, start, end)
+            insert_text_in_paragraph(p, start, replacement)
+            return True
+
+        self.run_undoable(replace, safe_tr("更改"))
         self.controller.pos = DocPos(p.id, start + len(replacement))
         self.controller.selection = Selection(self.controller.pos, self.controller.pos)
         self.controller.repaginate_and_refresh()
@@ -998,8 +1196,11 @@ class CanvasInputMixin:
                         if idx > 0:
                             self.controller.insert_paragraph_break()
                         for run_text, run_pr in runs:
-                            if run_text:
-                                self.controller.insert_text(run_text, r_pr_override=run_pr)
+                            for k, piece in enumerate(run_text.split("\t")):
+                                if k:  # pasted tabs become real tab characters
+                                    self.controller.insert_tab()
+                                if piece:
+                                    self.controller.insert_text(piece, r_pr_override=run_pr)
                 self.scroll_to_caret()
                 self.viewport().update()
                 return
