@@ -161,8 +161,12 @@ class LedgerObjectsMixin:
         return menu
 
     def choose_shape(self) -> None:
-        """Insert > Shape: pick a shape from the gallery at the mouse position."""
-        self.shape_gallery_menu().exec(QCursor.pos())
+        """Insert > Shape: pick a shape from the gallery at the mouse position.
+
+        The gallery pops up without blocking (a picked entry inserts the shape).
+        """
+        self._shape_menu = self.shape_gallery_menu()
+        self._shape_menu.popup(QCursor.pos())
 
     def insert_shape(self, kind: str = "rect", geometry: str = "") -> None:
         """Insert floating geometric shape at current selection."""

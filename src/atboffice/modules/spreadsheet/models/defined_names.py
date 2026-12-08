@@ -187,8 +187,18 @@ def sync_print_names(workbook: Any) -> None:
 
     names = read(workbook)
     old = [(d.name, d.ref, d.local_sheet_id) for d in names]
-    names = [d for d in names if d.name not in (PRINT_AREA, PRINT_TITLES)]
-    for idx, sheet in enumerate(getattr(workbook, "sheets", None) or []):
+    sheets = list(getattr(workbook, "sheets", None) or [])
+    # Only sheets with a Page Setup in the model own their _xlnm names; names of
+    # other sheets (not modelled there) are kept as they are.
+    managed = {i for i, sh in enumerate(sheets) if "print_setup" in (sh.extra or {})}
+    names = [
+        d
+        for d in names
+        if d.name not in (PRINT_AREA, PRINT_TITLES) or d.local_sheet_id not in managed
+    ]
+    for idx, sheet in enumerate(sheets):
+        if idx not in managed:
+            continue
         setup = get_print_setup(sheet)
         q = quote_sheet(sheet.name)
         if setup.print_area:
