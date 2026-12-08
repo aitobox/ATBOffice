@@ -516,6 +516,11 @@ ICON_ALIASES: Final[dict[str, str]] = {
     "draw_insertPicture": "picture",
     "showGrid": "grid",
     "slideDesign": "design",
+    "customAnimation": "animation",
+    "slideAnimationSchemes": "transition",
+    "playAnimation": "slideshow",
+    "insertVideo": "movie",
+    "insertAudio": "sound",
 }
 
 

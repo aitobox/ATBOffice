@@ -63,6 +63,52 @@ def _make_star_icon(color_hex: str) -> QIcon:
     return QIcon(pix)
 
 
+_CATEGORY_ZH = {
+    "Entrance": "进入",
+    "Emphasis": "强调",
+    "Exit": "退出",
+    "Motion Paths": "动作路径",
+}
+
+_SPEED_ZH = {
+    "Very Slow": "非常慢",
+    "Slow": "慢速",
+    "Medium": "中速",
+    "Fast": "快速",
+    "Very Fast": "非常快",
+}
+
+_DIR_ZH = {
+    "From Bottom": "自底部",
+    "From Left": "自左侧",
+    "From Right": "自右侧",
+    "From Top": "自顶部",
+    "From Bottom-Left": "自左下部",
+    "From Bottom-Right": "自右下部",
+    "From Top-Left": "自左上部",
+    "From Top-Right": "自右上部",
+    "Horizontal": "水平",
+    "Vertical": "垂直",
+    "In": "内",
+    "Out": "外",
+    "Across": "跨越",
+    "Down": "向下",
+    "Horizontal In": "水平向内",
+    "Horizontal Out": "水平向外",
+    "Vertical In": "垂直向内",
+    "Vertical Out": "垂直向外",
+    "Left Down": "左下",
+    "Left Up": "左上",
+    "Right Down": "右下",
+    "Right Up": "右上",
+    "1 Spoke": "1 轮辐",
+    "2 Spokes": "2 轮辐",
+    "3 Spokes": "3 轮辐",
+    "4 Spokes": "4 轮辐",
+    "8 Spokes": "8 轮辐",
+}
+
+
 class AnimationPane(QWidget):
     """Custom Animation task pane for managing shape animation sequence and timings."""
 
@@ -223,22 +269,20 @@ class AnimationPane(QWidget):
 
     def retranslate_ui(self) -> None:
         """Update all user-facing texts to current language locale."""
-        self.lbl_title.setText(safe_tr("Custom Animation"))
-        self.btn_add_effect.setText(safe_tr("Add Effect") + " ▼")
-        self.btn_remove.setText(safe_tr("Remove"))
-        self.grp_modify.setTitle(safe_tr("Modify effect"))
-        self.lbl_start.setText(safe_tr("Start:"))
-        self.lbl_dir.setText(safe_tr("Direction:"))
-        self.lbl_speed.setText(safe_tr("Speed:"))
-        self.lbl_delay.setText(safe_tr("Delay:"))
-        self.spin_delay.setSuffix(" " + safe_tr("s"))
-        self.lbl_reorder.setText(safe_tr("Re-Order"))
-        self.btn_play.setText("▶ " + safe_tr("Play"))
-        self.btn_slideshow.setText(safe_tr("Slide Show"))
-        self.chk_auto_preview.setText(safe_tr("AutoPreview"))
-        self.lbl_empty.setText(
-            safe_tr("Select an element of the slide, then click 'Add Effect' to add animation.")
-        )
+        self.lbl_title.setText(safe_tr("自定义动画"))
+        self.btn_add_effect.setText(safe_tr("添加效果") + " ▼")
+        self.btn_remove.setText(safe_tr("删除"))
+        self.grp_modify.setTitle(safe_tr("修改效果"))
+        self.lbl_start.setText(safe_tr("开始:"))
+        self.lbl_dir.setText(safe_tr("方向:"))
+        self.lbl_speed.setText(safe_tr("速度:"))
+        self.lbl_delay.setText(safe_tr("延迟:"))
+        self.spin_delay.setSuffix(" " + safe_tr("秒"))
+        self.lbl_reorder.setText(safe_tr("重新排序"))
+        self.btn_play.setText("▶ " + safe_tr("播放"))
+        self.btn_slideshow.setText(safe_tr("幻灯片放映"))
+        self.chk_auto_preview.setText(safe_tr("自动预览"))
+        self.lbl_empty.setText(safe_tr("请先选择幻灯片元素，然后单击“添加效果”以添加动画。"))
 
         self._rebuild_menus()
         self._rebuild_start_combo()
@@ -259,12 +303,12 @@ class AnimationPane(QWidget):
         ]
 
         for cls_key, cls_label, col_hex, effects in categories:
-            sub = QMenu(safe_tr(cls_label), self.menu_add_effect)
+            sub = QMenu(safe_tr(_CATEGORY_ZH.get(cls_label, cls_label)), self.menu_add_effect)
             sub.setIcon(_make_star_icon(col_hex))
             self.menu_add_effect.addMenu(sub)
             self._category_menus.append(sub)
             for eff_def in effects:
-                act = sub.addAction(safe_tr(eff_def.name))
+                act = sub.addAction(effect_display_name(cls_key, eff_def.key))
                 act.setData((cls_key, eff_def.key))
                 act.triggered.connect(
                     lambda checked=False, c=cls_key, e=eff_def.key: self._on_add_effect_chosen(c, e)
@@ -274,9 +318,9 @@ class AnimationPane(QWidget):
         curr_val = self.combo_start.currentData()
         self._updating_ui = True
         self.combo_start.clear()
-        self.combo_start.addItem(safe_tr("On Click"), "click")
-        self.combo_start.addItem(safe_tr("With Previous"), "with")
-        self.combo_start.addItem(safe_tr("After Previous"), "after")
+        self.combo_start.addItem(safe_tr("单击时"), "click")
+        self.combo_start.addItem(safe_tr("之前"), "with")
+        self.combo_start.addItem(safe_tr("之后"), "after")
         if curr_val:
             idx = self.combo_start.findData(curr_val)
             if idx >= 0:
@@ -288,7 +332,7 @@ class AnimationPane(QWidget):
         self._updating_ui = True
         self.combo_speed.clear()
         for label, ms in SPEEDS:
-            self.combo_speed.addItem(safe_tr(label), ms)
+            self.combo_speed.addItem(safe_tr(_SPEED_ZH.get(label, label)), ms)
         if curr_val:
             idx = self.combo_speed.findData(curr_val)
             if idx >= 0:
@@ -425,7 +469,7 @@ class AnimationPane(QWidget):
         self.btn_move_down.setEnabled(cur_row >= 0 and cur_row < self.list_anims.count() - 1)
 
         eff_title = effect_display_name(anim.cls, anim.eff)
-        self.grp_modify.setTitle(f"{safe_tr('Modify:')} {eff_title}")
+        self.grp_modify.setTitle(f"{safe_tr('修改:')} {eff_title}")
 
         # Start trigger
         start_idx = self.combo_start.findData(anim.start)
@@ -438,7 +482,7 @@ class AnimationPane(QWidget):
         if eff_def and eff_def.dirs:
             self.combo_dir.setEnabled(True)
             for d_val, d_label, _ in eff_def.dirs:
-                self.combo_dir.addItem(safe_tr(d_label), d_val)
+                self.combo_dir.addItem(safe_tr(_DIR_ZH.get(d_label, d_label)), d_val)
             dir_idx = self.combo_dir.findData(anim.dir)
             if dir_idx >= 0:
                 self.combo_dir.setCurrentIndex(dir_idx)
@@ -619,27 +663,27 @@ class AnimationPane(QWidget):
 
         menu = QMenu(self)
 
-        act_click = menu.addAction(safe_tr("Start On Click"))
+        act_click = menu.addAction(safe_tr("从单击开始"))
         act_click.setCheckable(True)
         act_click.setChecked(anim.start == "click")
         act_click.triggered.connect(lambda: self._set_trigger_and_refresh("click"))
 
-        act_with = menu.addAction(safe_tr("Start With Previous"))
+        act_with = menu.addAction(safe_tr("从上一项开始"))
         act_with.setCheckable(True)
         act_with.setChecked(anim.start == "with")
         act_with.triggered.connect(lambda: self._set_trigger_and_refresh("with"))
 
-        act_after = menu.addAction(safe_tr("Start After Previous"))
+        act_after = menu.addAction(safe_tr("从上一项之后开始"))
         act_after.setCheckable(True)
         act_after.setChecked(anim.start == "after")
         act_after.triggered.connect(lambda: self._set_trigger_and_refresh("after"))
 
         menu.addSeparator()
 
-        act_play = menu.addAction(safe_tr("Play"))
+        act_play = menu.addAction(safe_tr("播放"))
         act_play.triggered.connect(lambda: self.playRequested.emit(anim.id))
 
-        act_remove = menu.addAction(safe_tr("Remove"))
+        act_remove = menu.addAction(safe_tr("删除"))
         act_remove.triggered.connect(self._on_remove_clicked)
 
         menu.exec(self.list_anims.mapToGlobal(pos))

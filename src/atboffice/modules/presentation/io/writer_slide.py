@@ -78,7 +78,9 @@ DIR_TO_SUB = {
 
 def transition_to_xml(trans: Transition | None) -> str:
     """Generate transition element (<p:transition>)."""
-    if not trans or (trans.type == "none" and trans.click and trans.after is None):
+    if not trans or (
+        trans.type == "none" and trans.click and trans.after is None and not trans.sound
+    ):
         return ""
 
     attrs: list[str] = [f'spd="{trans.speed or "fast"}"']
@@ -115,10 +117,18 @@ def transition_to_xml(trans: Transition | None) -> str:
         child = f'<p:strips dir="{d}"/>'
     elif t_type == "random":
         child = "<p:random/>"
-    else:
+    elif t_type != "none":
         child = f"<p:{t_type}/>"
 
-    return f"<p:transition {' '.join(attrs)}>{child}</p:transition>"
+    sound_xml = ""
+    if getattr(trans, "sound", ""):
+        from xml.sax.saxutils import quoteattr
+
+        sound_xml = (
+            f"<p:sndAc><p:stSnd><p:snd name={quoteattr(str(trans.sound))}/></p:stSnd></p:sndAc>"
+        )
+
+    return f"<p:transition {' '.join(attrs)}>{child}{sound_xml}</p:transition>"
 
 
 def _motion_path(pts: list[list[float]]) -> str:

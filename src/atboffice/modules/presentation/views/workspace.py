@@ -1524,6 +1524,10 @@ class LecternWorkspace(QWidget):
 
         self.animation_pane = AnimationPane(self.task_pane)
         self.animation_pane.set_slide(current_slide)
+        self.animation_pane.animationAdded.connect(self._on_animation_edited)
+        self.animation_pane.animationRemoved.connect(self._on_animation_edited)
+        self.animation_pane.animationModified.connect(self._on_animation_edited)
+        self.animation_pane.animationReordered.connect(self._on_animation_edited)
         self.animation_pane.shapeSelectionRequested.connect(self._on_anim_shape_selection_requested)
         self.animation_pane.slideshowRequested.connect(
             lambda: self.start_slideshow(from_current=True)
@@ -2053,16 +2057,18 @@ class LecternWorkspace(QWidget):
 
     def _on_canvas_selection_changed(self) -> None:
         items = self.scene.selectedItems()
-        sel_shape_ids = []
+        sel_shape_ids: list[str] = []
+        diagram_shape = None
         for it in items:
             sh = getattr(it, "model", None)
             if isinstance(sh, Shape):
                 sel_shape_ids.append(sh.id)
-                if sh.is_diagram:
-                    self.task_pane.show_pane("smartart")
-                    self.smartart_pane.set_diagram(sh)
-                    return
-        if hasattr(self, "animation_pane") and sel_shape_ids:
+                if sh.is_diagram and diagram_shape is None:
+                    diagram_shape = sh
+        if diagram_shape is not None:
+            self.task_pane.show_pane("smartart")
+            self.smartart_pane.set_diagram(diagram_shape)
+        if hasattr(self, "animation_pane"):
             self.animation_pane.set_selected_shapes(sel_shape_ids)
 
     def _on_anim_shape_selection_requested(self, shape_id: str) -> None:
@@ -2074,11 +2080,17 @@ class LecternWorkspace(QWidget):
                 self.canvas_view.ensureVisible(it)
                 break
 
+    def _on_animation_edited(self, *_args: object) -> None:
+        self._refresh_current_thumbnail()
+        self.content_edited.emit("animation")
+
     def _on_transition_changed(self, trans: object) -> None:
         self._refresh_current_thumbnail()
+        self.content_edited.emit("transition")
 
     def _on_apply_transition_to_all(self, trans: object) -> None:
         self._refresh_thumbnails()
+        self.content_edited.emit("transition")
 
     def insert_smartart(
         self,

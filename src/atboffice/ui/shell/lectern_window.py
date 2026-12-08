@@ -347,6 +347,19 @@ class LecternWindow(BaseOfficeWindow):
         for mid, mlabel, mtip, mfn in (
             ("insertAudio", "插入音频(&A)...", "从文件插入音频", self.insert_audio_from_file),
             ("insertVideo", "插入视频(&V)...", "从文件插入视频", self.insert_video_from_file),
+            ("playAnimation", "预览动画(&P)", "预览当前幻灯片动画", self._on_play_slide_animation),
+            (
+                "customAnimation",
+                "自定义动画(&C)...",
+                "打开自定义动画窗格",
+                self._open_custom_animation,
+            ),
+            (
+                "slideAnimationSchemes",
+                "动画方案(&A)...",
+                "打开动画方案窗格",
+                self.open_animation_schemes_pane,
+            ),
         ):
             if not self.action_registry.has_action(mid):
                 self.action_registry.register_action(
@@ -2200,16 +2213,80 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _on_apply_animation_scheme(self, scheme_key: str, apply_to_all: bool) -> None:
+        import uuid
+
+        from atboffice.modules.presentation.models.slide import Animation
+
         ws = getattr(self.presentation_view, "workspace", None)
         pres = getattr(self.presentation_view, "presentation", None)
         if not pres:
             return
+
+        scheme_effects: dict[str, tuple[str, str, str | None, str, int]] = {
+            "appear": ("entr", "appear", None, "click", 0),
+            "appear_dim": ("entr", "appear", None, "click", 0),
+            "fade_all": ("entr", "fade", None, "with", 1000),
+            "fade_one": ("entr", "fade", None, "click", 500),
+            "faded_wipe": ("entr", "wipe", "b", "click", 1000),
+            "faded_zoom": ("entr", "zoom", None, "click", 1000),
+            "dissolve": ("entr", "dissolve", None, "click", 1000),
+            "random_bars": ("entr", "randomBars", "horz", "click", 1000),
+            "wipe": ("entr", "wipe", "b", "click", 500),
+            "blinds": ("entr", "blinds", "horz", "click", 1000),
+            "ascend": ("entr", "ascend", None, "click", 1000),
+            "descend": ("entr", "descend", None, "click", 1000),
+            "zoom": ("entr", "zoom", None, "click", 1000),
+            "expand": ("entr", "expand", None, "click", 1000),
+            "spinner": ("entr", "spinner", None, "click", 1000),
+            "peek_in": ("entr", "peekIn", "b", "click", 1000),
+            "fly_in": ("entr", "flyIn", "b", "click", 500),
+            "checkerboard": ("entr", "checkerboard", "across", "click", 1000),
+            "wheel": ("entr", "wheel", "4", "click", 1000),
+            "plus": ("entr", "plus", "out", "click", 1000),
+            "diamond": ("entr", "diamond", "out", "click", 1000),
+            "box_out": ("entr", "box", "out", "click", 1000),
+        }
+
         curr = [ws.current_slide] if ws and getattr(ws, "current_slide", None) else pres.slides
         target_slides = pres.slides if apply_to_all else curr
+        spec = scheme_effects.get(scheme_key)
         for s in target_slides:
             s.animation_scheme = scheme_key
+            if scheme_key == "none" or spec is None:
+                s.animations = []
+            else:
+                cls_key, eff_key, eff_dir, trig, dur = spec
+                new_anims: list[Animation] = []
+                for idx, sh in enumerate(s.shapes):
+                    start = "with" if idx == 0 or trig == "with" else trig
+                    new_anims.append(
+                        Animation(
+                            id=f"sch_{uuid.uuid4().hex[:6]}",
+                            sid=sh.id,
+                            cls=cls_key,
+                            eff=eff_key,
+                            dir=eff_dir,
+                            start=start,
+                            dur=dur,
+                        )
+                    )
+                s.animations = new_anims
+
+        if ws is not None:
+            if hasattr(ws, "animation_pane") and ws.presentation.slides:
+                selected = [
+                    it.model.id
+                    for it in ws.scene.selected_shape_items()
+                    if hasattr(it, "model") and it.model is not None
+                ]
+                ws.animation_pane.set_slide(ws.current_slide, selected)
+            ws._refresh_thumbnails()
+            ws.content_edited.emit("animation")
         self.show_status_message(safe_tr("已应用动画方案: {0}", scheme_key))
         self.set_modified(True)
+
+    def _open_custom_animation(self) -> None:
+        self.lectern_commands.open_custom_animation_pane()
 
     def _on_play_slide_animation(self) -> None:
         self.lectern_commands.play_slide_animation()

@@ -29,6 +29,7 @@ class Transition:
     spokes: int | None = None
     orient: str | None = None
     dur: int | None = None
+    sound: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -47,6 +48,8 @@ class Transition:
             d["orient"] = self.orient
         if self.dur is not None:
             d["dur"] = self.dur
+        if self.sound:
+            d["sound"] = self.sound
         return d
 
     @classmethod
@@ -63,6 +66,7 @@ class Transition:
             spokes=int(data["spokes"]) if data.get("spokes") is not None else None,
             orient=str(data["orient"]) if data.get("orient") is not None else None,
             dur=int(data["dur"]) if data.get("dur") is not None else None,
+            sound=str(data.get("sound", "") or ""),
         )
 
 

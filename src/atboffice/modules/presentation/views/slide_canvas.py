@@ -113,6 +113,7 @@ class SlideScene(QGraphicsScene):
 
         self._update_scene_rect()
         self.load_slide(self.slide)
+        self.selectionChanged.connect(self.selectionChangedCustom.emit)
 
     def _update_scene_rect(self) -> None:
         """Keep a fixed pasteboard margin around the slide, whatever its size."""

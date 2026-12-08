@@ -382,6 +382,23 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
             ),
         ),
         RibbonTabSpec(
+            tab_id="animations",
+            label="动画",
+            groups=(
+                RibbonGroupSpec(
+                    label="预览",
+                    items=(RibbonItemSpec(cmd="playAnimation", size="large", label="预览"),),
+                ),
+                RibbonGroupSpec(
+                    label="动画",
+                    items=(
+                        RibbonItemSpec(cmd="slideAnimationSchemes", size="large", label="动画方案"),
+                        RibbonItemSpec(cmd="customAnimation", size="large", label="自定义动画"),
+                    ),
+                ),
+            ),
+        ),
+        RibbonTabSpec(
             tab_id="slideShow",
             label="幻灯片放映",
             groups=(
