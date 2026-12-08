@@ -963,6 +963,13 @@ class CanvasPaintMixin:
         if getattr(page, "footnote_area", None) and page.footnote_area.fragments:
             self._paint_footnote_area(painter, page_rect, page, page.footnote_area)
 
+        # 2.7. The 2-inch rule above endnotes at the end of the document (#519)
+        for sep_x, sep_y in getattr(page, "endnote_separators", None) or ():
+            x = page_rect.left() + self.pt_to_px(sep_x)
+            y = page_rect.top() + self.pt_to_px(sep_y)
+            painter.setPen(QPen(QColor(0, 0, 0), max(0.75, self.pt_to_px(0.75))))
+            painter.drawLine(QPointF(x, y), QPointF(x + self.pt_to_px(144.0), y))
+
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
