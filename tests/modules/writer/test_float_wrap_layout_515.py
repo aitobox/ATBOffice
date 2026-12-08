@@ -184,7 +184,8 @@ def test_through_wrap_and_polygon_round_trip(tmp_path: Path) -> None:
     r_pic = next(r for r in back.main.blocks[0].runs if isinstance(r, PictureItem))
     assert r_pic.float_pr.wrap == WrapMode.THROUGH
     assert r_pic.float_pr.side == WrapSide.RIGHT
-    assert r_pic.float_pr.wrap_polygon == pytest.approx(poly)
+    got = [(round(x, 4), round(y, 4)) for x, y in r_pic.float_pr.wrap_polygon]
+    assert got == [(round(x, 4), round(y, 4)) for x, y in poly]
 
 
 def _png() -> bytes:
