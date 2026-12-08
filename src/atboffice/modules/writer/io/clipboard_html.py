@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import html
+import logging
+from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.writer.models.document import ilen
@@ -136,8 +138,94 @@ def _apply_html_style(r_pr: Any, tag: str, attrs: dict[str, str]) -> Any:
     return nxt
 
 
-def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
-    """Parse HTML clipboard fragment into paragraphs of ``(text, RunProperties)`` runs."""
+@dataclass
+class HtmlImage:
+    """A picture from pasted HTML: ``<img>`` with a ``data:`` or local ``file:`` source."""
+
+    data: bytes
+    ext: str
+    width: float | None = None  # points, from the width/height attributes
+    height: float | None = None
+    alt: str = ""
+
+
+@dataclass
+class HtmlTable:
+    """A pasted ``<table>``: rows of cells; a cell is a list of paragraphs of runs."""
+
+    rows: list[list[list[list[tuple[Any, Any]]]]] = field(default_factory=list)
+    spans: list[list[int]] = field(default_factory=list)  # colspan of each cell
+
+    @property
+    def num_cols(self) -> int:
+        return max((sum(r) for r in self.spans), default=0)
+
+
+# Largest picture accepted from pasted HTML (decoded or read from disk).
+_MAX_IMAGE_BYTES = 20 * 1024 * 1024
+_IMAGE_EXTS = {"png", "jpeg", "jpg", "gif", "bmp", "webp", "tiff", "svg+xml"}
+
+
+def _image_from_src(src: str) -> tuple[bytes, str] | None:
+    """Image bytes and extension for a ``data:`` URI or a local ``file:`` URL.
+
+    Remote (http/https) sources are not fetched: pasting must not touch the network.
+    """
+    import base64
+    import binascii
+    import logging
+    from pathlib import Path
+    from urllib.parse import unquote, urlparse
+    from urllib.request import url2pathname
+
+    src = (src or "").strip()
+    if src.lower().startswith("data:image/"):
+        head, _, payload = src.partition(",")
+        ext = head[len("data:image/") :].split(";", 1)[0].lower()
+        if ext not in _IMAGE_EXTS or ";base64" not in head.lower():
+            return None
+        try:
+            data = base64.b64decode(payload, validate=False)
+        except (binascii.Error, ValueError):
+            logging.getLogger(__name__).warning("Pasted image has invalid base64 data")
+            return None
+        if not data or len(data) > _MAX_IMAGE_BYTES:
+            return None
+        return data, "jpeg" if ext == "jpg" else ext.split("+", 1)[0]
+    if src.lower().startswith("file:"):
+        path = Path(url2pathname(unquote(urlparse(src).path)))
+        ext = path.suffix.lower().lstrip(".")
+        if ext not in _IMAGE_EXTS:
+            return None
+        try:
+            if not path.is_file() or path.stat().st_size > _MAX_IMAGE_BYTES:
+                return None
+            return path.read_bytes(), ext
+        except OSError:
+            logging.getLogger(__name__).warning("Cannot read pasted image %s", path, exc_info=True)
+            return None
+    return None
+
+
+def _length_pt(value: str | None) -> float | None:
+    """Points for an HTML width/height attribute (CSS pixels or ``pt``)."""
+    if not value:
+        return None
+    v = value.strip().lower()
+    try:
+        if v.endswith("pt"):
+            return float(v[:-2])
+        return round(float(v.removesuffix("px")) * 0.75, 2)
+    except ValueError:
+        return None
+
+
+def html_to_blocks(html_text: str) -> list[Any]:
+    """Parse an HTML clipboard fragment into blocks (#521).
+
+    A block is either a paragraph (a list of ``(text, RunProperties)`` runs, where an
+    :class:`HtmlImage` may stand in place of the text) or an :class:`HtmlTable`.
+    """
     import re
 
     from lxml import html as lxml_html
@@ -159,56 +247,114 @@ def html_to_paragraphs(html_text: str) -> list[list[tuple[str, Any]]]:
     try:
         root = lxml_html.fragment_fromstring(snippet, create_parent="div")
     except Exception:
+        logging.getLogger(__name__).warning("Cannot parse pasted HTML", exc_info=True)
         return []
+    return _parse_flow(root, RunProperties(), tables=True)
 
-    paragraphs: list[list[tuple[str, Any]]] = [[]]
+
+def _parse_flow(root: Any, base_pr: Any, *, tables: bool) -> list[Any]:
+    """Blocks of the content of ``root``; nested tables are flattened when not ``tables``."""
+    import re
+
+    blocks: list[Any] = [[]]
     # Indices of paragraphs that are empty on purpose (<p></p>, <p><br></p>): kept (#521).
     kept_empty: set[int] = set()
     block_tags = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
     skip_tags = {"style", "script", "head", "meta", "title"}
+
+    def _cur() -> list[tuple[Any, Any]]:
+        if not isinstance(blocks[-1], list):
+            blocks.append([])
+        return blocks[-1]
 
     def _append_text(txt: str | None, r_pr: Any) -> None:
         if not txt:
             return
         cleaned = txt.replace("\r\n", "\n").replace("\r", "\n")
         cleaned = re.sub(r"[ \t]*\n[ \t]*", " ", cleaned)
-        if cleaned == "" or (cleaned == " " and not paragraphs[-1]):
+        para = _cur()
+        if cleaned == "" or (cleaned == " " and not para):
             return
         cleaned = cleaned.replace("\u2003", "\t")
-        if paragraphs[-1] and paragraphs[-1][-1][1] == r_pr:
-            prev_t, prev_p = paragraphs[-1][-1]
-            paragraphs[-1][-1] = (prev_t + cleaned, prev_p)
+        if para and isinstance(para[-1][0], str) and para[-1][1] == r_pr:
+            prev_t, prev_p = para[-1]
+            para[-1] = (prev_t + cleaned, prev_p)
         else:
-            paragraphs[-1].append((cleaned, r_pr))
+            para.append((cleaned, r_pr))
+
+    def _table(node: Any, cur_pr: Any) -> HtmlTable:
+        tbl = HtmlTable()
+        for tr in node.iter("tr"):
+            # Rows of a nested table belong to that table, not this one.
+            if next((a for a in tr.iterancestors("table")), None) is not node:
+                continue
+            row: list[list[list[tuple[Any, Any]]]] = []
+            spans: list[int] = []
+            for td in tr:
+                if not isinstance(td.tag, str) or td.tag.lower() not in ("td", "th"):
+                    continue
+                pr = _apply_html_style(cur_pr, "b" if td.tag.lower() == "th" else "", {})
+                cell = [b for b in _parse_flow(td, pr, tables=False) if isinstance(b, list)]
+                row.append(cell or [[]])
+                try:
+                    spans.append(max(1, min(63, int(td.get("colspan", "1")))))
+                except ValueError:
+                    spans.append(1)
+            if row:
+                tbl.rows.append(row)
+                tbl.spans.append(spans)
+        return tbl
 
     def _walk(node: Any, cur_pr: Any) -> None:
         tag = node.tag.lower() if isinstance(node.tag, str) else ""
         if tag in skip_tags:
             return
         if tag == "br":
-            if not paragraphs[-1]:
-                kept_empty.add(len(paragraphs) - 1)
-            paragraphs.append([])
+            if not _cur():
+                kept_empty.add(len(blocks) - 1)
+            blocks.append([])
+            return
+        if tag == "img":
+            found = _image_from_src(node.get("src", ""))
+            if found is not None:
+                img = HtmlImage(
+                    data=found[0],
+                    ext=found[1],
+                    width=_length_pt(node.get("width")),
+                    height=_length_pt(node.get("height")),
+                    alt=node.get("alt", "") or "",
+                )
+                _cur().append((img, cur_pr))
+            elif node.get("alt"):
+                _append_text(node.get("alt"), cur_pr)
+            return
+        if tag == "table" and tables and node is not root:
+            tbl = _table(node, cur_pr)
+            if tbl.rows:
+                if isinstance(blocks[-1], list) and not blocks[-1]:
+                    blocks.pop()
+                blocks.append(tbl)
+                blocks.append([])
             return
         if tag in ("td", "th") and node.getprevious() is not None:
-            paragraphs[-1].append(("\t", cur_pr))  # cells of a row are tab separated
+            _cur().append(("\t", cur_pr))  # cells of a flattened row are tab separated
         nxt_pr = _apply_html_style(cur_pr, tag, dict(node.attrib)) if tag else cur_pr
-        if tag in block_tags and node is not root and paragraphs[-1]:
-            paragraphs.append([])
+        if tag in block_tags and node is not root and _cur():
+            blocks.append([])
         _append_text(node.text, nxt_pr)
         for child in node:
             _walk(child, nxt_pr)
             _append_text(child.tail, nxt_pr)
         if tag in block_tags and node is not root:
-            if paragraphs[-1]:
-                paragraphs.append([])
+            if _cur():
+                blocks.append([])
             elif tag in ("p", "div") and not (node.text or "").strip() and len(node) <= 1:
-                kept_empty.add(len(paragraphs) - 1)  # an empty line
-                paragraphs.append([])
+                kept_empty.add(len(blocks) - 1)  # an empty line
+                blocks.append([])
 
-    _walk(root, RunProperties())
-    while len(paragraphs) > 1 and not paragraphs[-1] and len(paragraphs) - 1 not in kept_empty:
-        paragraphs.pop()
-    if not any(paragraphs):
+    _walk(root, base_pr)
+    while len(blocks) > 1 and blocks[-1] == [] and len(blocks) - 1 not in kept_empty:
+        blocks.pop()
+    if not any(blocks):
         return []
-    return [runs for i, runs in enumerate(paragraphs) if runs or i in kept_empty]
+    return [b for i, b in enumerate(blocks) if b or i in kept_empty]

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -725,18 +725,21 @@ class MailMergeWizardDialog(QDialog):
         self.doc.main.paras.append(new_p)
         return new_p, 0
 
-    def _insert_address_block(self) -> None:
-        para, _ = self._get_active_paragraph_and_offset()
-        self.engine.insert_address_block(self.doc, insert_after_p=para)
+    def _edit_document(self, mutate: Any) -> None:
+        """Apply ``mutate`` as one undoable, relaid-out edit when a view is attached."""
         if self.writer_view:
-            self.writer_view.canvas_view.update()
+            self.writer_view.canvas_view.run_undoable(mutate)
+        else:
+            mutate()
+
+    def _insert_address_block(self) -> None:
+        para, offset = self._get_active_paragraph_and_offset()
+        self._edit_document(lambda: self.engine.insert_address_block_field(para, offset))
         QMessageBox.information(self, safe_tr("成功"), safe_tr("已在文档中插入地址块。"))
 
     def _insert_greeting_line(self) -> None:
         para, offset = self._get_active_paragraph_and_offset()
-        self.engine.insert_greeting_line(para, offset=offset)
-        if self.writer_view:
-            self.writer_view.canvas_view.update()
+        self._edit_document(lambda: self.engine.insert_greeting_line(para, offset=offset))
         QMessageBox.information(self, safe_tr("成功"), safe_tr("已在光标处插入问候行。"))
 
     def _open_insert_field_dialog(self) -> None:

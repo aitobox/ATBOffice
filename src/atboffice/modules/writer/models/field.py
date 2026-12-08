@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
+    BreakItem,
     Document,
     FieldBeginItem,
     FieldEndItem,
@@ -210,6 +211,8 @@ _ARGSW: dict[str, str] = {
     "XE": "frty",
     "TC": "fl",
     "MERGEFIELD": "bf",
+    "ADDRESSBLOCK": "cdefl",
+    "GREETINGLINE": "efl",
     "HYPERLINK": "lot",
     "SYMBOL": "fs",
     "INCLUDEPICTURE": "c",
@@ -669,6 +672,8 @@ _EVALUABLE_FIELD_TYPES: frozenset[str] = frozenset(
         "MERGEFIELD",
         "MERGEREC",
         "MERGESEQ",
+        "ADDRESSBLOCK",
+        "GREETINGLINE",
     }
 )
 
@@ -938,6 +943,11 @@ def evaluate_field(
         field_name = f.args[0] if f.args else "Field"
         clean_name = field_name.replace("_", " ")
         return fmt(f"«{clean_name}»")
+    if t in ("ADDRESSBLOCK", "GREETINGLINE"):
+        engine = getattr(doc, "mailmerge_engine", None)
+        if engine is not None:
+            return engine.evaluate_merge_instruction(instr)
+        return "«AddressBlock»" if t == "ADDRESSBLOCK" else "«GreetingLine»"
     if t in ("MERGEREC", "MERGESEQ"):
         engine = getattr(doc, "mailmerge_engine", None)
         if engine is not None:
@@ -966,6 +976,19 @@ def insert_field(
         FieldEndItem(r_pr=r_pr),
     ]
     p.runs[idx:idx] = items
+
+
+def field_result_runs(text: str, r_pr: RunProperties | None) -> list[RunItem]:
+    """Result runs for field text; each ``\\n`` becomes a line break (ADDRESSBLOCK)."""
+    import copy
+
+    out: list[RunItem] = []
+    for k, line in enumerate(text.split("\n")):
+        if k:
+            out.append(BreakItem("line", r_pr=copy.deepcopy(r_pr)))
+        if line or k == 0:
+            out.append(TextItem(text=line, r_pr=copy.deepcopy(r_pr) if k else r_pr))
+    return out
 
 
 def update_fields(
@@ -1057,16 +1080,18 @@ def update_fields(
                     end_repl = i
 
                     old_text = "".join(
-                        getattr(run, "text", "")
+                        getattr(run, "text", "") if isinstance(run, TextItem) else "\n"
                         for run in p.runs[start_repl:end_repl]
                         if isinstance(run, TextItem)
+                        or (isinstance(run, BreakItem) and run.break_type == "line")
                     )
                     if old_text != eval_res:
                         changed = True
                         res_r_pr = field_result_r_pr(p.runs, start_repl, end_repl, fb_item.r_pr)
-                        p.runs[start_repl:end_repl] = [TextItem(text=eval_res, r_pr=res_r_pr)]
+                        new_runs = field_result_runs(eval_res, res_r_pr)
+                        p.runs[start_repl:end_repl] = new_runs
                         # Recalculate i; all outer entries on fstack have indices < fb_idx
-                        i = start_repl + 1
+                        i = start_repl + len(new_runs)
                 i += 1
 
     return changed
