@@ -16,6 +16,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     XML_DECL,
     escape_xml,
     fill_to_xml,
+    hf_ext_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
@@ -348,6 +349,7 @@ def slide_to_xml(
     clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
     trans_xml = transition_to_xml(slide.transition)
     timing_xml = timing_to_xml(slide, resolved_ids)
+    hf_ext = hf_ext_to_xml(getattr(slide, "hf", None))
 
     attrs = [
         f'xmlns:a="{NS_A}"',
@@ -359,7 +361,7 @@ def slide_to_xml(
     if slide.hide_master:
         attrs.append('showMasterSp="0"')
 
-    raw_xml = f"<p:sld {' '.join(attrs)}>{c_sld}{clr_map}{trans_xml}{timing_xml}</p:sld>"
+    raw_xml = f"<p:sld {' '.join(attrs)}>{c_sld}{clr_map}{trans_xml}{timing_xml}{hf_ext}</p:sld>"
     elem = ET.fromstring(raw_xml)
     enforce_schema_order(elem, "slide")
 

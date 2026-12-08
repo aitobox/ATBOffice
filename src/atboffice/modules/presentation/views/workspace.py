@@ -295,10 +295,42 @@ def build_master_slide(
         fr = {"type": ptype, "x": r[0], "y": r[1], "w": r[2], "h": r[3]}
         s = make_placeholder(fr, design)
         s.id = f"mph-{ptype}"
-        paras = [
-            Paragraph(level=i if ptype == "body" else 0, runs=[TextRun(text=t)])
-            for i, t in enumerate(text_paras)
-        ]
+        bucket = (getattr(design, "text_styles", None) or {}).get(ptype)
+        paras: list[Paragraph] = []
+        for i, t in enumerate(text_paras):
+            lvl = i if ptype == "body" else 0
+            raw_ov: Any = None
+            if isinstance(bucket, dict):
+                raw_ov = bucket.get(str(lvl)) or bucket.get(lvl)
+            elif isinstance(bucket, list) and lvl < len(bucket):
+                raw_ov = bucket[lvl]
+            ov: dict[str, Any] = {}
+            if isinstance(raw_ov, dict):
+                ov = raw_ov
+            elif raw_ov is not None:
+                r_pr = getattr(raw_ov, "r_pr", None) or {}
+                ov = {
+                    "algn": getattr(raw_ov, "algn", None),
+                    "font": r_pr.get("font"),
+                    "size": r_pr.get("sz"),
+                    "color": r_pr.get("color"),
+                    "bold": r_pr.get("b"),
+                    "italic": r_pr.get("i"),
+                }
+            props: dict[str, Any] = {}
+            if ov.get("algn"):
+                props["algn"] = ov["algn"]
+            if isinstance(ov.get("bu"), dict):
+                props["bu"] = dict(ov["bu"])
+            run = TextRun(
+                text=t,
+                font=ov.get("font"),
+                size=float(ov["size"]) if ov.get("size") is not None else None,
+                color=ov.get("color"),
+                bold=bool(ov["bold"]) if ov.get("bold") is not None else None,
+                italic=bool(ov["italic"]) if ov.get("italic") is not None else None,
+            )
+            paras.append(Paragraph(level=lvl, props=props, runs=[run]))
         s.text = TextBody(
             anchor="ctr" if ptype in ("title", "ctrTitle") else "t",
             paragraphs=paras,
@@ -340,6 +372,7 @@ def build_master_slide(
         layout="title" if title_kind else "text",
         design_id=design.id,
         shapes=shapes,
+        bg=copy.deepcopy(design.title_bg if (title_kind and design.title_bg) else design.bg),
     )
     setattr(ms, "is_master", True)
     setattr(ms, "master_kind", master_kind)
@@ -364,7 +397,8 @@ def sync_master_slide(presentation: Presentation, master_slide: Slide) -> None:
     else:
         design.decorations = decos
 
-    # Update placeholder positions
+    # Update placeholder positions and master text styles
+    text_styles = dict(getattr(design, "text_styles", None) or {})
     for s in master_slide.shapes:
         if not str(s.id).startswith("mph-"):
             continue
@@ -375,13 +409,67 @@ def sync_master_slide(presentation: Presentation, master_slide: Slide) -> None:
             round(s.w, 2),
             round(s.h, 2),
         )
+        if s.text and s.text.paragraphs:
+            existing_bucket = text_styles.get(ptype)
+            if isinstance(existing_bucket, list):
+                for idx_p, para in enumerate(s.text.paragraphs):
+                    lvl = getattr(para, "level", idx_p)
+                    if 0 <= lvl < len(existing_bucket):
+                        tgt = existing_bucket[lvl]
+                        if para.props.get("algn"):
+                            if isinstance(tgt, dict):
+                                tgt["algn"] = para.props["algn"]
+                            else:
+                                tgt.algn = para.props["algn"]
+                        if para.runs:
+                            r0 = para.runs[0]
+                            r_pr = tgt if isinstance(tgt, dict) else getattr(tgt, "r_pr", None)
+                            if isinstance(r_pr, dict):
+                                if r0.font:
+                                    r_pr["font"] = r0.font
+                                if r0.size is not None:
+                                    r_pr["sz" if not isinstance(tgt, dict) else "size"] = float(
+                                        r0.size
+                                    )
+                                if r0.color:
+                                    r_pr["color"] = r0.color
+            else:
+                lvl_styles: dict[str, dict[str, Any]] = dict(existing_bucket or {})
+                for idx_p, para in enumerate(s.text.paragraphs):
+                    lvl_key = str(getattr(para, "level", idx_p))
+                    entry: dict[str, Any] = dict(lvl_styles.get(lvl_key) or {})
+                    if para.props.get("algn"):
+                        entry["algn"] = para.props["algn"]
+                    if isinstance(para.props.get("bu"), dict):
+                        entry["bu"] = dict(para.props["bu"])
+                    if para.runs:
+                        r0 = para.runs[0]
+                        if r0.font:
+                            entry["font"] = r0.font
+                        if r0.size is not None:
+                            entry["size"] = float(r0.size)
+                        if r0.color:
+                            entry["color"] = r0.color
+                        if r0.bold is not None:
+                            entry["bold"] = bool(r0.bold)
+                        if r0.italic is not None:
+                            entry["italic"] = bool(r0.italic)
+                    if entry:
+                        lvl_styles[lvl_key] = entry
+                if lvl_styles:
+                    text_styles[ptype] = lvl_styles
+                    if ptype in ("dt", "ftr", "sldNum") and "0" in lvl_styles:
+                        design.footer_style = dict(lvl_styles["0"])
+    if text_styles:
+        design.text_styles = text_styles
 
-    # Update background
-    if hasattr(master_slide, "master_bg") and master_slide.master_bg:
+    # Update background (slide.bg takes priority if set interactively via BackgroundDialog)
+    edited_bg = getattr(master_slide, "bg", None) or getattr(master_slide, "master_bg", None)
+    if edited_bg:
         if title_kind:
-            design.title_bg = master_slide.master_bg
+            design.title_bg = copy.deepcopy(edited_bg)
         else:
-            design.bg = master_slide.master_bg
+            design.bg = copy.deepcopy(edited_bg)
 
 
 class MasterViewCloseBar(QFrame):

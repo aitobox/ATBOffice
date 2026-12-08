@@ -33,6 +33,7 @@ from atboffice.modules.presentation.io.writer_templates import (
     patch_notes_master_xml,
 )
 from atboffice.modules.presentation.io.xml_utils import (
+    ATB_HF_EXT_URI,
     CT_APP,
     CT_COMMENT_AUTHORS,
     CT_COMMENTS,
@@ -79,11 +80,13 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_VIDEO,
     XML_DECL,
     RelationshipBuilder,
+    hf_ext_to_xml,
     pt_to_emu,
 )
 from atboffice.modules.presentation.models.media_item import guess_media_content_type
 from atboffice.modules.presentation.models.presentation import (
     HandoutMasterSettings,
+    HeaderFooterSettings,
     NotesMasterSettings,
     Presentation,
 )
@@ -408,6 +411,7 @@ class PptxWriter:
             if handout_master_rid
             else ""
         )
+        pres_hf_ext = hf_ext_to_xml(self.pres.hf) if self.pres.hf != HeaderFooterSettings() else ""
         pres_xml_str = (
             f'<p:presentation xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}">'
             '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
@@ -417,6 +421,7 @@ class PptxWriter:
             f'<p:sldSz cx="{w_emu}" cy="{h_emu}"/>'
             '<p:notesSz cx="6858000" cy="9144000"/>'
             '<p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle>'
+            f"{pres_hf_ext}"
             "</p:presentation>"
         )
         elem = ET.fromstring(pres_xml_str)
@@ -1051,6 +1056,17 @@ class PptxWriter:
 
         for sid, rid in slide_id_entries:
             ET.SubElement(sld_id_lst, f"{{{NS_P}}}sldId", id=str(sid), **{f"{{{NS_R}}}id": rid})
+
+        ext_lst = pres_elem.find(f"{{{NS_P}}}extLst")
+        if ext_lst is not None:
+            for ext in list(ext_lst.findall(f"{{{NS_P}}}ext")):
+                if ext.get("uri") == ATB_HF_EXT_URI:
+                    ext_lst.remove(ext)
+        if self.pres.hf != HeaderFooterSettings():
+            if ext_lst is None:
+                ext_lst = ET.SubElement(pres_elem, f"{{{NS_P}}}extLst")
+            hf_frag = ET.fromstring(hf_ext_to_xml(self.pres.hf))[0]
+            ext_lst.append(hf_frag)
 
         enforce_schema_order(pres_elem, "presentation")
         final_pres_xml = f"{XML_DECL}{ET.tostring(pres_elem, encoding='unicode')}"

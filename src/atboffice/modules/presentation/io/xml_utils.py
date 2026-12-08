@@ -25,6 +25,7 @@ NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 NS_P188 = "http://schemas.microsoft.com/office/powerpoint/2018/8/main"
 NS_ATB = "http://schemas.atboffice.org/presentationml/2026/main"
 ATB_HANDOUT_EXT_URI = "{A7B0FF1C-4A2D-4B8E-9C1A-000000000001}"
+ATB_HF_EXT_URI = "{A7B0FF1C-4A2D-4B8E-9C1A-000000000002}"
 
 ET.register_namespace("p", NS_P)
 ET.register_namespace("a", NS_A)
@@ -454,3 +455,24 @@ def geometry_to_xml(shape: Any) -> str:
             "</a:custGeom>"
         )
     return f'<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>'
+
+
+def hf_ext_to_xml(hf: Any) -> str:
+    """Serialize HeaderFooterSettings into a <p:extLst><p:ext><atb:hf .../></p:ext></p:extLst>."""
+    if hf is None:
+        return ""
+    attrs = [
+        f'dt="{"1" if getattr(hf, "dt", False) else "0"}"',
+        f'dtAuto="{"1" if getattr(hf, "dt_auto", True) else "0"}"',
+        f'dtFmt="{escape_xml(str(getattr(hf, "dt_fmt", "datetime1") or "datetime1"))}"',
+        f'dtText="{escape_xml(str(getattr(hf, "dt_text", "") or ""))}"',
+        f'num="{"1" if getattr(hf, "num", False) else "0"}"',
+        f'ftr="{"1" if getattr(hf, "ftr", False) else "0"}"',
+        f'ftrText="{escape_xml(str(getattr(hf, "ftr_text", "") or ""))}"',
+        f'notOnTitle="{"1" if getattr(hf, "not_on_title", False) else "0"}"',
+    ]
+    return (
+        f'<p:extLst><p:ext uri="{ATB_HF_EXT_URI}">'
+        f'<atb:hf xmlns:atb="{NS_ATB}" {" ".join(attrs)}/>'
+        "</p:ext></p:extLst>"
+    )

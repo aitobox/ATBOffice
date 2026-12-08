@@ -1084,6 +1084,7 @@ class LecternCommands:
         dlg = HeaderFooterDialog(ws.presentation, ws.current_slide_index, parent=self.w)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh(message=safe_tr("已更新页眉和页脚"))
+            ws.content_edited.emit("hf")
 
     def open_transition_pane(self) -> None:
         dock = self.w.task_pane_dock
@@ -1126,6 +1127,14 @@ class LecternCommands:
             self.w.set_view_mode("master")
         return ws.master_view
 
+    def _active_master_design(self, mv: Any = None) -> Any:
+        mv = mv or (getattr(self.ws, "master_view", None) if self.ws else None)
+        if mv is not None and hasattr(mv, "_active_design"):
+            return mv._active_design()
+        return self.pres.get_design_for_slide(
+            self.ws.current_slide if self.ws and self.pres.slides else None
+        )
+
     def insert_slide_master(self) -> None:
         from atboffice.modules.presentation.models.designs import build_design
 
@@ -1133,7 +1142,7 @@ class LecternCommands:
         if mv is None:
             return
         pres = self.pres
-        base = pres.get_design_for_slide(self.ws.current_slide if pres.slides else None)
+        base = self._active_master_design(mv)
         new = build_design(getattr(base, "key", "default") or "default", pres.w, pres.h)
         n = len(pres.designs) + 1
         while f"design_{n}" in pres.designs:
@@ -1142,7 +1151,9 @@ class LecternCommands:
         new.name = safe_tr("自定义设计 {0}").format(n)
         pres.designs[new.id] = new
         self.w.set_modified(True)
+        mv.active_design_id = new.id
         mv.refresh_master_list()
+        mv.set_master_target(new.id, "slide")
         self.w.show_status_message(safe_tr("已插入新幻灯片母版"))
 
     def insert_title_master(self) -> None:
@@ -1156,7 +1167,7 @@ class LecternCommands:
         mv = self._master_view()
         if mv is None:
             return
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design(mv)
         if not self._require(
             design.title_decorations is not None or design.title_bg is not None,
             safe_tr("当前设计没有独立的标题母版"),
@@ -1167,7 +1178,7 @@ class LecternCommands:
         self.w.show_status_message(safe_tr("已删除标题母版"))
 
     def preserve_master(self) -> None:
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design()
         kept = set(self.pres.props.get("preserved_masters", []))
         if design.id in kept:
             kept.discard(design.id)
@@ -1184,13 +1195,16 @@ class LecternCommands:
         self.w.show_status_message(msg)
 
     def rename_master(self) -> None:
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design()
         name, ok = QInputDialog.getText(
             self.w, safe_tr("重命名母版"), safe_tr("母版名称(&M):"), text=design.name
         )
         name = name.strip()
         if ok and name and name != design.name:
             design.name = name
+            mv = getattr(self.ws, "master_view", None) if self.ws else None
+            if mv is not None:
+                mv.refresh_master_list()
             self.w.set_modified(True)
             self.w.show_status_message(safe_tr("母版已重命名为 {0}").format(name))
 

@@ -9,6 +9,7 @@ import datetime
 import uuid
 from typing import Any
 
+from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     ATB_HANDOUT_EXT_URI,
     NS_A,
@@ -16,7 +17,9 @@ from atboffice.modules.presentation.io.xml_utils import (
     NS_P,
     NS_R,
     XML_DECL,
+    color_to_xml,
     escape_xml,
+    fill_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.presentation import (
@@ -164,17 +167,77 @@ def build_slide_master_xml(
         "</p:sp>"
     )
 
+    decos_xml = "".join(
+        shape_to_xml(deco, id_resolver=lambda sid: str(sid), design=design)
+        for deco in getattr(design, "decorations", None) or []
+    )
+    bg_xml = ""
+    if getattr(design, "bg", None) is not None:
+        fill_inner = fill_to_xml(design.bg, design=design)
+        if fill_inner:
+            bg_xml = f"<p:bg><p:bgPr>{fill_inner}</p:bgPr></p:bg>"
+
+    def _style_lvl_xml(tag: str, bucket: Any, default_sz: int, default_algn: str) -> str:
+        if not bucket:
+            return (
+                f'<{tag}><a:lvl1pPr algn="{default_algn}">'
+                f'<a:defRPr sz="{default_sz}"/></a:lvl1pPr></{tag}>'
+            )
+        lvls: list[str] = []
+        for idx in range(1, 10):
+            if isinstance(bucket, dict):
+                raw = bucket.get(str(idx - 1)) or bucket.get(idx - 1)
+            elif isinstance(bucket, list) and (idx - 1) < len(bucket):
+                raw = bucket[idx - 1]
+            else:
+                raw = None
+            if raw is None and idx == 1:
+                raw = {}
+            if raw is None:
+                continue
+            if isinstance(raw, dict):
+                st = raw
+            else:
+                r_pr = getattr(raw, "r_pr", None) or {}
+                st = {
+                    "algn": getattr(raw, "algn", None),
+                    "font": r_pr.get("font"),
+                    "size": r_pr.get("sz"),
+                    "color": r_pr.get("color"),
+                    "bold": r_pr.get("b"),
+                    "italic": r_pr.get("i"),
+                }
+            algn = escape_xml(str(st.get("algn") or default_algn))
+            sz = int(round(float(st.get("size") or (default_sz / 100.0)) * 100))
+            b_attr = ' b="1"' if st.get("bold") else ""
+            i_attr = ' i="1"' if st.get("italic") else ""
+            clr_xml = (
+                f"<a:solidFill>{color_to_xml(st['color'], None, design)}</a:solidFill>"
+                if st.get("color")
+                else ""
+            )
+            font_xml = (
+                f'<a:latin typeface="{escape_xml(str(st["font"]))}"/>' if st.get("font") else ""
+            )
+            lvls.append(
+                f'<a:lvl{idx}pPr algn="{algn}">'
+                f'<a:defRPr sz="{sz}"{b_attr}{i_attr}>{clr_xml}{font_xml}</a:defRPr>'
+                f"</a:lvl{idx}pPr>"
+            )
+        return f"<{tag}>{''.join(lvls)}</{tag}>"
+
+    ts = getattr(design, "text_styles", None) or {}
     tx_styles = (
         "<p:txStyles>"
-        '<p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400" b="1"/></a:lvl1pPr></p:titleStyle>'
-        '<p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="3200"/></a:lvl1pPr></p:bodyStyle>'
-        '<p:otherStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"/></a:lvl1pPr></p:otherStyle>'
+        f"{_style_lvl_xml('p:titleStyle', ts.get('title'), 4400, 'ctr')}"
+        f"{_style_lvl_xml('p:bodyStyle', ts.get('body'), 3200, 'l')}"
+        f"{_style_lvl_xml('p:otherStyle', ts.get('other'), 1800, 'l')}"
         "</p:txStyles>"
     )
 
     root_xml = (
         f'<p:sldMaster xmlns:a="{NS_A}" xmlns:r="{NS_R}" xmlns:p="{NS_P}">'
-        f"<p:cSld><p:spTree>{grp_root}{title_ph}{body_ph}</p:spTree></p:cSld>"
+        f"<p:cSld>{bg_xml}<p:spTree>{grp_root}{title_ph}{body_ph}{decos_xml}</p:spTree></p:cSld>"
         f"{CLR_MAP}"
         f"{layout_lst}"
         f"{tx_styles}"

@@ -1747,13 +1747,19 @@ class LecternWindow(BaseOfficeWindow):
 
         # Wire layout, design & scheme application
         self.slide_layout_pane.layout_applied.connect(self._on_apply_slide_layout)
+        self.slide_layout_pane.reapply_master_requested.connect(self._on_reapply_master_layout)
+        self.slide_layout_pane.insert_slide_requested.connect(self._on_insert_slide_with_layout)
         self.slide_design_pane.apply_design_requested.connect(self._on_apply_design_template)
+        self.slide_design_pane.browse_design_requested.connect(self._on_browse_design_template)
         self.color_schemes_pane.apply_color_scheme_requested.connect(self._on_apply_color_scheme)
+        self.color_schemes_pane.edit_color_scheme_requested.connect(self._on_edit_color_scheme)
         self.animation_schemes_pane.apply_animation_scheme_requested.connect(
             self._on_apply_animation_scheme
         )
         self.animation_schemes_pane.play_requested.connect(self._on_play_slide_animation)
         self.animation_schemes_pane.slide_show_requested.connect(self.start_slideshow_current)
+        if hasattr(self, "presentation_view"):
+            self.presentation_view.presentation_loaded.connect(self._bind_presentation_to_panes)
 
         self.task_pane_dock.register_pane(
             "slide_layout",
@@ -1972,11 +1978,64 @@ class LecternWindow(BaseOfficeWindow):
         if hasattr(self, "research_pane"):
             self.research_pane.open_with_query(self._current_research_query(), service=service)
 
+    def _bind_presentation_to_panes(self, pres: Any) -> None:
+        """Keep all sidebar task panes pointed at the active Presentation instance."""
+        for attr in (
+            "slide_layout_pane",
+            "slide_design_pane",
+            "color_schemes_pane",
+            "animation_schemes_pane",
+            "smartart_pane",
+        ):
+            pane = getattr(self, attr, None)
+            if pane is not None and hasattr(pane, "presentation"):
+                pane.presentation = pres
+        if hasattr(self, "slide_design_pane") and self.slide_design_pane is not None:
+            self.slide_design_pane.refresh_used_designs()
+
     def _on_apply_slide_layout(self, layout_key: str) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
         if ws:
             ws.apply_layout(layout_key)
         self.show_status_message(safe_tr("已应用版式: {0}", layout_key))
+
+    def _on_reapply_master_layout(self, layout_key: str) -> None:
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws and getattr(ws, "current_slide", None) is not None:
+            ws.apply_layout(layout_key)
+            if getattr(ws, "scene", None) is not None:
+                ws.scene.load_slide(ws.current_slide)
+            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit("layout")
+            self.set_modified(True)
+        self.show_status_message(safe_tr("已重新应用母版样式"))
+
+    def _on_insert_slide_with_layout(self, layout_key: str) -> None:
+        pres = getattr(self.presentation_view, "presentation", None)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if pres is None:
+            return
+        new_slide = pres.add_slide(layout=layout_key)
+        self.presentation_view.load_slide(new_slide)
+        if ws is not None:
+            ws._refresh_thumbnails()
+            if hasattr(ws, "outline_editor"):
+                ws.outline_editor.reload(pres)
+            ws.content_edited.emit("slide")
+        self.set_modified(True)
+        self.show_status_message(safe_tr("已插入新幻灯片"))
+
+    def _refresh_after_design_change(self, kind: str = "design") -> None:
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws:
+            if getattr(ws, "scene", None) is not None and getattr(ws, "current_slide", None):
+                ws.scene.load_slide(ws.current_slide)
+            if hasattr(ws, "_refresh_thumbnails"):
+                ws._refresh_thumbnails()
+            elif hasattr(ws, "_refresh_current_thumbnail"):
+                ws._refresh_current_thumbnail()
+            ws.content_edited.emit(kind)
 
     def open_slide_layout_pane(self) -> None:
         """Open or activate the Slide Layout task pane."""
@@ -2004,15 +2063,67 @@ class LecternWindow(BaseOfficeWindow):
         curr = [ws.current_slide] if ws and getattr(ws, "current_slide", None) else pres.slides
         target_slides = pres.slides if apply_to_all else curr
         pres.apply_design(design_key, target_slides)
-        if ws:
-            if hasattr(ws, "render_current_slide"):
-                ws.render_current_slide()
-            elif hasattr(ws, "update"):
-                ws.update()
+        self._refresh_after_design_change("design")
         if hasattr(self, "slide_design_pane"):
             self.slide_design_pane.refresh_used_designs()
         self.show_status_message(safe_tr("已应用设计模板: {0}", design_key))
         self.set_modified(True)
+
+    def _on_browse_design_template(self) -> None:
+        import copy
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from atboffice.modules.presentation.io.pptx_reader import read_pptx
+
+        chosen, _ = QFileDialog.getOpenFileName(
+            self,
+            safe_tr("应用设计模板"),
+            "",
+            safe_tr("演示文稿和模板") + " (*.potx *.pptx)",
+        )
+        if not chosen:
+            return
+        pres = getattr(self.presentation_view, "presentation", None)
+        if pres is None:
+            return
+        try:
+            src_pres = read_pptx(chosen)
+        except Exception as exc:
+            QMessageBox.warning(self, safe_tr("设计模板"), str(exc))
+            return
+        src_design = next(iter(src_pres.designs.values()), None)
+        if src_design is None:
+            return
+        cloned = copy.deepcopy(src_design)
+        cloned.id = f"dsn_{Path(chosen).stem}"
+        pres.designs[cloned.id] = cloned
+        for s in pres.slides:
+            s.design_id = cloned.id
+        self._refresh_after_design_change("design")
+        self.set_modified(True)
+
+    @staticmethod
+    def _clone_design_if_shared(pres: Any, target_slides: list[Any], d_id: str) -> Any:
+        import copy
+        import uuid
+
+        d = pres.designs.get(d_id)
+        if d is None:
+            return None
+        target_ids = {id(s) for s in target_slides}
+        shared = any(
+            (getattr(s, "design_id", "") == d_id) and (id(s) not in target_ids) for s in pres.slides
+        )
+        if not shared:
+            return d
+        cloned = copy.deepcopy(d)
+        cloned.id = f"dsn_{uuid.uuid4().hex[:8]}"
+        pres.designs[cloned.id] = cloned
+        for s in target_slides:
+            if getattr(s, "design_id", "") == d_id:
+                s.design_id = cloned.id
+        return cloned
 
     def _on_apply_color_scheme(self, scheme: Any, apply_to_all: bool) -> None:
         import copy
@@ -2023,18 +2134,45 @@ class LecternWindow(BaseOfficeWindow):
             return
         curr = [ws.current_slide] if ws and getattr(ws, "current_slide", None) else pres.slides
         target_slides = pres.slides if apply_to_all else curr
+        touched_designs: dict[str, Any] = {}
         for s in target_slides:
             did = getattr(s, "design_id", None) or getattr(s, "design", None)
-            d = pres.designs.get(did) if hasattr(pres, "designs") else None
-            if d:
-                d.colors = copy.deepcopy(scheme)
-        if ws:
-            if hasattr(ws, "render_current_slide"):
-                ws.render_current_slide()
-            elif hasattr(ws, "update"):
-                ws.update()
+            if not did or did not in pres.designs:
+                continue
+            d = touched_designs.get(did)
+            if d is None:
+                d = (
+                    pres.designs[did]
+                    if apply_to_all
+                    else self._clone_design_if_shared(pres, target_slides, did)
+                )
+                if d is not None:
+                    touched_designs[did] = d
+                    d.colors = copy.deepcopy(scheme)
+        self._refresh_after_design_change("design")
         self.show_status_message(safe_tr("已应用配色方案"))
         self.set_modified(True)
+
+    def _on_edit_color_scheme(self) -> None:
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        if pres is None:
+            return
+        slide = ws.current_slide if ws and getattr(ws, "current_slide", None) else None
+        d = pres.get_design_for_slide(slide)
+        cur_col = QColor(getattr(d.colors, "accent1", "#2B579A"))
+        chosen = QColorDialog.getColor(cur_col, self, safe_tr("编辑强调色"))
+        if not chosen.isValid():
+            return
+        target_slides = [slide] if slide is not None else pres.slides
+        cloned = self._clone_design_if_shared(pres, target_slides, d.id)
+        if cloned is not None:
+            cloned.colors.accent1 = chosen.name().upper()
+            self._refresh_after_design_change("design")
+            self.set_modified(True)
 
     def _on_apply_animation_scheme(self, scheme_key: str, apply_to_all: bool) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
