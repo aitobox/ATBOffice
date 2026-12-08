@@ -344,6 +344,8 @@ class GridMenuMixin:
         if kind == "chart":
             act_chart_type = menu.addAction(safe_tr("图表类型(&Y)…"))
             act_chart_type.triggered.connect(lambda: self.open_chart_type_dialog(obj))
+            act_chart_src = menu.addAction(safe_tr("源数据(&S)..."))
+            act_chart_src.triggered.connect(lambda: self.open_chart_source_dialog(obj))
             act_chart_opts = menu.addAction(safe_tr("图表选项(&O)…"))
             act_chart_opts.triggered.connect(lambda: self.open_chart_options_dialog(obj))
             menu.addSeparator()

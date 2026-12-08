@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import (
     draw_marker,
     get_series_color,
+    smooth_path,
 )
 from atboffice.modules.presentation.chart.scale import scale
 
@@ -92,8 +93,12 @@ def draw_scatter_bubble(
             # Connect line if configured
             if s.line and s.line.get("type") != "none":
                 painter.setPen(QPen(col, 1.5))
-                for pi in range(len(pts) - 1):
-                    painter.drawLine(pts[pi], pts[pi + 1])
+                if s.smooth:
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawPath(smooth_path(pts))
+                else:
+                    for pi in range(len(pts) - 1):
+                        painter.drawLine(pts[pi], pts[pi + 1])
 
             sym = (s.marker.get("sym") if s.marker else None) or "circle"
             for pt in pts:

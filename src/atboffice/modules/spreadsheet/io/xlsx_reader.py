@@ -1025,6 +1025,10 @@ def _parse_worksheet(
 
     # 0. Sheet properties & Protection
     spr = _find_child(root, "sheetPr")
+    tab_rgb = _attr(_find_child(spr, "tabColor"), "rgb") if spr is not None else None
+    if tab_rgb and len(tab_rgb) >= 6:
+        sheet.extra["tab_color"] = "#" + tab_rgb[-6:].upper()
+        sheet.extra["tab_color_loaded"] = sheet.extra["tab_color"]
     if spr is not None:
         c_name = _attr(spr, "codeName")
         if c_name:
@@ -1040,6 +1044,28 @@ def _parse_worksheet(
         sheet.protection["attrs"] = dict(raw_sp)
         sheet.extra["protection"] = dict(raw_sp)
 
+    scs = _find_child(root, "scenarios")
+    if scs is not None:
+        scenarios = []
+        for sc in _find_children(scs, "scenario"):
+            values = {
+                (_attr(ic, "r") or ""): (_attr(ic, "val") or "")
+                for ic in _find_children(sc, "inputCells")
+                if _attr(ic, "r")
+            }
+            scenarios.append(
+                {
+                    "name": _attr(sc, "name") or "",
+                    "changing_cells": ",".join(values),
+                    "comment": _attr(sc, "comment") or "",
+                    "prevent_changes": (_attr(sc, "locked") or "0") in ("1", "true"),
+                    "hide": (_attr(sc, "hidden") or "0") in ("1", "true"),
+                    "values": values,
+                }
+            )
+        if scenarios:
+            sheet.extra["scenarios"] = scenarios
+
     af = _find_child(root, "autoFilter")
     if af is not None:
         sheet.extra["auto_filter_xml"] = ET.tostring(af, encoding="utf-8").decode("utf-8")
@@ -1054,6 +1080,7 @@ def _parse_worksheet(
                     c1=rg["c1"],
                     r2=rg["r2"],
                     c2=rg["c2"],
+                    cols=_filter_columns(af),
                 )
             else:
                 sheet.auto_filter = None
@@ -1203,6 +1230,9 @@ def _parse_worksheet(
 
             if _attr(row_el, "hidden") in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
+                saf = sheet.auto_filter
+                if saf is not None and saf.cols and saf.r1 < curr_r <= saf.r2:
+                    saf.filtered_rows.add(curr_r)  # hidden by the saved filter
 
             row_outline_str = _attr(row_el, "outlineLevel")
             if row_outline_str:
@@ -1732,6 +1762,13 @@ def _parse_worksheet_drawings(
                                         chart_bytes, worksheet_defaults=True
                                     )
                                     chart_dict = parsed_chart.to_dict()
+                                    from atboffice.modules.spreadsheet.tools.chart_builder import (
+                                        source_from_chart_xml,
+                                    )
+
+                                    source = source_from_chart_xml(chart_bytes, parsed_chart.kind)
+                                    if source is not None:
+                                        chart_dict["source"] = source
                                 except Exception:
                                     logger.warning("Failed to parse chart XML %s", chart_target)
 
@@ -1748,6 +1785,41 @@ def _parse_worksheet_drawings(
                 anchor_resolved=anchor_resolved,
             )
             sheet.drawings.append(obj)
+
+
+def _filter_columns(af: ET.Element) -> dict[int, Any]:
+    """``<filterColumn>`` criteria of an ``<autoFilter>`` as ColumnFilter objects."""
+    from atboffice.modules.spreadsheet.models.filter_model import ColumnFilter
+
+    cols: dict[int, Any] = {}
+    for fc in _find_children(af, "filterColumn"):
+        try:
+            col = int(_attr(fc, "colId") or "0")
+        except ValueError:
+            continue
+        crit = ColumnFilter()
+        filters = _find_child(fc, "filters")
+        if filters is not None:
+            crit.values = {_attr(f, "val") or "" for f in _find_children(filters, "filter")}
+            crit.blank = (_attr(filters, "blank") or "0") in ("1", "true")
+        custom = _find_child(fc, "customFilters")
+        if custom is not None:
+            crit.custom_list = [
+                (_attr(cf, "operator") or "equal", _attr(cf, "val") or "")
+                for cf in _find_children(custom, "customFilter")
+            ]
+            crit.custom_and = (_attr(custom, "and") or "0") in ("1", "true")
+        top = _find_child(fc, "top10")
+        if top is not None:
+            crit.top10_top = (_attr(top, "top") or "1") in ("1", "true")
+            crit.top10_percent = (_attr(top, "percent") or "0") in ("1", "true")
+            try:
+                crit.top10_val = int(float(_attr(top, "val") or "10"))
+            except ValueError:
+                crit.top10_val = 10
+        if crit.has_criteria():
+            cols[col] = crit
+    return cols
 
 
 def _strip_author_prefix(text: str, author: str) -> str:
@@ -2297,4 +2369,7 @@ def read_xlsx(
 
         wb.dirty = False
 
+    from atboffice.modules.spreadsheet.models.defined_names import apply_print_names
+
+    apply_print_names(wb)
     return wb

@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetrics,
     QFontMetricsF,
     QLinearGradient,
     QPainter,
@@ -68,7 +69,42 @@ class GridPaintMixin:
             if painter.isActive():
                 painter.end()
 
+    def _paint_dv_input_message(
+        self, painter: QPainter, dv: Any, ax: int, ay: int, aw: int, ah: int
+    ) -> None:
+        """Data Validation Input Message: a note box under the active cell."""
+        pal = self.palette()
+        font = QFont(self.font())
+        bold = QFont(font)
+        bold.setBold(True)
+        fm, bfm = QFontMetrics(font), QFontMetrics(bold)
+        lines = [ln for ln in str(dv.input_message or "").split("\n")]
+        width = max(
+            [bfm.horizontalAdvance(dv.input_title or "")]
+            + [fm.horizontalAdvance(ln) for ln in lines]
+            + [60]
+        )
+        width = min(width + 12, 320)
+        height = (bfm.height() if dv.input_title else 0) + fm.height() * len(lines) + 10
+        box = QRect(ax + aw // 2, ay + ah + 4, width, height)
+        painter.save()
+        painter.setPen(QPen(pal.color(pal.ColorRole.ToolTipText), 1))
+        painter.setBrush(pal.color(pal.ColorRole.ToolTipBase))
+        painter.drawRect(box)
+        y = box.top() + 4
+        if dv.input_title:
+            painter.setFont(bold)
+            painter.drawText(QRect(box.left() + 6, y, width - 8, bfm.height()), 0, dv.input_title)
+            y += bfm.height()
+        painter.setFont(font)
+        for ln in lines:
+            painter.drawText(QRect(box.left() + 6, y, width - 8, fm.height()), 0, ln)
+            y += fm.height()
+        painter.restore()
+
     def _render_paint_event(self, painter: QPainter, event: QPaintEvent) -> None:
+        # Set again below only when the active cell's list arrow is on screen.
+        self._dv_dropdown_rect = None
         # Header sizes follow the visible rows (wider when row numbers gain a digit).
         self.update_header_dimensions()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
@@ -415,6 +451,10 @@ class GridPaintMixin:
             ay = self.col_header_height + self.geometry_mapper.row_pos(ar) - psy
             aw = self.geometry_mapper.col_size(ac)
             ah = self.geometry_mapper.row_size(ar)
+            m = self.merge_rect(ar, ac)
+            if m is not None:  # the active cell of a merge outlines the whole merge
+                aw = self.geometry_mapper.col_pos(m[3] + 1) - self.geometry_mapper.col_pos(m[1])
+                ah = self.geometry_mapper.row_pos(m[2] + 1) - self.geometry_mapper.row_pos(m[0])
 
             painter.setPen(QPen(self.COLOR_ACTIVE_BORDER, 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -444,8 +484,13 @@ class GridPaintMixin:
                 painter.drawLine(mx - 3, my - 1, mx + 3, my - 1)
                 painter.drawLine(mx - 2, my, mx + 2, my)
                 painter.drawLine(mx - 1, my + 1, mx + 1, my + 1)
-            else:
-                self._dv_dropdown_rect = None
+            if (
+                active_dv is not None
+                and active_dv.show_input_message
+                and (active_dv.input_title or active_dv.input_message)
+                and not (self.editor_controller is not None and self.editor_controller.is_active)
+            ):
+                self._paint_dv_input_message(painter, active_dv, ax, ay, aw, ah)
         painter.restore()
 
         # 5.5 Draw Reference Highlights (if in formula editing / point mode)
@@ -872,6 +917,8 @@ class GridPaintMixin:
             items.append((mr1, mc1, anchor_cell, m, QRect(mx, my, mw, mh), cf_res))
 
         has_tables = bool(getattr(self.model, "tables", None))
+        # (r1, c1, r2, c2) of every conditional format: blank cells there are painted too.
+        cf_rects = [rg for cf in self.model.conditional_formats for rg in cf.ranges]
         for r in range(pr_start, pr_end + 1):
             row_h = self.geometry_mapper.row_size(r)
             if row_h <= 0:
@@ -887,6 +934,9 @@ class GridPaintMixin:
                     cell is None
                     and not (has_tables and self.model.table_at(r, c))
                     and self._default_fill_at(r, c) is None
+                    and not (
+                        cf_rects and any(a <= r <= b2 and b <= c <= d for a, b, b2, d in cf_rects)
+                    )
                 ):
                     continue
                 col_w = self.geometry_mapper.col_size(c)
@@ -909,7 +959,9 @@ class GridPaintMixin:
 
     def _cell_format_overlay(self, r: int, c: int, cell: CellData | None) -> Any:
         """Conditional format result with the Excel table style folded underneath."""
-        cf_res = evaluate_cf_for_cell(self.model, r, c) if cell is not None else None
+        # Blank cells take conditional formats too (e.g. "cell value = 0", blanks rules).
+        has_cf = cell is not None or bool(self.model.conditional_formats)
+        cf_res = evaluate_cf_for_cell(self.model, r, c) if has_cf else None
         return overlay_table_style(
             cf_res,
             table_style_at(self.model, r, c),
@@ -1064,23 +1116,15 @@ class GridPaintMixin:
         col_w = item_rect.width()
         row_h = item_rect.height()
 
+        x1, y1, x2, y2 = col_x, row_y, col_x + col_w, row_y + row_h
         painter.save()
-        if b_top and b_top.style != "none":
-            col = QColor(b_top.color) if b_top.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_top.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y, col_x + col_w, row_y)
-        if b_bottom and b_bottom.style != "none":
-            col = QColor(b_bottom.color) if b_bottom.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_bottom.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y + row_h, col_x + col_w, row_y + row_h)
-        if b_left and b_left.style != "none":
-            col = QColor(b_left.color) if b_left.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_left.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x, row_y, col_x, row_y + row_h)
-        if b_right and b_right.style != "none":
-            col = QColor(b_right.color) if b_right.color else Qt.GlobalColor.black
-            painter.setPen(QPen(col, 2 if b_right.style in ("medium", "thick") else 1))
-            painter.drawLine(col_x + col_w, row_y, col_x + col_w, row_y + row_h)
+        _draw_border_line(painter, b_top, x1, y1, x2, y1, True)
+        _draw_border_line(painter, b_bottom, x1, y2, x2, y2, True)
+        _draw_border_line(painter, b_left, x1, y1, x1, y2, False)
+        _draw_border_line(painter, b_right, x2, y1, x2, y2, False)
+        if cell is not None:
+            _draw_border_line(painter, cell.border_diag_down, x1, y1, x2, y2, None)
+            _draw_border_line(painter, cell.border_diag_up, x1, y2, x2, y1, None)
         painter.restore()
 
     def _paint_cell_item_text(
@@ -1177,6 +1221,13 @@ class GridPaintMixin:
         font.setBold(is_bold)
         font.setItalic(is_italic)
         font.setUnderline(cell.underline)
+        font.setStrikeOut(bool(cell.strike))
+        # Superscript / subscript: smaller text raised or lowered by a third.
+        vert_shift = 0.0
+        if cell.vert_align in ("superscript", "subscript") and font.pointSizeF() > 0:
+            full = font.pointSizeF()
+            font.setPointSizeF(max(1.0, full * 0.65))
+            vert_shift = full * (-0.33 if cell.vert_align == "superscript" else 0.25)
         cell_fm = self._fm(font)
 
         fmt_res = self._format_cell_for_paint(cell, disp_val, cell_fm, col_w)
@@ -1311,7 +1362,7 @@ class GridPaintMixin:
             painter.drawText(scaled_rect, align_flag, text)
             painter.restore()
         else:
-            painter.drawText(text_rect, align_flag, text)
+            painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
 
     def _paint_offscreen_overflow(
@@ -1556,3 +1607,46 @@ class GridPaintMixin:
                 curr_x += run_w
 
         painter.restore()
+
+
+# Excel border style -> (pen width, Qt pen style)
+_BORDER_PENS: dict[str, tuple[float, Qt.PenStyle]] = {
+    "thin": (1, Qt.PenStyle.SolidLine),
+    "hair": (1, Qt.PenStyle.DotLine),
+    "dotted": (1, Qt.PenStyle.DotLine),
+    "dashed": (1, Qt.PenStyle.DashLine),
+    "dashDot": (1, Qt.PenStyle.DashDotLine),
+    "dashDotDot": (1, Qt.PenStyle.DashDotDotLine),
+    "medium": (2, Qt.PenStyle.SolidLine),
+    "mediumDashed": (2, Qt.PenStyle.DashLine),
+    "mediumDashDot": (2, Qt.PenStyle.DashDotLine),
+    "mediumDashDotDot": (2, Qt.PenStyle.DashDotDotLine),
+    "slantDashDot": (2, Qt.PenStyle.DashDotLine),
+    "thick": (3, Qt.PenStyle.SolidLine),
+}
+
+
+def _draw_border_line(
+    painter: QPainter,
+    border: Any,
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    horizontal: bool | None,
+) -> None:
+    """One cell edge in its Excel line style; ``double`` draws two thin lines."""
+    if border is None or not border.style or border.style == "none":
+        return
+    col = QColor(border.color) if border.color else QColor(Qt.GlobalColor.black)
+    if border.style == "double" and horizontal is not None:
+        painter.setPen(QPen(col, 1))
+        dx, dy = (0, 1) if horizontal else (1, 0)
+        painter.drawLine(x1 - dx, y1 - dy, x2 - dx, y2 - dy)
+        painter.drawLine(x1 + dx, y1 + dy, x2 + dx, y2 + dy)
+        return
+    width, style = _BORDER_PENS.get(border.style, (1, Qt.PenStyle.SolidLine))
+    pen = QPen(col, width)
+    pen.setStyle(style)
+    painter.setPen(pen)
+    painter.drawLine(x1, y1, x2, y2)

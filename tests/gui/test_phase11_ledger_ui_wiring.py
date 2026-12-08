@@ -473,7 +473,10 @@ def test_header_footer_and_autoformat(win: LedgerWindow) -> None:
 
     with patch.object(ledger_commands.HeaderFooterDialog, "exec", fake_exec):
         win.action_registry.trigger_action("headerFooter")
-    assert win.spreadsheet_view.model.extra["header_footer"]["header"] == "Quarterly"
+    from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+    # #531: the header/footer is the page setup's centre section.
+    assert get_print_setup(win.spreadsheet_view.model).header == "&CQuarterly"
 
     sheet = win.spreadsheet_view.model
     _sales_sheet(sheet)

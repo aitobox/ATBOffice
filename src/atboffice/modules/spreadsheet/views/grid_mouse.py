@@ -485,7 +485,7 @@ class GridMouseMixin:
             self.viewport().update()
 
         elif hit.zone == HitZone.FILTER_BUTTON and hit.col is not None:
-            self._open_filter_dropdown(hit.col)
+            self._open_filter_dropdown(hit.col, hit.row)
             return
 
         elif (
@@ -520,10 +520,13 @@ class GridMouseMixin:
             if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
                 self.selection.add_range(SelectionRange(hit.row, hit.col, hit.row, hit.col))
             elif modifiers & Qt.KeyboardModifier.ShiftModifier:
-                self.selection.extend_to(hit.row, hit.col)
+                self.extend_selection_to(hit.row, hit.col)
             else:
-                self.selection.select_cell(hit.row, hit.col)
-            self.cell_selected.emit(hit.row, hit.col)
+                self.select_at(hit.row, hit.col)
+                # A plain click on a hyperlink follows it on release (not after a drag).
+                if self.link_at(hit.row, hit.col) is not None:
+                    self._link_press = (hit.row, hit.col)
+            self.cell_selected.emit(*self.selection.active_cell)
             self.pivot_selection_changed.emit(self.pivot_table_at(hit.row, hit.col))
             self.reveal(hit.row, hit.col)
             self.viewport().update()
@@ -735,7 +738,7 @@ class GridMouseMixin:
                     self.viewport().update()
                     return
 
-                self.selection.extend_to(hit.row, hit.col)
+                self.extend_selection_to(hit.row, hit.col)
                 self.reveal(hit.row, hit.col)
                 self.viewport().update()
 
@@ -828,6 +831,17 @@ class GridMouseMixin:
             event.accept()
             return
         self._stop_auto_scroll()
+        link_press = getattr(self, "_link_press", None)
+        self._link_press = None
+        if link_press is not None and event.button() == Qt.MouseButton.LeftButton:
+            pr = self.selection.primary_range
+            rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+            block = self.merge_rect(*link_press) or (*link_press, *link_press)
+            if rect == tuple(block):
+                self._drag_mode = HitZone.NONE
+                self.open_hyperlink(*link_press)
+                event.accept()
+                return
         if self._drag_mode == HitZone.FILL_HANDLE:
             QToolTip.hideText()
             if (
@@ -869,6 +883,7 @@ class GridMouseMixin:
                     for (r, c) in affected_coords
                 }
                 before_sel = self.selection.snapshot()
+                before_merges = list(self.model.merges)
 
                 AutoFillEngine.auto_fill(
                     self.model,
@@ -887,6 +902,7 @@ class GridMouseMixin:
                     for (r, c) in affected_coords
                 }
                 after_sel = self.selection.snapshot()
+                after_merges = list(self.model.merges)
 
                 self._record_entry(
                     {
@@ -894,6 +910,8 @@ class GridMouseMixin:
                         "affected_coords": affected_coords,
                         "before_delta_cells": before_delta,
                         "after_delta_cells": after_delta,
+                        "before_merges": before_merges,
+                        "after_merges": after_merges,
                         "before_sel": before_sel,
                         "after_sel": after_sel,
                     }

@@ -288,6 +288,8 @@ class Table:
     part: str | None = None
     # Resolved ``TableStyleSpec`` (see ``table_style.py``); None = no visible style.
     spec: Any = None
+    # Header-row AutoFilter of the table (criteria per column), created on first use.
+    auto_filter: Any = None
 
     @property
     def has_header(self) -> bool:

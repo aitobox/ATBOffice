@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ from atboffice.ui.shell.ledger_toolbars import (
     retranslate_ledger_toolbars,
 )
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+
+logger = logging.getLogger(__name__)
 
 
 class LedgerWindow(
@@ -392,6 +395,7 @@ class LedgerWindow(
         self.action_registry.set_handler("insertChart", self.open_chart_wizard)
         self.action_registry.set_handler("insert_chart", self.open_chart_wizard)
         self.action_registry.set_handler("textToColumns", self.open_text_to_columns_wizard)
+        self.action_registry.set_handler("removeDuplicates", self.remove_duplicates)
         self.action_registry.set_handler("data_text_to_columns", self.open_text_to_columns_wizard)
         self.action_registry.set_handler("subtotals", self.open_subtotal_dialog)
         self.action_registry.set_handler("data_subtotals", self.open_subtotal_dialog)
@@ -441,7 +445,14 @@ class LedgerWindow(
             self.spreadsheet_view.model, self.spreadsheet_view.selection
         )
         self._sync_formatting_toolbar_states()
-        self.update_context_toolbars({})
+        sheet = self.spreadsheet_view.model
+        r, c = self.spreadsheet_view.selection.active_cell
+        af = getattr(sheet, "auto_filter", None)
+        in_table = sheet.table_at(r, c) is not None or (
+            af is not None and af.r1 <= r <= af.r2 and af.c1 <= c <= af.c2
+        )
+        self.update_context_toolbars({"in_table": in_table})
+        self.action_registry.set_checked("totalRow", self._total_row_active)
 
     @property
     def workbook(self) -> Any:
@@ -860,16 +871,69 @@ class LedgerWindow(
         """Open Excel 2003 classic Ledger Options dialog."""
         from atboffice.modules.spreadsheet.dialogs.options_dialog import LedgerOptionsDialog
 
-        dlg = LedgerOptionsDialog(parent=self)
-        dlg.exec()
+        dlg = LedgerOptionsDialog(initial_options=self.ledger_options(), parent=self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        opts = dlg.get_options()
+        import json
+
+        from atboffice.core.settings import get_app_settings
+
+        get_app_settings().set_value("ledger/options", json.dumps(opts))
+        self.apply_ledger_options(opts)
+
+    def ledger_options(self) -> dict[str, Any]:
+        """Tools > Options as last saved, with the window's current view state."""
+        import json
+
+        from atboffice.core.settings import get_app_settings
+
+        try:
+            saved = json.loads(get_app_settings().get_value("ledger/options", "") or "{}")
+        except (TypeError, ValueError):
+            logger.exception("Unreadable Ledger options; using defaults")
+            saved = {}
+        view = self.spreadsheet_view
+        saved.update(
+            {
+                "show_formula_bar": view.formula_bar.isVisibleTo(self) or not self.isVisible(),
+                "show_status_bar": self.statusBar().isVisibleTo(self) or not self.isVisible(),
+                "show_gridlines": bool(getattr(view.grid, "show_grid_lines", True)),
+                "show_tabs": not view.sheet_tab_bar.isHidden(),
+            }
+        )
+        return saved
+
+    def apply_ledger_options(self, opts: dict[str, Any]) -> None:
+        """Apply the View options of Tools > Options to this window."""
+        view = self.spreadsheet_view
+        view.formula_bar.setVisible(bool(opts.get("show_formula_bar", True)))
+        self.statusBar().setVisible(bool(opts.get("show_status_bar", True)))
+        view.sheet_tab_bar.setVisible(bool(opts.get("show_tabs", True)))
+        # Gridlines are a setting of the active sheet (saved as showGridLines).
+        vs = getattr(view.model, "view_state", None)
+        show = bool(opts.get("show_gridlines", True))
+        if vs is not None and vs.show_grid_lines != show:
+            vs.show_grid_lines = show
+            view.model.dirty = True
+            self.set_modified(True)
+        view.grid.viewport().update()
 
     def print_workbook(self) -> None:
-        """Print current workbook sheets."""
-        self.print_document()
+        """File > Print > Entire workbook: every sheet, in tab order, as one job."""
+        self._print_all_sheets = True
+        try:
+            self.print_document()
+        finally:
+            self._print_all_sheets = False
 
     def print_preview(self, printer: QPrinter | None = None) -> bool:
-        """Open print preview window."""
-        return super().print_preview(printer)
+        """Open print preview window (margin guides are drawn only here)."""
+        self._in_print_preview = True
+        try:
+            return super().print_preview(printer)
+        finally:
+            self._in_print_preview = False
 
     def render_to_printer(
         self,
@@ -884,22 +948,53 @@ class LedgerWindow(
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         grid = self.spreadsheet_view.grid
-        sheet = grid.model
-        setup = dataclasses.replace(get_print_setup(sheet))
-        if repeat_header_rows:
-            setup.title_rows = (0, repeat_header_rows - 1)
-        if show_gridlines is not None:
-            setup.gridlines = show_gridlines
         path = self.current_file_path
-        render_sheet(
-            printer,
-            grid,
-            sheet,
-            setup,
-            file_name=path.name if path else self.default_doc_name,
-            file_path=str(path) if path else "",
-            show_margins=bool(getattr(self, "_preview_show_margins", False)),
+        # Margin guides belong to Print Preview only, never to paper or PDF.
+        show_margins = bool(getattr(self, "_in_print_preview", False)) and bool(
+            getattr(self, "_preview_show_margins", False)
         )
+
+        def setup_for(sheet: Any) -> Any:
+            setup = dataclasses.replace(get_print_setup(sheet))
+            if repeat_header_rows:
+                setup.title_rows = (0, repeat_header_rows - 1)
+            if show_gridlines is not None:
+                setup.gridlines = show_gridlines
+            return setup
+
+        kwargs = {
+            "file_name": path.name if path else self.default_doc_name,
+            "file_path": str(path) if path else "",
+            "show_margins": show_margins,
+        }
+        wb = self.spreadsheet_view.workbook
+        if not getattr(self, "_print_all_sheets", False) or wb is None or len(wb.sheets) < 2:
+            render_sheet(printer, grid, grid.model, setup_for(grid.model), **kwargs)
+            return
+
+        from atboffice.modules.spreadsheet.printing.render import (
+            begin_points_painter,
+            configure_page,
+        )
+
+        active = wb.active_sheet_index
+        configure_page(printer, *setup_for(wb.sheets[0]).paper_size())
+        painter = begin_points_painter(printer)
+        try:
+            for idx, sheet in enumerate(list(wb.sheets)):
+                wb.set_active_sheet_index(idx)  # the grid paints the active sheet
+                render_sheet(
+                    printer,
+                    grid,
+                    sheet,
+                    setup_for(sheet),
+                    painter=painter,
+                    first_on_new_page=idx > 0,
+                    **kwargs,
+                )
+        finally:
+            painter.end()
+            wb.set_active_sheet_index(active)
 
     def open_page_setup(self) -> bool:
         """File > Page Setup for the active sheet; returns True when settings changed."""

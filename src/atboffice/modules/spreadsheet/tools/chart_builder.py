@@ -10,32 +10,70 @@ the ``ChartData`` dictionary that ``ObjectLayerWidget`` renders through
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from atboffice.modules.presentation.chart.model import CH_PALETTE
 from atboffice.modules.spreadsheet.calc.references import parse_range
+
+logger = logging.getLogger(__name__)
 
 # (wizard type id, wizard subtype id) -> ChartData.kind
 _KIND_MAP: dict[str, str] = {
     "column": "col",
     "column/stacked": "colStacked",
     "column/percent_stacked": "colPct",
+    "column/3d_clustered": "col",
     "bar": "bar",
     "bar/stacked_bar": "barStacked",
     "bar/percent_stacked_bar": "barPct",
     "line": "line",
+    "line/stacked_line": "lineStacked",
     "line/line_markers": "lineMarkers",
     "pie": "pie",
+    "pie/pie_exploded": "pie",
+    "pie/pie_3d": "pie",
     "scatter": "scatter",
+    "scatter/scatter_smooth": "scatter",
+    "scatter/scatter_lines": "scatter",
     "area": "area",
     "area/stacked_area": "areaStacked",
     "doughnut": "doughnut",
+    "doughnut/doughnut_exploded": "doughnut",
     "radar": "radar",
+    "radar/radar_markers": "radarMarkers",
     "radar/radar_filled": "radarFilled",
 }
 
-_LEGEND_MAP = {"right": "r", "bottom": "b", "top": "t", "left": "l", "corner": "r"}
+# Subtypes that differ from their kind by a series style or a 3-D view.
+_EXPLODED = {"pie_exploded", "doughnut_exploded"}
+_VIEW_3D = {
+    "3d_clustered": {"rotX": 15, "rotY": 20, "depth": 100, "deep": False},
+    "pie_3d": {"rotX": 30, "rotY": 0, "depth": 100},
+}
+
+_LEGEND_MAP = {"right": "r", "bottom": "b", "top": "t", "left": "l", "corner": "tr"}
 _VALID_CHART_KINDS = frozenset(_KIND_MAP.values())
+# Spec keys kept with a chart so it can be refreshed and edited again later.
+_SOURCE_KEYS = (
+    "type",
+    "sub_type",
+    "data_range",
+    "series_in",
+    "custom_series",
+    "title",
+    "x_axis_title",
+    "y_axis_title",
+    "show_legend",
+    "legend_placement",
+    "show_major_x_grid",
+    "show_major_y_grid",
+    "data_labels",
+    "show_data_table",
+    "show_legend_keys",
+    "show_x_axis",
+    "show_y_axis",
+)
 
 
 def chart_kind(type_id: str, subtype_id: str = "") -> str:
@@ -115,23 +153,17 @@ def _clamp_used(sheet: Any, r1: int, c1: int, r2: int, c2: int) -> tuple[int, in
     return r1, c1, r2, c2
 
 
-def table_from_range(
-    sheet: Any, rect: tuple[int, int, int, int], series_in_rows: bool = False
-) -> tuple[list[str], list[tuple[str, list[float]]]]:
-    """Read categories and (name, values) series from a rectangular block.
-
-    A first row / first column made of text labels is treated as series names and
-    category labels, mirroring how Excel's wizard interprets a selected table.
-    """
+def _table_layout(
+    sheet: Any, rect: tuple[int, int, int, int], series_in_rows: bool
+) -> tuple[list[list[Any]], bool, bool]:
+    """The block as rows of series-major values, and whether it has header row/column."""
     r1, c1, r2, c2 = _clamp_used(sheet, *rect)
     grid = [[sheet.get_cell_value(r, c) for c in range(c1, c2 + 1)] for r in range(r1, r2 + 1)]
     if series_in_rows:
         grid = [list(col) for col in zip(*grid, strict=False)] if grid else []
-
     if not grid:
-        return [], []
+        return [], False, False
     n_rows, n_cols = len(grid), len(grid[0])
-
     header_row = (
         n_rows > 1
         and all(_is_label(v) or v in (None, "") for v in grid[0][1 if n_cols > 1 else 0 :])
@@ -142,6 +174,82 @@ def table_from_range(
         and all(_is_label(row[0]) or row[0] in (None, "") for row in grid[1 if header_row else 0 :])
         and any(_is_label(row[0]) for row in grid[1 if header_row else 0 :])
     )
+    return grid, header_row, header_col
+
+
+def series_refs(cdata: dict[str, Any], workbook: Any, default_sheet: Any) -> dict[str, Any] | None:
+    """Sheet-qualified ranges behind a range chart, for the saved chart's ``<c:f>``.
+
+    ``{"cat": ref | None, "series": [{"name": ref | None, "values": ref}, ...]}``;
+    None when the chart is not drawn from cell ranges.
+    """
+    from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
+
+    source = cdata.get("source")
+    if not isinstance(source, dict):
+        return None
+
+    def ref(sheet: Any, r1: int, c1: int, r2: int, c2: int) -> str:
+        rg = {"r1": r1, "c1": c1, "r2": r2, "c2": c2}
+        return f"{quote_sheet(sheet.name)}!{abs_range_name(rg)}"
+
+    custom = source.get("custom_series") or []
+    if custom:
+        out_series = []
+        cat = None
+        for item in custom:
+            vals = (item.get("values") or "").lstrip("=")
+            if not vals:
+                continue
+            name = item.get("name") or ""
+            out_series.append({"name": name[1:] if name.startswith("=") else None, "values": vals})
+            if cat is None and item.get("x_values"):
+                cat = str(item["x_values"]).lstrip("=")
+        return {"cat": cat, "series": out_series} if out_series else None
+
+    resolved = resolve_range(source.get("data_range", ""), workbook, default_sheet)
+    if resolved is None:
+        return None
+    sheet, rect = resolved
+    rows = source.get("series_in") == "rows"
+    grid, header_row, header_col = _table_layout(sheet, rect, rows)
+    if not grid:
+        return None
+    r1, c1, r2, c2 = _clamp_used(sheet, *rect)
+
+    # Work in series-major coordinates, then map back to the sheet.
+    def cell(i: int, j: int) -> tuple[int, int]:
+        return (r1 + j, c1 + i) if rows else (r1 + i, c1 + j)
+
+    n_rows, n_cols = len(grid), len(grid[0])
+    first_row = 1 if header_row else 0
+    cat = None
+    if header_col:
+        a, b = cell(first_row, 0), cell(n_rows - 1, 0)
+        cat = ref(sheet, a[0], a[1], b[0], b[1])
+    out = []
+    for j in range(1 if header_col else 0, n_cols):
+        a, b = cell(first_row, j), cell(n_rows - 1, j)
+        name = None
+        if header_row:
+            h = cell(0, j)
+            name = ref(sheet, h[0], h[1], h[0], h[1])
+        out.append({"name": name, "values": ref(sheet, a[0], a[1], b[0], b[1])})
+    return {"cat": cat, "series": out}
+
+
+def table_from_range(
+    sheet: Any, rect: tuple[int, int, int, int], series_in_rows: bool = False
+) -> tuple[list[str], list[tuple[str, list[float]]]]:
+    """Read categories and (name, values) series from a rectangular block.
+
+    A first row / first column made of text labels is treated as series names and
+    category labels, mirroring how Excel's wizard interprets a selected table.
+    """
+    grid, header_row, header_col = _table_layout(sheet, rect, series_in_rows)
+    if not grid:
+        return [], []
+    n_cols = len(grid[0])
 
     data_rows = grid[1:] if header_row else grid
     first_data_col = 1 if header_col else 0
@@ -196,17 +304,19 @@ def build_chart_data(
             sh, rect = resolved
             cats, series = table_from_range(sh, rect, spec.get("series_in") == "rows")
 
-    kind = chart_kind(str(spec.get("type", "column")), str(spec.get("sub_type", "")))
+    sub = str(spec.get("sub_type", ""))
+    kind = chart_kind(str(spec.get("type", "column")), sub)
     legend = _LEGEND_MAP.get(str(spec.get("legend_placement", "right")), "r")
     if not spec.get("show_legend", True):
         legend = "none"
+    labels = str(spec.get("data_labels", "none") or "none")
     data: dict[str, Any] = {
         "v": 2,
         "kind": kind,
         "title": spec.get("title", "") or "",
         "legend": legend,
         "gridY": bool(spec.get("show_major_y_grid", True)),
-        "labels": spec.get("data_labels", "none") not in ("none", "", None),
+        "labels": labels != "none",
         "cats": cats,
         "series": [
             {"name": name or f"系列{i + 1}", "vals": vals, "color": CH_PALETTE[i % len(CH_PALETTE)]}
@@ -214,17 +324,111 @@ def build_chart_data(
         ],
         "fsz": 10.0,
         "ax": {"c": {"tick": "out", "rev": False}, "v": {}},
+        "source": {k: spec[k] for k in _SOURCE_KEYS if k in spec},
     }
+    if labels != "none":
+        data["lblKind"] = labels  # "series" / "category" / "value" / "percent"
+    if spec.get("show_data_table"):
+        data["dataTable"] = True
+        if spec.get("show_legend_keys"):
+            data["dataTableKeys"] = True
+    if sub in _VIEW_3D:
+        data["view3D"] = dict(_VIEW_3D[sub])
+    for ser in data["series"]:
+        if sub in _EXPLODED:
+            ser["expl"] = 25
+        if sub == "scatter_smooth":
+            ser["smooth"] = True
+            ser["line"] = {"type": "solid"}
+        elif sub == "scatter_lines":
+            ser["line"] = {"type": "solid"}
     if spec.get("show_major_y_grid", True):
         data["ax"]["v"]["grid"] = {"c": "#D9D9D9", "w": 0.75}
     if spec.get("show_major_x_grid"):
         data["ax"]["c"]["grid"] = {"c": "#D9D9D9", "w": 0.75}
+    if spec.get("show_x_axis") is False:
+        data["ax"]["c"]["delete"] = True
+    if spec.get("show_y_axis") is False:
+        data["ax"]["v"]["delete"] = True
     # Axis titles are kept with the chart so a later editor/writer can show them.
     if spec.get("x_axis_title"):
         data["ax"]["c"]["title"] = spec["x_axis_title"]
     if spec.get("y_axis_title"):
         data["ax"]["v"]["title"] = spec["y_axis_title"]
     return data
+
+
+def source_from_chart_xml(chart_xml: bytes, kind: str) -> dict[str, Any] | None:
+    """Rebuild a chart's ``source`` from the ``<c:f>`` ranges in a saved chart part."""
+    from lxml import etree
+
+    ns = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
+    try:
+        root = etree.fromstring(chart_xml)
+    except etree.XMLSyntaxError:
+        return None
+    series = []
+    for ser in root.iterfind(".//c:plotArea/*/c:ser", ns):
+        vals = ser.findtext("c:val/c:numRef/c:f", namespaces=ns) or ser.findtext(
+            "c:yVal/c:numRef/c:f", namespaces=ns
+        )
+        if not vals:
+            return None  # literal data: nothing to follow
+        name_f = ser.findtext("c:tx/c:strRef/c:f", namespaces=ns)
+        name = "=" + name_f if name_f else (ser.findtext("c:tx/c:v", namespaces=ns) or "")
+        cat = (
+            ser.findtext("c:cat/c:strRef/c:f", namespaces=ns)
+            or ser.findtext("c:cat/c:numRef/c:f", namespaces=ns)
+            or ser.findtext("c:xVal/c:numRef/c:f", namespaces=ns)
+            or ser.findtext("c:xVal/c:strRef/c:f", namespaces=ns)
+        )
+        series.append({"name": name, "values": "=" + vals, "x_values": "=" + cat if cat else ""})
+    if not series:
+        return None
+    wizard = next((k for k, v in _KIND_MAP.items() if v == kind), "column")
+    type_id, _, sub = wizard.partition("/")
+    return {"type": type_id, "sub_type": sub, "custom_series": series}
+
+
+def refresh_chart_data(cdata: dict[str, Any], workbook: Any, default_sheet: Any) -> bool:
+    """Re-read a range chart's numbers from its source cells; True when they changed.
+
+    Colours, kind and other formatting the person set later are kept; only the
+    categories, series names and values are replaced.
+    """
+    source = cdata.get("source")
+    if not isinstance(source, dict) or cdata.get("pivot_id"):
+        return False
+    fresh = build_chart_data(source, workbook, default_sheet)
+    if not fresh["series"]:
+        return False
+    old = cdata.get("series") or []
+    new_series = []
+    for i, ser in enumerate(fresh["series"]):
+        merged = dict(old[i]) if i < len(old) else dict(ser)
+        merged["name"] = ser["name"]
+        merged["vals"] = ser["vals"]
+        new_series.append(merged)
+    if cdata.get("cats") == fresh["cats"] and old == new_series:
+        return False
+    cdata["cats"] = fresh["cats"]
+    cdata["series"] = new_series
+    return True
+
+
+def sync_range_charts(workbook: Any) -> int:
+    """Refresh every range-linked chart in ``workbook`` after its cells changed."""
+    updated = 0
+    for sheet in getattr(workbook, "sheets", None) or []:
+        for obj in getattr(sheet, "drawings", None) or []:
+            cdata = getattr(obj, "chart_data", None)
+            if getattr(obj, "kind", None) == "chart" and isinstance(cdata, dict):
+                try:
+                    if refresh_chart_data(cdata, workbook, sheet):
+                        updated += 1
+                except Exception:
+                    logger.exception("Chart %s could not be refreshed", getattr(obj, "name", ""))
+    return updated
 
 
 def _series_name(ref: str, workbook: Any, default_sheet: Any) -> str:

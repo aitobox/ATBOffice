@@ -67,11 +67,18 @@ def eval_at(
     anchor: tuple[int, int],
     r: int,
     c: int,
+    *,
+    workbook: Any = None,
+    overrides: dict[tuple[int, int], Any] | None = None,
+    raw: bool = False,
 ) -> Any:
     """Evaluate ``formula`` (written for ``anchor``) at cell (r, c).
 
     Returns the scalar result. Unparsable formulas yield ``#NAME?`` and
     evaluation failures yield ``#VALUE!``, matching the original engine.
+    With ``workbook`` other sheets and defined names resolve; ``overrides``
+    replaces cell values of this sheet (a value not yet entered); ``raw``
+    returns range results (``Ref``) unreduced.
     """
     ast = _parse_cached(formula)
     if ast is _PARSE_FAILED:
@@ -81,7 +88,14 @@ def eval_at(
 
     def getter(sh_name: str, rr: int, cc: int) -> Any:
         if sh_name and sh_name.lower() != sheet_name.lower():
-            return None  # cross-sheet references are not resolvable from a sheet model
+            other = (
+                workbook.get_sheet_by_name(sh_name)
+                if workbook is not None and hasattr(workbook, "get_sheet_by_name")
+                else None
+            )
+            return cell_display_value(other, rr, cc) if other is not None else None
+        if overrides and (rr, cc) in overrides:
+            return overrides[(rr, cc)]
         return cell_display_value(sheet, rr, cc)
 
     ctx = EvalContext(
@@ -89,11 +103,14 @@ def eval_at(
         current_sheet=sheet_name,
         current_row=r,
         current_col=c,
+        workbook=workbook,
     )
     try:
         v = evaluate_ast(shifted, ctx)
     except Exception:  # noqa: BLE001 - mirror the original: any failure is #VALUE!
         return ExcelError("#VALUE!")
+    if raw:
+        return v
     if isinstance(v, Ref):
         if v.single:
             v = v.cell_value(v.r1, v.c1)

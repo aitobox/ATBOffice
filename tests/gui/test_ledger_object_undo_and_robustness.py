@@ -10,7 +10,7 @@ import zipfile
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QInputDialog
+from PySide6.QtWidgets import QDialog
 
 from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
 from atboffice.ui.shell.ledger_window import LedgerWindow
@@ -205,9 +205,10 @@ def test_ledger_zorder_text_edit_show_hide_comment_and_chart_wizard_undo(
     win.undo()
     assert [d.kind for d in sheet.drawings] == ["rect", "oval"]
 
-    # Text editing via object_layer is undoable
-    monkeypatch.setattr(QInputDialog, "getMultiLineText", lambda *a, **k: ("Edited Label", True))
-    layer.start_text_editing(sheet.drawings[0])
+    # Text editing via object_layer (in place, #528) is undoable
+    assert layer.start_text_editing(sheet.drawings[0])
+    layer._text_editor.setPlainText("Edited Label")
+    layer.finish_text_editing(commit=True)
     assert sheet.drawings[0].text == "Edited Label"
     win.undo()
     assert sheet.drawings[0].text != "Edited Label"

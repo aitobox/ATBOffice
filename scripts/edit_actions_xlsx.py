@@ -194,7 +194,15 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
 
             # Define Name
             _select_range(win, 1, 4, 4, 4)  # E2:E5
-            with h.patch_input_dialog(text_value="SalesTotals"):
+            from atboffice.modules.spreadsheet.dialogs.name_manager_dialog import (
+                NameManagerDialog,
+            )
+
+            def _name_it(dlg: NameManagerDialog) -> None:
+                dlg.edit_name.setText("SalesTotals")
+                dlg.add_or_update()
+
+            with h.patch_dialog(NameManagerDialog, _name_it):
                 h.trigger(win, "defineName")
 
             # Cross-sheet formula in Summary

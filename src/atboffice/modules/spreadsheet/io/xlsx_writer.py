@@ -1360,6 +1360,31 @@ _PYTHON_PROTECTION_KEYS = {
 }
 
 
+def _scenarios_xml(sheet: SheetDataModel) -> str:
+    """``<scenarios>`` from Tools > Scenarios (``sheet.extra["scenarios"]``)."""
+    items = sheet.extra.get("scenarios") or []
+    out = []
+    for sc in items:
+        values = sc.get("values") or {}
+        if not values:
+            continue
+        cells = "".join(
+            f'<inputCells r="{_xml_escape(str(ref).replace("$", ""))}" '
+            f'val="{_xml_escape(str(v))}"/>'
+            for ref, v in values.items()
+        )
+        attrs = f'name="{_xml_escape(str(sc.get("name", "")))}"'
+        attrs += ' locked="1"' if sc.get("prevent_changes", True) else ""
+        attrs += ' hidden="1"' if sc.get("hide") else ""
+        attrs += f' count="{len(values)}"'
+        if sc.get("comment"):
+            attrs += f' comment="{_xml_escape(str(sc["comment"]))}"'
+        out.append(f"<scenario {attrs}>{cells}</scenario>")
+    if not out:
+        return ""
+    return f'<scenarios current="0" show="0">{"".join(out)}</scenarios>'
+
+
 def _sheet_protection_xml(sheet: SheetDataModel) -> str:
     """Serialize ``<sheetProtection .../>`` if worksheet protection is active."""
     prot = getattr(sheet, "protection", None)
@@ -1531,6 +1556,9 @@ def _serialize_worksheet(
     sp_xml = _sheet_protection_xml(sheet)
     if sp_xml:
         parts.append(sp_xml)
+    sc_xml = _scenarios_xml(sheet)
+    if sc_xml:
+        parts.append(sc_xml)
     af_xml = _auto_filter_xml(sheet)
     if af_xml:
         parts.append(af_xml)
@@ -1609,8 +1637,16 @@ def _page_setup(sheet: Any) -> Any:
     return get_print_setup(sheet)
 
 
+def _tab_color_xml(sheet: Any) -> str:
+    color = (getattr(sheet, "extra", {}) or {}).get("tab_color")
+    return f'<tabColor rgb="FF{_hex6(color, "FFFFFF")}"/>' if color else ""
+
+
 def _sheet_pr_xml(sheet: Any) -> str:
-    return '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' if _page_setup(sheet).fit_to else ""
+    inner = _tab_color_xml(sheet)
+    if _page_setup(sheet).fit_to:
+        inner += '<pageSetUpPr fitToPage="1"/>'
+    return f"<sheetPr>{inner}</sheetPr>" if inner else ""
 
 
 def _page_setup_block_xml(sheet: Any) -> str:
@@ -1753,7 +1789,53 @@ def _drawing_fill_xml(obj: Any) -> str:
             f'<a:bgClr><a:srgbClr val="{_hex6(getattr(obj, "pattern_bg", ""), "FFFFFF")}"/>'
             f"</a:bgClr></a:pattFill>"
         )
-    return f'<a:solidFill><a:srgbClr val="{_hex6(obj.fill_color, "4F81BD")}"/></a:solidFill>'
+    alpha = float(getattr(obj, "fill_alpha", 1.0) or 0.0)
+    alpha_xml = f'<a:alpha val="{round(max(0.0, alpha) * 100000)}"/>' if alpha < 1.0 else ""
+    return (
+        f'<a:solidFill><a:srgbClr val="{_hex6(obj.fill_color, "4F81BD")}">{alpha_xml}'
+        f"</a:srgbClr></a:solidFill>"
+    )
+
+
+def _custom_geom_xml(custom: dict[str, Any]) -> str:
+    """``a:custGeom`` for a ``custom_path`` (the reader's ``parse_cust_geom`` format)."""
+
+    def pt(x: float, y: float) -> str:
+        return f'<a:pt x="{round(x)}" y="{round(y)}"/>'
+
+    paths = []
+    for p in custom.get("paths") or []:
+        cmds = []
+        for c in p.get("cmds") or []:
+            op = c[0]
+            if op == "M":
+                cmds.append(f"<a:moveTo>{pt(c[1], c[2])}</a:moveTo>")
+            elif op == "L":
+                cmds.append(f"<a:lnTo>{pt(c[1], c[2])}</a:lnTo>")
+            elif op == "C":
+                cmds.append(
+                    f"<a:cubicBezTo>{pt(c[1], c[2])}{pt(c[3], c[4])}{pt(c[5], c[6])}</a:cubicBezTo>"
+                )
+            elif op == "Q":
+                cmds.append(f"<a:quadBezTo>{pt(c[1], c[2])}{pt(c[3], c[4])}</a:quadBezTo>")
+            elif op == "A":
+                cmds.append(
+                    f'<a:arcTo wR="{round(c[1])}" hR="{round(c[2])}" '
+                    f'stAng="{round(c[3] * 60000)}" swAng="{round(c[4] * 60000)}"/>'
+                )
+            elif op == "Z":
+                cmds.append("<a:close/>")
+        fill = p.get("fill", "norm")
+        fill_attr = f' fill="{_xml_escape(fill)}"' if fill != "norm" else ""
+        paths.append(
+            f'<a:path w="{round(p.get("w", 0))}" h="{round(p.get("h", 0))}"{fill_attr}>'
+            f"{''.join(cmds)}</a:path>"
+        )
+    return (
+        "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+        '<a:rect l="0" t="0" r="r" b="b"/>'
+        f"<a:pathLst>{''.join(paths)}</a:pathLst></a:custGeom>"
+    )
 
 
 def _drawing_line_xml(obj: Any) -> str:
@@ -1776,6 +1858,9 @@ def _drawing_line_xml(obj: Any) -> str:
 def _drawing_geom_xml(obj: Any, geom_map: dict[str, str]) -> str:
     """Preset geometry (with adjustments) for a floating object."""
     geometry = getattr(obj, "geometry", "")
+    custom = getattr(obj, "custom_path", None)
+    if geometry == "custom" and custom:
+        return _custom_geom_xml(custom)
     if not geometry or geometry == "custom":
         geometry = geom_map.get(obj.kind, "rect")
         adj: dict[str, Any] = {}
@@ -1801,6 +1886,21 @@ def _group_child_xfrm(obj: Any, tag: str = "a:xfrm") -> str:
         f'<{tag}{flips}><a:off x="{round(fx * ext)}" y="{round(fy * ext)}"/>'
         f'<a:ext cx="{round(fw * ext)}" cy="{round(fh * ext)}"/></{tag}>'
     )
+
+
+def _flip_xfrm(obj: Any) -> str:
+    """``a:xfrm`` carrying rotation and flips for a top-level shape (the anchor sets its frame)."""
+    flips = ""
+    rot = round(float(getattr(obj, "rotation", 0.0) or 0.0) * 60000) % 21600000
+    if rot:
+        flips += f' rot="{rot}"'
+    if getattr(obj, "flip_h", False):
+        flips += ' flipH="1"'
+    if getattr(obj, "flip_v", False):
+        flips += ' flipV="1"'
+    if not flips:
+        return ""
+    return f'<a:xfrm{flips}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm>'
 
 
 def _object_xml(
@@ -1904,7 +2004,7 @@ def _object_xml(
     return (
         f'<xdr:sp macro="" textlink="">'
         f"{nv_sp_pr}"
-        f"<xdr:spPr>{xfrm}"
+        f"<xdr:spPr>{xfrm or _flip_xfrm(obj)}"
         f"{_drawing_geom_xml(obj, geom_map)}"
         f"{_drawing_fill_xml(obj)}{_drawing_line_xml(obj)}"
         f"</xdr:spPr>"
@@ -2580,9 +2680,24 @@ def _splice_dirty_worksheet_extras(
     """Update views, columns, protection, autofilter, and hyperlinks on a modified source sheet."""
     root = parse_lxml(ws_bytes)
     ns = namespace_of(root)
+    extra = sheet.extra
+    if extra.get("tab_color") != extra.get("tab_color_loaded"):
+        pr = find_local(root, "sheetPr")
+        if pr is None:
+            pr = LET.Element(f"{{{ns}}}sheetPr" if ns else "sheetPr")
+            root.insert(0, pr)
+        old_tc = find_local(pr, "tabColor")
+        if old_tc is not None:
+            pr.remove(old_tc)
+        if extra.get("tab_color"):
+            tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
+            tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
+            pr.insert(0, tc)  # tabColor is sheetPr's first child
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    if "scenarios" in sheet.extra:
+        _replace_worksheet_section(root, "scenarios", _scenarios_xml(sheet), ns)
     _replace_worksheet_section(root, "autoFilter", _auto_filter_xml(sheet), ns)
     _replace_worksheet_section(
         root, "hyperlinks", _hyperlinks_xml(hyperlink_entries), ns, {"r": NS_R}
@@ -2699,6 +2814,9 @@ def write_xlsx(
     Returns:
         Complete serialized XLSX ZIP package as bytes.
     """
+    from atboffice.modules.spreadsheet.models.defined_names import sync_print_names
+
+    sync_print_names(workbook)  # Page Setup print area / titles -> _xlnm.* names
     source_pkg: SourcePackage | None = None
     if source_opc is not None:
         if isinstance(source_opc, SourcePackage):
@@ -2952,7 +3070,10 @@ def write_xlsx(
                     from atboffice.modules.presentation.chart.io import chart_to_xml
 
                     chart_part = _unique_part("xl/charts/chart{}.xml", used_parts)
-                    chart_xml_str = chart_to_xml(obj.chart_data or {})
+                    from atboffice.modules.spreadsheet.tools.chart_builder import series_refs
+
+                    cdata = obj.chart_data or {}
+                    chart_xml_str = chart_to_xml(cdata, series_refs(cdata, workbook, sheet))
                     pkg_writer.add_part(chart_part, chart_xml_str.encode("utf-8"), CT_CHART)
                     rid = _unique_id(used_drawing_rids)
                     chart_rids[obj.id] = rid

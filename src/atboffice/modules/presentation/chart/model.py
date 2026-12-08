@@ -129,6 +129,11 @@ class ChartData:
     embedded_workbook: bytes | None = None
     # 3-D view of a bar3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
     view3d: dict[str, Any] | None = None
+    # Data label text: "" / "value" (numbers), "series", "category" or "percent"
+    lbl_kind: str = ""
+    # Data table under the plot area (Chart Options > Data Table)
+    data_table: bool = False
+    data_table_keys: bool = False  # colour keys before the series names
 
     @classmethod
     def create_sample(cls, kind: str = "col") -> ChartData:
@@ -180,6 +185,12 @@ class ChartData:
             d["embedded_workbook"] = self.embedded_workbook
         if self.view3d:
             d["view3D"] = dict(self.view3d)
+        if self.lbl_kind:
+            d["lblKind"] = self.lbl_kind
+        if self.data_table:
+            d["dataTable"] = True
+        if self.data_table_keys:
+            d["dataTableKeys"] = True
         return d
 
     @classmethod
@@ -205,4 +216,7 @@ class ChartData:
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),
             view3d=dict(data["view3D"]) if data.get("view3D") else None,
+            lbl_kind=str(data.get("lblKind", "") or ""),
+            data_table=bool(data.get("dataTable", False)),
+            data_table_keys=bool(data.get("dataTableKeys", False)),
         )

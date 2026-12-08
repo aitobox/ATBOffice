@@ -34,6 +34,10 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "view_page_break": frozenset({"ledger"}),
     "pageSetup": frozenset({"quire", "ledger", "lectern"}),
     "windowSplit": frozenset({"ledger"}),
+    "freezePanes": frozenset({"ledger"}),
+    "freezeTopRow": frozenset({"ledger"}),
+    "freezeFirstCol": frozenset({"ledger"}),
+    "unfreezePanes": frozenset({"ledger"}),
     "insert_function": frozenset({"ledger"}),
     "background": frozenset({"lectern"}),
     # Word/PowerPoint-only items that have no Excel 2003 equivalent
@@ -538,6 +542,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_data, "data_subtotals", "data_subtotals")
         self._reg_act(menu_data, "dataTable", "data_table_menu")
         self._reg_act(menu_data, "textToColumns", "data_text_to_columns_menu")
+        self._reg_act(menu_data, "removeDuplicates", "data_remove_duplicates")
         self._reg_act(menu_data, "consolidate", "data_consolidate_menu")
         menu_outline = menu_data.addMenu("")
         self.menu_map["data_outline"] = menu_outline
@@ -580,6 +585,10 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_window, "window_minimize", "window_minimize")
         self._reg_act(menu_window, "window_zoom", "window_zoom")
         self._reg_act(menu_window, "windowSplit", "window_split")
+        self._reg_act(menu_window, "freezePanes", "window_freeze_panes")
+        self._reg_act(menu_window, "freezeTopRow", "window_freeze_top_row")
+        self._reg_act(menu_window, "freezeFirstCol", "window_freeze_first_col")
+        self._reg_act(menu_window, "unfreezePanes", "window_unfreeze_panes")
         menu_window.addSeparator()
         self._reg_act(menu_window, "window_bring_all", "window_bring_all")
 
@@ -1177,6 +1186,10 @@ class MacMenuBar(QMenuBar):
                 _src("模拟运算表(&T)..."),
                 _src("用一个或两个输入变量计算公式的多组结果"),
             ),
+            "removeDuplicates": (
+                _src("删除重复项(&D)..."),
+                _src("删除列表中重复的行，每组只保留第一行"),
+            ),
             "textToColumns": (
                 _src("分列(&E)..."),
                 _src("按分隔符或固定宽度把一列文本拆分成多列"),
@@ -1203,6 +1216,13 @@ class MacMenuBar(QMenuBar):
             "importHtml": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
             "window_split": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
             "windowSplit": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
+            "freezePanes": (
+                _src("冻结窗格(&F)"),
+                _src("滚动时保持活动单元格上方的行和左侧的列可见"),
+            ),
+            "freezeTopRow": (_src("冻结首行(&R)"), _src("滚动时保持第一行可见")),
+            "freezeFirstCol": (_src("冻结首列(&C)"), _src("滚动时保持第一列可见")),
+            "unfreezePanes": (_src("取消冻结窗格(&U)"), _src("取消冻结的行和列")),
             "data_pivottable": (
                 _src("数据透视表向导…"),
                 _src("从现有工作表数据创建多维交互汇总视图"),
