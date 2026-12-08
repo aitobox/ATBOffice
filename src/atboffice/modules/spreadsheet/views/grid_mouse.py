@@ -520,10 +520,10 @@ class GridMouseMixin:
             if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
                 self.selection.add_range(SelectionRange(hit.row, hit.col, hit.row, hit.col))
             elif modifiers & Qt.KeyboardModifier.ShiftModifier:
-                self.selection.extend_to(hit.row, hit.col)
+                self.extend_selection_to(hit.row, hit.col)
             else:
-                self.selection.select_cell(hit.row, hit.col)
-            self.cell_selected.emit(hit.row, hit.col)
+                self.select_at(hit.row, hit.col)
+            self.cell_selected.emit(*self.selection.active_cell)
             self.pivot_selection_changed.emit(self.pivot_table_at(hit.row, hit.col))
             self.reveal(hit.row, hit.col)
             self.viewport().update()
@@ -735,7 +735,7 @@ class GridMouseMixin:
                     self.viewport().update()
                     return
 
-                self.selection.extend_to(hit.row, hit.col)
+                self.extend_selection_to(hit.row, hit.col)
                 self.reveal(hit.row, hit.col)
                 self.viewport().update()
 
@@ -869,6 +869,7 @@ class GridMouseMixin:
                     for (r, c) in affected_coords
                 }
                 before_sel = self.selection.snapshot()
+                before_merges = list(self.model.merges)
 
                 AutoFillEngine.auto_fill(
                     self.model,
@@ -887,6 +888,7 @@ class GridMouseMixin:
                     for (r, c) in affected_coords
                 }
                 after_sel = self.selection.snapshot()
+                after_merges = list(self.model.merges)
 
                 self._record_entry(
                     {
@@ -894,6 +896,8 @@ class GridMouseMixin:
                         "affected_coords": affected_coords,
                         "before_delta_cells": before_delta,
                         "after_delta_cells": after_delta,
+                        "before_merges": before_merges,
+                        "after_merges": after_merges,
                         "before_sel": before_sel,
                         "after_sel": after_sel,
                     }

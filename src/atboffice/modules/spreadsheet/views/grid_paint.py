@@ -415,6 +415,10 @@ class GridPaintMixin:
             ay = self.col_header_height + self.geometry_mapper.row_pos(ar) - psy
             aw = self.geometry_mapper.col_size(ac)
             ah = self.geometry_mapper.row_size(ar)
+            m = self.merge_rect(ar, ac)
+            if m is not None:  # the active cell of a merge outlines the whole merge
+                aw = self.geometry_mapper.col_pos(m[3] + 1) - self.geometry_mapper.col_pos(m[1])
+                ah = self.geometry_mapper.row_pos(m[2] + 1) - self.geometry_mapper.row_pos(m[0])
 
             painter.setPen(QPen(self.COLOR_ACTIVE_BORDER, 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)

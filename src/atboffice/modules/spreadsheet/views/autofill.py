@@ -489,6 +489,7 @@ class AutoFillEngine:
         up = dest.min_r < src.min_r
         right = dest.max_c > src.max_c
         left = dest.min_c < src.min_c
+        cls._fill_merges(model, src, dest, down or up)
 
         vertical = down or up
 
@@ -538,6 +539,65 @@ class AutoFillEngine:
                         k = c - src.min_c
                         new_cell = gen(k, r, c)
                         cls._apply_filled_cell(model, r, c, new_cell, mode)
+
+    @staticmethod
+    def _fill_merges(
+        model: SheetDataModel, src: SelectionRange, dest: SelectionRange, vertical: bool
+    ) -> None:
+        """Repeat the source block's merges over each whole block copy in the fill area.
+
+        Merges already in the filled cells are removed first, so no merge is left
+        half covered by filled values.
+        """
+        merges = list(getattr(model, "merges", []))
+        if not merges:
+            return
+        if vertical:
+            fill = (
+                (src.max_r + 1, src.min_c, dest.max_r, src.max_c)
+                if dest.max_r > src.max_r
+                else (dest.min_r, src.min_c, src.min_r - 1, src.max_c)
+            )
+        else:
+            fill = (
+                (src.min_r, src.max_c + 1, src.max_r, dest.max_c)
+                if dest.max_c > src.max_c
+                else (src.min_r, dest.min_c, src.max_r, src.min_c - 1)
+            )
+
+        def overlaps(m: tuple[int, int, int, int], rg: tuple[int, int, int, int]) -> bool:
+            return not (m[2] < rg[0] or m[0] > rg[2] or m[3] < rg[1] or m[1] > rg[3])
+
+        src_rect = (src.min_r, src.min_c, src.max_r, src.max_c)
+        inner = [
+            m
+            for m in merges
+            if src_rect[0] <= m[0]
+            and m[2] <= src_rect[2]
+            and src_rect[1] <= m[1]
+            and m[3] <= src_rect[3]
+        ]
+        kept = [m for m in merges if not overlaps(m, fill)]
+        step = (src.max_r - src.min_r + 1) if vertical else (src.max_c - src.min_c + 1)
+        sign = 1 if (fill[0] > src.max_r if vertical else fill[1] > src.max_c) else -1
+
+        def within(n: tuple[int, int, int, int]) -> bool:
+            return fill[0] <= n[0] and n[2] <= fill[2] and fill[1] <= n[1] and n[3] <= fill[3]
+
+        for m in inner:
+            k = 1
+            while True:
+                off = sign * k * step
+                n = (
+                    (m[0] + off, m[1], m[2] + off, m[3])
+                    if vertical
+                    else (m[0], m[1] + off, m[2], m[3] + off)
+                )
+                if not within(n):
+                    break
+                kept.append(n)
+                k += 1
+        model.merges = kept
 
     @staticmethod
     def _apply_filled_cell(
