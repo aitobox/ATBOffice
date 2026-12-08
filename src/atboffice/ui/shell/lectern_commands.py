@@ -975,6 +975,13 @@ class LecternCommands:
     def move_paragraph(self, direction: int) -> None:
         from atboffice.modules.presentation.tools.outline_ops import move_paragraph
 
+        ws = self.ws
+        outline_ed = getattr(ws, "outline_editor", None) if ws is not None else None
+        if outline_ed is not None and outline_ed.editor.hasFocus():
+            if outline_ed.move_current_paragraph(direction):
+                self.w.set_modified(True)
+            return
+
         editor = self.active_editor()
         if not self._require(editor is not None, safe_tr("请先将光标置于要移动的段落中")):
             return
@@ -1053,14 +1060,15 @@ class LecternCommands:
         if editor is None:
             return
         editor.show_formatting = not getattr(editor, "show_formatting", True)
-        font = QFont(editor.font())
+        target_widget = getattr(editor, "editor", editor)
+        font = QFont(target_widget.font())
         if editor.show_formatting:
             font.setFamily(self.pres.get_design_for_slide(None).fonts.get("major", "Arial"))
             font.setPointSize(11)
         else:
             font.setFamily("Courier New")
             font.setPointSize(10)
-        editor.setFont(font)
+        target_widget.setFont(font)
         act = self.w.action_registry.get_action("showFormatting")
         if act is not None and act.isCheckable():
             act.setChecked(editor.show_formatting)

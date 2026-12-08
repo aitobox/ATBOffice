@@ -589,25 +589,42 @@ class SlideThumbnailList(QListWidget):
             self.slide_reordered.emit(from_idx, to_idx)
 
 
-def _apply_outline_lines(text_body: TextBody | None, lines: list[str]) -> TextBody:
+def _apply_outline_lines(
+    text_body: TextBody | None, lines: list[tuple[int, str]] | list[str]
+) -> TextBody:
     """Return ``text_body`` updated to show ``lines``, keeping existing formatting.
 
     Paragraph/run properties of the existing non-empty paragraphs are reused line by
     line, so editing one bullet in the outline does not reset fonts, levels or bullets.
     """
+    norm_lines: list[tuple[int | None, str]] = [
+        (item[0], item[1]) if isinstance(item, tuple) else (None, item) for item in lines
+    ]
     if text_body is None:
-        return TextBody.from_plain_text("\n".join(lines))
+        paras = [
+            Paragraph(level=max(0, min(8, lvl or 0)), runs=[TextRun(text=txt)])
+            for lvl, txt in norm_lines
+        ]
+        return TextBody(paragraphs=paras or [Paragraph()])
     existing = [p for p in text_body.paragraphs if p.to_plain_text().strip()]
-    if [p.to_plain_text().strip() for p in existing] == lines:
+    existing_norm = [
+        (p.level if lvl is not None else None, p.to_plain_text().strip())
+        for p, (lvl, _) in zip(existing, norm_lines, strict=False)
+    ]
+    if len(existing) == len(norm_lines) and existing_norm == norm_lines:
         return text_body
 
     new_paragraphs: list[Paragraph] = []
-    for idx, line in enumerate(lines):
+    for idx, (lvl, line) in enumerate(norm_lines):
         template = existing[idx] if idx < len(existing) else (existing[-1] if existing else None)
         if template is None:
-            new_paragraphs.append(Paragraph(runs=[TextRun(text=line)]))
+            new_paragraphs.append(
+                Paragraph(level=max(0, min(8, lvl or 0)), runs=[TextRun(text=line)])
+            )
             continue
         para = copy.deepcopy(template)
+        if lvl is not None:
+            para.level = max(0, min(8, lvl))
         first_run = para.runs[0] if para.runs else TextRun()
         first_run.text = line
         para.runs = [first_run]
@@ -628,6 +645,7 @@ class OutlineEditorWidget(QWidget):
         super().__init__(parent)
         self.presentation: Presentation | None = None
         self._is_syncing = False
+        self.show_formatting: bool = True
         # Slide switches requested by caret moves are deferred to the event loop so the
         # slide canvas is never rebuilt while the outline is still delivering key events.
         self._pending_slide_index: int | None = None
@@ -677,7 +695,8 @@ class OutlineEditorWidget(QWidget):
                     for para in body_sh.text.paragraphs:
                         t = para.to_plain_text().strip()
                         if t:
-                            lines.append(f"    • {t}")
+                            lvl = max(0, min(8, int(getattr(para, "level", 0) or 0)))
+                            lines.append(f"{'    ' * (lvl + 1)}• {t}")
             self.editor.setPlainText("\n".join(lines))
         finally:
             self._is_syncing = False
@@ -734,10 +753,10 @@ class OutlineEditorWidget(QWidget):
     def _on_text_changed(self) -> None:
         if self._is_syncing or not self.presentation:
             return
-        # Parse outline lines back into slide titles and body bullets.
+        # Parse outline lines back into slide titles and indented body bullets.
         text = self.editor.toPlainText()
         titles: dict[int, str] = {}
-        bodies: dict[int, list[str]] = {}
+        bodies: dict[int, list[tuple[int, str]]] = {}
         cur_slide_idx = -1
         for line in text.split("\n"):
             trimmed = line.strip()
@@ -751,9 +770,11 @@ class OutlineEditorWidget(QWidget):
                 continue
             if cur_slide_idx < 0:
                 continue
+            leading = len(line) - len(line.lstrip(" "))
+            level = max(0, min(8, (leading // 4) - 1)) if leading >= 4 else 0
             bullet = trimmed.lstrip("•").strip()
             if bullet:
-                bodies.setdefault(cur_slide_idx, []).append(bullet)
+                bodies.setdefault(cur_slide_idx, []).append((level, bullet))
 
         slides = self.presentation.slides
         for idx, title in titles.items():
@@ -768,19 +789,112 @@ class OutlineEditorWidget(QWidget):
                 body_sh.text = _apply_outline_lines(body_sh.text, bodies.get(idx, []))
         self.content_changed.emit()
 
+    @staticmethod
+    def _parse_slide_header(text: str) -> int | None:
+        trimmed = text.strip()
+        if trimmed.startswith("[") and "]" in trimmed:
+            try:
+                return int(trimmed[1 : trimmed.index("]")]) - 1
+            except ValueError:
+                return None
+        return None
+
+    def _current_slide_and_para(self) -> tuple[int | None, int | None]:
+        """Return (slide_index, non_empty_body_para_index) for the caret position."""
+        block = self.editor.textCursor().block()
+        header_idx = self._parse_slide_header(block.text())
+        if header_idx is not None:
+            return header_idx, None
+        para_offset = 0
+        probe = block.previous()
+        while probe.isValid():
+            hdr = self._parse_slide_header(probe.text())
+            if hdr is not None:
+                return hdr, para_offset
+            if probe.text().strip().lstrip("•").strip():
+                para_offset += 1
+            probe = probe.previous()
+        return None, None
+
+    def promote_demote_current(self, delta: int) -> bool:
+        """Adjust indentation level of the body bullet under the outline caret."""
+        if not self.presentation:
+            return False
+        slide_idx, para_idx = self._current_slide_and_para()
+        if (
+            slide_idx is None
+            or para_idx is None
+            or not 0 <= slide_idx < len(self.presentation.slides)
+        ):
+            return False
+        body_sh = self._body_shape(self.presentation.slides[slide_idx])
+        if body_sh is None or body_sh.text is None:
+            return False
+        non_empty = [p for p in body_sh.text.paragraphs if p.to_plain_text().strip()]
+        if not 0 <= para_idx < len(non_empty):
+            return False
+        target_para = non_empty[para_idx]
+        new_level = max(0, min(8, int(getattr(target_para, "level", 0) or 0) + delta))
+        if new_level == target_para.level:
+            return False
+        target_para.level = new_level
+        block_num = self.editor.textCursor().blockNumber()
+        self.reload(self.presentation)
+        target_block = self.editor.document().findBlockByNumber(block_num)
+        if target_block.isValid():
+            c = self.editor.textCursor()
+            c.setPosition(target_block.position())
+            self.editor.setTextCursor(c)
+        self.content_changed.emit()
+        return True
+
+    def move_current_paragraph(self, direction: int) -> bool:
+        """Move the body bullet under the outline caret up (-1) or down (+1)."""
+        from atboffice.modules.presentation.tools.outline_ops import move_paragraph
+
+        if not self.presentation:
+            return False
+        slide_idx, para_idx = self._current_slide_and_para()
+        if (
+            slide_idx is None
+            or para_idx is None
+            or not 0 <= slide_idx < len(self.presentation.slides)
+        ):
+            return False
+        body_sh = self._body_shape(self.presentation.slides[slide_idx])
+        if body_sh is None or body_sh.text is None:
+            return False
+        non_empty_indices = [
+            i for i, p in enumerate(body_sh.text.paragraphs) if p.to_plain_text().strip()
+        ]
+        if not 0 <= para_idx < len(non_empty_indices):
+            return False
+        actual_idx = non_empty_indices[para_idx]
+        new_actual = move_paragraph(body_sh.text, actual_idx, direction)
+        if new_actual is None:
+            return False
+        block_num = self.editor.textCursor().blockNumber() + (1 if direction > 0 else -1)
+        self.reload(self.presentation)
+        target_block = self.editor.document().findBlockByNumber(max(0, block_num))
+        if target_block.isValid():
+            c = self.editor.textCursor()
+            c.setPosition(target_block.position())
+            self.editor.setTextCursor(c)
+        self.content_changed.emit()
+        return True
+
     def _on_cursor_changed(self) -> None:
         if self._is_syncing or not self.presentation:
             return
-        cursor = self.editor.textCursor()
-        block_text = cursor.block().text()
-        if block_text.startswith("[") and "]" in block_text:
-            try:
-                num = int(block_text[1 : block_text.index("]")]) - 1
+        block = self.editor.textCursor().block()
+        while block.isValid():
+            num = self._parse_slide_header(block.text())
+            if num is not None:
                 if 0 <= num < len(self.presentation.slides):
                     self._pending_slide_index = num
                     self._slide_select_timer.start()
-            except ValueError:
-                pass
+                return
+            block = block.previous()
 
     def _emit_pending_slide_selection(self) -> None:
         num = self._pending_slide_index
@@ -1250,6 +1364,8 @@ class LecternWorkspace(QWidget):
         self.master_slide: Slide | None = None
         # Hosts that provide their own task pane dock (LecternWindow) turn this off
         self.use_embedded_task_pane: bool = True
+        self.show_grid: bool = False
+        self.view_color_mode: str = "color"
         self._thumb_load_gen: int = 0
 
         self._init_ui()
@@ -1343,8 +1459,10 @@ class LecternWorkspace(QWidget):
         from atboffice.modules.presentation.views.sorter_view import SlideSorterView
 
         self.sorter_view = SlideSorterView(presentation=self.presentation, parent=self.center_stack)
+        self.sorter_view.slide_selected.connect(self.set_current_slide_index)
         self.sorter_view.slide_double_clicked.connect(self._on_sorter_slide_double_clicked)
         self.sorter_view.slides_reordered.connect(self._on_sorter_slides_reordered)
+        self.sorter_view.content_edited.connect(self._on_sorter_content_edited)
         self.center_stack.addWidget(self.sorter_view)
 
         self.notes_view = NotesPageView(presentation=self.presentation, parent=self.center_stack)
@@ -1806,6 +1924,34 @@ class LecternWorkspace(QWidget):
         self.outline_editor.reload(self.presentation)
         self._refresh_active_slide()
         self.content_edited.emit("move_slide")
+
+    def _on_sorter_content_edited(self, kind: str) -> None:
+        self._refresh_thumbnails()
+        self.outline_editor.reload(self.presentation)
+        if self.presentation.slides:
+            self.current_slide_index = min(
+                self.current_slide_index, len(self.presentation.slides) - 1
+            )
+            self.scene.load_slide(self.current_slide)
+        else:
+            self.current_slide_index = 0
+            self.scene.load_slide(self.current_slide)
+        self.content_edited.emit(kind)
+
+    def set_grid_visible(self, visible: bool) -> None:
+        """Show or hide the alignment grid on the canvas."""
+        self.show_grid = bool(visible)
+        if hasattr(self, "scene") and hasattr(self.scene, "show_grid"):
+            self.scene.show_grid = self.show_grid
+            self.scene.update()
+        if hasattr(self, "canvas_view"):
+            self.canvas_view.viewport().update()
+
+    def set_view_color_mode(self, mode: str) -> None:
+        """Forward view color mode ('color', 'grayscale', 'bw') to the canvas view."""
+        self.view_color_mode = mode if mode in ("color", "grayscale", "bw") else "color"
+        if hasattr(self, "canvas_view") and hasattr(self.canvas_view, "set_color_mode"):
+            self.canvas_view.set_color_mode(self.view_color_mode)
 
     def enter_master_view(self, master_kind: str = "slide") -> None:
         """Enter master editing view."""

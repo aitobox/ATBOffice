@@ -16,10 +16,12 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QGuiApplication,
+    QImage,
     QInputMethodEvent,
     QKeyEvent,
     QPainter,
     QPainterPath,
+    QPaintEvent,
     QPen,
     QResizeEvent,
     QShowEvent,
@@ -107,6 +109,7 @@ class SlideScene(QGraphicsScene):
         # Empty placeholders show prompt text and a dashed outline: an editing aid
         # only. Scenes rendered for print or export turn this off.
         self.show_placeholder_prompts: bool = True
+        self.show_grid: bool = False
 
         self._update_scene_rect()
         self.load_slide(self.slide)
@@ -300,17 +303,23 @@ class SlideScene(QGraphicsScene):
         self.addItem(marker)
         self._comment_items.append(marker)
         self.commentClicked.emit(new_cm)
+        self.contentEdited.emit()
         self.update()
         return new_cm
 
     def remove_comment(self, comment: Comment) -> None:
         """Remove a comment and its marker item from the scene."""
+        removed = False
         if comment in self.slide.comments:
             self.slide.comments.remove(comment)
+            removed = True
         to_remove = [m for m in self._comment_items if m.comment == comment]
         for m in to_remove:
             self.removeItem(m)
             self._comment_items.remove(m)
+            removed = True
+        if removed:
+            self.contentEdited.emit()
         self.update()
 
     def get_comment_markers(self) -> list[CommentMarkerItem]:
@@ -438,6 +447,29 @@ class SlideScene(QGraphicsScene):
         painter.setPen(border_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(slide_rect)
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
+        super().drawForeground(painter, rect)
+        if not getattr(self, "show_grid", False):
+            return
+        slide_rect = QRectF(0.0, 0.0, self.slide_width, self.slide_height).intersected(rect)
+        if slide_rect.isEmpty():
+            return
+        step = 36.0  # 0.5 inch in points
+        painter.save()
+        grid_pen = QPen(QColor(160, 160, 160, 110), 0.75, Qt.PenStyle.DotLine)
+        painter.setPen(grid_pen)
+        x = step
+        while x < self.slide_width:
+            if slide_rect.left() - 1.0 <= x <= slide_rect.right() + 1.0:
+                painter.drawLine(QPointF(x, 0.0), QPointF(x, self.slide_height))
+            x += step
+        y = step
+        while y < self.slide_height:
+            if slide_rect.top() - 1.0 <= y <= slide_rect.bottom() + 1.0:
+                painter.drawLine(QPointF(0.0, y), QPointF(self.slide_width, y))
+            y += step
+        painter.restore()
 
     def set_slide_background(self, fill: Fill | None, hide_master: bool = False) -> None:
         """Update the current slide's background and trigger a canvas repaint."""
@@ -1037,6 +1069,7 @@ class SlideCanvasView(QGraphicsView):
         self.viewport().setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.show_rulers: bool = False
+        self.view_color_mode: str = "color"
         self._shape_clipboard: list[Shape] = []
         self.retranslate_ui()
 
@@ -1055,6 +1088,43 @@ class SlideCanvasView(QGraphicsView):
         """View > Ruler: horizontal and vertical inch rulers centred on the slide."""
         self.show_rulers = bool(visible)
         self.viewport().update()
+
+    def set_color_mode(self, mode: str) -> None:
+        """Switch viewport color filter ('color', 'grayscale', 'bw')."""
+        self.view_color_mode = mode if mode in ("color", "grayscale", "bw") else "color"
+        self.viewport().update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if self.view_color_mode == "color":
+            super().paintEvent(event)
+            return
+        vp = self.viewport()
+        if vp is None or vp.width() <= 0 or vp.height() <= 0:
+            super().paintEvent(event)
+            return
+        dpr = max(1.0, float(vp.devicePixelRatioF() or 1.0))
+        img = QImage(
+            max(1, int(round(vp.width() * dpr))),
+            max(1, int(round(vp.height() * dpr))),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        img.setDevicePixelRatio(dpr)
+        img.fill(QColor("#B7C6E2"))
+        p = QPainter(img)
+        self.render(p)
+        p.end()
+        if self.view_color_mode == "grayscale":
+            img = img.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(
+                QImage.Format.Format_ARGB32_Premultiplied
+            )
+        elif self.view_color_mode == "bw":
+            img = img.convertToFormat(QImage.Format.Format_Mono).convertToFormat(
+                QImage.Format.Format_ARGB32_Premultiplied
+            )
+        img.setDevicePixelRatio(dpr)
+        out = QPainter(vp)
+        out.drawImage(0, 0, img)
+        out.end()
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawForeground(painter, rect)
@@ -1216,10 +1286,20 @@ class SlideCanvasView(QGraphicsView):
 
         view_pos = self.mapFromScene(QPointF(comment.x, comment.y))
         card.move(int(view_pos.x() + 35), int(view_pos.y()))
+        card.commentUpdated.connect(self._on_comment_updated)
         card.commentDeleted.connect(lambda c: self._scene.remove_comment(c))
         card.show()
         card.raise_()
         card.text_edit.setFocus()
+
+    def _on_comment_updated(self, comment: Comment) -> None:
+        if self._scene is None:
+            return
+        for marker in self._scene.get_comment_markers():
+            if marker.comment == comment and hasattr(marker, "update_tooltip"):
+                marker.update_tooltip()
+                marker.update()
+        self._scene.contentEdited.emit()
 
     def _active_text_editor(self) -> Any | None:
         """Return the active ShapeTextEditorItem if a shape or table cell is editing."""

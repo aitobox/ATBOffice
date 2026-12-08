@@ -258,7 +258,7 @@ class LecternWindow(BaseOfficeWindow):
         sb.addPermanentWidget(self.status_view_group)
         view = self.presentation_view
         view.presentation_loaded.connect(lambda _p: self._on_slide_changed())
-        view.workspace.content_edited.connect(lambda _kind: self._on_slide_changed())
+        view.workspace.content_edited.connect(self._on_workspace_content_edited)
         self._on_slide_changed()
 
     def _bind_action_handlers(self) -> None:
@@ -1074,6 +1074,12 @@ class LecternWindow(BaseOfficeWindow):
     def promote_indent(self) -> None:
         """Promote text outline level / decrease indent."""
         ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            outline_ed = getattr(ws, "outline_editor", None)
+            if outline_ed is not None and outline_ed.editor.hasFocus():
+                if outline_ed.promote_demote_current(-1):
+                    self.set_modified(True)
+                return
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
@@ -1083,6 +1089,12 @@ class LecternWindow(BaseOfficeWindow):
     def demote_indent(self) -> None:
         """Demote text outline level / increase indent."""
         ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            outline_ed = getattr(ws, "outline_editor", None)
+            if outline_ed is not None and outline_ed.editor.hasFocus():
+                if outline_ed.promote_demote_current(1):
+                    self.set_modified(True)
+                return
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
@@ -1356,18 +1368,21 @@ class LecternWindow(BaseOfficeWindow):
 
     def set_view_color_mode(self, mode: str) -> None:
         """Set presentation viewport color mode ('color', 'grayscale', 'bw')."""
-        self._color_mode = mode
-        self.show_status_message(safe_tr("切换颜色模式: {0}", mode))
+        self._color_mode = mode if mode in ("color", "grayscale", "bw") else "color"
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and hasattr(ws, "set_view_color_mode"):
+            ws.set_view_color_mode(self._color_mode)
+        self.show_status_message(safe_tr("切换颜色模式: {0}", self._color_mode))
 
     def toggle_grid(self) -> None:
         """Toggle slide alignment grid."""
         act = self.action_registry.get_action("showGrid")
-        show = act.isChecked() if act else True
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and hasattr(ws, "show_grid"):
-            ws.show_grid = show
-            if hasattr(ws, "update"):
-                ws.update()
+        show = not bool(getattr(ws, "show_grid", False))
+        if ws is not None and hasattr(ws, "set_grid_visible"):
+            ws.set_grid_visible(show)
+        if act is not None and act.isCheckable():
+            act.setChecked(show)
         self.show_status_message(safe_tr("显示网格与参考线" if show else "隐藏网格与参考线"))
 
     def _get_active_picture_shape(self) -> Any | None:
@@ -1701,8 +1716,18 @@ class LecternWindow(BaseOfficeWindow):
 
     def toggle_hide_slide(self) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.current_slide:
+        if ws is None:
+            return
+        if getattr(ws, "view_mode", "normal") == "sorter" and hasattr(ws, "sorter_view"):
+            ws.sorter_view.toggle_hide_selected_slides()
+            hidden_now = bool(getattr(ws.current_slide, "hidden", False))
+            self.set_modified(True)
+            self.show_status_message(safe_tr("隐藏幻灯片" if hidden_now else "显示幻灯片"))
+            return
+        if ws.current_slide:
             ws.current_slide.hidden = not getattr(ws.current_slide, "hidden", False)
+            ws._refresh_current_thumbnail()
+            ws.content_edited.emit("hide_slide")
             self.show_status_message(
                 safe_tr("隐藏幻灯片" if ws.current_slide.hidden else "显示幻灯片")
             )
@@ -2864,6 +2889,12 @@ class LecternWindow(BaseOfficeWindow):
             act = self.action_registry.get_action(aid)
             if act:
                 act.setEnabled(is_diagram)
+
+    def _on_workspace_content_edited(self, _kind: str = "") -> None:
+        """Mark the presentation dirty and refresh slide indicators on content edits."""
+        self._on_slide_changed()
+        if not getattr(getattr(self, "history", None), "_restoring", False):
+            super().set_modified(True)
 
     def _on_slide_changed(self, _index: int = 0) -> None:
         """Update slide indicator on navigation without marking dirty."""
