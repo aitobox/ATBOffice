@@ -18,7 +18,6 @@ from typing import Any
 import shiboken6
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QBrush,
     QColor,
     QFont,
     QIcon,
@@ -67,8 +66,6 @@ from atboffice.modules.presentation.models.presentation import LoadWarning, Pres
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
-from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
-from atboffice.modules.presentation.views.picture_painter import paint_picture_shape
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
     SlideScene,
@@ -82,194 +79,19 @@ def render_slide_thumbnail(
     width: int = 160,
 ) -> QPixmap:
     """Render a high-fidelity thumbnail preview of a slide onto a QPixmap."""
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
     width = max(1, int(width or 160))
     w = max(100.0, presentation.w or 960.0)
     h = max(100.0, presentation.h or 540.0)
     height = max(1, int(width * h / w))
 
-    pixmap = QPixmap(width, height)
-    pixmap.fill(QColor("#FFFFFF"))
-
+    img = render_slide_high_fidelity(slide, presentation, width=width, height=height)
+    pixmap = QPixmap.fromImage(img)
     painter = QPainter(pixmap)
-    try:
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setRenderHint(QPainter.TextAntialiasing, True)
-
-        sx = float(width) / w
-        sy = float(height) / h
-
-        # 1. Background fill from slide or design
-        design = presentation.get_design_for_slide(slide)
-        slide_rect = QRectF(0.0, 0.0, float(width), float(height))
-        fill_to_paint = (
-            slide.bg
-            if (slide and slide.bg)
-            else (design.bg if (design and hasattr(design, "bg")) else None)
-        )
-        paint_fill_rect(painter, slide_rect, fill_to_paint, design)
-
-        # Draw master decorations behind slide shapes if not hide_master
-        if design and hasattr(design, "decorations") and not getattr(slide, "hide_master", False):
-            for d_sh in design.decorations:
-                if d_sh.w <= 0 or d_sh.h <= 0:
-                    continue
-                d_rect = QRectF(d_sh.x * sx, d_sh.y * sy, d_sh.w * sx, d_sh.h * sy)
-                if paint_picture_shape(painter, d_sh, d_rect, presentation, sx):
-                    continue
-                if d_sh.fill and d_sh.fill.type == "solid":
-                    painter.fillRect(d_rect, QColor(d_sh.fill.color))
-                if d_sh.line and d_sh.line.width > 0:
-                    painter.setPen(QPen(QColor(d_sh.line.color), max(0.5, d_sh.line.width * sx)))
-                    painter.drawRect(d_rect)
-                if d_sh.text and not d_sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(5, int(9 * sy)))
-                    painter.setFont(font)
-                    painter.drawText(
-                        d_rect.adjusted(2, 2, -2, -2),
-                        Qt.AlignmentFlag.AlignLeft
-                        | Qt.AlignmentFlag.AlignTop
-                        | Qt.TextFlag.TextWordWrap,
-                        d_sh.text.plain_text,
-                    )
-
-        # 2. Draw slide shapes
-        for sh in slide.shapes:
-            if sh.w <= 0 or sh.h <= 0:
-                continue
-            rect = QRectF(sh.x * sx, sh.y * sy, sh.w * sx, sh.h * sy)
-
-            # Table
-            if sh.type == "table" or bool(sh.tbl):
-                tbl = sh.tbl or {}
-                cols = tbl.get("cols", [])
-                rows = tbl.get("rows", [])
-                if rows:
-                    if not cols:
-                        col_count = max(1, *(len(r.get("cells", [])) for r in rows))
-                        cols = [sh.w / col_count] * col_count
-                    tot_w = sum(cols)
-                    tbl_sx = (rect.width() / tot_w) if tot_w > 0.001 else 1.0
-                    cur_y = rect.top()
-                    for r in rows:
-                        rh = max(1.0, float(r.get("h", 20.0) or 20.0) * sy)
-                        cur_x = rect.left()
-                        cells = r.get("cells", [])
-                        if not cells:
-                            cur_y += rh
-                            continue
-                        for c_idx, cell in enumerate(cells):
-                            def_w = sh.w / max(1, len(cells))
-                            cw = (cols[c_idx] if c_idx < len(cols) else def_w) * tbl_sx
-                            c_rect = QRectF(cur_x, cur_y, cw, rh)
-                            painter.setPen(QPen(QColor(180, 180, 180), 0.5))
-                            painter.drawRect(c_rect)
-                            cell_tx = cell.get("tx")
-                            if isinstance(cell_tx, dict):
-                                try:
-                                    cell_tx = TextBody.from_dict(cell_tx)
-                                except Exception:
-                                    cell_tx = None
-                            if cell_tx and hasattr(cell_tx, "is_empty") and not cell_tx.is_empty():
-                                c_col = QColor(design.colors.dk1 if design else "#000000")
-                                for p in cell_tx.paragraphs:
-                                    for r_item in p.runs:
-                                        if r_item.color:
-                                            c_col = QColor(r_item.color)
-                                            break
-                                painter.setPen(c_col)
-                                font = QFont("Arial", max(5, int(8 * sy)))
-                                painter.setFont(font)
-                                painter.drawText(
-                                    c_rect.adjusted(1, 1, -1, -1),
-                                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                                    cell_tx.plain_text,
-                                )
-                            cur_x += cw
-                        cur_y += rh
-                continue
-
-            # SmartArt (a laid-out diagram is drawn as the group below)
-            if (sh.is_diagram or bool(sh.sa)) and not sh.kids:
-                painter.setPen(QPen(QColor(design.colors.accent1 if design else "#2B579A"), 1.0))
-                painter.setBrush(QBrush(QColor(230, 240, 250)))
-                painter.drawRoundedRect(rect, 3.0, 3.0)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                if sh.text and not sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(6, int(10 * sy)))
-                    font.setBold(True)
-                    painter.setFont(font)
-                    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, sh.text.plain_text)
-                continue
-
-            # Group
-            if sh.type == "group" and sh.kids:
-                for kid in sh.kids:
-                    k_rect = QRectF(kid.x * sx, kid.y * sy, kid.w * sx, kid.h * sy)
-                    if paint_picture_shape(painter, kid, k_rect, presentation, sx):
-                        continue
-                    if kid.fill and kid.fill.type == "solid":
-                        painter.fillRect(k_rect, QColor(kid.fill.color))
-                    if kid.line and kid.line.width > 0:
-                        painter.setPen(QPen(QColor(kid.line.color), max(0.5, kid.line.width * sx)))
-                        painter.drawRect(k_rect)
-                    if kid.text and not kid.text.is_empty():
-                        painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                        font = QFont("Arial", max(5, int(8 * sy)))
-                        painter.setFont(font)
-                        painter.drawText(
-                            k_rect,
-                            Qt.AlignmentFlag.AlignLeft
-                            | Qt.AlignmentFlag.AlignTop
-                            | Qt.TextFlag.TextWordWrap,
-                            kid.text.plain_text,
-                        )
-                continue
-
-            if paint_picture_shape(painter, sh, rect, presentation, sx):
-                continue
-
-            # Fill
-            if sh.fill and sh.fill.type == "solid":
-                painter.fillRect(rect, QColor(sh.fill.color))
-            elif sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                # Subtle hint for empty placeholders
-                painter.setPen(QPen(QColor("#CCCCCC"), 0.5, Qt.PenStyle.DashLine))
-                painter.drawRect(rect)
-            elif sh.placeholder:
-                painter.setPen(QPen(QColor("#E0E0E0"), 0.5, Qt.PenStyle.DashLine))
-                painter.drawRect(rect)
-
-            # Border
-            if sh.line and sh.line.width > 0:
-                painter.setPen(QPen(QColor(sh.line.color), max(1.0, sh.line.width * sx)))
-                painter.drawRect(rect)
-
-            # Text snippet
-            if sh.text and not sh.text.is_empty():
-                txt = sh.text.plain_text
-                painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                base_sz = max(6, int(10 * sy))
-                fs = sh.text.font_scale if sh.text.font_scale > 0.001 else 1.0
-                font = QFont("Arial", max(5, int(base_sz * fs)))
-                if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                    font.setBold(True)
-                painter.setFont(font)
-                painter.drawText(
-                    rect.adjusted(2, 2, -2, -2),
-                    Qt.AlignmentFlag.AlignLeft
-                    | Qt.AlignmentFlag.AlignTop
-                    | Qt.TextFlag.TextWordWrap,
-                    txt,
-                )
-
-        # 3. Outer boundary outline
-        painter.setPen(QPen(QColor("#C0C0C0"), 1.0))
-        painter.drawRect(0, 0, width - 1, height - 1)
-    finally:
-        painter.end()
-
+    painter.setPen(QPen(QColor("#C0C0C0"), 1.0))
+    painter.drawRect(0, 0, width - 1, height - 1)
+    painter.end()
     return pixmap
 
 
@@ -1628,9 +1450,16 @@ class LecternWorkspace(QWidget):
             fullscreen=fullscreen,
         )
         show_view.slideChanged.connect(self.set_current_slide_index)
+        if hasattr(show_view, "inkSaved"):
+            show_view.inkSaved.connect(self._on_slideshow_ink_saved)
         self._active_slideshow = show_view
         show_view.show()
         return show_view
+
+    def _on_slideshow_ink_saved(self) -> None:
+        self._refresh_active_slide()
+        self._refresh_thumbnails()
+        self.content_edited.emit("ink")
 
     def start_rehearsal(self, fullscreen: bool = True, **kwargs: Any) -> Any | None:
         """Slide Show > Rehearse Timings: a show with the timing HUD from slide 1."""

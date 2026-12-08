@@ -83,6 +83,9 @@ class SlideScene(QGraphicsScene):
         slide_height: float = 540.0,
         presentation: Any | None = None,
         parent: QWidget | None = None,
+        *,
+        show_placeholder_prompts: bool = True,
+        export_mode: bool = False,
     ) -> None:
         super().__init__(parent)
         if presentation is None and hasattr(slide_width, "w") and hasattr(slide_width, "h"):
@@ -108,7 +111,8 @@ class SlideScene(QGraphicsScene):
         self._is_loading_slide: bool = False
         # Empty placeholders show prompt text and a dashed outline: an editing aid
         # only. Scenes rendered for print or export turn this off.
-        self.show_placeholder_prompts: bool = True
+        self.show_placeholder_prompts: bool = show_placeholder_prompts
+        self.export_mode: bool = export_mode
         self.show_grid: bool = False
 
         self._update_scene_rect()
@@ -423,16 +427,8 @@ class SlideScene(QGraphicsScene):
     # Background rendering (Slide paper & shadow)
     # ------------------------------------------------------------------
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # Fill whole canvas workspace with workspace color (matching .vibeoffice --work: #B7C6E2)
-        painter.fillRect(rect, QColor("#B7C6E2"))
-
         slide_rect = QRectF(0.0, 0.0, self.slide_width, self.slide_height)
 
-        # Hard 3px drop shadow (lectern/index.html `box-shadow: 3px 3px 0 var(--page-shadow)`)
-        shadow_rect = slide_rect.translated(3.0, 3.0)
-        painter.fillRect(shadow_rect, QColor("#59657C"))
-
-        # Slide background fill
         design = None
         if self.presentation and hasattr(self.presentation, "get_design_for_slide"):
             design = self.presentation.get_design_for_slide(self.slide)
@@ -440,6 +436,17 @@ class SlideScene(QGraphicsScene):
         fill_to_paint = self.slide.bg
         if fill_to_paint is None and design and hasattr(design, "bg"):
             fill_to_paint = design.bg
+
+        if self.export_mode:
+            paint_fill_rect(painter, slide_rect, fill_to_paint, design)
+            return
+
+        # Fill whole canvas workspace with workspace color (matching .vibeoffice --work: #B7C6E2)
+        painter.fillRect(rect, QColor("#B7C6E2"))
+
+        # Hard 3px drop shadow (lectern/index.html `box-shadow: 3px 3px 0 var(--page-shadow)`)
+        shadow_rect = slide_rect.translated(3.0, 3.0)
+        painter.fillRect(shadow_rect, QColor("#59657C"))
 
         paint_fill_rect(painter, slide_rect, fill_to_paint, design)
 

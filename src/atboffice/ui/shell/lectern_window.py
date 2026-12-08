@@ -2343,7 +2343,11 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.modules.presentation.dialogs import ActionSettingsDialog
 
         pres = getattr(self.presentation_view, "presentation", None)
-        dlg = ActionSettingsDialog(presentation=pres, parent=self)
+        selected = self.lectern_commands.selected_shapes()
+        initial_actions = None
+        if selected and isinstance(getattr(selected[0], "link", None), dict):
+            initial_actions = selected[0].link.get("actions")
+        dlg = ActionSettingsDialog(presentation=pres, initial_settings=initial_actions, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             settings = dlg.get_action_settings()
             if self.lectern_commands.apply_action_settings(settings):
@@ -2372,26 +2376,107 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _create_photo_album_slides(self, spec: dict[str, Any]) -> None:
+        from atboffice.modules.presentation.models.shape import Line, Shadow, Shape
         from atboffice.modules.presentation.models.slide import Slide
+        from atboffice.modules.presentation.models.text import TextBody
         from atboffice.modules.presentation.tools.pictures import picture_shape_from_file
 
         pres = getattr(self.presentation_view, "presentation", None)
         if not pres:
             return
 
-        pics = spec.get("pictures", [])
+        pics = list(spec.get("pictures", []) or [])
+        if not pics:
+            return
+        layout_mode = str(spec.get("layout", "fit") or "fit")
+        frame_mode = str(spec.get("frame", "rect") or "rect")
+        with_captions = bool(spec.get("captions", False))
+        has_title = layout_mode.endswith("t")
+        if layout_mode.startswith("4"):
+            per_slide, cols, rows = 4, 2, 2
+        elif layout_mode.startswith("2"):
+            per_slide, cols, rows = 2, 2, 1
+        else:
+            per_slide, cols, rows = 1, 1, 1
+
+        pw = float(getattr(pres, "w", 960.0) or 960.0)
+        ph = float(getattr(pres, "h", 540.0) or 540.0)
+        margin = 24.0 if layout_mode == "fit" else 48.0
+        top_y = 92.0 if has_title else margin
+        avail_w = max(80.0, pw - margin * 2.0)
+        avail_h = max(80.0, ph - top_y - margin)
+        gap = 18.0
+        cell_w = (avail_w - gap * (cols - 1)) / cols
+        cell_h = (avail_h - gap * (rows - 1)) / rows
+        caption_h = 24.0 if with_captions else 0.0
+
+        first_new_idx = len(pres.slides)
         failed: list[str] = []
-        for pic_path in pics:
+        created_any = False
+
+        for start in range(0, len(pics), per_slide):
+            chunk = pics[start : start + per_slide]
             slide = Slide(id=f"sl_photo_{len(pres.slides) + 1}", layout="blank")
-            try:
-                shape = picture_shape_from_file(
-                    pres, slide, pic_path, box=(50.0, 50.0, pres.w - 100.0, pres.h - 100.0)
+            if has_title:
+                title_sh = Shape(
+                    id=f"album_title_{len(pres.slides) + 1}",
+                    type="text",
+                    geom="rect",
+                    name="Title",
+                    x=margin,
+                    y=24.0,
+                    w=avail_w,
+                    h=52.0,
+                    text=TextBody.from_plain_text(safe_tr("相册")),
                 )
-            except (OSError, ValueError):
-                failed.append(Path(pic_path).name)
-                continue
-            slide.shapes.append(shape)
-            pres.slides.append(slide)
+                slide.shapes.append(title_sh)
+
+            added_on_slide = False
+            for slot_idx, pic_path in enumerate(chunk):
+                c = slot_idx % cols
+                r = slot_idx // cols
+                sx = margin + c * (cell_w + gap)
+                sy = top_y + r * (cell_h + gap)
+                img_h = max(36.0, cell_h - caption_h)
+                try:
+                    shape = picture_shape_from_file(
+                        pres, slide, pic_path, box=(sx, sy, cell_w, img_h)
+                    )
+                except (OSError, ValueError):
+                    failed.append(Path(pic_path).name)
+                    continue
+
+                if frame_mode == "round_rect":
+                    shape.geom = "roundRect"
+                elif frame_mode == "simple_white":
+                    shape.line = Line(color="#FFFFFF", width=3.0)
+                elif frame_mode == "simple_black":
+                    shape.line = Line(color="#000000", width=3.0)
+                elif frame_mode == "soft_shadow":
+                    shape.shadow = Shadow(
+                        blur=6.0, dist=3.0, alpha=0.35, color="#000000", angle=45.0
+                    )
+                slide.shapes.append(shape)
+
+                if with_captions:
+                    cap_sh = Shape(
+                        id=f"album_cap_{len(pres.slides) + 1}_{slot_idx}",
+                        type="text",
+                        geom="rect",
+                        name="Caption",
+                        x=sx,
+                        y=sy + img_h + 2.0,
+                        w=cell_w,
+                        h=caption_h - 2.0,
+                        text=TextBody.from_plain_text(Path(pic_path).stem),
+                    )
+                    slide.shapes.append(cap_sh)
+                added_on_slide = True
+                created_any = True
+
+            if added_on_slide:
+                pres.slides.append(slide)
+
         if failed:
             QMessageBox.warning(
                 self,
@@ -2400,14 +2485,47 @@ class LecternWindow(BaseOfficeWindow):
             )
 
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and hasattr(ws, "update_slides"):
-            ws.update_slides()
+        if ws is not None and created_any:
+            ws._refresh_thumbnails()
+            if hasattr(ws, "outline_editor"):
+                ws.outline_editor.reload(pres)
+            if 0 <= first_new_idx < len(pres.slides):
+                ws.set_current_slide_index(first_new_idx)
+            ws.content_edited.emit("photo_album")
 
     def open_options_dialog(self) -> None:
+        from atboffice.core.settings import AppSettings
         from atboffice.modules.presentation.dialogs import LecternOptionsDialog
 
-        dlg = LecternOptionsDialog(parent=self)
+        pres = getattr(self.presentation_view, "presentation", None)
+        settings = AppSettings.get_instance()
+        saved = settings.get_value("lectern/options", None)
+        initial: dict[str, Any] = dict(saved) if isinstance(saved, dict) else {}
+        if pres is not None and isinstance(pres.props.get("options"), dict):
+            initial.update(pres.props["options"])
+        if hasattr(self, "_lectern_options") and isinstance(self._lectern_options, dict):
+            initial.update(self._lectern_options)
+
+        dlg = LecternOptionsDialog(options=initial, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
+            opts = dlg.get_options()
+            self._lectern_options = opts
+            settings.set_value("lectern/options", opts)
+            if pres is not None:
+                pres.props["options"] = dict(opts)
+                if opts.get("user_name"):
+                    pres.props["user_name"] = str(opts["user_name"])
+                if opts.get("initials"):
+                    pres.props["initials"] = str(opts["initials"])
+            if "status_bar" in opts:
+                self.statusBar().setVisible(bool(opts["status_bar"]))
+            ws = getattr(self.presentation_view, "workspace", None)
+            if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
+                ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
+            history = getattr(self, "history", None)
+            svc = getattr(history, "service", None) if history is not None else None
+            if svc is not None and hasattr(svc, "stack") and "max_undos" in opts:
+                svc.stack.setUndoLimit(max(0, int(opts["max_undos"])))
             self.show_status_message(safe_tr("选项设置已更新"))
 
     def open_fill_effects_dialog(self) -> None:
