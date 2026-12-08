@@ -9,8 +9,6 @@ with Ledger's handlers and implements the smaller commands that had no handler.
 
 from __future__ import annotations
 
-import re
-from html import escape
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import (
@@ -25,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.calc.references import abs_range_name, parse_cell
+from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
 if TYPE_CHECKING:
@@ -37,8 +35,6 @@ CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_
 # Disabled placeholder rows shown in empty undo/redo drop-downs.
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 GROUP_REASON = "请先选择多个图形对象再组合（多选功能将在后续版本提供）"
-
-_NAME_RE = re.compile(r"^[A-Za-z_一-鿿\\][A-Za-z0-9_.一-鿿]*$")
 
 
 class HeaderFooterDialog(QDialog):
@@ -180,39 +176,30 @@ class LedgerCommands:
         self.w.run_cell_edit(mutate, "insert_symbol")
 
     def define_name(self, name: str | None = None) -> bool:
-        """Insert > Name > Define for the current selection."""
-        rect = self._range()
-        ref = abs_range_name({"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3]})
-        sheet_name = self.sheet.name
-        quoted = sheet_name if re.fullmatch(r"\w+", sheet_name) else f"'{sheet_name}'"
-        target = f"{quoted}!{ref}"
+        """Insert > Name > Define: name the selection; without a name, open the dialog."""
+        from atboffice.modules.spreadsheet.models import defined_names
+
         if name is None:
-            name, ok = QInputDialog.getText(
-                self.w,
-                safe_tr("定义名称"),
-                safe_tr("在当前工作簿中的名称(&W)（引用位置：{0}）:").format(target),
+            from atboffice.modules.spreadsheet.dialogs.name_manager_dialog import (
+                run_name_manager,
             )
-            if not ok:
-                return False
-        name = (name or "").strip()
-        if not _NAME_RE.match(name) or parse_cell(name) is not None:
+
+            return run_name_manager(self.view, self.w)
+        name = name.strip()
+        if not defined_names.is_valid_name(name):
             QMessageBox.warning(
                 self.w, safe_tr("定义名称"), safe_tr("输入的名称无效：{0}").format(name)
             )
             return False
-        wb = self.view.workbook
-        xml = wb.extra.get("defined_names") or "<definedNames></definedNames>"
-        xml = re.sub(
-            rf'<definedName\b[^>]*\bname="{re.escape(escape(name))}"[^>]*>.*?</definedName>',
-            "",
-            xml,
-            flags=re.S | re.I,
+        rect = self._range()
+        ref = abs_range_name({"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3]})
+        target = f"{quote_sheet(self.sheet.name)}!{ref}"
+        return bool(
+            self.grid.structural_edit(
+                "define_name",
+                lambda wb: defined_names.set_name(wb, name, target),
+            )
         )
-        entry = f'<definedName name="{escape(name)}">{escape(target)}</definedName>'
-        xml = xml.replace("</definedNames>", entry + "</definedNames>", 1)
-        wb.extra["defined_names"] = xml
-        self.w.set_modified(True)
-        return True
 
     # ---------------------------------------------------------------- View
     def header_footer(self) -> None:
@@ -473,7 +460,7 @@ class LedgerCommands:
             "data_validation": w.data_validation,
             "insert_page_break": self.toggle_page_break,
             "insert_symbol": self.insert_symbol,
-            "insert_shape": lambda: w.insert_shape("rect"),
+            "insert_shape": w.choose_shape,
             "format_font": lambda: self.grid.open_format_cells_dialog(2),
             "format_borders": lambda: self.grid.open_format_cells_dialog(3),
             "selectAll": self.select_all,

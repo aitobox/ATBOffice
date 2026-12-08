@@ -136,73 +136,27 @@ class LedgerDataMixin:
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
-    @_cell_edit("insert_rows", recalc=True)
+    def _grid_structural(self, method: str) -> None:
+        """Run a grid row/column command; it records its own undo step."""
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is not None and getattr(grid, method)():
+            self._refresh_after_cell_edit()
+
     def insert_rows(self) -> None:
         """Insert rows above current selection, shifting cells down."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        count = r2 - r1 + 1
-        model = self.spreadsheet_view.model
-        new_cells: dict[tuple[int, int], CellData] = {}
-        for (r, c), cell in model.cells.items():
-            if r >= r1:
-                new_cells[(r + count, c)] = cell
-            else:
-                new_cells[(r, c)] = cell
-        model.cells = new_cells
-        new_merges: list[tuple[int, int, int, int]] = []
-        for mr1, mc1, mr2, mc2 in model.merges:
-            if mr1 >= r1:
-                new_merges.append((mr1 + count, mc1, mr2 + count, mc2))
-            elif mr2 >= r1:
-                new_merges.append((mr1, mc1, mr2 + count, mc2))
-            else:
-                new_merges.append((mr1, mc1, mr2, mc2))
-        model.merges = new_merges
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
+        self._grid_structural("insert_selected_rows")
 
-    @_cell_edit("insert_cols", recalc=True)
     def insert_columns(self) -> None:
         """Insert columns to the left of current selection, shifting cells right."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        count = c2 - c1 + 1
-        model = self.spreadsheet_view.model
-        new_cells: dict[tuple[int, int], CellData] = {}
-        for (r, c), cell in model.cells.items():
-            if c >= c1:
-                new_cells[(r, c + count)] = cell
-            else:
-                new_cells[(r, c)] = cell
-        model.cells = new_cells
-        new_merges: list[tuple[int, int, int, int]] = []
-        for mr1, mc1, mr2, mc2 in model.merges:
-            if mc1 >= c1:
-                new_merges.append((mr1, mc1 + count, mr2, mc2 + count))
-            elif mc2 >= c1:
-                new_merges.append((mr1, mc1, mr2, mc2 + count))
-            else:
-                new_merges.append((mr1, mc1, mr2, mc2))
-        model.merges = new_merges
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
+        self._grid_structural("insert_selected_cols")
 
-    @_cell_edit("delete_rows", recalc=True)
     def delete_rows(self) -> None:
         """Delete rows in current selection, shifting remaining cells up."""
-        if hasattr(self.spreadsheet_view, "grid") and hasattr(
-            self.spreadsheet_view.grid, "delete_selected_rows"
-        ):
-            self.spreadsheet_view.grid.delete_selected_rows()
-            self.set_modified(True)
+        self._grid_structural("delete_selected_rows")
 
-    @_cell_edit("delete_cols", recalc=True)
     def delete_columns(self) -> None:
         """Delete columns in current selection, shifting remaining cells left."""
-        if hasattr(self.spreadsheet_view, "grid") and hasattr(
-            self.spreadsheet_view.grid, "delete_selected_cols"
-        ):
-            self.spreadsheet_view.grid.delete_selected_cols()
-            self.set_modified(True)
+        self._grid_structural("delete_selected_cols")
 
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter for the active worksheet."""

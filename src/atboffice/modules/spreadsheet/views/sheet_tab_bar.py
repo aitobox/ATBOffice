@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import re
+from typing import Any
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import (
@@ -659,7 +660,7 @@ class SheetTabBar(QWidget):
         # Validation 2: Conflict check
         try:
             self._workbook.validate_new_name(new_name_clean, current_index=idx)
-            self._workbook.rename_sheet(idx, new_name_clean)
+            self._rename_with_refs(idx, old_name, new_name_clean)
         except ValueError:
             self.cancel_rename()
             return False
@@ -668,6 +669,22 @@ class SheetTabBar(QWidget):
         self.mark_dirty()
         self.tab_rename_requested.emit(idx, new_name_clean)
         return True
+
+    def _rename_with_refs(self, idx: int, old_name: str, new_name: str) -> None:
+        """Rename the sheet and every formula and defined name naming it, as one undo step."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        def mutate(wb: Any) -> None:
+            structure.rename_sheet_refs(wb, old_name, new_name)
+            wb.rename_sheet(idx, new_name)
+
+        w: Any = self.parentWidget()
+        while w is not None and not hasattr(getattr(w, "grid", None), "structural_edit"):
+            w = w.parentWidget()
+        if w is None:
+            mutate(self._workbook)
+        else:
+            w.grid.structural_edit("rename_sheet", mutate)
 
     def cancel_rename(self) -> None:
         """Cancel inline rename and destroy editor."""
