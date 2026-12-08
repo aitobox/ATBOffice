@@ -268,6 +268,18 @@ class QuireWindow(BaseOfficeWindow):
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
 
+    def _document_has_revisions(self) -> bool:
+        """Tracked changes exist (cached per layout pass, which every edit replaces)."""
+        from atboffice.modules.writer.models.revision import has_revisions
+
+        canvas = self.writer_view.canvas_view
+        key = id(canvas.pagination)
+        cached = getattr(self, "_has_revisions_cache", None)
+        if cached is None or cached[0] != key:
+            cached = (key, has_revisions(canvas.doc))
+            self._has_revisions_cache = cached
+        return cached[1]
+
     def _bind_action_handlers(self) -> None:
         """Bind window callbacks to core action IDs in ActionRegistry."""
         canvas = self.writer_view.canvas_view
@@ -365,7 +377,7 @@ class QuireWindow(BaseOfficeWindow):
 
         # Table operations
         self.action_registry.set_handler("mergeCells", canvas.merge_table_cells)
-        self.action_registry.set_handler("splitCells", lambda: canvas.split_table_cells(1, 2))
+        self.action_registry.set_handler("splitCells", self.open_split_cells_dialog)
         self.action_registry.set_handler("distRows", canvas.distribute_table_rows)
         self.action_registry.set_handler("distCols", canvas.distribute_table_cols)
         self.action_registry.set_handler("sortAsc", lambda: canvas.sort_table(ascending=True))
@@ -376,7 +388,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("trackChanges", canvas.toggle_track_changes)
         self.action_registry.set_handler("acceptChange", canvas.accept_current_revision)
         self.action_registry.set_handler("rejectChange", canvas.reject_current_revision)
-        self.action_registry.set_handler("insertComment", canvas.insert_comment)
+        self.action_registry.set_handler("insertComment", self.writer_view._on_new_comment)
         self.action_registry.set_handler(
             "reviewingPane",
             lambda: self.writer_view.set_review_pane_visible(
@@ -423,7 +435,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wa_insert", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
-        self.action_registry.set_handler("wordartEdit", self.open_wordart_gallery)
+        self.action_registry.set_handler("wordartEdit", self.edit_selected_wordart)
 
         # Standard toolbar dropdowns
         self.action_registry.set_handler("tb_table_drop", lambda: canvas.insert_table(2, 2))
@@ -453,7 +465,8 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("line_spacing_2_0", lambda: canvas.set_line_spacing(2.0))
         self.action_registry.set_handler("line_spacing_2_5", lambda: canvas.set_line_spacing(2.5))
         self.action_registry.set_handler("line_spacing_3_0", lambda: canvas.set_line_spacing(3.0))
-        self.action_registry.set_handler("line_spacing_more", lambda: canvas.set_line_spacing(1.5))
+        # "More..." opens the Paragraph dialog, as in Word (#520).
+        self.action_registry.set_handler("line_spacing_more", self.open_paragraph_dialog)
         self.action_registry.set_handler("borderBtn", lambda: self.apply_border_preset("outside"))
         self.action_registry.set_handler("border_none", lambda: self.apply_border_preset("none"))
         self.action_registry.set_handler("border_all", lambda: self.apply_border_preset("all"))
@@ -567,6 +580,9 @@ class QuireWindow(BaseOfficeWindow):
         # Cluster 1: Formatting & Page Setup
         self.action_registry.set_handler("break", self.open_break_dialog)
         self.action_registry.set_handler("dropCap", self.open_drop_cap_dialog)
+        self.action_registry.set_handler("bulletsNumbering", self.open_bullets_numbering_dialog)
+        self.action_registry.set_handler("insertEquation", self.open_equation_dialog)
+        canvas.equation_edit_requested.connect(self.open_equation_dialog)
         self.action_registry.set_handler("textDirection", self.open_text_direction_dialog)
         self.action_registry.set_handler("watermark", self.open_watermark_dialog)
         self.action_registry.set_handler("pageNumbers", self.open_page_numbers_dialog)
@@ -607,6 +623,55 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.ui.shell.quire_commands import bind_quire_toolbar_commands
 
         self.toolbar_commands = bind_quire_toolbar_commands(self)
+        self._install_quire_menu_entries()
+
+    # Quire commands whose dialogs had no menu entry (#520): (menu, action, label, tip).
+    _QUIRE_MENU_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
+        ("insert", "break", "分隔符(&B)...", "插入分页符、分栏符或分节符"),
+        ("insert_reference", "footnote", "脚注(&F)...", "插入脚注或尾注"),
+        ("insert_reference", "caption", "题注(&C)...", "插入题注"),
+        ("insert_reference", "crossReference", "交叉引用(&r)...", "插入交叉引用"),
+        ("insert_reference", "indexTables", "索引和目录(&d)...", "插入目录或索引"),
+        ("insert", "field", "域(&F)...", "插入域"),
+        ("insert", "bookmark", "书签(&k)...", "插入书签"),
+        ("insert", "insertEquation", "公式(&Q)...", "插入公式"),
+        ("format", "bulletsNumbering", "项目符号和编号(&N)...", "项目符号和编号"),
+        ("format", "dropCap", "首字下沉(&D)...", "首字下沉"),
+        ("format", "textDirection", "更改文字方向(&D)", "更改文字方向"),
+        ("format", "changeCase", "更改大小写(&e)...", "更改大小写"),
+        ("format", "watermark", "水印(&W)...", "水印"),
+        ("tools", "autoCorrect", "自动更正选项(&A)...", "自动更正选项"),
+        ("tools", "hyphenation", "断字(&H)...", "断字"),
+        ("tools", "autoSummarize", "自动编写摘要", "自动编写摘要"),
+        ("tools", "envelopes", "信封和标签(&E)...", "信封和标签"),
+        ("tools", "letterWizard", "信函向导(&L)...", "信函向导"),
+        ("table", "insertCells", "插入单元格", "插入单元格"),
+        ("table", "tableAutoFormat", "表格自动套用格式(&F)...", "表格自动套用格式"),
+        ("table", "tableSort", "排序(&S)...", "排序"),
+        ("table", "tableFormula", "公式(&o)...", "公式"),
+    )
+
+    def _install_quire_menu_entries(self) -> None:
+        """Give every working Quire dialog a menu entry (#520)."""
+        menus = getattr(self.menu_bar, "menu_map", {})
+        if "insert" in menus and "insert_reference" not in menus:
+            sub = menus["insert"].addMenu(safe_tr("引用(&n)"))
+            menus["insert_reference"] = sub
+            self._quire_submenus = {"insert_reference": (sub, "引用(&n)")}
+        reg = self.action_registry
+        for menu_key, aid, label, tip in self._QUIRE_MENU_ENTRIES:
+            menu = menus.get(menu_key)
+            if menu is None:
+                continue
+            if reg.get_spec(aid) is None:  # keeps the handler bound earlier
+                reg.register_action(ActionSpec(id=aid, label=label, tip=tip), parent=self)
+            action = reg.get_action(aid)
+            if action is None:
+                continue
+            spec = reg.get_spec(aid)
+            action.setText(safe_tr(spec.label if spec is not None and spec.label else label))
+            if action not in menu.actions():
+                menu.addAction(action)
 
     def _outline_dispatch(self, pane_cmd: Any, canvas_cmd: Any) -> None:
         if getattr(self.writer_view, "view_mode", None) == ViewMode.OUTLINE:
@@ -679,6 +744,19 @@ class QuireWindow(BaseOfficeWindow):
                 "small_caps",
                 "spacing",
                 "highlight",
+                "kern",
+                "vanish",
+                "w_scale",
+                "w_scale_explicit",
+                "position",
+                # Tri-state "turned off" flags, so clearing an inherited effect sticks.
+                "b_off",
+                "i_off",
+                "strike_off",
+                "dstrike_off",
+                "caps_off",
+                "small_caps_off",
+                "vanish_off",
             )
 
             def apply(r_pr: Any) -> None:
@@ -709,6 +787,7 @@ class QuireWindow(BaseOfficeWindow):
                         "page_break_before",
                         "widow_control",
                         "outline_level",
+                        "tabs",
                     ):
                         setattr(para.p_pr, name, copy.deepcopy(getattr(new, name)))
 
@@ -738,16 +817,23 @@ class QuireWindow(BaseOfficeWindow):
         dlg = BordersShadingDialog(
             parent=self,
             borders=dict(ctx["tbl"].tbl_pr.borders) if ctx else None,
+            shading=copy.deepcopy(ctx["tbl"].tbl_pr.shd) if ctx else None,
             target_type="table" if ctx else "paragraph",
+            page_borders=self._current_section().pg_borders,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             props = dlg.get_properties()
+            if props.get("page_tab"):
+                self._apply_dialog(lambda: self._apply_page_borders(props))
+                return dlg
 
             def apply() -> None:
                 borders = copy.deepcopy(props.get("borders") or {})
                 shading = props.get("shading")
                 if ctx is not None and props.get("apply_to") in (None, "table"):
                     ctx["tbl"].tbl_pr.borders = borders
+                    if shading is not None:  # table shading was dropped before #516
+                        ctx["tbl"].tbl_pr.shd = copy.deepcopy(shading)
                 elif ctx is not None and props.get("apply_to") == "cell":
                     ctx["cell"].tc_pr.borders = borders
                     if shading is not None:
@@ -760,6 +846,87 @@ class QuireWindow(BaseOfficeWindow):
 
             self._apply_dialog(apply)
         return dlg
+
+    def select_style_instances(self) -> int:
+        """Styles pane > Select All: select the paragraphs using the current style (#520).
+
+        The selection is one range, so it spans the first through the last instance; the
+        status bar tells how many paragraphs use the style.
+        """
+        from atboffice.modules.writer.models.document import plen
+        from atboffice.modules.writer.views.caret_controller import DocPos, Selection
+
+        canvas = self.writer_view.canvas_view
+        sid = self.styles_pane.current_style_id or "Normal"
+        paras = [p for p in canvas.doc.main.paras if (p.p_pr.style or "Normal") == sid]
+        if not paras:
+            return 0
+        ctl = canvas.controller
+        ctl.selection = Selection(DocPos(paras[0].id, 0), DocPos(paras[-1].id, plen(paras[-1])))
+        ctl.pos = ctl.selection.focus
+        ctl.selection_changed.emit()
+        ctl.caret_changed.emit()
+        canvas.viewport().update()
+        self.statusBar().showMessage(safe_tr("{0} 个实例", len(paras)), 3000)
+        return len(paras)
+
+    def new_style_from_selection(self) -> str | None:
+        """Styles pane > New Style: a paragraph style from the current formatting (#520)."""
+        from PySide6.QtWidgets import QInputDialog
+
+        from atboffice.modules.writer.models.styles import Style
+
+        canvas = self.writer_view.canvas_view
+        name, ok = QInputDialog.getText(self, safe_tr("新建样式"), safe_tr("名称(&N):"))
+        name = (name or "").strip()
+        if not ok or not name:
+            return None
+        sid = "".join(ch for ch in name if ch.isalnum()) or "Style"
+        base, n = sid, 1
+        while sid in canvas.doc.styles:
+            n += 1
+            sid = f"{base}{n}"
+        p = doc_actions.current_paragraph(canvas)
+        p_pr = copy.deepcopy(p.p_pr) if p is not None else None
+        r_pr = copy.deepcopy(self._selection_run_props())
+        based_on = (p.p_pr.style if p is not None else None) or "Normal"
+
+        def add() -> bool:
+            style = Style(id=sid, name=name, based_on=based_on, builtin=False)
+            if p_pr is not None:
+                p_pr.style = None
+                p_pr.num = None
+                style.p_pr = p_pr
+            style.r_pr = r_pr
+            canvas.doc.styles[sid] = style
+            if p is not None:
+                p.p_pr.style = sid
+            return True
+
+        self._apply_dialog(add)
+        self.styles_pane.populate_styles()
+        return sid
+
+    def _current_section(self) -> Any:
+        from atboffice.modules.writer.models.document import sect_for
+
+        canvas = self.writer_view.canvas_view
+        p = doc_actions.current_paragraph(canvas)
+        return sect_for(canvas.doc, p) if p is not None else canvas.doc.sect
+
+    def _apply_page_borders(self, props: dict[str, Any]) -> None:
+        """Page Border tab: to this section or every section of the document (#520)."""
+        from atboffice.modules.writer.models.document import sections
+
+        doc = self.writer_view.canvas_view.doc
+        borders = props.get("page_borders") or {}
+        targets = (
+            [s["sect"] for s in sections(doc)]
+            if props.get("page_apply_to") in (None, "all")
+            else [self._current_section()]
+        )
+        for sect in targets:
+            sect.pg_borders = copy.deepcopy(borders)
 
     def open_columns_dialog(self) -> Any:
         from atboffice.modules.writer.dialogs.columns_dialog import ColumnsDialog
@@ -780,8 +947,10 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         dlg = InsertTableDialog(parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            cols, rows, _fit, _width = dlg.get_dimensions()
-            self._apply_dialog(lambda: canvas.insert_table(rows=rows, cols=cols))
+            cols, rows, fit, width = dlg.get_dimensions()
+            self._apply_dialog(
+                lambda: canvas.insert_table(rows=rows, cols=cols, fit=fit, col_width=width)
+            )
         return dlg
 
     def open_table_properties_dialog(self) -> Any:
@@ -916,16 +1085,24 @@ class QuireWindow(BaseOfficeWindow):
             self.status_bar.setVisible(bool(data["status_bar"]))
 
     def _apply_split_cells(self, dims: tuple[int, int, bool]) -> None:
-        rows, cols, _merge_first = dims
+        cols, rows, merge_first = dims  # SplitCellsDialog.get_dimensions order (#516)
         canvas = self.writer_view.canvas_view
         if canvas.get_current_table_context() is None:
             return
-        self._apply_dialog(lambda: canvas.split_table_cells(num_rows=rows, num_cols=cols))
+        self._apply_dialog(
+            lambda: canvas.split_table_cells(num_rows=rows, num_cols=cols, merge_first=merge_first)
+        )
 
     def _apply_table_sort(self, criteria: dict[str, Any]) -> None:
         canvas = self.writer_view.canvas_view
-        ascending = bool((criteria.get("key1") or {}).get("ascending", True))
-        self._apply_dialog(lambda: canvas.sort_table(ascending=ascending))
+        keys = []
+        for name in ("key1", "key2", "key3"):
+            key = criteria.get(name) or {}
+            col = int(key.get("column", -1))
+            if col >= 0:
+                keys.append((col, str(key.get("type", "text")), bool(key.get("ascending", True))))
+        has_header = bool(criteria.get("has_header", False))
+        self._apply_dialog(lambda: canvas.sort_table(keys=keys, has_header=has_header))
 
     # --- Quire Missing Dialog Cluster Openers ---
     def open_break_dialog(self) -> BreakDialog:
@@ -935,6 +1112,35 @@ class QuireWindow(BaseOfficeWindow):
             self._apply_dialog(lambda: doc_actions.insert_break(canvas, *dlg.get_break_type()))
         return dlg
 
+    def open_equation_dialog(self, item: Any = None) -> Any:
+        """Insert > Equation, or edit the equation that was double-clicked (#522)."""
+        from atboffice.modules.writer.dialogs.equation_dialog import EquationDialog
+
+        canvas = self.writer_view.canvas_view
+        if not hasattr(item, "nodes"):
+            item = None
+        dlg = EquationDialog(nodes=list(item.nodes) if item is not None else None, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            nodes = dlg.get_nodes()
+            if item is not None:
+                canvas.edit_equation(item, nodes)
+            else:
+                canvas.insert_equation(nodes)
+            self.set_modified(True)
+        return dlg
+
+    def open_bullets_numbering_dialog(self) -> Any:
+        """Format > Bullets and Numbering (#520)."""
+        from atboffice.modules.writer.dialogs.bullets_numbering import BulletsNumberingDialog
+
+        canvas = self.writer_view.canvas_view
+        p = doc_actions.current_paragraph(canvas)
+        dlg = BulletsNumberingDialog(num_ref=p.p_pr.num if p is not None else None, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            result = dlg.get_result()
+            self._apply_dialog(lambda: doc_actions.apply_bullets_numbering(canvas, result))
+        return dlg
+
     def open_drop_cap_dialog(self) -> DropCapDialog:
         dlg = DropCapDialog(parent=self)
         canvas = self.writer_view.canvas_view
@@ -942,9 +1148,13 @@ class QuireWindow(BaseOfficeWindow):
             self._apply_dialog(lambda: doc_actions.apply_drop_cap(canvas, dlg.get_drop_cap_data()))
         return dlg
 
-    def open_text_direction_dialog(self) -> TextDirectionDialog:
-        dlg = TextDirectionDialog(parent=self)
+    def open_text_direction_dialog(self) -> TextDirectionDialog | None:
         canvas = self.writer_view.canvas_view
+        if canvas.controller.drawing_owner() is None and canvas.get_current_table_context() is None:
+            # Text direction applies to table cells and text boxes only, as in Word (#520).
+            self.statusBar().showMessage(safe_tr("请将插入点置于表格或文本框中"), 3000)
+            return None
+        dlg = TextDirectionDialog(parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(
                 lambda: doc_actions.apply_text_direction(canvas, dlg.get_direction())
@@ -1002,8 +1212,8 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_cross_ref_dialog(self) -> CrossRefDialog:
-        dlg = CrossRefDialog(self)
         canvas = self.writer_view.canvas_view
+        dlg = CrossRefDialog(self, doc=canvas.doc)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(
                 lambda: doc_actions.insert_cross_reference(canvas, dlg.get_cross_ref_data())
@@ -1096,8 +1306,28 @@ class QuireWindow(BaseOfficeWindow):
         dlg = AutoSummarizeDialog(self)
         canvas = self.writer_view.canvas_view
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._apply_dialog(lambda: doc_actions.auto_summarize(canvas, dlg.get_summarize_data()))
+            data = dlg.get_summarize_data()
+            if data.get("mode") == "new_doc":
+                self.open_summary_window(doc_actions.summary_sentences(canvas, data))
+            else:
+                self._apply_dialog(lambda: doc_actions.auto_summarize(canvas, data))
         return dlg
+
+    def open_summary_window(self, sentences: list[str]) -> Any:
+        """AutoSummarize > Create a new document: the summary in a new Quire window (#520)."""
+        from atboffice.core.window_manager import WindowManager
+        from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+
+        if not sentences:
+            return None
+        win = WindowManager.get_instance().open_quire()
+        doc = Document()
+        title = Paragraph(runs=[TextItem(safe_tr("摘要"))])
+        title.p_pr.style = "Heading1"
+        doc.main.blocks = [title, *(Paragraph(runs=[TextItem(t)]) for t in sentences)]
+        win.writer_view.canvas_view.set_document(doc)
+        win.set_modified(True)
+        return win
 
     def open_hyphenation_dialog(self) -> HyphenationDialog:
         dlg = HyphenationDialog(self)
@@ -1138,7 +1368,11 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_table_sort_dialog(self) -> TableSortDialog:
-        dlg = TableSortDialog(parent=self)
+        ctx = self.writer_view.canvas_view.get_current_table_context()
+        n_cols = len(ctx["tbl"].grid) if ctx else 3
+        dlg = TableSortDialog(column_count=n_cols, parent=self)
+        if ctx:
+            dlg.combo_col1.setCurrentIndex(min(ctx["col_idx"], n_cols - 1))
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_table_sort(dlg.get_sort_criteria())
         return dlg
@@ -1713,7 +1947,9 @@ class QuireWindow(BaseOfficeWindow):
             safe_single_shot(0, self, self._end_caret_sync_turn)
         canvas = self.writer_view.canvas_view
         in_table = canvas.get_current_table_context() is not None
-        has_revisions = bool(getattr(canvas.doc, "comments", [])) or is_tracking(canvas.doc)
+        has_revisions = self._document_has_revisions() or bool(
+            getattr(canvas.doc, "comments", None)
+        )
         self.update_context_toolbars(
             {
                 "in_table": in_table,
@@ -1741,6 +1977,9 @@ class QuireWindow(BaseOfficeWindow):
         self.styles_pane.clear_formatting_requested.connect(
             self.writer_view.canvas_view.clear_formatting
         )
+        self.writer_view.canvas_view.document_replaced.connect(self.styles_pane.set_document)
+        self.styles_pane.select_all_requested.connect(self.select_style_instances)
+        self.styles_pane.new_style_requested.connect(self.new_style_from_selection)
 
         self.task_pane_dock.register_pane(
             "styles",
@@ -1874,6 +2113,20 @@ class QuireWindow(BaseOfficeWindow):
         self.notify_selection_context(ctx_kind)
         self._sync_object_action_states(item is not None)
         self._sync_toolbar_states()
+
+    def edit_selected_wordart(self) -> bool:
+        """Edit WordArt Text: edit the selected WordArt in place, else open the gallery."""
+        canvas = self.writer_view.canvas_view
+        item = canvas.selected_float()
+        raw = getattr(item, "raw_data", None) if item is not None else None
+        if isinstance(raw, dict) and isinstance(raw.get("wordart_spec"), dict):
+            from atboffice.modules.writer.views.canvas_object_commands import wa_format
+
+            ok = wa_format(canvas, parent=self)
+            if ok:
+                self.set_modified(True)
+            return ok
+        return bool(self.open_wordart_gallery())
 
     def _sync_object_action_states(self, has_float: bool | None = None) -> None:
         """Enable or disable float-scoped object commands based on canvas float selection."""
@@ -2290,7 +2543,7 @@ class QuireWindow(BaseOfficeWindow):
                     act.setEnabled(in_table)
 
             # 7. Contextual enable/disable for Review actions
-            has_revisions = bool(getattr(canvas.doc, "comments", [])) or is_tracking(canvas.doc)
+            has_revisions = self._document_has_revisions()
             for aid in [
                 "acceptChange",
                 "rejectChange",
@@ -2452,6 +2705,8 @@ class QuireWindow(BaseOfficeWindow):
             retranslate_quire_toolbars(self.toolbars, safe_tr)
         if hasattr(self, "action_registry"):
             self.action_registry.retranslate_ui(safe_tr)
+        for sub, title in getattr(self, "_quire_submenus", {}).values():
+            sub.setTitle(safe_tr(title))
         if hasattr(self, "styles_pane"):
             self.styles_pane.retranslate_ui()
         if hasattr(self, "research_pane"):

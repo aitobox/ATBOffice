@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from PySide6.QtCore import (
@@ -35,14 +36,16 @@ from atboffice.modules.writer.layout.table_layout import TableLayout
 from atboffice.modules.writer.layout.wrap import FloatBox
 from atboffice.modules.writer.models.document import (
     Paragraph,
+    info,
 )
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
+from atboffice.modules.writer.views import picture_effects
 from atboffice.modules.writer.views.canvas_common import (
     COLOR_SHADOW_DARK,
     COLOR_SHADOW_LIGHT,
 )
 from atboffice.modules.writer.views.canvas_paint import _resolve_font_family
-from atboffice.modules.writer.views.shape_painter import paint_shape
+from atboffice.modules.writer.views.shape_painter import outline_pen, paint_shape, shape_view
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +215,10 @@ class CanvasObjectPaintMixin:
             return
 
         pixmap = self._resolve_pixmap(pic)
+        if pixmap is not None and not pixmap.isNull() and picture_effects.has_adjustments(pic):
+            pixmap = self._adjusted_pixmap(pic, pixmap)
         if pixmap is not None and not pixmap.isNull():
+            self._paint_object_shadow(painter, pic, dest_rect)
             painter.save()
             try:
                 # Enable high-quality bilinear filtering for DPR scaling
@@ -273,6 +279,14 @@ class CanvasObjectPaintMixin:
                     painter.drawPixmap(draw_box, pixmap, src_rect)
                 else:
                     painter.drawPixmap(dest_rect, pixmap, src_rect)
+                line = getattr(pic, "line", None)
+                if line is not None and getattr(line, "visible", False):
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.setPen(outline_pen(line, self.pt_to_px(1.0)))
+                    if rot != 0.0:
+                        painter.drawRect(draw_box)
+                    else:
+                        painter.drawRect(dest_rect)
             finally:
                 painter.restore()
         else:
@@ -291,6 +305,31 @@ class CanvasObjectPaintMixin:
                 painter.drawText(dest_rect, Qt.AlignmentFlag.AlignCenter, label)
             finally:
                 painter.restore()
+
+    def _adjusted_pixmap(self, pic: Any, pixmap: QPixmap) -> QPixmap:
+        """``pixmap`` with the picture's brightness, contrast and colour mode applied."""
+        cache: dict[Any, QPixmap] = self.__dict__.setdefault("_effect_pixmap_cache", {})
+        key = (pixmap.cacheKey(), picture_effects.picture_adjustments(pic))
+        cached = cache.get(key)
+        if cached is None:
+            b, c, mode = key[1]
+            image = picture_effects.apply_adjustments(pixmap.toImage(), b, c, mode)
+            cached = QPixmap.fromImage(image)
+            if len(cache) > 64:
+                cache.clear()
+            cache[key] = cached
+        return cached
+
+    def _paint_object_shadow(self, painter: QPainter, item: Any, rect: QRectF) -> None:
+        """Offset drop shadow behind a picture (Picture/Drawing toolbar Shadow)."""
+        spec = picture_effects.shadow_spec(item)
+        if spec is None:
+            return
+        rad = math.radians(float(spec["angle"]))
+        dist = self.pt_to_px(float(spec["dist"]))
+        color = QColor(str(spec["color"]))
+        color.setAlphaF(max(0.0, min(1.0, float(spec["alpha"]))))
+        painter.fillRect(rect.translated(dist * math.cos(rad), dist * math.sin(rad)), color)
 
     def _paint_chart(
         self,
@@ -438,6 +477,8 @@ class CanvasObjectPaintMixin:
 
         if isinstance(item, PictureItem) or getattr(item, "t", "") in ("picture", "img"):
             self._paint_picture(painter, item, dest_rect, self._zoom)
+        elif getattr(item, "t", "") == "textbox":
+            self._paint_shape(painter, shape_view(item), dest_rect)
         else:
             fill_color = getattr(item, "fill_color", None) or "#E8EEF5"
             stroke_color = getattr(item, "stroke_color", None) or "#4A709C"
@@ -623,34 +664,19 @@ class CanvasObjectPaintMixin:
         painter.setPen(sep_pen)
         painter.drawLine(QPointF(sep_x, sep_y), QPointF(sep_x + sep_w, sep_y))
 
-        # 2. Footnote paragraph fragments
+        # 2. Footnote paragraphs with the same text painting as the body (colours,
+        # decorations, tabs, inline graphics) (#519)
         for frag in fn_area.fragments:
             frag_top = fn_area.y + frag.top
             for line in frag.lines:
-                line_y = frag_top + line.top
-                cur_x = page.body_left + line.indent_left
-                for po in line.portions:
-                    po_w = po.width
-                    if po.type == PortionType.TEXT and po.text:
-                        font_family = po.font_family or "Times New Roman"
-                        font_size_pt = po.font_size or 10.0
-                        font, _fm = self._get_font_and_metrics(
-                            font_family,
-                            font_size_pt,
-                            bool(getattr(po, "bold", False)),
-                            bool(getattr(po, "italic", False)),
-                        )
-                        painter.setFont(font)
-
-                        x_px = page_rect.left() + self.pt_to_px(cur_x)
-                        y_px = page_rect.top() + self.pt_to_px(line_y)
-                        baseline_px = y_px + self.pt_to_px(line.baseline - line.top)
-
-                        painter.setPen(QPen(QColor(0, 0, 0)))
-                        painter.drawText(
-                            QPointF(x_px, baseline_px - self.pt_to_px(po.baseline_shift)), po.text
-                        )
-                    cur_x += po_w
+                self._paint_line_portions(
+                    painter,
+                    page_rect,
+                    line,
+                    page.body_left + line.indent_left,
+                    frag_top + line.top,
+                    check_spell=False,
+                )
 
     def _paint_table_layout(
         self,
@@ -805,4 +831,56 @@ class CanvasObjectPaintMixin:
         found = self._selected_float_box()
         if found is not None and found[0] == p_idx:
             fb = found[1]
-            float_edit.paint_selection(painter, page_rect, self.pt_to_px, (fb.x, fb.y, fb.w, fb.h))
+            float_edit.paint_selection(
+                painter,
+                page_rect,
+                self.pt_to_px,
+                (fb.x, fb.y, fb.w, fb.h),
+                rotate=True,
+                crop=self.crop_mode,
+            )
+        hf_story = self.controller.hf_story()
+        hf_frame = self.controller.hf_frame(hf_story) if hf_story is not None else None
+        if hf_frame is not None and hf_frame[0] == p_idx:
+            self._paint_lines_selection(
+                painter, page_rect, self.controller.hf_lines(page, hf_frame[1])
+            )
+        owner = self.controller.drawing_owner()
+        frame = self.controller.drawing_frame(owner) if owner is not None else None
+        if frame is not None and frame[0] == p_idx:
+            fb = frame[1]
+            self._paint_drawing_selection(painter, page_rect, owner, fb)
+            float_edit.paint_selection(
+                painter, page_rect, self.pt_to_px, (fb.x, fb.y, fb.w, fb.h), dashed=True
+            )
+
+    def _paint_drawing_selection(
+        self, painter: QPainter, page_rect: QRectF, owner: Any, fb: FloatBox
+    ) -> None:
+        """Highlight the selected text inside the shape whose story is being edited."""
+        self._paint_lines_selection(painter, page_rect, self.controller.drawing_lines(owner, fb))
+
+    def _paint_lines_selection(self, painter: QPainter, page_rect: QRectF, lines: Any) -> None:
+        """Highlight the selection over ``(paragraph, line, left, top)`` laid-out lines."""
+        sel = self.controller.selection
+        if sel.is_collapsed:
+            return
+        start, end = sel.ordered_range(self.doc)
+        inf_s = info(self.doc, start.para_id)
+        inf_e = info(self.doc, end.para_id)
+        if not inf_s or not inf_e:
+            return
+        for para, line, x0, y in lines:
+            self._paint_para_selection_lines(
+                painter,
+                page_rect,
+                para,
+                [line],
+                x0 - line.indent_left,
+                y - line.top,
+                inf_s["p"]._o,
+                inf_e["p"]._o,
+                start.offset,
+                end.offset,
+                inf_s.get("story"),
+            )

@@ -527,7 +527,9 @@ def test_large_docx_cold_and_incremental_performance() -> None:
     t0 = time.process_time()
     res = paginate_document(doc)
     cold_sec = time.process_time() - t0
-    assert res.total_pages == 338
+    # 336 since #515: floats and their wrap test include the region top of continuous
+    # sections (they used to be placed as if every region began at the body top).
+    assert res.total_pages == 336
     assert cold_sec < 6.0, f"Cold pagination too slow: {cold_sec:.3f}s CPU"
 
     # Prime O(1) paragraph lookup index (as CaretController does)

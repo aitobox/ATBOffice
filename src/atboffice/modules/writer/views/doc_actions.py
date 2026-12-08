@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import datetime as _dt
+import os
 import re
 import uuid
 from typing import Any
@@ -26,10 +27,11 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     Story,
-    TabItem,
     Table,
     TextItem,
     ilen,
+    paras_between,
+    plen,
     reindex,
 )
 from atboffice.modules.writer.models.document import plain_text as ptext
@@ -344,9 +346,12 @@ def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
     r_pr.vert = "superscript"
     insert_items(canvas, [NoteRefItem(kind=kind, note_id=note_id, custom_mark=mark, r_pr=r_pr)])
     style = "EndnoteText" if kind == "en" else "FootnoteText"
-    body = Paragraph()
+    body = Paragraph(runs=[TextItem(" ")])
     body.p_pr.style = style
     notes[note_id] = Story(kind="endnote" if kind == "en" else "footnote", blocks=[body])
+    # As in Word, the caret moves into the new note so its text can be typed (#519).
+    canvas.refresh_layout()
+    canvas.controller.set_pos(DocPos(body.id, 1))
 
 
 def _seq_count(doc: Any, label: str) -> int:
@@ -377,17 +382,191 @@ def insert_caption(canvas: Any, data: dict[str, Any]) -> None:
     canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
 
 
+_CAPTION_LABELS = {
+    "equation": ("公式", "Equation"),
+    "figure": ("图", "图表", "Figure"),
+    "table": ("表", "表格", "Table"),
+}
+
+
+def cross_ref_targets(doc: Any, kind: str) -> list[tuple[str, Any]]:
+    """``(label, target)`` items Cross-reference can point at, for a reference ``kind``.
+
+    Targets are paragraphs, except bookmarks (their names) and notes (``(kind, id)``).
+    """
+    from atboffice.modules.writer.models.field import find_bookmarks
+
+    out: list[tuple[str, Any]] = []
+    if kind == "heading":
+        for p in doc.all_paras():
+            m = re.match(r"(?i)heading\s*([1-9])$", p.p_pr.style or "")
+            if (m or p.p_pr.outline_level is not None) and ptext(p).strip():
+                out.append((ptext(p).strip(), p))
+    elif kind == "numbered":
+        for p in doc.main.paras:
+            if p.p_pr.num is not None and ptext(p).strip():
+                out.append((ptext(p).strip(), p))
+    elif kind == "bookmark":
+        for name in sorted(find_bookmarks(doc)):
+            if not name.startswith("_"):  # hidden _Toc / _Ref anchors are not listed
+                out.append((name, name))
+    elif kind in ("footnote", "endnote"):
+        notes = doc.fn if kind == "footnote" else doc.en
+        for nid, story in notes.items():
+            if str(nid).lstrip("-").isdigit() and int(nid) > 0:
+                text = " ".join(ptext(b) for b in story.blocks if isinstance(b, Paragraph))
+                out.append((f"{nid} {text.strip()}".strip(), (kind, str(nid))))
+    else:
+        labels = _CAPTION_LABELS.get(kind, ())
+        for p in doc.all_paras():
+            text = ptext(p).strip()
+            if (p.p_pr.style or "").lower() == "caption" or any(
+                text.startswith(lbl) for lbl in labels
+            ):
+                if any(text.startswith(lbl) for lbl in labels):
+                    out.append((text, p))
+    return out
+
+
+def _page_of(canvas: Any, para: Paragraph) -> str:
+    for page in getattr(canvas.pagination, "pages", []):
+        for reg in page.regions:
+            for col in reg.columns:
+                if any(f.paragraph is para for f in col.fragments):
+                    return str(page.page_number)
+    return "1"
+
+
 def insert_cross_reference(canvas: Any, data: dict[str, Any]) -> None:
-    target = (data.get("target") or "").strip()
-    if not target:
+    """Insert → Reference → Cross-reference: a working REF / PAGEREF field (#519)."""
+    from atboffice.modules.writer.models.field import ensure_para_bookmark, find_bookmarks
+
+    target = data.get("target")
+    if target is None or target == "":
         return
+    doc = canvas.doc
     mode = data.get("insert_as") or "text"
-    bookmark = re.sub(r"\W+", "_", target)
-    code = f"REF {bookmark}" + (" \\h" if data.get("as_hyperlink") else "")
-    result = {"page": "1", "number": target.split()[-1] if target.split() else target}.get(
-        mode, target
-    )
-    insert_field(canvas, code, result, "REF")
+    if isinstance(target, tuple):  # a footnote / endnote reference mark
+        kind, nid = target
+        para = next(
+            (
+                p
+                for p in doc.main.paras
+                if any(
+                    isinstance(it, NoteRefItem)
+                    and it.kind == ("en" if kind == "endnote" else "fn")
+                    and str(it.note_id) == nid
+                    for it in p.runs
+                )
+            ),
+            None,
+        )
+        if para is None:
+            return
+        bookmark = ensure_para_bookmark(doc, para, prefix="_Ref")
+        insert_field(canvas, f"NOTEREF {bookmark} \\h", nid, "NOTEREF")
+        return
+    if isinstance(target, Paragraph):
+        bookmark = ensure_para_bookmark(doc, target, prefix="_Ref")
+        para = target
+    else:
+        bookmark = str(target)
+        bms = find_bookmarks(doc)
+        para = bms[bookmark].p if bookmark in bms else None
+    link = " \\h" if data.get("as_hyperlink", True) else ""
+    if mode == "page":
+        result = _page_of(canvas, para) if isinstance(para, Paragraph) else "1"
+        insert_field(canvas, f"PAGEREF {bookmark}{link}", result, "PAGEREF")
+        return
+    text = ptext(para).strip() if isinstance(para, Paragraph) else bookmark
+    if mode == "number":
+        m = re.search(r"\d+(?:\.\d+)*", text)
+        insert_field(canvas, f"REF {bookmark} \\r{link}", m.group(0) if m else text, "REF")
+    elif mode == "above_below":
+        insert_field(canvas, f"REF {bookmark} \\p{link}", safe_tr("见上方"), "REF")
+    else:
+        insert_field(canvas, f"REF {bookmark}{link}", text, "REF")
+
+
+def _bookmark_text(doc: Any, name: str) -> str | None:
+    from atboffice.modules.writer.models.field import find_bookmarks
+
+    b = find_bookmarks(doc).get(name)
+    if b is None:
+        return None
+    if b.end_p is None or b.end_p is b.p:
+        end = b.end_offset if b.end_p is b.p and b.end_offset > b.offset else plen(b.p)
+        return ptext(b.p)[b.offset : end].strip()
+    return ptext(b.p)[b.offset :].strip()
+
+
+def update_fields(canvas: Any, all_fields: bool = False) -> int:
+    """F9 / Update Field: recompute the results of fields in the selection (#519).
+
+    ``all_fields`` updates every story. DATE, TIME, PAGE, NUMPAGES, AUTHOR, REF,
+    PAGEREF and the other evaluable fields get fresh results; returns how many changed.
+    """
+    from atboffice.modules.writer.models.field import FieldContext, evaluate_field
+
+    doc = canvas.doc
+    doc._last_pagination = canvas.pagination
+    pages = getattr(canvas.pagination, "pages", []) or []
+    if all_fields:
+        paras = doc.all_paras()
+    else:
+        ctl = canvas.controller
+        a, b = ctl.selection.ordered_range(doc)
+        pa, pb = ctl._paragraph_by_id(a.para_id), ctl._paragraph_by_id(b.para_id)
+        paras = paras_between(doc, pa, pb) if pa is not None and pb is not None else []
+    page_of: dict[int, int] = {}
+    for page in pages:
+        for reg in page.regions:
+            for col in reg.columns:
+                for frag in col.fragments:
+                    if frag.paragraph is not None:
+                        page_of.setdefault(frag.paragraph.id, page.page_number)
+    changed = 0
+    for para in paras:
+        runs = para.runs
+        i = 0
+        while i < len(runs):
+            begin = runs[i]
+            if getattr(begin, "t", "") != "fb":
+                i += 1
+                continue
+            sep = next(
+                (k for k in range(i + 1, len(runs)) if getattr(runs[k], "t", "") in ("fs", "fb")),
+                None,
+            )
+            end = next(
+                (k for k in range(i + 1, len(runs)) if getattr(runs[k], "t", "") == "fe"), None
+            )
+            if sep is None or end is None or getattr(runs[sep], "t", "") != "fs" or end < sep:
+                i += 1
+                continue
+            instr = str(getattr(begin, "instr", "") or "").strip()
+            kind = (instr.split() or [""])[0].upper()
+            if kind == "REF":
+                parts = instr.split()
+                result = _bookmark_text(doc, parts[1]) if len(parts) > 1 else None
+            elif kind in ("TOC", "SEQ", "INDEX", "HYPERLINK", "EQ", "FORMTEXT", "INCLUDEPICTURE"):
+                result = None  # rebuilt by their own commands, or not computed fields
+            else:
+                ctx = FieldContext(
+                    page_number=page_of.get(para.id, 1), total_pages=max(1, len(pages))
+                )
+                result = evaluate_field(instr, doc, ctx)
+            old = "".join(getattr(r, "text", "") for r in runs[sep + 1 : end])
+            if result is not None and result != old:
+                tmpl = next((r for r in runs[sep + 1 : end] if getattr(r, "t", "") == "text"), None)
+                r_pr = copy.deepcopy(tmpl.r_pr if tmpl is not None else begin.r_pr)
+                runs[sep + 1 : end] = [TextItem(result, r_pr)]
+                end = sep + 2
+                changed += 1
+            i = end + 1
+    if changed:
+        reindex(doc)
+    return changed
 
 
 def headings(doc: Any, max_level: int = 3) -> list[tuple[int, str]]:
@@ -405,10 +584,49 @@ def headings(doc: Any, max_level: int = 3) -> list[tuple[int, str]]:
     return out
 
 
+_TOC_LEADERS = {".......": "dot", "-------": "hyphen", "_______": "underscore"}
+
+
+def _toc_entries(canvas: Any, instr: str, options: dict[str, Any]) -> list[Paragraph]:
+    """TOC entry paragraphs from ``layout.toc``: real page numbers, _Toc links (#519)."""
+    from atboffice.modules.writer.layout.toc import build_toc
+
+    entries = build_toc(canvas.doc, instr, canvas.pagination)
+    if len(entries) == 1 and not any(getattr(it, "t", "") == "fb" for it in entries[0].runs):
+        empty = Paragraph(runs=[TextItem(safe_tr("未找到目录项。"))])
+        empty.p_pr.style = "TOC1"
+        return [empty]
+    leader = options.get("leader", "dot")
+    for para in entries:
+        if not options.get("show_pages", True):
+            cut = next((i for i, it in enumerate(para.runs) if getattr(it, "t", "") == "tab"), None)
+            if cut is not None:
+                del para.runs[cut:]
+            para.p_pr.tabs = []
+            continue
+        for stop in para.p_pr.tabs:
+            stop.leader = leader
+            if not options.get("right_align", True):
+                stop.align = "left"
+                stop.leader = "none"
+    return entries
+
+
+def _toc_options(doc: Any) -> dict[str, Any]:
+    return dict(doc.settings.get("tocOptions") or {})
+
+
 def insert_table_of_contents(canvas: Any, data: dict[str, Any]) -> None:
-    """Index and Tables → Table of Contents: a TOC field block listing the headings."""
+    """Index and Tables → Table of Contents: a TOC field with the document's headings."""
     levels = int(data.get("toc_levels") or 3)
-    entries = headings(canvas.doc, levels)
+    options = {
+        "show_pages": bool(data.get("toc_show_pages", True)),
+        "right_align": bool(data.get("toc_right_align", True)),
+        "leader": _TOC_LEADERS.get(str(data.get("toc_leader", ".......")), "none"),
+    }
+    canvas.doc.settings["tocOptions"] = options
+    links = " \\h" if data.get("toc_hyperlinks", True) else ""
+    instr = f'TOC \\o "1-{levels}"{links} \\z \\u' + ("" if options["show_pages"] else " \\n")
     p = current_paragraph(canvas)
     if p is None:
         return
@@ -416,68 +634,60 @@ def insert_table_of_contents(canvas: Any, data: dict[str, Any]) -> None:
     idx = blocks.index(p) + 1 if p in blocks else len(blocks)
     title = Paragraph()
     title.p_pr.style = "TOCHeading"
+    title.runs.extend([FieldBeginItem(field_type="TOC", instr=f" {instr} "), FieldSeparateItem()])
     title.runs.append(TextItem(safe_tr("目录")))
-    new = [title]
-    if not entries:
-        empty = Paragraph()
-        empty.runs.append(TextItem(safe_tr("未找到目录项。")))
-        new.append(empty)
-    show_pages = data.get("toc_show_pages", True)
-    for lvl, text in entries:
-        entry = Paragraph()
-        entry.p_pr.style = f"TOC{lvl}"
-        entry.runs.append(TextItem(text))
-        if show_pages:
-            entry.runs.extend([TabItem(), TextItem("1")])
-        new.append(entry)
-    new[0].runs.insert(0, FieldBeginItem(field_type="TOC", instr=f' TOC \\o "1-{levels}" \\h '))
-    new[0].runs.insert(1, FieldSeparateItem())
+    new = [title, *_toc_entries(canvas, instr, options)]
     new[-1].runs.append(FieldEndItem())
     for k, para in enumerate(new):
         blocks.insert(idx + k, para)
     reindex(canvas.doc)
+    # The TOC itself moves later text to other pages: number the entries again.
+    canvas.refresh_layout()
+    update_table_of_contents(canvas)
 
 
 def update_table_of_contents(canvas: Any) -> bool:
-    """References → Update Table: rebuild the entries of the first TOC field."""
+    """References → Update Table: rebuild the TOC entries with current page numbers."""
     doc = canvas.doc
-    for blocks in (doc.main.blocks,):
-        for i, block in enumerate(blocks):
-            if not isinstance(block, Paragraph):
-                continue
-            begin = next(
-                (
-                    it
-                    for it in block.runs
-                    if getattr(it, "t", "") == "fb" and getattr(it, "field_type", "") == "TOC"
-                ),
-                None,
-            )
-            if begin is None:
-                continue
-            end_idx = i
-            while end_idx < len(blocks) and not (
-                isinstance(blocks[end_idx], Paragraph)
-                and any(getattr(it, "t", "") == "fe" for it in blocks[end_idx].runs)
-            ):
-                end_idx += 1
-            m = re.search(r'\\o\s+"1-(\d)"', getattr(begin, "instr", ""))
-            levels = int(m.group(1)) if m else 3
-            del blocks[i + 1 : end_idx + 1]
-            entries = []
-            for lvl, text in headings(doc, levels):
-                entry = Paragraph()
-                entry.p_pr.style = f"TOC{lvl}"
-                entry.runs.extend([TextItem(text), TabItem(), TextItem("1")])
-                entries.append(entry)
-            if not entries:
-                entry = Paragraph()
-                entry.runs.append(TextItem(safe_tr("未找到目录项。")))
-                entries.append(entry)
-            entries[-1].runs.append(FieldEndItem())
-            blocks[i + 1 : i + 1] = entries
-            reindex(doc)
-            return True
+    blocks = doc.main.blocks
+    for i, block in enumerate(blocks):
+        if not isinstance(block, Paragraph):
+            continue
+        begin = next(
+            (
+                it
+                for it in block.runs
+                if getattr(it, "t", "") == "fb" and getattr(it, "field_type", "") == "TOC"
+            ),
+            None,
+        )
+        if begin is None:
+            continue
+        end_idx = i
+        while end_idx < len(blocks) and not (
+            isinstance(blocks[end_idx], Paragraph)
+            and any(getattr(it, "t", "") == "fe" for it in blocks[end_idx].runs)
+        ):
+            end_idx += 1
+        if end_idx == i:  # the field ends in its first paragraph: keep that paragraph
+            block.runs = [it for it in block.runs if getattr(it, "t", "") != "fe"]
+        instr = str(getattr(begin, "instr", "") or 'TOC \\o "1-3" \\h \\z \\u').strip()
+        options = _toc_options(doc)
+        if "\\n" in instr:
+            options["show_pages"] = False
+        canvas.refresh_layout()  # page numbers of the current layout
+        style = (block.p_pr.style or "").upper()
+        # Word files start the field inside the first entry: that entry is rebuilt too.
+        keep_first = style == "TOCHEADING" or not style.startswith("TOC")
+        start = i + 1 if keep_first else i
+        del blocks[start : end_idx + 1]
+        entries = _toc_entries(canvas, instr, options)
+        if not keep_first:
+            entries[0].runs[0:0] = [begin, FieldSeparateItem()]
+        entries[-1].runs.append(FieldEndItem())
+        blocks[start:start] = entries
+        reindex(doc)
+        return True
     return False
 
 
@@ -495,45 +705,287 @@ def toc_paragraph(doc: Any) -> Paragraph | None:
 # ---------------------------------------------------------------------------
 
 
+_NUMBER_FORMATS: dict[int, tuple[str, str]] = {
+    1: ("decimal", "%1."),
+    2: ("decimal", "%1)"),
+    3: ("upperRoman", "%1."),
+    4: ("upperLetter", "%1."),
+    5: ("lowerLetter", "%1)"),
+    6: ("lowerLetter", "%1."),
+    7: ("lowerRoman", "%1."),
+}
+_OUTLINE_FORMATS: dict[int, list[tuple[str, str]]] = {
+    1: [("decimal", "%1."), ("decimal", "%1.%2"), ("decimal", "%1.%2.%3")],
+    2: [("decimal", "%1)"), ("lowerLetter", "%2)"), ("lowerRoman", "%3)")],
+    3: [("chineseCounting", "第%1章"), ("decimal", "第%2条"), ("decimal", "%2.%3")],
+    4: [("upperRoman", "Article %1."), ("decimalZero", "Section %1.%2"), ("lowerLetter", "(%3)")],
+    5: [("upperRoman", "%1."), ("upperLetter", "%2."), ("decimal", "%3.")],
+    6: [("chineseCounting", "%1、"), ("chineseCounting", "(%2)"), ("decimal", "%3.")],
+    7: [("decimal", "%1."), ("lowerLetter", "%2."), ("lowerRoman", "%3.")],
+}
+
+
+def _add_numbering(doc: Any, levels: list[tuple[str, str, str]]) -> str:
+    """Register a list definition of ``(format, level text, glyph font)`` levels; num id."""
+    nb = doc.numbering
+    abs_map, nums = nb.setdefault("abs", {}), nb.setdefault("nums", {})
+    aid = 0
+    while str(aid) in abs_map or aid in abs_map:
+        aid += 1
+    lvls = []
+    for i in range(9):
+        fmt, text, font = (
+            levels[min(i, len(levels) - 1)] if i < len(levels) else levels[i % len(levels)]
+        )
+        if i >= len(levels) and fmt != "bullet":
+            fmt, text = levels[-1][0], f"%{i + 1}."
+        lvls.append(
+            {
+                "start": 1,
+                "fmt": fmt,
+                "text": text,
+                "glyph": text if fmt == "bullet" else "",
+                "jc": "left",
+                "ind": {"l": 36 + i * 36, "fl": -18},
+                "r_pr": {"font": font} if font else {},
+                "suff": "tab",
+            }
+        )
+    abs_map[str(aid)] = {"id": aid, "levels": lvls, "multi": "hybridMultilevel"}
+    nid = 1
+    while str(nid) in nums or nid in nums:
+        nid += 1
+    nums[str(nid)] = {"abs": str(aid), "ov": {}}
+    return str(nid)
+
+
+def apply_bullets_numbering(canvas: Any, result: dict[str, Any]) -> None:
+    """Format > Bullets and Numbering: the chosen list style on the selected paragraphs."""
+    from atboffice.modules.writer.models.properties import NumberingRef
+
+    paras = canvas._get_selected_paragraphs()
+    if not paras:
+        return
+    kind = result.get("kind", "none")
+    idx = int(result.get("choice_idx", 0) or 0)
+    if kind == "none" or idx == 0:
+        for p in paras:
+            p.p_pr.num = None
+        return
+    if kind == "bullet":
+        levels = [("bullet", str(result.get("char") or "•"), "")]
+    elif kind == "number":
+        fmt, text = _NUMBER_FORMATS.get(idx, ("decimal", "%1."))
+        levels = [(fmt, text, "")]
+    else:
+        levels = [(f, t, "") for f, t in _OUTLINE_FORMATS.get(idx, _OUTLINE_FORMATS[1])]
+    nid = _add_numbering(canvas.doc, levels)
+    for p in paras:
+        lvl = p.p_pr.num.lvl if p.p_pr.num is not None and kind == "outline" else 0
+        p.p_pr.num = NumberingRef(id=nid, lvl=lvl)
+
+
+def _is_drop_cap(p: Any) -> bool:
+    return bool(isinstance(p, Paragraph) and p.p_pr.frame_pr and p.p_pr.frame_pr.get("dropCap"))
+
+
 def apply_drop_cap(canvas: Any, data: dict[str, Any]) -> None:
+    """Format > Drop Cap, as Word stores it: the first letter in its own framed paragraph.
+
+    The letter paragraph has ``w:framePr w:dropCap`` and exact line spacing spanning
+    ``lines`` body lines, so the frame layout wraps the following text around it (#520).
+    """
     p = current_paragraph(canvas)
     if p is None:
         return
+    blocks = _story_blocks_of(canvas, p)
+    idx = blocks.index(p) if p in blocks else -1
+    # Re-applying or removing: fold an existing drop cap back into its paragraph.
+    if _is_drop_cap(p) and idx + 1 < len(blocks) and isinstance(blocks[idx + 1], Paragraph):
+        body = blocks[idx + 1]
+        body.runs[0:0] = [it for it in p.runs if it.t == "text"]
+        del blocks[idx]
+        p, idx = body, idx
+    elif idx > 0 and _is_drop_cap(blocks[idx - 1]):
+        body = p
+        body.runs[0:0] = [it for it in blocks[idx - 1].runs if it.t == "text"]
+        del blocks[idx - 1]
+        idx -= 1
     position = data.get("position", "none")
-    if position in (None, "", "none"):
-        if p.p_pr.frame_pr and p.p_pr.frame_pr.get("dropCap"):
-            p.p_pr.frame_pr = None
+    if position in (None, "", "none") or idx < 0:
+        reindex(canvas.doc)
         return
-    frame = {
+    text = ptext(p)
+    if not text.strip():
+        return
+    first_off = len(text) - len(text.lstrip())
+    letter = text[first_off]
+    src_pr = _caret_r_pr(p, first_off + 1)
+    lines = max(1, int(data.get("lines", 3)))
+    base_sz = float(src_pr.sz or 12.0)
+    line_h = base_sz * 1.15
+    cap_pr = copy.deepcopy(src_pr)
+    cap_pr.sz = round(line_h * lines * 0.85, 1)
+    if data.get("font"):
+        cap_pr.font = str(data["font"])
+    # Remove the letter from the paragraph and put it in the frame paragraph.
+    from atboffice.modules.writer.views.caret_controller import delete_range_in_paragraph
+
+    delete_range_in_paragraph(p, first_off, first_off + 1)
+    cap = Paragraph(runs=[TextItem(letter, cap_pr)])
+    cap.p_pr = copy.deepcopy(p.p_pr)
+    cap.p_pr.num = None
+    cap.p_pr.frame_pr = {
         "dropCap": "margin" if position == "margin" else "drop",
-        "lines": str(int(data.get("lines", 3))),
+        "lines": str(lines),
         "wrap": "around",
         "vAnchor": "text",
-        "hAnchor": "text",
-        "hSpace": str(int(float(data.get("distance_cm", 0)) * 567)),
+        "hAnchor": "margin" if position == "margin" else "text",
+        "hSpace": str(int(float(data.get("distance_cm", 0) or 0) * 567)),
+        # The frame is as wide as the letter and as tall as the dropped lines.
+        "w": str(int(cap_pr.sz * (1.0 if ord(letter) > 0x2E80 else 0.75) * 20)),
+        "h": str(int(line_h * lines * 20)),
+        "hRule": "exact",
     }
-    p.p_pr.frame_pr = frame
-    if data.get("font"):
-        for it in p.runs[:1]:
-            if it.t == "text":
-                it.r_pr.font = data["font"]
+    cap.p_pr.sp.line_rule = "exact"
+    cap.p_pr.sp.line = round(line_h * lines, 2)
+    cap.p_pr.sp.before = 0.0
+    cap.p_pr.sp.after = 0.0
+    blocks.insert(idx, cap)
+    reindex(canvas.doc)
+    canvas.controller.pos = DocPos(p.id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
 
 
-def apply_text_direction(canvas: Any, direction: str) -> None:
+def apply_text_direction(canvas: Any, direction: str) -> bool:
+    """Format > Text Direction for a table cell or a text box / shape (#520).
+
+    As in Word 2003 the command applies only there; elsewhere it changes nothing.
+    """
+    owner = canvas.controller.drawing_owner()
+    if owner is not None and hasattr(owner, "text_dir"):
+        owner.text_dir = {"vert": "vert", "vert270": "vert270"}.get(direction, "horz")
+        from atboffice.modules.writer.views.shape_painter import invalidate_shape_text
+
+        invalidate_shape_text(owner)
+        return True
     ctx = canvas.get_current_table_context()
     if ctx is not None:
         ctx["cell"].tc_pr.text_direction = {"vert": "tbRl", "vert270": "btLr"}.get(
             direction, "lrTb"
         )
-    else:
-        canvas.doc.settings["textDirection"] = direction
+        return True
+    return False
+
+
+WATERMARK_NAME = "PowerPlusWaterMarkObject"
+
+
+def _remove_watermarks(doc: Any) -> None:
+    for story in doc.hf.values():
+        for para in story.blocks:
+            if isinstance(para, Paragraph):
+                para.runs = [
+                    it
+                    for it in para.runs
+                    if not str(getattr(it, "name", "") or "").startswith(WATERMARK_NAME)
+                ]
 
 
 def apply_watermark(canvas: Any, data: dict[str, Any]) -> None:
-    if data.get("type") in (None, "", "none"):
-        canvas.doc.settings.pop("watermark", None)
+    """Format > Background > Printed Watermark, stored as Word stores it (#520).
+
+    The watermark is a behind-text shape (text) or picture centred on the page and
+    anchored in the default header, so it shows on every page, prints, and saves as
+    standard DrawingML.
+    """
+    from atboffice.drawing.dml import DmlFill
+    from atboffice.drawing.shape_style import DmlLine
+    from atboffice.modules.writer.models.drawing import (
+        FloatProperties,
+        PictureItem,
+        PositionH,
+        PositionV,
+        ShapeItem,
+        WrapMode,
+    )
+
+    doc = canvas.doc
+    _remove_watermarks(doc)
+    doc.settings.pop("watermark", None)
+    kind = data.get("type")
+    if kind not in ("text", "picture"):
+        return
+    float_pr = FloatProperties(
+        wrap=WrapMode.BEHIND,
+        behind=True,
+        pos_h=PositionH(rel="margin", align="center"),
+        pos_v=PositionV(rel="margin", align="center"),
+        z_index=-251654144,
+    )
+    item: Any
+    if kind == "text":
+        text = str(data.get("text") or safe_tr("机密"))
+        try:
+            size = float(str(data.get("size", "")).strip())
+        except ValueError:
+            size = 72.0  # "Auto"
+        color = str(data.get("color") or "#C0C0C0")
+        if data.get("semitransparent", True):
+            from PySide6.QtGui import QColor
+
+            qc = QColor(color)
+            qc = QColor.fromRgbF(0.5 + qc.redF() / 2, 0.5 + qc.greenF() / 2, 0.5 + qc.blueF() / 2)
+            color = qc.name().upper()
+        r_pr = RunProperties(sz=size, color=color.lstrip("#"), font=str(data.get("font") or ""))
+        para = Paragraph(runs=[TextItem(text, r_pr)])
+        para.p_pr.jc = "center"
+        item = ShapeItem(
+            name=f"{WATERMARK_NAME}1",
+            width=round(max(size, len(text) * size * 0.75), 1),
+            height=round(size * 1.4, 1),
+            rotation=315.0 if data.get("layout", "diagonal") == "diagonal" else 0.0,
+            float_pr=float_pr,
+            geometry="rect",
+            fill=DmlFill(kind="none"),
+            line=DmlLine(visible=False),
+            story=Story(kind="textbox", blocks=[para]),
+            text_wrap="none",
+            v_anchor="ctr",
+        )
     else:
-        canvas.doc.settings["watermark"] = dict(data)
+        path = str(data.get("picture_path") or "")
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            return
+        from PySide6.QtGui import QImage
+
+        img = QImage.fromData(raw)
+        if img.isNull():
+            return
+        scale = str(data.get("scale", "")).rstrip("%")
+        factor = float(scale) / 100.0 if scale.replace(".", "", 1).isdigit() else 1.0
+        ext = os.path.splitext(path)[1].lstrip(".").lower() or "png"
+        item = PictureItem(
+            name=f"{WATERMARK_NAME}1",
+            width=round(img.width() * 0.75 * factor, 1),
+            height=round(img.height() * 0.75 * factor, 1),
+            float_pr=float_pr,
+            raw_data={"bytes": raw, "ext": ext, "color_mode": "washout"}
+            if data.get("washout", True)
+            else {"bytes": raw, "ext": ext},
+            image_part=f"media/watermark.{ext}",
+            washout=bool(data.get("washout", True)),
+        )
+    story = _hf_story(doc, "hdr")
+    assert story is not None
+    first = next((b for b in story.blocks if isinstance(b, Paragraph)), None)
+    if first is None:
+        first = Paragraph()
+        story.blocks.insert(0, first)
+    first.runs.insert(0, item)
 
 
 def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
@@ -548,6 +1000,29 @@ def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
     refs["default"] = rid
     story = Story(kind=kind, blocks=[Paragraph()], id=rid)
     story.blocks[0].p_pr.style = "Header" if kind == "hdr" else "Footer"
+    doc.hf[rid] = story
+    return story
+
+
+def new_hf_story(doc: Any, sect: Any, kind: str, source: Story | None = None) -> Story:
+    """Give section ``sect`` its own default header (``hdr``) / footer (``ftr``) story.
+
+    ``source`` (the story the section showed until now) is copied, as Word does when a
+    section's header is unlinked from the previous one.
+    """
+    import copy
+
+    rid = f"rId_{kind}_{uuid.uuid4().hex[:8]}"
+    if source is not None:
+        story = copy.deepcopy(source)
+        for para in story.blocks:
+            if isinstance(para, Paragraph):
+                para.id = Paragraph().id  # fresh ids: the copy is a separate story
+        story.id = rid
+    else:
+        story = Story(kind=kind, blocks=[Paragraph()], id=rid)
+        story.blocks[0].p_pr.style = "Header" if kind == "hdr" else "Footer"
+    sect.refs.setdefault(kind, {})["default"] = rid
     doc.hf[rid] = story
     return story
 
@@ -699,6 +1174,18 @@ def insert_envelope(canvas: Any, data: dict[str, Any]) -> None:
     reindex(canvas.doc)
 
 
+def summary_sentences(canvas: Any, data: dict[str, Any]) -> list[str]:
+    """The leading sentences AutoSummarize keeps, in document order."""
+    paras = [p for p in canvas.doc.main.blocks if isinstance(p, Paragraph) and ptext(p).strip()]
+    if not paras:
+        return []
+    pct = max(1, min(100, int(data.get("length", 25))))
+    keep = max(1, round(len(paras) * pct / 100))
+    ranked = sorted(paras, key=lambda p: len(ptext(p)), reverse=True)[:keep]
+    chosen = [p for p in paras if any(p is r for r in ranked)]
+    return [re.split(r"(?<=[.!?。！？])\s*", ptext(p).strip())[0] for p in chosen]
+
+
 def auto_summarize(canvas: Any, data: dict[str, Any]) -> bool:
     """AutoSummarize: keep the leading sentence of the most important paragraphs."""
     paras = [p for p in canvas.doc.main.blocks if isinstance(p, Paragraph) and ptext(p).strip()]
@@ -737,17 +1224,73 @@ def auto_summarize(canvas: Any, data: dict[str, Any]) -> bool:
 
 
 def table_insert_cells(canvas: Any, action: str) -> None:
-    if action in ("down", "row"):
-        canvas.insert_table_row(above=False)
-    elif action in ("right", "col"):
-        canvas.insert_table_col(left=False)
+    """Insert Cells: ``right``/``down`` shift cells, ``row``/``col`` insert whole lines (#516)."""
+    if action == "row":
+        canvas.insert_table_row(above=True)
+    elif action == "col":
+        canvas.insert_table_col(left=True)
+    elif action in ("right", "down"):
+        canvas.run_undoable(lambda: _shift_cells(canvas, action, insert=True))
 
 
 def table_delete_cells(canvas: Any, action: str) -> None:
-    if action in ("up", "row"):
+    """Delete Cells: ``left``/``up`` shift cells, ``row``/``col`` delete whole lines (#516)."""
+    if action == "row":
         canvas.delete_table_row()
-    elif action in ("left", "col"):
+    elif action == "col":
         canvas.delete_table_col()
+    elif action in ("left", "up"):
+        canvas.run_undoable(lambda: _shift_cells(canvas, action, insert=False))
+
+
+def _empty_blocks() -> list[Any]:
+    from atboffice.modules.writer.models.document import TextItem
+
+    return [Paragraph(runs=[TextItem()])]
+
+
+def _shift_cells(canvas: Any, action: str, *, insert: bool) -> bool:
+    """Shift the active cell's neighbours like Word's Insert / Delete Cells dialogs."""
+    import copy
+
+    from atboffice.modules.writer.models.document import Cell
+    from atboffice.modules.writer.models.table import cell_at, insert_rows
+
+    ctx = canvas.get_current_table_context()
+    if ctx is None:
+        return False
+    tbl, r_idx, c_idx, cell = ctx["tbl"], ctx["row_idx"], ctx["col_idx"], ctx["cell"]
+    row = tbl.rows[r_idx]
+    pos = next((i for i, c in enumerate(row.cells) if c is cell), None)
+    if pos is None:
+        return False
+    if action in ("right", "left"):
+        if insert:  # a new cell before the active one; the row grows to the right
+            width = tbl.grid[min(c_idx, len(tbl.grid) - 1)] if tbl.grid else 72.0
+            new = Cell(tc_pr=copy.deepcopy(cell.tc_pr), blocks=_empty_blocks())
+            new.tc_pr.grid_span, new.tc_pr.v_merge = 1, None
+            row.cells.insert(pos, new)
+            spans = sum(max(1, c.tc_pr.grid_span or 1) for c in row.cells)
+            while len(tbl.grid) < spans + int(row.tr_pr.grid_before or 0):
+                tbl.grid.append(round(width, 2))
+            canvas._caret_into_cell(new)  # the new cell is active, as in Word
+        else:  # cells to the right move left; the row ends one cell shorter
+            if len(row.cells) <= 1:
+                return False
+            del row.cells[pos]
+        return True
+    # Up / down: move the contents of this grid column by one row.
+    if insert:
+        insert_rows(tbl, len(tbl.rows) - 1, count=1, above=False)
+    cells = [cell_at(tbl, r, c_idx) for r in range(r_idx, len(tbl.rows))]
+    if any(c is None or c.tc_pr.v_merge for c in cells):
+        return False
+    contents = [c.blocks for c in cells]  # type: ignore[union-attr]
+    shifted = [_empty_blocks(), *contents[:-1]] if insert else [*contents[1:], _empty_blocks()]
+    for target, blocks in zip(cells, shifted, strict=True):
+        target.blocks = blocks  # type: ignore[union-attr]
+    canvas._caret_into_cell(cells[0])
+    return True
 
 
 def table_autoformat(canvas: Any, settings: dict[str, Any]) -> None:
@@ -812,16 +1355,21 @@ def _format_number(value: float, fmt: str) -> str:
 
 
 def _neighbour_numbers(ctx: dict[str, Any], direction: str) -> list[float]:
+    from atboffice.modules.writer.models.table import table_map
+
     tbl, r_idx, c_idx = ctx["tbl"], ctx["row_idx"], ctx["col_idx"]
+    grid = table_map(tbl)  # grid coordinates, not list positions (#516)
     cells: list[Any] = []
-    if direction == "ABOVE":
-        cells = [row.cells[c_idx] for row in tbl.rows[:r_idx] if c_idx < len(row.cells)]
-    elif direction == "BELOW":
-        cells = [row.cells[c_idx] for row in tbl.rows[r_idx + 1 :] if c_idx < len(row.cells)]
+    if direction in ("ABOVE", "BELOW"):
+        rows = grid[:r_idx] if direction == "ABOVE" else grid[r_idx + 1 :]
+        for row_entries in rows:
+            for e in row_entries:
+                if not e.is_hidden and e.col_idx <= c_idx < e.col_idx + e.span:
+                    cells.append(e.cell)
     elif direction == "LEFT":
-        cells = tbl.rows[r_idx].cells[:c_idx]
+        cells = [e.cell for e in grid[r_idx] if e.col_idx < c_idx and not e.is_hidden]
     elif direction == "RIGHT":
-        cells = tbl.rows[r_idx].cells[c_idx + 1 :]
+        cells = [e.cell for e in grid[r_idx] if e.col_idx > c_idx and not e.is_hidden]
     out: list[float] = []
     for cell in cells:
         text = " ".join(ptext(b) for b in cell.blocks if isinstance(b, Paragraph))

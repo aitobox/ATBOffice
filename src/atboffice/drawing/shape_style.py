@@ -54,6 +54,8 @@ class DmlLine:
     alpha: float = 1.0
     width: float = 0.75  # points
     dash: str = "solid"  # solid, dot, dash, dashDot, dashDotDot
+    head: dict[str, str] | None = None  # a:headEnd {"type", "w", "len"}; None = no arrow
+    tail: dict[str, str] | None = None  # a:tailEnd
 
 
 def style_ref(style: ET.Element | None, name: str) -> tuple[int, ET.Element | None]:
@@ -147,6 +149,13 @@ def resolve_shape_line(
                 line.color, line.alpha, line.visible = res[0], res[1], True
         elif name == "prstDash":
             line.dash = _DASHES.get(c.get("val", "solid"), "solid")
+        elif name in ("headEnd", "tailEnd") and c.get("type", "none") != "none":
+            end = {
+                "type": c.get("type", "triangle"),
+                "w": c.get("w", "med"),
+                "len": c.get("len", "med"),
+            }
+            setattr(line, "head" if name == "headEnd" else "tail", end)
     return line
 
 

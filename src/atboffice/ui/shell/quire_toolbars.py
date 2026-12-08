@@ -208,6 +208,8 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "紧密型": ("wrap_tight", "紧密型", True, False),
     "衬于文字下方": ("wrap_behind", "衬于文字下方", True, False),
     "浮于文字上方": ("wrap_front", "浮于文字上方", True, False),
+    "上下型": ("wrap_top_bottom", "上下型", True, False),
+    "穿越型": ("wrap_through", "穿越型", True, False),
     # WordArt: Shape Drop
     "纯文本": ("wa_shape_plain", "纯文本", True, False),
     "波浪": ("wa_shape_wave", "波浪", True, False),
@@ -494,14 +496,13 @@ class QuireToolBarCluster:
         zoom_combo.setObjectName("Quire_ZoomCombo")
         zoom_combo.setEditable(True)
         zoom_combo.addItems(
-            [
-                "500%",
+            [  # the canvas zooms 50 % - 400 % (#521)
+                "400%",
                 "200%",
                 "150%",
                 "100%",
                 "75%",
                 "50%",
-                "25%",
                 safe_tr("页宽"),
                 safe_tr("整页"),
             ]
@@ -923,7 +924,7 @@ class QuireToolBarCluster:
         self._add_drop(
             tb,
             "文字环绕",
-            ["嵌入型", "四周型", "紧密型", "衬于文字下方", "浮于文字上方"],
+            ["嵌入型", "四周型", "紧密型", "穿越型", "上下型", "衬于文字下方", "浮于文字上方"],
             aid="pic_wrap_mode",
         )
         self._add(tb, "formatObject", "设置对象格式(&O)...", "设置对象格式对话框")
@@ -942,7 +943,7 @@ class QuireToolBarCluster:
         self._add_drop(
             tb,
             "文字环绕",
-            ["嵌入型", "四周型", "紧密型", "浮于文字上方"],
+            ["嵌入型", "四周型", "紧密型", "穿越型", "上下型", "衬于文字下方", "浮于文字上方"],
             aid="wa_wrap_mode",
         )
 

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QRadioButton,
     QSpinBox,
@@ -248,11 +249,26 @@ class CaptionDialog(QDialog):
         self.check_exclude_label.setText(safe_tr("从题注中排除标签(&E)"))
 
 
+# Reference types and "insert reference to" choices, in combo box order.
+_CROSS_REF_KINDS = (
+    "numbered",
+    "heading",
+    "bookmark",
+    "footnote",
+    "endnote",
+    "equation",
+    "figure",
+    "table",
+)
+_CROSS_REF_AS = ("page", "text", "number", "above_below")
+
+
 class CrossRefDialog(QDialog):
     """Cross-reference Linking dialog (交叉引用)."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, doc: Any = None) -> None:
         super().__init__(parent)
+        self._doc = doc
         self.setWindowTitle(safe_tr("交叉引用"))
         self.resize(360, 360)
 
@@ -311,20 +327,27 @@ class CrossRefDialog(QDialog):
         layout.addWidget(self.button_box)
 
     def _sync_items(self) -> None:
+        """List the document's real targets for the chosen reference type (#519)."""
+        from atboffice.modules.writer.views.doc_actions import cross_ref_targets
+
         self.list_items.clear()
-        ref_t = self.combo_ref_type.currentText()
-        for i in range(1, 6):
-            self.list_items.addItem(f"{ref_t} {i}")
+        kind = _CROSS_REF_KINDS[max(0, self.combo_ref_type.currentIndex())]
+        doc = getattr(self, "_doc", None)
+        for label, target in cross_ref_targets(doc, kind) if doc is not None else []:
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, target)
+            self.list_items.addItem(item)
         if self.list_items.count() > 0:
             self.list_items.setCurrentRow(0)
 
     def get_cross_ref_data(self) -> dict[str, Any]:
         item = self.list_items.currentItem()
         return {
-            "ref_type": self.combo_ref_type.currentText(),
-            "insert_as": self.combo_insert_as.currentText(),
+            "ref_type": _CROSS_REF_KINDS[max(0, self.combo_ref_type.currentIndex())],
+            "insert_as": _CROSS_REF_AS[max(0, self.combo_insert_as.currentIndex())],
             "as_hyperlink": self.check_as_hyperlink.isChecked(),
-            "target": item.text() if item else "",
+            "target": item.data(Qt.ItemDataRole.UserRole) if item else None,
+            "label": item.text() if item else "",
         }
 
     def retranslate_ui(self) -> None:

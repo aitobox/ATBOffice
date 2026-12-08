@@ -93,6 +93,7 @@ from atboffice.modules.writer.models.drawing import (
 )
 from atboffice.modules.writer.models.table import Table
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
+from atboffice.modules.writer.views.review_pane import CommentEditDialog
 from atboffice.ui.dialogs.document_properties_dialog import DocumentPropertiesDialog
 from atboffice.ui.shell.quire_window import QuireWindow
 
@@ -124,6 +125,22 @@ NON_APPLICABLE_QUIRE_ACTIONS = {
     "officeClipboard",
     "taskPane",
 }
+
+
+def _watermark_text(doc: Any) -> str:
+    """Text of the header watermark shape (a behind-text shape since #520)."""
+    from atboffice.modules.writer.models.document import plain_text
+
+    out = []
+    for story in doc.hf.values():
+        for para in story.blocks:
+            for run in getattr(para, "runs", []):
+                if str(getattr(run, "name", "")).startswith("PowerPlusWaterMarkObject"):
+                    st = getattr(run, "story", None)
+                    out.extend(
+                        plain_text(b) for b in getattr(st, "blocks", []) if hasattr(b, "runs")
+                    )
+    return " ".join(out)
 
 
 def _para_text(p: Paragraph) -> str:
@@ -333,7 +350,10 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 lambda d: (d.radio_dropped.setChecked(True), d.spin_lines.setValue(3)),
             ):
                 h.trigger(win, "dropCap")
-            assert paras[5].p_pr.frame_pr and paras[5].p_pr.frame_pr.get("dropCap") == "drop"
+            # Word stores a drop cap as its own framed paragraph before the text (#520).
+            blocks = canvas.doc.main.blocks
+            cap = blocks[blocks.index(paras[5]) - 1]
+            assert cap.p_pr.frame_pr and cap.p_pr.frame_pr.get("dropCap") == "drop"
 
             # Watermark (background), PageSetup, Columns, TextDirection, Hyphenation, Theme, Break
             with h.patch_dialog(
@@ -344,7 +364,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 ),
             ):
                 h.trigger(win, "watermark")
-            assert canvas.doc.settings.get("watermark", {}).get("text") == "CONFIDENTIAL"
+            assert "CONFIDENTIAL" in _watermark_text(canvas.doc)
 
             with h.patch_dialog(PageSetupDialog):
                 h.trigger(win, "pageSetup")
@@ -857,7 +877,11 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             h.trigger(win, "trackChanges")  # turn off after creating tracked edit
 
             _select_range(canvas, paras[2], 0, 5)
-            with h.patch_input_dialog(text_value="Action Suite Reviewer Comment"):
+            # Insert Comment asks for the comment text in the comment editor (#518).
+            with h.patch_dialog(
+                CommentEditDialog,
+                lambda d: d.editor.setPlainText("Action Suite Reviewer Comment"),
+            ):
                 h.trigger(win, "insertComment")
 
             h.trigger(win, "reviewingPane")
@@ -1073,9 +1097,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             assert len(numbered) >= 2, (
                 f"Expected >=2 numbered/bulleted paras after reload, got {len(numbered)}"
             )
-            assert doc2.settings.get("watermark", {}).get("text") == "CONFIDENTIAL", (
-                f"Watermark lost in round-trip: {doc2.settings.get('watermark')}"
-            )
+            assert "CONFIDENTIAL" in _watermark_text(doc2), "Watermark lost in round-trip"
             drop_caps = [
                 p for p in doc2.main.paras if p.p_pr.frame_pr and p.p_pr.frame_pr.get("dropCap")
             ]

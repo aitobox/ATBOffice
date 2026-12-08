@@ -252,6 +252,22 @@ class StylesAndFormattingPane(QWidget):
         seen_ids = {s[0] for s in core_styles}
 
         mode = self.combo_show.currentData() if hasattr(self, "combo_show") else "avail"
+        if mode == "inuse" and self.doc is not None:
+            # Formatting in use: only the styles applied somewhere in the document (#520).
+            used = {"Normal"}
+            for p in self.doc.all_paras():
+                used.add(p.p_pr.style or "Normal")
+                for it in p.runs:
+                    rs = getattr(getattr(it, "r_pr", None), "style", None)
+                    if rs:
+                        used.add(rs)
+            style_entries = [e for e in style_entries if e[0] in used]
+            seen_ids = {e[0] for e in style_entries}
+            for sid in sorted(used - seen_ids):
+                s = doc_styles.get(sid) or b_styles.get(sid)
+                if s is not None:
+                    style_entries.append((sid, s.name, s.style_type))
+            seen_ids = set(used) | seen_ids
         if mode == "all":
             for sid, s in b_styles.items():
                 if sid not in seen_ids:
@@ -259,6 +275,8 @@ class StylesAndFormattingPane(QWidget):
                     seen_ids.add(sid)
 
         for sid, s in doc_styles.items():
+            if mode == "inuse":
+                break
             if sid not in seen_ids:
                 style_entries.append(
                     (sid, getattr(s, "name", sid), getattr(s, "style_type", "paragraph"))

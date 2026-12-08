@@ -500,6 +500,29 @@ def _evaluate_hf_paragraph(
     return p_clone
 
 
+def _move_anchored_floats(
+    boxes: list[FloatBox],
+    old_page: Page,
+    new_page: Page,
+    sect: SectionProperties,
+    col: ColumnFrame,
+    para_top: float,
+) -> None:
+    """Re-anchor ``boxes`` from ``old_page`` to the paragraph's new place on ``new_page``."""
+    for i, fb in enumerate(boxes):
+        if fb in old_page.float_boxes:
+            old_page.float_boxes.remove(fb)
+        moved = resolve_float_box(
+            item=fb.item,
+            page_dims=(sect.pg_w, sect.pg_h),
+            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+            col_dims=(col.left + sect.ml, col.width),
+            para_top=para_top,
+        )
+        new_page.float_boxes.append(moved)
+        boxes[i] = moved
+
+
 def _shape_has_dynamic_fields(shape: ShapeItem) -> bool:
     """Return True if a shape's text box (or nested children) contains dynamic fields."""
     if shape.story and shape.story.blocks:
@@ -2222,6 +2245,17 @@ def _flow_section_blocks(
                     col.used_height += fb.h + fb.dist.bottom
                 continue
 
+            # Page y of this paragraph's first line: body top + column top + space before
+            # (#515). Floats positioned relative to the paragraph and the wrap test of its
+            # lines both use it.
+            def _para_origin_y(c: ColumnFrame | None) -> float:
+                if c is None:
+                    return ctx.current_page.body_top
+                before = 0.0 if c.used_height == 0.0 else float(p_pr.sp.before or 0.0)
+                return ctx.current_page.body_top + c.top + c.used_height + before
+
+            anchored_boxes: list[FloatBox] = []
+            anchor_page = ctx.current_page
             # Accumulate floating drawings anchored to this paragraph
             for run_item in getattr(p_seg, "runs", []):
                 float_pr = getattr(run_item, "float_pr", None)
@@ -2235,7 +2269,7 @@ def _flow_section_blocks(
                     # Page coordinates: the column origin includes the left margin.
                     cl = (col.left if col else 0.0) + sect.ml
                     cw = col.width if col else ctx.current_page.body_width
-                    para_top_y = (col.used_height if col else 0.0) + sect.mt
+                    para_top_y = _para_origin_y(col)
                     fb = resolve_float_box(
                         item=run_item,
                         page_dims=(sect.pg_w, sect.pg_h),
@@ -2248,6 +2282,7 @@ def _flow_section_blocks(
                     ):
                         ctx.current_page.float_boxes.append(fb)
                         ctx.invalidate_current_page_boundary()
+                        anchored_boxes.append(fb)
 
             if block_cache is not None and p_seg is block:
                 p_layout = block_cache.get_paragraph(
@@ -2257,7 +2292,7 @@ def _flow_section_blocks(
                     doc=doc,
                     is_page_top=is_top,
                     float_boxes=ctx.current_page.float_boxes,
-                    y_offset=(col.used_height if col else 0.0) + sect.mt,
+                    y_offset=_para_origin_y(col),
                     col_left=(col.left if col else 0.0) + sect.ml,
                     p_pr=p_pr,
                     trust_cached_content=trust_untouched_cache,
@@ -2270,7 +2305,7 @@ def _flow_section_blocks(
                     doc=doc,
                     is_page_top=is_top,
                     float_boxes=ctx.current_page.float_boxes,
-                    y_offset=(col.used_height if col else 0.0) + sect.mt,
+                    y_offset=_para_origin_y(col),
                     col_left=(col.left if col else 0.0) + sect.ml,
                     _p_pr=p_pr,
                 )
@@ -2326,7 +2361,7 @@ def _flow_section_blocks(
                             doc=doc,
                             is_page_top=is_top,
                             float_boxes=ctx.current_page.float_boxes,
-                            y_offset=(col.used_height if col else 0.0) + sect.mt,
+                            y_offset=_para_origin_y(col),
                             col_left=(col.left if col else 0.0) + sect.ml,
                             p_pr=p_pr,
                         )
@@ -2338,7 +2373,7 @@ def _flow_section_blocks(
                             doc=doc,
                             is_page_top=is_top,
                             float_boxes=ctx.current_page.float_boxes,
-                            y_offset=(col.used_height if col else 0.0) + sect.mt,
+                            y_offset=_para_origin_y(col),
                             col_left=(col.left if col else 0.0) + sect.ml,
                             _p_pr=p_pr,
                         )
@@ -2370,7 +2405,7 @@ def _flow_section_blocks(
                         doc=doc,
                         is_page_top=col.used_height == 0.0,
                         float_boxes=ctx.current_page.float_boxes,
-                        y_offset=col.used_height + sect.mt,
+                        y_offset=ctx.current_page.body_top + col.top + col.used_height,
                         col_left=col.left + sect.ml,
                         start_char_offset=start_char,
                         _p_pr=p_pr,
@@ -2481,10 +2516,29 @@ def _flow_section_blocks(
                     placed_lines = rebased_lines
                 frag_h = sum(ln.height for ln in placed_lines)
                 if placed_lines:
-                    frag_h = max(frag_h, max(ln.top + ln.height for ln in placed_lines))
+                    bottom = max(ln.top + ln.height for ln in placed_lines)
+                    shares_rows = any(
+                        b.top < a.top + a.height - 0.01
+                        for a, b in zip(placed_lines, placed_lines[1:], strict=False)
+                    )
+                    # Lines side by side around a float share a row: height is the extent.
+                    frag_h = bottom if shares_rows else max(frag_h, bottom)
 
                 if not col.fragments:
                     ctx.mark_page_first_block(b_idx, is_clean=(seg_idx == 0 and line_offset == 0))
+
+                if line_offset == 0 and anchored_boxes and ctx.current_page is not anchor_page:
+                    # The paragraph moved on to a later page: its floats move with it.
+                    _move_anchored_floats(
+                        anchored_boxes,
+                        anchor_page,
+                        ctx.current_page,
+                        sect,
+                        col,
+                        ctx.current_page.body_top + col.top + col.used_height + sp_before,
+                    )
+                    anchor_page = ctx.current_page
+                    ctx.invalidate_current_page_boundary()
 
                 frag = PageFragment(
                     paragraph=block,  # Keep reference to original block

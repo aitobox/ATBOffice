@@ -577,6 +577,52 @@ def _get_w_attr(elem: ET.Element, name: str, w_key: str, default: str | None = N
     return default
 
 
+def _parse_wrap_polygon(wrap_el: ET.Element) -> list[tuple[float, float]] | None:
+    """``wp:wrapPolygon`` points as fractions of the extent (21600 = full size)."""
+    points: list[tuple[float, float]] = []
+    for el in wrap_el.iter():
+        if _local_tag_str(el.tag) in ("start", "lineTo"):
+            try:
+                points.append((float(el.get("x", 0)) / 21600.0, float(el.get("y", 0)) / 21600.0))
+            except ValueError:
+                return None
+    return points if len(points) >= 3 else None
+
+
+def _pct_attr(value: str | None) -> float:
+    """A DrawingML percentage in thousandths (``70000`` = 70 %) as a fraction."""
+    try:
+        return max(-1.0, min(1.0, float(value or 0) / 100000.0))
+    except ValueError:
+        return 0.0
+
+
+def _outer_shadow(container: ET.Element) -> dict[str, Any] | None:
+    """The ``a:outerShdw`` drop shadow of a drawing, in points / degrees / alpha."""
+    for el in container.iter():
+        if _local_tag_str(el.tag) != "outerShdw":
+            continue
+        attrs = _local_attrs(el)
+        color, alpha = "#000000", 1.0
+        for sub in el.iter():
+            name = _local_tag_str(sub.tag)
+            if name == "srgbClr" and sub.get("val"):
+                color = f"#{sub.get('val')}"
+            elif name == "alpha":
+                alpha = _pct_attr(sub.get("val")) or 1.0
+        try:
+            return {
+                "blur": float(attrs.get("blurRad", 0) or 0) / 12700.0,
+                "dist": float(attrs.get("dist", 0) or 0) / 12700.0,
+                "angle": float(attrs.get("dir", 0) or 0) / 60000.0,
+                "color": color,
+                "alpha": alpha,
+            }
+        except ValueError:
+            return None
+    return None
+
+
 def _local_attrs(elem: ET.Element) -> dict[str, str]:
     """Map local attribute names to values in a single pass over ``elem.items()``."""
     items = elem.items()
@@ -1952,6 +1998,12 @@ class DocxReader:
                 r_pr_elem = _find_elem(elem, "rPr", W_NAMESPACES)
 
             r_pr = self._parse_r_pr(r_pr_elem) if r_pr_elem is not None else _new_r_pr()
+            if inherited_r_pr is not None:
+                # A run inside w:ins / w:del keeps that revision (its own rPr replaced it).
+                if inherited_r_pr.ins is not None and r_pr.ins is None:
+                    r_pr.ins = inherited_r_pr.ins
+                if inherited_r_pr.del_rev is not None and r_pr.del_rev is None:
+                    r_pr.del_rev = inherited_r_pr.del_rev
             if link_info:
                 r_pr.link = link_info  # type: ignore[attr-defined]
             else:
@@ -2617,6 +2669,22 @@ class DocxReader:
                 d["vert"] = _get_w_attr(child, "val", _W_VAL, "baseline")
             elif tag == "rtl":
                 d["rtl"] = _bool_val(child, True)
+            elif tag == "rPrChange":
+                # Tracked formatting change: the run's previous direct formatting (#518).
+                c_attrs = _local_attrs(child)
+                old_el = next((c for c in child if _local_tag_str(c.tag) == "rPr"), None)
+                old = (
+                    {
+                        k: v
+                        for k, v in vars(self._parse_r_pr(old_el)).items()
+                        if k not in ("ins", "del_rev", "chg")
+                    }
+                    if old_el is not None
+                    else {}
+                )
+                d["chg"] = RevisionStamp(
+                    author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
+                )
             elif capture_revs:
                 if tag == "ins" and ins_elem is None:
                     wlocal = w_cache.get(ctag)
@@ -2750,6 +2818,17 @@ class DocxReader:
                     tbl_bds_elem = child
                 elif local == "tblInd" and tbl_ind_elem is None:
                     tbl_ind_elem = child
+                elif local == "tblCellSpacing":
+                    spacing = _local_attrs(child)
+                    if spacing.get("type", "dxa") == "dxa":
+                        try:
+                            tbl_pr.cell_spacing = float(spacing.get("w", "0") or 0) / 20.0
+                        except ValueError:
+                            tbl_pr.cell_spacing = 0.0
+                elif local == "tblLayout":
+                    tbl_pr.layout = (
+                        "fixed" if _local_attrs(child).get("type") == "fixed" else "autofit"
+                    )
                 elif local == "shd" and tbl_shd_elem is None:
                     tbl_shd_elem = child
                 elif local == "tblLook" and tbl_look_elem is None:
@@ -3018,6 +3097,8 @@ class DocxReader:
                 doc_grid_elem = child
             elif local == "pgNumType" and pg_num_elem is None:
                 pg_num_elem = child
+            elif local == "pgBorders":
+                sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
@@ -3340,6 +3421,11 @@ class DocxReader:
             shape.float_pr = float_pr
             shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
             shape.raw_xml = raw_xml
+            shadow = _outer_shadow(container)
+            if shadow is not None and isinstance(shape, ShapeItem):
+                if not isinstance(shape.raw_data, dict):
+                    shape.raw_data = {}
+                shape.raw_data["shadow"] = shadow
             runs.append(shape)
             return
 
@@ -3347,6 +3433,8 @@ class DocxReader:
         image_part = ""
         crop = Crop()
         rotation = 0.0
+        brightness = contrast = 0.0
+        mode = "auto"
 
         for gd in container.iter():
             gtag = gd.tag
@@ -3376,9 +3464,19 @@ class DocxReader:
                         rotation = float(rot_str) / 60000.0
                     except ValueError:
                         rotation = 0.0
+            elif tag == "lum":
+                lum = _local_attrs(gd)
+                brightness = _pct_attr(lum.get("bright"))
+                contrast = _pct_attr(lum.get("contrast"))
+            elif tag == "grayscl":
+                mode = "gray"
+            elif tag == "biLevel":
+                mode = "bw"
             elif tag == "txbxContent":
                 pass
 
+        if mode == "auto" and abs(brightness - 0.7) < 0.01 and abs(contrast + 0.7) < 0.01:
+            mode, brightness, contrast = "washout", 0.0, 0.0
         pic = PictureItem(
             id=doc_id,
             name=name,
@@ -3391,7 +3489,19 @@ class DocxReader:
             alt_text=alt_text or name or "Embedded Object",
             crop=crop,
             raw_xml=raw_xml,
+            brightness=brightness,
+            contrast=contrast,
+            grayscale=mode == "gray",
+            washout=mode == "washout",
         )
+        extra: dict[str, Any] = {}
+        if mode != "auto":
+            extra["color_mode"] = mode
+        shadow = _outer_shadow(container)
+        if shadow is not None:
+            extra["shadow"] = shadow
+        if extra:
+            pic.raw_data = {**(pic.raw_data or {}), **extra}
         runs.append(pic)
 
     def _blip_part(self, pic: ET.Element) -> str:
@@ -3542,6 +3652,7 @@ class DocxReader:
         dist = WrapDist(top=0.0, bottom=0.0, left=9.0, right=9.0)
         wrap_mode = WrapMode.SQUARE
         wrap_side = WrapSide.BOTH
+        wrap_polygon: list[tuple[float, float]] | None = None
 
         a_attrs = _local_attrs(anchor)
         behind = a_attrs.get("behindDoc") == "1"
@@ -3640,7 +3751,14 @@ class DocxReader:
                 else:
                     wrap_side = WrapSide.BOTH
             elif c_tag == "wrapTight" or c_tag == "wrapThrough":
-                wrap_mode = WrapMode.TIGHT
+                wrap_mode = WrapMode.TIGHT if c_tag == "wrapTight" else WrapMode.THROUGH
+                ws_val = _get_attr(c, "wrapText", "bothSides")
+                wrap_side = {
+                    "left": WrapSide.LEFT,
+                    "right": WrapSide.RIGHT,
+                    "largest": WrapSide.LARGEST,
+                }.get(ws_val or "", WrapSide.BOTH)
+                wrap_polygon = _parse_wrap_polygon(c)
             elif c_tag == "wrapTopAndBottom":
                 wrap_mode = WrapMode.TOP_BOTTOM
             elif c_tag == "wrapNone":
@@ -3654,6 +3772,7 @@ class DocxReader:
             pos_v=pos_v,
             z_index=z_index,
             behind=behind,
+            wrap_polygon=wrap_polygon,
         )
 
     def _parse_ruby(

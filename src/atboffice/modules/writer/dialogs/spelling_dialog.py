@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from PySide6.QtWidgets import (
@@ -45,12 +46,18 @@ class SpellingGrammarDialog(QDialog):
         doc: Document,
         controller: CaretController | None = None,
         parent: QWidget | None = None,
+        edit_runner: Any = None,
     ) -> None:
         super().__init__(parent)
         self.doc = doc
         self.controller = controller
+        # Runs a document edit as one undo step (the canvas run_undoable), #521.
+        self.edit_runner = edit_runner
         self.spell_engine = SpellEngine.get_instance()
-        self.autocorrect_engine = AutoCorrectEngine()
+        # AutoCorrect entries go to the editor's engine, so typing uses them at once.
+        self.autocorrect_engine = (
+            controller.autocorrect if controller is not None else AutoCorrectEngine()
+        )
 
         self.issues: list[dict[str, Any]] = []
         self.current_idx: int = -1
@@ -262,8 +269,18 @@ class SpellingGrammarDialog(QDialog):
         start = issue["start"]
         end = issue["end"]
 
-        delete_range_in_paragraph(p, start, end)
-        insert_text_in_paragraph(p, start, rep)
+        def change() -> bool:
+            delete_range_in_paragraph(p, start, end)
+            insert_text_in_paragraph(p, start, rep)
+            return True
+
+        self._run_edit(change, safe_tr("更改"))
+        # Later issues in this paragraph moved by the length difference.
+        delta = len(rep) - (end - start)
+        for later in self.issues[self.current_idx + 1 :]:
+            if later["para"] is p and later["start"] >= end:
+                later["start"] += delta
+                later["end"] += delta
         if self.controller:
             self.controller.pos = DocPos(p.id, start + len(rep))
             self.controller.selection = Selection(self.controller.pos, self.controller.pos)
@@ -271,23 +288,32 @@ class SpellingGrammarDialog(QDialog):
 
         self.show_next_issue()
 
+    def _run_edit(self, fn: Any, label: str) -> None:
+        if self.edit_runner is not None:
+            self.edit_runner(fn, label)
+        else:
+            fn()
+
     def _on_change_all(self) -> None:
         rep = self._get_selected_replacement()
         if not rep or self.current_idx >= len(self.issues):
             return
 
         target_word = self.issues[self.current_idx]["word"]
-        paras = all_paragraphs(self.doc)
-        for p in paras:
-            pt = ptext(p)
-            while True:
-                pos = pt.find(target_word)
-                if pos < 0:
-                    break
-                delete_range_in_paragraph(p, pos, pos + len(target_word))
-                insert_text_in_paragraph(p, pos, rep)
-                pt = ptext(p)
+        pattern = re.compile(rf"(?<!\w){re.escape(target_word)}(?!\w)")
 
+        def change_all() -> bool:
+            changed = False
+            for p in all_paragraphs(self.doc):
+                # Replace right to left so earlier offsets stay valid, and never rescan
+                # the replacement (it may contain the word itself: no endless loop).
+                for m in reversed(list(pattern.finditer(ptext(p)))):
+                    delete_range_in_paragraph(p, m.start(), m.end())
+                    insert_text_in_paragraph(p, m.start(), rep)
+                    changed = True
+            return changed
+
+        self._run_edit(change_all, safe_tr("全部更改"))
         self.spell_engine.ignore_all(target_word)
         if self.controller:
             self.controller.repaginate_and_refresh()

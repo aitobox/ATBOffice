@@ -186,7 +186,11 @@ def test_change_case_drop_cap_watermark_hyphenation(quire, monkeypatch) -> None:
 
     _accept(monkeypatch, wd.WatermarkDialog, get_watermark_data={"type": "text", "text": "DRAFT"})
     quire.open_watermark_dialog()
-    assert canvas.doc.settings["watermark"]["text"] == "DRAFT"
+    # A watermark is a behind-text shape in the header (#520).
+    header_runs = [r for st in canvas.doc.hf.values() for p in st.paras for r in p.runs]
+    assert any(
+        str(getattr(r, "name", "")).startswith("PowerPlusWaterMarkObject") for r in header_runs
+    )
 
     _accept(
         monkeypatch,

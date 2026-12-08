@@ -27,6 +27,7 @@ from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
     Story,
+    drawing_stories,
     info,
     plen,
     ptext,
@@ -92,6 +93,10 @@ def story_ref(doc: Document, story: Any) -> StoryRef | None:
         for key, value in getattr(doc, attr).items():
             if value is story:
                 return (attr, key)
+    # Shape / text box stories: their index in document order is stable across copies.
+    for i, (_owner, value) in enumerate(drawing_stories(doc)):
+        if value is story:
+            return ("drawing", i)
     return None
 
 
@@ -99,6 +104,9 @@ def resolve_story(doc: Document, ref: StoryRef) -> Story | None:
     attr, key = ref
     if attr == "main":
         return doc.main
+    if attr == "drawing":
+        found = drawing_stories(doc)
+        return found[key][1] if isinstance(key, int) and 0 <= key < len(found) else None
     return getattr(doc, attr, {}).get(key)
 
 

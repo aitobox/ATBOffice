@@ -81,10 +81,15 @@ def test_ledger_comment_and_validation_resolve_without_import_error(qtbot, monke
     win.set_modified(False)
 
 
-def test_quire_review_toolbar_new_comment_inserts_comment(qtbot) -> None:
+def test_quire_review_toolbar_new_comment_inserts_comment(qtbot, monkeypatch) -> None:
     """WriterView._on_new_comment must insert a comment via canvas_view instead of crashing."""
+    from PySide6.QtWidgets import QDialog
+
+    from atboffice.modules.writer.views.review_pane import CommentEditDialog
     from atboffice.ui.shell.quire_window import QuireWindow
 
+    # New Comment asks for the comment text first (#518).
+    monkeypatch.setattr(CommentEditDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
     win = QuireWindow()
     qtbot.addWidget(win)
     win.writer_view._on_new_comment()
