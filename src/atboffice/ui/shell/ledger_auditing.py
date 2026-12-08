@@ -247,21 +247,10 @@ class LedgerAuditingMixin:
             parent=self,
         )
         if dlg.exec():
-            from atboffice.modules.spreadsheet.models.validation import (
-                ValidationType,
-            )
+            from atboffice.modules.spreadsheet.models.validation import set_rule
 
             dv = dlg.get_data_validation()
-            if dv.type in (ValidationType.ANY.value, "none"):
-                new_dvs = []
-                for existing in sheet.data_validations:
-                    rem_ranges = [rng for rng in existing.ranges if rng not in ranges]
-                    if rem_ranges:
-                        existing.ranges = rem_ranges
-                        new_dvs.append(existing)
-                sheet.data_validations = new_dvs
-            else:
-                sheet.add_data_validation(dv)
+            self.run_cell_edit(lambda: set_rule(sheet, ranges, dv), "data_validation")
             self.spreadsheet_view.grid.viewport().update()
 
     def circle_invalid(self) -> None:

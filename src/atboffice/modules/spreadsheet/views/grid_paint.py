@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetrics,
     QFontMetricsF,
     QLinearGradient,
     QPainter,
@@ -68,7 +69,42 @@ class GridPaintMixin:
             if painter.isActive():
                 painter.end()
 
+    def _paint_dv_input_message(
+        self, painter: QPainter, dv: Any, ax: int, ay: int, aw: int, ah: int
+    ) -> None:
+        """Data Validation Input Message: a note box under the active cell."""
+        pal = self.palette()
+        font = QFont(self.font())
+        bold = QFont(font)
+        bold.setBold(True)
+        fm, bfm = QFontMetrics(font), QFontMetrics(bold)
+        lines = [ln for ln in str(dv.input_message or "").split("\n")]
+        width = max(
+            [bfm.horizontalAdvance(dv.input_title or "")]
+            + [fm.horizontalAdvance(ln) for ln in lines]
+            + [60]
+        )
+        width = min(width + 12, 320)
+        height = (bfm.height() if dv.input_title else 0) + fm.height() * len(lines) + 10
+        box = QRect(ax + aw // 2, ay + ah + 4, width, height)
+        painter.save()
+        painter.setPen(QPen(pal.color(pal.ColorRole.ToolTipText), 1))
+        painter.setBrush(pal.color(pal.ColorRole.ToolTipBase))
+        painter.drawRect(box)
+        y = box.top() + 4
+        if dv.input_title:
+            painter.setFont(bold)
+            painter.drawText(QRect(box.left() + 6, y, width - 8, bfm.height()), 0, dv.input_title)
+            y += bfm.height()
+        painter.setFont(font)
+        for ln in lines:
+            painter.drawText(QRect(box.left() + 6, y, width - 8, fm.height()), 0, ln)
+            y += fm.height()
+        painter.restore()
+
     def _render_paint_event(self, painter: QPainter, event: QPaintEvent) -> None:
+        # Set again below only when the active cell's list arrow is on screen.
+        self._dv_dropdown_rect = None
         # Header sizes follow the visible rows (wider when row numbers gain a digit).
         self.update_header_dimensions()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
@@ -448,8 +484,13 @@ class GridPaintMixin:
                 painter.drawLine(mx - 3, my - 1, mx + 3, my - 1)
                 painter.drawLine(mx - 2, my, mx + 2, my)
                 painter.drawLine(mx - 1, my + 1, mx + 1, my + 1)
-            else:
-                self._dv_dropdown_rect = None
+            if (
+                active_dv is not None
+                and active_dv.show_input_message
+                and (active_dv.input_title or active_dv.input_message)
+                and not (self.editor_controller is not None and self.editor_controller.is_active)
+            ):
+                self._paint_dv_input_message(painter, active_dv, ax, ay, aw, ah)
         painter.restore()
 
         # 5.5 Draw Reference Highlights (if in formula editing / point mode)

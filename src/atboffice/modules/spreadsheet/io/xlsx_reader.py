@@ -1040,6 +1040,28 @@ def _parse_worksheet(
         sheet.protection["attrs"] = dict(raw_sp)
         sheet.extra["protection"] = dict(raw_sp)
 
+    scs = _find_child(root, "scenarios")
+    if scs is not None:
+        scenarios = []
+        for sc in _find_children(scs, "scenario"):
+            values = {
+                (_attr(ic, "r") or ""): (_attr(ic, "val") or "")
+                for ic in _find_children(sc, "inputCells")
+                if _attr(ic, "r")
+            }
+            scenarios.append(
+                {
+                    "name": _attr(sc, "name") or "",
+                    "changing_cells": ",".join(values),
+                    "comment": _attr(sc, "comment") or "",
+                    "prevent_changes": (_attr(sc, "locked") or "0") in ("1", "true"),
+                    "hide": (_attr(sc, "hidden") or "0") in ("1", "true"),
+                    "values": values,
+                }
+            )
+        if scenarios:
+            sheet.extra["scenarios"] = scenarios
+
     af = _find_child(root, "autoFilter")
     if af is not None:
         sheet.extra["auto_filter_xml"] = ET.tostring(af, encoding="utf-8").decode("utf-8")

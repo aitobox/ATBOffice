@@ -674,3 +674,62 @@ def suggest_fixed_breaks(lines: list[str]) -> list[int]:
         if all(p[pos - 1] == " " for p in padded) and any(p[pos] != " " for p in padded):
             breaks.append(pos)
     return breaks
+
+
+def split_delimited(
+    line: str, delims: list[str], qualifier: str | None = '"', consecutive: bool = False
+) -> list[str]:
+    """Split one line of delimited text (Data > Text to Columns, Text Import).
+
+    Delimiters inside ``qualifier`` quotes are kept; a doubled qualifier is a
+    literal quote. With ``consecutive`` a run of delimiters counts as one.
+    """
+    fields: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    i = 0
+    n = len(line)
+    last_was_delim = False
+    while i < n:
+        ch = line[i]
+        if qualifier and ch == qualifier:
+            if quoted and i + 1 < n and line[i + 1] == qualifier:
+                buf.append(qualifier)
+                i += 2
+                continue
+            quoted = not quoted
+            last_was_delim = False
+            i += 1
+            continue
+        if not quoted and ch in delims:
+            if not (consecutive and last_was_delim):
+                fields.append("".join(buf))
+                buf = []
+            last_was_delim = True
+            i += 1
+            continue
+        buf.append(ch)
+        last_was_delim = False
+        i += 1
+    fields.append("".join(buf))
+    return fields
+
+
+def parse_date_text(text: str, order: str = "YMD") -> int | None:
+    """Serial number of a date written in ``order`` (YMD, MDY or DMY), or None."""
+    import re
+
+    from atboffice.modules.spreadsheet.calc.coercion import date_to_serial
+
+    parts = [p for p in re.split(r"[^0-9]+", str(text).strip()) if p]
+    if len(parts) != 3:
+        return None
+    nums = [int(p) for p in parts]
+    pos = {k: order.upper().index(k) for k in "YMD"}
+    y, m, d = nums[pos["Y"]], nums[pos["M"]], nums[pos["D"]]
+    if y < 100:
+        y += 2000 if y < 30 else 1900  # Excel's two-digit year window
+    if not (1 <= m <= 12 and 1 <= d <= 31):
+        return None
+    serial = date_to_serial(y, m, d)
+    return serial if isinstance(serial, int) else None

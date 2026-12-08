@@ -1360,6 +1360,31 @@ _PYTHON_PROTECTION_KEYS = {
 }
 
 
+def _scenarios_xml(sheet: SheetDataModel) -> str:
+    """``<scenarios>`` from Tools > Scenarios (``sheet.extra["scenarios"]``)."""
+    items = sheet.extra.get("scenarios") or []
+    out = []
+    for sc in items:
+        values = sc.get("values") or {}
+        if not values:
+            continue
+        cells = "".join(
+            f'<inputCells r="{_xml_escape(str(ref).replace("$", ""))}" '
+            f'val="{_xml_escape(str(v))}"/>'
+            for ref, v in values.items()
+        )
+        attrs = f'name="{_xml_escape(str(sc.get("name", "")))}"'
+        attrs += ' locked="1"' if sc.get("prevent_changes", True) else ""
+        attrs += ' hidden="1"' if sc.get("hide") else ""
+        attrs += f' count="{len(values)}"'
+        if sc.get("comment"):
+            attrs += f' comment="{_xml_escape(str(sc["comment"]))}"'
+        out.append(f"<scenario {attrs}>{cells}</scenario>")
+    if not out:
+        return ""
+    return f'<scenarios current="0" show="0">{"".join(out)}</scenarios>'
+
+
 def _sheet_protection_xml(sheet: SheetDataModel) -> str:
     """Serialize ``<sheetProtection .../>`` if worksheet protection is active."""
     prot = getattr(sheet, "protection", None)
@@ -1531,6 +1556,9 @@ def _serialize_worksheet(
     sp_xml = _sheet_protection_xml(sheet)
     if sp_xml:
         parts.append(sp_xml)
+    sc_xml = _scenarios_xml(sheet)
+    if sc_xml:
+        parts.append(sc_xml)
     af_xml = _auto_filter_xml(sheet)
     if af_xml:
         parts.append(af_xml)
@@ -2647,6 +2675,8 @@ def _splice_dirty_worksheet_extras(
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    if "scenarios" in sheet.extra:
+        _replace_worksheet_section(root, "scenarios", _scenarios_xml(sheet), ns)
     _replace_worksheet_section(root, "autoFilter", _auto_filter_xml(sheet), ns)
     _replace_worksheet_section(
         root, "hyperlinks", _hyperlinks_xml(hyperlink_entries), ns, {"r": NS_R}

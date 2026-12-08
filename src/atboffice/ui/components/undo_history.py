@@ -53,6 +53,7 @@ LABELS: dict[str, str] = {
     "delete_cells": "删除单元格",
     "rename_sheet": "重命名工作表",
     "define_name": "定义名称",
+    "data_validation": "数据有效性",
     "merge": "合并单元格",
     "auto_sum": "自动求和",
     "edit_cell": "键入",

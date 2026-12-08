@@ -9,8 +9,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from atboffice.modules.spreadsheet.calc.references import parse_range
-
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 
@@ -88,8 +86,15 @@ def get_validation_for_cell(sheet: SheetDataModel, r: int, c: int) -> DataValida
     return None
 
 
-def get_list_items(sheet: SheetDataModel, dv: DataValidation, r: int = 0, c: int = 0) -> list[str]:
-    """Extract list validation choices from literal or sheet range formula."""
+def _anchor(dv: DataValidation, r: int, c: int) -> tuple[int, int]:
+    """Top-left cell of the rule: its relative references are written for it."""
+    return (dv.ranges[0][0], dv.ranges[0][1]) if dv.ranges else (r, c)
+
+
+def get_list_items(
+    sheet: SheetDataModel, dv: DataValidation, r: int = 0, c: int = 0, workbook: Any = None
+) -> list[str]:
+    """List choices: a literal list, a range (any sheet) or a defined name."""
     f = (dv.formula1 or "").strip()
     if not f:
         return []
@@ -102,51 +107,73 @@ def get_list_items(sheet: SheetDataModel, dv: DataValidation, r: int = 0, c: int
     if "," in f and not f.startswith("="):
         return [item.strip() for item in f.split(",") if item.strip()]
 
-    # 2. Cell Range reference: e.g. "=$A$1:$A$5" or "A1:A5"
-    ref_str = f.lstrip("=").replace("$", "")
-    try:
-        rg = parse_range(ref_str)
-        if isinstance(rg, dict):
-            r1, c1, r2, c2 = rg["r1"], rg["c1"], rg["r2"], rg["c2"]
-        else:
-            r1, c1, r2, c2 = rg[0], rg[1], rg[2], rg[3]
+    # 2. A range or name: =$A$1:$A$5, =Lists!$A$1:$A$9, =Fruits, =OFFSET(...)
+    from atboffice.modules.spreadsheet.calc.context import Ref
+    from atboffice.modules.spreadsheet.models.cf_formula import eval_at
+
+    res = eval_at(sheet, f.lstrip("="), _anchor(dv, r, c), r, c, workbook=workbook, raw=True)
+    if isinstance(res, Ref):
         items: list[str] = []
-        for row in range(r1, r2 + 1):
-            for col in range(c1, c2 + 1):
-                val = sheet.get_cell_value(row, col)
+        for row in range(res.r1, res.r2 + 1):
+            for col in range(res.c1, res.c2 + 1):
+                val = res.cell_value(row, col)
                 if val is not None and val != "":
                     items.append(str(val))
         return items
-    except Exception:
-        # Fall back to single cell reference or comma split
-        if "," in f:
-            return [item.strip() for item in f.split(",") if item.strip()]
-        val = sheet.get_cell_value(r, c)
-        return [str(val)] if val is not None else []
+    if res is None or getattr(res, "code", None) or str(res).startswith("#"):
+        return [item.strip() for item in f.split(",") if item.strip()] if "," in f else []
+    return [str(res)]
 
 
-def _eval_operand(sheet: SheetDataModel, formula: str | None, r: int, c: int) -> float | None:
-    """Evaluate numeric threshold operand."""
-    if formula is None:
+def _eval_operand(
+    sheet: SheetDataModel,
+    formula: str | None,
+    r: int,
+    c: int,
+    dv: DataValidation | None = None,
+    workbook: Any = None,
+) -> float | None:
+    """A rule bound as a number: a constant, a date/time, a reference or any formula."""
+    if formula is None or not str(formula).strip():
         return None
-    f = formula.strip().lstrip("=").replace("$", "")
-    try:
-        return float(f)
-    except ValueError:
-        pass
-    # Try cell reference
-    try:
-        rg = parse_range(f)
-        r1 = rg["r1"] if isinstance(rg, dict) else rg[0]
-        c1 = rg["c1"] if isinstance(rg, dict) else rg[1]
-        val = sheet.get_cell_value(r1, c1)
-        return float(val) if val is not None else None
-    except Exception:
+    f = str(formula).strip().lstrip("=")
+    num = _as_number(f)
+    if num is not None:
+        return num
+    from atboffice.modules.spreadsheet.models.cf_formula import eval_at
+
+    anchor = _anchor(dv, r, c) if dv is not None else (r, c)
+    return _as_number(eval_at(sheet, f, anchor, r, c, workbook=workbook))
+
+
+def _as_number(val: Any) -> float | None:
+    """Number, or the serial of a date/time typed as text (2026-03-01, 14:30)."""
+    if isinstance(val, bool) or val is None:
         return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    from atboffice.modules.spreadsheet.calc.coercion import to_num
+    from atboffice.modules.spreadsheet.calc.core_fns.datetime_fns import (
+        fn_timevalue,
+        parse_date_str,
+    )
+
+    text = str(val).strip().strip('"')
+    if not text:
+        return None
+    res = to_num(text)
+    if isinstance(res, (int, float)) and not isinstance(res, bool):
+        return float(res)
+    # Dates and times typed as text ("2026-06-15", "12:30", "2026/6/15 9:00").
+    day = parse_date_str(text.split(" ")[0], False) if any(ch in text for ch in "-/.") else 0.0
+    tod = fn_timevalue(text) if ":" in text else 0.0
+    if isinstance(day, (int, float)) and isinstance(tod, (int, float)) and (day or tod):
+        return float(day) + float(tod)
+    return None
 
 
 def validate_cell_value(
-    sheet: SheetDataModel, r: int, c: int, val: Any
+    sheet: SheetDataModel, r: int, c: int, val: Any, workbook: Any = None
 ) -> tuple[bool, DataValidation | None]:
     """Validate candidate cell value against any active data validation rule.
 
@@ -162,10 +189,17 @@ def validate_cell_value(
         return (True, None) if dv.allow_blank else (False, dv)
 
     v_type = dv.type
+    op = dv.operator or ValidationOp.BETWEEN.value
+
+    def bounds() -> tuple[float | None, float | None]:
+        return (
+            _eval_operand(sheet, dv.formula1, r, c, dv, workbook),
+            _eval_operand(sheet, dv.formula2, r, c, dv, workbook),
+        )
 
     # 1. List validation
     if v_type == ValidationType.LIST.value:
-        items = get_list_items(sheet, dv, r, c)
+        items = get_list_items(sheet, dv, r, c, workbook)
         s_val = str(val).strip().lower()
         ok = any(item.strip().lower() == s_val for item in items)
         return (True, None) if ok else (False, dv)
@@ -176,16 +210,10 @@ def validate_cell_value(
             f_val = float(val)
             if not f_val.is_integer():
                 return False, dv
-            target_num = int(f_val)
         except (ValueError, TypeError):
             return False, dv
-
-        a = _eval_operand(sheet, dv.formula1, r, c)
-        b = _eval_operand(sheet, dv.formula2, r, c)
-        op = dv.operator or ValidationOp.BETWEEN.value
-
-        ok = _check_numeric_op(target_num, a, b, op)
-        return (True, None) if ok else (False, dv)
+        a, b = bounds()
+        return (True, None) if _check_numeric_op(int(f_val), a, b, op) else (False, dv)
 
     # 3. Decimal validation
     if v_type == ValidationType.DECIMAL.value:
@@ -193,33 +221,37 @@ def validate_cell_value(
             f_val = float(val)
         except (ValueError, TypeError):
             return False, dv
+        a, b = bounds()
+        return (True, None) if _check_numeric_op(f_val, a, b, op) else (False, dv)
 
-        a = _eval_operand(sheet, dv.formula1, r, c)
-        b = _eval_operand(sheet, dv.formula2, r, c)
-        op = dv.operator or ValidationOp.BETWEEN.value
-
-        ok = _check_numeric_op(f_val, a, b, op)
-        return (True, None) if ok else (False, dv)
-
-    # 4. Text Length validation
-    if v_type == ValidationType.TEXT_LENGTH.value:
-        length = len(str(val))
-        a = _eval_operand(sheet, dv.formula1, r, c)
-        b = _eval_operand(sheet, dv.formula2, r, c)
-        op = dv.operator or ValidationOp.BETWEEN.value
-
-        ok = _check_numeric_op(length, a, b, op)
-        return (True, None) if ok else (False, dv)
-
-    # 5. Custom formula validation
-    if v_type == ValidationType.CUSTOM.value:
-        # If formula evaluation is supported, check result
-        f = (dv.formula1 or "").strip().lstrip("=")
-        if f.lower() in ("true", "1"):
-            return True, None
-        elif f.lower() in ("false", "0"):
+    # 4. Dates and times compare as serial numbers (a date typed as text counts).
+    if v_type in (ValidationType.DATE.value, ValidationType.TIME.value):
+        num = _as_number(val)
+        if num is None:
             return False, dv
-        return True, None
+        if v_type == ValidationType.TIME.value:
+            num = num % 1.0  # the time of day
+        a, b = bounds()
+        if v_type == ValidationType.TIME.value:
+            a = a % 1.0 if a is not None else None
+            b = b % 1.0 if b is not None else None
+        return (True, None) if _check_numeric_op(num, a, b, op) else (False, dv)
+
+    # 5. Text Length validation
+    if v_type == ValidationType.TEXT_LENGTH.value:
+        a, b = bounds()
+        ok = _check_numeric_op(len(str(val)), a, b, op)
+        return (True, None) if ok else (False, dv)
+
+    # 6. Custom formula: evaluated at the cell with the new value in place.
+    if v_type == ValidationType.CUSTOM.value:
+        f = (dv.formula1 or "").strip().lstrip("=")
+        if not f:
+            return True, None
+        from atboffice.modules.spreadsheet.models.cf_formula import eval_at, truthy
+
+        res = eval_at(sheet, f, _anchor(dv, r, c), r, c, workbook=workbook, overrides={(r, c): val})
+        return (True, None) if truthy(res) else (False, dv)
 
     return True, None
 
@@ -250,3 +282,50 @@ def _check_numeric_op(x: float, a: float | None, b: float | None, op: str) -> bo
         return x <= a
 
     return True
+
+
+Rect = tuple[int, int, int, int]
+
+
+def _subtract(a: Rect, b: Rect) -> list[Rect]:
+    """``a`` minus ``b`` as up to four rectangles."""
+    if b[2] < a[0] or b[0] > a[2] or b[3] < a[1] or b[1] > a[3]:
+        return [a]
+    out: list[Rect] = []
+    if a[0] < b[0]:
+        out.append((a[0], a[1], b[0] - 1, a[3]))
+    if b[2] < a[2]:
+        out.append((b[2] + 1, a[1], a[2], a[3]))
+    top, bottom = max(a[0], b[0]), min(a[2], b[2])
+    if a[1] < b[1]:
+        out.append((top, a[1], bottom, b[1] - 1))
+    if b[3] < a[3]:
+        out.append((top, b[3] + 1, bottom, a[3]))
+    return out
+
+
+def set_rule(sheet: SheetDataModel, ranges: list[Rect], dv: DataValidation | None) -> None:
+    """Give ``ranges`` the rule ``dv`` (None clears them); other rules give those cells up."""
+    from atboffice.modules.spreadsheet.calc.references import range_name
+
+    kept: list[DataValidation] = []
+    for old in sheet.data_validations:
+        rest = list(old.ranges)
+        for rg in ranges:
+            rest = [piece for part in rest for piece in _subtract(part, rg)]
+        if not rest:
+            continue
+        if rest != list(old.ranges):
+            old.ranges = rest
+            old.sqref = " ".join(
+                range_name({"r1": a, "c1": b, "r2": c, "c2": d}) for a, b, c, d in rest
+            )
+        kept.append(old)
+    if dv is not None and dv.type not in (ValidationType.ANY.value, "none"):
+        dv.ranges = list(ranges)
+        dv.sqref = " ".join(
+            range_name({"r1": a, "c1": b, "r2": c, "c2": d}) for a, b, c, d in ranges
+        )
+        kept.append(dv)
+    sheet.data_validations = kept
+    sheet.dirty = True

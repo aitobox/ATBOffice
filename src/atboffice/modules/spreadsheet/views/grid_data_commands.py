@@ -31,7 +31,7 @@ class GridDataMixin:
             return
         from atboffice.modules.spreadsheet.models.validation import get_list_items
 
-        items = get_list_items(self.model, dv, ar, ac)
+        items = get_list_items(self.model, dv, ar, ac, self._resolve_workbook())
         if not items:
             return
 
@@ -43,6 +43,7 @@ class GridDataMixin:
                 if hasattr(self, "undoable_edit"):
                     with self.undoable_edit("edit"):
                         self.model.set_cell_value(ar, ac, val)
+                        self._recalculate_workbook()
                 else:
                     self.model.set_cell_value(ar, ac, val)
                 if (

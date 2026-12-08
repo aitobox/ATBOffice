@@ -386,9 +386,13 @@ class LedgerDataMixin:
             workbook_model=workbook,
         )
         if sheet is not None:
-            dlg.scenarios_updated.connect(
-                lambda items: sheet.extra.__setitem__("scenarios", list(items))
-            )
+
+            def _store(items: list[Any]) -> None:
+                sheet.extra["scenarios"] = list(items)
+                sheet.dirty = True  # so a saved source sheet rewrites <scenarios>
+                self.set_modified(True)
+
+            dlg.scenarios_updated.connect(_store)
         created: list[Any] = []
         dlg.summary_created.connect(created.append)
         self._exec_cell_dialog(dlg, "scenario_show")

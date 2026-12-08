@@ -6195,6 +6195,7 @@
   "沙石": "Sand",
   "没有与“{0}”匹配的命令": "No commands match “{0}”",
   "没有与搜索内容匹配的帮助主题。": "No help topics match your search.",
+  "没有其他工作表可合并。": "There are no other worksheets to merge from.",
   "没有匹配的主题。请尝试其他词语。": "No topics match. Try a different word.",
   "没有匹配的剪贴画。请尝试搜索“people”、“chart”、“nature”或“office”。": "No clips match. Try \"people\", \"chart\", \"nature\" or \"office\".",
   "没有可供合并的收件人记录。": "There are no recipient records to merge.",

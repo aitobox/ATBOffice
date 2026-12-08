@@ -615,7 +615,9 @@ class EditorController(QObject):
             validate_cell_value,
         )
 
-        is_valid, dv = validate_cell_value(self.model, r, c, candidate_val)
+        is_valid, dv = validate_cell_value(
+            self.model, r, c, candidate_val, getattr(self.viewport, "workbook", None)
+        )
         if not is_valid and dv is not None and dv.show_error_alert:
             from PySide6.QtWidgets import QMessageBox
 

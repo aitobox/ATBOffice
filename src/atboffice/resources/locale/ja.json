@@ -5469,6 +5469,7 @@
   "There are no items of that kind in this document.": "この文書には、その種類の項目はありません。",
   "There are no names defined in this workbook.": "このブックには名前が定義されていません。",
   "There are no names that refer to cells.": "セルを参照する名前はありません。",
+  "There are no other worksheets to merge from.": "結合できる他のワークシートがありません。",
   "There are no recipients selected.": "宛先が選択されていません。",
   "There are no slides to show.": "表示するスライドがありません。",
   "There are no tracked changes at the selection.": "選択範囲に変更履歴はありません。",
