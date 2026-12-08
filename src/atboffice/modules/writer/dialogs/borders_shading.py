@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -191,8 +192,10 @@ class BordersShadingDialog(QDialog):
         borders: dict[str, BorderProperties] | None = None,
         shading: ShadingProperties | None = None,
         target_type: str = "table",
+        page_borders: dict[str, BorderProperties] | None = None,
     ) -> None:
         super().__init__(parent)
+        self._page_borders = dict(page_borders or {})
         self.setWindowTitle(safe_tr("边框和底纹"))
         self.setModal(True)
         self.setMinimumWidth(520)
@@ -383,10 +386,66 @@ class BordersShadingDialog(QDialog):
         ]:
             self.combo_page_apply.addItem(item_name, item_val)
 
+        # Page border settings (#520): none or a box, with line style, colour and width.
+        form = QFormLayout()
+        self.combo_page_setting = QComboBox(self.tab_page)
+        self.combo_page_setting.addItem(safe_tr("无(&N)").replace("(&N)", ""), "none")
+        self.combo_page_setting.addItem(safe_tr("方框"), "box")
+        self.combo_page_style = QComboBox(self.tab_page)
+        for label, val in (
+            ("单实线", "single"),
+            ("双线", "double"),
+            ("虚线", "dashed"),
+            ("点线", "dotted"),
+        ):
+            self.combo_page_style.addItem(safe_tr(label), val)
+        self.combo_page_width = QComboBox(self.tab_page)
+        for w in (0.5, 1.0, 1.5, 3.0):
+            self.combo_page_width.addItem(f"{w:g} pt", w)
+        self.combo_page_color = QComboBox(self.tab_page)
+        for label, val in (
+            ("自动", "auto"),
+            ("黑色", "000000"),
+            ("蓝色", "0000FF"),
+            ("红色", "FF0000"),
+        ):
+            self.combo_page_color.addItem(safe_tr(label), val)
+        page = self._page_borders.get("top")
+        if page is not None and page.val not in ("none", "nil"):
+            self.combo_page_setting.setCurrentIndex(1)
+            self.combo_page_style.setCurrentIndex(max(0, self.combo_page_style.findData(page.val)))
+            self.combo_page_width.setCurrentIndex(max(0, self.combo_page_width.findData(page.sz)))
+            self.combo_page_color.setCurrentIndex(
+                max(0, self.combo_page_color.findData(page.color))
+            )
+        self.lbl_page_setting = QLabel(safe_tr("设置："), self.tab_page)
+        self.lbl_page_style = QLabel(safe_tr("线型(&Y):"), self.tab_page)
+        self.lbl_page_color = QLabel(safe_tr("颜色(&C):"), self.tab_page)
+        self.lbl_page_width = QLabel(safe_tr("宽度(&W):"), self.tab_page)
+        form.addRow(self.lbl_page_setting, self.combo_page_setting)
+        form.addRow(self.lbl_page_style, self.combo_page_style)
+        form.addRow(self.lbl_page_color, self.combo_page_color)
+        form.addRow(self.lbl_page_width, self.combo_page_width)
+
         layout.addWidget(self.label_page_note)
+        layout.addLayout(form)
         layout.addWidget(self.label_page_apply)
         layout.addWidget(self.combo_page_apply)
         layout.addStretch(1)
+
+    def page_borders(self) -> dict[str, BorderProperties]:
+        """The page border chosen on the Page Border tab (empty: none)."""
+        if self.combo_page_setting.currentData() != "box":
+            return {}
+        return {
+            side: BorderProperties(
+                val=str(self.combo_page_style.currentData()),
+                sz=float(self.combo_page_width.currentData()),
+                color=str(self.combo_page_color.currentData()),
+                space=24.0,
+            )
+            for side in ("top", "left", "bottom", "right")
+        }
 
     def _init_shading_tab(self) -> None:
         layout = QHBoxLayout(self.tab_shading)
@@ -572,4 +631,6 @@ class BordersShadingDialog(QDialog):
             "shading": shd,
             "apply_to": self.combo_apply.currentData(),
             "page_apply_to": self.combo_page_apply.currentData(),
+            "page_borders": self.page_borders(),
+            "page_tab": self.tab_widget.currentWidget() is self.tab_page,
         }

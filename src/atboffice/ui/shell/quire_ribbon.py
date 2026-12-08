@@ -79,6 +79,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "insert_page_number": "pageNum",
         "insert_date_time": "date",
         "insert_symbol": "symbol",
+        "insertEquation": "fx",
         "columns_menu": "columns",
         "lineSpacing_menu": "lineSpacing",
         "draw_order_front": "bringFront",
@@ -169,7 +170,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             "fill",
             "#CFE0FB",
             "填充颜色",
-            lambda c: getattr(canvas, "set_float_fill_color", lambda _c: None)(c),
+            canvas.set_float_fill_color,
             parent,
         )
 
@@ -178,7 +179,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             "line",
             "#1D4F9E",
             "线条颜色",
-            lambda c: getattr(canvas, "set_float_line_color", lambda _c: None)(c),
+            canvas.set_float_line_color,
             parent,
         )
 
@@ -363,7 +364,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="符号",
-                    items=(RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),),
+                    items=(
+                        RibbonItemSpec(cmd="insertEquation", size="large", label="公式(&Q)..."),
+                        RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),
+                    ),
                 ),
             ),
         ),

@@ -855,14 +855,74 @@ class CanvasPaintMixin:
 
         return LineVisualGeometry(line, measure, self.pt_to_px(1.0), rtl_layout)
 
+    def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
+        """Format > Borders and Shading > Page Border: a box around the text area (#520)."""
+        borders = getattr(getattr(page, "section", None), "pg_borders", None) or {}
+        if not borders:
+            return
+        styles = {
+            "dashed": Qt.PenStyle.DashLine,
+            "dotted": Qt.PenStyle.DotLine,
+        }
+        body_w = getattr(page, "body_width", page.width - 2 * page.body_left)
+        body_h = page.height - page.body_top - page.body_bottom_gap
+        left, top = page.body_left, page.body_top
+        right, bottom = left + body_w, top + body_h
+        painter.save()
+        try:
+            for side, bp in borders.items():
+                if bp is None or bp.val in ("none", "nil"):
+                    continue
+                space = float(bp.space or 0.0)
+                color = self._resolve_color(bp.color if bp.color not in ("auto", "") else None)
+                pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
+                pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
+                painter.setPen(pen)
+                x0, y0 = left - space, top - space
+                x1, y1 = right + space, bottom + space
+                ends = {
+                    "top": ((x0, y0), (x1, y0)),
+                    "bottom": ((x0, y1), (x1, y1)),
+                    "left": ((x0, y0), (x0, y1)),
+                    "right": ((x1, y0), (x1, y1)),
+                }.get(side)
+                if ends is None:
+                    continue
+                (ax, ay), (bx, by) = ends
+                gap = self.pt_to_px(2.0) if bp.val == "double" else 0.0
+                for shift in (-gap / 2, gap / 2) if gap else (0.0,):
+                    dx = shift if side in ("left", "right") else 0.0
+                    dy = shift if side in ("top", "bottom") else 0.0
+                    painter.drawLine(
+                        QPointF(
+                            page_rect.left() + self.pt_to_px(ax) + dx,
+                            page_rect.top() + self.pt_to_px(ay) + dy,
+                        ),
+                        QPointF(
+                            page_rect.left() + self.pt_to_px(bx) + dx,
+                            page_rect.top() + self.pt_to_px(by) + dy,
+                        ),
+                    )
+        finally:
+            painter.restore()
+
     def _paint_page_content(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Render lines, formatted portions, and table structures on a single page."""
+        self._paint_page_borders(painter, page_rect, page)
         # 1. Render Header if present
         if page.header:
             self._paint_header_footer(painter, page_rect, page, page.header, is_header=True)
 
-        # 1.5. Render background floating shapes (behind == True)
-        for fb in getattr(page, "float_boxes", []):
+        # Header and Footer > Show/Hide Document Text hides the body while editing (#517).
+        if self.hf_edit_kind and self.doc.settings.get("hideBodyText"):
+            if page.footer:
+                self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+            return
+
+        # 1.5. Render background floating shapes (behind == True), lowest z first, in the
+        # same order ``float_edit.float_at`` hit-tests them (#515).
+        boxes = sorted(getattr(page, "float_boxes", []), key=lambda b: (not b.behind, b.z_index))
+        for fb in boxes:
             if fb.behind:
                 self._paint_float_box(painter, page_rect, page, fb)
 
@@ -895,7 +955,7 @@ class CanvasPaintMixin:
                         )
 
         # 2.5. Render foreground floating shapes (behind == False)
-        for fb in getattr(page, "float_boxes", []):
+        for fb in boxes:
             if not fb.behind:
                 self._paint_float_box(painter, page_rect, page, fb)
 
@@ -970,10 +1030,13 @@ class CanvasPaintMixin:
         order_e: int,
         start_offset: int,
         end_offset: int,
+        story: Any = None,
     ) -> None:
         inf = info(self.doc, para.id)
         if not inf or "p" not in inf:
             return
+        if story is not None and inf.get("story") is not story:
+            return  # paragraph orders are per story: never highlight another story
         p_order = inf["p"]._o
         if p_order < order_s or p_order > order_e:
             return
@@ -1015,6 +1078,7 @@ class CanvasPaintMixin:
         inf_e = info(self.doc, end.para_id)
         order_s = inf_s["p"]._o if inf_s and "p" in inf_s else 0
         order_e = inf_e["p"]._o if inf_e and "p" in inf_e else 0
+        sel_story = inf_s.get("story") if inf_s else None
 
         from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
 
@@ -1040,6 +1104,7 @@ class CanvasPaintMixin:
                                     order_e,
                                     start.offset,
                                     end.offset,
+                                    sel_story,
                                 )
                         continue
                     self._paint_para_selection_lines(
@@ -1053,6 +1118,7 @@ class CanvasPaintMixin:
                         order_e,
                         start.offset,
                         end.offset,
+                        sel_story,
                     )
 
     def _paint_formatting_marks(

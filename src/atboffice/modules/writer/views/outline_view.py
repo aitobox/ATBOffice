@@ -9,10 +9,10 @@ expand, collapse, and outline toolbar interactions.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QRect, Qt, Signal
-from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QComboBox,
     QSizePolicy,
@@ -347,6 +347,8 @@ class OutlineViewWidget(QWidget):
         self.first_line_only: bool = False
         self.show_formatting: bool = True
         self.selected_para: Paragraph | None = None
+        # Set by the writer view: runs edits as undo steps (canvas run_undoable).
+        self.edit_runner: Any = None
 
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -379,6 +381,53 @@ class OutlineViewWidget(QWidget):
         self.update()
         self.structure_changed.emit()
 
+    def _edit(self, fn: Any) -> None:
+        """Run an outline edit as one undo step of the document (#521)."""
+        runner = self.edit_runner
+        if runner is not None:
+            runner(lambda: fn() is not False)
+        else:
+            fn()
+        self.update()
+        self.structure_changed.emit()
+
+    def _visible_paras(self) -> list[Paragraph]:
+        return [p for _rect, p, is_sym in self._item_rects if not is_sym]
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Keyboard outlining: Alt+Shift+arrows, Tab / Shift+Tab, Up / Down (#521)."""
+        key, mods = event.key(), event.modifiers()
+        alt_shift = (mods & Qt.KeyboardModifier.AltModifier) and (
+            mods & Qt.KeyboardModifier.ShiftModifier
+        )
+        actions = {
+            Qt.Key.Key_Left: self.promote_selected,
+            Qt.Key.Key_Right: self.demote_selected,
+            Qt.Key.Key_Up: self.move_selected_up,
+            Qt.Key.Key_Down: self.move_selected_down,
+        }
+        if alt_shift and key in actions:
+            actions[key]()
+        elif key == Qt.Key.Key_Tab:
+            self.demote_selected()
+        elif key == Qt.Key.Key_Backtab:
+            self.promote_selected()
+        elif key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+            paras = self._visible_paras()
+            cur = self._active_para()
+            if paras:
+                idx = next((i for i, p in enumerate(paras) if p is cur), -1)
+                idx = max(0, min(len(paras) - 1, idx + (-1 if key == Qt.Key.Key_Up else 1)))
+                self.selected_para = paras[idx]
+                self.update()
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+
+    def focusNextPrevChild(self, next: bool) -> bool:  # noqa: A002 - Qt signature
+        return False  # Tab demotes / promotes instead of moving focus
+
     def _active_para(self) -> Paragraph | None:
         """Return the selected outline paragraph, or fall back to the caret paragraph."""
         if self.selected_para is not None:
@@ -390,60 +439,51 @@ class OutlineViewWidget(QWidget):
     def promote_selected(self) -> None:
         p = self._active_para()
         if p:
-            promote_paragraph(self.doc, p)
-            self.update()
-            self.structure_changed.emit()
+            self._edit(lambda: promote_paragraph(self.doc, p))
 
     def demote_selected(self) -> None:
         p = self._active_para()
         if p:
-            demote_paragraph(self.doc, p)
-            self.update()
-            self.structure_changed.emit()
+            self._edit(lambda: demote_paragraph(self.doc, p))
 
     def promote_selected_h1(self) -> None:
         p = self._active_para()
         if p:
-            promote_to_heading_1(self.doc, p)
-            self.update()
-            self.structure_changed.emit()
+            self._edit(lambda: promote_to_heading_1(self.doc, p))
 
     def demote_selected_body(self) -> None:
         p = self._active_para()
         if p:
-            demote_to_body_text(self.doc, p)
-            self.update()
-            self.structure_changed.emit()
+            self._edit(lambda: demote_to_body_text(self.doc, p))
 
     def set_selected_outline_level(self, level: int) -> None:
         """Set heading level (1..9) or body text (0) for the selected paragraph."""
         p = self._active_para()
         if not p:
             return
-        if level <= 0:
-            demote_to_body_text(self.doc, p)
-        elif level == 1:
-            promote_to_heading_1(self.doc, p)
-        else:
-            lvl = min(9, level)
-            style_id = ensure_heading_style(self.doc, lvl)
-            p.p_pr.style = style_id
-            p.p_pr.outline_level = lvl - 1
-        reindex(self.doc)
-        self.update()
-        self.structure_changed.emit()
+
+        def apply() -> None:
+            if level <= 0:
+                demote_to_body_text(self.doc, p)
+            elif level == 1:
+                promote_to_heading_1(self.doc, p)
+            else:
+                lvl = min(9, level)
+                p.p_pr.style = ensure_heading_style(self.doc, lvl)
+                p.p_pr.outline_level = lvl - 1
+            reindex(self.doc)
+
+        self._edit(apply)
 
     def move_selected_up(self) -> None:
         p = self._active_para()
-        if p and move_paragraph(self.doc, p, -1, self.collapsed_ids):
-            self.update()
-            self.structure_changed.emit()
+        if p:
+            self._edit(lambda: bool(move_paragraph(self.doc, p, -1, self.collapsed_ids)))
 
     def move_selected_down(self) -> None:
         p = self._active_para()
-        if p and move_paragraph(self.doc, p, 1, self.collapsed_ids):
-            self.update()
-            self.structure_changed.emit()
+        if p:
+            self._edit(lambda: bool(move_paragraph(self.doc, p, 1, self.collapsed_ids)))
 
     def expand_selected(self) -> None:
         p = self._active_para()
