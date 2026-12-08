@@ -1156,6 +1156,91 @@ class CanvasInputMixin:
         """Paste clipboard content into document (BaseOfficeWindow command hook)."""
         self.paste_from_clipboard()
 
+    def _paste_html_blocks(self, blocks: list[Any]) -> bool:
+        """Insert parsed HTML blocks at the caret: paragraphs, pictures and tables (#521)."""
+        from atboffice.modules.writer.io.clipboard_html import HtmlImage, HtmlTable
+
+        ctrl = self.controller
+        if not ctrl.selection.is_collapsed:
+            ctrl.delete_selection()
+        fresh = False  # the caret sits at the start of a paragraph made for the next block
+        for idx, block in enumerate(blocks):
+            if isinstance(block, HtmlTable):
+                self._paste_html_table(block)
+                fresh = True
+                continue
+            if idx > 0 and not fresh:
+                ctrl.insert_paragraph_break()
+            fresh = False
+            for run_val, run_pr in block:
+                if isinstance(run_val, HtmlImage):
+                    self._paste_html_image(run_val)
+                    continue
+                for k, piece in enumerate(run_val.split("\t")):
+                    if k:  # pasted tabs become real tab characters
+                        ctrl.insert_tab()
+                    if piece:
+                        ctrl.insert_text(piece, r_pr_override=run_pr)
+        return True
+
+    def _paste_html_image(self, img: Any) -> None:
+        from atboffice.modules.writer.views import doc_actions
+        from atboffice.ui.shell.quire_commands import make_picture_item
+
+        pic = make_picture_item(self, img.data, f"pasted.{img.ext}", img.ext)
+        if pic is None:
+            if img.alt:
+                self.controller.insert_text(img.alt)
+            return
+        if img.width and img.height:
+            pic.width, pic.height = img.width, img.height
+        if img.alt:
+            pic.alt_text = img.alt
+        doc_actions.insert_items(self, [pic])
+
+    def _paste_html_table(self, src: Any) -> None:
+        """Insert ``src`` as a real table before the caret's paragraph, splitting it."""
+        from atboffice.modules.writer.models.document import Paragraph, TextItem, info, reindex
+        from atboffice.modules.writer.models.table import create_simple_table
+
+        ctrl = self.controller
+        n_rows, n_cols = len(src.rows), max(1, src.num_cols)
+        sect = self.doc.sect
+        text_w = max(72.0, sect.pg_w - sect.ml - sect.mr)
+        tbl = create_simple_table(n_rows, n_cols, col_widths=[text_w / n_cols] * n_cols)
+        for r, (row, spans) in enumerate(zip(src.rows, src.spans, strict=True)):
+            cells = tbl.rows[r].cells
+            new_cells = []
+            col = 0
+            for cell_paras, span in zip(row, spans, strict=True):
+                if col >= len(cells):
+                    break
+                cell = cells[col]
+                span = min(span, n_cols - col)
+                if span > 1:
+                    cell.tc_pr.grid_span = span
+                paras = []
+                for runs in cell_paras:
+                    p = Paragraph()
+                    for text, r_pr in runs:
+                        if isinstance(text, str) and text:
+                            p.runs.append(TextItem(text, r_pr))
+                    paras.append(p)
+                cell.blocks = paras or [Paragraph()]
+                new_cells.append(cell)
+                col += span
+            new_cells.extend(cells[col:])  # short rows keep empty trailing cells
+            tbl.rows[r].cells = new_cells
+        if ctrl.pos.offset > 0:
+            ctrl.insert_paragraph_break()
+        inf = info(self.doc, ctrl.pos.para_id)
+        if inf is None:
+            return
+        cont = inf["cont"]
+        blocks = cont if isinstance(cont, list) else cont.blocks
+        blocks.insert(blocks.index(inf["p"]), tbl)
+        reindex(self.doc)
+
     def cut_selection(self) -> None:
         """Cut selected text to system clipboard."""
         self.copy_selection()
@@ -1185,22 +1270,20 @@ class CanvasInputMixin:
                             return
 
         if mime is not None and mime.hasHtml():
-            from atboffice.modules.writer.io.clipboard_html import html_to_paragraphs
+            from atboffice.modules.writer.io.clipboard_html import HtmlTable, html_to_blocks
 
-            styled_paras = html_to_paragraphs(mime.html())
-            if styled_paras:
-                with self.controller.edit_scope("粘贴"):
-                    if not self.controller.selection.is_collapsed:
-                        self.controller.delete_selection()
-                    for idx, runs in enumerate(styled_paras):
-                        if idx > 0:
-                            self.controller.insert_paragraph_break()
-                        for run_text, run_pr in runs:
-                            for k, piece in enumerate(run_text.split("\t")):
-                                if k:  # pasted tabs become real tab characters
-                                    self.controller.insert_tab()
-                                if piece:
-                                    self.controller.insert_text(piece, r_pr_override=run_pr)
+            blocks = html_to_blocks(mime.html())
+            if blocks:
+                structured = any(
+                    isinstance(b, HtmlTable) or any(not isinstance(r[0], str) for r in b)
+                    for b in blocks
+                )
+                if structured:
+                    # Tables and pictures change the block structure: one doc-level step.
+                    self.run_undoable(lambda: self._paste_html_blocks(blocks), safe_tr("粘贴"))
+                else:
+                    with self.controller.edit_scope("粘贴"):
+                        self._paste_html_blocks(blocks)
                 self.scroll_to_caret()
                 self.viewport().update()
                 return

@@ -648,6 +648,32 @@ class WriterView(QWidget):
         dlg.field_selected.connect(_on_field)
         dlg.exec()
 
+    def _insert_merge_block(self, kind: str) -> None:
+        """Insert an ADDRESSBLOCK or GREETINGLINE field at the caret, undoably (#521)."""
+        controller = self.canvas_view.controller
+        para = controller._paragraph_by_id(controller.pos.para_id)
+        if para is None:
+            return
+        offset = controller.pos.offset
+        engine = self.mailmerge_engine
+
+        def mutate() -> None:
+            if kind == "address":
+                engine.insert_address_block_field(para, offset)
+            else:
+                engine.insert_greeting_line(para, offset)
+
+        label = safe_tr("插入地址块") if kind == "address" else safe_tr("插入问候语")
+        self.canvas_view.run_undoable(mutate, label=label)
+
+    def insert_address_block(self) -> None:
+        """Mailings → Address Block: a Word ADDRESSBLOCK field at the caret."""
+        self._insert_merge_block("address")
+
+    def insert_greeting_line(self) -> None:
+        """Mailings → Greeting Line: a Word GREETINGLINE field at the caret."""
+        self._insert_merge_block("greeting")
+
     def toggle_mail_merge_preview(self) -> bool:
         """Toggle mail merge preview mode on current document."""
         res = self.mailmerge_engine.toggle_preview(self.canvas_view.doc)
