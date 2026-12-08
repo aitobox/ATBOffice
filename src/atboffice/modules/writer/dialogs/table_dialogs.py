@@ -30,13 +30,15 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QRadioButton,
     QSpinBox,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.models.table_autoformat import (
+    AUTOFORMAT_STYLE_NAMES,
+    gallery_name,
+)
 
 
 class InsertCellsDialog(QDialog):
@@ -191,39 +193,133 @@ class SplitCellsDialog(QDialog):
         self.chk_merge_before_split.setText(safe_tr("拆分前合并单元格(&M)"))
 
 
+class _AutoFormatPreview(QWidget):
+    """Sample table painted with the selected AutoFormat style and options."""
+
+    SAMPLE = (
+        ("", "Jan", "Feb", "Mar", "Total"),
+        ("East", "7", "7", "5", "19"),
+        ("West", "6", "4", "7", "17"),
+        ("South", "8", "7", "9", "24"),
+        ("Total", "21", "18", "21", "60"),
+    )
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumSize(240, 150)
+        # (fill or None, text colour or None, bold, italic, {side: (val, sz, colour)})
+        self.cells: list[list[tuple[Any, ...]]] = []
+
+    def set_format(self, settings: dict[str, Any]) -> None:
+        from atboffice.modules.writer.layout.table_layout import (
+            _shd_is_explicit,
+            resolve_cell_borders,
+            resolve_cell_style,
+            resolve_table_style_props,
+        )
+        from atboffice.modules.writer.models.document import Document
+        from atboffice.modules.writer.models.styles import builtin_styles
+        from atboffice.modules.writer.models.table import create_simple_table
+        from atboffice.modules.writer.models.table_autoformat import ensure_table_style
+
+        doc = Document()
+        doc.styles = builtin_styles()
+        n = len(self.SAMPLE)
+        tbl = create_simple_table(n, n)
+        tbl.tbl_pr.borders = {}
+        tbl.tbl_pr.style = ensure_table_style(
+            doc,
+            gallery_name(str(settings.get("style", ""))) or "Table Normal",
+            borders=bool(settings.get("borders", True)),
+            shading=bool(settings.get("shading", True)),
+            font=bool(settings.get("font", True)),
+            color=bool(settings.get("color", True)),
+        )
+        tbl.tbl_pr.look = {
+            "firstRow": bool(settings.get("heading_rows", True)),
+            "firstCol": bool(settings.get("first_col", True)),
+            "lastRow": bool(settings.get("last_row", False)),
+            "lastCol": bool(settings.get("last_col", False)),
+        }
+        props = resolve_table_style_props(doc, tbl)
+        self.cells = []
+        for r in range(n):
+            row: list[tuple[Any, ...]] = []
+            for c in range(n):
+                cs = resolve_cell_style(tbl, props, r, c, n, n)
+                shd = cs["tc_pr"].get("shd")
+                if not _shd_is_explicit(shd):
+                    shd = props["shd"]
+                fill = shd.effective_fill() if shd is not None else None
+                bds = resolve_cell_borders(props["borders"], {}, r, c, 1, 1, n, n, cs["borders"])
+                r_pr = cs["r_pr"]
+                text_color = None if r_pr.color in ("", "auto") else f"#{r_pr.color}"
+                sides = {
+                    k: (b.val, b.sz, b.color)
+                    for k, b in bds.items()
+                    if b.val not in ("none", "nil")
+                }
+                row.append((fill, text_color, bool(r_pr.b), bool(r_pr.i), sides))
+            self.cells.append(row)
+        self.update()
+
+    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QPainter, QPen
+
+        from atboffice.ui.styles.luna_2003 import ui_font
+
+        painter = QPainter(self)
+        pal = self.palette()
+        painter.fillRect(self.rect(), pal.base())
+        if not self.cells:
+            return
+        n = len(self.cells)
+        margin = 8.0
+        cw = (self.width() - 2 * margin) / n
+        ch = (self.height() - 2 * margin) / n
+        for r, row in enumerate(self.cells):
+            for c, (fill, color, bold, italic, _sides) in enumerate(row):
+                rect = QRectF(margin + c * cw, margin + r * ch, cw, ch)
+                if fill:
+                    painter.fillRect(rect, QColor(fill))
+                font = ui_font(bold=bold)
+                font.setItalic(italic)
+                painter.setFont(font)
+                painter.setPen(QColor(color) if color else pal.text().color())
+                align = Qt.AlignmentFlag.AlignVCenter | (
+                    Qt.AlignmentFlag.AlignLeft if c == 0 else Qt.AlignmentFlag.AlignRight
+                )
+                painter.drawText(rect.adjusted(3, 0, -3, 0), int(align), self.SAMPLE[r][c])
+        for r, row in enumerate(self.cells):
+            for c, cell in enumerate(row):
+                x0, y0 = margin + c * cw, margin + r * ch
+                x1, y1 = x0 + cw, y0 + ch
+                lines = {
+                    "top": (x0, y0, x1, y0),
+                    "bottom": (x0, y1, x1, y1),
+                    "left": (x0, y0, x0, y1),
+                    "right": (x1, y0, x1, y1),
+                }
+                for side, (val, sz, col) in cell[4].items():
+                    if side not in lines:
+                        continue
+                    pen = QPen(QColor(pal.text().color() if col == "auto" else f"#{col}"))
+                    pen.setWidthF(max(1.0, float(sz) * (2.0 if val == "double" else 1.0)))
+                    painter.setPen(pen)
+                    painter.drawLine(*[int(v) for v in lines[side]])
+        painter.end()
+
+
 class TableAutoFormatDialog(QDialog):
     """Table AutoFormat Styles gallery dialog (表格自动套用格式)."""
 
-    STYLES = [
-        "Table Normal",
-        "Table Simple 1",
-        "Table Simple 2",
-        "Table Simple 3",
-        "Table Classic 1",
-        "Table Classic 2",
-        "Table Classic 3",
-        "Table Classic 4",
-        "Table Colorful 1",
-        "Table Colorful 2",
-        "Table Colorful 3",
-        "Table Columns 1",
-        "Table Columns 2",
-        "Table Grid 1",
-        "Table Grid 2",
-        "Table Grid 3",
-        "Table Grid 4",
-        "Table List 1",
-        "Table List 2",
-        "Table List 3",
-        "Table Elegant",
-        "Table Professional",
-        "Table Contemporary",
-    ]
+    STYLES = list(AUTOFORMAT_STYLE_NAMES)
 
     def __init__(self, current_style: str = "Table Grid 1", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(safe_tr("表格自动套用格式"))
-        self.resize(500, 420)
+        self.resize(560, 440)
 
         main_layout = QVBoxLayout(self)
 
@@ -231,34 +327,27 @@ class TableAutoFormatDialog(QDialog):
 
         # Left: Styles list
         v_list = QVBoxLayout()
-        v_list.addWidget(QLabel(safe_tr("表格样式(&T):"), self))
+        self.lbl_styles = QLabel(safe_tr("表格样式(&T):"), self)
+        v_list.addWidget(self.lbl_styles)
         self.list_styles = QListWidget(self)
+        current = gallery_name(current_style) or current_style
         for s in self.STYLES:
             item = QListWidgetItem(s)
             self.list_styles.addItem(item)
-            if s == current_style:
+            if s == current:
                 self.list_styles.setCurrentItem(item)
         if not self.list_styles.currentItem() and self.list_styles.count() > 0:
             self.list_styles.setCurrentRow(0)
+        self.lbl_styles.setBuddy(self.list_styles)
         v_list.addWidget(self.list_styles)
         h_content.addLayout(v_list, 1)
 
         # Right: Live Preview
         v_prev = QVBoxLayout()
-        v_prev.addWidget(QLabel(safe_tr("预览:"), self))
-        self.preview_table = QTableWidget(4, 4, self)
-        self.preview_table.setHorizontalHeaderLabels(["Jan", "Feb", "Mar", "Total"])
-        self.preview_table.setVerticalHeaderLabels(["East", "West", "South", "Total"])
-        sample_data = [
-            ["10", "15", "20", "45"],
-            ["12", "18", "24", "54"],
-            ["14", "20", "28", "62"],
-            ["36", "53", "72", "161"],
-        ]
-        for r in range(4):
-            for c in range(4):
-                self.preview_table.setItem(r, c, QTableWidgetItem(sample_data[r][c]))
-        v_prev.addWidget(self.preview_table)
+        self.lbl_preview = QLabel(safe_tr("预览:"), self)
+        v_prev.addWidget(self.lbl_preview)
+        self.preview = _AutoFormatPreview(self)
+        v_prev.addWidget(self.preview)
         h_content.addLayout(v_prev, 2)
         main_layout.addLayout(h_content)
 
@@ -305,6 +394,23 @@ class TableAutoFormatDialog(QDialog):
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
 
+        self.list_styles.currentItemChanged.connect(self._refresh_preview)
+        for chk in (
+            self.chk_borders,
+            self.chk_shading,
+            self.chk_font,
+            self.chk_color,
+            self.chk_heading_rows,
+            self.chk_first_col,
+            self.chk_last_row,
+            self.chk_last_col,
+        ):
+            chk.toggled.connect(self._refresh_preview)
+        self._refresh_preview()
+
+    def _refresh_preview(self, *_args: Any) -> None:
+        self.preview.set_format(self.get_format_settings())
+
     def get_format_settings(self) -> dict[str, Any]:
         item = self.list_styles.currentItem()
         return {
@@ -321,6 +427,8 @@ class TableAutoFormatDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(safe_tr("表格自动套用格式"))
+        self.lbl_styles.setText(safe_tr("表格样式(&T):"))
+        self.lbl_preview.setText(safe_tr("预览:"))
         self.grp_apply.setTitle(safe_tr("要应用的格式"))
         self.chk_borders.setText(safe_tr("边框(&B)"))
         self.chk_shading.setText(safe_tr("底纹(&S)"))

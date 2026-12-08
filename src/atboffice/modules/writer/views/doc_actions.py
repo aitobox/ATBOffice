@@ -1297,16 +1297,31 @@ def table_autoformat(canvas: Any, settings: dict[str, Any]) -> None:
     ctx = canvas.get_current_table_context()
     if ctx is None:
         return
+    from atboffice.modules.writer.models.table_autoformat import (
+        ensure_table_style,
+        gallery_name,
+    )
+
     tbl: Table = ctx["tbl"]
     style = settings.get("style")
     if style:
+        name = gallery_name(style)
+        if name is not None:
+            style = ensure_table_style(
+                canvas.doc,
+                name,
+                borders=bool(settings.get("borders", True)),
+                shading=bool(settings.get("shading", True)),
+                font=bool(settings.get("font", True)),
+                color=bool(settings.get("color", True)),
+            )
         tbl.tbl_pr.style = style
     look = getattr(tbl.tbl_pr, "look", None)
     flags = {
         "firstRow": bool(settings.get("heading_rows", True)),
-        "firstColumn": bool(settings.get("first_col", True)),
+        "firstCol": bool(settings.get("first_col", True)),
         "lastRow": bool(settings.get("last_row", False)),
-        "lastColumn": bool(settings.get("last_col", False)),
+        "lastCol": bool(settings.get("last_col", False)),
     }
     if isinstance(look, dict):
         look.update(flags)

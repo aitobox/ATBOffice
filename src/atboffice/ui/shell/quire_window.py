@@ -1359,8 +1359,10 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_table_autoformat_dialog(self) -> TableAutoFormatDialog:
-        dlg = TableAutoFormatDialog(parent=self)
         canvas = self.writer_view.canvas_view
+        ctx = canvas.get_current_table_context()
+        current = (ctx["tbl"].tbl_pr.style if ctx else "") or "Table Grid 1"
+        dlg = TableAutoFormatDialog(current_style=current, parent=self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(
                 lambda: doc_actions.table_autoformat(canvas, dlg.get_format_settings())
