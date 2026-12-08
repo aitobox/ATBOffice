@@ -51,7 +51,10 @@ from atboffice.modules.presentation.views.comment_overlay import (
     CommentMarkerItem,
 )
 from atboffice.modules.presentation.views.geometry_helper import connector_local_endpoints
-from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
+from atboffice.modules.presentation.views.shape_item import (
+    ShapeGraphicsItem,
+    is_text_editable_shape,
+)
 from atboffice.modules.presentation.views.smart_guides import SmartGuideController
 
 
@@ -157,8 +160,11 @@ class SlideScene(QGraphicsScene):
             if not shiboken6.isValid(item) or not getattr(item, "is_editing_text", False):
                 continue
             ed = getattr(item, "_text_editor", None)
-            if ed is not None and shiboken6.isValid(ed) and hasattr(ed, "to_text_body"):
-                ed.model.text = ed.to_text_body()
+            if ed is not None and shiboken6.isValid(ed):
+                if hasattr(ed, "sync_to_model"):
+                    ed.sync_to_model()
+                elif hasattr(ed, "to_text_body"):
+                    ed.model.text = ed.to_text_body()
 
     def load_slide(self, slide: Slide) -> None:
         """Load a slide model and populate graphics items safely."""
@@ -1121,13 +1127,7 @@ class SlideCanvasView(QGraphicsView):
     def _can_start_direct_text_edit(self, item: Any) -> bool:
         """Return True when a selected shape can enter inline text editing on typing."""
         model = getattr(item, "model", None)
-        if model is None:
-            return False
-        if getattr(model, "type", "") in ("pic", "line", "chart", "media", "group", "table"):
-            return False
-        if getattr(model, "tbl", None) is not None:
-            return False
-        return hasattr(item, "start_text_editing")
+        return is_text_editable_shape(model) and hasattr(item, "start_text_editing")
 
     def cut(self) -> None:
         """Cut active text selection or selected shapes to clipboard."""

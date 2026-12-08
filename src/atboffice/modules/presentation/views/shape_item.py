@@ -47,6 +47,41 @@ from atboffice.modules.presentation.views.picture_painter import (
     picture_bytes,
 )
 
+
+def is_text_editable_shape(model: Any) -> bool:
+    """Return True if a shape can host an inline text editor."""
+    if model is None:
+        return False
+    stype = str(getattr(model, "type", "") or "").lower()
+    if stype in (
+        "image",
+        "picture",
+        "pic",
+        "media",
+        "line",
+        "group",
+        "diagram",
+        "smartart",
+        "chart",
+        "table",
+        "wordart",
+    ):
+        return False
+    if getattr(model, "media_item", None) is not None:
+        return False
+    if getattr(model, "tbl", None) is not None:
+        return False
+    if getattr(model, "is_chart", False) or getattr(model, "chart", None):
+        return False
+    if getattr(model, "is_diagram", False) or getattr(model, "sa", None):
+        return False
+    if getattr(model, "is_connector", False):
+        return False
+    if getattr(model, "wordart", None):
+        return False
+    return True
+
+
 if TYPE_CHECKING:
     pass
 
@@ -1380,6 +1415,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if hit is not None:
                     self.start_cell_editing(*hit)
                 return
+            if not is_text_editable_shape(self.model):
+                return
             self.start_text_editing()
         else:
             super().mouseDoubleClickEvent(event)
@@ -1408,10 +1445,34 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.update()
         return editor
 
+    def promote_if_inherited(self) -> bool:
+        """Promote an unoverridden layout/master placeholder into slide.shapes."""
+        if not getattr(self, "_is_inherited_placeholder", False):
+            return False
+        sc = self.scene()
+        slide = getattr(sc, "slide", None) if sc is not None else None
+        if sc is None or slide is None:
+            return False
+        if self.model not in slide.shapes:
+            if not self.model.id:
+                import uuid
+
+                self.model.id = f"sh_{uuid.uuid4().hex[:8]}"
+            slide.shapes.append(self.model)
+        if hasattr(sc, "_items_by_id"):
+            sc._items_by_id[self.model.id] = self
+        setattr(self, "_is_inherited_placeholder", False)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setZValue(float(max(0, len(slide.shapes) - 1)))
+        return True
+
     def start_text_editing(self) -> Any:
         """Activate in-place rich text editor."""
         from atboffice.modules.presentation.models.text import TextBody
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
+
+        if not is_text_editable_shape(self.model):
+            return None
 
         if self.is_editing_text and self._text_editor:
             return self._text_editor

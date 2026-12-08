@@ -853,10 +853,20 @@ class LecternWindow(BaseOfficeWindow):
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    act = self.action_registry.get_action("shadowText")
-                    chk = act.isChecked() if act else True
-                    item._text_editor.set_text_shadow(chk)
+                    item._text_editor.toggle_text_shadow()
+                elif getattr(item, "model", None) and item.model.text:
+                    curr = any(
+                        getattr(r, "shadow", False)
+                        for p in item.model.text.paragraphs
+                        for r in p.runs
+                    )
+                    for p in item.model.text.paragraphs:
+                        for r in p.runs:
+                            r.shadow = not curr
+                    item.update()
+            ws.scene.contentEdited.emit()
         self.set_modified(True)
+        self._sync_toolbar_states()
 
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1)."""
@@ -884,11 +894,12 @@ class LecternWindow(BaseOfficeWindow):
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     ed = item._text_editor
                     cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
-                    ed.set_bullet_type("none" if cur == "num" else "num")
+                    ed.set_bullet_type("none" if cur in ("num", "auto") else "num")
                 elif getattr(item, "model", None) and item.model.text:
                     paras = item.model.text.paragraphs
                     all_num = bool(paras) and all(
-                        isinstance(p.props.get("bu"), dict) and p.props["bu"].get("t") == "num"
+                        isinstance(p.props.get("bu"), dict)
+                        and p.props["bu"].get("t") in ("num", "auto")
                         for p in paras
                     )
                     for p in paras:
@@ -2111,14 +2122,18 @@ class LecternWindow(BaseOfficeWindow):
         is_bold = False
         is_italic = False
         is_underline = False
+        is_shadow = False
         align_code = "left"
 
         if active_editor is not None:
+            from atboffice.modules.presentation.views.text_editor import PROP_TEXT_SHADOW
+
             cursor = active_editor.textCursor()
             fmt = cursor.charFormat()
             is_bold = fmt.fontWeight() == QFont.Weight.Bold or fmt.font().bold()
             is_italic = fmt.fontItalic()
             is_underline = fmt.fontUnderline()
+            is_shadow = bool(fmt.property(PROP_TEXT_SHADOW))
             block_fmt = cursor.blockFormat()
             alignment = block_fmt.alignment()
             if alignment & Qt.AlignmentFlag.AlignHCenter:
@@ -2136,6 +2151,7 @@ class LecternWindow(BaseOfficeWindow):
                 is_bold = bool(r0.bold)
                 is_italic = bool(r0.italic)
                 is_underline = bool(r0.underline)
+                is_shadow = bool(getattr(r0, "shadow", False))
             algn = p0.props.get("algn", "l")
             if algn in ("ctr", "center"):
                 align_code = "center"
@@ -2155,6 +2171,9 @@ class LecternWindow(BaseOfficeWindow):
         act_u = self.action_registry.get_action("underline")
         if act_u:
             act_u.setChecked(is_underline)
+        act_shd = self.action_registry.get_action("shadowText")
+        if act_shd:
+            act_shd.setChecked(is_shadow)
 
         for aid, code in [
             ("alignLeft", "left"),
