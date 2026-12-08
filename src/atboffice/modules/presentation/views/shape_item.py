@@ -496,13 +496,27 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # 0.1 Multimedia / Picture rendering
         if self.model.media_item or self.model.type == "image":
+            geom_name = getattr(self.model, "geom", "rect") or "rect"
+            clip_path = None
+            if geom_name != "rect":
+                pic_flip = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
+                clip_path = pic_flip.map(
+                    create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
+                )
+            painter.save()
+            if clip_path is not None and not clip_path.isEmpty():
+                painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
             self._paint_media_or_image(painter, w, h)
+            painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
                 painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                inset = pic_line.width / 2.0
-                painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
+                if clip_path is not None and not clip_path.isEmpty():
+                    painter.drawPath(clip_path)
+                else:
+                    inset = pic_line.width / 2.0
+                    painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
             if self.isSelected():
                 sel_pen = QPen(QColor(0, 120, 215, 180), 1.0, Qt.PenStyle.DashLine)
                 painter.setPen(sel_pen)

@@ -54,6 +54,11 @@ CONTAINER_COMMANDS = (
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 RECORD_REASON = "录制旁白需要麦克风录音支持，将在后续版本提供"
 
+
+class TableBordersShadingDialog(QDialog):
+    """Named Borders & Shading dialog for table border/fill customization."""
+
+
 TABLE_DASHES = {"single": "solid", "dash": "dash", "dot": "sysDot", "double": "double"}
 TABLE_WEIGHTS = {
     "05": 0.5,
@@ -413,7 +418,7 @@ class LecternCommands:
             return
         item, shape, rect = tgt
 
-        dlg = QDialog(self.w)
+        dlg = TableBordersShadingDialog(self.w)
         dlg.setWindowTitle(safe_tr("边框和底纹"))
         layout = QFormLayout(dlg)
 
@@ -1157,6 +1162,7 @@ class LecternCommands:
             n += 1
         new.id = f"design_{n}"
         new.name = safe_tr("自定义设计 {0}").format(n)
+        new.preserved = True
         pres.designs[new.id] = new
         self.w.set_modified(True)
         mv.active_design_id = new.id

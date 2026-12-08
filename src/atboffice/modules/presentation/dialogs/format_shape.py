@@ -887,6 +887,13 @@ class FormatShapeDialog(QDialog):
                 s.color_mode = mode
                 s.brightness = bright
                 s.contrast = contrast
+                img_dict = getattr(s, "img", None)
+                if not isinstance(img_dict, dict):
+                    img_dict = {}
+                    setattr(s, "img", img_dict)
+                img_dict["bright"] = int(self.pic_tab.brightness_spin.value())
+                img_dict["contrast"] = int(self.pic_tab.contrast_spin.value())
+                img_dict["mode"] = mode
 
                 crop_l = max(0.0, min(0.95, self.pic_tab.crop_left_spin.value() / 100.0))
                 crop_r = max(0.0, min(0.95, self.pic_tab.crop_right_spin.value() / 100.0))

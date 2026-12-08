@@ -117,7 +117,11 @@ class SlideScene(QGraphicsScene):
 
         self._update_scene_rect()
         self.load_slide(self.slide)
-        self.selectionChanged.connect(self.selectionChangedCustom.emit)
+        self.selectionChanged.connect(self._on_qt_selection_changed)
+
+    def _on_qt_selection_changed(self) -> None:
+        if is_alive(self):
+            self.selectionChangedCustom.emit()
 
     def _update_scene_rect(self) -> None:
         """Keep a fixed pasteboard margin around the slide, whatever its size."""
@@ -1103,6 +1107,12 @@ class SlideCanvasView(QGraphicsView):
         self.viewport().update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        if (
+            not shiboken6.isValid(self)
+            or self.scene() is None
+            or not shiboken6.isValid(self.scene())
+        ):
+            return
         if self.view_color_mode == "color":
             super().paintEvent(event)
             return

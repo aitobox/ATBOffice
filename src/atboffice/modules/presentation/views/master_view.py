@@ -267,9 +267,17 @@ class SlideMasterView(QWidget):
         self.master_list.blockSignals(True)
         self.master_list.clear()
 
-        designs = list(self.presentation.designs.values()) or [
+        all_designs = list(self.presentation.designs.values()) or [
             self.presentation.get_design_for_slide(None)
         ]
+        used_ids = {s.design_id for s in self.presentation.slides if getattr(s, "design_id", None)}
+        if used_ids and len(all_designs) > 1:
+            filtered = [
+                d for d in all_designs if (d.id in used_ids or getattr(d, "preserved", False))
+            ]
+            designs = filtered or all_designs
+        else:
+            designs = all_designs
         active = self._active_design()
         active_id = getattr(active, "id", None)
 
@@ -281,7 +289,7 @@ class SlideMasterView(QWidget):
             lbl = (
                 safe_tr("1. 幻灯片母版")
                 if len(designs) == 1
-                else f"{d_idx}. {design.name or safe_tr('幻灯片母版')}"
+                else f"{d_idx}. {safe_tr('幻灯片母版')} ({design.name})"
             )
             item_sm = QListWidgetItem(QIcon(sm_pix), lbl)
             item_sm.setData(Qt.ItemDataRole.UserRole, (design.id, "slide"))

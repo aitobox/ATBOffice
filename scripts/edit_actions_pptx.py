@@ -37,11 +37,13 @@ from atboffice.modules.presentation.dialogs.options_dialog import LecternOptions
 from atboffice.modules.presentation.dialogs.set_up_show_dialog import SetUpShowDialog
 from atboffice.modules.presentation.dialogs.slide_layout import SlideLayoutDialog
 from atboffice.modules.presentation.dialogs.slide_page_setup import SlidePageSetupDialog
+from atboffice.modules.presentation.dialogs.wordart_gallery_dialog import EditWordArtTextDialog
 from atboffice.modules.presentation.models.text import TextRun
 from atboffice.modules.presentation.tools import table_ops
 from atboffice.modules.spreadsheet.dialogs.sheet_spelling_dialog import SheetSpellingDialog
 from atboffice.modules.writer.dialogs.reference_dialogs import HyperlinkDialog, SymbolDialog
 from atboffice.ui.dialogs.document_properties_dialog import DocumentPropertiesDialog
+from atboffice.ui.shell.lectern_commands import TableBordersShadingDialog
 from atboffice.ui.shell.lectern_window import LecternWindow
 
 NON_APPLICABLE_LECTERN_ACTIONS = {
@@ -523,7 +525,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                     "tbl_select_table",
                 ):
                     h.trigger(win, tcmd)
-                with h.patch_input_dialog(double_value=1.5):
+                with h.patch_dialog(TableBordersShadingDialog):
                     h.trigger(win, "tbl_borders_and_shading")
 
             # Select one cell before deleting last row/col (tbl_select_table selected whole table)
@@ -622,7 +624,8 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                     h.trigger(win, wcmd)
                 with h.patch_dialog(WordArtGalleryDialog):
                     with h.patch_dialog(WordArtTextDialog):
-                        h.trigger(win, "wordartEdit")
+                        with h.patch_dialog(EditWordArtTextDialog):
+                            h.trigger(win, "wordartEdit")
 
             # SmartArt Diagram
             with h.patch_dialog(DiagramGalleryDialog):

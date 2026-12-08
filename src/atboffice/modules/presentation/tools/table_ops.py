@@ -65,15 +65,19 @@ def _own(cl: dict[str, Any]) -> dict[str, Any]:
 
 
 def dims(tbl: dict[str, Any]) -> tuple[int, int]:
-    rows = tbl.get("rows") or []
-    n_cols = len(tbl.get("cols") or [])
+    raw_rows = tbl.get("rows")
+    rows = raw_rows if isinstance(raw_rows, list) else []
+    raw_cols = tbl.get("cols")
+    n_cols = len(raw_cols) if isinstance(raw_cols, list) else 0
     if not n_cols and rows:
-        n_cols = max(len(r.get("cells") or []) for r in rows)
+        n_cols = max(len(r.get("cells") or []) for r in rows if isinstance(r, dict))
     return len(rows), n_cols
 
 
 def normalize(tbl: dict[str, Any]) -> None:
     """Pad every row to the grid width so index arithmetic is safe."""
+    if not isinstance(tbl.get("rows"), list):
+        return
     n_rows, n_cols = dims(tbl)
     if not tbl.get("cols") and n_cols:
         tbl["cols"] = [100.0] * n_cols

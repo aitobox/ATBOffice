@@ -1539,6 +1539,11 @@ class LecternWindow(BaseOfficeWindow):
         item = ws.scene.get_shape_item(shape.id) if ws and ws.scene else None
         if item is not None and hasattr(item, "set_crop_mode"):
             new_mode = not getattr(item, "crop_mode", False)
+            if new_mode and not isinstance(getattr(shape, "crop", None), dict):
+                shape.crop = {"l": 0.0, "t": 0.0, "r": 0.0, "b": 0.0}
+            elif not new_mode and isinstance(getattr(shape, "crop", None), dict):
+                if all(float(v) == 0.0 for v in shape.crop.values()):
+                    shape.crop = None
             item.set_crop_mode(new_mode)
             act = self.action_registry.get_action("picCrop")
             if act is not None:
@@ -2391,7 +2396,7 @@ class LecternWindow(BaseOfficeWindow):
         layout_mode = str(spec.get("layout", "fit") or "fit")
         frame_mode = str(spec.get("frame", "rect") or "rect")
         with_captions = bool(spec.get("captions", False))
-        has_title = layout_mode.endswith("t")
+        has_title = layout_mode in ("1t", "2t", "4t")
         if layout_mode.startswith("4"):
             per_slide, cols, rows = 4, 2, 2
         elif layout_mode.startswith("2"):
