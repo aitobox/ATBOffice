@@ -1753,7 +1753,53 @@ def _drawing_fill_xml(obj: Any) -> str:
             f'<a:bgClr><a:srgbClr val="{_hex6(getattr(obj, "pattern_bg", ""), "FFFFFF")}"/>'
             f"</a:bgClr></a:pattFill>"
         )
-    return f'<a:solidFill><a:srgbClr val="{_hex6(obj.fill_color, "4F81BD")}"/></a:solidFill>'
+    alpha = float(getattr(obj, "fill_alpha", 1.0) or 0.0)
+    alpha_xml = f'<a:alpha val="{round(max(0.0, alpha) * 100000)}"/>' if alpha < 1.0 else ""
+    return (
+        f'<a:solidFill><a:srgbClr val="{_hex6(obj.fill_color, "4F81BD")}">{alpha_xml}'
+        f"</a:srgbClr></a:solidFill>"
+    )
+
+
+def _custom_geom_xml(custom: dict[str, Any]) -> str:
+    """``a:custGeom`` for a ``custom_path`` (the reader's ``parse_cust_geom`` format)."""
+
+    def pt(x: float, y: float) -> str:
+        return f'<a:pt x="{round(x)}" y="{round(y)}"/>'
+
+    paths = []
+    for p in custom.get("paths") or []:
+        cmds = []
+        for c in p.get("cmds") or []:
+            op = c[0]
+            if op == "M":
+                cmds.append(f"<a:moveTo>{pt(c[1], c[2])}</a:moveTo>")
+            elif op == "L":
+                cmds.append(f"<a:lnTo>{pt(c[1], c[2])}</a:lnTo>")
+            elif op == "C":
+                cmds.append(
+                    f"<a:cubicBezTo>{pt(c[1], c[2])}{pt(c[3], c[4])}{pt(c[5], c[6])}</a:cubicBezTo>"
+                )
+            elif op == "Q":
+                cmds.append(f"<a:quadBezTo>{pt(c[1], c[2])}{pt(c[3], c[4])}</a:quadBezTo>")
+            elif op == "A":
+                cmds.append(
+                    f'<a:arcTo wR="{round(c[1])}" hR="{round(c[2])}" '
+                    f'stAng="{round(c[3] * 60000)}" swAng="{round(c[4] * 60000)}"/>'
+                )
+            elif op == "Z":
+                cmds.append("<a:close/>")
+        fill = p.get("fill", "norm")
+        fill_attr = f' fill="{_xml_escape(fill)}"' if fill != "norm" else ""
+        paths.append(
+            f'<a:path w="{round(p.get("w", 0))}" h="{round(p.get("h", 0))}"{fill_attr}>'
+            f"{''.join(cmds)}</a:path>"
+        )
+    return (
+        "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+        '<a:rect l="0" t="0" r="r" b="b"/>'
+        f"<a:pathLst>{''.join(paths)}</a:pathLst></a:custGeom>"
+    )
 
 
 def _drawing_line_xml(obj: Any) -> str:
@@ -1776,6 +1822,9 @@ def _drawing_line_xml(obj: Any) -> str:
 def _drawing_geom_xml(obj: Any, geom_map: dict[str, str]) -> str:
     """Preset geometry (with adjustments) for a floating object."""
     geometry = getattr(obj, "geometry", "")
+    custom = getattr(obj, "custom_path", None)
+    if geometry == "custom" and custom:
+        return _custom_geom_xml(custom)
     if not geometry or geometry == "custom":
         geometry = geom_map.get(obj.kind, "rect")
         adj: dict[str, Any] = {}
@@ -1801,6 +1850,21 @@ def _group_child_xfrm(obj: Any, tag: str = "a:xfrm") -> str:
         f'<{tag}{flips}><a:off x="{round(fx * ext)}" y="{round(fy * ext)}"/>'
         f'<a:ext cx="{round(fw * ext)}" cy="{round(fh * ext)}"/></{tag}>'
     )
+
+
+def _flip_xfrm(obj: Any) -> str:
+    """``a:xfrm`` carrying rotation and flips for a top-level shape (the anchor sets its frame)."""
+    flips = ""
+    rot = round(float(getattr(obj, "rotation", 0.0) or 0.0) * 60000) % 21600000
+    if rot:
+        flips += f' rot="{rot}"'
+    if getattr(obj, "flip_h", False):
+        flips += ' flipH="1"'
+    if getattr(obj, "flip_v", False):
+        flips += ' flipV="1"'
+    if not flips:
+        return ""
+    return f'<a:xfrm{flips}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm>'
 
 
 def _object_xml(
@@ -1904,7 +1968,7 @@ def _object_xml(
     return (
         f'<xdr:sp macro="" textlink="">'
         f"{nv_sp_pr}"
-        f"<xdr:spPr>{xfrm}"
+        f"<xdr:spPr>{xfrm or _flip_xfrm(obj)}"
         f"{_drawing_geom_xml(obj, geom_map)}"
         f"{_drawing_fill_xml(obj)}{_drawing_line_xml(obj)}"
         f"</xdr:spPr>"
@@ -2952,7 +3016,10 @@ def write_xlsx(
                     from atboffice.modules.presentation.chart.io import chart_to_xml
 
                     chart_part = _unique_part("xl/charts/chart{}.xml", used_parts)
-                    chart_xml_str = chart_to_xml(obj.chart_data or {})
+                    from atboffice.modules.spreadsheet.tools.chart_builder import series_refs
+
+                    cdata = obj.chart_data or {}
+                    chart_xml_str = chart_to_xml(cdata, series_refs(cdata, workbook, sheet))
                     pkg_writer.add_part(chart_part, chart_xml_str.encode("utf-8"), CT_CHART)
                     rid = _unique_id(used_drawing_rids)
                     chart_rids[obj.id] = rid

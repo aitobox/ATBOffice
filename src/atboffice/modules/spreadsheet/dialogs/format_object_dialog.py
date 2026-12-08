@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -27,7 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.views.object_layer import AnchorType
+from atboffice.modules.spreadsheet.views.object_layer import (
+    AnchorType,
+    object_sheet_rect,
+    set_object_sheet_rect,
+)
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.object_layer import FloatingObject
@@ -40,9 +44,12 @@ class FormatObjectDialog(QDialog):
         self,
         obj: FloatingObject,
         parent: QWidget | None = None,
+        geometry: Any = None,
     ) -> None:
         super().__init__(parent)
         self.obj = obj
+        # Sheet geometry: sizes come from the cell anchors, not only abs_rect.
+        self.geometry = geometry
 
         # Determine dialog title by object kind
         kind = getattr(obj, "kind", "shape")
@@ -111,9 +118,8 @@ class FormatObjectDialog(QDialog):
         self.grp_size = QGroupBox(safe_tr("Size and rotate"), self.tab_size)
         form_size = QFormLayout(self.grp_size)
 
-        rect = getattr(obj, "abs_rect", (0, 0, 120, 80))
-        curr_w = rect[2] if len(rect) >= 3 else 120
-        curr_h = rect[3] if len(rect) >= 4 else 80
+        rect = self._frame()
+        curr_w, curr_h = rect[2], rect[3]
 
         self.lbl_height = QLabel(safe_tr("&Height:"), self.grp_size)
         self.spin_height = QSpinBox(self.grp_size)
@@ -128,6 +134,13 @@ class FormatObjectDialog(QDialog):
         self.spin_width.setSuffix(" px")
         self.spin_width.setValue(curr_w)
         form_size.addRow(self.lbl_width, self.spin_width)
+
+        self.lbl_rotation = QLabel(safe_tr("旋转(&T):"), self.grp_size)
+        self.spin_rotation = QSpinBox(self.grp_size)
+        self.spin_rotation.setRange(-360, 360)
+        self.spin_rotation.setSuffix("°")
+        self.spin_rotation.setValue(round(float(getattr(obj, "rotation", 0.0) or 0.0)))
+        form_size.addRow(self.lbl_rotation, self.spin_rotation)
         size_layout.addWidget(self.grp_size)
         size_layout.addStretch()
 
@@ -212,12 +225,13 @@ class FormatObjectDialog(QDialog):
         self.obj.line_color = self._current_line_color
         self.obj.line_width = self.spin_line_width.value()
 
-        rect = getattr(self.obj, "abs_rect", (0, 0, 120, 80))
-        rx = rect[0] if len(rect) >= 1 else 0
-        ry = rect[1] if len(rect) >= 2 else 0
+        rx, ry, _w, _h = self._frame()
         new_w = self.spin_width.value()
         new_h = self.spin_height.value()
-        self.obj.abs_rect = (rx, ry, new_w, new_h)
+        if self.geometry is not None:
+            set_object_sheet_rect(self.obj, self.geometry, rx, ry, new_w, new_h)
+        else:
+            self.obj.abs_rect = (rx, ry, new_w, new_h)
 
         if self.radio_one_cell.isChecked():
             self.obj.anchor_type = AnchorType.ONE_CELL
@@ -226,11 +240,20 @@ class FormatObjectDialog(QDialog):
         else:
             self.obj.anchor_type = AnchorType.TWO_CELL
 
+        self.obj.rotation = float(self.spin_rotation.value() % 360)
+
         name = self.edit_alt.text().strip()
         if name:
             self.obj.name = name
 
         self.accept()
+
+    def _frame(self) -> tuple[int, int, int, int]:
+        """Current (x, y, w, h) in sheet pixels."""
+        if self.geometry is not None:
+            return object_sheet_rect(self.obj, self.geometry)
+        x, y, w, h = getattr(self.obj, "abs_rect", (0, 0, 120, 80))
+        return (int(x), int(y), int(w), int(h))
 
     def retranslate_ui(self) -> None:
         """Update localized UI strings."""
@@ -260,6 +283,7 @@ class FormatObjectDialog(QDialog):
         self.grp_size.setTitle(safe_tr("Size and rotate"))
         self.lbl_height.setText(safe_tr("&Height:"))
         self.lbl_width.setText(safe_tr("&Width:"))
+        self.lbl_rotation.setText(safe_tr("旋转(&T):"))
 
         self.grp_pos.setTitle(safe_tr("Object positioning"))
         self.radio_two_cell.setText(safe_tr("&Move and size with cells"))

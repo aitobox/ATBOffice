@@ -8,7 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import cell_name
@@ -134,7 +135,36 @@ class LedgerObjectsMixin:
         self._record_drawing_edit("插入文本框", _add)
         self.set_modified(True)
 
-    def insert_shape(self, kind: str = "rect") -> None:
+    # Insert > Picture > AutoShapes gallery: (label, object kind, DrawingML preset)
+    SHAPE_GALLERY: tuple[tuple[str, str, str], ...] = (
+        ("矩形", "rect", ""),
+        ("圆角矩形", "roundRect", ""),
+        ("椭圆", "oval", ""),
+        ("直线", "line", ""),
+        ("箭头", "arrow", ""),
+        ("文本框", "textbox", ""),
+        ("三角形", "shape", "triangle"),
+        ("菱形", "shape", "diamond"),
+        ("右箭头", "shape", "rightArrow"),
+        ("星形", "shape", "star5"),
+        ("六边形", "shape", "hexagon"),
+    )
+
+    def shape_gallery_menu(self) -> QMenu:
+        """The AutoShapes menu: one entry per preset shape."""
+        menu = QMenu(self)
+        for label, kind, preset in self.SHAPE_GALLERY:
+            act = menu.addAction(safe_tr(label))
+            act.triggered.connect(
+                lambda _=False, k=kind, p=preset: self.insert_shape(k, geometry=p)
+            )
+        return menu
+
+    def choose_shape(self) -> None:
+        """Insert > Shape: pick a shape from the gallery at the mouse position."""
+        self.shape_gallery_menu().exec(QCursor.pos())
+
+    def insert_shape(self, kind: str = "rect", geometry: str = "") -> None:
         """Insert floating geometric shape at current selection."""
         sel = self.spreadsheet_view.selection
         r, c = sel.active_cell
@@ -142,6 +172,7 @@ class LedgerObjectsMixin:
         obj = FloatingObject(
             id=obj_id,
             kind=kind,
+            geometry=geometry,
             anchor_type=AnchorType.TWO_CELL,
             from_point=CellAnchorPoint(col=c, row=r),
             to_point=CellAnchorPoint(col=c + 2, row=r + 3),
