@@ -335,6 +335,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         # Table cell selection (r1, c1, r2, c2) and the cell being edited in place
         self.table_sel: tuple[int, int, int, int] | None = None
         self._editing_cell: dict[str, Any] | None = None
+        self._table_divider_drag: tuple[str, int, QPointF, list[float], list[float]] | None = None
+        self._drag_initial_tbl_cols: list[float] = []
+        self._drag_initial_tbl_rows: list[float] = []
         self.retranslate_ui()
 
         # Handles
@@ -833,8 +836,47 @@ class ShapeGraphicsItem(QGraphicsObject):
             tip = f"{media_lbl}{safe_tr('多媒体')}: {self.model.name} ({preview_hint})"
             self.setToolTip(tip)
 
+    def _hit_table_divider(self, pos: QPointF) -> tuple[str, int] | None:
+        """Return ('col', idx) or ('row', idx) if pos is near an interior table divider."""
+        if (
+            self.model.type != "table"
+            or not self.model.tbl
+            or self.is_editing_text
+            or pos.x() < 0
+            or pos.y() < 0
+            or pos.x() > max(1.0, self.model.w)
+            or pos.y() > max(1.0, self.model.h)
+        ):
+            return None
+        from atboffice.modules.presentation.tools import table_ops
+
+        tbl = self.model.tbl
+        cols = table_ops.scaled_cols(tbl, max(1.0, self.model.w))
+        acc_x = 0.0
+        for idx in range(len(cols) - 1):
+            acc_x += cols[idx]
+            if abs(pos.x() - acc_x) <= 4.5:
+                return ("col", idx)
+        rows = tbl.get("rows") or []
+        acc_y = 0.0
+        for idx in range(len(rows) - 1):
+            acc_y += float(rows[idx].get("h", 30.0))
+            if abs(pos.y() - acc_y) <= 4.5:
+                return ("row", idx)
+        return None
+
+    def hoverMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        div = self._hit_table_divider(event.pos())
+        if div is not None:
+            self.setCursor(
+                Qt.CursorShape.SplitHCursor if div[0] == "col" else Qt.CursorShape.SplitVCursor
+            )
+        else:
+            self.unsetCursor()
+        super().hoverMoveEvent(event)
+
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
-        """Handle media preview toggle or propagate standard selection/move."""
+        """Handle media preview, table divider drag, table selection, or standard move."""
         if (
             event.button() == Qt.MouseButton.LeftButton
             and self.model.media_item
@@ -858,10 +900,63 @@ class ShapeGraphicsItem(QGraphicsObject):
             and self.model.tbl
             and not self.is_editing_text
         ):
+            div = self._hit_table_divider(event.pos())
+            if div is not None:
+                from atboffice.modules.presentation.tools import table_ops
+
+                tbl = self.model.tbl
+                table_ops.normalize(tbl)
+                orig_cols = table_ops.scaled_cols(tbl, max(1.0, self.model.w))
+                orig_rows = [float(r.get("h", 30.0)) for r in tbl.get("rows") or []]
+                self._table_divider_drag = (div[0], div[1], event.pos(), orig_cols, orig_rows)
+                event.accept()
+                return
             self._select_table_cell_at(
                 event.pos(), extend=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             )
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        drag = getattr(self, "_table_divider_drag", None)
+        if drag is not None and self.model.tbl:
+            from atboffice.modules.presentation.tools import table_ops
+
+            kind, idx, start_pos, orig_cols, orig_rows = drag
+            tbl = self.model.tbl
+            if kind == "col" and idx + 1 < len(orig_cols):
+                dx = event.pos().x() - start_pos.x()
+                pair_sum = orig_cols[idx] + orig_cols[idx + 1]
+                new_left = max(
+                    table_ops.MIN_COL_W, min(pair_sum - table_ops.MIN_COL_W, orig_cols[idx] + dx)
+                )
+                new_right = max(table_ops.MIN_COL_W, pair_sum - new_left)
+                new_cols = list(orig_cols)
+                new_cols[idx] = round(new_left, 2)
+                new_cols[idx + 1] = round(new_right, 2)
+                tbl["cols"] = new_cols
+                self.update()
+            elif kind == "row" and idx < len(orig_rows):
+                dy = event.pos().y() - start_pos.y()
+                new_rh = max(table_ops.MIN_ROW_H, round(orig_rows[idx] + dy, 2))
+                tbl["rows"][idx]["h"] = new_rh
+                self.prepareGeometryChange()
+                self.model.h = round(table_ops.table_height(tbl), 2)
+                self._position_handles()
+                self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if getattr(self, "_table_divider_drag", None) is not None:
+            self._table_divider_drag = None
+            sc = self.scene()
+            if sc and hasattr(sc, "contentEdited"):
+                sc.contentEdited.emit()
+            self.geometryChanged.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def _select_table_cell_at(self, pos: QPointF, extend: bool = False) -> tuple[int, int] | None:
         """Make the cell under ``pos`` the active cell (Shift extends the range)."""
@@ -1245,8 +1340,31 @@ class ShapeGraphicsItem(QGraphicsObject):
                     lw = float(line.get("w") or 0.0)
                     if lw <= 0 or not line.get("c"):
                         continue
-                    painter.setPen(QPen(self._resolve_color(line.get("c")), lw))
-                    painter.drawLine(p1, p2)
+                    color = self._resolve_color(line.get("c"))
+                    dash = str(line.get("dash") or "solid")
+                    cmpd = str(line.get("cmpd") or ("dbl" if dash == "double" else "sng"))
+                    if cmpd == "dbl":
+                        sub_w = max(0.5, lw * 0.38)
+                        off = max(1.0, lw * 0.45)
+                        dx = p2.x() - p1.x()
+                        dy = p2.y() - p1.y()
+                        length = max(1e-6, math.hypot(dx, dy))
+                        nx, ny = -dy / length * off, dx / length * off
+                        painter.setPen(QPen(color, sub_w))
+                        painter.drawLine(
+                            QPointF(p1.x() + nx, p1.y() + ny), QPointF(p2.x() + nx, p2.y() + ny)
+                        )
+                        painter.drawLine(
+                            QPointF(p1.x() - nx, p1.y() - ny), QPointF(p2.x() - nx, p2.y() - ny)
+                        )
+                    else:
+                        pen = QPen(color, lw)
+                        pat = DASH_PATTERNS.get(dash)
+                        if pat is not None:
+                            pen.setDashPattern(pat)
+                        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+                        painter.setPen(pen)
+                        painter.drawLine(p1, p2)
             elif not styled:
                 painter.setPen(QPen(QColor(180, 180, 180), 1.0))
                 painter.drawRect(cell_rect)
@@ -1787,6 +1905,14 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._drag_initial_adj = dict(self.model.adj or {})
         self._drag_initial_kids = copy.deepcopy(self.model.kids) if self.model.kids else []
         self._drag_initial_crop = dict(self.model.crop or {})
+        if self.model.type == "table" and self.model.tbl:
+            self._drag_initial_tbl_cols = list(self.model.tbl.get("cols") or [])
+            self._drag_initial_tbl_rows = [
+                float(r.get("h", 30.0)) for r in self.model.tbl.get("rows") or []
+            ]
+        else:
+            self._drag_initial_tbl_cols = []
+            self._drag_initial_tbl_rows = []
 
     def update_handle_drag(
         self,
@@ -2054,6 +2180,17 @@ class ShapeGraphicsItem(QGraphicsObject):
 
             for sk, dk in zip(self._drag_initial_kids, self.model.kids):
                 _remap(sk, dk)
+        elif self.model.type == "table" and self.model.tbl:
+            cols = self._drag_initial_tbl_cols or list(self.model.tbl.get("cols") or [])
+            rows = self.model.tbl.get("rows") or []
+            row_hs = self._drag_initial_tbl_rows or [float(r.get("h", 30.0)) for r in rows]
+            if cols:
+                sx_t = new_w / max(init_w, 1e-6)
+                self.model.tbl["cols"] = [max(12.0, round(c * sx_t, 2)) for c in cols]
+            if rows and row_hs:
+                sy_t = new_h / max(init_h, 1e-6)
+                for r_obj, rh0 in zip(rows, row_hs):
+                    r_obj["h"] = max(12.0, round(rh0 * sy_t, 2))
 
         self._position_handles()
         self.update()

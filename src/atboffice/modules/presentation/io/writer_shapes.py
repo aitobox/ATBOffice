@@ -85,9 +85,12 @@ def _cell_border_xml(tag: str, line: dict | None, design: DesignTemplate | None)
     if width <= 0 or not line.get("c"):
         return f"<{tag}><a:noFill/></{tag}>"
     dash = line.get("dash") or "solid"
-    dash_xml = f'<a:prstDash val="{escape_xml(dash)}"/>' if dash != "custom" else ""
+    cmpd = line.get("cmpd") or ("dbl" if dash == "double" else "")
+    dash_val = "solid" if dash == "double" else dash
+    cmpd_attr = f' cmpd="{escape_xml(str(cmpd))}"' if cmpd and cmpd != "sng" else ""
+    dash_xml = f'<a:prstDash val="{escape_xml(dash_val)}"/>' if dash_val != "custom" else ""
     return (
-        f'<{tag} w="{pt_to_emu(width)}">'
+        f'<{tag} w="{pt_to_emu(width)}"{cmpd_attr}>'
         f"<a:solidFill>{color_to_xml(line['c'], None, design)}</a:solidFill>"
         f"{dash_xml}</{tag}>"
     )

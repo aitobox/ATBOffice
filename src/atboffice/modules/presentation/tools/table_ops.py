@@ -350,6 +350,8 @@ def apply_borders(tbl: dict[str, Any], rect: Rect, mode: str, line: dict[str, An
     rect = expand_to_merges(tbl, rect)
     r1, c1, r2, c2 = rect
     pen = dict(line) if line and float(line.get("w") or 0) > 0 else None
+    if pen is not None and pen.get("dash") == "double":
+        pen.setdefault("cmpd", "dbl")
     for r, c in _origins(tbl, rect):
         a, b, e, f = span_of(tbl, r, c)
         sides: dict[str, bool] = {

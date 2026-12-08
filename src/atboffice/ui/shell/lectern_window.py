@@ -846,104 +846,178 @@ class LecternWindow(BaseOfficeWindow):
             ws.scene.load_slide(ws.current_slide)
         self.set_modified(True)
 
+    @staticmethod
+    def _selected_table_bodies(item: Any) -> list[Any]:
+        """Return TextBody objects for selected cells in a table item (or whole table)."""
+        shape = getattr(item, "model", None)
+        tbl = getattr(shape, "tbl", None) if shape is not None else None
+        if not isinstance(tbl, dict):
+            return []
+        from atboffice.modules.presentation.tools import table_ops
+
+        table_ops.normalize(tbl)
+        n_rows, n_cols = table_ops.dims(tbl)
+        if not n_rows or not n_cols:
+            return []
+        rect = getattr(item, "table_sel", None) or (0, 0, n_rows - 1, n_cols - 1)
+        rect = table_ops.expand_to_merges(tbl, rect)
+        bodies: list[Any] = []
+        for r, c in table_ops._origins(tbl, rect):
+            cl = table_ops.cell(tbl, r, c)
+            bodies.append(table_ops.ensure_tx(cl))
+        return bodies
+
+    @staticmethod
+    def _ensure_body_run(body: Any) -> None:
+        from atboffice.modules.presentation.models.text import Paragraph, TextRun
+
+        if not getattr(body, "paragraphs", None):
+            body.paragraphs = [Paragraph(runs=[TextRun(text="")])]
+        elif not body.paragraphs[0].runs:
+            body.paragraphs[0].runs = [TextRun(text="")]
+
+    def _selected_text_bodies(self, item: Any) -> list[Any]:
+        """Return target TextBody list for either a regular shape or a selected table."""
+        shape = getattr(item, "model", None)
+        if shape is None:
+            return []
+        if getattr(shape, "tbl", None):
+            return self._selected_table_bodies(item)
+        if getattr(shape, "text", None) is not None:
+            return [shape.text]
+        return []
+
+    def _finish_text_format(self, touched: bool) -> None:
+        if touched:
+            ws = getattr(self.presentation_view, "workspace", None)
+            if ws and ws.scene:
+                ws.scene.contentEdited.emit()
+                if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+                    ws._refresh_current_thumbnail()
+        self.set_modified(True)
+        self._sync_toolbar_states()
+
     def _toggle_bold(self) -> None:
-        """Toggle bold formatting for active selection or text editor."""
+        """Toggle bold formatting for active selection, table cells, or text editor."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_bold()
-                elif getattr(item, "model", None) and item.model.text:
-                    curr = any(r.bold for p in item.model.text.paragraphs for r in p.runs)
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.bold = not curr
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    curr = any(r.bold for b in bodies for p in b.paragraphs for r in p.runs)
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.bold = not curr
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def _toggle_italic(self) -> None:
-        """Toggle italic formatting for active selection or text editor."""
+        """Toggle italic formatting for active selection, table cells, or text editor."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_italic()
-                elif getattr(item, "model", None) and item.model.text:
-                    curr = any(r.italic for p in item.model.text.paragraphs for r in p.runs)
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.italic = not curr
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    curr = any(r.italic for b in bodies for p in b.paragraphs for r in p.runs)
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.italic = not curr
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def _toggle_underline(self) -> None:
-        """Toggle underline formatting for active selection or text editor."""
+        """Toggle underline formatting for active selection, table cells, or text editor."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_underline()
-                elif getattr(item, "model", None) and item.model.text:
-                    curr = any(r.underline for p in item.model.text.paragraphs for r in p.runs)
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.underline = not curr
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    curr = any(r.underline for b in bodies for p in b.paragraphs for r in p.runs)
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.underline = not curr
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def _toggle_shadow(self) -> None:
-        """Toggle text shadow for active selection."""
+        """Toggle text shadow for active selection or table cells."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.toggle_text_shadow()
-                elif getattr(item, "model", None) and item.model.text:
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
                     curr = any(
                         getattr(r, "shadow", False)
-                        for p in item.model.text.paragraphs
+                        for b in bodies
+                        for p in b.paragraphs
                         for r in p.runs
                     )
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.shadow = not curr
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.shadow = not curr
                     item.update()
-            ws.scene.contentEdited.emit()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1)."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.step_font_size(direction)
-                elif getattr(item, "model", None) and item.model.text:
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
                     delta = 2.0 if direction > 0 else -2.0
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            sz = (r.size or 18.0) + delta
-                            r.size = max(4.0, min(144.0, sz))
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                sz = (r.size or 18.0) + delta
+                                r.size = max(4.0, min(144.0, sz))
                     item.update()
-        self.set_modified(True)
+                    touched = True
+        self._finish_text_format(touched)
 
     def toggle_numbering(self) -> None:
-        """Toggle numbering on active text or selected shapes."""
+        """Toggle numbering on active text, table cells, or selected shapes."""
         from atboffice.modules.presentation.views.text_editor import PROP_BULLET_TYPE
 
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     ed = item._text_editor
                     cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
                     ed.set_bullet_type("none" if cur in ("num", "auto") else "num")
-                elif getattr(item, "model", None) and item.model.text:
-                    paras = item.model.text.paragraphs
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    paras = [p for b in bodies for p in b.paragraphs]
                     all_num = bool(paras) and all(
                         isinstance(p.props.get("bu"), dict)
                         and p.props["bu"].get("t") in ("num", "auto")
@@ -952,22 +1026,24 @@ class LecternWindow(BaseOfficeWindow):
                     for p in paras:
                         p.props["bu"] = {"t": "none"} if all_num else {"t": "num"}
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def toggle_bullets(self) -> None:
-        """Toggle bullets on active text or selected shapes."""
+        """Toggle bullets on active text, table cells, or selected shapes."""
         from atboffice.modules.presentation.views.text_editor import PROP_BULLET_TYPE
 
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     ed = item._text_editor
                     cur = ed.textCursor().blockFormat().property(PROP_BULLET_TYPE)
                     ed.set_bullet_type("none" if cur == "char" else "char")
-                elif getattr(item, "model", None) and item.model.text:
-                    paras = item.model.text.paragraphs
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    paras = [p for b in bodies for p in b.paragraphs]
                     all_char = bool(paras) and all(
                         isinstance(p.props.get("bu"), dict) and p.props["bu"].get("t") == "char"
                         for p in paras
@@ -975,8 +1051,8 @@ class LecternWindow(BaseOfficeWindow):
                     for p in paras:
                         p.props["bu"] = {"t": "none"} if all_char else {"t": "char", "ch": "•"}
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
 
     def promote_indent(self) -> None:
         """Promote text outline level / decrease indent."""
@@ -997,67 +1073,56 @@ class LecternWindow(BaseOfficeWindow):
         self.set_modified(True)
 
     def set_paragraph_align(self, align_str: str) -> None:
-        """Set paragraph alignment on active text."""
+        """Set paragraph alignment on active text or selected table cells."""
         code_map = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
         code = code_map.get(align_str, align_str)
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_alignment(code)
-                elif getattr(item, "model", None) and item.model.text:
-                    for p in item.model.text.paragraphs:
-                        p.props["algn"] = code
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            p.props["algn"] = code
                     item.update()
-        self.set_modified(True)
-        self._sync_toolbar_states()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _has_text_or_table_target(self, items: list[Any]) -> bool:
+        return bool(items) and (
+            getattr(items[0], "is_editing_text", False)
+            or (
+                len(items) == 1
+                and getattr(items[0], "model", None) is not None
+                and (
+                    getattr(items[0].model, "text", None) is not None
+                    or getattr(items[0].model, "tbl", None) is not None
+                )
+            )
+        )
 
     def _handle_align_left(self) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            items = ws.scene.selectedItems()
-            if items and (
-                getattr(items[0], "is_editing_text", False)
-                or (
-                    len(items) == 1
-                    and getattr(items[0], "model", None)
-                    and getattr(items[0].model, "text", None)
-                )
-            ):
-                self.set_paragraph_align("left")
-                return
+        if ws and ws.scene and self._has_text_or_table_target(ws.scene.selectedItems()):
+            self.set_paragraph_align("left")
+            return
         self._align_shapes("L")
 
     def _handle_align_center(self) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            items = ws.scene.selectedItems()
-            if items and (
-                getattr(items[0], "is_editing_text", False)
-                or (
-                    len(items) == 1
-                    and getattr(items[0], "model", None)
-                    and getattr(items[0].model, "text", None)
-                )
-            ):
-                self.set_paragraph_align("center")
-                return
+        if ws and ws.scene and self._has_text_or_table_target(ws.scene.selectedItems()):
+            self.set_paragraph_align("center")
+            return
         self._align_shapes("C")
 
     def _handle_align_right(self) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            items = ws.scene.selectedItems()
-            if items and (
-                getattr(items[0], "is_editing_text", False)
-                or (
-                    len(items) == 1
-                    and getattr(items[0], "model", None)
-                    and getattr(items[0].model, "text", None)
-                )
-            ):
-                self.set_paragraph_align("right")
-                return
+        if ws and ws.scene and self._has_text_or_table_target(ws.scene.selectedItems()):
+            self.set_paragraph_align("right")
+            return
         self._align_shapes("R")
 
     def show_status_message(self, message: str, timeout: int = 2000) -> None:
@@ -1077,10 +1142,14 @@ class LecternWindow(BaseOfficeWindow):
         slide = ws.current_slide
         from atboffice.modules.presentation.tools.pictures import unique_shape_id
 
+        pres = getattr(self.presentation_view, "presentation", None)
+        sw = float(getattr(pres, "w", 960.0) or 960.0)
+        sh = float(getattr(pres, "h", 540.0) or 540.0)
         tid = unique_shape_id(slide, "tbl")
-        w, h = 360.0, 160.0
-        x = (960.0 - w) / 2.0
-        y = (540.0 - h) / 2.0
+        w = min(360.0, sw * 0.85)
+        h = min(160.0, sh * 0.85)
+        x = (sw - w) / 2.0
+        y = (sh - h) / 2.0
         tbl_shape = Shape(
             id=tid,
             type="table",
@@ -1097,6 +1166,7 @@ class LecternWindow(BaseOfficeWindow):
         if item:
             ws.scene.clearSelection()
             item.setSelected(True)
+        ws.content_edited.emit("table")
         self.set_modified(True)
         self.show_status_message(safe_tr("已插入表格"))
 
@@ -2121,23 +2191,28 @@ class LecternWindow(BaseOfficeWindow):
                 draw_font_btn.color_applied.connect(self._on_font_color_selected)
 
     def _on_font_combo_changed(self, font_name: str) -> None:
-        """Apply font family to selected text or active text editor."""
+        """Apply font family to selected text, table cells, or active text editor."""
         if getattr(self, "_syncing_toolbars", False):
             return
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_font_family(font_name)
-                elif getattr(item, "model", None) and item.model.text:
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.font = font_name
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.font = font_name
                     item.update()
-        self.set_modified(True)
+                    touched = True
+        self._finish_text_format(touched)
 
     def _on_size_combo_changed(self, size_text: str) -> None:
-        """Apply font size to selected text or active text editor."""
+        """Apply font size to selected text, table cells, or active text editor."""
         if getattr(self, "_syncing_toolbars", False):
             return
         try:
@@ -2145,16 +2220,21 @@ class LecternWindow(BaseOfficeWindow):
         except ValueError:
             return
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_font_size(sz)
-                elif getattr(item, "model", None) and item.model.text:
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.size = sz
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.size = sz
                     item.update()
-        self.set_modified(True)
+                    touched = True
+        self._finish_text_format(touched)
 
     def _on_zoom_combo_changed(self, zoom_text: str) -> None:
         """Adjust viewport zoom level based on zoom combo selection."""
@@ -2229,29 +2309,52 @@ class LecternWindow(BaseOfficeWindow):
             self._is_fitting_window = False
 
     def _on_font_color_selected(self, color_hex: str) -> None:
-        """Apply font color to selected text."""
+        """Apply font color to selected text or table cells."""
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.set_font_color(color_hex)
-                elif getattr(item, "model", None) and item.model.text:
-                    for p in item.model.text.paragraphs:
-                        for r in p.runs:
-                            r.color = color_hex
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.color = color_hex
                     item.update()
-        self.set_modified(True)
+                    touched = True
+        self._finish_text_format(touched)
 
     def _on_shape_fill_color_selected(self, color_hex: str) -> None:
-        """Apply background fill color to selected shapes."""
+        """Apply background fill color to selected shapes or table cell shading."""
+        from atboffice.modules.presentation.tools import table_ops
+
         ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
         if ws and ws.scene:
             for item in ws.scene.selectedItems():
                 if hasattr(item, "model") and item.model:
-                    from atboffice.modules.presentation.models.shape import Fill
+                    if item.model.tbl:
+                        n_rows, n_cols = table_ops.dims(item.model.tbl)
+                        rect = getattr(item, "table_sel", None) or (
+                            0,
+                            0,
+                            max(0, n_rows - 1),
+                            max(0, n_cols - 1),
+                        )
+                        table_ops.apply_shading(item.model.tbl, rect, color_hex)
+                        item.update()
+                        touched = True
+                    else:
+                        from atboffice.modules.presentation.models.shape import Fill
 
-                    item.model.fill = Fill.solid(color_hex)
-                    item.update()
+                        item.model.fill = Fill.solid(color_hex)
+                        item.update()
+                        touched = True
+        if touched and ws and ws.scene:
+            ws.scene.contentEdited.emit()
         self.set_modified(True)
 
     def _on_shape_line_color_selected(self, color_hex: str) -> None:
@@ -2358,23 +2461,28 @@ class LecternWindow(BaseOfficeWindow):
                 align_code = "justify"
             else:
                 align_code = "left"
-        elif target_shape and target_shape.text and target_shape.text.paragraphs:
-            p0 = target_shape.text.paragraphs[0]
-            if p0.runs:
-                r0 = p0.runs[0]
-                is_bold = bool(r0.bold)
-                is_italic = bool(r0.italic)
-                is_underline = bool(r0.underline)
-                is_shadow = bool(getattr(r0, "shadow", False))
-            algn = p0.props.get("algn", "l")
-            if algn in ("ctr", "center"):
-                align_code = "center"
-            elif algn in ("r", "right"):
-                align_code = "right"
-            elif algn in ("just", "justify"):
-                align_code = "justify"
-            else:
-                align_code = "left"
+        elif target_shape and (target_shape.text or getattr(target_shape, "tbl", None)):
+            tb_ref = target_shape.text
+            if tb_ref is None and getattr(target_shape, "tbl", None) and selected_items:
+                bodies = self._selected_table_bodies(selected_items[0])
+                tb_ref = bodies[0] if bodies else None
+            if tb_ref is not None and tb_ref.paragraphs:
+                p0 = tb_ref.paragraphs[0]
+                if p0.runs:
+                    r0 = p0.runs[0]
+                    is_bold = bool(r0.bold)
+                    is_italic = bool(r0.italic)
+                    is_underline = bool(r0.underline)
+                    is_shadow = bool(getattr(r0, "shadow", False))
+                algn = p0.props.get("algn", "l")
+                if algn in ("ctr", "center"):
+                    align_code = "center"
+                elif algn in ("r", "right"):
+                    align_code = "right"
+                elif algn in ("just", "justify"):
+                    align_code = "justify"
+                else:
+                    align_code = "left"
 
         act_b = self.action_registry.get_action("bold")
         if act_b:

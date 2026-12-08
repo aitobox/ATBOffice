@@ -977,7 +977,14 @@ class PptxShapeParserMixin:
             )
             if ln.type == "none":
                 return {"c": None, "w": 0.0, "dash": "solid"}
-            return {"c": ln.color or "tx1", "w": float(ln.width or 0.75), "dash": ln.dash}
+            out_ln: dict[str, Any] = {
+                "c": ln.color or "tx1",
+                "w": float(ln.width or 0.75),
+                "dash": "double" if ln.cmpd == "dbl" and ln.dash == "solid" else ln.dash,
+            }
+            if ln.cmpd and ln.cmpd != "sng":
+                out_ln["cmpd"] = ln.cmpd
+            return out_ln
 
         tbl_pr = _get_child(tbl_elem, "tblPr")
         flags = {
