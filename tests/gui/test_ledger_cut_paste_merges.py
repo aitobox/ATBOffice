@@ -99,12 +99,14 @@ def test_cut_paste_to_another_sheet(win: LedgerWindow) -> None:
     sheet = view.model
     sheet.cells[(0, 0)] = CellData(value=7)
     sheet.cells[(1, 0)] = CellData(formula="=A1")
-    _select(win, 0, 0, 0, 0)
+    sheet.cells[(0, 1)] = CellData(formula="=A1+C9")  # moves too; C9 stays on Sheet1
+    _select(win, 0, 0, 0, 1)
     view.grid.cut()
     view.set_active_sheet_index(1)
     view.selection.select_cell(2, 2)
     view.grid.paste()
     assert wb.sheets[1].get_cell_value(2, 2) == 7
+    assert wb.sheets[1].cells[(2, 3)].formula == "=Target!C3+Sheet1!C9"
     assert sheet.cells[(1, 0)].formula == "=Target!C3"
 
 

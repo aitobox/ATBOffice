@@ -483,6 +483,45 @@ def _overlaps(a: Rect, b: Rect) -> bool:
     return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
 
 
+def _qualify_outside(text: str, rect: Rect, sheet_name: str) -> str:
+    """Give unqualified references outside ``rect`` the source sheet's name.
+
+    A formula moved to another sheet keeps pointing at the cells it used on the
+    sheet it came from, as in Excel.
+    """
+    from atboffice.modules.spreadsheet.calc.parser import parse, to_text
+
+    try:
+        ast = parse(text)
+    except Exception:
+        return text
+    changed = False
+
+    def mapper(node: ASTNode) -> ASTNode | None:
+        nonlocal changed
+        if not isinstance(node, (CellRefNode, AreaRefNode)) or node.sheet is not None:
+            return None
+        if isinstance(node, CellRefNode):
+            inside = _inside(rect, node.r, node.c)
+        else:
+            inside = (
+                not node.kind
+                and _inside(rect, node.r1, node.c1)
+                and _inside(rect, node.r2, node.c2)
+            )
+        if inside:
+            return None
+        changed = True
+        res = copy.copy(node)
+        res.sheet = sheet_name
+        return res
+
+    out = map_ast(ast, mapper)
+    if not changed or out is None:
+        return text
+    return ("=" if text.startswith("=") else "") + to_text(out)
+
+
 def move_cells(
     workbook: Any, src_sheet: Any, rect: Rect, dst_sheet: Any, dst_r: int, dst_c: int
 ) -> None:
@@ -571,9 +610,12 @@ def move_cells(
         _adjust_defined_names(workbook, lambda t: fix(t, src_sheet.name))
     for cell in block.values():
         if cell.formula:
-            new = fix(cell.formula, src_sheet.name)
+            text = cell.formula if same else _qualify_outside(cell.formula, rect, src_sheet.name)
+            new = fix(text, src_sheet.name)
             if new is not None:
                 cell.formula = new
+            elif text != cell.formula:
+                cell.formula = text
 
     # Overwrite the destination.
     for key in [k for k in dst_sheet.cells if _inside(dst, *k)]:
