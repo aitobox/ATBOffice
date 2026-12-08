@@ -11,7 +11,6 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import cell_name
-from atboffice.modules.spreadsheet.models.filter_model import sort_sheet_range
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -92,7 +91,6 @@ class LedgerDataMixin:
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
-    @_cell_edit("sort", recalc=True)
     def quick_sort(self, desc: bool = False) -> None:
         """Sort selection or surrounding contiguous data table by the active column."""
         pr = self.spreadsheet_view.selection.primary_range
@@ -123,18 +121,43 @@ class LedgerDataMixin:
                         has_header = True
                         break
 
-        sort_sheet_range(
-            self.spreadsheet_view.model,
-            r1,
-            c1,
-            r2,
-            c2,
-            [(target_col, desc)],
-            has_header=has_header,
-            case_sensitive=False,
+        self.spreadsheet_view.grid.sort_range(
+            r1, c1, r2, c2, [(target_col, desc)], has_header=has_header
         )
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
+
+    def remove_duplicates(self, cols: list[int] | None = None, has_header: bool = True) -> int:
+        """Data > Remove Duplicates (one undo step); returns the rows removed."""
+        from atboffice.modules.spreadsheet.tools.data_tools import remove_duplicates
+
+        grid = self.spreadsheet_view.grid
+        if grid.guard_protect(cell_edit=True):
+            return 0
+        sheet = self.spreadsheet_view.model
+        rect = self._selection_or_region()
+        if cols is None:
+            from atboffice.modules.spreadsheet.dialogs.remove_duplicates_dialog import (
+                RemoveDuplicatesDialog,
+            )
+
+            dlg = RemoveDuplicatesDialog(sheet, rect, has_header, self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return 0
+            cols, has_header = dlg.columns(), dlg.has_header()
+        if not cols:
+            return 0
+        removed = [0]
+
+        def mutate() -> bool:
+            removed[0] = remove_duplicates(sheet, rect, cols, has_header)
+            return removed[0] > 0
+
+        self.run_cell_edit(mutate, "remove_duplicates")
+        QMessageBox.information(
+            self,
+            safe_tr("删除重复项"),
+            safe_tr("删除了 {0} 个重复行。").format(removed[0]),
+        )
+        return removed[0]
 
     def _grid_structural(self, method: str) -> None:
         """Run a grid row/column command; it records its own undo step."""
@@ -491,6 +514,35 @@ class LedgerDataMixin:
             self._refresh_after_cell_edit()
             self.set_modified(True)
 
+    # The Total Row belongs to the sheet it was added to, not to the window.
+    def _total_row_state(self) -> dict[str, Any]:
+        return self.spreadsheet_view.model.extra.setdefault("total_row", {})
+
+    @property
+    def _total_row_active(self) -> bool:
+        return bool(self.spreadsheet_view.model.extra.get("total_row", {}).get("active"))
+
+    @_total_row_active.setter
+    def _total_row_active(self, value: bool) -> None:
+        self._total_row_state()["active"] = bool(value)
+
+    @property
+    def _total_row_r(self) -> int | None:
+        return self.spreadsheet_view.model.extra.get("total_row", {}).get("r")
+
+    @_total_row_r.setter
+    def _total_row_r(self, value: int | None) -> None:
+        self._total_row_state()["r"] = value
+
+    @property
+    def _total_row_cols(self) -> tuple[int, int]:
+        cols = self.spreadsheet_view.model.extra.get("total_row", {}).get("cols", (0, 0))
+        return (int(cols[0]), int(cols[1]))
+
+    @_total_row_cols.setter
+    def _total_row_cols(self, value: tuple[int, int]) -> None:
+        self._total_row_state()["cols"] = tuple(value)
+
     def toggle_total_row(self) -> None:
         """Toggle table total calculation summary row."""
         model = self.spreadsheet_view.model
@@ -519,8 +571,7 @@ class LedgerDataMixin:
                             "active": False,
                         }
                     )
-            self._total_row_active = False
-            self._total_row_r = None
+            self._total_row_active = False  # the row position stays for redo
             self.action_registry.set_checked("totalRow", False)
             if grid:
                 grid._update_scrollbars()

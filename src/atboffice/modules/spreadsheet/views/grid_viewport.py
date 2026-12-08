@@ -695,16 +695,21 @@ class GridViewport(
                     hit_c = self.geometry_mapper.find_col_at(sx)
                     return HitResult(HitZone.BORDER, row=hit_r, col=hit_c)
 
-        # 4.5 AutoFilter Button area
+        # 4.5 AutoFilter Button area (sheet AutoFilter and table header rows)
+        bands = []
         af = getattr(self.model, "auto_filter", None)
         if af is not None and hasattr(af, "r1") and hasattr(af, "c1") and hasattr(af, "c2"):
-            r1 = af.r1
-            r_af_top = self.cell_rect(r1, af.c1)
+            bands.append((af.r1, af.c1, af.c2))
+        for tbl in getattr(self.model, "tables", None) or ():
+            if tbl.has_auto_filter and tbl.has_header:
+                bands.append((tbl.r1, tbl.c1, tbl.c2))
+        for r1, band_c1, band_c2 in bands:
+            r_af_top = self.cell_rect(r1, band_c1)
             row_y = r_af_top.top()
             row_h = self.geometry_mapper.row_size(r1)
             btn_size = min(16, max(12, row_h - 2))
             if row_y <= y <= row_y + row_h:
-                for c in range(af.c1, af.c2 + 1):
+                for c in range(band_c1, band_c2 + 1):
                     c_cell_rect = self.cell_rect(r1, c)
                     col_x = c_cell_rect.left()
                     col_w = c_cell_rect.width()

@@ -392,6 +392,7 @@ class LedgerWindow(
         self.action_registry.set_handler("insertChart", self.open_chart_wizard)
         self.action_registry.set_handler("insert_chart", self.open_chart_wizard)
         self.action_registry.set_handler("textToColumns", self.open_text_to_columns_wizard)
+        self.action_registry.set_handler("removeDuplicates", self.remove_duplicates)
         self.action_registry.set_handler("data_text_to_columns", self.open_text_to_columns_wizard)
         self.action_registry.set_handler("subtotals", self.open_subtotal_dialog)
         self.action_registry.set_handler("data_subtotals", self.open_subtotal_dialog)
@@ -441,7 +442,14 @@ class LedgerWindow(
             self.spreadsheet_view.model, self.spreadsheet_view.selection
         )
         self._sync_formatting_toolbar_states()
-        self.update_context_toolbars({})
+        sheet = self.spreadsheet_view.model
+        r, c = self.spreadsheet_view.selection.active_cell
+        af = getattr(sheet, "auto_filter", None)
+        in_table = sheet.table_at(r, c) is not None or (
+            af is not None and af.r1 <= r <= af.r2 and af.c1 <= c <= af.c2
+        )
+        self.update_context_toolbars({"in_table": in_table})
+        self.action_registry.set_checked("totalRow", self._total_row_active)
 
     @property
     def workbook(self) -> Any:

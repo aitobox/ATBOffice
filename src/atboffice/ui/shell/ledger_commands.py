@@ -266,8 +266,11 @@ class LedgerCommands:
         new_cf = dlg.get_conditional_format()
         if existing is not None:
             idx = sheet.conditional_formats.index(existing)
-            sheet.conditional_formats[idx] = new_cf
-        else:
+            if new_cf.rules:
+                sheet.conditional_formats[idx] = new_cf
+            else:  # every condition deleted: the format goes
+                del sheet.conditional_formats[idx]
+        elif new_cf.rules:
             sheet.add_conditional_format(new_cf)
         sheet.extra["cf_dirty"] = True
         sheet.dirty = True

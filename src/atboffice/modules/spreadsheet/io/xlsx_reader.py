@@ -1076,6 +1076,7 @@ def _parse_worksheet(
                     c1=rg["c1"],
                     r2=rg["r2"],
                     c2=rg["c2"],
+                    cols=_filter_columns(af),
                 )
             else:
                 sheet.auto_filter = None
@@ -1225,6 +1226,9 @@ def _parse_worksheet(
 
             if _attr(row_el, "hidden") in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
+                saf = sheet.auto_filter
+                if saf is not None and saf.cols and saf.r1 < curr_r <= saf.r2:
+                    saf.filtered_rows.add(curr_r)  # hidden by the saved filter
 
             row_outline_str = _attr(row_el, "outlineLevel")
             if row_outline_str:
@@ -1777,6 +1781,41 @@ def _parse_worksheet_drawings(
                 anchor_resolved=anchor_resolved,
             )
             sheet.drawings.append(obj)
+
+
+def _filter_columns(af: ET.Element) -> dict[int, Any]:
+    """``<filterColumn>`` criteria of an ``<autoFilter>`` as ColumnFilter objects."""
+    from atboffice.modules.spreadsheet.models.filter_model import ColumnFilter
+
+    cols: dict[int, Any] = {}
+    for fc in _find_children(af, "filterColumn"):
+        try:
+            col = int(_attr(fc, "colId") or "0")
+        except ValueError:
+            continue
+        crit = ColumnFilter()
+        filters = _find_child(fc, "filters")
+        if filters is not None:
+            crit.values = {_attr(f, "val") or "" for f in _find_children(filters, "filter")}
+            crit.blank = (_attr(filters, "blank") or "0") in ("1", "true")
+        custom = _find_child(fc, "customFilters")
+        if custom is not None:
+            crit.custom_list = [
+                (_attr(cf, "operator") or "equal", _attr(cf, "val") or "")
+                for cf in _find_children(custom, "customFilter")
+            ]
+            crit.custom_and = (_attr(custom, "and") or "0") in ("1", "true")
+        top = _find_child(fc, "top10")
+        if top is not None:
+            crit.top10_top = (_attr(top, "top") or "1") in ("1", "true")
+            crit.top10_percent = (_attr(top, "percent") or "0") in ("1", "true")
+            try:
+                crit.top10_val = int(float(_attr(top, "val") or "10"))
+            except ValueError:
+                crit.top10_val = 10
+        if crit.has_criteria():
+            cols[col] = crit
+    return cols
 
 
 def _strip_author_prefix(text: str, author: str) -> str:

@@ -917,6 +917,8 @@ class GridPaintMixin:
             items.append((mr1, mc1, anchor_cell, m, QRect(mx, my, mw, mh), cf_res))
 
         has_tables = bool(getattr(self.model, "tables", None))
+        # (r1, c1, r2, c2) of every conditional format: blank cells there are painted too.
+        cf_rects = [rg for cf in self.model.conditional_formats for rg in cf.ranges]
         for r in range(pr_start, pr_end + 1):
             row_h = self.geometry_mapper.row_size(r)
             if row_h <= 0:
@@ -932,6 +934,9 @@ class GridPaintMixin:
                     cell is None
                     and not (has_tables and self.model.table_at(r, c))
                     and self._default_fill_at(r, c) is None
+                    and not (
+                        cf_rects and any(a <= r <= b2 and b <= c <= d for a, b, b2, d in cf_rects)
+                    )
                 ):
                     continue
                 col_w = self.geometry_mapper.col_size(c)
@@ -954,7 +959,9 @@ class GridPaintMixin:
 
     def _cell_format_overlay(self, r: int, c: int, cell: CellData | None) -> Any:
         """Conditional format result with the Excel table style folded underneath."""
-        cf_res = evaluate_cf_for_cell(self.model, r, c) if cell is not None else None
+        # Blank cells take conditional formats too (e.g. "cell value = 0", blanks rules).
+        has_cf = cell is not None or bool(self.model.conditional_formats)
+        cf_res = evaluate_cf_for_cell(self.model, r, c) if has_cf else None
         return overlay_table_style(
             cf_res,
             table_style_at(self.model, r, c),

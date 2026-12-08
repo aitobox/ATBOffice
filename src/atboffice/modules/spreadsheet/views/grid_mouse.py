@@ -485,7 +485,7 @@ class GridMouseMixin:
             self.viewport().update()
 
         elif hit.zone == HitZone.FILTER_BUTTON and hit.col is not None:
-            self._open_filter_dropdown(hit.col)
+            self._open_filter_dropdown(hit.col, hit.row)
             return
 
         elif (

@@ -670,6 +670,9 @@ class LedgerAuditingMixin:
         """Open Excel 2003 classic Goal Seek (单变量求解) dialog."""
         from atboffice.modules.spreadsheet.dialogs.goal_seek_dlg import GoalSeekDialog
 
+        if self.spreadsheet_view.grid.guard_protect(cell_edit=True):
+            return
+
         sheet = getattr(self.spreadsheet_view, "model", None)
         sel = getattr(self.spreadsheet_view, "selection", None)
         r, c = sel.active_cell if sel else (0, 0)
@@ -682,7 +685,8 @@ class LedgerAuditingMixin:
             initial_c=c,
             parent=self,
         )
-        if dlg.exec():
+        # One undo step, dirty flag and recalculation come with _exec_cell_dialog.
+        if self._exec_cell_dialog(dlg, "goal_seek"):
             self.spreadsheet_view.grid.viewport().update()
 
     def _refresh_solver_views(self, report_sheet_name: str | None = None) -> None:

@@ -538,6 +538,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_data, "data_subtotals", "data_subtotals")
         self._reg_act(menu_data, "dataTable", "data_table_menu")
         self._reg_act(menu_data, "textToColumns", "data_text_to_columns_menu")
+        self._reg_act(menu_data, "removeDuplicates", "data_remove_duplicates")
         self._reg_act(menu_data, "consolidate", "data_consolidate_menu")
         menu_outline = menu_data.addMenu("")
         self.menu_map["data_outline"] = menu_outline
@@ -1176,6 +1177,10 @@ class MacMenuBar(QMenuBar):
             "dataTable": (
                 _src("模拟运算表(&T)..."),
                 _src("用一个或两个输入变量计算公式的多组结果"),
+            ),
+            "removeDuplicates": (
+                _src("删除重复项(&D)..."),
+                _src("删除列表中重复的行，每组只保留第一行"),
             ),
             "textToColumns": (
                 _src("分列(&E)..."),
