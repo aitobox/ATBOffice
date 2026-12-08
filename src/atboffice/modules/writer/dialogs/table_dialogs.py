@@ -273,6 +273,7 @@ class _AutoFormatPreview(QWidget):
         pal = self.palette()
         painter.fillRect(self.rect(), pal.base())
         if not self.cells:
+            painter.end()
             return
         n = len(self.cells)
         margin = 8.0

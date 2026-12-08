@@ -205,3 +205,20 @@ def test_ruler_table_column_markers_resize_columns_undoably(quire) -> None:
     tbl = next(b for b in canvas.doc.main.blocks if isinstance(b, Table))
     assert tbl.grid[0] == pytest.approx(w0) and tbl.grid[1] == pytest.approx(w1)
     assert not tbl.tbl_pr.ind
+
+
+def test_autoformat_replaces_direct_table_borders(quire) -> None:
+    from atboffice.modules.writer.models.properties import BorderProperties
+    from atboffice.modules.writer.views import doc_actions
+
+    doc, tbl = _doc_with_table()
+    tbl.tbl_pr.borders = {k: BorderProperties(val="single") for k in ("insideH", "insideV")}
+    canvas = quire.writer_view.canvas_view
+    canvas.set_document(doc)
+    canvas.controller.set_pos(DocPos(cell_at(tbl, 1, 1).blocks[0].id, 0))
+    quire._apply_dialog(lambda: doc_actions.table_autoformat(canvas, {"style": "Table Simple 1"}))
+    tbl = next(b for b in canvas.doc.main.blocks if isinstance(b, Table))
+    tl = layout_table(tbl, 400.0, canvas.doc)
+    middle = tl.rows[1].cells[1]
+    assert middle.borders["left"].val == "none"  # no inside grid lines in Simple 1
+    assert tl.rows[0].cells[1].borders["top"].val == "single"

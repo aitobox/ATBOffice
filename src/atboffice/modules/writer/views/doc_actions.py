@@ -1316,6 +1316,21 @@ def table_autoformat(canvas: Any, settings: dict[str, Any]) -> None:
                 color=bool(settings.get("color", True)),
             )
         tbl.tbl_pr.style = style
+        # Like Word, AutoFormat replaces direct borders / shading so the style shows.
+        from atboffice.modules.writer.models.properties import ShadingProperties
+
+        clear_borders = bool(settings.get("borders", True))
+        clear_shading = bool(settings.get("shading", True))
+        if clear_borders:
+            tbl.tbl_pr.borders = {}
+        if clear_shading:
+            tbl.tbl_pr.shd = ShadingProperties()
+        for row in tbl.rows:
+            for cell in row.cells:
+                if clear_borders:
+                    cell.tc_pr.borders = {}
+                if clear_shading:
+                    cell.tc_pr.shd = ShadingProperties()
     look = getattr(tbl.tbl_pr, "look", None)
     flags = {
         "firstRow": bool(settings.get("heading_rows", True)),
