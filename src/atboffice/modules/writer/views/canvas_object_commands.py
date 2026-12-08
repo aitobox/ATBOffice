@@ -19,7 +19,9 @@ from atboffice.modules.writer.models.drawing import (
     FloatProperties,
     PositionH,
     PositionV,
+    WrapDist,
     WrapMode,
+    WrapSide,
 )
 
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
@@ -157,6 +159,16 @@ def wrap_tight(canvas: Any, status_cb: Callable[[str], None] | None = None) -> b
     return set_wrap_mode(canvas, WrapMode.TIGHT, status_cb=status_cb)
 
 
+def wrap_through(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
+    """Through wrapping: text follows the wrap polygon, also into open areas."""
+    return set_wrap_mode(canvas, WrapMode.THROUGH, status_cb=status_cb)
+
+
+def wrap_top_bottom(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
+    """Top and bottom wrapping: no text beside the object."""
+    return set_wrap_mode(canvas, WrapMode.TOP_BOTTOM, status_cb=status_cb)
+
+
 def wrap_behind(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
     """Send the selected floating object behind text."""
     return set_wrap_mode(canvas, WrapMode.BEHIND, status_cb=status_cb)
@@ -188,29 +200,22 @@ def pic_rotate(
 
 def pic_crop(
     canvas: Any,
-    inset: float = 0.05,
     status_cb: Callable[[str], None] | None = None,
 ) -> bool:
-    """Toggle or apply proportional edge crop on the selected floating picture undoably."""
+    """Toggle crop mode: dragging a sizing handle of the selected picture then crops it.
+
+    Changes no document content by itself, so it returns False; each crop drag is
+    its own undo step (see ``float_edit.apply_drag``).
+    """
     item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None or not hasattr(item, "crop"):
+    if item is None or not hasattr(item, "crop") or getattr(item, "t", "") == "shape":
+        canvas.crop_mode = False
         return False
-
-    def mutate() -> bool:
-        crop = getattr(item, "crop", None) or Crop()
-        has_crop = any(
-            abs(float(getattr(crop, side, 0.0) or 0.0)) > 1e-6
-            for side in ("left", "top", "right", "bottom")
-        )
-        if has_crop:
-            item.crop = Crop()
-        else:
-            val = max(0.0, min(0.35, float(inset)))
-            item.crop = Crop(left=val, top=val, right=val, bottom=val)
-        _clear_stale_raw_xml(item)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("裁剪图片")))
+    canvas.crop_mode = not getattr(canvas, "crop_mode", False)
+    if canvas.crop_mode:
+        _show_hint(canvas, safe_tr("拖动尺寸控点裁剪图片"), status_cb=status_cb)
+    canvas.viewport().update()
+    return False
 
 
 def wa_set_shape(
@@ -496,6 +501,50 @@ def draw_shadow_style(
     return bool(canvas.run_undoable(mutate, label=safe_tr("阴影样式")))
 
 
+def set_fill_color(
+    canvas: Any,
+    color: str,
+    status_cb: Callable[[str], None] | None = None,
+) -> bool:
+    """Fill the selected shape with ``color`` (``"none"`` clears the fill) undoably."""
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    if item is None or getattr(item, "t", "") not in ("shape", "textbox"):
+        return False
+
+    def mutate() -> bool:
+        if not color or color == "none":
+            item.fill = DmlFill(kind="none")
+        else:
+            item.fill = DmlFill(kind="solid", color=str(color))
+        _clear_stale_raw_xml(item)
+        return True
+
+    return bool(canvas.run_undoable(mutate, label=safe_tr("填充颜色")))
+
+
+def set_line_color(
+    canvas: Any,
+    color: str,
+    status_cb: Callable[[str], None] | None = None,
+) -> bool:
+    """Outline the selected object with ``color`` (``"none"`` hides the line) undoably."""
+    item = selected_float_or_hint(canvas, status_cb=status_cb)
+    if item is None:
+        return False
+
+    def mutate() -> bool:
+        line = _ensure_line(item)
+        if not color or color == "none":
+            line.visible = False
+        else:
+            line.visible = True
+            line.color = "#000000" if color == "auto" else str(color)
+        _clear_stale_raw_xml(item)
+        return True
+
+    return bool(canvas.run_undoable(mutate, label=safe_tr("线条颜色")))
+
+
 def draw_weight_075(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
     """Apply 0.75 pt line weight to the selected floating object."""
     return draw_line_weight(canvas, 0.75, status_cb=status_cb)
@@ -523,6 +572,24 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     target.rotation = round(float(settings["rotation"]) % 360.0, 1)
 
     _apply_wrap_to_item(target, settings["wrap_mode"])
+    fp = getattr(target, "float_pr", None)
+    if fp is not None:
+        if settings.get("wrap_side"):
+            fp.side = WrapSide(str(settings["wrap_side"]))
+        dist = settings.get("dist")
+        if dist is not None:
+            fp.dist = WrapDist(*(max(0.0, float(v)) for v in dist))
+        for key, pos in (("pos_h", fp.pos_h), ("pos_v", fp.pos_v)):
+            value = settings.get(key)
+            if value is None:
+                continue
+            offset, rel = value
+            changed = abs(float(offset) - pos.offset) > 0.05 or (rel and rel != pos.rel)
+            if changed:  # an explicit position replaces alignment / percentage placement
+                pos.offset = round(float(offset), 2)
+                pos.rel = str(rel or pos.rel)
+                pos.align = None
+                pos.percent = None
 
     if settings.get("line_visible"):
         line = _ensure_line(target)

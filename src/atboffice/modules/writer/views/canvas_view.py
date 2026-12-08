@@ -88,6 +88,8 @@ class WriterCanvasView(
     header_footer_requested = Signal(str)  # "hdr" / "ftr"
     float_selected = Signal(object)  # PictureItem / ShapeItem / None
     table_tool_changed = Signal(object)  # "draw" / "erase" / None
+    document_replaced = Signal(object)  # the new Document (open / new / template)
+    equation_edit_requested = Signal(object)  # OfficeMathItem double-clicked (#522)
 
     def __init__(
         self,
@@ -140,6 +142,8 @@ class WriterCanvasView(
         self._table_draw_start_cell: dict[str, Any] | None = None
         self._float_sel: tuple[int, Any] | None = None  # (page index, drawing item)
         self._float_drag: Any = None
+        self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
+        self.reading_pages: int = 2  # Reading Layout: one or two pages side by side
         self.hf_edit_kind: str | None = None  # header/footer being edited (body dimmed)
         self._resize_info: dict[str, Any] | None = None
         self._resize_guide_pos: QPoint | None = None
@@ -216,6 +220,7 @@ class WriterCanvasView(
         self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
         self.viewport().update()
+        self.document_replaced.emit(self.doc)
 
     def refresh_layout(self) -> None:
         """Repaginate the current document in place after an edit.
@@ -441,6 +446,7 @@ class WriterCanvasView(
             vp_w,
             gutter_px,
             self.page_gap_pt,
+            self.reading_pages,
         )
         if self._page_geom_cache_key == key:
             return
@@ -478,24 +484,28 @@ class WriterCanvasView(
                 cur_y += body_px
             total_size = QSize(int(math.ceil(max_right + 8.0)), int(math.ceil(cur_y + 24.0)))
         elif mode == ViewMode.WEB:
-            page = pages[0]
-            w_px = self.pt_to_px(page.width)
-            h_px = self.pt_to_px(self._content_height_pt(page))
-            rect = QRectF(0.0, 0.0, w_px, h_px)
-            slots.append((rect, rect))
-            tops.append(0.0)
-            bottoms.append(h_px)
-            for _extra in pages[1:]:
-                slots.append((QRectF(), QRectF()))
-            total_size = QSize(int(math.ceil(w_px + 8.0)), int(math.ceil(h_px + 24.0)))
+            # One continuous sheet: every page's content follows the previous one (#521).
+            cur_y = 0.0
+            max_w = 0.0
+            for page in pages:
+                w_px = self.pt_to_px(page.width)
+                h_px = self.pt_to_px(self._content_height_pt(page))
+                rect = QRectF(0.0, cur_y, w_px, h_px)
+                slots.append((rect, rect))
+                tops.append(cur_y)
+                bottoms.append(cur_y + h_px)
+                cur_y += h_px
+                max_w = max(max_w, w_px)
+            total_size = QSize(int(math.ceil(max_w + 8.0)), int(math.ceil(cur_y + 24.0)))
         elif mode == ViewMode.READING:
             gap_px = self.pt_to_px(self.page_gap_pt)
             vp_w_f = float(vp_w)
             cur_y = 24.0
             max_right = 0.0
             max_bottom = 0.0
-            for i in range(0, len(pages), 2):
-                pair = pages[i : i + 2]
+            per_row = 1 if self.reading_pages == 1 else 2  # one / two pages (#521)
+            for i in range(0, len(pages), per_row):
+                pair = pages[i : i + per_row]
                 widths = [self.pt_to_px(pg.width) for pg in pair]
                 total_w = sum(widths) + gap_px * (len(pair) - 1)
                 x_px = max(24.0, (vp_w_f - total_w) / 2.0)
@@ -550,10 +560,11 @@ class WriterCanvasView(
         if not self._page_slots_cache:
             return []
         if self.view_mode == ViewMode.WEB:
-            clip = self._page_slots_cache[0][1]
-            if not clip.isEmpty() and clip.bottom() >= top_y and clip.top() <= bottom_y:
-                return [0]
-            return []
+            return [
+                i
+                for i, (_rect, clip) in enumerate(self._page_slots_cache)
+                if not clip.isEmpty() and clip.bottom() >= top_y and clip.top() <= bottom_y
+            ]
         start = bisect.bisect_left(self._page_bottoms_cache, top_y)
         end = bisect.bisect_right(self._page_tops_cache, bottom_y)
         if start >= end:
@@ -705,33 +716,31 @@ class WriterCanvasView(
         if not slots:
             return 0, QPointF(0.0, 0.0)
 
-        if self.view_mode == ViewMode.WEB:
-            best_page = 0
-        else:
-            cy = canvas_pt.y()
-            idx = bisect.bisect_left(self._page_bottoms_cache, cy)
-            cand_start = max(0, idx - 2)
-            cand_end = min(len(slots), idx + 4)
+        # Web Layout stacks every page as well (#521): the same lookup for all modes.
+        cy = canvas_pt.y()
+        idx = bisect.bisect_left(self._page_bottoms_cache, cy)
+        cand_start = max(0, idx - 2)
+        cand_end = min(len(slots), idx + 4)
 
-            best_page = 0
-            min_dist = float("inf")
-            for p_idx in range(cand_start, cand_end):
-                rect = slots[p_idx][1]
-                if rect.isEmpty():
-                    continue
-                if self.view_mode == ViewMode.READING and not (
-                    rect.left() <= canvas_pt.x() <= rect.right()
-                ):
-                    if rect.top() <= cy <= rect.bottom():
-                        continue
+        best_page = 0
+        min_dist = float("inf")
+        for p_idx in range(cand_start, cand_end):
+            rect = slots[p_idx][1]
+            if rect.isEmpty():
+                continue
+            if self.view_mode == ViewMode.READING and not (
+                rect.left() <= canvas_pt.x() <= rect.right()
+            ):
                 if rect.top() <= cy <= rect.bottom():
-                    best_page = p_idx
-                    min_dist = 0.0
-                    break
-                dist = min(abs(cy - rect.top()), abs(cy - rect.bottom()))
-                if dist < min_dist:
-                    min_dist = dist
-                    best_page = p_idx
+                    continue
+            if rect.top() <= cy <= rect.bottom():
+                best_page = p_idx
+                min_dist = 0.0
+                break
+            dist = min(abs(cy - rect.top()), abs(cy - rect.bottom()))
+            if dist < min_dist:
+                min_dist = dist
+                best_page = p_idx
 
         rect = slots[best_page][0]
         rel_x_px = canvas_pt.x() - rect.left()

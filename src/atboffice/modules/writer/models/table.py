@@ -127,6 +127,29 @@ def table_map(table: Table) -> list[list[CellMapEntry]]:
     return mapped_rows
 
 
+def cell_at(table: Table, row_idx: int, col_idx: int) -> Cell | None:
+    """The cell of row ``row_idx`` covering grid column ``col_idx`` (span-aware, #516).
+
+    ``row.cells[col_idx]`` is wrong as soon as a row holds a horizontally merged cell;
+    every lookup by grid coordinates goes through this instead.
+    """
+    if not 0 <= row_idx < len(table.rows):
+        return None
+    for entry in table_map(table)[row_idx]:
+        if entry.col_idx <= col_idx < entry.col_idx + entry.span:
+            return entry.cell
+    return None
+
+
+def cell_coords(table: Table, cell: Cell) -> CellMapEntry | None:
+    """The grid map entry of ``cell`` (row, first grid column, span, rowspan)."""
+    for row in table_map(table):
+        for entry in row:
+            if entry.cell is cell:
+                return entry
+    return None
+
+
 def clean_merges(table: Table) -> None:
     """Sanitize orphaned vertical merges in the table."""
     m = table_map(table)
@@ -414,9 +437,9 @@ def merge_cells(table: Table, r0: int, r1: int, c0: int, c1: int) -> Cell:
         first_entry.cell.tc_pr.v_merge = "continue"
         first_entry.cell.blocks = [Paragraph(runs=[TextItem()])]
 
-        # Remove other cells in this range
-        other_cells = [e.cell for e in row_entries_in_range[1:]]
-        row.cells = [c for c in row.cells if c not in other_cells]
+        # Remove other cells in this range (by identity: empty cells compare equal)
+        other_ids = {id(e.cell) for e in row_entries_in_range[1:]}
+        row.cells = [c for c in row.cells if id(c) not in other_ids]
 
     clean_merges(table)
     return top_cell
