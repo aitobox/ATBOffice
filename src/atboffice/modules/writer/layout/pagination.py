@@ -224,6 +224,8 @@ class Page:
     footnote_area: PageFootnoteArea | None = None
     float_boxes: list[FloatBox] = field(default_factory=list)
     is_blank: bool = False
+    # (x, y) in page points of the 2-inch rule above endnotes starting on this page (#519)
+    endnote_separators: list[tuple[float, float]] = field(default_factory=list)
 
 
 @dataclass
@@ -2748,6 +2750,53 @@ def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
     return results
 
 
+_ENDNOTE_SEPARATOR_H = 14.0  # rule plus gap, as for the footnote separator
+
+
+def endnote_order(doc: Document) -> list[str]:
+    """Ids of the endnotes referenced from the body, in reference order (#519)."""
+    if not doc.en:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for p in doc.main.paras or []:
+        for r in p.runs:
+            if isinstance(r, NoteRefItem) and r.kind == "en":
+                nid = str(r.note_id)
+                if nid in doc.en and nid not in seen:
+                    seen.add(nid)
+                    out.append(nid)
+    return out
+
+
+def _flow_endnotes(ctx: _PaginationContext) -> None:
+    """Flow the endnote stories after the last body block, below a separator rule.
+
+    Word's default endnote position is the end of the document (``w:endPr`` docEnd).
+    """
+    doc = ctx.doc
+    ids = endnote_order(doc)
+    if not ids or not ctx.sect_list or ctx.current_page is None:
+        return
+    si = len(ctx.sect_list) - 1
+    sect = ctx.sect_list[si]["sect"]
+    col = ctx.current_column()
+    if col is None:
+        return
+    if col.used_height > 0.0 and col.height - col.used_height < _ENDNOTE_SEPARATOR_H + 14.0:
+        ctx.advance_column_or_page(si, sect)
+        col = ctx.current_column()
+        if col is None or ctx.current_page is None:
+            return
+    page = ctx.current_page
+    page.endnote_separators.append(
+        (page.body_left + col.left, page.body_top + col.top + col.used_height + 4.0)
+    )
+    col.used_height += _ENDNOTE_SEPARATOR_H
+    blocks = [b for nid in ids for b in doc.en[nid].blocks]
+    _flow_section_blocks(ctx, si, sect, blocks)
+
+
 def _execute_single_pagination_pass(
     doc: Document,
     *,
@@ -2834,6 +2883,8 @@ def _execute_single_pagination_pass(
             blocks = doc.main.blocks[from_idx:to_idx]
             _flow_section_blocks(ctx, si, sect, blocks)
 
+        _flow_endnotes(ctx)
+
     total_pgs = len(ctx.pages)
     sec_pages: list[int] = [0] * len(ctx.sect_list)
     for pg in ctx.pages:
@@ -2890,6 +2941,8 @@ def _try_incremental_pagination(
     """
     if not prev_result.pages or not dirty_para_ids:
         return None
+    if endnote_order(doc):
+        return None  # endnotes flow after the body; page start states do not cover them
     if prev_result._doc_id != id(doc):
         return None
     if prev_result._web_layout_width != getattr(doc, "_web_layout_width", None):
