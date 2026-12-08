@@ -416,8 +416,8 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("mmMainDoc", self.writer_view.open_mail_merge_wizard)
         self.action_registry.set_handler("mmOpenSource", self.writer_view.open_mail_merge_wizard)
         self.action_registry.set_handler("mmRecipients", self.writer_view.open_mail_merge_wizard)
-        self.action_registry.set_handler("mmAddress", self.writer_view.insert_merge_field)
-        self.action_registry.set_handler("mmGreeting", self.writer_view.insert_merge_field)
+        self.action_registry.set_handler("mmAddress", self.writer_view.insert_address_block)
+        self.action_registry.set_handler("mmGreeting", self.writer_view.insert_greeting_line)
         self.action_registry.set_handler("mmInsertField", self.writer_view.insert_merge_field)
         self.action_registry.set_handler("mmViewData", self.writer_view.toggle_mail_merge_preview)
         self.action_registry.set_handler(

@@ -167,7 +167,7 @@ def test_mail_merge_preview_repaginates(quire, monkeypatch) -> None:
 def test_html_paste_keeps_empty_lines_and_tabs(quire) -> None:
     canvas = _load(quire, [_p("")])
     mime = QMimeData()
-    mime.setHtml("<p>one</p><p></p><table><tr><td>a</td><td>b</td></tr></table>")
+    mime.setHtml("<p>one</p><p></p><p>a&emsp;b</p>")
     mime.setText("one\n\na\tb")
     QGuiApplication.clipboard().setMimeData(mime)
     canvas.paste_from_clipboard()
@@ -192,3 +192,126 @@ def test_tabs_dialog_uses_the_document_default_tab(quire, monkeypatch) -> None:
     monkeypatch.setattr(TabsDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
     quire.writer_view._on_tabs_dialog_requested()
     assert seen == [72.0]
+
+
+def _paste_html(canvas: Any, html_text: str) -> None:
+    mime = QMimeData()
+    mime.setHtml(html_text)
+    mime.setText("x")
+    QGuiApplication.clipboard().setMimeData(mime)
+    canvas.paste_from_clipboard()
+
+
+def test_html_paste_makes_real_tables(quire) -> None:
+    from atboffice.modules.writer.models.document import Table
+
+    canvas = _load(quire, [_p("before after")])
+    canvas.controller.set_pos(DocPos(canvas.doc.main.blocks[0].id, 7))
+    _paste_html(
+        canvas,
+        "<p>intro</p><table><tr><th>Name</th><th>Qty</th></tr>"
+        "<tr><td><b>Apple</b></td><td>3</td></tr>"
+        "<tr><td colspan='2'>total</td></tr></table><p>outro</p>",
+    )
+    blocks = canvas.doc.main.blocks
+    tbl = next(b for b in blocks if isinstance(b, Table))
+    i = blocks.index(tbl)
+    assert plain_text(blocks[i - 1]) == "before intro"
+    assert plain_text(blocks[i + 1]) == "outroafter"
+    assert len(tbl.rows) == 3 and len(tbl.grid) == 2
+    assert plain_text(tbl.rows[1].cells[0].blocks[0]) == "Apple"
+    assert tbl.rows[1].cells[0].blocks[0].runs[0].r_pr.b
+    assert tbl.rows[0].cells[0].blocks[0].runs[0].r_pr.b  # <th> is bold
+    assert len(tbl.rows[2].cells) == 1 and tbl.rows[2].cells[0].tc_pr.grid_span == 2
+    quire.undo()
+    assert not any(isinstance(b, Table) for b in canvas.doc.main.blocks)
+    assert plain_text(canvas.doc.main.blocks[0]) == "before after"
+
+
+def test_html_paste_inserts_data_uri_and_local_pictures(quire, tmp_path) -> None:
+    import base64
+
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QColor, QImage
+
+    from atboffice.modules.writer.models.drawing import PictureItem
+
+    img = QImage(8, 6, QImage.Format.Format_RGB32)
+    img.fill(QColor(255, 0, 0))
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    png = bytes(ba.data())
+    local = tmp_path / "pic.png"
+    local.write_bytes(png)
+    b64 = base64.b64encode(png).decode()
+
+    canvas = _load(quire, [_p("")])
+    _paste_html(
+        canvas,
+        f'<p>a<img src="data:image/png;base64,{b64}" width="40" height="30" alt="red">'
+        f'b<img src="{local.as_uri()}"><img src="https://example.invalid/x.png" alt="web"></p>',
+    )
+    p = canvas.doc.main.blocks[0]
+    pics = [r for r in p.runs if isinstance(r, PictureItem)]
+    assert len(pics) == 2
+    assert pics[0].width == 30.0 and pics[0].height == 22.5 and pics[0].alt_text == "red"
+    assert pics[1].raw_data["bytes"] == png
+    assert "web" in plain_text(p)  # remote pictures are not fetched; their alt text stays
+    quire.undo()
+    assert not any(isinstance(r, PictureItem) for r in canvas.doc.main.blocks[0].runs)
+
+
+def test_address_block_and_greeting_line_preview_on_canvas(quire, tmp_path) -> None:
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.io.docx_writer import write_docx
+    from atboffice.modules.writer.models.mailmerge import MailMergeDataSource
+
+    canvas = _load(quire, [_p(""), _p("")])
+    view = quire.writer_view
+    view.mailmerge_engine.set_data_source(
+        MailMergeDataSource(
+            fields=["First Name", "Last Name", "Address Line 1", "City", "State", "ZIP Code"],
+            rows=[["Ada", "Lovelace", "12 St James's Sq", "London", "", "SW1"]],
+        )
+    )
+    first, second = canvas.doc.main.blocks[0], canvas.doc.main.blocks[1]
+    canvas.controller.set_pos(DocPos(first.id, 0))
+    assert quire.action_registry.trigger_action("mmAddress") is True
+    canvas.controller.set_pos(DocPos(second.id, 0))
+    assert quire.action_registry.trigger_action("mmGreeting") is True
+    assert plain_text(first) == "«AddressBlock»"
+
+    view.toggle_mail_merge_preview()
+    assert plain_text(second) == "Dear Ada Lovelace,"
+    assert sum(1 for r in first.runs if r.t == "br") == 2  # three address lines
+    lines = [
+        ln
+        for page in canvas.pagination.pages
+        for col in page.regions[0].columns
+        for f in col.fragments
+        if f.paragraph is first
+        for ln in f.lines
+    ]
+    assert len(lines) == 3
+    canvas.grab()
+
+    view.toggle_mail_merge_preview()
+    path = tmp_path / "merge.docx"
+    write_docx(canvas.doc, str(path))
+    back = read_docx(str(path))
+    from atboffice.modules.writer.models.document import FieldBeginItem
+
+    instrs = " ".join(
+        r.instr
+        for p in back.main.blocks
+        if isinstance(p, Paragraph)
+        for r in p.runs
+        if isinstance(r, FieldBeginItem)
+    )
+    assert "ADDRESSBLOCK" in instrs and "GREETINGLINE" in instrs
+
+    quire.undo()
+    quire.undo()
+    assert plain_text(canvas.doc.main.blocks[0]) == ""

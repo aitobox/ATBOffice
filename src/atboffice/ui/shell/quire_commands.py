@@ -485,15 +485,18 @@ class QuireToolbarCommands:
                 self.canvas.refresh_layout()
 
 
-def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") -> bool:
-    """Insert an inline picture from encoded image bytes, scaled to fit the text width."""
+def make_picture_item(canvas: Any, data: bytes, name: str, ext: str = "png") -> Any | None:
+    """An inline PictureItem for encoded image bytes, scaled to fit the text width.
+
+    Returns None when ``data`` is not an image Qt can decode.
+    """
     from PySide6.QtGui import QImage
 
     from atboffice.modules.writer.models.drawing import PictureItem
 
     image = QImage()
     if not data or not image.loadFromData(data) or image.isNull():
-        return False
+        return None
     ext = (ext or "png").lower().lstrip(".")
     sect = canvas.doc.sect
     max_w = max(36.0, sect.pg_w - sect.ml - sect.mr)
@@ -513,6 +516,14 @@ def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") 
         alt_text=stem,
     )
     pic.natural_width, pic.natural_height = w_pt, h_pt
+    return pic
+
+
+def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") -> bool:
+    """Insert an inline picture from encoded image bytes, scaled to fit the text width."""
+    pic = make_picture_item(canvas, data, name, ext)
+    if pic is None:
+        return False
     with canvas.controller.edit_scope("插入图片"):
         doc_actions.insert_items(canvas, [pic])
     canvas.refresh_layout()
