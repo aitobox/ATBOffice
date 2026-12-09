@@ -786,10 +786,12 @@ class StartCenterWindow(BaseOfficeWindow):
             "演示文稿 (*.pptx *.ppt *.odp);;"
             "所有文件 (*.*)"
         )
+        from atboffice.core.settings import get_app_settings
+
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             safe_tr("打开文档"),
-            "",
+            get_app_settings().get_default_open_path(),
             file_filters,
         )
         if file_path:

@@ -56,6 +56,7 @@ class RecoveryService(QObject):
         )
         self._timer: QTimer = QTimer(self)
         self._timer.timeout.connect(self._on_autosave_timer_tick)
+        self._interval_ms: int = self.DEFAULT_AUTOSAVE_INTERVAL_MS
         self._is_running: bool = False
         self._worker_thread: threading.Thread | None = None
         self._stop_event: threading.Event = threading.Event()
@@ -85,18 +86,24 @@ class RecoveryService(QObject):
         return self._is_running and self._timer.isActive()
 
     def start(self, interval_ms: int | None = None) -> None:
-        """Start or restart the periodic autosave timer.
-
-        Args:
-            interval_ms: Timer interval in milliseconds (defaults to DEFAULT_AUTOSAVE_INTERVAL_MS).
-        """
+        """Start or restart the periodic autosave timer with the latest interval."""
         with self._lock:
-            interval = interval_ms if interval_ms is not None else self.DEFAULT_AUTOSAVE_INTERVAL_MS
+            interval = (
+                interval_ms if interval_ms is not None else self._interval_ms
+            ) or self.DEFAULT_AUTOSAVE_INTERVAL_MS
+            self._interval_ms = max(1000, int(interval))
             self._stop_event.clear()
             self._is_running = True
-            if not self._timer.isActive():
-                self._timer.start(interval)
-            logger.debug("RecoveryService started with interval %d ms", interval)
+            self._timer.start(self._interval_ms)
+            logger.debug("RecoveryService started with interval %d ms", self._interval_ms)
+
+    def set_interval(self, interval_ms: int) -> None:
+        """Update the autosave interval in milliseconds and restart the timer if active."""
+        with self._lock:
+            self._interval_ms = max(1000, int(interval_ms))
+            if self._timer.isActive() or self._is_running:
+                self._timer.start(self._interval_ms)
+            logger.debug("RecoveryService interval updated to %d ms", self._interval_ms)
 
     def stop(self, timeout_ms: int = 1000) -> None:
         """Stop autosave timers and wait for background threads to terminate cleanly.

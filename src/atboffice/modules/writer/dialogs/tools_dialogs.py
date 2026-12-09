@@ -373,23 +373,20 @@ class QuireOptionsDialog(QDialog):
         f_sec.addRow("", self.chk_warn_tracked)
         self.tab_widget.addTab(self.tab_sec, safe_tr("安全性"))
 
-        # Tab 7: Spelling & Grammar
+        # Tab 7: Spelling
         self.tab_spell = QWidget(self.tab_widget)
         l_spell = QVBoxLayout(self.tab_spell)
         self.chk_spell_as_type = QCheckBox(safe_tr("键入时检查拼写(&S)"), self.tab_spell)
         self.chk_ignore_caps = QCheckBox(safe_tr("忽略全部大写的单词(&U)"), self.tab_spell)
         self.chk_ignore_nums = QCheckBox(safe_tr("忽略包含数字的单词(&N)"), self.tab_spell)
-        self.chk_grammar_as_type = QCheckBox(safe_tr("键入时检查语法(&G)"), self.tab_spell)
         self.chk_spell_as_type.setChecked(True)
         self.chk_ignore_caps.setChecked(True)
         self.chk_ignore_nums.setChecked(True)
-        self.chk_grammar_as_type.setChecked(True)
         l_spell.addWidget(self.chk_spell_as_type)
         l_spell.addWidget(self.chk_ignore_caps)
         l_spell.addWidget(self.chk_ignore_nums)
-        l_spell.addWidget(self.chk_grammar_as_type)
         l_spell.addStretch()
-        self.tab_widget.addTab(self.tab_spell, safe_tr("拼写和语法"))
+        self.tab_widget.addTab(self.tab_spell, safe_tr("拼写检查"))
 
         # Tab 8: Track Changes
         self.tab_track = QWidget(self.tab_widget)
@@ -476,7 +473,7 @@ class QuireOptionsDialog(QDialog):
             safe_tr("打印"),
             safe_tr("保存"),
             safe_tr("安全性"),
-            safe_tr("拼写和语法"),
+            safe_tr("拼写检查"),
             safe_tr("修订"),
             safe_tr("用户信息"),
             safe_tr("兼容性"),
