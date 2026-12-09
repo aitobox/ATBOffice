@@ -115,8 +115,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "window_bring_all": "arrangeAll",
         "window_minimize": "collapse",
         "chart_type_menu": "chart",
-        "draw_group": "group",
         "draw_ungroup": "ungroup",
+        "eraseBorder": "eraser",
     }
 
     def _font_combo(parent: QWidget) -> QWidget:
@@ -239,6 +239,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                         window, "formatting", cmd_id="bordersApply"
                                     ),
                                 ),
+                                "drawBorder",
+                                "eraseBorder",
                                 RibbonItemSpec(widget_factory=_fill_color_btn),
                                 RibbonItemSpec(widget_factory=_font_color_btn),
                             )
@@ -453,6 +455,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             split=True,
                             menu_builder=_menu_from(window, "auditing", cmd_id="validation"),
                         ),
+                        "circleInvalid",
+                        "clearCircles",
                         "consolidate",
                     ),
                 ),
@@ -642,7 +646,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
+                            items=("bringToFront", "sendToBack", "draw_ungroup"),
                         ),
                     ),
                 ),

@@ -26,7 +26,6 @@ from atboffice.modules.writer.dialogs import (
     CaptionDialog,
     ChangeCaseDialog,
     CrossRefDialog,
-    CustomizeDialog,
     DateTimeDialog,
     DeleteCellsDialog,
     DocumentThemeDialog,
@@ -614,7 +613,6 @@ class QuireWindow(BaseOfficeWindow):
         # Cluster 3: Tools & Options
         self.action_registry.set_handler("autoCorrect", self.open_autocorrect_dialog)
         self.action_registry.set_handler("autocorrect", self.open_autocorrect_dialog)
-        self.action_registry.set_handler("customize", self.open_customize_dialog)
         self.action_registry.set_handler("options", self.open_quire_options_dialog)
         self.action_registry.set_handler("envelopes", self.open_envelopes_labels_dialog)
         self.action_registry.set_handler("letterWizard", self.open_letter_wizard_dialog)
@@ -1286,11 +1284,6 @@ class QuireWindow(BaseOfficeWindow):
         dlg = AutoCorrectDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_autocorrect(dlg.get_autocorrect_settings())
-        return dlg
-
-    def open_customize_dialog(self) -> CustomizeDialog:
-        dlg = CustomizeDialog(self)
-        dlg.exec()
         return dlg
 
     def open_quire_options_dialog(self) -> QuireOptionsDialog:

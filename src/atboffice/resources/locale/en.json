@@ -25686,6 +25686,11 @@
       "ledger/js/dialogs.js:899"
     ]
   },
+  "Select or insert a graphic object in the document first": {
+    "where": [
+      "ui/shell/quire_commands.py"
+    ]
+  },
   "Select range": {
     "where": [
       "ledger/js/dialogs2.js:22"
@@ -25771,6 +25776,11 @@
   "Selected &Object...": {
     "where": [
       "ledger/js/commands.js:144"
+    ]
+  },
+  "Selected graphic object": {
+    "where": [
+      "ui/shell/quire_commands.py"
     ]
   },
   "Selected text": {

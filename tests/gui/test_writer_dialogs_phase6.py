@@ -27,7 +27,6 @@ from atboffice.modules.writer.dialogs import (
     CaptionDialog,
     ChangeCaseDialog,
     CrossRefDialog,
-    CustomizeDialog,
     DateTimeDialog,
     DeleteCellsDialog,
     DocumentThemeDialog,
@@ -270,12 +269,6 @@ class TestToolsDialogs:
         assert data["recent_count"] == 4
         dlg.retranslate_ui()
 
-    def test_customize_dialog(self, qapp: QApplication) -> None:
-        dlg = CustomizeDialog()
-        assert dlg.tab_widget.count() == 4
-        assert dlg.list_tbs.count() > 0
-        dlg.retranslate_ui()
-
     def test_envelopes_labels_dialog(self, qapp: QApplication) -> None:
         dlg = EnvelopesLabelsDialog()
         dlg.edit_delivery.setPlainText("123 Main St")
@@ -377,7 +370,6 @@ class TestQuireWindowActionBindings:
             "field",
             "symbol",
             "autoCorrect",
-            "customize",
             "options",
             "envelopes",
             "letterWizard",
