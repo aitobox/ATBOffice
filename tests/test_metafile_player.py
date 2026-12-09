@@ -5,6 +5,7 @@
 
 import struct
 
+import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -687,6 +688,8 @@ def test_corpus_emf_renders_cleanly():
         Path(__file__).resolve().parent
         / "docs/full_corpus/powerpoint/libreoffice__12b5c8257d02__ole-emf_min.pptx"
     )
+    if not corpus_pptx.exists():
+        pytest.skip("Optional full_corpus not downloaded")
     with zipfile.ZipFile(corpus_pptx) as zf:
         emf_bytes = zf.read("ppt/media/image1.emf")
     img = render_metafile_to_image(emf_bytes, kind="emf", max_px=400)
