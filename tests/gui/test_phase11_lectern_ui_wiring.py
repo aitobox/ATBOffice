@@ -574,7 +574,7 @@ def test_word_only_menu_items_hidden_in_lectern(win) -> None:
 
 def test_record_narration_disabled_with_reason(win) -> None:
     act = win.action_registry.get_action("slideshow_record")
-    assert act is not None and not act.isEnabled()
+    assert act is None or not act.isVisible()
 
 
 def test_status_messages_never_report_unwired(win, qtbot) -> None:

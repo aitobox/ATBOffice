@@ -43,7 +43,6 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "theme/ui_style": "ribbon",  # "classic", "paper", "ribbon"
     # Proofing & AutoCorrect
     "spelling/check_as_you_type": True,
-    "spelling/check_grammar_as_you_type": True,
     "spelling/ignore_uppercase": True,
     "spelling/ignore_numbers": True,
     "autocorrect/smart_quotes": True,
@@ -143,8 +142,41 @@ class AppSettings:
         """Return whether ``key`` has an explicitly saved value in persistent storage."""
         return bool(self._qsettings.contains(key))
 
+    def get_default_open_path(self) -> str:
+        """Return the configured default open directory if it exists, else an empty string."""
+        raw = str(self.get_value("general/default_open_path", "") or "").strip()
+        if raw:
+            p = Path(raw).expanduser()
+            if p.exists() and p.is_dir():
+                return str(p)
+        return ""
+
+    def get_ui_scale_factor(self) -> float:
+        """Parse ``view/ui_scale`` percentage into a float factor clamped to [1.0, 2.0]."""
+        raw = str(self.get_value("view/ui_scale", "100%") or "100%").strip().rstrip("%")
+        try:
+            pct = float(raw)
+        except ValueError:
+            return 1.0
+        if pct <= 0:
+            return 1.0
+        return max(0.75, min(2.0, pct / 100.0))
+
+    def get_status_bar_timeout(self) -> int:
+        """Return status bar message timeout in milliseconds (clamped 1000..10000)."""
+        raw = int(self.get_value("view/status_bar_timeout", 3000))
+        return max(1000, min(10000, raw))
+
+    def get_default_font(self) -> tuple[str, int]:
+        """Return configured ``(default_font_family, default_font_size)``."""
+        family = str(self.get_value("edit/default_font_family", "Tahoma") or "Tahoma").strip()
+        if not family:
+            family = "Tahoma"
+        size = max(6, min(72, int(self.get_value("edit/default_font_size", 12))))
+        return family, size
+
     def apply_startup_settings(self) -> None:
-        """Apply stored language, theme, and recent files configurations on startup."""
+        """Apply stored language, theme, UI scale, and recent files configurations on startup."""
         try:
             from atboffice.core.i18n import load_locale
 
@@ -154,12 +186,18 @@ class AppSettings:
             logger.warning("Error applying startup locale: %s", exc)
 
         try:
+            from PySide6.QtWidgets import QApplication
+
             from atboffice.ui.styles.luna_2003 import (
+                apply_application_look,
                 apply_theme_globally,
                 read_saved_theme_and_style,
             )
 
             color, ui_style = read_saved_theme_and_style(self)
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                apply_application_look(app, color)
             apply_theme_globally(color, style=ui_style)
         except Exception as exc:
             logger.warning("Error applying startup theme: %s", exc)

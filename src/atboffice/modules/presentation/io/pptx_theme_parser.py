@@ -126,13 +126,14 @@ class PptxThemeParserMixin:
         if parent is None:
             return None, 1.0
 
+        color_tags = ("srgbClr", "sysClr", "schemeClr", "scrgbClr", "prstClr", "hslClr")
         target = parent
         tag = _local_tag(parent.tag)
-        if tag not in ("srgbClr", "sysClr", "schemeClr", "scrgbClr"):
+        if tag not in color_tags:
             target = None
             for child in parent:
                 c_tag = _local_tag(child.tag)
-                if c_tag in ("srgbClr", "sysClr", "schemeClr", "scrgbClr"):
+                if c_tag in color_tags:
                     target = child
                     tag = c_tag
                     break
@@ -202,6 +203,18 @@ class PptxThemeParserMixin:
                     base = val
                 else:
                     base = resolve_color(token, fallback=val)
+        elif tag == "prstClr":
+            from atboffice.drawing.dml import PRESET_COLORS
+
+            base = PRESET_COLORS.get(_get_attr(target, "val") or "")
+        elif tag == "hslClr":
+            from atboffice.modules.spreadsheet.models.color_utils import hsl_to_rgb
+
+            hue_deg = safe_float(_get_attr(target, "hue", "0"), 0.0) / 60000.0
+            sat = max(0.0, min(1.0, safe_float(_get_attr(target, "sat", "0"), 0.0) / 100000.0))
+            lum = max(0.0, min(1.0, safe_float(_get_attr(target, "lum", "0"), 0.0) / 100000.0))
+            r, g, b = hsl_to_rgb((hue_deg % 360.0) / 360.0, sat, lum)
+            base = f"#{r:02X}{g:02X}{b:02X}"
         elif tag == "scrgbClr":
             r_val = safe_float(_get_attr(target, "r", "0"), 0.0) / 100000.0
             g_val = safe_float(_get_attr(target, "g", "0"), 0.0) / 100000.0
@@ -242,7 +255,7 @@ class PptxThemeParserMixin:
                         and not _local_tag(m.tag).startswith("alpha")
                     ]
                     return f"{val}|{','.join(mods)}" if mods else val
-            elif tag == "scrgbClr":
+            elif tag in ("scrgbClr", "prstClr", "hslClr"):
                 clr, _ = self._extract_color_detail(child)
                 return clr
         return None
@@ -398,7 +411,7 @@ class PptxThemeParserMixin:
                         clr_map=clr_map,
                         clr_map_ovr=clr_map_ovr,
                     )
-                    if parsed_fill.type == "gradient" and ph_clr:
+                    if parsed_fill.type == "none" and ph_clr:
                         fill = Fill.solid(ph_clr, alpha)
                     else:
                         fill = parsed_fill

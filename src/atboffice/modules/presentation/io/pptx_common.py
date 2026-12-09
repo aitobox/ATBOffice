@@ -358,91 +358,12 @@ class LayoutInfo:
 
 
 def _guide_env(w: float, h: float) -> dict[str, float]:
-    ssv = min(w, h)
-    ls = max(w, h)
-    env: dict[str, float] = {
-        "w": w,
-        "h": h,
-        "l": 0.0,
-        "t": 0.0,
-        "r": w,
-        "b": h,
-        "hc": w / 2.0,
-        "vc": h / 2.0,
-        "ls": ls,
-        "ss": ssv,
-        "cd2": 10800000.0,
-        "cd4": 5400000.0,
-        "cd8": 2700000.0,
-        "3cd4": 16200000.0,
-        "3cd8": 8100000.0,
-        "5cd8": 13500000.0,
-        "7cd8": 18900000.0,
-    }
-    for d in (2, 3, 4, 5, 6, 8, 10, 12, 16, 32):
-        env[f"wd{d}"] = w / d
-        env[f"hd{d}"] = h / d
-        env[f"ssd{d}"] = ssv / d
-    return env
+    from atboffice.drawing.dml import guide_env
+
+    return guide_env(w, h)
 
 
 def _eval_guides(guide_list: list[ET.Element], env: dict[str, float]) -> dict[str, float]:
-    def val(tok: str | None) -> float:
-        if tok is None:
-            return 0.0
-        if tok in env:
-            return env[tok]
-        return safe_float(tok, 0.0)
+    from atboffice.drawing.dml import eval_guides
 
-    def rad(a: float) -> float:
-        return (a / 60000.0) * math.pi / 180.0
-
-    for gd in guide_list:
-        name = _get_attr(gd, "name")
-        fmla = (_get_attr(gd, "fmla") or "").strip().split()
-        if not name or not fmla:
-            continue
-        op = fmla[0]
-        a1 = fmla[1] if len(fmla) > 1 else None
-        b1 = fmla[2] if len(fmla) > 2 else None
-        c1 = fmla[3] if len(fmla) > 3 else None
-        x = val(a1)
-        y = val(b1)
-        z = val(c1)
-        r = 0.0
-        if op == "val":
-            r = x
-        elif op == "*/":
-            r = (x * y) / z if z != 0.0 else 0.0
-        elif op == "+-":
-            r = x + y - z
-        elif op == "+/":
-            r = (x + y) / z if z != 0.0 else 0.0
-        elif op == "?:":
-            r = y if x > 0.0 else z
-        elif op == "abs":
-            r = abs(x)
-        elif op == "at2":
-            r = (math.atan2(y, x) * 180.0 / math.pi) * 60000.0
-        elif op == "cat2":
-            r = x * math.cos(math.atan2(z, y))
-        elif op == "sat2":
-            r = x * math.sin(math.atan2(z, y))
-        elif op == "cos":
-            r = x * math.cos(rad(y))
-        elif op == "sin":
-            r = x * math.sin(rad(y))
-        elif op == "tan":
-            r = x * math.tan(rad(y))
-        elif op == "max":
-            r = max(x, y)
-        elif op == "min":
-            r = min(x, y)
-        elif op == "mod":
-            r = math.sqrt(x * x + y * y + z * z)
-        elif op == "pin":
-            r = x if y < x else (z if y > z else y)
-        elif op == "sqrt":
-            r = math.sqrt(max(0.0, x))
-        env[name] = r if math.isfinite(r) else 0.0
-    return env
+    return eval_guides(guide_list, env)

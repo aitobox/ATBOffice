@@ -285,7 +285,7 @@ class PptxShapeParserMixin:
         has_xfrm = sp_pr is not None and _get_child(sp_pr, "xfrm") is not None
         x, y, w, h, rot = self._parse_transform(sp_pr)
         flip_h, flip_v = self._parse_flip(sp_pr)
-        geom, custom_path = self._parse_geometry(sp_pr)
+        geom, shape_adj, custom_path = self._parse_geometry_with_adj(sp_pr)
 
         # Match placeholder in layout / master if this shape is a placeholder
         lp = None
@@ -307,6 +307,7 @@ class PptxShapeParserMixin:
         has_sp_fill = sp_pr is not None and (
             _get_child(sp_pr, "solidFill") is not None
             or _get_child(sp_pr, "gradFill") is not None
+            or _get_child(sp_pr, "pattFill") is not None
             or _get_child(sp_pr, "blipFill") is not None
             or _get_child(sp_pr, "noFill") is not None
             or _get_child(sp_pr, "grpFill") is not None
@@ -350,6 +351,7 @@ class PptxShapeParserMixin:
         )
 
         shadow = self._parse_shadow(sp_pr)
+        glow = self._parse_glow(sp_pr)
 
         # Resolve default font from style_font (+mj / +mn)
         resolved_font = None
@@ -478,8 +480,10 @@ class PptxShapeParserMixin:
             fill=fill,
             line=line,
             shadow=shadow,
+            glow=glow,
             placeholder=placeholder,
             text=text_body,
+            adj=shape_adj,
             media=media_key,
             media_item=media_item,
             custom_path=custom_path,
@@ -642,7 +646,8 @@ class PptxShapeParserMixin:
         media_key = poster_path or (media_item.media_path if media_item else None)
         pic_line = self._parse_line(sp_pr)
         pic_shadow = self._parse_shadow(sp_pr)
-        pic_geom, pic_adj = self._parse_geometry(sp_pr)
+        pic_glow = self._parse_glow(sp_pr)
+        pic_geom, pic_adj, pic_custom = self._parse_geometry_with_adj(sp_pr)
         wordart_spec: dict[str, Any] | None = None
         pic_ext_lst = _get_child(elem, "extLst")
         if pic_ext_lst is not None:
@@ -673,7 +678,9 @@ class PptxShapeParserMixin:
             fill=Fill.none(),
             line=pic_line,
             shadow=pic_shadow,
+            glow=pic_glow,
             adj=pic_adj,
+            custom_path=pic_custom,
             media=media_key,
             media_item=media_item,
             crop=crop,
@@ -1200,11 +1207,29 @@ class PptxShapeParserMixin:
 
     def _parse_geometry(self, sp_pr: ET.Element | None) -> tuple[str, dict[str, Any] | None]:
         """Parse preset geometry name or DrawingML a:custGeom custom path."""
+        geom, _adj, custom_path = self._parse_geometry_with_adj(sp_pr)
+        return geom, custom_path
+
+    def _parse_geometry_with_adj(
+        self, sp_pr: ET.Element | None
+    ) -> tuple[str, dict[str, Any] | None, dict[str, Any] | None]:
+        """Parse ``prstGeom`` (with ``avLst`` adjustments) or ``custGeom``."""
         if sp_pr is None:
-            return "rect", None
+            return "rect", None, None
         prst_geom = _get_child(sp_pr, "prstGeom")
         if prst_geom is not None:
-            return _get_attr(prst_geom, "prst", "rect") or "rect", None
+            geom = _get_attr(prst_geom, "prst", "rect") or "rect"
+            adj: dict[str, Any] = {}
+            av_lst = _get_child(prst_geom, "avLst")
+            if av_lst is not None:
+                for gd in _get_children(av_lst, "gd"):
+                    fmla = (_get_attr(gd, "fmla") or "").split()
+                    if len(fmla) == 2 and fmla[0] == "val":
+                        try:
+                            adj[_get_attr(gd, "name", "adj") or "adj"] = float(fmla[1])
+                        except ValueError:
+                            continue
+            return geom, (adj or None), None
         cust_geom = _get_child(sp_pr, "custGeom")
         if cust_geom is not None:
             xfrm = _get_child(sp_pr, "xfrm")
@@ -1213,8 +1238,8 @@ class PptxShapeParserMixin:
             ext_h = safe_float(_get_attr(ext, "cy", "0"), 0.0)
             custom_path = self._parse_custom_geometry(cust_geom, ext_w, ext_h)
             if custom_path:
-                return "custom", custom_path
-        return "rect", None
+                return "custom", None, custom_path
+        return "rect", None, None
 
     def _parse_custom_geometry(
         self, cust_geom: ET.Element, ext_w_emu: float, ext_h_emu: float
@@ -1330,6 +1355,73 @@ class PptxShapeParserMixin:
         is_tile = _get_child(blip_fill, "tile") is not None
         return Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
 
+    def _parse_grad_fill_elem(
+        self,
+        grad_fill: ET.Element,
+        ph_clr: str | None = None,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> Fill:
+        gs_lst = _get_child(grad_fill, "gsLst")
+        stops: list[dict[str, Any]] = []
+        if gs_lst is not None:
+            for gs in _get_children(gs_lst, "gs"):
+                pos = safe_float(_get_attr(gs, "pos", "0"), 0.0) / 100000.0
+                clr, alpha = self._extract_color_detail(
+                    gs,
+                    ph_clr=ph_clr,
+                    theme_colors=theme_colors,
+                    clr_map=clr_map,
+                    clr_map_ovr=clr_map_ovr,
+                )
+                stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
+        angle = 90.0
+        path_kind = "lin"
+        fill_to_rect: tuple[float, float, float, float] | None = None
+        lin_el = _get_child(grad_fill, "lin")
+        if lin_el is not None:
+            angle = safe_float(_get_attr(lin_el, "ang", "0"), 0.0) / 60000.0
+        path_el = _get_child(grad_fill, "path")
+        if path_el is not None:
+            path_kind = _get_attr(path_el, "path", "circle") or "circle"
+            ftr = _get_child(path_el, "fillToRect")
+            if ftr is not None:
+                fill_to_rect = (
+                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "l", "0"), 0.0) / 100000.0)),
+                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "t", "0"), 0.0) / 100000.0)),
+                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "r", "0"), 0.0) / 100000.0)),
+                    max(0.0, min(1.0, safe_float(_get_attr(ftr, "b", "0"), 0.0) / 100000.0)),
+                )
+        return Fill.gradient(stops, angle=angle, path=path_kind, fill_to_rect=fill_to_rect)
+
+    def _parse_patt_fill_elem(
+        self,
+        patt_fill: ET.Element,
+        ph_clr: str | None = None,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> Fill:
+        prst = _get_attr(patt_fill, "prst", "pct50") or "pct50"
+        fg_el = _get_child(patt_fill, "fgClr")
+        bg_el = _get_child(patt_fill, "bgClr")
+        fg, _ = self._extract_color_detail(
+            fg_el,
+            ph_clr=ph_clr,
+            theme_colors=theme_colors,
+            clr_map=clr_map,
+            clr_map_ovr=clr_map_ovr,
+        )
+        bg, bg_alpha = self._extract_color_detail(
+            bg_el,
+            ph_clr=ph_clr,
+            theme_colors=theme_colors,
+            clr_map=clr_map,
+            clr_map_ovr=clr_map_ovr,
+        )
+        return Fill.pattern_fill(prst, fg or "#000000", bg or "#FFFFFF", bg_alpha=bg_alpha)
+
     def _parse_fill(
         self,
         sp_pr: ET.Element | None,
@@ -1341,7 +1433,7 @@ class PptxShapeParserMixin:
         part_path: str = "",
         rel_map: dict[str, Any] | None = None,
     ) -> Fill:
-        """Parse shape fill style (solid, gradient, image, none, group fill)."""
+        """Parse shape fill style (solid, gradient, pattern, image, none, group fill)."""
         if sp_pr is None:
             return Fill.none()
 
@@ -1362,20 +1454,21 @@ class PptxShapeParserMixin:
             )
             return Fill.solid(clr or "#FFFFFF", alpha)
         elif tag == "gradFill":
-            gs_lst = _get_child(sp_pr, "gsLst")
-            stops: list[dict[str, Any]] = []
-            if gs_lst is not None:
-                for gs in _get_children(gs_lst, "gs"):
-                    pos = safe_float(_get_attr(gs, "pos", "0"), 0.0) / 100000.0
-                    clr, alpha = self._extract_color_detail(
-                        gs,
-                        ph_clr=ph_clr,
-                        theme_colors=theme_colors,
-                        clr_map=clr_map,
-                        clr_map_ovr=clr_map_ovr,
-                    )
-                    stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
-            return Fill.gradient(stops)
+            return self._parse_grad_fill_elem(
+                sp_pr,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
+        elif tag == "pattFill":
+            return self._parse_patt_fill_elem(
+                sp_pr,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
 
         if _get_child(sp_pr, "noFill") is not None:
             return Fill.none()
@@ -1399,20 +1492,23 @@ class PptxShapeParserMixin:
 
         grad_fill = _get_child(sp_pr, "gradFill")
         if grad_fill is not None:
-            gs_lst = _get_child(grad_fill, "gsLst")
-            stops = []
-            if gs_lst is not None:
-                for gs in _get_children(gs_lst, "gs"):
-                    pos = safe_float(_get_attr(gs, "pos", "0"), 0.0) / 100000.0
-                    clr, alpha = self._extract_color_detail(
-                        gs,
-                        ph_clr=ph_clr,
-                        theme_colors=theme_colors,
-                        clr_map=clr_map,
-                        clr_map_ovr=clr_map_ovr,
-                    )
-                    stops.append({"p": pos, "c": clr or "#FFFFFF", "a": alpha})
-            return Fill.gradient(stops)
+            return self._parse_grad_fill_elem(
+                grad_fill,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
+
+        patt_fill = _get_child(sp_pr, "pattFill")
+        if patt_fill is not None:
+            return self._parse_patt_fill_elem(
+                patt_fill,
+                ph_clr=ph_clr,
+                theme_colors=theme_colors,
+                clr_map=clr_map,
+                clr_map_ovr=clr_map_ovr,
+            )
 
         blip_fill = _get_child(sp_pr, "blipFill")
         if blip_fill is not None:
@@ -1453,13 +1549,17 @@ class PptxShapeParserMixin:
         elif res.type == "none":
             res.width = 0.75
 
+        cap_val = _get_attr(ln_elem, "cap")
+        if cap_val in ("flat", "rnd", "sq"):
+            res.cap = cap_val
+
         cmpd_val = _get_attr(ln_elem, "cmpd")
         if cmpd_val:
             res.cmpd = cmpd_val
 
         solid_fill = _get_child(ln_elem, "solidFill")
         if solid_fill is not None:
-            clr, _ = self._extract_color_detail(
+            clr, l_alpha = self._extract_color_detail(
                 solid_fill,
                 ph_clr=ph_clr,
                 theme_colors=theme_colors,
@@ -1469,7 +1569,13 @@ class PptxShapeParserMixin:
             )
             if clr:
                 res.color = clr
+                res.alpha = l_alpha
                 res.type = "solid"
+
+        for j_name in ("round", "bevel", "miter"):
+            if _get_child(ln_elem, j_name) is not None:
+                res.join = j_name
+                break
 
         prst_dash = _get_child(ln_elem, "prstDash")
         if prst_dash is not None:
@@ -1522,5 +1628,25 @@ class PptxShapeParserMixin:
 
         blur = emu_to_pt(_get_attr(outer_shdw, "blurRad"), default=3.0)
         dist = emu_to_pt(_get_attr(outer_shdw, "dist"), default=1.0)
-        clr = self._extract_color(outer_shdw) or "#000000"
-        return Shadow(blur=blur, dist=dist, color=clr)
+        dir_raw = _get_attr(outer_shdw, "dir")
+        angle = safe_float(dir_raw, 5400000.0) / 60000.0 if dir_raw is not None else 90.0
+        clr, alpha = self._extract_color_detail(outer_shdw)
+        if not clr:
+            clr = self._extract_color(outer_shdw) or "#000000"
+        return Shadow(blur=blur, dist=dist, alpha=alpha if clr else 0.28, color=clr, angle=angle)
+
+    def _parse_glow(self, sp_pr: ET.Element | None) -> dict[str, Any] | None:
+        """Parse <a:effectLst>/<a:glow>."""
+        if sp_pr is None:
+            return None
+        effect_lst = _get_child(sp_pr, "effectLst")
+        if effect_lst is None:
+            return None
+        glow_el = _get_child(effect_lst, "glow")
+        if glow_el is None:
+            return None
+        rad = emu_to_pt(_get_attr(glow_el, "rad"), default=4.0)
+        clr, alpha = self._extract_color_detail(glow_el)
+        if not clr:
+            clr = self._extract_color(glow_el) or "#FFC000"
+        return {"rad": rad, "color": clr, "alpha": alpha}

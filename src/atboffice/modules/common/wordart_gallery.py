@@ -38,6 +38,8 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.dml_painter import blur_qimage
+from atboffice.ui.styles.luna_2003 import theme_tokens
 
 
 class WarpMode(StrEnum):
@@ -312,24 +314,17 @@ def create_wordart_composite_path(
         for i, line in enumerate(lines):
             line_path = QPainterPath()
             y_baseline = rect.top() + (i + 1) * lh - lh * 0.2
-            if same_height or abs(sp_factor) > 1e-3:
-                cur_x = rect.left()
-                extra_adv = fs * sp_factor * 0.55
-                for ch in line:
-                    gp = _glyph_path(ch, font, cap_h)
-                    gb = gp.boundingRect()
-                    adv = (gb.width() if gb.width() > 0 else fs * 0.35) + fs * 0.08 + extra_adv
-                    line_path.addPath(
-                        QTransform.fromTranslate(cur_x - gb.left(), y_baseline).map(gp)
-                    )
-                    cur_x += max(2.0, adv)
-            else:
-                line_path.addText(QPointF(rect.left(), y_baseline), font, line)
+            cur_x = rect.left()
+            extra_adv = fs * sp_factor * 0.55
+            for ch in line:
+                gp = _glyph_path(ch, font, cap_h)
+                gb = gp.boundingRect()
+                adv = (gb.width() if gb.width() > 0 else fs * 0.35) + fs * 0.08 + extra_adv
+                line_path.addPath(QTransform.fromTranslate(cur_x - gb.left(), y_baseline).map(gp))
+                cur_x += max(2.0, adv)
             b = line_path.boundingRect()
             if b.width() > 0:
-                if align in ("just", "justify") or (
-                    len(lines) == 1 and align == "ctr" and abs(sp_factor) < 1e-3
-                ):
+                if align in ("just", "justify"):
                     sx = w / b.width()
                     t = QTransform()
                     t.translate(rect.left(), 0.0)
@@ -386,7 +381,7 @@ def create_wordart_composite_path(
     if total_len <= 0.0:
         return composite_path
 
-    span_ratio = max(0.35, min(1.0, 0.78 + sp_factor * 0.4))
+    span_ratio = max(0.35, min(1.0, 0.72 + sp_factor * 0.55))
     span_len = total_len * span_ratio
     if align in ("l", "left"):
         start_offset = 0.0
@@ -460,14 +455,37 @@ def render_wordart(
 
     # 1. Shadow
     if style.shadow:
-        painter.save()
-        painter.translate(style.shadow_dx, style.shadow_dy)
         sc = QColor(style.shadow_color)
         sc.setAlphaF(style.shadow_alpha)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(sc))
-        painter.drawPath(path)
-        painter.restore()
+        if style.shadow_blur > 0.0:
+            margin = max(4.0, style.shadow_blur * 2.5)
+            pb = path.boundingRect()
+            target_rect = QRectF(
+                pb.left() + style.shadow_dx - margin,
+                pb.top() + style.shadow_dy - margin,
+                pb.width() + 2.0 * margin,
+                pb.height() + 2.0 * margin,
+            )
+            iw = max(1, int(math.ceil(target_rect.width())))
+            ih = max(1, int(math.ceil(target_rect.height())))
+            shadow_img = QImage(iw, ih, QImage.Format.Format_ARGB32_Premultiplied)
+            shadow_img.fill(Qt.GlobalColor.transparent)
+            sp = QPainter(shadow_img)
+            sp.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            sp.translate(margin - pb.left(), margin - pb.top())
+            sp.setPen(Qt.PenStyle.NoPen)
+            sp.setBrush(QBrush(sc))
+            sp.drawPath(path)
+            sp.end()
+            blurred = blur_qimage(shadow_img, style.shadow_blur)
+            painter.drawImage(target_rect, blurred)
+        else:
+            painter.save()
+            painter.translate(style.shadow_dx, style.shadow_dy)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(sc))
+            painter.drawPath(path)
+            painter.restore()
 
     # 2. Fill brush
     if style.fill_type == "gradient" and len(style.fill_colors) >= 2:
@@ -532,13 +550,14 @@ class WordArtThumbnailWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         r = self.rect().adjusted(1, 1, -1, -1)
 
+        tok = theme_tokens()
         # Background & selection state
         if self.is_selected:
-            painter.setPen(QPen(QColor(49, 106, 197), 2.0))
-            painter.setBrush(QBrush(QColor(221, 235, 247)))
+            painter.setPen(QPen(QColor(tok.press_border), 2.0))
+            painter.setBrush(QBrush(QColor(tok.chk_a)))
         else:
-            painter.setPen(QPen(QColor(180, 180, 180), 1.0))
-            painter.setBrush(QBrush(QColor(255, 255, 255)))
+            painter.setPen(QPen(QColor(tok.tb_border), 1.0))
+            painter.setBrush(QBrush(QColor(tok.tb_a)))
         painter.drawRoundedRect(r, 2.0, 2.0)
 
         # Render WordArt preview
@@ -688,12 +707,12 @@ class WordArtTextDialog(QDialog):
             "Courier New",
             "Comic Sans MS",
         ]
-        # Append available system font families
+        # Append all available system and CJK font families without arbitrary truncation
         sys_fonts = QFontDatabase.families()
         for f in sys_fonts:
             if f not in fonts:
                 fonts.append(f)
-        self.font_combo.addItems(fonts[:30])
+        self.font_combo.addItems(fonts)
         idx = self.font_combo.findText(self._initial_font)
         if idx >= 0:
             self.font_combo.setCurrentIndex(idx)
@@ -877,7 +896,12 @@ def render_wordart_png(spec: dict[str, Any], scale: float = 3.0) -> bytes:
 
     style = WordArtStyle(**spec["style"])
     w_pt, h_pt = wordart_box(spec)
-    pad = 6.0  # room for the shadow offset
+    blur_pad = (style.shadow_blur * 2.5) if (style.shadow and style.shadow_blur > 0.0) else 0.0
+    pad = max(
+        6.0,
+        abs(style.shadow_dx) + blur_pad + 2.0,
+        abs(style.shadow_dy) + blur_pad + 2.0,
+    )
     img = QImage(
         max(1, int((w_pt + 2 * pad) * scale)),
         max(1, int((h_pt + 2 * pad) * scale)),

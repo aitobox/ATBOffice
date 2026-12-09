@@ -84,8 +84,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "lineSpacing_menu": "lineSpacing",
         "draw_order_front": "bringFront",
         "draw_order_back": "sendBack",
-        "draw_group": "group",
-        "draw_ungroup": "ungroup",
         "draw_shadow_style": "shadowStyle",
         "tools_word_count": "wordCount",
         "tools_language": "language",
@@ -338,8 +336,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             drop=True,
                             menu_builder=_menu_from(window, "drawing", tooltip_src="自选图形"),
                         ),
-                        "insertDiagram",
-                        "insertExcel",
+                        "drawLine",
+                        "drawArrow",
+                        "selectObjects",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -406,8 +405,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         "draw_order_front",
                         "draw_order_back",
-                        "draw_group",
-                        "draw_ungroup",
                     ),
                 ),
             ),
@@ -722,6 +719,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 ),
                                 "drawRect",
                                 "drawOval",
+                                "drawLine",
+                                "drawArrow",
+                                "selectObjects",
                                 "textBox",
                             ),
                         ),
@@ -742,11 +742,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="艺术字样式",
+                            launcher="wa_format",
                             items=(
                                 RibbonItemSpec(
                                     cmd="wordartGallery", size="large", label="艺术字库"
                                 ),
                                 "wordartEdit",
+                                "wa_format",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -754,8 +756,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 "draw_order_front",
                                 "draw_order_back",
-                                "draw_group",
-                                "draw_ungroup",
                             ),
                         ),
                     ),

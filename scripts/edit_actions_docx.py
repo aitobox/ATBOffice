@@ -72,7 +72,6 @@ from atboffice.modules.writer.dialogs.table_properties import TablePropertiesDia
 from atboffice.modules.writer.dialogs.tabs_dialog import TabsDialog
 from atboffice.modules.writer.dialogs.tools_dialogs import (
     AutoCorrectDialog,
-    CustomizeDialog,
     HyphenationDialog,
     QuireOptionsDialog,
 )
@@ -969,8 +968,6 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 h.trigger(win, "tools_language")
             with h.patch_dialog(AutoCorrectDialog):
                 h.trigger(win, "autoCorrect")
-            with h.patch_dialog(CustomizeDialog):
-                h.trigger(win, "customize")
             with h.patch_dialog(QuireOptionsDialog):
                 h.trigger(win, "options")
             with h.patch_dialog(
@@ -1031,7 +1028,6 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "thesaurus",
                 "tools_language",
                 "autoCorrect",
-                "customize",
                 "options",
                 "properties",
                 "mmOpenSource",

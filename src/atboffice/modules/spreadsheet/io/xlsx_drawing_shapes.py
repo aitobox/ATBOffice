@@ -19,17 +19,19 @@ from atboffice.drawing.dml import (
     child,
     first_color,
     local_name,
-    parse_cust_geom,
     parse_fill,
+)
+from atboffice.drawing.shape_style import (
+    parse_effect_lst,
+    parse_shape_geometry,
+    resolve_shape_fill,
+    resolve_shape_line,
 )
 from atboffice.modules.spreadsheet.views.object_layer import FloatingObject
 from atboffice.vfs import etree as ET
 
 EMU_PER_PX = 9525
 EMU_PER_PT = 12700
-
-# Office theme line style list (a:lnStyleLst) widths in points, by lnRef idx.
-_THEME_LINE_WIDTHS_PT = {1: 0.75, 2: 2.0, 3: 3.0}
 
 SHAPE_TAGS = ("pic", "sp", "cxnSp", "grpSp", "graphicFrame")
 
@@ -41,6 +43,15 @@ class DrawingContext:
     zip_file: zipfile.ZipFile
     rels: Mapping[str, tuple[str, str]]
     theme: Mapping[str, str]
+    theme_fmt: Mapping[str, list[ET.Element]] | None = None
+
+    def read_rel_bytes(self, r_id: str) -> bytes | None:
+        if not r_id or r_id not in self.rels:
+            return None
+        target = self.rels[r_id][1]
+        if target in self.zip_file.namelist():
+            return self.zip_file.read(target)
+        return None
 
 
 @dataclass
@@ -139,9 +150,15 @@ def _apply_fill(obj: FloatingObject, fill: DmlFill | None) -> None:
     if fill.kind == "gradient":
         obj.gradient_stops = list(fill.stops)
         obj.gradient_angle = fill.angle
+        obj.gradient_type = fill.grad_type or "lin"
+        obj.gradient_fill_to_rect = fill.fill_to_rect
     elif fill.kind == "pattern":
         obj.pattern = fill.pattern
         obj.pattern_bg = fill.bg_color
+        obj.pattern_bg_alpha = fill.bg_alpha
+    elif fill.kind == "blip":
+        obj.image_data = fill.image_bytes
+        obj.blip_tile = fill.blip_tile
 
 
 def parse_shape_element(
@@ -161,7 +178,9 @@ def parse_shape_element(
 def _parse_group(el: ET.Element, ctx: DrawingContext, group_fill: DmlFill | None) -> FloatingObject:
     obj_id, name, _ = _nv_props(el, "Group")
     grp_pr = child(el, "grpSpPr")
-    own_fill = parse_fill(grp_pr, ctx.theme, group_fill) or group_fill
+    own_fill = (
+        parse_fill(grp_pr, ctx.theme, group_fill, media_resolver=ctx.read_rel_bytes) or group_fill
+    )
     xf = element_xfrm(el) or Xfrm()
     ch_x, ch_y = (xf.ch_x, xf.ch_y) if xf.ch_cx and xf.ch_cy else (xf.x, xf.y)
     ch_cx, ch_cy = (xf.ch_cx, xf.ch_cy) if xf.ch_cx and xf.ch_cy else (xf.cx, xf.cy)
@@ -235,33 +254,22 @@ def _apply_line(
     ctx: DrawingContext,
 ) -> None:
     """Resolve outline from ``a:ln`` with ``lnRef`` style fallback; default is no line."""
-    ln = child(sp_pr, "ln")
-    ln_idx, ln_ref = _style_ref(style, "lnRef")
-    ref_color = first_color(ln_ref, ctx.theme) if ln_idx > 0 else None
-
-    visible = ref_color is not None
-    color = ref_color[0] if ref_color else obj.line_color
-    width_pt = _THEME_LINE_WIDTHS_PT.get(ln_idx, 0.75)
-
-    if ln is not None:
-        w = _int_attr(ln, "w")
-        if w > 0:
-            width_pt = w / EMU_PER_PT
-        for c in ln:
-            name = local_name(c.tag)
-            if name == "noFill":
-                visible = False
-            elif name == "solidFill":
-                res = first_color(c, ctx.theme)
-                if res is not None:
-                    color, visible = res[0], True
-            elif name in ("headEnd", "tailEnd"):
-                end_type = c.get("type", "none")
-                if end_type and end_type != "none":
-                    setattr(obj, "head_end" if name == "headEnd" else "tail_end", end_type)
-    obj.line_visible = visible
-    obj.line_color = color
-    obj.line_width = max(0.5, width_pt)
+    line = resolve_shape_line(sp_pr, style, ctx.theme, theme_fmt=ctx.theme_fmt)
+    obj.line_visible = line.visible
+    obj.line_color = line.color if line.visible else obj.line_color
+    obj.line_alpha = line.alpha
+    obj.line_width = max(0.5, line.width)
+    obj.line_dash = line.dash
+    obj.line_custom_dash = list(line.custom_dash) if line.custom_dash else None
+    obj.line_cap = line.cap
+    obj.line_join = line.join
+    obj.line_cmpd = line.cmpd
+    if line.head:
+        obj.head_end = line.head.get("type", "")
+        obj.head_end_spec = dict(line.head)
+    if line.tail:
+        obj.tail_end = line.tail.get("type", "")
+        obj.tail_end_spec = dict(line.tail)
 
 
 def _parse_text(
@@ -318,35 +326,31 @@ def _parse_sp(
     sp_pr = child(el, "spPr")
     style = child(el, "style")
 
-    geometry, adj, custom = "rect", {}, None
-    prst = child(sp_pr, "prstGeom")
-    cust = child(sp_pr, "custGeom")
-    if prst is not None:
-        geometry = prst.get("prst", "rect") or "rect"
-        for gd in child(prst, "avLst") if child(prst, "avLst") is not None else []:
-            fmla = (gd.get("fmla") or "").split()
-            if len(fmla) == 2 and fmla[0] == "val":
-                try:
-                    adj[gd.get("name", "adj")] = float(fmla[1])
-                except ValueError:
-                    pass
-    elif cust is not None:
-        custom = parse_cust_geom(cust)
-        geometry = "custom" if custom else "rect"
+    geometry, adj, custom = parse_shape_geometry(sp_pr)
 
     obj = FloatingObject(id=obj_id, name=name, geometry=geometry, geometry_adj=adj)
     obj.custom_path = custom
 
-    # Fill: explicit spPr fill, else the style's fillRef (idx 0 = no fill).
-    fill = parse_fill(sp_pr, ctx.theme, group_fill)
-    if fill is None:
-        fill_idx, fill_ref = _style_ref(style, "fillRef")
-        res = first_color(fill_ref, ctx.theme) if fill_idx > 0 else None
-        fill = DmlFill(kind="solid", color=res[0], alpha=res[1]) if res else None
+    # Fill: explicit spPr fill, else the style's fillRef + theme fillStyleLst (idx 0 = no fill).
     if connector:
-        fill = None
+        fill: DmlFill | None = None
+    else:
+        fill = resolve_shape_fill(
+            sp_pr,
+            style,
+            ctx.theme,
+            group_fill=group_fill,
+            media_resolver=ctx.read_rel_bytes,
+            theme_fmt=ctx.theme_fmt,
+        )
     _apply_fill(obj, fill)
     _apply_line(obj, sp_pr, style, ctx)
+    eff = parse_effect_lst(sp_pr, ctx.theme, style=style, theme_fmt=ctx.theme_fmt)
+    if eff is not None:
+        if eff.outer_shadow is not None:
+            obj.shadow = dict(eff.outer_shadow)
+        if eff.glow is not None:
+            obj.glow = dict(eff.glow)
 
     xf = element_xfrm(el)
     if xf is not None:
@@ -381,15 +385,45 @@ _SIGNATURE_ATTRS = (
     "fill_color",
     "fill_alpha",
     "fill_type",
+    "gradient_stops",
+    "gradient_angle",
+    "gradient_type",
+    "gradient_fill_to_rect",
+    "pattern",
+    "pattern_bg",
+    "pattern_bg_alpha",
+    "blip_tile",
     "line_color",
+    "line_alpha",
     "line_width",
     "line_visible",
+    "line_dash",
+    "line_custom_dash",
+    "line_cap",
+    "line_join",
+    "line_cmpd",
+    "head_end",
+    "tail_end",
+    "head_end_spec",
+    "tail_end_spec",
+    "shadow",
+    "glow",
     "geometry",
+    "geometry_adj",
+    "custom_path",
     "flip_h",
     "flip_v",
     "rotation",
     "z_index",
 )
+
+
+def _freeze(v: object) -> object:
+    if isinstance(v, dict):
+        return tuple(sorted((str(k), _freeze(val)) for k, val in v.items()))
+    if isinstance(v, (list, tuple)):
+        return tuple(_freeze(item) for item in v)
+    return v
 
 
 def drawings_signature(drawings: list[FloatingObject] | None) -> tuple:
@@ -406,7 +440,7 @@ def drawings_signature(drawings: list[FloatingObject] | None) -> tuple:
             v = getattr(obj, attr, None)
             if hasattr(v, "__dataclass_fields__"):
                 v = tuple(getattr(v, f) for f in v.__dataclass_fields__)
-            values.append(v)
+            values.append(_freeze(v))
         data = getattr(obj, "image_data", None)
         values.append(hash(data) if data else None)
         values.append(drawings_signature(getattr(obj, "children", None)))

@@ -215,6 +215,31 @@ def _paint_margin_guides(
     painter.restore()
 
 
+def _selected_page_indices(
+    printer: QPrinter,
+    pages: list[PrintPage],
+    *,
+    active_cell: tuple[int, int] | None = None,
+    start_global_page: int = 1,
+) -> list[int]:
+    """Return 0-based page indices in ``pages`` allowed by ``printer.printRange()``."""
+    pr = printer.printRange()
+    if pr == QPrinter.PrintRange.CurrentPage:
+        if not pages:
+            return []
+        if active_cell is not None:
+            ar, ac = active_cell
+            for i, page in enumerate(pages):
+                if page.rows[0] <= ar <= page.rows[1] and page.cols[0] <= ac <= page.cols[1]:
+                    return [i]
+        return [0]
+    if pr == QPrinter.PrintRange.PageRange:
+        from_p = printer.fromPage() or 1
+        to_p = printer.toPage() or 10**9
+        return [i for i in range(len(pages)) if from_p <= (start_global_page + i) <= to_p]
+    return list(range(len(pages)))
+
+
 def render_sheet(
     printer: QPrinter,
     grid: Any,
@@ -225,14 +250,24 @@ def render_sheet(
     show_margins: bool = False,
     painter: QPainter | None = None,
     first_on_new_page: bool = True,
+    active_cell: tuple[int, int] | None = None,
+    start_global_page: int = 1,
 ) -> PrintLayout:
-    """Paint every page of ``sheet``; returns the computed layout.
+    """Paint pages of ``sheet`` matching ``printer.printRange()``; returns layout.
 
     ``show_margins`` draws the Print Preview margin guides (never used for real output).
     With ``painter`` the sheet continues a job already started (Print Entire
     Workbook): it starts on a new page and the painter is left open.
     """
     layout = paginate(sheet, setup)
+    indices = _selected_page_indices(
+        printer,
+        layout.pages,
+        active_cell=active_cell,
+        start_global_page=start_global_page,
+    )
+    if not indices:
+        return layout
     page_w, page_h = setup.paper_size()
     m = setup.margins
     first_no = setup.first_page_number or 1
@@ -243,8 +278,9 @@ def render_sheet(
         painter = begin_points_painter(printer)
     assert painter is not None
     try:
-        for i, page in enumerate(layout.pages):
-            if i or (not own and first_on_new_page):
+        for seq_idx, i in enumerate(indices):
+            page = layout.pages[i]
+            if seq_idx > 0 or (not own and first_on_new_page):
                 new_page(printer, page_w, page_h)
             bw, bh = block_size(sheet.geometry, page, layout.scale, setup.headings)
             avail_w = page_w - m["left"] - m["right"]

@@ -21,31 +21,27 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
-    QPolygonF,
 )
 
+from atboffice.drawing.dml_painter import (
+    build_dml_pen,
+    build_gradient_brush,
+    dml_color,
+    paint_blurred_path_effect,
+    paint_dml_arrow_heads,
+    paint_dml_fill,
+    stroke_dml_path,
+)
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
 )
 from atboffice.modules.writer.models.document import Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
-
-OPEN_GEOMETRIES = frozenset(
-    {"line", "straightConnector1", "arc", "bentConnector3", "curvedConnector3"}
-)
-
-_DASH_STYLES = {
-    "solid": Qt.PenStyle.SolidLine,
-    "dot": Qt.PenStyle.DotLine,
-    "dash": Qt.PenStyle.DashLine,
-    "dashDot": Qt.PenStyle.DashDotLine,
-    "dashDotDot": Qt.PenStyle.DashDotDotLine,
-}
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
 LinePainter = Callable[[QPainter, QPointF, Any, float, float], None]
@@ -108,11 +104,7 @@ def shape_view(item: Any) -> ShapeItem:
 
 
 def _color(hex_color: str, alpha: float = 1.0) -> QColor:
-    col = QColor(hex_color or "#000000")
-    if not col.isValid():
-        col = QColor("#000000")
-    col.setAlphaF(max(0.0, min(1.0, alpha)))
-    return col
+    return dml_color(hex_color, alpha)
 
 
 def fill_brush(fill: Any, rect: QRectF) -> QBrush:
@@ -121,28 +113,34 @@ def fill_brush(fill: Any, rect: QRectF) -> QBrush:
     if kind == "none":
         return QBrush(Qt.BrushStyle.NoBrush)
     if kind == "gradient" and getattr(fill, "stops", None):
-        rad = math.radians(float(fill.angle))
-        dx, dy = math.cos(rad), math.sin(rad)
-        half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2.0
-        c = rect.center()
-        grad = QLinearGradient(
-            QPointF(c.x() - dx * half, c.y() - dy * half),
-            QPointF(c.x() + dx * half, c.y() + dy * half),
+        return build_gradient_brush(
+            fill.stops,
+            rect,
+            angle=getattr(fill, "angle", 90.0),
+            grad_type=getattr(fill, "grad_type", "lin") or "lin",
+            fill_to_rect=getattr(fill, "fill_to_rect", None),
         )
-        for pos, col, alpha in fill.stops:
-            grad.setColorAt(max(0.0, min(1.0, pos)), _color(col, alpha))
-        return QBrush(grad)
-    return QBrush(_color(fill.color, getattr(fill, "alpha", 1.0)))
+    if kind == "pattern":
+        from atboffice.modules.spreadsheet.dialogs.pattern_defs import create_pattern_brush
+
+        fg = _color(getattr(fill, "color", "#000000"), getattr(fill, "alpha", 1.0))
+        bg = _color(getattr(fill, "bg_color", "#FFFFFF"), getattr(fill, "bg_alpha", 1.0))
+        return create_pattern_brush(getattr(fill, "pattern", "pct50") or "pct50", fg, bg)
+    return QBrush(_color(getattr(fill, "color", "#000000"), getattr(fill, "alpha", 1.0)))
 
 
 def outline_pen(line: Any, scale: float) -> QPen:
     """Pen for a ``DmlLine``; ``NoPen`` when the outline is hidden."""
     if line is None or not getattr(line, "visible", False):
         return QPen(Qt.PenStyle.NoPen)
-    pen = QPen(_color(line.color, line.alpha), max(0.5, float(line.width)) * scale)
-    pen.setStyle(_DASH_STYLES.get(getattr(line, "dash", "solid"), Qt.PenStyle.SolidLine))
-    pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
-    return pen
+    return build_dml_pen(
+        _color(line.color, line.alpha),
+        max(0.5, float(line.width)) * scale,
+        dash=getattr(line, "dash", "solid"),
+        custom_dash=getattr(line, "custom_dash", None),
+        cap=getattr(line, "cap", "flat"),
+        join=getattr(line, "join", "miter"),
+    )
 
 
 # Container width used to measure text that must not wrap (bodyPr wrap="none").
@@ -343,63 +341,71 @@ def _paint_geometry(painter: QPainter, shape: ShapeItem, rect: QRectF, scale: fl
     if shape.flip_h or shape.flip_v:
         path = flip_transform(w, h, shape.flip_h, shape.flip_v).map(path)
     path.translate(rect.left(), rect.top())
-    _paint_shadow(painter, shape, path, scale)
-    if shape.geometry not in OPEN_GEOMETRIES:
-        brush = fill_brush(shape.fill, rect)
-        if brush.style() != Qt.BrushStyle.NoBrush:
-            painter.fillPath(path, brush)
+    is_open = shape.geometry in OPEN_GEOMETRIES
     pen = outline_pen(shape.line, scale)
+    _paint_shadow(painter, shape, path, scale, is_open=is_open, pen=pen)
+    if not is_open:
+        paint_dml_fill(painter, path, rect, shape.fill)
     if pen.style() != Qt.PenStyle.NoPen:
-        painter.strokePath(path, pen)
+        stroke_dml_path(painter, path, pen, cmpd=getattr(shape.line, "cmpd", "sng") or "sng")
         _paint_arrow_heads(painter, shape, path, pen)
 
 
-def _paint_shadow(painter: QPainter, shape: ShapeItem, path: QPainterPath, scale: float) -> None:
-    """Offset drop shadow (``a:outerShdw``) under the shape outline."""
+def _paint_shadow(
+    painter: QPainter,
+    shape: ShapeItem,
+    path: QPainterPath,
+    scale: float,
+    *,
+    is_open: bool = False,
+    pen: QPen | None = None,
+) -> None:
+    """Drop shadow (``a:outerShdw``) and glow (``a:glow``) under the shape outline."""
     from atboffice.modules.writer.views.picture_effects import shadow_spec
 
+    pen_w = pen.widthF() if (pen is not None and pen.style() != Qt.PenStyle.NoPen) else 1.0
     spec = shadow_spec(shape)
-    if spec is None:
-        return
-    rad = math.radians(float(spec["angle"]))
-    dist = float(spec["dist"]) * scale
-    color = _color(str(spec["color"]), float(spec["alpha"]))
-    shadow = path.translated(dist * math.cos(rad), dist * math.sin(rad))
-    if shape.geometry in OPEN_GEOMETRIES:
-        pen = outline_pen(shape.line, scale)
-        pen.setColor(color)
-        painter.strokePath(shadow, pen)
-    else:
-        painter.fillPath(shadow, QBrush(color))
+    if spec is not None:
+        rad = math.radians(float(spec["angle"]))
+        dist = float(spec["dist"]) * scale
+        blur = float(spec.get("blur", 0.0)) * scale
+        color = _color(str(spec["color"]), float(spec["alpha"]))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            color,
+            blur,
+            offset_x=dist * math.cos(rad),
+            offset_y=dist * math.sin(rad),
+            is_open=is_open,
+            pen_width_px=pen_w,
+        )
+
+    raw = getattr(shape, "raw_data", None)
+    glow = raw.get("glow") if isinstance(raw, dict) else None
+    if isinstance(glow, dict):
+        g_rad = float(glow.get("rad", 4.0)) * scale
+        g_col = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            g_col,
+            g_rad,
+            is_open=is_open,
+            pen_width_px=pen_w,
+            expand_px=max(1.0, g_rad * 0.5),
+        )
 
 
 def _paint_arrow_heads(painter: QPainter, shape: ShapeItem, path: QPainterPath, pen: QPen) -> None:
     """Filled arrow heads at the ends of an open path (``a:headEnd`` / ``a:tailEnd``)."""
     line = shape.line
-    count = path.elementCount()
-    if line is None or count < 2:
+    if line is None:
         return
-    first, second = path.elementAt(0), path.elementAt(1)
-    last, before = path.elementAt(count - 1), path.elementAt(count - 2)
-    size = max(6.0, pen.widthF() * 3.0)
-    for end, tip, base in (
-        (getattr(line, "head", None), first, second),
-        (getattr(line, "tail", None), last, before),
-    ):
-        if not isinstance(end, dict) or end.get("type", "none") == "none":
-            continue
-        ang = math.atan2(tip.y - base.y, tip.x - base.x)
-        tip_pt = QPointF(tip.x, tip.y)
-        wing = math.radians(25.0)
-        arrow = QPolygonF(
-            [
-                tip_pt,
-                QPointF(tip.x - size * math.cos(ang - wing), tip.y - size * math.sin(ang - wing)),
-                QPointF(tip.x - size * math.cos(ang + wing), tip.y - size * math.sin(ang + wing)),
-            ]
-        )
-        painter.save()
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(pen.color())
-        painter.drawPolygon(arrow)
-        painter.restore()
+    paint_dml_arrow_heads(
+        painter,
+        path,
+        pen,
+        getattr(line, "head", None),
+        getattr(line, "tail", None),
+    )

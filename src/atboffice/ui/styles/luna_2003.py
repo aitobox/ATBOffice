@@ -877,11 +877,22 @@ _TYPE_SCALE_DEFAULT: Final[dict[str, tuple[float, bool]]] = {
 }
 
 
+def _current_ui_scale_factor() -> float:
+    """Return configured UI scale multiplier from AppSettings (default 1.0)."""
+    try:
+        from atboffice.core.settings import AppSettings
+
+        return AppSettings.get_instance().get_ui_scale_factor()
+    except Exception:
+        return 1.0
+
+
 def ui_font(point_size: float = UI_FONT_POINT_SIZE, *, bold: bool = False) -> QFont:
-    """The one interface font of the suite, at ``point_size``."""
+    """The one interface font of the suite, scaled by ``view/ui_scale``."""
+    scale = _current_ui_scale_factor()
     font = QFont()
     font.setFamilies(list(UI_FONT_FAMILIES))
-    font.setPointSizeF(point_size)
+    font.setPointSizeF(round(point_size * scale, 2))
     font.setBold(bold)
     return font
 

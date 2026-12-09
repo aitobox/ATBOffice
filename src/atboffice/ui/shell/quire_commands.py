@@ -74,17 +74,8 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "draw_shadow_style",
 )
 
-# Commands of floating-object toolbars (Picture, Drawing, WordArt, wrapping) that are
-# not wired to canvas selection yet, so they stay disabled with OBJECT_REASON.
-OBJECT_COMMANDS: tuple[str, ...] = (
-    "draw_group",
-    "draw_ungroup",
-    "selectObjects",
-    "insertDiagram",
-    "insertExcel",
-    "permission",
-    "sendMail",
-)
+# Commands previously disabled when unhandled; dead stubs have been removed from UI (#547).
+OBJECT_COMMANDS: tuple[str, ...] = ()
 OBJECT_REASON = "请先在文档中选择图片或图形对象"
 
 # Drop-down containers and empty-history placeholders: they open a menu, never a command.
@@ -574,7 +565,6 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
     reg.set_handler("rev_show_comments", lambda: cmds.toggle_show("show_comments"))
     reg.set_handler("rev_show_ins_del", lambda: cmds.toggle_show("show_ins_del"))
     reg.set_handler("rev_show_formatting", lambda: cmds.toggle_show("show_formatting_changes"))
-    reg.set_handler("rev_show_ink", lambda: None)
     reg.set_handler("prevChange", lambda: cmds.goto_change(-1))
     reg.set_handler("nextChange", lambda: cmds.goto_change(1))
 
@@ -724,15 +714,38 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
             spec.disabled_reason = safe_tr(OBJECT_REASON)
         reg.set_enabled(aid, has_float)
 
-    # Containers open menus; object toolbars wait for a selected object (#447).
+    # Containers open menus (#447).
     for aid in CONTAINER_COMMANDS:
         if reg.has_action(aid):
             reg.register_whitelist_action(aid, kind="setMenu", reason=safe_tr("打开下拉菜单"))
-    for aid in OBJECT_COMMANDS:
-        spec = reg.get_spec(aid)
-        if spec is not None and spec.handler is None:
-            spec.disabled_reason = safe_tr(OBJECT_REASON)
-            reg.set_enabled(aid, False)
+
+    def _select_objects() -> None:
+        if getattr(canvas, "table_tool", None) is not None:
+            canvas.set_table_tool(None)
+        pages = getattr(getattr(canvas, "pagination", None), "pages", ()) or ()
+        floats = [
+            (p_idx, fb.item)
+            for p_idx, pg in enumerate(pages)
+            for fb in getattr(pg, "float_boxes", ())
+        ]
+        cur = canvas.selected_float() if hasattr(canvas, "selected_float") else None
+        if floats:
+            next_idx = 0
+            if cur is not None:
+                for i, (_pi, it) in enumerate(floats):
+                    if it is cur:
+                        next_idx = (i + 1) % len(floats)
+                        break
+            p_idx, target = floats[next_idx]
+            canvas.select_float(p_idx, target)
+            canvas.viewport().update()
+            window.show_status_message(safe_tr("已选择图形对象"))
+        else:
+            if hasattr(canvas, "select_float"):
+                canvas.select_float(None, None)
+            window.show_status_message(safe_tr("请先在文档中选择或插入图形对象"))
+
+    reg.set_handler("selectObjects", _select_objects)
 
     # Drawing toolbar colour pickers (#514)
     from atboffice.ui.components.color_picker import ColorPickerButton

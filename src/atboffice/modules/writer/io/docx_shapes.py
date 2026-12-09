@@ -15,10 +15,18 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from atboffice.drawing.dml import DmlFill, child, local_name, parse_fill, theme_map
+from atboffice.drawing.dml import (
+    DmlFill,
+    MediaResolver,
+    child,
+    local_name,
+    parse_fill,
+    theme_map,
+)
 from atboffice.drawing.shape_style import (
     DmlLine,
     font_ref_color,
+    parse_effect_lst,
     parse_shape_geometry,
     resolve_shape_fill,
     resolve_shape_line,
@@ -43,6 +51,14 @@ def load_theme_colors(theme_xml: bytes | None) -> dict[str, str]:
 
     parsed = parse_theme_xml(theme_xml or b"")
     return theme_map(parsed.get("colors"))
+
+
+def load_theme_fmt(theme_xml: bytes | None) -> dict[str, list[ET.Element]]:
+    """Theme ``fmtScheme`` element lists (``fills``, ``bgFills``, ``lines``, ``effects``)."""
+    from atboffice.modules.spreadsheet.models.color_utils import parse_theme_xml
+
+    parsed = parse_theme_xml(theme_xml or b"")
+    return parsed.get("fmt_scheme") or {"fills": [], "bgFills": [], "lines": [], "effects": []}
 
 
 @dataclass
@@ -135,6 +151,8 @@ def parse_wsp(
     theme: Mapping[str, str],
     collect: CollectBlocks,
     group_fill: DmlFill | None = None,
+    media_resolver: MediaResolver | None = None,
+    theme_fmt: Mapping[str, list[ET.Element]] | None = None,
 ) -> ShapeItem:
     """Parse a ``wps:wsp`` into a :class:`ShapeItem` sized ``width`` x ``height`` points."""
     sp_pr = child(wsp, "spPr")
@@ -144,6 +162,15 @@ def parse_wsp(
     body_pr = child(wsp, "bodyPr")
     c_nv_pr = child(wsp, "cNvPr")
     text_dir = (body_pr.get("vert", "horz") if body_pr is not None else "horz") or "horz"
+    eff = parse_effect_lst(sp_pr, theme, style=style, theme_fmt=theme_fmt)
+    raw_data: dict[str, Any] = {}
+    if eff is not None:
+        if eff.outer_shadow is not None:
+            raw_data["shadow"] = eff.outer_shadow
+        if eff.glow is not None:
+            raw_data["glow"] = eff.glow
+        if eff.inner_shadow is not None:
+            raw_data["inner_shadow"] = eff.inner_shadow
     return ShapeItem(
         name=(c_nv_pr.get("name", "") if c_nv_pr is not None else ""),
         width=width,
@@ -152,8 +179,15 @@ def parse_wsp(
         geometry=geom,
         adjustments=adj,
         custom_path=custom,
-        fill=resolve_shape_fill(sp_pr, style, theme, group_fill),
-        line=resolve_shape_line(sp_pr, style, theme),
+        fill=resolve_shape_fill(
+            sp_pr,
+            style,
+            theme,
+            group_fill,
+            media_resolver=media_resolver,
+            theme_fmt=theme_fmt,
+        ),
+        line=resolve_shape_line(sp_pr, style, theme, theme_fmt=theme_fmt),
         flip_h=bool(xf and xf.flip_h),
         flip_v=bool(xf and xf.flip_v),
         story=_text_story(child(wsp, "txbx"), collect),
@@ -164,6 +198,7 @@ def parse_wsp(
         autofit=_body_autofit(body_pr),
         text_dir=text_dir,
         chain=_parse_wsp_chain(wsp),
+        raw_data=raw_data,
     )
 
 
@@ -205,6 +240,8 @@ def parse_group(
     collect: CollectBlocks,
     resolve: ResolveBlip,
     group_fill: DmlFill | None = None,
+    media_resolver: MediaResolver | None = None,
+    theme_fmt: Mapping[str, list[ET.Element]] | None = None,
 ) -> ShapeItem:
     """Parse ``wpg:wgp`` / ``wpg:grpSp`` / ``wpc:wpc`` into a group :class:`ShapeItem`.
 
@@ -213,7 +250,7 @@ def parse_group(
     """
     grp_sp_pr = child(grp, "grpSpPr")
     xf = parse_xfrm(grp_sp_pr)
-    own_fill = parse_fill(grp_sp_pr, theme, group_fill)
+    own_fill = parse_fill(grp_sp_pr, theme, group_fill, media_resolver=media_resolver)
     fill_ctx = own_fill if own_fill is not None else group_fill
     ch_x = xf.ch_x if xf else 0.0
     ch_y = xf.ch_y if xf else 0.0
@@ -231,7 +268,7 @@ def parse_group(
     )
     if local_name(grp.tag) == "wpc":
         bg = child(grp, "bg")
-        bg_fill = parse_fill(bg, theme) if bg is not None else None
+        bg_fill = parse_fill(bg, theme, media_resolver=media_resolver) if bg is not None else None
         if bg_fill is not None:
             group.fill = bg_fill
 
@@ -245,11 +282,30 @@ def parse_group(
             continue
         cw, chh = cx.w * sx, cx.h * sy
         if name in ("grpSp", "wgp"):
-            item = parse_group(c, cw, chh, theme, collect, resolve, fill_ctx)
+            item = parse_group(
+                c,
+                cw,
+                chh,
+                theme,
+                collect,
+                resolve,
+                fill_ctx,
+                media_resolver=media_resolver,
+                theme_fmt=theme_fmt,
+            )
         elif name == "pic":
             item = _parse_pic_child(c, cw, chh, resolve)
         else:
-            item = parse_wsp(c, cw, chh, theme, collect, fill_ctx)
+            item = parse_wsp(
+                c,
+                cw,
+                chh,
+                theme,
+                collect,
+                fill_ctx,
+                media_resolver=media_resolver,
+                theme_fmt=theme_fmt,
+            )
             if name == "cxnSp":
                 item.fill = DmlFill(kind="none")
         group.children.append(ShapeChild(item=item, x=(cx.x - ch_x) * sx, y=(cx.y - ch_y) * sy))

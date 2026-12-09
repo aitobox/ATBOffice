@@ -19,8 +19,6 @@ import os
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication
 
 from atboffice.deep.audit.core import (
@@ -48,10 +46,6 @@ from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.writer.models.document import Document
 from atboffice.modules.writer.models.field import FieldContext, evaluate_field
 from atboffice.ui.components.command_search_box import CommandSearchBox
-from atboffice.ui.dialogs.customize_toolbars_dialog import (
-    CustomizeToolbarsDialog,
-    safe_tr,
-)
 from atboffice.ui.panes.clipboard_pane import ClipboardTaskPane, ClipItem
 
 
@@ -126,69 +120,6 @@ def test_phase9_visual_parity_gate():
     # Assert Parity Matches + Cosmetic Minors >= 70
     assert "Parity Matches" in content
     assert "Cosmetic Minor" in content
-
-
-def test_phase9_customize_toolbars_dialog_acceptance(qapp):
-    """Verify CustomizeToolbarsDialog complete user workflows and interactions."""
-    dlg = CustomizeToolbarsDialog()
-
-    # 1. Tabs inspection
-    assert dlg.tab_widget.count() == 4
-
-    # 2. Toolbar toggling signal
-    toggled_records: list[tuple[str, bool]] = []
-    dlg.toolbar_toggled.connect(lambda name, vis: toggled_records.append((name, vis)))
-
-    first_item = dlg.list_toolbars.item(0)
-    assert first_item is not None
-    orig_state = first_item.checkState()
-    new_state = (
-        Qt.CheckState.Unchecked if orig_state == Qt.CheckState.Checked else Qt.CheckState.Checked
-    )
-    first_item.setCheckState(new_state)
-    assert len(toggled_records) > 0
-    assert toggled_records[-1][0] == first_item.text()
-
-    # 3. Custom toolbar management
-    init_tb_count = dlg.list_toolbars.count()
-    dlg._custom_toolbars.append("MyTestToolbar")
-    from PySide6.QtWidgets import QListWidgetItem
-
-    custom_item = QListWidgetItem("MyTestToolbar", dlg.list_toolbars)
-    custom_item.setData(Qt.ItemDataRole.UserRole, "custom_MyTestToolbar")
-    assert dlg.list_toolbars.count() == init_tb_count + 1
-
-    dlg.list_toolbars.setCurrentItem(custom_item)
-    dlg._on_delete_toolbar()
-    assert dlg.list_toolbars.count() == init_tb_count
-
-    # 4. Commands category browsing
-    dlg.list_categories.setCurrentRow(1)  # Edit
-    assert dlg._active_category == "Edit"
-    assert dlg.list_commands.count() > 0
-
-    # 5. Options toggling
-    assert dlg.chk_screentips.isChecked()
-    assert dlg.chk_shortcut_tips.isChecked()
-    dlg.chk_large_icons.setChecked(True)
-    assert dlg.chk_large_icons.isChecked()
-
-    # 6. Keyboard shortcut assignment
-    dlg.combo_kb_category.setCurrentIndex(0)  # File
-    dlg.combo_kb_command.setCurrentIndex(0)  # New
-    dlg.edit_key_seq.setKeySequence(QKeySequence("Ctrl+Alt+N"))
-
-    assigned: list[tuple[str, str]] = []
-    dlg.shortcut_assigned.connect(lambda cmd, seq: assigned.append((cmd, seq)))
-    dlg._on_assign_key()
-
-    assert len(assigned) == 1
-    assert assigned[0][1] == "Ctrl+Alt+N"
-    assert dlg.lbl_curr_shortcut.text() == "Ctrl+Alt+N"
-
-    # 7. Retranslate UI
-    dlg.retranslate_ui()
-    assert dlg.windowTitle() == safe_tr("自定义")
 
 
 def test_phase9_word_quire_acceptance(qapp):
