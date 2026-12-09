@@ -478,14 +478,26 @@ def paint_fill_rect(
         if len(stops) < 2:
             stops = [{"p": 0.0, "c": "#FFFFFF", "a": 1.0}, {"p": 1.0, "c": "#3366CC", "a": 1.0}]
 
-        # Radial Gradient (Circle / Center)
-        if fill.path == "circle":
-            center = rect.center()
-            radius = max(rect.width(), rect.height()) / 1.414
+        # Radial / Rect / Shape Gradient
+        if fill.path in ("circle", "rect", "shape"):
+            ftr = getattr(fill, "fill_to_rect", None)
+            if ftr is not None:
+                left, top, right, bottom = ftr
+                fx = (left + (1.0 - right)) * 0.5
+                fy = (top + (1.0 - bottom)) * 0.5
+                center = QPointF(rect.left() + rect.width() * fx, rect.top() + rect.height() * fy)
+                corners = (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight())
+                radius = max(
+                    1.0,
+                    max(math.hypot(pt.x() - center.x(), pt.y() - center.y()) for pt in corners),
+                )
+            elif fill.path == "rect":
+                center = rect.topLeft()
+                radius = math.hypot(rect.width(), rect.height())
+            else:
+                center = rect.center()
+                radius = max(rect.width(), rect.height()) / 1.414
             gradient: QLinearGradient | QRadialGradient = QRadialGradient(center, radius)
-        # Radial Gradient (Corner / Rect)
-        elif fill.path == "rect":
-            gradient = QRadialGradient(rect.topLeft(), math.hypot(rect.width(), rect.height()))
         # Linear Gradient
         else:
             ang = (fill.angle % 360 + 360) % 360
@@ -528,6 +540,8 @@ def paint_fill_rect(
         prst = fill.pattern or "pct50"
         fg_col = resolve_fill_color(fill.fg or "#000000", design)
         bg_col = resolve_fill_color(fill.bg or "#FFFFFF", design)
+        bg_alpha = max(0.0, min(1.0, float(getattr(fill, "bg_alpha", 1.0))))
+        bg_col.setAlphaF(bg_alpha)
         brush = create_pattern_brush(prst, fg_col, bg_col)
         painter.fillRect(rect, brush)
         return

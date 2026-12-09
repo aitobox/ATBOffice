@@ -22,10 +22,12 @@ class Fill:
     alpha: float = 1.0
     stops: list[dict[str, Any]] = field(default_factory=list)  # [{"p": 0.0, "c": "#FFF", "a": 1.0}]
     angle: float = 90.0
-    path: str = "lin"  # "lin", "circle"
+    path: str = "lin"  # "lin", "circle", "rect", "shape"
+    fill_to_rect: tuple[float, float, float, float] | None = None
     pattern: str = ""
     fg: str = ""
     bg: str = ""
+    bg_alpha: float = 1.0
     image_path: str = ""
     tile: bool = False
     image_bytes: bytes | None = field(default=None, repr=False, compare=False)
@@ -39,12 +41,18 @@ class Fill:
         return cls(type="solid", color=color, alpha=alpha)
 
     @classmethod
-    def gradient(cls, stops: list[dict[str, Any]], angle: float = 90.0, path: str = "lin") -> Fill:
-        return cls(type="grad", stops=stops, angle=angle, path=path)
+    def gradient(
+        cls,
+        stops: list[dict[str, Any]],
+        angle: float = 90.0,
+        path: str = "lin",
+        fill_to_rect: tuple[float, float, float, float] | None = None,
+    ) -> Fill:
+        return cls(type="grad", stops=stops, angle=angle, path=path, fill_to_rect=fill_to_rect)
 
     @classmethod
-    def pattern_fill(cls, prst: str, fg: str, bg: str) -> Fill:
-        return cls(type="patt", pattern=prst, fg=fg, bg=bg)
+    def pattern_fill(cls, prst: str, fg: str, bg: str, bg_alpha: float = 1.0) -> Fill:
+        return cls(type="patt", pattern=prst, fg=fg, bg=bg, bg_alpha=bg_alpha)
 
     @classmethod
     def image_fill(
@@ -62,10 +70,14 @@ class Fill:
             d["stops"] = copy.deepcopy(self.stops)
             d["ang"] = self.angle
             d["path"] = self.path
+            if self.fill_to_rect is not None:
+                d["fill_to_rect"] = list(self.fill_to_rect)
         elif self.type == "patt":
             d["prst"] = self.pattern
             d["fg"] = self.fg
             d["bg"] = self.bg
+            if self.bg_alpha != 1.0:
+                d["bg_a"] = self.bg_alpha
         elif self.type == "img":
             d["image_path"] = self.image_path
             d["media"] = self.image_path
@@ -80,11 +92,13 @@ class Fill:
         if t == "none":
             return cls.none()
         if t == "grad":
+            ftr = data.get("fill_to_rect")
             return cls(
                 type="grad",
                 stops=data.get("stops", []),
                 angle=float(data.get("ang", 90.0)),
                 path=data.get("path", "lin"),
+                fill_to_rect=tuple(float(v) for v in ftr) if ftr else None,  # type: ignore[arg-type]
             )
         if t == "patt":
             return cls(
@@ -92,6 +106,7 @@ class Fill:
                 pattern=data.get("prst", ""),
                 fg=data.get("fg", ""),
                 bg=data.get("bg", ""),
+                bg_alpha=float(data.get("bg_a", 1.0)),
             )
         if t == "img":
             return cls(
@@ -112,9 +127,12 @@ class Line:
 
     type: str = "solid"  # "none", "solid"
     color: str = "tx1"
+    alpha: float = 1.0
     width: float = 0.75  # in points
     dash: str = "solid"  # "solid", "dash", "dot", "lgDashDotDot", etc.
     custom_dash: list[float] | None = None
+    cap: str = "flat"  # "flat", "rnd", "sq"
+    join: str = "miter"  # "miter", "round", "bevel"
     cmpd: str = "sng"  # "sng", "dbl", "thickThin", "thinThick", "tri"
     tail: dict[str, Any] | None = None
     head: dict[str, Any] | None = None
@@ -127,6 +145,12 @@ class Line:
         if self.type == "none":
             return {"t": "none"}
         d: dict[str, Any] = {"c": self.color, "w": self.width, "dash": self.dash}
+        if self.alpha != 1.0:
+            d["a"] = self.alpha
+        if self.cap and self.cap != "flat":
+            d["cap"] = self.cap
+        if self.join and self.join != "miter":
+            d["join"] = self.join
         if self.cmpd and self.cmpd != "sng":
             d["cmpd"] = self.cmpd
         if self.custom_dash:
@@ -144,8 +168,11 @@ class Line:
         return cls(
             type="solid",
             color=data.get("c", "tx1"),
+            alpha=float(data.get("a", 1.0)),
             width=float(data.get("w", 0.75)),
             dash=data.get("dash", "solid"),
+            cap=str(data.get("cap", "flat") or "flat"),
+            join=str(data.get("join", "miter") or "miter"),
             cmpd=str(data.get("cmpd", "sng") or "sng"),
             custom_dash=[float(x) for x in data["custom_dash"]] if "custom_dash" in data else None,
             tail=dict(data.get("tail")) if data.get("tail") else None,
@@ -221,6 +248,7 @@ class Shape:
     fill: Fill = field(default_factory=Fill)
     line: Line = field(default_factory=Line)
     shadow: Shadow | None = None
+    glow: dict[str, Any] | None = None
     placeholder: PlaceholderInfo | None = None
     text: TextBody | None = None
     adj: dict[str, Any] | None = None
@@ -325,6 +353,8 @@ class Shape:
             d["flipV"] = True
         if self.shadow:
             d["shadow"] = self.shadow.to_dict()
+        if self.glow:
+            d["glow"] = dict(self.glow)
         if self.placeholder:
             d["ph"] = self.placeholder.to_dict()
         if self.text:
@@ -386,6 +416,7 @@ class Shape:
             fill=Fill.from_dict(data.get("fill")),
             line=Line.from_dict(data.get("line")),
             shadow=Shadow.from_dict(data.get("shadow")),
+            glow=dict(data["glow"]) if data.get("glow") else None,
             placeholder=PlaceholderInfo.from_dict(data.get("ph")),
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,
             adj=dict(data.get("adj")) if data.get("adj") else None,
