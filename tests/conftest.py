@@ -264,10 +264,12 @@ def _restore_default_theme() -> Generator[None, None, None]:
     persisted QSettings state to subsequent tests on the same worker.
     """
     from atboffice.core.settings import DEFAULT_SETTINGS, AppSettings
-    from atboffice.ui.styles.luna_2003 import apply_application_look
+    from atboffice.ui.styles.luna_2003 import apply_application_look, ui_font
 
     default_theme = DEFAULT_SETTINGS["theme/active_theme"]
     default_style = DEFAULT_SETTINGS["theme/ui_style"]
+    default_scale = DEFAULT_SETTINGS["view/ui_scale"]
+    default_scan = DEFAULT_SETTINGS["fonts/scan_system_fonts"]
 
     def _reset() -> None:
         settings = AppSettings.get_instance()
@@ -278,12 +280,18 @@ def _restore_default_theme() -> Generator[None, None, None]:
         if settings.get_value("theme/ui_style") != default_style:
             settings.set_value("theme/ui_style", default_style)
             changed = True
-        if changed:
-            app = QApplication.instance()
-            if isinstance(app, QApplication):
-                apply_application_look(app, default_theme)
-                if app.styleSheet():
-                    app.setStyleSheet("")
+        if settings.get_value("view/ui_scale") != default_scale:
+            settings.set_value("view/ui_scale", default_scale)
+            changed = True
+        if settings.get_value("fonts/scan_system_fonts") != default_scan:
+            settings.set_value("fonts/scan_system_fonts", default_scan)
+        app = QApplication.instance()
+        if isinstance(app, QApplication) and (
+            changed or app.font().pointSizeF() != ui_font().pointSizeF()
+        ):
+            apply_application_look(app, default_theme)
+            if app.styleSheet():
+                app.setStyleSheet("")
 
     _reset()
     yield

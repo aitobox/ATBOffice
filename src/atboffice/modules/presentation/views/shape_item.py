@@ -29,6 +29,14 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.dml_painter import (
+    DASH_PATTERNS,
+    build_dml_pen,
+    paint_blurred_path_effect,
+    paint_dml_arrow_heads,
+    stroke_dml_path,
+)
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.presentation.models.layouts import PROMPTS
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
@@ -88,20 +96,6 @@ if TYPE_CHECKING:
 
 HANDLE_SIZE = 8.0
 ROT_HANDLE_OFFSET = 24.0
-
-DASH_PATTERNS: dict[str, list[float] | None] = {
-    "solid": None,
-    "dot": [1.0, 2.0],
-    "dash": [4.0, 3.0],
-    "lgDash": [8.0, 3.0],
-    "dashDot": [4.0, 3.0, 1.0, 3.0],
-    "lgDashDot": [8.0, 3.0, 1.0, 3.0],
-    "lgDashDotDot": [8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-    "sysDash": [3.0, 1.0],
-    "sysDot": [1.0, 1.0],
-    "sysDashDot": [3.0, 1.0, 1.0, 1.0],
-    "sysDashDotDot": [3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-}
 
 
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
@@ -560,9 +554,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         # Flips mirror the geometry (and its shadow) inside the box; text stays upright.
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
 
-        # 1. Shadow effect
+        # 1. Shadow & glow effects
         local_poly = self._local_poly(self.model)
-        if self.model.shadow:
+        is_open = self.model.is_connector or self.model.geom in OPEN_GEOMETRIES
+        if self.model.shadow or getattr(self.model, "glow", None):
             sh_path = flip_xf.map(
                 create_shape_path(
                     self.model.geom,
@@ -573,18 +568,36 @@ class ShapeGraphicsItem(QGraphicsObject):
                     poly=local_poly,
                 )
             )
-            painter.save()
-            sh_dist = self.model.shadow.dist
-            sh_ang = math.radians(self.model.shadow.angle)
-            dx = math.cos(sh_ang) * sh_dist
-            dy = math.sin(sh_ang) * sh_dist
-            painter.translate(dx, dy)
-            sh_col = QColor(self.model.shadow.color)
-            sh_col.setAlphaF(self.model.shadow.alpha)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(sh_col))
-            painter.drawPath(sh_path)
-            painter.restore()
+            eff_lw = max(1.0, float(getattr(self.model.line, "width", 1.0) or 1.0))
+            if self.model.shadow:
+                sh_dist = self.model.shadow.dist
+                sh_ang = math.radians(self.model.shadow.angle)
+                sh_col = self._resolve_color(self.model.shadow.color)
+                sh_col.setAlphaF(max(0.0, min(1.0, float(self.model.shadow.alpha))))
+                paint_blurred_path_effect(
+                    painter,
+                    sh_path,
+                    sh_col,
+                    float(getattr(self.model.shadow, "blur", 0.0) or 0.0),
+                    offset_x=math.cos(sh_ang) * sh_dist,
+                    offset_y=math.sin(sh_ang) * sh_dist,
+                    is_open=is_open,
+                    pen_width_px=eff_lw,
+                )
+            glow = getattr(self.model, "glow", None)
+            if isinstance(glow, dict):
+                g_rad = float(glow.get("rad", 4.0) or 4.0)
+                g_col = self._resolve_color(str(glow.get("color", "#FFC000")))
+                g_col.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
+                paint_blurred_path_effect(
+                    painter,
+                    sh_path,
+                    g_col,
+                    g_rad,
+                    is_open=is_open,
+                    pen_width_px=eff_lw,
+                    expand_px=max(1.0, g_rad * 0.5),
+                )
 
         # 2. Main shape path
         path = flip_xf.map(
@@ -671,33 +684,23 @@ class ShapeGraphicsItem(QGraphicsObject):
         if line_obj is None or line_obj.type == "none":
             return QPen(Qt.PenStyle.NoPen)
         lc = self._resolve_color(line_obj.color)
+        raw_alpha = getattr(line_obj, "alpha", 1.0)
+        if isinstance(raw_alpha, (int, float)) and math.isfinite(raw_alpha):
+            lc.setAlphaF(max(0.0, min(1.0, float(raw_alpha))))
         raw_lw = getattr(line_obj, "width", 1.0)
         line_w = (
             max(1.0, float(raw_lw))
             if isinstance(raw_lw, (int, float)) and math.isfinite(raw_lw)
             else 1.0
         )
-        line_pen = QPen(lc, line_w, Qt.PenStyle.SolidLine)
-        custom_dash = getattr(line_obj, "custom_dash", None)
-        if custom_dash:
-            pattern = [
-                float(x)
-                for x in custom_dash
-                if isinstance(x, (int, float)) and math.isfinite(x) and x > 0.0
-            ]
-            if pattern:
-                if len(pattern) % 2 != 0:
-                    pattern.append(pattern[-1])
-                line_pen.setDashPattern(pattern)
-        elif line_obj.dash in DASH_PATTERNS:
-            pat = DASH_PATTERNS[line_obj.dash]
-            if pat:
-                line_pen.setDashPattern(pat)
-        elif line_obj.dash == "dash":
-            line_pen.setStyle(Qt.PenStyle.DashLine)
-        elif line_obj.dash == "dot":
-            line_pen.setStyle(Qt.PenStyle.DotLine)
-        return line_pen
+        return build_dml_pen(
+            lc,
+            line_w,
+            dash=getattr(line_obj, "dash", "solid") or "solid",
+            custom_dash=getattr(line_obj, "custom_dash", None),
+            cap=getattr(line_obj, "cap", "flat") or "flat",
+            join=getattr(line_obj, "join", "miter") or "miter",
+        )
 
     def _paint_fill_and_line(
         self,
@@ -710,7 +713,9 @@ class ShapeGraphicsItem(QGraphicsObject):
     ) -> None:
         """Fill and stroke ``path`` uniformly across solid, gradient, pattern, and image fills."""
         fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
-        if fill_type in ("grad", "patt", "img", "bg"):
+        cmpd = getattr(getattr(self.model, "line", None), "cmpd", "sng") or "sng"
+        is_open = self.model.is_connector or self.model.geom in OPEN_GEOMETRIES
+        if fill_type in ("grad", "patt", "img", "bg") and not is_open:
             from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
 
             painter.save()
@@ -723,13 +728,11 @@ class ShapeGraphicsItem(QGraphicsObject):
             )
             painter.restore()
             if line_pen.style() != Qt.PenStyle.NoPen:
-                painter.setPen(line_pen)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawPath(path)
+                stroke_dml_path(painter, path, line_pen, cmpd=cmpd)
             return
 
         fill_brush = QBrush(Qt.BrushStyle.NoBrush)
-        if fill_obj is not None and fill_type == "solid":
+        if not is_open and fill_obj is not None and fill_type == "solid":
             c = self._resolve_color(fill_obj.color)
             raw_alpha = getattr(fill_obj, "alpha", 1.0)
             alpha = (
@@ -740,9 +743,10 @@ class ShapeGraphicsItem(QGraphicsObject):
             c.setAlphaF(alpha)
             fill_brush = QBrush(c)
 
-        painter.setPen(line_pen)
-        painter.setBrush(fill_brush)
-        painter.drawPath(path)
+        if fill_brush.style() != Qt.BrushStyle.NoBrush:
+            painter.fillPath(path, fill_brush)
+        if line_pen.style() != Qt.PenStyle.NoPen:
+            stroke_dml_path(painter, path, line_pen, cmpd=cmpd)
 
     def _resolve_color(self, color_name: str | None) -> QColor:
         """Resolve color names or hex strings to QColor."""
@@ -1029,54 +1033,13 @@ class ShapeGraphicsItem(QGraphicsObject):
         self, painter: QPainter, path: QPainterPath, line_obj: Any, pen: QPen
     ) -> None:
         """Draw DrawingML head/tail arrowheads at the ends of an open path."""
-        if path.isEmpty() or path.elementCount() < 2:
-            return
-        lw = max(1.0, float(getattr(line_obj, "width", 1.0) or 1.0))
-        size_map = {"sm": 2.0, "med": 3.0, "lg": 5.0}
-        painter.save()
-        painter.setPen(QPen(pen.color(), lw))
-        painter.setBrush(QBrush(pen.color()))
-        for end, pct, toward in ((line_obj.head, 0.0, 0.02), (line_obj.tail, 1.0, 0.98)):
-            if not isinstance(end, dict) or end.get("type") in (None, "none"):
-                continue
-            tip = path.pointAtPercent(pct)
-            back = path.pointAtPercent(toward)
-            dx, dy = tip.x() - back.x(), tip.y() - back.y()
-            length = math.hypot(dx, dy)
-            if length < 1e-6:
-                continue
-            ux, uy = dx / length, dy / length
-            alen = lw * size_map.get(str(end.get("len", "med")), 3.0) + 4.0
-            awid = lw * size_map.get(str(end.get("w", "med")), 3.0) / 2.0 + 2.5
-            base = QPointF(tip.x() - ux * alen, tip.y() - uy * alen)
-            left = QPointF(base.x() - uy * awid, base.y() + ux * awid)
-            right = QPointF(base.x() + uy * awid, base.y() - ux * awid)
-            kind = end.get("type")
-            head = QPainterPath()
-            if kind == "oval":
-                head.addEllipse(tip, awid, awid)
-            elif kind == "diamond":
-                head.moveTo(tip)
-                head.lineTo(left)
-                head.lineTo(QPointF(tip.x() - ux * alen * 2, tip.y() - uy * alen * 2))
-                head.lineTo(right)
-                head.closeSubpath()
-            elif kind == "arrow":  # open arrowhead
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                head.moveTo(left)
-                head.lineTo(tip)
-                head.lineTo(right)
-            else:  # triangle / stealth
-                notch = QPointF(tip.x() - ux * alen * 0.6, tip.y() - uy * alen * 0.6)
-                head.moveTo(tip)
-                head.lineTo(left)
-                if kind == "stealth":
-                    head.lineTo(notch)
-                head.lineTo(right)
-                head.closeSubpath()
-            painter.drawPath(head)
-            painter.setBrush(QBrush(pen.color()))
-        painter.restore()
+        paint_dml_arrow_heads(
+            painter,
+            path,
+            pen,
+            getattr(line_obj, "head", None),
+            getattr(line_obj, "tail", None),
+        )
 
     @staticmethod
     def _local_poly(sh: Shape) -> list[list[float]] | None:

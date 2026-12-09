@@ -86,6 +86,15 @@ class WindowManager(QObject):
         """Return a copy of the active document windows set."""
         return set(self._active_windows)
 
+    def refresh_recovery_intervals(self, minutes: int) -> None:
+        """Apply updated autosave interval (in minutes) to all active editor windows."""
+        clamped_min = max(1, min(60, int(minutes)))
+        interval_ms = clamped_min * 60 * 1000
+        for win in list(self._active_windows):
+            rec_svc = getattr(win, "recovery_service", None)
+            if rec_svc is not None and getattr(win, "recovery_suffix", None):
+                rec_svc.set_interval(interval_ms)
+
     def detect_app_type(self, path: str | Path) -> str:
         """Determine module routing key from file extension and content header.
 

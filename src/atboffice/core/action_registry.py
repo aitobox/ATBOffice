@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import SIGNAL, QObject, Signal
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
 
@@ -227,8 +227,9 @@ class ActionRegistry(QObject):
     def has_command(self, action_id: str) -> bool:
         """Whether triggering ``action_id`` does something.
 
-        True for a handler, a container (submenu, drop-down or split button), a
-        whitelisted abstract action, or a slot connected to the QAction directly.
+        True for a registered handler, a drop/split container, a whitelisted abstract
+        action, or a QAction owning a popup QMenu. Does not count passive QToolBar/QMenu
+        host slot bindings as command handlers.
         """
         canonical = self.resolve_id(action_id)
         if canonical in self._handlers:
@@ -242,13 +243,7 @@ class ActionRegistry(QObject):
         action = self._actions.get(action_id) or self._actions.get(canonical)
         if action is None:
             return False
-        if action.menu() is not None:
-            return True
-        # The registry itself connects one slot to each of these signals.
-        return (
-            action.receivers(SIGNAL("triggered(bool)")) > 1
-            or action.receivers(SIGNAL("toggled(bool)")) > 1
-        )
+        return action.menu() is not None
 
     def hide_unhandled_actions(self) -> list[str]:
         """Hide every command this window does not implement; returns their IDs.

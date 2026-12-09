@@ -4818,6 +4818,11 @@
       "lectern/js/model.js:508"
     ]
   },
+  "ATBOffice includes three native apps: Quire Writer, Ledger Spreadsheet, and Lectern Presentations. Press Alt+Q to search and run menu or Ribbon commands; use Tools -> Options to configure UI scale, default font, default path, and AutoRecover interval.": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "ATBOffice lets you freely combine classic and modern color palettes with your preferred UI style, including Ribbon.": {
     "where": [
       "atboffice/ui"
@@ -10258,6 +10263,11 @@
       "ledger/js/panes.js:137"
     ]
   },
+  "Ctrl/Cmd+N New | Ctrl/Cmd+O Open | Ctrl/Cmd+S Save | Ctrl/Cmd+P Print | Ctrl/Cmd+Z Undo | Ctrl/Cmd+Y Redo | Ctrl/Cmd+F Find | Shift+F7 Research/Thesaurus | Alt+Q Search Commands | F1 Help.": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Ctrl|key": {
     "where": [
       "common/ui.js:59"
@@ -13464,6 +13474,11 @@
       "ledger/js/ribbon.js:65"
     ]
   },
+  "Filter topics or shortcuts by keyword...": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Filters a range or array.": {
     "where": [
       "ledger/js/fninfo.js:329"
@@ -15319,6 +15334,11 @@
       "ledger/js/dialogs3.js:363"
     ]
   },
+  "Help — {app_name}": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Heptagon": {
     "where": [
       "common/geometry.js:545"
@@ -16995,6 +17015,11 @@
       "lectern/js/commands.js:149"
     ]
   },
+  "Lectern Presentations": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Lectern presentation editor": {
     "where": [
       "lectern/index.html:284"
@@ -17021,6 +17046,11 @@
   "Ledger PDF Writer": {
     "where": [
       "ledger/js/dialogs3.js:457"
+    ]
+  },
+  "Ledger Spreadsheet": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
     ]
   },
   "Ledger User": {
@@ -21918,6 +21948,11 @@
       "common/search.js:95"
     ]
   },
+  "Quick Start & Overview": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Quire": {
     "where": [
       "quire/js/panes.js:73",
@@ -21942,6 +21977,11 @@
       "quire/js/app.js:43",
       "quire/js/app.js:891",
       "quire/js/autocorrect.js:299"
+    ]
+  },
+  "Quire Word Processor": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
     ]
   },
   "Quire could not shrink this document by one page.": {
@@ -25299,6 +25339,11 @@
       "quire/js/panes.js:111"
     ]
   },
+  "Search Help:": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
   "Search Options": {
     "where": [
       "quire/js/find.js:312"
@@ -25641,6 +25686,11 @@
       "ledger/js/dialogs.js:899"
     ]
   },
+  "Select or insert a graphic object in the document first": {
+    "where": [
+      "ui/shell/quire_commands.py"
+    ]
+  },
   "Select range": {
     "where": [
       "ledger/js/dialogs2.js:22"
@@ -25726,6 +25776,11 @@
   "Selected &Object...": {
     "where": [
       "ledger/js/commands.js:144"
+    ]
+  },
+  "Selected graphic object": {
+    "where": [
+      "ui/shell/quire_commands.py"
     ]
   },
   "Selected text": {
@@ -27943,6 +27998,21 @@
       "lectern/js/commands.js:112",
       "quire/js/commands.js:331",
       "quire/js/panes.js:502"
+    ]
+  },
+  "Supports Normal/Slide Sorter/Notes views, Design Templates & Color Schemes, transitions & animations, IntelliArt diagrams, fullscreen Slide Show, and PPTX round-trip.": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
+  "Supports formulas & Function Wizard, PivotTables, Conditional Formatting, Data Validation, Freeze Panes, charts & drawing objects, and XLSX round-trip.": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
+    ]
+  },
+  "Supports rich typography, Styles & Formatting pane, table drawing & borders, headers/footers, Track Changes & comments, WordArt, vector shapes, and lossless DOCX round-trip.": {
+    "where": [
+      "ui/dialogs/help_dialog.py"
     ]
   },
   "Swedish": {

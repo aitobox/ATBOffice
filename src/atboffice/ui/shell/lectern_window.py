@@ -103,6 +103,27 @@ class LecternWindow(BaseOfficeWindow):
                 self.current_file_path = p.resolve()
                 self.update_window_title()
         else:
+            from atboffice.core.settings import get_app_settings
+
+            def_family, def_size = get_app_settings().get_default_font()
+            pres = self.presentation_view.presentation
+            pres.default_font_family = def_family
+            pres.default_font_size = def_size
+            for sld in getattr(pres, "slides", ()):
+                for shp in getattr(sld, "shapes", ()):
+                    tf = getattr(shp, "text_frame", None)
+                    for para in getattr(tf, "paragraphs", ()) if tf is not None else ():
+                        if (
+                            hasattr(para, "default_run_props")
+                            and para.default_run_props is not None
+                        ):
+                            para.default_run_props.font_family = def_family
+                            para.default_run_props.font_size = float(def_size)
+                        for run in getattr(para, "runs", ()):
+                            if getattr(run, "font_family", None) is None:
+                                run.font_family = def_family
+                            if getattr(run, "font_size", None) is None:
+                                run.font_size = float(def_size)
             self.update_window_title()
 
         # 7. Real handlers for formerly stubbed / unbound commands (after menus & toolbars)
@@ -1167,8 +1188,12 @@ class LecternWindow(BaseOfficeWindow):
             return
         self._align_shapes("R")
 
-    def show_status_message(self, message: str, timeout: int = 2000) -> None:
+    def show_status_message(self, message: str, timeout: int | None = None) -> None:
         """Show temporary message on the status bar."""
+        if timeout is None:
+            from atboffice.core.settings import get_app_settings
+
+            timeout = get_app_settings().get_status_bar_timeout()
         sb = self.statusBar()
         if sb:
             sb.showMessage(message, timeout)
@@ -3606,7 +3631,19 @@ class LecternWindow(BaseOfficeWindow):
             options.title = (
                 self.current_file_path.stem if self.current_file_path else self.default_doc_name
             )
-        render_presentation(printer, self.presentation_view.presentation, options)
+        ws = getattr(self.presentation_view, "workspace", None)
+        cur_slide_idx = getattr(ws, "current_slide_index", None) if ws is not None else None
+        sel_indices: list[int] | None = None
+        sorter = getattr(ws, "sorter_view", None) if ws is not None else None
+        if sorter is not None and hasattr(sorter, "get_selected_indices"):
+            sel_indices = list(sorter.get_selected_indices())
+        render_presentation(
+            printer,
+            self.presentation_view.presentation,
+            options,
+            current_slide_index=cur_slide_idx,
+            selected_slide_indices=sel_indices,
+        )
 
     @property
     def print_options(self) -> Any:

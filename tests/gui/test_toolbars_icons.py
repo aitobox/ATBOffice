@@ -53,8 +53,6 @@ def test_quire_toolbars_have_icons():
         "new",
         "open",
         "save",
-        "permission",
-        "sendMail",
         "print",
         "printPreview",
         "spelling",

@@ -133,14 +133,28 @@ class FloatingObject:
     geometry: str = ""  # preset name ("rightArrow", "ellipse"...) or "custom"
     geometry_adj: dict[str, Any] = field(default_factory=dict)
     custom_path: dict[str, Any] | None = None
-    fill_type: str = "solid"  # "solid", "none", "gradient", "pattern"
+    fill_type: str = "solid"  # "solid", "none", "gradient", "pattern", "blip"
     gradient_stops: list[tuple[float, str, float]] = field(default_factory=list)
     gradient_angle: float = 0.0
+    gradient_type: str = "lin"  # "lin", "circle", "rect", "shape"
+    gradient_fill_to_rect: tuple[float, float, float, float] | None = None
     pattern: str = ""
     pattern_bg: str = "#FFFFFF"
+    pattern_bg_alpha: float = 1.0
+    blip_tile: bool = False
     line_visible: bool = True
+    line_alpha: float = 1.0
+    line_dash: str = "solid"
+    line_custom_dash: list[float] | None = None
+    line_cap: str = "flat"
+    line_join: str = "miter"
+    line_cmpd: str = "sng"
     head_end: str = ""
     tail_end: str = ""
+    head_end_spec: dict[str, str] | None = None
+    tail_end_spec: dict[str, str] | None = None
+    shadow: dict[str, Any] | None = None
+    glow: dict[str, Any] | None = None
     flip_h: bool = False
     flip_v: bool = False
     lock_aspect: bool = False
@@ -188,13 +202,41 @@ class FloatingObject:
             d["fill_type"] = self.fill_type
             d["gradient_stops"] = [list(s) for s in self.gradient_stops]
             d["gradient_angle"] = self.gradient_angle
+            if self.gradient_type != "lin":
+                d["gradient_type"] = self.gradient_type
+            if self.gradient_fill_to_rect is not None:
+                d["gradient_fill_to_rect"] = list(self.gradient_fill_to_rect)
             d["pattern"] = self.pattern
             d["pattern_bg"] = self.pattern_bg
+            if self.pattern_bg_alpha != 1.0:
+                d["pattern_bg_alpha"] = self.pattern_bg_alpha
+            if self.blip_tile:
+                d["blip_tile"] = True
         if not self.line_visible:
             d["line_visible"] = False
+        if self.line_alpha != 1.0:
+            d["line_alpha"] = self.line_alpha
+        if self.line_dash and self.line_dash != "solid":
+            d["line_dash"] = self.line_dash
+        if self.line_custom_dash:
+            d["line_custom_dash"] = list(self.line_custom_dash)
+        if self.line_cap and self.line_cap != "flat":
+            d["line_cap"] = self.line_cap
+        if self.line_join and self.line_join != "miter":
+            d["line_join"] = self.line_join
+        if self.line_cmpd and self.line_cmpd != "sng":
+            d["line_cmpd"] = self.line_cmpd
         for key in ("head_end", "tail_end"):
             if getattr(self, key):
                 d[key] = getattr(self, key)
+        if self.head_end_spec:
+            d["head_end_spec"] = dict(self.head_end_spec)
+        if self.tail_end_spec:
+            d["tail_end_spec"] = dict(self.tail_end_spec)
+        if self.shadow:
+            d["shadow"] = dict(self.shadow)
+        if self.glow:
+            d["glow"] = dict(self.glow)
         for key in ("flip_h", "flip_v", "lock_aspect"):
             if getattr(self, key):
                 d[key] = True
@@ -244,11 +286,31 @@ class FloatingObject:
                 (float(p), str(c), float(a)) for p, c, a in data.get("gradient_stops") or []
             ],
             gradient_angle=float(data.get("gradient_angle", 0.0)),
+            gradient_type=str(data.get("gradient_type", "lin")),
+            gradient_fill_to_rect=(
+                tuple(float(v) for v in data["gradient_fill_to_rect"])  # type: ignore[arg-type]
+                if data.get("gradient_fill_to_rect")
+                else None
+            ),
             pattern=str(data.get("pattern", "")),
             pattern_bg=str(data.get("pattern_bg", "#FFFFFF")),
+            pattern_bg_alpha=float(data.get("pattern_bg_alpha", 1.0)),
+            blip_tile=bool(data.get("blip_tile", False)),
             line_visible=bool(data.get("line_visible", True)),
+            line_alpha=float(data.get("line_alpha", 1.0)),
+            line_dash=str(data.get("line_dash", "solid")),
+            line_custom_dash=[float(x) for x in data["line_custom_dash"]]
+            if data.get("line_custom_dash")
+            else None,
+            line_cap=str(data.get("line_cap", "flat")),
+            line_join=str(data.get("line_join", "miter")),
+            line_cmpd=str(data.get("line_cmpd", "sng")),
             head_end=str(data.get("head_end", "")),
             tail_end=str(data.get("tail_end", "")),
+            head_end_spec=dict(data["head_end_spec"]) if data.get("head_end_spec") else None,
+            tail_end_spec=dict(data["tail_end_spec"]) if data.get("tail_end_spec") else None,
+            shadow=dict(data["shadow"]) if data.get("shadow") else None,
+            glow=dict(data["glow"]) if data.get("glow") else None,
             flip_h=bool(data.get("flip_h", False)),
             rotation=float(data.get("rotation", 0.0) or 0.0),
             flip_v=bool(data.get("flip_v", False)),

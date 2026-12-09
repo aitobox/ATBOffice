@@ -255,12 +255,16 @@ class RibbonGroupWidget(QWidget):
             lbtn.setObjectName("RibbonLauncherButton")
             lbtn.setAutoRaise(True)
             lbtn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            lbtn.setFixedSize(24, 22)
+            lbtn.setMinimumSize(24, 22)
             lbtn.setText("↗")
             lbtn.setFont(ui_font_style("caption"))
             if launch_act is not None:
                 lbtn.setToolTip(_clean_ribbon_label(launch_act.text()))
                 lbtn.clicked.connect(lambda _chk=False, a=launch_act: a.trigger())
+                lbtn.setVisible(launch_act.isVisible())
+                launch_act.changed.connect(
+                    lambda b=lbtn, a=launch_act: is_alive(b) and b.setVisible(a.isVisible())
+                )
                 self._action_targets.append((lbtn, _clean_ribbon_label(launch_act.text()), None))
             else:
                 lbtn.setVisible(False)
@@ -885,7 +889,8 @@ class RibbonBar(QWidget):
         self._pin_btn.setObjectName("RibbonPinButton")
         self._pin_btn.setAutoRaise(True)
         self._pin_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._pin_btn.setFixedSize(28, 28)
+        self._pin_btn.setFont(ui_font_style("caption"))
+        self._pin_btn.setMinimumSize(28, 28)
         self._pin_btn.clicked.connect(lambda _chk=False: self.collapse())
         top_layout.addWidget(self._pin_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -931,9 +936,13 @@ class RibbonBar(QWidget):
                     btn.setMenu(act.menu())
                 if act.icon().isNull() and not fallback.isNull():
                     btn.setIcon(fallback)
+                btn.setVisible(act.isVisible())
                 act.changed.connect(lambda b=btn, a=act, fi=fallback: self._sync_qat_btn(b, a, fi))
-            elif not fallback.isNull():
-                btn.setIcon(fallback)
+            else:
+                if not fallback.isNull():
+                    btn.setIcon(fallback)
+                if item.cmd:
+                    btn.setVisible(False)
             self._qat_layout.addWidget(btn)
             self._qat_buttons.append((btn, act, item, fallback))
 
@@ -942,6 +951,7 @@ class RibbonBar(QWidget):
             return
         btn.setText("")
         if act is not None:
+            btn.setVisible(act.isVisible())
             btn.setToolTip(_clean_ribbon_label(act.toolTip() or act.text()))
             if act.icon().isNull() and not fallback.isNull():
                 btn.setIcon(fallback)

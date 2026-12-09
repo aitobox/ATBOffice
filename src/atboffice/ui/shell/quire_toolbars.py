@@ -159,7 +159,6 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "原始状态": ("rev_original", "原始状态", True, False),
     # Reviewing: Show Marks Drop
     "批注": ("rev_show_comments", "批注", True, True),
-    "墨迹": ("rev_show_ink", "墨迹", True, True),
     "插入和删除": ("rev_show_ins_del", "插入和删除", True, True),
     "格式": ("rev_show_formatting", "格式", True, True),
     # Reviewing: Accept / Reject Splits
@@ -178,8 +177,6 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "置于底层(&B)": ("draw_order_back", "置于底层(&B)", True, False),
     "微移向上": ("draw_nudge_up", "微移向上", True, False),
     "微移向下": ("draw_nudge_down", "微移向下", True, False),
-    "组合(&G)": ("draw_group", "组合(&G)", False, False),
-    "取消组合(&U)": ("draw_ungroup", "取消组合(&U)", False, False),
     "叠放次序(&O)": ("draw_order_front", "置于顶层(&F)", True, False),
     "微移(&N)": ("draw_nudge_up", "微移向上", True, False),
     "对齐或分布(&A)": ("draw_align_left", "左对齐", True, False),
@@ -447,8 +444,6 @@ class QuireToolBarCluster:
         self._add(tb, "new", "新建(&N)", "新建空白文档 (Ctrl+N)", QKeySequence.StandardKey.New)
         self._add(tb, "open", "打开(&O)...", "打开文档 (Ctrl+O)", QKeySequence.StandardKey.Open)
         self._add(tb, "save", "保存(&S)", "保存文档 (Ctrl+S)", QKeySequence.StandardKey.Save)
-        self._add(tb, "permission", "权限(&M)", "权限设置 (只读/编辑)")
-        self._add(tb, "sendMail", "发送(&E)", "通过电子邮件发送")
         self._add(tb, "print", "打印(&P)...", "打印文档 (Ctrl+P)", QKeySequence.StandardKey.Print)
         self._add(tb, "printPreview", "打印预览(&V)", "打印预览")
         self._add(tb, "export_pdf", "导出为 PDF(&D)...", "将当前文档导出为 PDF 文件")
@@ -484,7 +479,6 @@ class QuireToolBarCluster:
                 "插入行在上方",
             ],
         )
-        self._add(tb, "insertExcel", "插入 Excel 工作表(&E)", "插入 Microsoft Excel 工作表")
         self._add_drop(tb, "分栏", ["一栏", "两栏", "三栏", "偏左", "偏右"])
         self._add(tb, "tb_drawing", "绘图(&D)", "显示或隐藏绘图工具栏")
         self._add(tb, "docMap", "文档结构图(&D)", "显示或隐藏文档结构图", checkable=True)
@@ -688,7 +682,7 @@ class QuireToolBarCluster:
             "显示以供审阅",
             ["显示标记的最终状态", "最终状态", "显示标记的原始状态", "原始状态"],
         )
-        self._add_drop(tb, "显示", ["批注", "墨迹", "插入和删除", "格式"])
+        self._add_drop(tb, "显示", ["批注", "插入和删除", "格式"])
 
         tb.add_office_separator()
 
@@ -815,12 +809,9 @@ class QuireToolBarCluster:
                 "-",
                 "微移向上",
                 "微移向下",
-                "-",
-                "组合(&G)",
-                "取消组合(&U)",
             ],
         )
-        self._add(tb, "selectObjects", "选择对象(&S)", "选择画布上的图形对象", checkable=True)
+        self._add(tb, "selectObjects", "选择对象(&S)", "选择画布上的图形对象")
 
         tb.add_office_separator()
 
@@ -836,7 +827,6 @@ class QuireToolBarCluster:
         self._add(tb, "drawOval", "椭圆(&O)", "绘制椭圆")
         self._add(tb, "textBox", "文本框(&T)", "绘制文本框")
         self._add(tb, "insertWordArt", "插入艺术字(&W)...", "插入艺术字")
-        self._add(tb, "insertDiagram", "插入图示(&D)...", "插入组织结构图或循环图")
         self._add(tb, "insertClipArt", "剪贴画(&C)...", "插入剪贴画")
         self._add(tb, "insertPicture", "插入图片(&P)...", "插入来自文件的图片")
 

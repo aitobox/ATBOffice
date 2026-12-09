@@ -121,6 +121,18 @@ class LedgerWindow(
                 self.current_file_path = p.resolve()
                 self.update_window_title()
         else:
+            from atboffice.core.settings import get_app_settings
+
+            settings = get_app_settings()
+            def_family, def_size = settings.get_default_font()
+            show_grid = bool(settings.get_value("edit/show_gridlines", True))
+            wb = self.spreadsheet_view.workbook
+            sheets = wb.sheets if wb is not None else [self.spreadsheet_view.model]
+            for sh in sheets:
+                sh.default_font_family = def_family
+                sh.default_font_size = def_size
+                sh.view_state.show_grid_lines = show_grid
+            self.spreadsheet_view.grid.viewport().update()
             self.update_window_title()
 
         # 8. Ledger menu/toolbar commands (menu ID reconciliation, Clear, Name, ...)
@@ -944,7 +956,10 @@ class LedgerWindow(
         """Print / preview / PDF the active sheet using its File > Page Setup settings."""
         import dataclasses
 
-        from atboffice.modules.spreadsheet.printing.render import render_sheet
+        from atboffice.modules.spreadsheet.printing.render import (
+            _selected_page_indices,
+            render_sheet,
+        )
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         grid = self.spreadsheet_view.grid
@@ -953,9 +968,20 @@ class LedgerWindow(
         show_margins = bool(getattr(self, "_in_print_preview", False)) and bool(
             getattr(self, "_preview_show_margins", False)
         )
+        sel = self.spreadsheet_view.selection
+        active_cell = getattr(sel, "active_cell", None)
+        sel_area: tuple[int, int, int, int] | None = None
+        if printer.printRange() == QPrinter.PrintRange.Selection:
+            rg = getattr(sel, "primary_range", None)
+            if rg is not None:
+                sel_area = (rg.min_r, rg.min_c, rg.max_r, rg.max_c)
+            elif active_cell is not None:
+                sel_area = (active_cell[0], active_cell[1], active_cell[0], active_cell[1])
 
         def setup_for(sheet: Any) -> Any:
             setup = dataclasses.replace(get_print_setup(sheet))
+            if sel_area is not None and sheet is grid.model:
+                setup.print_area = sel_area
             if repeat_header_rows:
                 setup.title_rows = (0, repeat_header_rows - 1)
             if show_gridlines is not None:
@@ -969,7 +995,14 @@ class LedgerWindow(
         }
         wb = self.spreadsheet_view.workbook
         if not getattr(self, "_print_all_sheets", False) or wb is None or len(wb.sheets) < 2:
-            render_sheet(printer, grid, grid.model, setup_for(grid.model), **kwargs)
+            render_sheet(
+                printer,
+                grid,
+                grid.model,
+                setup_for(grid.model),
+                active_cell=active_cell if sel is not None else None,
+                **kwargs,
+            )
             return
 
         from atboffice.modules.spreadsheet.printing.render import (
@@ -980,18 +1013,35 @@ class LedgerWindow(
         active = wb.active_sheet_index
         configure_page(printer, *setup_for(wb.sheets[0]).paper_size())
         painter = begin_points_painter(printer)
+        global_page = 1
+        printed_any = False
         try:
             for idx, sheet in enumerate(list(wb.sheets)):
+                if printer.printRange() == QPrinter.PrintRange.CurrentPage and idx != active:
+                    continue
                 wb.set_active_sheet_index(idx)  # the grid paints the active sheet
-                render_sheet(
+                st = setup_for(sheet)
+                cell_arg = active_cell if idx == active else None
+                layout = render_sheet(
                     printer,
                     grid,
                     sheet,
-                    setup_for(sheet),
+                    st,
                     painter=painter,
-                    first_on_new_page=idx > 0,
+                    first_on_new_page=printed_any,
+                    active_cell=cell_arg,
+                    start_global_page=global_page,
                     **kwargs,
                 )
+                if layout is not None:
+                    if _selected_page_indices(
+                        printer,
+                        layout.pages,
+                        active_cell=cell_arg,
+                        start_global_page=global_page,
+                    ):
+                        printed_any = True
+                    global_page += len(layout.pages)
         finally:
             painter.end()
             wb.set_active_sheet_index(active)

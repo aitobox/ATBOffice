@@ -70,7 +70,7 @@ def shape_properties_to_xml(
         embed_rid = media_resolver(shape.fill.image_path)
     fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
     line_xml = line_to_xml(shape.line, design=design)
-    shadow_xml = shadow_to_xml(shape.shadow, design=design)
+    shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
 
     return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}</{tag}>"
 

@@ -358,6 +358,16 @@ class CommandSearchBox(QWidget):
         self.line_edit.setFocus()
         self.line_edit.selectAll()
 
+    def search_query(self, query: str) -> None:
+        """Populate ``query``, focus the search input, and display matching commands."""
+        q = query.strip()
+        self.line_edit.setFocus()
+        self.line_edit.setText(q)
+        if q:
+            self._on_text_changed(q)
+        else:
+            self.focus_and_select_all()
+
     def set_action_registry(self, registry: ActionRegistry) -> None:
         """Attach or update the central ActionRegistry."""
         self.action_registry = registry

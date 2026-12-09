@@ -19,6 +19,7 @@ Outputs an authoritative markdown matrix to docs/clone/evidence/phase5/toolbar_b
 
 from __future__ import annotations
 
+import dis
 import os
 import sys
 from pathlib import Path
@@ -47,8 +48,6 @@ ORIGINAL_QUIRE_TOOLBARS = {
         "new",
         "open",
         "save",
-        "permission",
-        "sendMail",
         "print",
         "printPreview",
         "spelling",
@@ -65,7 +64,6 @@ ORIGINAL_QUIRE_TOOLBARS = {
         "hyperlink",
         "tb_tables",
         "table (drop)",
-        "insertExcel",
         "columns (drop)",
         "tb_drawing",
         "docMap",
@@ -229,7 +227,6 @@ ORIGINAL_QUIRE_TOOLBARS = {
         "drawOval",
         "textBox",
         "insertWordArt",
-        "insertDiagram",
         "insertClipArt",
         "insertPicture",
         "|",
@@ -477,7 +474,6 @@ ORIGINAL_LECTERN_TOOLBARS = {
         "drawOval",
         "textBox",
         "insertWordArt",
-        "insertDiagram",
         "insertClipArt",
         "insertPicture",
         "|",
@@ -560,7 +556,11 @@ def audit_window_toolbars(app_name: str, win, original_spec: dict[str, list[str]
                     if (def_act and not def_act.shortcut().isEmpty())
                     else "—"
                 )
-                status = "WIRED" if (target_id in reg._actions) else "UI_ONLY"
+                status = (
+                    "WIRED"
+                    if (reg.has_command(str(target_id)) and (not def_act or def_act.isVisible()))
+                    else "UI_ONLY"
+                )
             elif isinstance(widget, OfficeDropDownButton):
                 target_type = "DropDownButton"
                 target_id = widget.text() or widget.toolTip() or "dropDownBtn"
@@ -593,16 +593,25 @@ def audit_window_toolbars(app_name: str, win, original_spec: dict[str, list[str]
                 has_icon = not act.icon().isNull()
                 shortcut = act.shortcut().toString() if not act.shortcut().isEmpty() else "—"
 
-                # Check status
+                # Check status using Python 3.12+ instruction inspection and real handler presence
                 spec = reg._specs.get(str(target_id))
-                if spec and spec.handler is not None:
-                    # Check for docstring-only stub (e.g. Ledger #194)
-                    code = getattr(spec.handler, "__code__", None)
-                    if code and code.co_code in (b"d\x00S\x00", b"d\x01S\x00"):
-                        status = "STUB"
-                    else:
-                        status = "WIRED"
-                elif reg.has_action(str(target_id)):
+                if not act.isVisible():
+                    status = "UI_ONLY"
+                elif spec and spec.handler is not None:
+                    ins = [
+                        i for i in dis.get_instructions(spec.handler) if i.opname not in ("RESUME",)
+                    ]
+                    is_noop = (
+                        len(ins) <= 2
+                        and ins[-1].opname in ("RETURN_VALUE", "RETURN_CONST")
+                        and (ins[-1].opname != "RETURN_CONST" or ins[-1].argval is None)
+                        and (
+                            len(ins) == 1
+                            or (ins[0].opname == "LOAD_CONST" and ins[0].argval is None)
+                        )
+                    )
+                    status = "STUB" if is_noop else "WIRED"
+                elif reg.has_command(str(target_id)):
                     status = "WIRED"
                 else:
                     status = "UI_ONLY"

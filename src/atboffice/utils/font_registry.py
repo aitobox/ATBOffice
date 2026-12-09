@@ -35,6 +35,33 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
 }
 
 _registered = False
+_BUNDLED_FAMILIES: set[str] = set()
+
+
+def _should_scan_system_fonts() -> bool:
+    try:
+        from atboffice.core.settings import AppSettings
+
+        return bool(AppSettings.get_instance().get_value("fonts/scan_system_fonts", True))
+    except Exception:
+        return True
+
+
+def scan_system_fonts(force: bool = False) -> list[str]:
+    """Return available font families, honoring ``fonts/scan_system_fonts`` unless forced."""
+    global _AVAILABLE_FONT_FAMILIES, _AVAILABLE_FONT_FAMILIES_LOWER
+    if QGuiApplication.instance() is None:
+        return []
+    if force or _should_scan_system_fonts():
+        if force or _AVAILABLE_FONT_FAMILIES is None:
+            _FONT_FAMILY_MAP.clear()
+            fams = list(QFontDatabase.families())
+            if fams:
+                _AVAILABLE_FONT_FAMILIES = set(fams)
+                _AVAILABLE_FONT_FAMILIES_LOWER = {f.lower(): f for f in fams}
+            return fams
+        return sorted(_AVAILABLE_FONT_FAMILIES)
+    return sorted(_BUNDLED_FAMILIES)
 
 
 def register_bundled_fonts() -> bool:
@@ -49,13 +76,16 @@ def register_bundled_fonts() -> bool:
     if QGuiApplication.instance() is None:
         return False
     for path in sorted(FONTS_DIR.glob("*.ttf")):
-        if QFontDatabase.addApplicationFont(str(path)) < 0:
+        fid = QFontDatabase.addApplicationFont(str(path))
+        if fid < 0:
             logger.warning("Could not load bundled font %s", path.name)
-    available = set(QFontDatabase.families())
+        else:
+            _BUNDLED_FAMILIES.update(QFontDatabase.applicationFontFamilies(fid))
+    available = set(scan_system_fonts(force=False))
     for office, candidates in SUBSTITUTES.items():
         if office in available:
             continue
-        found = [c for c in candidates if c in available]
+        found = [c for c in candidates if c in available] if available else list(candidates)
         if found:
             QFont.insertSubstitutions(office, found)
     _registered = True
@@ -117,6 +147,20 @@ def resolve_font_family(family: str) -> str:
         return cached
     if QGuiApplication.instance() is None:
         return family
+
+    if not _should_scan_system_fonts():
+        # System font scanning is disabled: only resolve bundled fonts & static substitution tables.
+        if family in _BUNDLED_FAMILIES:
+            _FONT_FAMILY_MAP[family] = family
+            return family
+        for table in (SUBSTITUTES, _CJK_FONT_FALLBACKS):
+            candidates = table.get(family)
+            if candidates:
+                for cand in candidates:
+                    if not _BUNDLED_FAMILIES or cand in _BUNDLED_FAMILIES:
+                        return cand
+        return family
+
     if _AVAILABLE_FONT_FAMILIES is None:
         fams = QFontDatabase.families()
         if not fams:

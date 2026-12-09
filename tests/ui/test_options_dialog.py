@@ -372,3 +372,111 @@ def test_mac_menu_tools_options_and_theme_actions(qapp):
 
     win.close()
     apply_theme_globally("blue", style="classic")
+
+
+def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
+    """Verify all OptionsDialog settings are read and applied cleanly without stubs."""
+    from pathlib import Path
+
+    from PySide6.QtWidgets import QFileDialog
+
+    from atboffice.core.settings import DEFAULT_SETTINGS, get_app_settings
+    from atboffice.ui.shell.lectern_window import LecternWindow
+    from atboffice.ui.shell.ledger_window import LedgerWindow
+    from atboffice.ui.shell.quire_window import QuireWindow
+    from atboffice.ui.styles.luna_2003 import ui_font
+    from atboffice.utils.font_registry import scan_system_fonts
+
+    settings = get_app_settings()
+    assert "spelling/check_grammar_as_you_type" not in DEFAULT_SETTINGS
+    custom_dir = tmp_path / "docs_home"
+    custom_dir.mkdir()
+
+    try:
+        dlg = OptionsDialog()
+        qtbot.addWidget(dlg)
+
+        # Save format dropdown only lists supported formats
+        formats = [dlg.combo_save_format.itemText(i) for i in range(dlg.combo_save_format.count())]
+        assert formats == ["docx", "xlsx", "pptx"]
+        assert "odt" not in formats
+
+        dlg.txt_default_path.setText(str(custom_dir))
+        dlg.combo_ui_scale.setCurrentText("125%")
+        dlg.spin_status_timeout.setValue(4500)
+        dlg.combo_font_family.setCurrentText("Arial")
+        dlg.spin_font_size.setValue(14)
+        dlg.chk_show_gridlines.setChecked(False)
+        dlg.chk_scan_system_fonts.setChecked(False)
+        dlg.spin_auto_save.setValue(5)
+        dlg.combo_save_format.setCurrentText("docx")
+        dlg.save_to_settings()
+
+        # 1. ui_scale scales ui_font()
+        assert ui_font(12.0).pointSizeF() == 15.0
+
+        # 2. fonts/scan_system_fonts skips full system scan when disabled unless forced
+        limited = scan_system_fonts(force=False)
+        full = scan_system_fonts(force=True)
+        assert len(full) >= len(limited)
+
+        # 3. default_open_path & status_bar_timeout & default_font & show_gridlines
+        q_win = QuireWindow()
+        l_win = LedgerWindow()
+        p_win = LecternWindow()
+        from atboffice.core.window_manager import WindowManager
+
+        wm = WindowManager.get_instance()
+        for w in (q_win, l_win, p_win):
+            wm.register_window(w)
+            qtbot.addWidget(w)
+
+        assert q_win.writer_view.canvas_view.doc.styles["Normal"].r_pr.font == "Arial"
+        assert q_win.writer_view.canvas_view.doc.styles["Normal"].r_pr.sz == 14.0
+        assert l_win.spreadsheet_view.model.default_font_family == "Arial"
+        assert l_win.spreadsheet_view.model.default_font_size == 14
+        assert l_win.spreadsheet_view.model.view_state.show_grid_lines is False
+        assert p_win.presentation_view.presentation.default_font_family == "Arial"
+        assert p_win.presentation_view.presentation.default_font_size == 14
+
+        seen_open_dirs: list[str] = []
+        seen_save_targets: list[str] = []
+        monkeypatch.setattr(
+            QFileDialog,
+            "getOpenFileName",
+            lambda _p, _cap, d, _flt: seen_open_dirs.append(d) or ("", ""),
+        )
+        monkeypatch.setattr(
+            QFileDialog,
+            "getSaveFileName",
+            lambda _p, _cap, d, _flt: seen_save_targets.append(d) or ("", ""),
+        )
+        q_win.open_file_dialog()
+        q_win.save_file_as()
+        assert seen_open_dirs == [str(custom_dir)]
+        assert seen_save_targets and Path(seen_save_targets[0]).parent == custom_dir
+        assert seen_save_targets[0].endswith(".docx")
+
+        captured_timeouts: list[tuple[str, int]] = []
+        monkeypatch.setattr(
+            q_win.statusBar(),
+            "showMessage",
+            lambda msg, to=0: captured_timeouts.append((msg, to)),
+        )
+        q_win.show_status_message("ok")
+        assert captured_timeouts == [("ok", 4500)]
+
+        # 4. Live auto_save_interval update refreshes running RecoveryService timers
+        dlg.spin_auto_save.setValue(3)
+        dlg.save_to_settings()
+        assert q_win.recovery_service._interval_ms == 3 * 60 * 1000
+        assert l_win.recovery_service._interval_ms == 3 * 60 * 1000
+        assert p_win.recovery_service._interval_ms == 3 * 60 * 1000
+
+        for w in (q_win, l_win, p_win):
+            w.set_modified(False)
+            wm.unregister_window(w)
+            w.close()
+    finally:
+        settings.reset_defaults()
+        apply_theme_globally("blue", style="classic")

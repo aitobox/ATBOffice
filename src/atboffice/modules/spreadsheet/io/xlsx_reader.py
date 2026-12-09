@@ -10,7 +10,7 @@ import logging
 import math
 import re
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -1011,6 +1011,7 @@ def _parse_worksheet(
     style_deltas: list[FormatDelta],
     theme_colors: Sequence[str] | None = None,
     palette: Sequence[str] | None = None,
+    theme_fmt: Mapping[str, list[Any]] | None = None,
 ) -> None:
     """Parse a single worksheet XML part into SheetDataModel."""
     try:
@@ -1587,7 +1588,7 @@ def _parse_worksheet(
     )
 
     # 6. Floating drawings
-    _parse_worksheet_drawings(zip_file, sheet_path, sheet, theme_colors)
+    _parse_worksheet_drawings(zip_file, sheet_path, sheet, theme_colors, theme_fmt=theme_fmt)
     sheet.extra["xlsx_drawings_signature"] = drawings_signature(sheet.drawings)
 
     # 7. Worksheet comments
@@ -1600,6 +1601,7 @@ def _parse_worksheet_drawings(
     sheet_path: str,
     sheet: SheetDataModel,
     theme_colors: Sequence[str] | None = None,
+    theme_fmt: Mapping[str, list[Any]] | None = None,
 ) -> None:
     """Parse Drawings / Floating Objects associated with sheet_path."""
     sheet_dir = sheet_path.rsplit("/", 1)[0] if "/" in sheet_path else ""
@@ -1632,7 +1634,10 @@ def _parse_worksheet_drawings(
         sheet.drawings = []
 
     drawing_ctx = DrawingContext(
-        zip_file=zip_file, rels=drw_rels, theme=dml_theme_map(theme_colors)
+        zip_file=zip_file,
+        rels=drw_rels,
+        theme=dml_theme_map(theme_colors),
+        theme_fmt=theme_fmt,
     )
 
     for anchor_el in drw_root:
@@ -2351,6 +2356,7 @@ def read_xlsx(
                     style_deltas,
                     theme_colors=wb.theme_colors,
                     palette=active_palette,
+                    theme_fmt=(wb.extra.get("theme") or {}).get("fmt_scheme"),
                 )
             if parsed_defined_names:
                 solver_params = solver_params_from_defined_names(parsed_defined_names, idx, s_name)

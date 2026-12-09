@@ -8,7 +8,16 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QFontDatabase,
+    QIcon,
+    QLinearGradient,
+    QPainter,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -245,7 +254,12 @@ class EditWordArtTextDialog(QDialog):
             "Georgia",
             "Trebuchet MS",
             "Verdana",
+            "SimHei",
+            "Microsoft YaHei",
         ]
+        for f in QFontDatabase.families():
+            if f not in font_list:
+                font_list.append(f)
         for f in font_list:
             self.combo_font.addItem(f)
         idx_f = self.combo_font.findText(self.initial_font)
