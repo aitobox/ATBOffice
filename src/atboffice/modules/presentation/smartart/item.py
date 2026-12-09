@@ -50,29 +50,32 @@ class SmartArtItem:
         )
 
 
-def outline(items: list[SmartArtItem]) -> list[dict[str, Any]]:
+def outline(items: list[Any]) -> list[dict[str, Any]]:
     """Flatten tree into depth-first outline list: [{item, level, parent}]."""
     out: list[dict[str, Any]] = []
 
-    def _walk(item_list: list[SmartArtItem], level: int, parent: SmartArtItem | None) -> None:
+    def _walk(item_list: list[Any], level: int, parent: Any | None) -> None:
         for it in item_list:
             out.append({"item": it, "level": level, "parent": parent})
-            if it.kids:
-                _walk(it.kids, level + 1, it)
+            kids = it.get("kids") if isinstance(it, dict) else getattr(it, "kids", None)
+            if kids:
+                _walk(kids, level + 1, it)
 
     _walk(items, 0, None)
     return out
 
 
-def locate(items: list[SmartArtItem], item_id: str) -> dict[str, Any] | None:
+def locate(items: list[Any], item_id: str) -> dict[str, Any] | None:
     """Locate item in tree. Return {item, parent, list, index} or None."""
 
-    def _find(item_list: list[SmartArtItem], parent: SmartArtItem | None) -> dict[str, Any] | None:
+    def _find(item_list: list[Any], parent: Any | None) -> dict[str, Any] | None:
         for idx, it in enumerate(item_list):
-            if it.id == item_id:
+            cid = it.get("id") if isinstance(it, dict) else getattr(it, "id", None)
+            if cid == item_id:
                 return {"item": it, "parent": parent, "list": item_list, "index": idx}
-            if it.kids:
-                res = _find(it.kids, it)
+            kids = it.get("kids") if isinstance(it, dict) else getattr(it, "kids", None)
+            if kids:
+                res = _find(kids, it)
                 if res is not None:
                     return res
         return None

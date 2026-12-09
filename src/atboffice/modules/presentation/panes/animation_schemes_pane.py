@@ -54,46 +54,46 @@ class PaneLinkButton(QPushButton):
 
 ANIMATION_SCHEMES_DATA = [
     (
-        safe_tr("无动画"),
+        "无动画",
         [
-            ("none", safe_tr("无")),
+            ("none", "无"),
         ],
     ),
     (
-        safe_tr("细微型"),
+        "细微型",
         [
-            ("appear", safe_tr("出现")),
-            ("appear_dim", safe_tr("出现变暗")),
-            ("fade_all", safe_tr("整体淡入")),
-            ("fade_one", safe_tr("按项淡入")),
-            ("faded_wipe", safe_tr("渐变擦除")),
-            ("faded_zoom", safe_tr("淡入缩放")),
-            ("dissolve", safe_tr("溶解")),
-            ("random_bars", safe_tr("随机线条")),
-            ("wipe", safe_tr("擦除")),
-            ("blinds", safe_tr("百叶窗")),
+            ("appear", "出现"),
+            ("appear_dim", "出现变暗"),
+            ("fade_all", "整体淡入"),
+            ("fade_one", "按项淡入"),
+            ("faded_wipe", "渐变擦除"),
+            ("faded_zoom", "淡入缩放"),
+            ("dissolve", "溶解"),
+            ("random_bars", "随机线条"),
+            ("wipe", "擦除"),
+            ("blinds", "百叶窗"),
         ],
     ),
     (
-        safe_tr("中度型"),
+        "中度型",
         [
-            ("ascend", safe_tr("上升")),
-            ("descend", safe_tr("下降")),
-            ("zoom", safe_tr("缩放")),
-            ("expand", safe_tr("展开")),
-            ("spinner", safe_tr("回旋")),
-            ("peek_in", safe_tr("切入")),
+            ("ascend", "上升"),
+            ("descend", "下降"),
+            ("zoom", "缩放"),
+            ("expand", "展开"),
+            ("spinner", "回旋"),
+            ("peek_in", "切入"),
         ],
     ),
     (
-        safe_tr("华丽型"),
+        "华丽型",
         [
-            ("fly_in", safe_tr("飞入")),
-            ("checkerboard", safe_tr("棋盘")),
-            ("wheel", safe_tr("轮子")),
-            ("plus", safe_tr("十字形")),
-            ("diamond", safe_tr("菱形")),
-            ("box_out", safe_tr("正方形")),
+            ("fly_in", "飞入"),
+            ("checkerboard", "棋盘"),
+            ("wheel", "轮子"),
+            ("plus", "十字形"),
+            ("diamond", "菱形"),
+            ("box_out", "正方形"),
         ],
     ),
 ]
@@ -199,14 +199,14 @@ class AnimationSchemesPane(QWidget):
     def _populate_tree(self) -> None:
         self.tree.clear()
         for group_name, items in ANIMATION_SCHEMES_DATA:
-            group_item = QTreeWidgetItem(self.tree, [group_name])
+            group_item = QTreeWidgetItem(self.tree, [safe_tr(group_name)])
             group_item.setFlags(group_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
             font = group_item.font(0)
             font.setBold(True)
             group_item.setFont(0, font)
 
             for key, name in items:
-                child = QTreeWidgetItem(group_item, [name])
+                child = QTreeWidgetItem(group_item, [safe_tr(name)])
                 child.setData(0, Qt.ItemDataRole.UserRole, key)
                 if key == self.selected_scheme_key:
                     child.setSelected(True)

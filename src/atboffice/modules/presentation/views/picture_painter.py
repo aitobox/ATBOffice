@@ -86,7 +86,7 @@ def paint_picture(
     h: float,
     clip_path: QPainterPath | None = None,
 ) -> None:
-    """Paint a decoded picture into the local box (0, 0, w, h) with crop and flips."""
+    """Paint a decoded picture into (0, 0, w, h) with crop, flips & color adjustments."""
     painter.save()
     if clip_path is not None:
         painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
@@ -95,6 +95,7 @@ def paint_picture(
     target = picture_target_rect(shape.crop, w, h)
     if getattr(shape, "clr_change", None):
         picture = with_transparent_color(picture, shape.clr_change)
+    picture = apply_picture_adjustments(picture, shape)
     if isinstance(picture, QPixmap):
         painter.drawPixmap(target, picture, QRectF(picture.rect()))
     else:
@@ -103,6 +104,69 @@ def paint_picture(
 
 
 _TRANSPARENT_CACHE: dict[tuple[int, str], QPixmap] = {}
+_ADJUSTED_CACHE: dict[tuple[int, float, float, str], QImage] = {}
+
+
+def apply_picture_adjustments(picture: QImage | QPixmap, shape: Shape) -> QImage | QPixmap:
+    """Apply brightness, contrast, and color_mode (gray/bw/washout) with caching."""
+    bright = float(getattr(shape, "brightness", 0.0) or 0.0)
+    contrast = float(getattr(shape, "contrast", 0.0) or 0.0)
+    mode = str(getattr(shape, "color_mode", "auto") or "auto").lower()
+    if mode == "bi":
+        mode = "bw"
+    elif mode == "wash":
+        mode = "washout"
+    if abs(bright) < 1e-4 and abs(contrast) < 1e-4 and mode in ("auto", ""):
+        return picture
+
+    key = (picture.cacheKey(), round(bright, 3), round(contrast, 3), mode)
+    cached = _ADJUSTED_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    src = picture.toImage() if isinstance(picture, QPixmap) else picture
+    img = src.convertToFormat(QImage.Format.Format_ARGB32)
+    eff_b = max(-1.0, min(1.0, bright))
+    eff_c = max(-1.0, min(1.0, contrast))
+    if mode == "washout":
+        eff_b = max(eff_b, 0.7) if abs(eff_b) < 1e-4 else min(1.0, eff_b + 0.5)
+        eff_c = min(eff_c, -0.7) if abs(eff_c) < 1e-4 else max(-1.0, eff_c - 0.5)
+
+    c_factor = (1.0 + eff_c) / (1.0 - min(0.95, eff_c)) if eff_c >= 0.0 else (1.0 + eff_c)
+    b_offset = eff_b * 128.0
+    lut = bytes(
+        max(0, min(255, int(round((v - 128) * c_factor + 128 + b_offset)))) for v in range(256)
+    )
+
+    buf = bytearray(img.bits())
+    if mode in ("gray", "bw"):
+        b_ch = buf[0::4]
+        g_ch = buf[1::4]
+        r_ch = buf[2::4]
+        if mode == "bw":
+            gray = bytes(
+                255 if (299 * r + 587 * g + 114 * b) >= 128000 else 0
+                for b, g, r in zip(b_ch, g_ch, r_ch)
+            )
+        else:
+            gray = bytes((299 * r + 587 * g + 114 * b) // 1000 for b, g, r in zip(b_ch, g_ch, r_ch))
+        if abs(eff_b) >= 1e-4 or abs(eff_c) >= 1e-4:
+            gray = gray.translate(lut)
+        buf[0::4] = gray
+        buf[1::4] = gray
+        buf[2::4] = gray
+    else:
+        buf[0::4] = bytes(buf[0::4]).translate(lut)
+        buf[1::4] = bytes(buf[1::4]).translate(lut)
+        buf[2::4] = bytes(buf[2::4]).translate(lut)
+
+    out = QImage(
+        bytes(buf), img.width(), img.height(), img.bytesPerLine(), QImage.Format.Format_ARGB32
+    ).copy()
+    if len(_ADJUSTED_CACHE) > 32:
+        _ADJUSTED_CACHE.clear()
+    _ADJUSTED_CACHE[key] = out
+    return out
 
 
 def with_transparent_color(picture: QPixmap | QImage, color: str) -> QPixmap:

@@ -336,9 +336,10 @@ class PptxSlideExtrasMixin:
             "random",
         )
 
+        sound_val = ""
         for child in trans_elem:
             tag = _local_tag(child.tag)
-            if tag in KNOWN_TRANSITIONS:
+            if tag in KNOWN_TRANSITIONS and trans_type == "none":
                 trans_type = tag
                 dir_val = _get_attr(child, "dir")
                 orient_val = _get_attr(child, "orient")
@@ -351,7 +352,12 @@ class PptxSlideExtrasMixin:
                 thru_attr = _get_attr(child, "thruBlk")
                 if thru_attr in ("1", "true"):
                     thru_blk = True
-                break
+            elif tag == "sndAc":
+                st_snd = _get_child(child, "stSnd")
+                if st_snd is not None:
+                    snd_el = _get_child(st_snd, "snd")
+                    if snd_el is not None:
+                        sound_val = _get_attr(snd_el, "name", "") or ""
 
         speed = _get_attr(trans_elem, "spd", "fast") or "fast"
         adv_click = _get_attr(trans_elem, "advClick", "1") in ("1", "true")
@@ -367,6 +373,7 @@ class PptxSlideExtrasMixin:
             orient=orient_val,
             spokes=spokes_val,
             thruBlk=thru_blk,
+            sound=sound_val,
         )
 
     def _extract_notes(self, slide_path: str, rel_map: dict[str, Any]) -> str:

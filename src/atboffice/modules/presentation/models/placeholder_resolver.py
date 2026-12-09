@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.presentation.models.layouts import PROMPTS, _ph_name, layout_frames
 from atboffice.modules.presentation.models.shape import Fill, Line, PlaceholderInfo, Shape
@@ -111,23 +111,69 @@ def apply_cascading_placeholder_styles(
 
     # Bullets for body
     body_bullets = ["•", "–", "▪", "▫", "•"]
+    text_styles = getattr(design, "text_styles", None) or {}
+    footer_style = getattr(design, "footer_style", None) or {}
+    style_bucket = text_styles.get(ph_type) or text_styles.get(
+        "title" if is_title else ("footer" if is_footer else "body")
+    )
+
+    def _lvl_style(lvl: int) -> dict[str, Any]:
+        raw: Any = None
+        if is_footer and footer_style:
+            raw = footer_style
+        elif isinstance(style_bucket, dict):
+            raw = (
+                style_bucket.get(str(lvl))
+                or style_bucket.get(lvl)
+                or style_bucket.get("0")
+                or style_bucket.get(0)
+            )
+        elif isinstance(style_bucket, list) and style_bucket:
+            raw = style_bucket[min(lvl, len(style_bucket) - 1)]
+        if raw is None:
+            return {}
+        if isinstance(raw, dict):
+            return raw
+        r_pr = getattr(raw, "r_pr", None) or {}
+        out: dict[str, Any] = {}
+        if getattr(raw, "algn", None):
+            out["algn"] = raw.algn
+        if r_pr.get("font"):
+            out["font"] = r_pr["font"]
+        if r_pr.get("sz") is not None:
+            out["size"] = r_pr["sz"]
+        if r_pr.get("color"):
+            out["color"] = r_pr["color"]
+        if r_pr.get("b") is not None:
+            out["bold"] = r_pr["b"]
+        if r_pr.get("i") is not None:
+            out["italic"] = r_pr["i"]
+        return out
 
     for para in shape.text.paragraphs:
         lvl = para.level
+        ov = _lvl_style(lvl)
         if "algn" not in para.props:
-            para.props["algn"] = def_algn
+            para.props["algn"] = ov.get("algn") or def_algn
 
         if is_body and "bu" not in para.props:
-            b_char = body_bullets[min(lvl, len(body_bullets) - 1)]
-            para.props["bu"] = {"t": "char", "ch": b_char}
+            if isinstance(ov.get("bu"), dict):
+                para.props["bu"] = dict(ov["bu"])
+            else:
+                b_char = body_bullets[min(lvl, len(body_bullets) - 1)]
+                para.props["bu"] = {"t": "char", "ch": b_char}
 
         for r in para.runs:
             if r.font is None:
-                r.font = target_font
+                r.font = ov.get("font") or target_font
             if r.size is None:
-                r.size = _size_for_level(lvl)
+                r.size = float(ov["size"]) if ov.get("size") is not None else _size_for_level(lvl)
             if r.color is None:
-                r.color = target_color
+                r.color = ov.get("color") or target_color
+            if getattr(r, "bold", None) is None and ov.get("bold") is not None:
+                r.bold = bool(ov["bold"])
+            if getattr(r, "italic", None) is None and ov.get("italic") is not None:
+                r.italic = bool(ov["italic"])
 
 
 def _create_footer_placeholder(
@@ -238,7 +284,9 @@ def resolve_unoverridden_placeholders(
 
     # 2. Master Header / Footer Placeholders (dt, ftr, sldNum)
     if not getattr(slide, "hide_master", False):
-        hf = getattr(presentation, "hf", None) if presentation else None
+        hf = getattr(slide, "hf", None) or (
+            getattr(presentation, "hf", None) if presentation else None
+        )
         is_title = slide.layout == "title"
         suppress_on_title = is_title and bool(hf and getattr(hf, "not_on_title", False))
 

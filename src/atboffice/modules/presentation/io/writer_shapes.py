@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 
 from atboffice.modules.presentation.io.alternate_content import render_preserved
@@ -53,12 +54,21 @@ def shape_properties_to_xml(
     shape: Shape,
     design: DesignTemplate | None = None,
     tag: str = "p:spPr",
+    media_resolver: Callable[[str], str] | None = None,
 ) -> str:
     """Generate DrawingML shape properties element (<p:spPr>)."""
     # Strict schema order: xfrm -> prstGeom/custGeom -> fill -> ln -> effectLst
     xfrm_xml = transform_to_xml(shape, "a:xfrm")
     geom_xml = geometry_to_xml(shape)
-    fill_xml = fill_to_xml(shape.fill, design=design)
+    embed_rid: str | None = None
+    if (
+        shape.fill is not None
+        and shape.fill.type == "img"
+        and media_resolver is not None
+        and shape.fill.image_path
+    ):
+        embed_rid = media_resolver(shape.fill.image_path)
+    fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
     line_xml = line_to_xml(shape.line, design=design)
     shadow_xml = shadow_to_xml(shape.shadow, design=design)
 
@@ -75,9 +85,12 @@ def _cell_border_xml(tag: str, line: dict | None, design: DesignTemplate | None)
     if width <= 0 or not line.get("c"):
         return f"<{tag}><a:noFill/></{tag}>"
     dash = line.get("dash") or "solid"
-    dash_xml = f'<a:prstDash val="{escape_xml(dash)}"/>' if dash != "custom" else ""
+    cmpd = line.get("cmpd") or ("dbl" if dash == "double" else "")
+    dash_val = "solid" if dash == "double" else dash
+    cmpd_attr = f' cmpd="{escape_xml(str(cmpd))}"' if cmpd and cmpd != "sng" else ""
+    dash_xml = f'<a:prstDash val="{escape_xml(dash_val)}"/>' if dash_val != "custom" else ""
     return (
-        f'<{tag} w="{pt_to_emu(width)}">'
+        f'<{tag} w="{pt_to_emu(width)}"{cmpd_attr}>'
         f"<a:solidFill>{color_to_xml(line['c'], None, design)}</a:solidFill>"
         f"{dash_xml}</{tag}>"
     )
@@ -232,13 +245,28 @@ def picture_to_xml(
     nv_pic_pr = f"<p:nvPicPr>{c_nv_pr}{c_nv_pic}{nv_pr}</p:nvPicPr>"
 
     clr = (shape.clr_change or "").lstrip("#").upper()
-    blip_inner = (
-        f'<a:clrChange><a:clrFrom><a:srgbClr val="{clr}"/></a:clrFrom>'
-        f'<a:clrTo><a:srgbClr val="{clr}"><a:alpha val="0"/></a:srgbClr></a:clrTo>'
-        "</a:clrChange>"
-        if len(clr) == 6
-        else ""
-    )
+    blip_parts: list[str] = []
+    if len(clr) == 6:
+        blip_parts.append(
+            f'<a:clrChange><a:clrFrom><a:srgbClr val="{clr}"/></a:clrFrom>'
+            f'<a:clrTo><a:srgbClr val="{clr}"><a:alpha val="0"/></a:srgbClr></a:clrTo>'
+            "</a:clrChange>"
+        )
+    mode = str(getattr(shape, "color_mode", "auto") or "auto").lower()
+    bright = float(getattr(shape, "brightness", 0.0) or 0.0)
+    contrast = float(getattr(shape, "contrast", 0.0) or 0.0)
+    if mode in ("bw", "bi"):
+        blip_parts.append('<a:biLevel thresh="50000"/>')
+    elif mode == "gray":
+        blip_parts.append("<a:grayscl/>")
+    if mode in ("washout", "wash") and abs(bright) < 1e-4 and abs(contrast) < 1e-4:
+        blip_parts.append('<a:lum bright="70000" contrast="-70000"/>')
+    elif abs(bright) >= 1e-4 or abs(contrast) >= 1e-4:
+        b_val = int(round(max(-1.0, min(1.0, bright)) * 100000))
+        c_val = int(round(max(-1.0, min(1.0, contrast)) * 100000))
+        blip_parts.append(f'<a:lum bright="{b_val}" contrast="{c_val}"/>')
+
+    blip_inner = "".join(blip_parts)
     blip = (
         f'<a:blip r:embed="{embed_rid}">{blip_inner}</a:blip>'
         if blip_inner
@@ -249,8 +277,17 @@ def picture_to_xml(
     )
     sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")
 
+    ext_lst_xml = ""
+    if getattr(shape, "wordart", None):
+        payload = escape_xml(json.dumps(shape.wordart, ensure_ascii=False))
+        ext_lst_xml = (
+            '<p:extLst><p:ext uri="{A7B0FF1C-4A2D-4B8E-9C1A-000000000002}">'
+            '<atb:wordart xmlns:atb="http://schemas.atboffice.org/presentationml/2026/main">'
+            f"{payload}</atb:wordart></p:ext></p:extLst>"
+        )
+
     # Strict schema order: nvPicPr -> blipFill -> spPr -> style -> extLst
-    return f"<p:pic>{nv_pic_pr}{blip_fill}{sp_pr}</p:pic>"
+    return f"<p:pic>{nv_pic_pr}{blip_fill}{sp_pr}{ext_lst_xml}</p:pic>"
 
 
 def media_picture_to_xml(
@@ -379,8 +416,8 @@ def _shape_body_to_xml(
     if shape.type == "table":
         return table_to_xml(shape, shape_id, design=design, lang=lang)
 
-    # 3. Multimedia Video/Audio
-    if shape.media_item:
+    # 3. Multimedia Video/Audio (true audio/video only; plain images use media_type=="image")
+    if shape.media_item and (shape.media_item.is_audio or shape.media_item.is_video):
         poster_rid = ""
         media_rid = ""
         file_rid = ""
@@ -439,7 +476,9 @@ def _shape_body_to_xml(
     nv_pr = placeholder_nv_to_xml(shape)
     nv_sp_pr = f"<p:nvSpPr>{c_nv_pr}{sp_locks}{nv_pr}</p:nvSpPr>"
 
-    sp_pr = shape_properties_to_xml(shape, design=design, tag="p:spPr")
+    sp_pr = shape_properties_to_xml(
+        shape, design=design, tag="p:spPr", media_resolver=media_resolver
+    )
     tx_body = (
         text_body_to_xml(shape.text, design=design, tag="p:txBody", lang=lang) if shape.text else ""
     )

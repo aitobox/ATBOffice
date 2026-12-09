@@ -88,20 +88,25 @@ def patch_pres_props_xml(xml_bytes: bytes | None, show: SlideShowSettings) -> by
     if show_pr is None:
         show_pr = ET.Element(f"{_P}showPr")
         root.insert(0, show_pr)
-    for attr in ("loop", "showAnimation", "useTimings"):
+    for attr in ("loop", "showAnimation", "useTimings", "showNarration"):
         show_pr.attrib.pop(attr, None)
     if show.loop:
         show_pr.set("loop", "1")
     if show.no_anim:
         show_pr.set("showAnimation", "0")
+    if getattr(show, "no_narration", False):
+        show_pr.set("showNarration", "0")
     if not show.use_timings:
         show_pr.set("useTimings", "0")
-    # Mode: <p:present/> or <p:kiosk/> (browse is left alone when present).
-    for tag in ("present", "kiosk"):
+    # Mode: <p:present/>, <p:browse/> or <p:kiosk/>.
+    for tag in ("present", "kiosk", "browse"):
         el = show_pr.find(f"{_P}{tag}")
         if el is not None:
             show_pr.remove(el)
-    mode = ET.Element(f"{_P}{'kiosk' if show.kiosk else 'present'}")
+    mode_tag = (
+        "kiosk" if show.kiosk else ("browse" if getattr(show, "window_mode", False) else "present")
+    )
+    mode = ET.Element(f"{_P}{mode_tag}")
     show_pr.insert(0, mode)
     # Slide range: <p:sldAll/> or <p:sldRg st end/>.
     for tag in ("sldAll", "sldRg"):
@@ -131,8 +136,10 @@ def read_show_settings(xml_bytes: bytes) -> SlideShowSettings:
         return show
     show.loop = show_pr.get("loop") in ("1", "true")
     show.no_anim = show_pr.get("showAnimation") in ("0", "false")
+    show.no_narration = show_pr.get("showNarration") in ("0", "false")
     show.use_timings = show_pr.get("useTimings") not in ("0", "false")
     show.kiosk = show_pr.find(f"{_P}kiosk") is not None
+    show.window_mode = show_pr.find(f"{_P}browse") is not None
     rng = show_pr.find(f"{_P}sldRg")
     if rng is not None:
         try:

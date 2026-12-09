@@ -15,10 +15,11 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QIcon,
     QImage,
     QKeyEvent,
     QMouseEvent,
@@ -45,7 +46,6 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.models.shape import Fill, Line, Shape
 from atboffice.modules.presentation.slideshow.transitions import render_slide_to_image
 
 if TYPE_CHECKING:
@@ -587,12 +587,21 @@ class PresenterConsole(QMainWindow):
 
     def _populate_drawer_thumbnails(self) -> None:
         """Populate thumbnail buttons in bottom drawer."""
+        from atboffice.modules.presentation.views.workspace import render_slide_thumbnail
+
         for i, slide in enumerate(self.presentation.slides):
-            btn = QPushButton(f"{i + 1}")
-            btn.setFixedSize(140, 80)
+            btn = QPushButton()
+            btn.setFixedSize(140, 84)
+            btn.setToolTip(f"{safe_tr('幻灯片')} {i + 1}")
+            try:
+                pix = render_slide_thumbnail(slide, self.presentation, width=128)
+                btn.setIcon(QIcon(pix))
+                btn.setIconSize(QSize(128, 72))
+            except Exception:
+                btn.setText(f"{i + 1}")
             btn.setStyleSheet(
                 "font-size: 13px; font-weight: bold; "
-                "background-color: #333333; border: 1px solid #666;"
+                "background-color: #333333; border: 1px solid #666; padding: 2px;"
             )
             btn.clicked.connect(
                 lambda checked=False, target=i: self.select_slide_from_drawer(target)
@@ -803,11 +812,18 @@ class PresenterConsole(QMainWindow):
         if self.audience_view is not None:
             self.audience_view.slideChanged.connect(self._on_audience_slide_changed)
             self.audience_view.showEnded.connect(self.close)
+            if hasattr(self.audience_view, "slideImageUpdated"):
+                self.audience_view.slideImageUpdated.connect(self._on_audience_image_updated)
             if hasattr(self.audience_view, "timerTicked"):
                 self.audience_view.timerTicked.connect(self._on_audience_timer_ticked)
             if hasattr(self.audience_view, "elapsed_seconds"):
                 self.elapsed_seconds = self.audience_view.elapsed_seconds
                 self._update_timer_display()
+
+    def _on_audience_image_updated(self, img: QImage) -> None:
+        if img is not None and not img.isNull():
+            self.canvas.slide_image = img
+            self.canvas.update()
 
     def _on_audience_slide_changed(self, new_idx: int) -> None:
         if self.current_slide_index != new_idx:
@@ -830,7 +846,20 @@ class PresenterConsole(QMainWindow):
                 self.audience_view.setGeometry(s1)
 
     def end_show(self, prompt_ink: bool = True, keep_ink: bool = False) -> None:
-        """End presentation with optional ink annotation retention."""
+        """End presentation with optional ink annotation retention (prompting at most once)."""
+        if self.audience_view is not None:
+            for s_idx, strokes in self.ink_strokes.items():
+                if not strokes:
+                    continue
+                target_list = self.audience_view.ink_strokes.setdefault(s_idx, [])
+                for stroke in strokes:
+                    if stroke not in target_list:
+                        target_list.append(stroke)
+            self.ink_strokes.clear()
+            self.audience_view.end_show(prompt_ink=prompt_ink, keep_ink=keep_ink)
+            self.close()
+            return
+
         has_ink = any(len(strokes) > 0 for strokes in self.ink_strokes.values())
         if prompt_ink and has_ink:
             res = QMessageBox.question(
@@ -842,27 +871,18 @@ class PresenterConsole(QMainWindow):
             )
             keep_ink = res == QMessageBox.StandardButton.Yes
 
-        if keep_ink:
-            for s_idx, strokes in self.ink_strokes.items():
+        if keep_ink and has_ink:
+            from atboffice.modules.presentation.views.slide_renderer import build_ink_shape
+
+            for s_idx, strokes in list(self.ink_strokes.items()):
                 if 0 <= s_idx < len(self.presentation.slides):
                     slide = self.presentation.slides[s_idx]
                     for stroke in strokes:
-                        if stroke.points:
-                            poly_pts = [list(pt) for pt in stroke.points]
-                            line_style = Line(color=stroke.color, width=stroke.width)
-                            ink_shape = Shape(
-                                id=f"ink_{s_idx}_{len(slide.shapes)}",
-                                type="shape",
-                                name="Ink Annotation",
-                                geom="freeform",
-                                poly=poly_pts,
-                                line=line_style,
-                                fill=Fill.none(),
-                            )
+                        ink_shape = build_ink_shape(stroke, s_idx, len(slide.shapes))
+                        if ink_shape is not None:
                             slide.shapes.append(ink_shape)
+            self.ink_strokes.clear()
 
-        if self.audience_view is not None:
-            self.audience_view.end_show()
         self.close()
 
     def closeEvent(self, event: Any) -> None:

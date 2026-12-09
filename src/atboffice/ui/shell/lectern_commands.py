@@ -11,7 +11,17 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QColorDialog,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QInputDialog,
+    QMessageBox,
+    QPushButton,
+)
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.tools import shape_styles, table_ops
@@ -44,7 +54,12 @@ CONTAINER_COMMANDS = (
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 RECORD_REASON = "录制旁白需要麦克风录音支持，将在后续版本提供"
 
-TABLE_DASHES = {"single": "solid", "dash": "dash", "dot": "sysDot", "double": "solid"}
+
+class TableBordersShadingDialog(QDialog):
+    """Named Borders & Shading dialog for table border/fill customization."""
+
+
+TABLE_DASHES = {"single": "solid", "dash": "dash", "dot": "sysDot", "double": "double"}
 TABLE_WEIGHTS = {
     "05": 0.5,
     "10": 1.0,
@@ -397,30 +412,86 @@ class LecternCommands:
         self.w.show_status_message(safe_tr("已设置边框笔样式，单击边框按钮应用"))
 
     def table_borders_and_shading(self) -> None:
-        """Format Table: outside border colour/weight and fill for the selected cells."""
-        from PySide6.QtWidgets import QColorDialog
-
+        """Format Table: configure border preset/color/weight/dash and cell shading."""
         tgt = self._table_target()
         if tgt is None:
             return
         item, shape, rect = tgt
-        color = QColorDialog.getColor(QColor(self.table_pen["c"]), self.w, safe_tr("边框颜色"))
-        if not color.isValid():
-            return
-        weight, ok = QInputDialog.getDouble(
-            self.w,
-            safe_tr("边框和填充"),
-            safe_tr("边框粗细(磅):"),
-            float(self.table_pen["w"]),
-            0.25,
-            6.0,
-            2,
+
+        dlg = TableBordersShadingDialog(self.w)
+        dlg.setWindowTitle(safe_tr("边框和底纹"))
+        layout = QFormLayout(dlg)
+
+        cb_mode = QComboBox(dlg)
+        for code, lbl in (
+            ("all", safe_tr("所有框线")),
+            ("outside", safe_tr("外侧框线")),
+            ("inside", safe_tr("内侧框线")),
+            ("none", safe_tr("无框线")),
+        ):
+            cb_mode.addItem(lbl, code)
+        layout.addRow(safe_tr("边框范围:"), cb_mode)
+
+        cb_dash = QComboBox(dlg)
+        for key, lbl in (
+            ("solid", safe_tr("实线")),
+            ("dash", safe_tr("虚线")),
+            ("sysDot", safe_tr("点线")),
+            ("double", safe_tr("双线")),
+        ):
+            cb_dash.addItem(lbl, key)
+        didx = cb_dash.findData(self.table_pen.get("dash", "solid"))
+        if didx >= 0:
+            cb_dash.setCurrentIndex(didx)
+        layout.addRow(safe_tr("边框线型:"), cb_dash)
+
+        sp_weight = QDoubleSpinBox(dlg)
+        sp_weight.setRange(0.25, 6.0)
+        sp_weight.setSingleStep(0.25)
+        sp_weight.setValue(float(self.table_pen.get("w", 1.0)))
+        layout.addRow(safe_tr("边框粗细(磅):"), sp_weight)
+
+        chosen_border = [str(self.table_pen.get("c", "#000000"))]
+        btn_border_color = QPushButton(chosen_border[0], dlg)
+
+        def _pick_border() -> None:
+            c = QColorDialog.getColor(QColor(chosen_border[0]), dlg, safe_tr("边框颜色"))
+            if c.isValid():
+                chosen_border[0] = c.name().upper()
+                btn_border_color.setText(chosen_border[0])
+
+        btn_border_color.clicked.connect(_pick_border)
+        layout.addRow(safe_tr("边框颜色:"), btn_border_color)
+
+        cb_shade = QComboBox(dlg)
+        for lbl, val in (
+            (safe_tr("保持不变"), "__keep__"),
+            (safe_tr("无填充"), None),
+            (safe_tr("浅灰色"), "#D9D9D9"),
+            (safe_tr("黄色"), "#FFFF99"),
+            (safe_tr("浅蓝色"), "#CCECFF"),
+            (safe_tr("浅绿色"), "#CCFFCC"),
+        ):
+            cb_shade.addItem(lbl, val)
+        layout.addRow(safe_tr("单元格底纹:"), cb_shade)
+
+        bbox = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dlg
         )
-        if not ok:
+        bbox.accepted.connect(dlg.accept)
+        bbox.rejected.connect(dlg.reject)
+        layout.addRow(bbox)
+
+        if dlg.exec() != QDialog.DialogCode.Accepted:
             return
-        self.table_pen.update({"c": color.name().upper(), "w": weight})
-        table_ops.apply_borders(shape.tbl, rect, "all", self.table_pen)
-        self._after_table_change(item, shape, safe_tr("已应用边框和填充"))
+        mode = str(cb_mode.currentData() or "all")
+        dash = str(cb_dash.currentData() or "solid")
+        self.table_pen.update({"c": chosen_border[0], "w": float(sp_weight.value()), "dash": dash})
+        table_ops.apply_borders(shape.tbl, rect, mode, None if mode == "none" else self.table_pen)
+        shade_val = cb_shade.currentData()
+        if shade_val != "__keep__":
+            table_ops.apply_shading(shape.tbl, rect, shade_val)
+        self._after_table_change(item, shape, safe_tr("已应用边框和底纹"))
 
     # ------------------------------------------------------------------ drawing styles
     def _styled(self, fn: Callable[[list[Any], str], int], key: str, done: str) -> None:
@@ -440,6 +511,9 @@ class LecternCommands:
 
     def apply_shadow(self, key: str) -> None:
         self._styled(shape_styles.apply_shadow, key, safe_tr("已应用阴影样式"))
+
+    def apply_draw_weight(self, points: float) -> None:
+        self._styled(shape_styles.apply_line_weight, points, safe_tr("已设置线条粗细"))
 
     def picture_weight(self, points: float) -> None:
         items = [it for it in self.selected_items() if it.model.type == "image"]
@@ -497,7 +571,7 @@ class LecternCommands:
         shapes = self.selected_shapes()
         if not self._require(bool(shapes), safe_tr("请先选择要设置格式的对象")):
             return
-        dlg = FormatShapeDialog(shapes, parent=self.w)
+        dlg = FormatShapeDialog(shapes, parent=self.w, presentation=self.pres)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh([s.id for s in shapes], safe_tr("已设置对象格式"))
 
@@ -506,7 +580,9 @@ class LecternCommands:
         items = [
             it
             for it in self.selected_items()
-            if it.model.type == "wordart" or str(it.model.name).startswith("WordArt")
+            if it.model.type == "wordart"
+            or bool(getattr(it.model, "wordart", None))
+            or str(it.model.name).startswith("WordArt")
         ]
         self._require(bool(items), safe_tr("请先选择艺术字"))
         return items
@@ -546,6 +622,9 @@ class LecternCommands:
         items = self._wordart_items()
         for it in items:
             it.model.wa_align = align
+            if getattr(it.model, "wordart", None):
+                it.model.wordart["align"] = align
+                self._rerender_wordart(it)
             if it.model.text:
                 code = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}[align]
                 for p in it.model.text.paragraphs:
@@ -901,6 +980,13 @@ class LecternCommands:
     def move_paragraph(self, direction: int) -> None:
         from atboffice.modules.presentation.tools.outline_ops import move_paragraph
 
+        ws = self.ws
+        outline_ed = getattr(ws, "outline_editor", None) if ws is not None else None
+        if outline_ed is not None and outline_ed.editor.hasFocus():
+            if outline_ed.move_current_paragraph(direction):
+                self.w.set_modified(True)
+            return
+
         editor = self.active_editor()
         if not self._require(editor is not None, safe_tr("请先将光标置于要移动的段落中")):
             return
@@ -979,14 +1065,15 @@ class LecternCommands:
         if editor is None:
             return
         editor.show_formatting = not getattr(editor, "show_formatting", True)
-        font = QFont(editor.font())
+        target_widget = getattr(editor, "editor", editor)
+        font = QFont(target_widget.font())
         if editor.show_formatting:
             font.setFamily(self.pres.get_design_for_slide(None).fonts.get("major", "Arial"))
             font.setPointSize(11)
         else:
             font.setFamily("Courier New")
             font.setPointSize(10)
-        editor.setFont(font)
+        target_widget.setFont(font)
         act = self.w.action_registry.get_action("showFormatting")
         if act is not None and act.isCheckable():
             act.setChecked(editor.show_formatting)
@@ -1010,6 +1097,7 @@ class LecternCommands:
         dlg = HeaderFooterDialog(ws.presentation, ws.current_slide_index, parent=self.w)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh(message=safe_tr("已更新页眉和页脚"))
+            ws.content_edited.emit("hf")
 
     def open_transition_pane(self) -> None:
         dock = self.w.task_pane_dock
@@ -1052,6 +1140,14 @@ class LecternCommands:
             self.w.set_view_mode("master")
         return ws.master_view
 
+    def _active_master_design(self, mv: Any = None) -> Any:
+        mv = mv or (getattr(self.ws, "master_view", None) if self.ws else None)
+        if mv is not None and hasattr(mv, "_active_design"):
+            return mv._active_design()
+        return self.pres.get_design_for_slide(
+            self.ws.current_slide if self.ws and self.pres.slides else None
+        )
+
     def insert_slide_master(self) -> None:
         from atboffice.modules.presentation.models.designs import build_design
 
@@ -1059,16 +1155,19 @@ class LecternCommands:
         if mv is None:
             return
         pres = self.pres
-        base = pres.get_design_for_slide(self.ws.current_slide if pres.slides else None)
+        base = self._active_master_design(mv)
         new = build_design(getattr(base, "key", "default") or "default", pres.w, pres.h)
         n = len(pres.designs) + 1
         while f"design_{n}" in pres.designs:
             n += 1
         new.id = f"design_{n}"
         new.name = safe_tr("自定义设计 {0}").format(n)
+        new.preserved = True
         pres.designs[new.id] = new
         self.w.set_modified(True)
+        mv.active_design_id = new.id
         mv.refresh_master_list()
+        mv.set_master_target(new.id, "slide")
         self.w.show_status_message(safe_tr("已插入新幻灯片母版"))
 
     def insert_title_master(self) -> None:
@@ -1082,7 +1181,7 @@ class LecternCommands:
         mv = self._master_view()
         if mv is None:
             return
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design(mv)
         if not self._require(
             design.title_decorations is not None or design.title_bg is not None,
             safe_tr("当前设计没有独立的标题母版"),
@@ -1093,7 +1192,7 @@ class LecternCommands:
         self.w.show_status_message(safe_tr("已删除标题母版"))
 
     def preserve_master(self) -> None:
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design()
         kept = set(self.pres.props.get("preserved_masters", []))
         if design.id in kept:
             kept.discard(design.id)
@@ -1110,13 +1209,16 @@ class LecternCommands:
         self.w.show_status_message(msg)
 
     def rename_master(self) -> None:
-        design = self.pres.get_design_for_slide(None)
+        design = self._active_master_design()
         name, ok = QInputDialog.getText(
             self.w, safe_tr("重命名母版"), safe_tr("母版名称(&M):"), text=design.name
         )
         name = name.strip()
         if ok and name and name != design.name:
             design.name = name
+            mv = getattr(self.ws, "master_view", None) if self.ws else None
+            if mv is not None:
+                mv.refresh_master_list()
             self.w.set_modified(True)
             self.w.show_status_message(safe_tr("母版已重命名为 {0}").format(name))
 
@@ -1280,6 +1382,7 @@ class LecternCommands:
             handlers[f"tbl_shade_{key}"] = lambda c=color: self.table_shading(c)
         for key, pts in PICTURE_WEIGHTS.items():
             handlers[f"pic_weight_{key}"] = lambda p=pts: self.picture_weight(p)
+            handlers[f"draw_weight_{key}"] = lambda p=pts: self.apply_draw_weight(p)
         for key in shape_styles.DASH_STYLES:
             handlers[f"draw_dash_{key}"] = lambda k=key: self.apply_dash(k)
         for key in shape_styles.ARROW_STYLES:

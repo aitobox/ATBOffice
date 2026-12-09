@@ -5702,6 +5702,11 @@
       "quire/js/dialogs.js:426"
     ]
   },
+  "Applause": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Apple HIG light neutral hierarchy with legible typography and restrained system blue accent": {
     "where": [
       "atboffice/ui"
@@ -6035,6 +6040,16 @@
       "quire/js/autocorrect.js:302"
     ]
   },
+  "Audio Files": {
+    "where": [
+      "lectern"
+    ]
+  },
+  "Audio inserted": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Aurora": {
     "where": [
       "lectern/js/diagram.js:27"
@@ -6207,6 +6222,11 @@
   "AutoFormat made {0} changes.": {
     "where": [
       "quire/js/dialogs3.js:194"
+    ]
+  },
+  "AutoPre&view": {
+    "where": [
+      "lectern"
     ]
   },
   "AutoPreview": {
@@ -6862,9 +6882,19 @@
       "quire/js/app.js:289"
     ]
   },
+  "Border Color:": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Border Style": {
     "where": [
       "lectern/js/app.js:202"
+    ]
+  },
+  "Border Style:": {
+    "where": [
+      "lectern"
     ]
   },
   "Border Styles": {
@@ -6894,6 +6924,16 @@
     "where": [
       "quire/js/dialogs.js:431",
       "quire/js/dialogs.js:440"
+    ]
+  },
+  "Borders and shading applied": {
+    "where": [
+      "lectern"
+    ]
+  },
+  "Borders:": {
+    "where": [
+      "lectern"
     ]
   },
   "Bottom": {
@@ -7115,6 +7155,16 @@
   "Browsed at a &kiosk (full screen)": {
     "where": [
       "lectern/js/dialogs.js:835"
+    ]
+  },
+  "Browsed at a kiosk (full screen)": {
+    "where": [
+      "lectern"
+    ]
+  },
+  "Browsed by an individual (window)": {
+    "where": [
+      "lectern"
     ]
   },
   "Bubble": {
@@ -7645,6 +7695,11 @@
       "lectern/js/diagram.js:344"
     ]
   },
+  "Category Name": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Category:": {
     "where": [
       "ledger/js/dialogs.js:164"
@@ -7690,6 +7745,11 @@
   "Cell Options": {
     "where": [
       "quire/js/dialogs2.js:724"
+    ]
+  },
+  "Cell Shading:": {
+    "where": [
+      "lectern"
     ]
   },
   "Cell Size": {
@@ -8249,6 +8309,11 @@
       "quire/js/drawing.js:142"
     ]
   },
+  "Chime": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Chinese (Simp.)": {
     "where": [
       "quire/js/app.js:526"
@@ -8477,6 +8542,11 @@
   "Clear Tab": {
     "where": [
       "quire/js/rulers.js:247"
+    ]
+  },
+  "Click": {
+    "where": [
+      "lectern"
     ]
   },
   "Click Continue to save anyway, or Cancel to go back to your document without saving.": {
@@ -10888,6 +10958,11 @@
       "ledger/js/fninfo.js:517"
     ]
   },
+  "Delay:": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Delete": {
     "where": [
       "lectern/js/ribbon.js:115",
@@ -12054,6 +12129,11 @@
       "quire/js/dialogs3.js:597"
     ]
   },
+  "Edit Accent Colors": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Edit Chart Data...": {
     "where": [
       "lectern/js/app.js:1519"
@@ -12892,6 +12972,11 @@
   "Expense Statement": {
     "where": [
       "ledger/js/panes.js:224"
+    ]
+  },
+  "Explosion": {
+    "where": [
+      "lectern"
     ]
   },
   "Explosion 1": {
@@ -15849,6 +15934,11 @@
       "quire/js/mailmerge.js:162"
     ]
   },
+  "Insert Audio": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Insert AutoShape": {
     "where": [
       "ledger/js/drawing.js:531",
@@ -16035,6 +16125,11 @@
       "quire/js/dialogs2.js:590"
     ]
   },
+  "Insert Media": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Insert Media Clip": {
     "where": [
       "lectern/js/render.js:572"
@@ -16176,6 +16271,11 @@
     "where": [
       "lectern/js/app.js:918",
       "lectern/js/ribbon.js:76"
+    ]
+  },
+  "Insert Video": {
+    "where": [
+      "lectern"
     ]
   },
   "Insert Worksheet": {
@@ -16720,6 +16820,11 @@
   "Las Vegas Lights": {
     "where": [
       "quire/js/dialogs.js:200"
+    ]
+  },
+  "Laser": {
+    "where": [
+      "lectern"
     ]
   },
   "Last &Viewed": {
@@ -17453,6 +17558,11 @@
       "lectern/js/dialogs.js:185"
     ]
   },
+  "Line weight updated": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Line with Markers": {
     "where": [
       "common/charts.js:16"
@@ -18069,6 +18179,11 @@
       "lectern/js/ribbon.js:67"
     ]
   },
+  "Master styles reapplied": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Matc&h case": {
     "where": [
       "lectern/js/dialogs.js:654",
@@ -18393,6 +18508,11 @@
   "Modify transition": {
     "where": [
       "lectern/js/panes.js:871"
+    ]
+  },
+  "Modify:": {
+    "where": [
+      "lectern"
     ]
   },
   "Modify: {0}": {
@@ -18930,6 +19050,11 @@
       "lectern/js/panes.js:564"
     ]
   },
+  "New slide inserted": {
+    "where": [
+      "lectern"
+    ]
+  },
   "New spreadsheet from “{0}”": {
     "where": [
       "start.js:131"
@@ -19038,6 +19163,11 @@
   "No Borders": {
     "where": [
       "ledger/js/dialogs2.js:576"
+    ]
+  },
+  "No Change": {
+    "where": [
+      "lectern"
     ]
   },
   "No Color": {
@@ -20855,6 +20985,11 @@
       "quire/js/ribbon.js:85"
     ]
   },
+  "Pen color:": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Pentagon": {
     "where": [
       "common/geometry.js:303"
@@ -21304,9 +21439,19 @@
       "index.html:245"
     ]
   },
+  "Presentations and Templates": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Presentations with transitions, animations, charts and IntelliArt diagrams. Opens and saves .pptx; exports PDF, PNG and HTML.": {
     "where": [
       "index.html:280"
+    ]
+  },
+  "Presented by a speaker (full screen)": {
+    "where": [
+      "lectern"
     ]
   },
   "Preserve formatting during updates": {
@@ -25450,6 +25595,11 @@
       "lectern/js/panes.js:832"
     ]
   },
+  "Select an element of the slide, then click 'Add Effect' to add animation.": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Select an object first.": {
     "where": [
       "lectern/js/dialogs.js:749"
@@ -26165,6 +26315,11 @@
       "lectern/js/dialogs.js:836"
     ]
   },
+  "Show without narration": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Show/Hide Co&mment": {
     "where": [
       "ledger/js/commands.js:117"
@@ -26420,6 +26575,11 @@
   "Slide &Layout...": {
     "where": [
       "lectern/js/commands.js:101"
+    ]
+  },
+  "Slide &Show": {
+    "where": [
+      "lectern"
     ]
   },
   "Slide &Transition...": {
@@ -27290,6 +27450,11 @@
       "quire/js/dialogs2.js:96"
     ]
   },
+  "Start After Previous": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Start Enforcing Protection": {
     "where": [
       "quire/js/panes.js:529"
@@ -27305,9 +27470,19 @@
       "lectern/js/panes.js:824"
     ]
   },
+  "Start On Click": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Start Slide Show": {
     "where": [
       "lectern/js/ribbon.js:59"
+    ]
+  },
+  "Start With Previous": {
+    "where": [
+      "lectern"
     ]
   },
   "Start a sentence with a capital letter.": {
@@ -30235,6 +30410,11 @@
       "ledger/js/commands.js:186"
     ]
   },
+  "Unable to read media file \"{0}\": {1}": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Uncover Down": {
     "where": [
       "lectern/js/slideshow.js:121"
@@ -30731,6 +30911,11 @@
       "lectern/js/dialogs.js:857"
     ]
   },
+  "Using timings, if present": {
+    "where": [
+      "lectern"
+    ]
+  },
   "V&ery Loose": {
     "where": [
       "lectern/js/app.js:213"
@@ -30924,6 +31109,16 @@
   "VibeOffice.work: a free office suite in your browser for .docx, .xlsx and .pptx": {
     "where": [
       "index.html:7"
+    ]
+  },
+  "Video Files": {
+    "where": [
+      "lectern"
+    ]
+  },
+  "Video inserted": {
+    "where": [
+      "lectern"
     ]
   },
   "Vie&w": {
@@ -31281,6 +31476,11 @@
       "ledger/js/dialogs2.js:94"
     ]
   },
+  "Whoosh": {
+    "where": [
+      "lectern"
+    ]
+  },
   "Wi&dth:": {
     "where": [
       "lectern/js/dialogs.js:424",
@@ -31432,6 +31632,11 @@
   "Word processor": {
     "where": [
       "index.html:243"
+    ]
+  },
+  "WordArt content updated": {
+    "where": [
+      "lectern"
     ]
   },
   "Words": {
@@ -32633,6 +32838,11 @@
   "™ Trademark": {
     "where": [
       "ledger/js/dialogs.js:734"
+    ]
+  },
+  "▶ &Play": {
+    "where": [
+      "lectern"
     ]
   },
   "▶ Play": {
