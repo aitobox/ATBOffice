@@ -137,6 +137,7 @@ def test_transition_sound_enabled_and_pptx_roundtrip(qapp, qtbot, tmp_path: Path
 def test_ribbon_has_animations_tab_and_zh_keys(qapp, qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)
+    win.set_ui_style("ribbon")
     rb = getattr(win, "ribbon_bar", None)
     assert rb is not None
     tab_ids = [t.tab_id for t in rb.spec.tabs]
