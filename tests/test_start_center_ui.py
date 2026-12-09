@@ -369,36 +369,45 @@ def test_start_center_window_manager_show(qtbot):
 
 def test_options_dialog_system_fonts_and_ui_scale(qtbot):
     """Verify OptionsDialog system fonts scanning, UI scale, and persistence."""
-    from atboffice.core.settings import get_app_settings
+    from PySide6.QtWidgets import QApplication
+
+    from atboffice.core.settings import DEFAULT_SETTINGS, get_app_settings
     from atboffice.ui.dialogs.options_dialog import OptionsDialog
+    from atboffice.ui.styles.luna_2003 import apply_application_look
 
     settings = get_app_settings()
-    dlg = OptionsDialog()
-    qtbot.addWidget(dlg)
+    try:
+        dlg = OptionsDialog()
+        qtbot.addWidget(dlg)
 
-    assert hasattr(dlg, "chk_scan_system_fonts")
-    assert hasattr(dlg, "btn_load_fonts")
-    assert hasattr(dlg, "lbl_font_info")
-    assert hasattr(dlg, "combo_ui_scale")
+        assert hasattr(dlg, "chk_scan_system_fonts")
+        assert hasattr(dlg, "btn_load_fonts")
+        assert hasattr(dlg, "lbl_font_info")
+        assert hasattr(dlg, "combo_ui_scale")
 
-    # Change scale to 150% and font scanning to False
-    scale_idx = dlg.combo_ui_scale.findText("150%")
-    assert scale_idx >= 0
-    dlg.combo_ui_scale.setCurrentIndex(scale_idx)
-    dlg.chk_scan_system_fonts.setChecked(False)
+        # Change scale to 150% and font scanning to False
+        scale_idx = dlg.combo_ui_scale.findText("150%")
+        assert scale_idx >= 0
+        dlg.combo_ui_scale.setCurrentIndex(scale_idx)
+        dlg.chk_scan_system_fonts.setChecked(False)
 
-    dlg.save_to_settings()
-    assert settings.get_value("view/ui_scale") == "150%"
-    assert settings.get_value("fonts/scan_system_fonts") is False
+        dlg.save_to_settings()
+        assert settings.get_value("view/ui_scale") == "150%"
+        assert settings.get_value("fonts/scan_system_fonts") is False
 
-    # Trigger scan button
-    dlg.btn_load_fonts.click()
-    assert "款系统字体" in dlg.lbl_font_info.text() or "系统字体" in dlg.lbl_font_info.text()
+        # Trigger scan button
+        dlg.btn_load_fonts.click()
+        assert "款系统字体" in dlg.lbl_font_info.text() or "系统字体" in dlg.lbl_font_info.text()
 
-    # Reset
-    dlg._on_restore_defaults()
-    assert dlg.combo_ui_scale.currentText() == "100%"
-    assert dlg.chk_scan_system_fonts.isChecked() is True
+        # Reset
+        dlg._on_restore_defaults()
+        assert dlg.combo_ui_scale.currentText() == "100%"
+        assert dlg.chk_scan_system_fonts.isChecked() is True
+    finally:
+        settings.reset_defaults()
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_application_look(app, DEFAULT_SETTINGS["theme/active_theme"])
 
 
 def test_suite_theme_dialog_cards_and_switching(qtbot):

@@ -255,7 +255,7 @@ class RibbonGroupWidget(QWidget):
             lbtn.setObjectName("RibbonLauncherButton")
             lbtn.setAutoRaise(True)
             lbtn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            lbtn.setFixedSize(24, 22)
+            lbtn.setMinimumSize(24, 22)
             lbtn.setText("↗")
             lbtn.setFont(ui_font_style("caption"))
             if launch_act is not None:
@@ -889,7 +889,8 @@ class RibbonBar(QWidget):
         self._pin_btn.setObjectName("RibbonPinButton")
         self._pin_btn.setAutoRaise(True)
         self._pin_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._pin_btn.setFixedSize(28, 28)
+        self._pin_btn.setFont(ui_font_style("caption"))
+        self._pin_btn.setMinimumSize(28, 28)
         self._pin_btn.clicked.connect(lambda _chk=False: self.collapse())
         top_layout.addWidget(self._pin_btn, 0, Qt.AlignmentFlag.AlignVCenter)
 
