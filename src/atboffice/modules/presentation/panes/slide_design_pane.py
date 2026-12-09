@@ -224,7 +224,9 @@ class SlideDesignPane(QWidget):
             for s in self.presentation.slides:
                 did = getattr(s, "design_id", None) or getattr(s, "design", None)
                 if did:
-                    used_keys.add(did)
+                    d_obj = self.presentation.designs.get(did)
+                    t_key = getattr(d_obj, "key", None) if d_obj is not None else did
+                    used_keys.add(t_key or did)
 
         if not used_keys:
             used_keys.add("default")

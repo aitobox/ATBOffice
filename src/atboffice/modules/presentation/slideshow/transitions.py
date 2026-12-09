@@ -9,24 +9,17 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimeLine, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QTimeLine, Signal
 from PySide6.QtGui import (
-    QBrush,
     QColor,
-    QFont,
     QImage,
     QPainter,
     QPainterPath,
-    QPen,
     QPolygonF,
 )
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.models.slide import Slide, Transition
-from atboffice.modules.presentation.models.text import TextBody
-from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
-from atboffice.modules.presentation.views.geometry_helper import create_shape_path
-from atboffice.modules.presentation.views.picture_painter import paint_picture_shape
 
 if TYPE_CHECKING:
     from atboffice.modules.presentation.models.presentation import Presentation
@@ -328,237 +321,15 @@ def render_slide_to_image(
     frame_states: dict[str, Any] | None = None,
 ) -> QImage:
     """Render a slide with background and shapes onto a QImage with animation frame support."""
-    width = max(1, int(width or 960))
-    height = max(1, int(height or 540))
-    w = max(100.0, presentation.w or 960.0)
-    h = max(100.0, presentation.h or 540.0)
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
 
-    img = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
-    img.fill(QColor("#FFFFFF"))
-
-    painter = QPainter(img)
-    try:
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-
-        sx = float(width) / w
-        sy = float(height) / h
-
-        # 1. Background fill from slide or design template
-        design = presentation.get_design_for_slide(slide)
-        slide_rect = QRectF(0.0, 0.0, float(width), float(height))
-        fill_to_paint = (
-            slide.bg
-            if (slide and slide.bg)
-            else (design.bg if (design and hasattr(design, "bg")) else None)
-        )
-        paint_fill_rect(painter, slide_rect, fill_to_paint, design)
-
-        # Draw master decorations behind slide shapes if not hide_master
-        if design and hasattr(design, "decorations") and not getattr(slide, "hide_master", False):
-            for d_sh in design.decorations:
-                if d_sh.w <= 0 or d_sh.h <= 0:
-                    continue
-                d_rect = QRectF(d_sh.x * sx, d_sh.y * sy, d_sh.w * sx, d_sh.h * sy)
-                if paint_picture_shape(painter, d_sh, d_rect, presentation, sx):
-                    continue
-                if d_sh.fill and d_sh.fill.type == "solid":
-                    painter.fillRect(d_rect, QColor(d_sh.fill.color))
-                if d_sh.line and d_sh.line.width > 0:
-                    painter.setPen(QPen(QColor(d_sh.line.color), max(0.5, d_sh.line.width * sx)))
-                    painter.drawRect(d_rect)
-                if d_sh.text and not d_sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(8, int(13 * sy)))
-                    painter.setFont(font)
-                    painter.drawText(
-                        d_rect.adjusted(2, 2, -2, -2),
-                        Qt.AlignmentFlag.AlignLeft
-                        | Qt.AlignmentFlag.AlignTop
-                        | Qt.TextFlag.TextWordWrap,
-                        d_sh.text.plain_text,
-                    )
-
-        # 2. Draw slide shapes
-        for sh in slide.shapes:
-            if sh.w <= 0 or sh.h <= 0:
-                continue
-
-            state = frame_states.get(sh.id) if frame_states else None
-            if state is not None:
-                if not getattr(state, "visible", True) or getattr(state, "opacity", 1.0) <= 0.001:
-                    continue
-
-            rect = QRectF(sh.x * sx, sh.y * sy, sh.w * sx, sh.h * sy)
-
-            # Table
-            if sh.type == "table" or bool(sh.tbl):
-                tbl = sh.tbl or {}
-                cols = tbl.get("cols", [])
-                rows = tbl.get("rows", [])
-                if rows:
-                    if not cols:
-                        col_count = max(1, *(len(r.get("cells", [])) for r in rows))
-                        cols = [sh.w / col_count] * col_count
-                    tot_w = sum(cols)
-                    tbl_sx = (rect.width() / tot_w) if tot_w > 0.001 else 1.0
-                    cur_y = rect.top()
-                    for r in rows:
-                        rh = max(1.0, float(r.get("h", 30.0) or 30.0) * sy)
-                        cur_x = rect.left()
-                        cells = r.get("cells", [])
-                        if not cells:
-                            cur_y += rh
-                            continue
-                        for c_idx, cell in enumerate(cells):
-                            def_w = sh.w / max(1, len(cells))
-                            cw = (cols[c_idx] if c_idx < len(cols) else def_w) * tbl_sx
-                            c_rect = QRectF(cur_x, cur_y, cw, rh)
-                            painter.setPen(QPen(QColor(180, 180, 180), 1.0))
-                            painter.drawRect(c_rect)
-                            cell_tx = cell.get("tx")
-                            if isinstance(cell_tx, dict):
-                                try:
-                                    cell_tx = TextBody.from_dict(cell_tx)
-                                except Exception:
-                                    cell_tx = None
-                            if cell_tx and hasattr(cell_tx, "is_empty") and not cell_tx.is_empty():
-                                c_col = QColor(design.colors.dk1 if design else "#000000")
-                                for p in cell_tx.paragraphs:
-                                    for r_item in p.runs:
-                                        if r_item.color:
-                                            c_col = QColor(r_item.color)
-                                            break
-                                painter.setPen(c_col)
-                                font = QFont("Arial", max(8, int(12 * sy)))
-                                painter.setFont(font)
-                                painter.drawText(
-                                    c_rect.adjusted(2, 2, -2, -2),
-                                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                                    cell_tx.plain_text,
-                                )
-                            cur_x += cw
-                        cur_y += rh
-                continue
-
-            # SmartArt
-            if sh.is_diagram or bool(sh.sa):
-                painter.setPen(QPen(QColor(design.colors.accent1 if design else "#2B579A"), 1.5))
-                painter.setBrush(QBrush(QColor(230, 240, 250)))
-                painter.drawRoundedRect(rect, 6.0, 6.0)
-                if sh.text and not sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(10, int(16 * sy)))
-                    font.setBold(True)
-                    painter.setFont(font)
-                    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, sh.text.plain_text)
-                continue
-
-            # Group
-            if sh.type == "group" and sh.kids:
-                for kid in sh.kids:
-                    k_rect = QRectF(kid.x * sx, kid.y * sy, kid.w * sx, kid.h * sy)
-                    if paint_picture_shape(painter, kid, k_rect, presentation, sx):
-                        continue
-                    if kid.fill and kid.fill.type == "solid":
-                        painter.fillRect(k_rect, QColor(kid.fill.color))
-                    if kid.line and kid.line.width > 0:
-                        painter.setPen(QPen(QColor(kid.line.color), max(1.0, kid.line.width * sx)))
-                        painter.drawRect(k_rect)
-                    if kid.text and not kid.text.is_empty():
-                        painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                        font = QFont("Arial", max(8, int(12 * sy)))
-                        painter.setFont(font)
-                        painter.drawText(
-                            k_rect,
-                            Qt.AlignmentFlag.AlignLeft
-                            | Qt.AlignmentFlag.AlignTop
-                            | Qt.TextFlag.TextWordWrap,
-                            kid.text.plain_text,
-                        )
-                continue
-
-            # Geometry path if available
-            path = create_shape_path(
-                getattr(sh, "geom", "rect"), rect.width(), rect.height(), sh.adj
-            )
-            painter.save()
-            if state is not None:
-                op = getattr(state, "opacity", 1.0)
-                if op < 1.0:
-                    painter.setOpacity(max(0.0, min(1.0, op)))
-                tx = getattr(state, "translate_x", 0.0) * sx
-                ty = getattr(state, "translate_y", 0.0) * sy
-                rot = getattr(state, "rotation", 0.0)
-                scale_x = getattr(state, "scale_x", 1.0)
-                scale_y = getattr(state, "scale_y", 1.0)
-                center = rect.center()
-                painter.translate(center.x() + tx, center.y() + ty)
-                if rot != 0.0:
-                    painter.rotate(rot)
-                if scale_x != 1.0 or scale_y != 1.0:
-                    painter.scale(scale_x, scale_y)
-                painter.translate(-rect.width() / 2.0, -rect.height() / 2.0)
-                clip = (
-                    reveal_clip(
-                        getattr(state, "reveal_type", None) or "",
-                        getattr(state, "reveal_dir", None),
-                        getattr(state, "reveal_progress", 1.0),
-                        rect.width(),
-                        rect.height(),
-                    )
-                    if getattr(state, "reveal_type", None)
-                    else None
-                )
-                if clip is not None:
-                    painter.setClipPath(clip, Qt.ClipOperation.IntersectClip)
-            else:
-                painter.translate(rect.topLeft())
-
-            local_rect = QRectF(0.0, 0.0, rect.width(), rect.height())
-            if paint_picture_shape(painter, sh, local_rect, presentation, sx):
-                painter.restore()
-                continue
-
-            # Fill
-            if sh.fill and sh.fill.type == "solid":
-                painter.fillPath(path, QColor(sh.fill.color))
-            elif sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                # Subtle title hint
-                pass
-
-            # Line / Border
-            if sh.line and sh.line.width > 0:
-                pen = QPen(QColor(sh.line.color), max(1.0, sh.line.width * sx))
-                painter.setPen(pen)
-                painter.drawPath(path)
-
-            # Text
-            if sh.text and not sh.text.is_empty():
-                painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                base_sz = max(8, int(14 * sy))
-                fs = sh.text.font_scale if sh.text.font_scale > 0.001 else 1.0
-                font_size = max(6, int(base_sz * fs))
-                font = QFont("Arial", font_size)
-                if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                    font.setBold(True)
-                    font.setPointSize(max(10, int(20 * sy * fs)))
-                painter.setFont(font)
-                inner_rect = QRectF(4, 4, rect.width() - 8, rect.height() - 8)
-                painter.drawText(
-                    inner_rect,
-                    Qt.AlignmentFlag.AlignLeft
-                    | Qt.AlignmentFlag.AlignTop
-                    | Qt.TextFlag.TextWordWrap,
-                    sh.text.plain_text,
-                )
-
-            painter.restore()
-    finally:
-        painter.end()
-
-    return img
+    return render_slide_high_fidelity(
+        slide=slide,
+        presentation=presentation,
+        width=width,
+        height=height,
+        frame_states=frame_states,
+    )
 
 
 # ==============================================================================

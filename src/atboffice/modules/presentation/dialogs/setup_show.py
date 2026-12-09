@@ -39,7 +39,7 @@ class SetupShowDialog(QDialog):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        self.setWindowTitle(safe_tr("Set Up Show"))
+        self.setWindowTitle(safe_tr("设置放映方式"))
         self.resize(540, 380)
 
         main_layout = QVBoxLayout(self)
@@ -49,12 +49,12 @@ class SetupShowDialog(QDialog):
         left_col = QVBoxLayout()
 
         # 1. Show type
-        self.type_group = QGroupBox(safe_tr("Show type"))
+        self.type_group = QGroupBox(safe_tr("放映类型"))
         type_layout = QVBoxLayout(self.type_group)
 
-        self.speaker_radio = QRadioButton(safe_tr("Presented by a speaker (full screen)"))
-        self.window_radio = QRadioButton(safe_tr("Browsed by an individual (window)"))
-        self.kiosk_radio = QRadioButton(safe_tr("Browsed at a kiosk (full screen)"))
+        self.speaker_radio = QRadioButton(safe_tr("演讲者放映(全屏幕)"))
+        self.window_radio = QRadioButton(safe_tr("观众自行浏览(窗口)"))
+        self.kiosk_radio = QRadioButton(safe_tr("在展台浏览(全屏幕)"))
 
         self.type_button_group = QButtonGroup(self)
         self.type_button_group.addButton(self.speaker_radio, 1)
@@ -79,20 +79,20 @@ class SetupShowDialog(QDialog):
         left_col.addWidget(self.type_group)
 
         # 2. Show options
-        self.options_group = QGroupBox(safe_tr("Show options"))
+        self.options_group = QGroupBox(safe_tr("放映选项"))
         opt_layout = QVBoxLayout(self.options_group)
 
-        self.loop_chk = QCheckBox(safe_tr("Loop continuously until 'Esc'"))
+        self.loop_chk = QCheckBox(safe_tr("循环放映，按 Esc 键终止"))
         self.loop_chk.setChecked(bool(self.settings.loop or self.settings.kiosk))
 
-        self.no_narration_chk = QCheckBox(safe_tr("Show without narration"))
+        self.no_narration_chk = QCheckBox(safe_tr("放映时不加旁白"))
         self.no_narration_chk.setChecked(bool(getattr(self.settings, "no_narration", False)))
 
-        self.no_anim_chk = QCheckBox(safe_tr("Show without animation"))
+        self.no_anim_chk = QCheckBox(safe_tr("放映时不加动画"))
         self.no_anim_chk.setChecked(bool(self.settings.no_anim))
 
         pen_layout = QHBoxLayout()
-        self.pen_color_lbl = QLabel(safe_tr("Pen color:"))
+        self.pen_color_lbl = QLabel(safe_tr("绘图笔颜色:"))
         init_pen = self.settings.pen_color or "#FF0000"
         self.pen_color_btn = ColorButton(init_pen)
         pen_layout.addWidget(self.pen_color_lbl)
@@ -111,11 +111,11 @@ class SetupShowDialog(QDialog):
         right_col = QVBoxLayout()
 
         # 3. Show slides
-        self.slides_group = QGroupBox(safe_tr("Show slides"))
+        self.slides_group = QGroupBox(safe_tr("放映幻灯片"))
         slides_layout = QVBoxLayout(self.slides_group)
 
-        self.all_slides_radio = QRadioButton(safe_tr("All"))
-        self.from_to_radio = QRadioButton(safe_tr("From:"))
+        self.all_slides_radio = QRadioButton(safe_tr("全部"))
+        self.from_to_radio = QRadioButton(safe_tr("从:"))
 
         self.slides_button_group = QButtonGroup(self)
         self.slides_button_group.addButton(self.all_slides_radio, 1)
@@ -132,7 +132,7 @@ class SetupShowDialog(QDialog):
         self.from_spin.setRange(1, self.total_slides)
         self.from_spin.setValue(self.settings.from_slide or 1)
 
-        self.to_lbl = QLabel(safe_tr("To:"))
+        self.to_lbl = QLabel(safe_tr("到:"))
         self.to_spin = QSpinBox()
         self.to_spin.setRange(1, self.total_slides)
         self.to_spin.setValue(self.settings.to_slide or self.total_slides)
@@ -151,11 +151,11 @@ class SetupShowDialog(QDialog):
         right_col.addWidget(self.slides_group)
 
         # 4. Advance slides
-        self.adv_group = QGroupBox(safe_tr("Advance slides"))
+        self.adv_group = QGroupBox(safe_tr("换片方式"))
         adv_layout = QVBoxLayout(self.adv_group)
 
-        self.manual_adv_radio = QRadioButton(safe_tr("Manually"))
-        self.timings_adv_radio = QRadioButton(safe_tr("Using timings, if present"))
+        self.manual_adv_radio = QRadioButton(safe_tr("手动"))
+        self.timings_adv_radio = QRadioButton(safe_tr("如果存在排练时间，则使用它"))
 
         self.adv_button_group = QButtonGroup(self)
         self.adv_button_group.addButton(self.manual_adv_radio, 1)
@@ -224,20 +224,20 @@ class SetupShowDialog(QDialog):
         self.accept()
 
     def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("Set Up Show"))
-        self.type_group.setTitle(safe_tr("Show type"))
-        self.speaker_radio.setText(safe_tr("Presented by a speaker (full screen)"))
-        self.window_radio.setText(safe_tr("Browsed by an individual (window)"))
-        self.kiosk_radio.setText(safe_tr("Browsed at a kiosk (full screen)"))
-        self.options_group.setTitle(safe_tr("Show options"))
-        self.loop_chk.setText(safe_tr("Loop continuously until 'Esc'"))
-        self.no_narration_chk.setText(safe_tr("Show without narration"))
-        self.no_anim_chk.setText(safe_tr("Show without animation"))
-        self.pen_color_lbl.setText(safe_tr("Pen color:"))
-        self.slides_group.setTitle(safe_tr("Show slides"))
-        self.all_slides_radio.setText(safe_tr("All"))
-        self.from_to_radio.setText(safe_tr("From:"))
-        self.to_lbl.setText(safe_tr("To:"))
-        self.adv_group.setTitle(safe_tr("Advance slides"))
-        self.manual_adv_radio.setText(safe_tr("Manually"))
-        self.timings_adv_radio.setText(safe_tr("Using timings, if present"))
+        self.setWindowTitle(safe_tr("设置放映方式"))
+        self.type_group.setTitle(safe_tr("放映类型"))
+        self.speaker_radio.setText(safe_tr("演讲者放映(全屏幕)"))
+        self.window_radio.setText(safe_tr("观众自行浏览(窗口)"))
+        self.kiosk_radio.setText(safe_tr("在展台浏览(全屏幕)"))
+        self.options_group.setTitle(safe_tr("放映选项"))
+        self.loop_chk.setText(safe_tr("循环放映，按 Esc 键终止"))
+        self.no_narration_chk.setText(safe_tr("放映时不加旁白"))
+        self.no_anim_chk.setText(safe_tr("放映时不加动画"))
+        self.pen_color_lbl.setText(safe_tr("绘图笔颜色:"))
+        self.slides_group.setTitle(safe_tr("放映幻灯片"))
+        self.all_slides_radio.setText(safe_tr("全部"))
+        self.from_to_radio.setText(safe_tr("从:"))
+        self.to_lbl.setText(safe_tr("到:"))
+        self.adv_group.setTitle(safe_tr("换片方式"))
+        self.manual_adv_radio.setText(safe_tr("手动"))
+        self.timings_adv_radio.setText(safe_tr("如果存在排练时间，则使用它"))

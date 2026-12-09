@@ -8,7 +8,8 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QKeyEvent
 
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.tools import table_ops
@@ -63,6 +64,13 @@ class TableCellEditorItem(ShapeTextEditorItem):
     def apply_autofit(self, mode: str | None = None) -> None:
         """Cells grow with the row in PowerPoint; never shrink the text here."""
 
+    def sync_to_model(self) -> None:
+        """Persist in-progress cell text to the table model without ending editing."""
+        body = self.to_text_body()
+        body.insets = self._cell_body.insets
+        self.cell["tx"] = body
+        self.cell["text"] = body.plain_text
+
     def commit_and_finish(self) -> None:
         if self._is_finishing:
             return
@@ -81,9 +89,52 @@ class TableCellEditorItem(ShapeTextEditorItem):
         body = self.to_text_body()
         body.insets = self._cell_body.insets
         self.cell["tx"] = body
+        self.cell["text"] = body.plain_text
         self._grow_row_to_fit(body)
         self.editingFinished.emit(self.shape_item.model.id, body)
         self.shape_item.finish_text_editing()
+        if hasattr(sc, "contentEdited"):
+            sc.contentEdited.emit()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Intercept Tab / Shift+Tab to step between table cells and append a row at end."""
+        key = event.key()
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            step = (
+                -1
+                if (
+                    key == Qt.Key.Key_Backtab
+                    or bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                )
+                else 1
+            )
+            tbl = self.shape_item.model.tbl or {}
+            table_ops.normalize(tbl)
+            n_rows, n_cols = table_ops.dims(tbl)
+            origins = table_ops._origins(tbl, (0, 0, max(0, n_rows - 1), max(0, n_cols - 1)))
+            cur = (self.row, self.col)
+            idx = origins.index(cur) if cur in origins else 0
+            nxt_idx = idx + step
+            sc = self.scene()
+            if 0 <= nxt_idx < len(origins):
+                tr, tc = origins[nxt_idx]
+            elif nxt_idx >= len(origins):
+                self.commit_and_finish()
+                table_ops.insert_row(tbl, n_rows)
+                self.shape_item.prepareGeometryChange()
+                self.shape_item.model.h = table_ops.table_height(tbl)
+                if sc is not None and hasattr(sc, "contentEdited"):
+                    sc.contentEdited.emit()
+                self.shape_item.start_cell_editing(n_rows, 0)
+                event.accept()
+                return
+            else:
+                tr, tc = origins[0] if origins else (0, 0)
+            self.commit_and_finish()
+            self.shape_item.start_cell_editing(tr, tc)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def _grow_row_to_fit(self, body: object) -> None:
         """PowerPoint grows a row when a cell's text no longer fits."""

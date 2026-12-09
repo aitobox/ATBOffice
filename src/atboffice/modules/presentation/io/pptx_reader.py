@@ -159,6 +159,9 @@ class PptxReader(
         self.default_text_style = self._parse_style_levels(dft_elem) if dft_elem is not None else {}
         pres.props["default_text_style"] = self.default_text_style
 
+        # 2.2 Header/Footer extension (<atb:hf>) if saved on presentation.xml
+        pres.hf = self._parse_atb_hf(pres_xml) or pres.hf
+
         # 3. Resolve presentation relationships
         pres_rels = self.package.get_relationships(pres_part)
         rel_by_id = {r.id: r for r in pres_rels}
@@ -673,7 +676,38 @@ class PptxReader(
         # 4. Slide Comments
         self._parse_slide_comments(slide_path, rel_map, slide, pres)
 
+        # 5. Per-slide Header/Footer extension (<atb:hf>)
+        slide_hf = self._parse_atb_hf(slide_xml)
+        if slide_hf is not None:
+            slide.hf = slide_hf
+
         return slide
+
+    @staticmethod
+    def _parse_atb_hf(root: ET.Element) -> Any | None:
+        from atboffice.modules.presentation.io.xml_utils import ATB_HF_EXT_URI
+        from atboffice.modules.presentation.models.presentation import HeaderFooterSettings
+
+        ext_lst = _get_child(root, "extLst")
+        if ext_lst is None:
+            return None
+        for ext in _get_children(ext_lst, "ext"):
+            if _get_attr(ext, "uri") != ATB_HF_EXT_URI:
+                continue
+            hf_el = _get_child(ext, "hf")
+            if hf_el is None:
+                continue
+            return HeaderFooterSettings(
+                dt=_get_attr(hf_el, "dt") == "1",
+                dt_auto=_get_attr(hf_el, "dtAuto", "1") != "0",
+                dt_fmt=_get_attr(hf_el, "dtFmt", "datetime1") or "datetime1",
+                dt_text=_get_attr(hf_el, "dtText", "") or "",
+                num=_get_attr(hf_el, "num") == "1",
+                ftr=_get_attr(hf_el, "ftr") == "1",
+                ftr_text=_get_attr(hf_el, "ftrText", "") or "",
+                not_on_title=_get_attr(hf_el, "notOnTitle") == "1",
+            )
+        return None
 
 
 def read_pptx(source: Path | str | bytes | io.BytesIO) -> Presentation:
