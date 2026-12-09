@@ -47,6 +47,41 @@ from atboffice.modules.presentation.views.picture_painter import (
     picture_bytes,
 )
 
+
+def is_text_editable_shape(model: Any) -> bool:
+    """Return True if a shape can host an inline text editor."""
+    if model is None:
+        return False
+    stype = str(getattr(model, "type", "") or "").lower()
+    if stype in (
+        "image",
+        "picture",
+        "pic",
+        "media",
+        "line",
+        "group",
+        "diagram",
+        "smartart",
+        "chart",
+        "table",
+        "wordart",
+    ):
+        return False
+    if getattr(model, "media_item", None) is not None:
+        return False
+    if getattr(model, "tbl", None) is not None:
+        return False
+    if getattr(model, "is_chart", False) or getattr(model, "chart", None):
+        return False
+    if getattr(model, "is_diagram", False) or getattr(model, "sa", None):
+        return False
+    if getattr(model, "is_connector", False):
+        return False
+    if getattr(model, "wordart", None):
+        return False
+    return True
+
+
 if TYPE_CHECKING:
     pass
 
@@ -206,10 +241,41 @@ class TransformHandleItem(QGraphicsItem):
             painter.drawEllipse(r)
 
         else:
-            # Standard sizing square handle
-            painter.setPen(QPen(QColor(40, 40, 40), 1.0))
-            painter.setBrush(QBrush(QColor(255, 255, 255)))
-            painter.drawRect(r)
+            if getattr(self._parent_shape, "crop_mode", False) and self.handle_type in (
+                HandleType.NW,
+                HandleType.N,
+                HandleType.NE,
+                HandleType.E,
+                HandleType.SE,
+                HandleType.S,
+                HandleType.SW,
+                HandleType.W,
+            ):
+                painter.setPen(QPen(QColor(20, 20, 20), 2.5))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                ht = self.handle_type
+                arm = s * 0.85
+                if ht == HandleType.NW:
+                    painter.drawLine(QPointF(0.0, arm), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(arm, 0.0))
+                elif ht == HandleType.NE:
+                    painter.drawLine(QPointF(-arm, 0.0), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, arm))
+                elif ht == HandleType.SE:
+                    painter.drawLine(QPointF(-arm, 0.0), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(0.0, -arm))
+                elif ht == HandleType.SW:
+                    painter.drawLine(QPointF(0.0, -arm), QPointF(0.0, 0.0))
+                    painter.drawLine(QPointF(0.0, 0.0), QPointF(arm, 0.0))
+                elif ht in (HandleType.N, HandleType.S):
+                    painter.drawLine(QPointF(-arm * 0.7, 0.0), QPointF(arm * 0.7, 0.0))
+                else:
+                    painter.drawLine(QPointF(0.0, -arm * 0.7), QPointF(0.0, arm * 0.7))
+            else:
+                # Standard sizing square handle
+                painter.setPen(QPen(QColor(40, 40, 40), 1.0))
+                painter.setBrush(QBrush(QColor(255, 255, 255)))
+                painter.drawRect(r)
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -269,16 +335,30 @@ class ShapeGraphicsItem(QGraphicsObject):
         # Table cell selection (r1, c1, r2, c2) and the cell being edited in place
         self.table_sel: tuple[int, int, int, int] | None = None
         self._editing_cell: dict[str, Any] | None = None
+        self._table_divider_drag: tuple[str, int, QPointF, list[float], list[float]] | None = None
+        self._drag_initial_tbl_cols: list[float] = []
+        self._drag_initial_tbl_rows: list[float] = []
         self.retranslate_ui()
 
         # Handles
         self._handles: list[TransformHandleItem] = []
+        self._syncing_geometry: bool = False
+        self.crop_mode: bool = False
         self._drag_start_scene_pos = QPointF()
         self._drag_initial_rect = QRectF(shape.x, shape.y, shape.w, shape.h)
         self._drag_initial_rot = shape.rot
         self._drag_initial_adj = dict(shape.adj or {})
+        self._drag_initial_kids: list[Shape] = []
+        self._drag_initial_crop: dict[str, float] = {}
         self._create_handles()
         self._update_handles_visibility()
+
+    def set_crop_mode(self, active: bool) -> None:
+        """Toggle interactive picture crop handles."""
+        self.crop_mode = bool(active)
+        for hd in self._handles:
+            hd.update()
+        self.update()
 
     @property
     def shape_data(self) -> Shape:
@@ -416,13 +496,27 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # 0.1 Multimedia / Picture rendering
         if self.model.media_item or self.model.type == "image":
+            geom_name = getattr(self.model, "geom", "rect") or "rect"
+            clip_path = None
+            if geom_name != "rect":
+                pic_flip = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
+                clip_path = pic_flip.map(
+                    create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
+                )
+            painter.save()
+            if clip_path is not None and not clip_path.isEmpty():
+                painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
             self._paint_media_or_image(painter, w, h)
+            painter.restore()
             pic_line = self.model.line
             if pic_line is not None and pic_line.type != "none" and pic_line.width > 0:
                 painter.setPen(QPen(self._resolve_color(pic_line.color), pic_line.width))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                inset = pic_line.width / 2.0
-                painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
+                if clip_path is not None and not clip_path.isEmpty():
+                    painter.drawPath(clip_path)
+                else:
+                    inset = pic_line.width / 2.0
+                    painter.drawRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset))
             if self.isSelected():
                 sel_pen = QPen(QColor(0, 120, 215, 180), 1.0, Qt.PenStyle.DashLine)
                 painter.setPen(sel_pen)
@@ -467,9 +561,17 @@ class ShapeGraphicsItem(QGraphicsObject):
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
 
         # 1. Shadow effect
+        local_poly = self._local_poly(self.model)
         if self.model.shadow:
             sh_path = flip_xf.map(
-                create_shape_path(self.model.geom, w, h, self.model.adj, self.model.custom_path)
+                create_shape_path(
+                    self.model.geom,
+                    w,
+                    h,
+                    self.model.adj,
+                    self.model.custom_path,
+                    poly=local_poly,
+                )
             )
             painter.save()
             sh_dist = self.model.shadow.dist
@@ -486,7 +588,14 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # 2. Main shape path
         path = flip_xf.map(
-            create_shape_path(self.model.geom, w, h, self.model.adj, self.model.custom_path)
+            create_shape_path(
+                self.model.geom,
+                w,
+                h,
+                self.model.adj,
+                self.model.custom_path,
+                poly=local_poly,
+            )
         )
 
         # An empty placeholder is only an editing aid: print and export leave it out.
@@ -756,8 +865,47 @@ class ShapeGraphicsItem(QGraphicsObject):
             tip = f"{media_lbl}{safe_tr('多媒体')}: {self.model.name} ({preview_hint})"
             self.setToolTip(tip)
 
+    def _hit_table_divider(self, pos: QPointF) -> tuple[str, int] | None:
+        """Return ('col', idx) or ('row', idx) if pos is near an interior table divider."""
+        if (
+            self.model.type != "table"
+            or not self.model.tbl
+            or self.is_editing_text
+            or pos.x() < 0
+            or pos.y() < 0
+            or pos.x() > max(1.0, self.model.w)
+            or pos.y() > max(1.0, self.model.h)
+        ):
+            return None
+        from atboffice.modules.presentation.tools import table_ops
+
+        tbl = self.model.tbl
+        cols = table_ops.scaled_cols(tbl, max(1.0, self.model.w))
+        acc_x = 0.0
+        for idx in range(len(cols) - 1):
+            acc_x += cols[idx]
+            if abs(pos.x() - acc_x) <= 4.5:
+                return ("col", idx)
+        rows = tbl.get("rows") or []
+        acc_y = 0.0
+        for idx in range(len(rows) - 1):
+            acc_y += float(rows[idx].get("h", 30.0))
+            if abs(pos.y() - acc_y) <= 4.5:
+                return ("row", idx)
+        return None
+
+    def hoverMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        div = self._hit_table_divider(event.pos())
+        if div is not None:
+            self.setCursor(
+                Qt.CursorShape.SplitHCursor if div[0] == "col" else Qt.CursorShape.SplitVCursor
+            )
+        else:
+            self.unsetCursor()
+        super().hoverMoveEvent(event)
+
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
-        """Handle media preview toggle or propagate standard selection/move."""
+        """Handle media preview, table divider drag, table selection, or standard move."""
         if (
             event.button() == Qt.MouseButton.LeftButton
             and self.model.media_item
@@ -781,10 +929,63 @@ class ShapeGraphicsItem(QGraphicsObject):
             and self.model.tbl
             and not self.is_editing_text
         ):
+            div = self._hit_table_divider(event.pos())
+            if div is not None:
+                from atboffice.modules.presentation.tools import table_ops
+
+                tbl = self.model.tbl
+                table_ops.normalize(tbl)
+                orig_cols = table_ops.scaled_cols(tbl, max(1.0, self.model.w))
+                orig_rows = [float(r.get("h", 30.0)) for r in tbl.get("rows") or []]
+                self._table_divider_drag = (div[0], div[1], event.pos(), orig_cols, orig_rows)
+                event.accept()
+                return
             self._select_table_cell_at(
                 event.pos(), extend=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             )
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        drag = getattr(self, "_table_divider_drag", None)
+        if drag is not None and self.model.tbl:
+            from atboffice.modules.presentation.tools import table_ops
+
+            kind, idx, start_pos, orig_cols, orig_rows = drag
+            tbl = self.model.tbl
+            if kind == "col" and idx + 1 < len(orig_cols):
+                dx = event.pos().x() - start_pos.x()
+                pair_sum = orig_cols[idx] + orig_cols[idx + 1]
+                new_left = max(
+                    table_ops.MIN_COL_W, min(pair_sum - table_ops.MIN_COL_W, orig_cols[idx] + dx)
+                )
+                new_right = max(table_ops.MIN_COL_W, pair_sum - new_left)
+                new_cols = list(orig_cols)
+                new_cols[idx] = round(new_left, 2)
+                new_cols[idx + 1] = round(new_right, 2)
+                tbl["cols"] = new_cols
+                self.update()
+            elif kind == "row" and idx < len(orig_rows):
+                dy = event.pos().y() - start_pos.y()
+                new_rh = max(table_ops.MIN_ROW_H, round(orig_rows[idx] + dy, 2))
+                tbl["rows"][idx]["h"] = new_rh
+                self.prepareGeometryChange()
+                self.model.h = round(table_ops.table_height(tbl), 2)
+                self._position_handles()
+                self.update()
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        if getattr(self, "_table_divider_drag", None) is not None:
+            self._table_divider_drag = None
+            sc = self.scene()
+            if sc and hasattr(sc, "contentEdited"):
+                sc.contentEdited.emit()
+            self.geometryChanged.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def _select_table_cell_at(self, pos: QPointF, extend: bool = False) -> tuple[int, int] | None:
         """Make the cell under ``pos`` the active cell (Shift extends the range)."""
@@ -877,14 +1078,23 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.setBrush(QBrush(pen.color()))
         painter.restore()
 
+    @staticmethod
+    def _local_poly(sh: Shape) -> list[list[float]] | None:
+        if not getattr(sh, "poly", None):
+            return None
+        return [[float(pt[0]) - sh.x, float(pt[1]) - sh.y] for pt in sh.poly]
+
     def toggle_media_preview(self) -> bool:
         """Play / pause the embedded audio or video (real playback when available)."""
         from atboffice.modules.presentation.views.media_playback import MediaPlayback
 
         self._is_preview_playing = not self._is_preview_playing
         if self._media_playback is None and self.model.media_item is not None:
+            pres = getattr(self.scene(), "presentation", None) if self.scene() else None
             # Parented to the item: the player (and its callbacks) die with it
-            self._media_playback = MediaPlayback(self.model.media_item, self.update, self)
+            self._media_playback = MediaPlayback(
+                self.model.media_item, self.update, self, presentation=pres
+            )
         playback = self._media_playback
         if playback is not None:
             if self._is_preview_playing:
@@ -898,9 +1108,22 @@ class ShapeGraphicsItem(QGraphicsObject):
         """Paint image poster frame or multimedia playback preview overlay."""
         m_item = self.model.media_item
 
-        # 1. Background / Poster frame
+        # 1. Background / Live video frame / Poster frame
         drawn_image = False
-        poster_bytes = picture_bytes(self.model, getattr(self.scene(), "presentation", None))
+        live_frame = (
+            getattr(self._media_playback, "current_frame", None)
+            if self._is_preview_playing and self._media_playback is not None
+            else None
+        )
+        if live_frame is not None and not live_frame.isNull():
+            painter.drawImage(QRectF(0.0, 0.0, w, h), live_frame)
+            drawn_image = True
+
+        poster_bytes = (
+            None
+            if drawn_image
+            else picture_bytes(self.model, getattr(self.scene(), "presentation", None))
+        )
 
         if poster_bytes:
             m_id = str(getattr(m_item, "id", "") or self.model.media or self.model.id)
@@ -1085,9 +1308,16 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         painter.restore()
 
-    def _paint_table(self, painter: QPainter, w: float, h: float) -> None:
+    def _paint_table(
+        self,
+        painter: QPainter,
+        w: float,
+        h: float,
+        tbl_data: dict[str, Any] | None = None,
+    ) -> None:
         """Render table grid cells, borders, fills, and multiline text runs with font colors."""
-        tbl_data = self.model.tbl or {}
+        if tbl_data is None:
+            tbl_data = self.model.tbl or {}
         cols = tbl_data.get("cols", [])
         rows = tbl_data.get("rows", [])
         if not rows:
@@ -1161,8 +1391,31 @@ class ShapeGraphicsItem(QGraphicsObject):
                     lw = float(line.get("w") or 0.0)
                     if lw <= 0 or not line.get("c"):
                         continue
-                    painter.setPen(QPen(self._resolve_color(line.get("c")), lw))
-                    painter.drawLine(p1, p2)
+                    color = self._resolve_color(line.get("c"))
+                    dash = str(line.get("dash") or "solid")
+                    cmpd = str(line.get("cmpd") or ("dbl" if dash == "double" else "sng"))
+                    if cmpd == "dbl":
+                        sub_w = max(0.5, lw * 0.38)
+                        off = max(1.0, lw * 0.45)
+                        dx = p2.x() - p1.x()
+                        dy = p2.y() - p1.y()
+                        length = max(1e-6, math.hypot(dx, dy))
+                        nx, ny = -dy / length * off, dx / length * off
+                        painter.setPen(QPen(color, sub_w))
+                        painter.drawLine(
+                            QPointF(p1.x() + nx, p1.y() + ny), QPointF(p2.x() + nx, p2.y() + ny)
+                        )
+                        painter.drawLine(
+                            QPointF(p1.x() - nx, p1.y() - ny), QPointF(p2.x() - nx, p2.y() - ny)
+                        )
+                    else:
+                        pen = QPen(color, lw)
+                        pat = DASH_PATTERNS.get(dash)
+                        if pat is not None:
+                            pen.setDashPattern(pat)
+                        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+                        painter.setPen(pen)
+                        painter.drawLine(p1, p2)
             elif not styled:
                 painter.setPen(QPen(QColor(180, 180, 180), 1.0))
                 painter.drawRect(cell_rect)
@@ -1295,6 +1548,18 @@ class ShapeGraphicsItem(QGraphicsObject):
                 self._paint_group_kids(
                     painter, kid.kids, kid.x, kid.y, depth=depth + 1, max_depth=max_depth
                 )
+            elif kid.is_chart:
+                from atboffice.modules.presentation.chart.model import ChartData
+                from atboffice.modules.presentation.chart.painter import ChartPainter
+
+                c_data = (
+                    kid.chart
+                    if isinstance(kid.chart, ChartData)
+                    else ChartData.from_dict(kid.chart)
+                )
+                ChartPainter.paint_chart(painter, c_data, QRectF(0.0, 0.0, kw, kh))
+            elif kid.type == "table" or bool(kid.tbl):
+                self._paint_table(painter, kw, kh, tbl_data=kid.tbl)
             elif kid.type == "image" or kid.media_item:
                 raw = picture_bytes(kid, pres)
                 if raw:
@@ -1314,13 +1579,39 @@ class ShapeGraphicsItem(QGraphicsObject):
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
             else:
-                path = flip_transform(kw, kh, kid.flip_h, kid.flip_v).map(
-                    create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path)
+                flip_xf = flip_transform(kw, kh, kid.flip_h, kid.flip_v)
+                kid_poly = self._local_poly(kid)
+                if getattr(kid, "shadow", None):
+                    sh_path = flip_xf.map(
+                        create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
+                    )
+                    painter.save()
+                    sh_ang = math.radians(kid.shadow.angle)
+                    painter.translate(
+                        math.cos(sh_ang) * kid.shadow.dist,
+                        math.sin(sh_ang) * kid.shadow.dist,
+                    )
+                    sh_col = QColor(kid.shadow.color)
+                    sh_col.setAlphaF(kid.shadow.alpha)
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QBrush(sh_col))
+                    painter.drawPath(sh_path)
+                    painter.restore()
+
+                path = flip_xf.map(
+                    create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
                 )
-                line_pen = self._build_line_pen(getattr(kid, "line", None))
+                line_obj = getattr(kid, "line", None)
+                line_pen = self._build_line_pen(line_obj)
                 self._paint_fill_and_line(
                     painter, path, kw, kh, getattr(kid, "fill", None), line_pen
                 )
+                if (
+                    line_obj is not None
+                    and line_obj.type != "none"
+                    and (line_obj.head or line_obj.tail)
+                ):
+                    self._paint_line_ends(painter, path, line_obj, line_pen)
 
                 if kid.text and not kid.text.is_empty():
                     from atboffice.modules.presentation.views.text_editor import (
@@ -1380,6 +1671,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if hit is not None:
                     self.start_cell_editing(*hit)
                 return
+            if not is_text_editable_shape(self.model):
+                return
             self.start_text_editing()
         else:
             super().mouseDoubleClickEvent(event)
@@ -1408,10 +1701,34 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.update()
         return editor
 
+    def promote_if_inherited(self) -> bool:
+        """Promote an unoverridden layout/master placeholder into slide.shapes."""
+        if not getattr(self, "_is_inherited_placeholder", False):
+            return False
+        sc = self.scene()
+        slide = getattr(sc, "slide", None) if sc is not None else None
+        if sc is None or slide is None:
+            return False
+        if self.model not in slide.shapes:
+            if not self.model.id:
+                import uuid
+
+                self.model.id = f"sh_{uuid.uuid4().hex[:8]}"
+            slide.shapes.append(self.model)
+        if hasattr(sc, "_items_by_id"):
+            sc._items_by_id[self.model.id] = self
+        setattr(self, "_is_inherited_placeholder", False)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
+        self.setZValue(float(max(0, len(slide.shapes) - 1)))
+        return True
+
     def start_text_editing(self) -> Any:
         """Activate in-place rich text editor."""
         from atboffice.modules.presentation.models.text import TextBody
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
+
+        if not is_text_editable_shape(self.model):
+            return None
 
         if self.is_editing_text and self._text_editor:
             return self._text_editor
@@ -1462,12 +1779,19 @@ class ShapeGraphicsItem(QGraphicsObject):
             self.prepareGeometryChange()
             self._update_handles_visibility(bool(value))
         elif change == QGraphicsItem.GraphicsItemChange.ItemSelectedHasChanged:
+            if not self.isSelected() and getattr(self, "crop_mode", False):
+                self.set_crop_mode(False)
             self._update_handles_visibility(self.isSelected())
         elif change == QGraphicsItem.GraphicsItemChange.ItemPositionChange:
             new_pos: QPointF = value
-            # Update shape model coordinates
-            self.model.x = round(new_pos.x(), 2)
-            self.model.y = round(new_pos.y(), 2)
+            if not getattr(self, "_syncing_geometry", False):
+                dx = new_pos.x() - self.model.x
+                dy = new_pos.y() - self.model.y
+                self.model.x = round(new_pos.x(), 2)
+                self.model.y = round(new_pos.y(), 2)
+                if (abs(dx) > 1e-6 or abs(dy) > 1e-6) and self.model.kids:
+                    for kid in self.model.kids:
+                        kid.translate(dx, dy)
             sc = self.scene()
             if sc and hasattr(sc, "update_connected_connectors"):
                 sc.update_connected_connectors(self.model.id)
@@ -1633,6 +1957,16 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._drag_initial_pos = QPointF(self.pos())
         self._drag_initial_rot = self.model.rot
         self._drag_initial_adj = dict(self.model.adj or {})
+        self._drag_initial_kids = copy.deepcopy(self.model.kids) if self.model.kids else []
+        self._drag_initial_crop = dict(self.model.crop or {})
+        if self.model.type == "table" and self.model.tbl:
+            self._drag_initial_tbl_cols = list(self.model.tbl.get("cols") or [])
+            self._drag_initial_tbl_rows = [
+                float(r.get("h", 30.0)) for r in self.model.tbl.get("rows") or []
+            ]
+        else:
+            self._drag_initial_tbl_cols = []
+            self._drag_initial_tbl_rows = []
 
     def update_handle_drag(
         self,
@@ -1801,6 +2135,62 @@ class ShapeGraphicsItem(QGraphicsObject):
                 bottom = cy + 5.0
             new_h = 10.0
 
+        if getattr(self, "crop_mode", False) and (
+            self.model.type == "image" or self.model.media_item
+        ):
+            c0 = getattr(self, "_drag_initial_crop", {}) or {}
+            cl = float(c0.get("l", 0.0) or 0.0)
+            ct = float(c0.get("t", 0.0) or 0.0)
+            cr = float(c0.get("r", 0.0) or 0.0)
+            cb = float(c0.get("b", 0.0) or 0.0)
+            vis_w0 = max(0.05, 1.0 - cl - cr)
+            vis_h0 = max(0.05, 1.0 - ct - cb)
+            full_w = init_w / vis_w0
+            full_h = init_h / vis_h0
+
+            if "w" in handle_type:
+                cl = max(0.0, min(0.9 - cr, cl + dx / full_w))
+                left = (cl - float(c0.get("l", 0.0) or 0.0)) * full_w
+            if "e" in handle_type:
+                cr = max(0.0, min(0.9 - cl, cr - dx / full_w))
+                right = init_w - (cr - float(c0.get("r", 0.0) or 0.0)) * full_w
+            if "n" in handle_type:
+                ct = max(0.0, min(0.9 - cb, ct + dy / full_h))
+                top = (ct - float(c0.get("t", 0.0) or 0.0)) * full_h
+            if "s" in handle_type:
+                cb = max(0.0, min(0.9 - ct, cb - dy / full_h))
+                bottom = init_h - (cb - float(c0.get("b", 0.0) or 0.0)) * full_h
+            new_w = max(10.0, right - left)
+            new_h = max(10.0, bottom - top)
+            crop_vals = {
+                "l": round(cl, 4),
+                "t": round(ct, 4),
+                "r": round(cr, 4),
+                "b": round(cb, 4),
+            }
+            self.model.crop = crop_vals if any(abs(v) > 1e-4 for v in crop_vals.values()) else None
+            init_pos = getattr(self, "_drag_initial_pos", QPointF(init_r.x(), init_r.y()))
+            dcx = (left + new_w / 2.0) - (init_w / 2.0)
+            dcy = (top + new_h / 2.0) - (init_h / 2.0)
+            new_cx = init_pos.x() + init_w / 2.0 + (dcx * cos_a - dcy * sin_a)
+            new_cy = init_pos.y() + init_h / 2.0 + (dcx * sin_a + dcy * cos_a)
+            new_tl = QPointF(new_cx - new_w / 2.0, new_cy - new_h / 2.0)
+            self.prepareGeometryChange()
+            self.model.w = round(new_w, 2)
+            self.model.h = round(new_h, 2)
+            self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
+            self._syncing_geometry = True
+            try:
+                self.setPos(new_tl)
+            finally:
+                self._syncing_geometry = False
+            self.model.x = round(new_tl.x(), 2)
+            self.model.y = round(new_tl.y(), 2)
+            self._position_handles()
+            self.update()
+            self.geometryChanged.emit()
+            return
+
         init_pos = getattr(self, "_drag_initial_pos", QPointF(init_r.x(), init_r.y()))
         dcx = (left + new_w / 2.0) - (init_w / 2.0)
         dcy = (top + new_h / 2.0) - (init_h / 2.0)
@@ -1812,9 +2202,49 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.model.w = round(new_w, 2)
         self.model.h = round(new_h, 2)
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
-        self.setPos(new_top_left_scene)
+        self._syncing_geometry = True
+        try:
+            self.setPos(new_top_left_scene)
+        finally:
+            self._syncing_geometry = False
         self.model.x = round(new_top_left_scene.x(), 2)
         self.model.y = round(new_top_left_scene.y(), 2)
+
+        if self.model.is_diagram or bool(self.model.sa):
+            from atboffice.modules.presentation.smartart.engine import relayout
+
+            relayout(self.model, self._current_design())
+        elif self.model.kids and getattr(self, "_drag_initial_kids", None):
+            sx = self.model.w / max(init_w, 1e-6)
+            sy = self.model.h / max(init_h, 1e-6)
+            ox0, oy0 = init_r.x(), init_r.y()
+            ox1, oy1 = self.model.x, self.model.y
+
+            def _remap(src: Shape, dst: Shape) -> None:
+                dst.x = round(ox1 + (src.x - ox0) * sx, 2)
+                dst.y = round(oy1 + (src.y - oy0) * sy, 2)
+                dst.w = round(max(1.0, src.w * sx), 2)
+                dst.h = round(max(1.0, src.h * sy), 2)
+                if src.poly:
+                    dst.poly = [
+                        [ox1 + (pt[0] - ox0) * sx, oy1 + (pt[1] - oy0) * sy] for pt in src.poly
+                    ]
+                for sk, dk in zip(src.kids, dst.kids):
+                    _remap(sk, dk)
+
+            for sk, dk in zip(self._drag_initial_kids, self.model.kids):
+                _remap(sk, dk)
+        elif self.model.type == "table" and self.model.tbl:
+            cols = self._drag_initial_tbl_cols or list(self.model.tbl.get("cols") or [])
+            rows = self.model.tbl.get("rows") or []
+            row_hs = self._drag_initial_tbl_rows or [float(r.get("h", 30.0)) for r in rows]
+            if cols:
+                sx_t = new_w / max(init_w, 1e-6)
+                self.model.tbl["cols"] = [max(12.0, round(c * sx_t, 2)) for c in cols]
+            if rows and row_hs:
+                sy_t = new_h / max(init_h, 1e-6)
+                for r_obj, rh0 in zip(rows, row_hs):
+                    r_obj["h"] = max(12.0, round(rh0 * sy_t, 2))
 
         self._position_handles()
         self.update()
@@ -1826,7 +2256,11 @@ class ShapeGraphicsItem(QGraphicsObject):
     def update_from_model(self) -> None:
         """Refresh graphics item state from underlying Shape model."""
         self.prepareGeometryChange()
-        self.setPos(self.model.x, self.model.y)
+        self._syncing_geometry = True
+        try:
+            self.setPos(self.model.x, self.model.y)
+        finally:
+            self._syncing_geometry = False
         self.setRotation(self.model.rot)
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
         self._position_handles()

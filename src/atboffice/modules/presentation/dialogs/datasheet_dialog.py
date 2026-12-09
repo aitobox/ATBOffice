@@ -239,21 +239,30 @@ class DatasheetDialog(QDialog):
         cats = self.chart.cats or ["Category 1"]
         series = self.chart.series or []
 
+        # Row 0 holds editable category labels; rows 1..N hold series data
         self.table.setColumnCount(len(cats) + 1)
-        self.table.setRowCount(len(series))
+        self.table.setRowCount(len(series) + 1)
 
-        # Horizontal headers: "Series Name / Color" + Categories
         headers = [safe_tr("系列名称 / 颜色")] + cats
         self.table.setHorizontalHeaderLabels(headers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
 
+        cat_hdr = QTableWidgetItem(safe_tr("类别名称"))
+        cat_hdr.setFlags(cat_hdr.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(0, 0, cat_hdr)
+        for ci, cat in enumerate(cats):
+            c_item = QTableWidgetItem(str(cat))
+            c_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(0, ci + 1, c_item)
+
         for ri, s in enumerate(series):
+            row_idx = ri + 1
             # Column 0: Series Name
             s_name = s.name or f"Series {ri + 1}"
             name_item = QTableWidgetItem(s_name)
             col = resolve_color(s.color or CH_PALETTE[ri % len(CH_PALETTE)])
             name_item.setBackground(col.lighter(170))
-            self.table.setItem(ri, 0, name_item)
+            self.table.setItem(row_idx, 0, name_item)
 
             # Columns 1..N: Values
             for ci in range(len(cats)):
@@ -262,7 +271,7 @@ class DatasheetDialog(QDialog):
                 val_item.setTextAlignment(
                     Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
-                self.table.setItem(ri, ci + 1, val_item)
+                self.table.setItem(row_idx, ci + 1, val_item)
 
         self._updating_table = False
 
@@ -298,19 +307,28 @@ class DatasheetDialog(QDialog):
             return
 
         text = item.text().strip()
-        if col == 0:
-            if row < len(self.chart.series):
-                self.chart.series[row].name = text
+        if row == 0:
+            if col >= 1:
+                cat_idx = col - 1
+                if cat_idx < len(self.chart.cats):
+                    self.chart.cats[cat_idx] = text or f"Cat {col}"
+                    headers = [safe_tr("系列名称 / 颜色")] + self.chart.cats
+                    self.table.setHorizontalHeaderLabels(headers)
         else:
-            cat_idx = col - 1
-            if row < len(self.chart.series):
+            ser_idx = row - 1
+            if ser_idx >= len(self.chart.series):
+                return
+            if col == 0:
+                self.chart.series[ser_idx].name = text
+            else:
+                cat_idx = col - 1
                 try:
                     val = float(text)
                 except ValueError:
                     val = 0.0
-                while len(self.chart.series[row].vals) <= cat_idx:
-                    self.chart.series[row].vals.append(0.0)
-                self.chart.series[row].vals[cat_idx] = val
+                while len(self.chart.series[ser_idx].vals) <= cat_idx:
+                    self.chart.series[ser_idx].vals.append(0.0)
+                self.chart.series[ser_idx].vals[cat_idx] = val
 
         self._refresh_preview()
 
@@ -325,10 +343,16 @@ class DatasheetDialog(QDialog):
     def _delete_column(self) -> None:
         if len(self.chart.cats) <= 1:
             return
-        self.chart.cats.pop()
+        cur_col = self.table.currentColumn()
+        del_idx = (
+            cur_col - 1
+            if cur_col >= 1 and (cur_col - 1) < len(self.chart.cats)
+            else len(self.chart.cats) - 1
+        )
+        self.chart.cats.pop(del_idx)
         for s in self.chart.series:
-            if s.vals:
-                s.vals.pop()
+            if del_idx < len(s.vals):
+                s.vals.pop(del_idx)
         self._populate_table()
         self._refresh_preview()
 
@@ -347,7 +371,13 @@ class DatasheetDialog(QDialog):
     def _delete_row(self) -> None:
         if len(self.chart.series) <= 1:
             return
-        self.chart.series.pop()
+        cur_row = self.table.currentRow()
+        del_idx = (
+            cur_row - 1
+            if cur_row >= 1 and (cur_row - 1) < len(self.chart.series)
+            else len(self.chart.series) - 1
+        )
+        self.chart.series.pop(del_idx)
         self._populate_table()
         self._refresh_preview()
 

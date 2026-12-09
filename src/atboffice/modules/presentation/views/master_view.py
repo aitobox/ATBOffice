@@ -242,51 +242,96 @@ class SlideMasterView(QWidget):
 
         self.load_presentation(self.presentation)
 
+    def _active_design(self):
+        if (
+            getattr(self, "active_design_id", None)
+            and self.active_design_id in self.presentation.designs
+        ):
+            return self.presentation.designs[self.active_design_id]
+        design = self.presentation.get_design_for_slide(None)
+        self.active_design_id = getattr(design, "id", None)
+        return design
+
     def load_presentation(self, presentation: Presentation) -> None:
         """Load presentation document and prepare master slide."""
         self.presentation = presentation
         self.master_slide = None
         self.master_kind = "slide"
+        self.active_design_id = None
         self.refresh_master_list()
         if not self._shared_scene:
             self.set_master_kind("slide")
 
     def refresh_master_list(self) -> None:
-        """Populate left hierarchy list with slide master and title master."""
+        """Populate left hierarchy list across all slide/title masters."""
         self.master_list.blockSignals(True)
         self.master_list.clear()
 
-        design = self.presentation.get_design_for_slide(None)
+        all_designs = list(self.presentation.designs.values()) or [
+            self.presentation.get_design_for_slide(None)
+        ]
+        used_ids = {s.design_id for s in self.presentation.slides if getattr(s, "design_id", None)}
+        if used_ids and len(all_designs) > 1:
+            filtered = [
+                d for d in all_designs if (d.id in used_ids or getattr(d, "preserved", False))
+            ]
+            designs = filtered or all_designs
+        else:
+            designs = all_designs
+        active = self._active_design()
+        active_id = getattr(active, "id", None)
 
-        # 1. Slide Master Item
-        sm = build_master_slide(self.presentation, design, master_kind="slide")
-        sm_pix = render_slide_thumbnail(sm, self.presentation, width=140)
-        item_sm = QListWidgetItem(QIcon(sm_pix), safe_tr("1. 幻灯片母版"))
-        item_sm.setSizeHint(QSize(170, sm_pix.height() + 28))
-        self.master_list.addItem(item_sm)
+        selected_row = 0
+        row_idx = 0
+        for d_idx, design in enumerate(designs, start=1):
+            sm = build_master_slide(self.presentation, design, master_kind="slide")
+            sm_pix = render_slide_thumbnail(sm, self.presentation, width=140)
+            lbl = (
+                safe_tr("1. 幻灯片母版")
+                if len(designs) == 1
+                else f"{d_idx}. {safe_tr('幻灯片母版')} ({design.name})"
+            )
+            item_sm = QListWidgetItem(QIcon(sm_pix), lbl)
+            item_sm.setData(Qt.ItemDataRole.UserRole, (design.id, "slide"))
+            item_sm.setSizeHint(QSize(170, sm_pix.height() + 28))
+            self.master_list.addItem(item_sm)
+            if design.id == active_id and self.master_kind == "slide":
+                selected_row = row_idx
+            row_idx += 1
 
-        # 2. Title Master Item (if available or standard)
-        has_title_master = design.title_decorations is not None or design.title_bg is not None
+            has_title = design.title_decorations is not None or design.title_bg is not None
+            if len(designs) == 1 or has_title:
+                tm = build_master_slide(self.presentation, design, master_kind="title")
+                tm_pix = render_slide_thumbnail(tm, self.presentation, width=140)
+                t_lbl = (
+                    safe_tr("2. 标题母版")
+                    if len(designs) == 1
+                    else f"  └ {safe_tr('标题母版')} ({design.name})"
+                )
+                item_tm = QListWidgetItem(QIcon(tm_pix), t_lbl)
+                item_tm.setData(Qt.ItemDataRole.UserRole, (design.id, "title"))
+                item_tm.setSizeHint(QSize(170, tm_pix.height() + 28))
+                self.master_list.addItem(item_tm)
+                if design.id == active_id and self.master_kind == "title":
+                    selected_row = row_idx
+                row_idx += 1
+
+        has_title_master = active.title_decorations is not None or active.title_bg is not None
         self.toolbar.btn_delete.setEnabled(has_title_master)
         self.toolbar.btn_insert.setEnabled(not has_title_master)
 
-        tm = build_master_slide(self.presentation, design, master_kind="title")
-        tm_pix = render_slide_thumbnail(tm, self.presentation, width=140)
-        item_tm = QListWidgetItem(QIcon(tm_pix), safe_tr("2. 标题母版"))
-        item_tm.setSizeHint(QSize(170, tm_pix.height() + 28))
-        self.master_list.addItem(item_tm)
-
-        cur_row = 1 if self.master_kind == "title" else 0
-        self.master_list.setCurrentRow(cur_row)
+        self.master_list.setCurrentRow(selected_row)
         self.master_list.blockSignals(False)
 
-    def set_master_kind(self, kind: str) -> None:
-        """Switch active master editing target between 'slide' and 'title'."""
+    def set_master_target(self, design_id: str | None, kind: str) -> None:
+        """Switch active master editing target to ``(design_id, kind)``."""
         if self.master_slide:
             sync_master_slide(self.presentation, self.master_slide)
 
+        if design_id and design_id in self.presentation.designs:
+            self.active_design_id = design_id
         self.master_kind = kind if kind in ("slide", "title") else "slide"
-        design = self.presentation.get_design_for_slide(None)
+        design = self._active_design()
         self.master_slide = build_master_slide(
             self.presentation, design, master_kind=self.master_kind
         )
@@ -294,32 +339,50 @@ class SlideMasterView(QWidget):
         self.canvas_view.zoom_fit()
 
         self.master_list.blockSignals(True)
-        self.master_list.setCurrentRow(1 if self.master_kind == "title" else 0)
+        for i in range(self.master_list.count()):
+            it = self.master_list.item(i)
+            if it is not None and it.data(Qt.ItemDataRole.UserRole) == (
+                design.id,
+                self.master_kind,
+            ):
+                self.master_list.setCurrentRow(i)
+                break
         self.master_list.blockSignals(False)
         self.master_changed.emit(self.master_kind)
 
+    def set_master_kind(self, kind: str) -> None:
+        """Switch active master editing target between 'slide' and 'title'."""
+        self.set_master_target(getattr(self, "active_design_id", None), kind)
+
     def _on_master_row_changed(self, row: int) -> None:
+        it = self.master_list.item(row) if row >= 0 else None
+        data = it.data(Qt.ItemDataRole.UserRole) if it is not None else None
+        if isinstance(data, tuple) and len(data) == 2:
+            did, new_kind = data
+            if did != getattr(self, "active_design_id", None) or new_kind != self.master_kind:
+                self.set_master_target(did, new_kind)
+            return
         new_kind = "title" if row == 1 else "slide"
         if new_kind != self.master_kind:
             self.set_master_kind(new_kind)
 
     def insert_title_master(self) -> None:
         """Create and attach dedicated title master to active design."""
-        design = self.presentation.get_design_for_slide(None)
+        design = self._active_design()
         if design.title_decorations is None:
             design.title_decorations = [copy.deepcopy(d) for d in design.decorations]
         self.refresh_master_list()
-        self.set_master_kind("title")
+        self.set_master_target(design.id, "title")
 
     def delete_title_master(self) -> None:
         """Remove dedicated title master from active design."""
-        design = self.presentation.get_design_for_slide(None)
+        design = self._active_design()
         design.title_decorations = None
         design.title_bg = None
         # Do not sync the deleted title master back into the design
         self.master_slide = None
         self.refresh_master_list()
-        self.set_master_kind("slide")
+        self.set_master_target(design.id, "slide")
 
     def close_master_view(self) -> None:
         """Save master edits and emit close_requested."""

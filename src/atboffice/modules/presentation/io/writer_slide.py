@@ -16,6 +16,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     XML_DECL,
     escape_xml,
     fill_to_xml,
+    hf_ext_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
@@ -77,7 +78,9 @@ DIR_TO_SUB = {
 
 def transition_to_xml(trans: Transition | None) -> str:
     """Generate transition element (<p:transition>)."""
-    if not trans or (trans.type == "none" and trans.click and trans.after is None):
+    if not trans or (
+        trans.type == "none" and trans.click and trans.after is None and not trans.sound
+    ):
         return ""
 
     attrs: list[str] = [f'spd="{trans.speed or "fast"}"']
@@ -114,10 +117,18 @@ def transition_to_xml(trans: Transition | None) -> str:
         child = f'<p:strips dir="{d}"/>'
     elif t_type == "random":
         child = "<p:random/>"
-    else:
+    elif t_type != "none":
         child = f"<p:{t_type}/>"
 
-    return f"<p:transition {' '.join(attrs)}>{child}</p:transition>"
+    sound_xml = ""
+    if getattr(trans, "sound", ""):
+        from xml.sax.saxutils import quoteattr
+
+        sound_xml = (
+            f"<p:sndAc><p:stSnd><p:snd name={quoteattr(str(trans.sound))}/></p:stSnd></p:sndAc>"
+        )
+
+    return f"<p:transition {' '.join(attrs)}>{child}{sound_xml}</p:transition>"
 
 
 def _motion_path(pts: list[list[float]]) -> str:
@@ -348,6 +359,7 @@ def slide_to_xml(
     clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
     trans_xml = transition_to_xml(slide.transition)
     timing_xml = timing_to_xml(slide, resolved_ids)
+    hf_ext = hf_ext_to_xml(getattr(slide, "hf", None))
 
     attrs = [
         f'xmlns:a="{NS_A}"',
@@ -359,7 +371,7 @@ def slide_to_xml(
     if slide.hide_master:
         attrs.append('showMasterSp="0"')
 
-    raw_xml = f"<p:sld {' '.join(attrs)}>{c_sld}{clr_map}{trans_xml}{timing_xml}</p:sld>"
+    raw_xml = f"<p:sld {' '.join(attrs)}>{c_sld}{clr_map}{trans_xml}{timing_xml}{hf_ext}</p:sld>"
     elem = ET.fromstring(raw_xml)
     enforce_schema_order(elem, "slide")
 

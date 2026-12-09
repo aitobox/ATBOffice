@@ -18,7 +18,6 @@ from typing import Any
 import shiboken6
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QBrush,
     QColor,
     QFont,
     QIcon,
@@ -67,8 +66,6 @@ from atboffice.modules.presentation.models.presentation import LoadWarning, Pres
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
-from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
-from atboffice.modules.presentation.views.picture_painter import paint_picture_shape
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
     SlideScene,
@@ -82,194 +79,19 @@ def render_slide_thumbnail(
     width: int = 160,
 ) -> QPixmap:
     """Render a high-fidelity thumbnail preview of a slide onto a QPixmap."""
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
     width = max(1, int(width or 160))
     w = max(100.0, presentation.w or 960.0)
     h = max(100.0, presentation.h or 540.0)
     height = max(1, int(width * h / w))
 
-    pixmap = QPixmap(width, height)
-    pixmap.fill(QColor("#FFFFFF"))
-
+    img = render_slide_high_fidelity(slide, presentation, width=width, height=height)
+    pixmap = QPixmap.fromImage(img)
     painter = QPainter(pixmap)
-    try:
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setRenderHint(QPainter.TextAntialiasing, True)
-
-        sx = float(width) / w
-        sy = float(height) / h
-
-        # 1. Background fill from slide or design
-        design = presentation.get_design_for_slide(slide)
-        slide_rect = QRectF(0.0, 0.0, float(width), float(height))
-        fill_to_paint = (
-            slide.bg
-            if (slide and slide.bg)
-            else (design.bg if (design and hasattr(design, "bg")) else None)
-        )
-        paint_fill_rect(painter, slide_rect, fill_to_paint, design)
-
-        # Draw master decorations behind slide shapes if not hide_master
-        if design and hasattr(design, "decorations") and not getattr(slide, "hide_master", False):
-            for d_sh in design.decorations:
-                if d_sh.w <= 0 or d_sh.h <= 0:
-                    continue
-                d_rect = QRectF(d_sh.x * sx, d_sh.y * sy, d_sh.w * sx, d_sh.h * sy)
-                if paint_picture_shape(painter, d_sh, d_rect, presentation, sx):
-                    continue
-                if d_sh.fill and d_sh.fill.type == "solid":
-                    painter.fillRect(d_rect, QColor(d_sh.fill.color))
-                if d_sh.line and d_sh.line.width > 0:
-                    painter.setPen(QPen(QColor(d_sh.line.color), max(0.5, d_sh.line.width * sx)))
-                    painter.drawRect(d_rect)
-                if d_sh.text and not d_sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(5, int(9 * sy)))
-                    painter.setFont(font)
-                    painter.drawText(
-                        d_rect.adjusted(2, 2, -2, -2),
-                        Qt.AlignmentFlag.AlignLeft
-                        | Qt.AlignmentFlag.AlignTop
-                        | Qt.TextFlag.TextWordWrap,
-                        d_sh.text.plain_text,
-                    )
-
-        # 2. Draw slide shapes
-        for sh in slide.shapes:
-            if sh.w <= 0 or sh.h <= 0:
-                continue
-            rect = QRectF(sh.x * sx, sh.y * sy, sh.w * sx, sh.h * sy)
-
-            # Table
-            if sh.type == "table" or bool(sh.tbl):
-                tbl = sh.tbl or {}
-                cols = tbl.get("cols", [])
-                rows = tbl.get("rows", [])
-                if rows:
-                    if not cols:
-                        col_count = max(1, *(len(r.get("cells", [])) for r in rows))
-                        cols = [sh.w / col_count] * col_count
-                    tot_w = sum(cols)
-                    tbl_sx = (rect.width() / tot_w) if tot_w > 0.001 else 1.0
-                    cur_y = rect.top()
-                    for r in rows:
-                        rh = max(1.0, float(r.get("h", 20.0) or 20.0) * sy)
-                        cur_x = rect.left()
-                        cells = r.get("cells", [])
-                        if not cells:
-                            cur_y += rh
-                            continue
-                        for c_idx, cell in enumerate(cells):
-                            def_w = sh.w / max(1, len(cells))
-                            cw = (cols[c_idx] if c_idx < len(cols) else def_w) * tbl_sx
-                            c_rect = QRectF(cur_x, cur_y, cw, rh)
-                            painter.setPen(QPen(QColor(180, 180, 180), 0.5))
-                            painter.drawRect(c_rect)
-                            cell_tx = cell.get("tx")
-                            if isinstance(cell_tx, dict):
-                                try:
-                                    cell_tx = TextBody.from_dict(cell_tx)
-                                except Exception:
-                                    cell_tx = None
-                            if cell_tx and hasattr(cell_tx, "is_empty") and not cell_tx.is_empty():
-                                c_col = QColor(design.colors.dk1 if design else "#000000")
-                                for p in cell_tx.paragraphs:
-                                    for r_item in p.runs:
-                                        if r_item.color:
-                                            c_col = QColor(r_item.color)
-                                            break
-                                painter.setPen(c_col)
-                                font = QFont("Arial", max(5, int(8 * sy)))
-                                painter.setFont(font)
-                                painter.drawText(
-                                    c_rect.adjusted(1, 1, -1, -1),
-                                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                                    cell_tx.plain_text,
-                                )
-                            cur_x += cw
-                        cur_y += rh
-                continue
-
-            # SmartArt (a laid-out diagram is drawn as the group below)
-            if (sh.is_diagram or bool(sh.sa)) and not sh.kids:
-                painter.setPen(QPen(QColor(design.colors.accent1 if design else "#2B579A"), 1.0))
-                painter.setBrush(QBrush(QColor(230, 240, 250)))
-                painter.drawRoundedRect(rect, 3.0, 3.0)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                if sh.text and not sh.text.is_empty():
-                    painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                    font = QFont("Arial", max(6, int(10 * sy)))
-                    font.setBold(True)
-                    painter.setFont(font)
-                    painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, sh.text.plain_text)
-                continue
-
-            # Group
-            if sh.type == "group" and sh.kids:
-                for kid in sh.kids:
-                    k_rect = QRectF(kid.x * sx, kid.y * sy, kid.w * sx, kid.h * sy)
-                    if paint_picture_shape(painter, kid, k_rect, presentation, sx):
-                        continue
-                    if kid.fill and kid.fill.type == "solid":
-                        painter.fillRect(k_rect, QColor(kid.fill.color))
-                    if kid.line and kid.line.width > 0:
-                        painter.setPen(QPen(QColor(kid.line.color), max(0.5, kid.line.width * sx)))
-                        painter.drawRect(k_rect)
-                    if kid.text and not kid.text.is_empty():
-                        painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                        font = QFont("Arial", max(5, int(8 * sy)))
-                        painter.setFont(font)
-                        painter.drawText(
-                            k_rect,
-                            Qt.AlignmentFlag.AlignLeft
-                            | Qt.AlignmentFlag.AlignTop
-                            | Qt.TextFlag.TextWordWrap,
-                            kid.text.plain_text,
-                        )
-                continue
-
-            if paint_picture_shape(painter, sh, rect, presentation, sx):
-                continue
-
-            # Fill
-            if sh.fill and sh.fill.type == "solid":
-                painter.fillRect(rect, QColor(sh.fill.color))
-            elif sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                # Subtle hint for empty placeholders
-                painter.setPen(QPen(QColor("#CCCCCC"), 0.5, Qt.PenStyle.DashLine))
-                painter.drawRect(rect)
-            elif sh.placeholder:
-                painter.setPen(QPen(QColor("#E0E0E0"), 0.5, Qt.PenStyle.DashLine))
-                painter.drawRect(rect)
-
-            # Border
-            if sh.line and sh.line.width > 0:
-                painter.setPen(QPen(QColor(sh.line.color), max(1.0, sh.line.width * sx)))
-                painter.drawRect(rect)
-
-            # Text snippet
-            if sh.text and not sh.text.is_empty():
-                txt = sh.text.plain_text
-                painter.setPen(QColor(design.colors.dk1 if design else "#000000"))
-                base_sz = max(6, int(10 * sy))
-                fs = sh.text.font_scale if sh.text.font_scale > 0.001 else 1.0
-                font = QFont("Arial", max(5, int(base_sz * fs)))
-                if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle"):
-                    font.setBold(True)
-                painter.setFont(font)
-                painter.drawText(
-                    rect.adjusted(2, 2, -2, -2),
-                    Qt.AlignmentFlag.AlignLeft
-                    | Qt.AlignmentFlag.AlignTop
-                    | Qt.TextFlag.TextWordWrap,
-                    txt,
-                )
-
-        # 3. Outer boundary outline
-        painter.setPen(QPen(QColor("#C0C0C0"), 1.0))
-        painter.drawRect(0, 0, width - 1, height - 1)
-    finally:
-        painter.end()
-
+    painter.setPen(QPen(QColor("#C0C0C0"), 1.0))
+    painter.drawRect(0, 0, width - 1, height - 1)
+    painter.end()
     return pixmap
 
 
@@ -295,10 +117,42 @@ def build_master_slide(
         fr = {"type": ptype, "x": r[0], "y": r[1], "w": r[2], "h": r[3]}
         s = make_placeholder(fr, design)
         s.id = f"mph-{ptype}"
-        paras = [
-            Paragraph(level=i if ptype == "body" else 0, runs=[TextRun(text=t)])
-            for i, t in enumerate(text_paras)
-        ]
+        bucket = (getattr(design, "text_styles", None) or {}).get(ptype)
+        paras: list[Paragraph] = []
+        for i, t in enumerate(text_paras):
+            lvl = i if ptype == "body" else 0
+            raw_ov: Any = None
+            if isinstance(bucket, dict):
+                raw_ov = bucket.get(str(lvl)) or bucket.get(lvl)
+            elif isinstance(bucket, list) and lvl < len(bucket):
+                raw_ov = bucket[lvl]
+            ov: dict[str, Any] = {}
+            if isinstance(raw_ov, dict):
+                ov = raw_ov
+            elif raw_ov is not None:
+                r_pr = getattr(raw_ov, "r_pr", None) or {}
+                ov = {
+                    "algn": getattr(raw_ov, "algn", None),
+                    "font": r_pr.get("font"),
+                    "size": r_pr.get("sz"),
+                    "color": r_pr.get("color"),
+                    "bold": r_pr.get("b"),
+                    "italic": r_pr.get("i"),
+                }
+            props: dict[str, Any] = {}
+            if ov.get("algn"):
+                props["algn"] = ov["algn"]
+            if isinstance(ov.get("bu"), dict):
+                props["bu"] = dict(ov["bu"])
+            run = TextRun(
+                text=t,
+                font=ov.get("font"),
+                size=float(ov["size"]) if ov.get("size") is not None else None,
+                color=ov.get("color"),
+                bold=bool(ov["bold"]) if ov.get("bold") is not None else None,
+                italic=bool(ov["italic"]) if ov.get("italic") is not None else None,
+            )
+            paras.append(Paragraph(level=lvl, props=props, runs=[run]))
         s.text = TextBody(
             anchor="ctr" if ptype in ("title", "ctrTitle") else "t",
             paragraphs=paras,
@@ -340,6 +194,7 @@ def build_master_slide(
         layout="title" if title_kind else "text",
         design_id=design.id,
         shapes=shapes,
+        bg=copy.deepcopy(design.title_bg if (title_kind and design.title_bg) else design.bg),
     )
     setattr(ms, "is_master", True)
     setattr(ms, "master_kind", master_kind)
@@ -364,7 +219,8 @@ def sync_master_slide(presentation: Presentation, master_slide: Slide) -> None:
     else:
         design.decorations = decos
 
-    # Update placeholder positions
+    # Update placeholder positions and master text styles
+    text_styles = dict(getattr(design, "text_styles", None) or {})
     for s in master_slide.shapes:
         if not str(s.id).startswith("mph-"):
             continue
@@ -375,13 +231,67 @@ def sync_master_slide(presentation: Presentation, master_slide: Slide) -> None:
             round(s.w, 2),
             round(s.h, 2),
         )
+        if s.text and s.text.paragraphs:
+            existing_bucket = text_styles.get(ptype)
+            if isinstance(existing_bucket, list):
+                for idx_p, para in enumerate(s.text.paragraphs):
+                    lvl = getattr(para, "level", idx_p)
+                    if 0 <= lvl < len(existing_bucket):
+                        tgt = existing_bucket[lvl]
+                        if para.props.get("algn"):
+                            if isinstance(tgt, dict):
+                                tgt["algn"] = para.props["algn"]
+                            else:
+                                tgt.algn = para.props["algn"]
+                        if para.runs:
+                            r0 = para.runs[0]
+                            r_pr = tgt if isinstance(tgt, dict) else getattr(tgt, "r_pr", None)
+                            if isinstance(r_pr, dict):
+                                if r0.font:
+                                    r_pr["font"] = r0.font
+                                if r0.size is not None:
+                                    r_pr["sz" if not isinstance(tgt, dict) else "size"] = float(
+                                        r0.size
+                                    )
+                                if r0.color:
+                                    r_pr["color"] = r0.color
+            else:
+                lvl_styles: dict[str, dict[str, Any]] = dict(existing_bucket or {})
+                for idx_p, para in enumerate(s.text.paragraphs):
+                    lvl_key = str(getattr(para, "level", idx_p))
+                    entry: dict[str, Any] = dict(lvl_styles.get(lvl_key) or {})
+                    if para.props.get("algn"):
+                        entry["algn"] = para.props["algn"]
+                    if isinstance(para.props.get("bu"), dict):
+                        entry["bu"] = dict(para.props["bu"])
+                    if para.runs:
+                        r0 = para.runs[0]
+                        if r0.font:
+                            entry["font"] = r0.font
+                        if r0.size is not None:
+                            entry["size"] = float(r0.size)
+                        if r0.color:
+                            entry["color"] = r0.color
+                        if r0.bold is not None:
+                            entry["bold"] = bool(r0.bold)
+                        if r0.italic is not None:
+                            entry["italic"] = bool(r0.italic)
+                    if entry:
+                        lvl_styles[lvl_key] = entry
+                if lvl_styles:
+                    text_styles[ptype] = lvl_styles
+                    if ptype in ("dt", "ftr", "sldNum") and "0" in lvl_styles:
+                        design.footer_style = dict(lvl_styles["0"])
+    if text_styles:
+        design.text_styles = text_styles
 
-    # Update background
-    if hasattr(master_slide, "master_bg") and master_slide.master_bg:
+    # Update background (slide.bg takes priority if set interactively via BackgroundDialog)
+    edited_bg = getattr(master_slide, "bg", None) or getattr(master_slide, "master_bg", None)
+    if edited_bg:
         if title_kind:
-            design.title_bg = master_slide.master_bg
+            design.title_bg = copy.deepcopy(edited_bg)
         else:
-            design.bg = master_slide.master_bg
+            design.bg = copy.deepcopy(edited_bg)
 
 
 class MasterViewCloseBar(QFrame):
@@ -501,25 +411,42 @@ class SlideThumbnailList(QListWidget):
             self.slide_reordered.emit(from_idx, to_idx)
 
 
-def _apply_outline_lines(text_body: TextBody | None, lines: list[str]) -> TextBody:
+def _apply_outline_lines(
+    text_body: TextBody | None, lines: list[tuple[int, str]] | list[str]
+) -> TextBody:
     """Return ``text_body`` updated to show ``lines``, keeping existing formatting.
 
     Paragraph/run properties of the existing non-empty paragraphs are reused line by
     line, so editing one bullet in the outline does not reset fonts, levels or bullets.
     """
+    norm_lines: list[tuple[int | None, str]] = [
+        (item[0], item[1]) if isinstance(item, tuple) else (None, item) for item in lines
+    ]
     if text_body is None:
-        return TextBody.from_plain_text("\n".join(lines))
+        paras = [
+            Paragraph(level=max(0, min(8, lvl or 0)), runs=[TextRun(text=txt)])
+            for lvl, txt in norm_lines
+        ]
+        return TextBody(paragraphs=paras or [Paragraph()])
     existing = [p for p in text_body.paragraphs if p.to_plain_text().strip()]
-    if [p.to_plain_text().strip() for p in existing] == lines:
+    existing_norm = [
+        (p.level if lvl is not None else None, p.to_plain_text().strip())
+        for p, (lvl, _) in zip(existing, norm_lines, strict=False)
+    ]
+    if len(existing) == len(norm_lines) and existing_norm == norm_lines:
         return text_body
 
     new_paragraphs: list[Paragraph] = []
-    for idx, line in enumerate(lines):
+    for idx, (lvl, line) in enumerate(norm_lines):
         template = existing[idx] if idx < len(existing) else (existing[-1] if existing else None)
         if template is None:
-            new_paragraphs.append(Paragraph(runs=[TextRun(text=line)]))
+            new_paragraphs.append(
+                Paragraph(level=max(0, min(8, lvl or 0)), runs=[TextRun(text=line)])
+            )
             continue
         para = copy.deepcopy(template)
+        if lvl is not None:
+            para.level = max(0, min(8, lvl))
         first_run = para.runs[0] if para.runs else TextRun()
         first_run.text = line
         para.runs = [first_run]
@@ -540,6 +467,7 @@ class OutlineEditorWidget(QWidget):
         super().__init__(parent)
         self.presentation: Presentation | None = None
         self._is_syncing = False
+        self.show_formatting: bool = True
         # Slide switches requested by caret moves are deferred to the event loop so the
         # slide canvas is never rebuilt while the outline is still delivering key events.
         self._pending_slide_index: int | None = None
@@ -589,7 +517,8 @@ class OutlineEditorWidget(QWidget):
                     for para in body_sh.text.paragraphs:
                         t = para.to_plain_text().strip()
                         if t:
-                            lines.append(f"    • {t}")
+                            lvl = max(0, min(8, int(getattr(para, "level", 0) or 0)))
+                            lines.append(f"{'    ' * (lvl + 1)}• {t}")
             self.editor.setPlainText("\n".join(lines))
         finally:
             self._is_syncing = False
@@ -646,10 +575,10 @@ class OutlineEditorWidget(QWidget):
     def _on_text_changed(self) -> None:
         if self._is_syncing or not self.presentation:
             return
-        # Parse outline lines back into slide titles and body bullets.
+        # Parse outline lines back into slide titles and indented body bullets.
         text = self.editor.toPlainText()
         titles: dict[int, str] = {}
-        bodies: dict[int, list[str]] = {}
+        bodies: dict[int, list[tuple[int, str]]] = {}
         cur_slide_idx = -1
         for line in text.split("\n"):
             trimmed = line.strip()
@@ -663,9 +592,11 @@ class OutlineEditorWidget(QWidget):
                 continue
             if cur_slide_idx < 0:
                 continue
+            leading = len(line) - len(line.lstrip(" "))
+            level = max(0, min(8, (leading // 4) - 1)) if leading >= 4 else 0
             bullet = trimmed.lstrip("•").strip()
             if bullet:
-                bodies.setdefault(cur_slide_idx, []).append(bullet)
+                bodies.setdefault(cur_slide_idx, []).append((level, bullet))
 
         slides = self.presentation.slides
         for idx, title in titles.items():
@@ -680,19 +611,112 @@ class OutlineEditorWidget(QWidget):
                 body_sh.text = _apply_outline_lines(body_sh.text, bodies.get(idx, []))
         self.content_changed.emit()
 
+    @staticmethod
+    def _parse_slide_header(text: str) -> int | None:
+        trimmed = text.strip()
+        if trimmed.startswith("[") and "]" in trimmed:
+            try:
+                return int(trimmed[1 : trimmed.index("]")]) - 1
+            except ValueError:
+                return None
+        return None
+
+    def _current_slide_and_para(self) -> tuple[int | None, int | None]:
+        """Return (slide_index, non_empty_body_para_index) for the caret position."""
+        block = self.editor.textCursor().block()
+        header_idx = self._parse_slide_header(block.text())
+        if header_idx is not None:
+            return header_idx, None
+        para_offset = 0
+        probe = block.previous()
+        while probe.isValid():
+            hdr = self._parse_slide_header(probe.text())
+            if hdr is not None:
+                return hdr, para_offset
+            if probe.text().strip().lstrip("•").strip():
+                para_offset += 1
+            probe = probe.previous()
+        return None, None
+
+    def promote_demote_current(self, delta: int) -> bool:
+        """Adjust indentation level of the body bullet under the outline caret."""
+        if not self.presentation:
+            return False
+        slide_idx, para_idx = self._current_slide_and_para()
+        if (
+            slide_idx is None
+            or para_idx is None
+            or not 0 <= slide_idx < len(self.presentation.slides)
+        ):
+            return False
+        body_sh = self._body_shape(self.presentation.slides[slide_idx])
+        if body_sh is None or body_sh.text is None:
+            return False
+        non_empty = [p for p in body_sh.text.paragraphs if p.to_plain_text().strip()]
+        if not 0 <= para_idx < len(non_empty):
+            return False
+        target_para = non_empty[para_idx]
+        new_level = max(0, min(8, int(getattr(target_para, "level", 0) or 0) + delta))
+        if new_level == target_para.level:
+            return False
+        target_para.level = new_level
+        block_num = self.editor.textCursor().blockNumber()
+        self.reload(self.presentation)
+        target_block = self.editor.document().findBlockByNumber(block_num)
+        if target_block.isValid():
+            c = self.editor.textCursor()
+            c.setPosition(target_block.position())
+            self.editor.setTextCursor(c)
+        self.content_changed.emit()
+        return True
+
+    def move_current_paragraph(self, direction: int) -> bool:
+        """Move the body bullet under the outline caret up (-1) or down (+1)."""
+        from atboffice.modules.presentation.tools.outline_ops import move_paragraph
+
+        if not self.presentation:
+            return False
+        slide_idx, para_idx = self._current_slide_and_para()
+        if (
+            slide_idx is None
+            or para_idx is None
+            or not 0 <= slide_idx < len(self.presentation.slides)
+        ):
+            return False
+        body_sh = self._body_shape(self.presentation.slides[slide_idx])
+        if body_sh is None or body_sh.text is None:
+            return False
+        non_empty_indices = [
+            i for i, p in enumerate(body_sh.text.paragraphs) if p.to_plain_text().strip()
+        ]
+        if not 0 <= para_idx < len(non_empty_indices):
+            return False
+        actual_idx = non_empty_indices[para_idx]
+        new_actual = move_paragraph(body_sh.text, actual_idx, direction)
+        if new_actual is None:
+            return False
+        block_num = self.editor.textCursor().blockNumber() + (1 if direction > 0 else -1)
+        self.reload(self.presentation)
+        target_block = self.editor.document().findBlockByNumber(max(0, block_num))
+        if target_block.isValid():
+            c = self.editor.textCursor()
+            c.setPosition(target_block.position())
+            self.editor.setTextCursor(c)
+        self.content_changed.emit()
+        return True
+
     def _on_cursor_changed(self) -> None:
         if self._is_syncing or not self.presentation:
             return
-        cursor = self.editor.textCursor()
-        block_text = cursor.block().text()
-        if block_text.startswith("[") and "]" in block_text:
-            try:
-                num = int(block_text[1 : block_text.index("]")]) - 1
+        block = self.editor.textCursor().block()
+        while block.isValid():
+            num = self._parse_slide_header(block.text())
+            if num is not None:
                 if 0 <= num < len(self.presentation.slides):
                     self._pending_slide_index = num
                     self._slide_select_timer.start()
-            except ValueError:
-                pass
+                return
+            block = block.previous()
 
     def _emit_pending_slide_selection(self) -> None:
         num = self._pending_slide_index
@@ -1162,6 +1186,8 @@ class LecternWorkspace(QWidget):
         self.master_slide: Slide | None = None
         # Hosts that provide their own task pane dock (LecternWindow) turn this off
         self.use_embedded_task_pane: bool = True
+        self.show_grid: bool = False
+        self.view_color_mode: str = "color"
         self._thumb_load_gen: int = 0
 
         self._init_ui()
@@ -1255,8 +1281,10 @@ class LecternWorkspace(QWidget):
         from atboffice.modules.presentation.views.sorter_view import SlideSorterView
 
         self.sorter_view = SlideSorterView(presentation=self.presentation, parent=self.center_stack)
+        self.sorter_view.slide_selected.connect(self.set_current_slide_index)
         self.sorter_view.slide_double_clicked.connect(self._on_sorter_slide_double_clicked)
         self.sorter_view.slides_reordered.connect(self._on_sorter_slides_reordered)
+        self.sorter_view.content_edited.connect(self._on_sorter_content_edited)
         self.center_stack.addWidget(self.sorter_view)
 
         self.notes_view = NotesPageView(presentation=self.presentation, parent=self.center_stack)
@@ -1318,6 +1346,10 @@ class LecternWorkspace(QWidget):
 
         self.animation_pane = AnimationPane(self.task_pane)
         self.animation_pane.set_slide(current_slide)
+        self.animation_pane.animationAdded.connect(self._on_animation_edited)
+        self.animation_pane.animationRemoved.connect(self._on_animation_edited)
+        self.animation_pane.animationModified.connect(self._on_animation_edited)
+        self.animation_pane.animationReordered.connect(self._on_animation_edited)
         self.animation_pane.shapeSelectionRequested.connect(self._on_anim_shape_selection_requested)
         self.animation_pane.slideshowRequested.connect(
             lambda: self.start_slideshow(from_current=True)
@@ -1418,9 +1450,16 @@ class LecternWorkspace(QWidget):
             fullscreen=fullscreen,
         )
         show_view.slideChanged.connect(self.set_current_slide_index)
+        if hasattr(show_view, "inkSaved"):
+            show_view.inkSaved.connect(self._on_slideshow_ink_saved)
         self._active_slideshow = show_view
         show_view.show()
         return show_view
+
+    def _on_slideshow_ink_saved(self) -> None:
+        self._refresh_active_slide()
+        self._refresh_thumbnails()
+        self.content_edited.emit("ink")
 
     def start_rehearsal(self, fullscreen: bool = True, **kwargs: Any) -> Any | None:
         """Slide Show > Rehearse Timings: a show with the timing HUD from slide 1."""
@@ -1719,6 +1758,34 @@ class LecternWorkspace(QWidget):
         self._refresh_active_slide()
         self.content_edited.emit("move_slide")
 
+    def _on_sorter_content_edited(self, kind: str) -> None:
+        self._refresh_thumbnails()
+        self.outline_editor.reload(self.presentation)
+        if self.presentation.slides:
+            self.current_slide_index = min(
+                self.current_slide_index, len(self.presentation.slides) - 1
+            )
+            self.scene.load_slide(self.current_slide)
+        else:
+            self.current_slide_index = 0
+            self.scene.load_slide(self.current_slide)
+        self.content_edited.emit(kind)
+
+    def set_grid_visible(self, visible: bool) -> None:
+        """Show or hide the alignment grid on the canvas."""
+        self.show_grid = bool(visible)
+        if hasattr(self, "scene") and hasattr(self.scene, "show_grid"):
+            self.scene.show_grid = self.show_grid
+            self.scene.update()
+        if hasattr(self, "canvas_view"):
+            self.canvas_view.viewport().update()
+
+    def set_view_color_mode(self, mode: str) -> None:
+        """Forward view color mode ('color', 'grayscale', 'bw') to the canvas view."""
+        self.view_color_mode = mode if mode in ("color", "grayscale", "bw") else "color"
+        if hasattr(self, "canvas_view") and hasattr(self.canvas_view, "set_color_mode"):
+            self.canvas_view.set_color_mode(self.view_color_mode)
+
     def enter_master_view(self, master_kind: str = "slide") -> None:
         """Enter master editing view."""
         self._view_mode = "master"
@@ -1819,16 +1886,18 @@ class LecternWorkspace(QWidget):
 
     def _on_canvas_selection_changed(self) -> None:
         items = self.scene.selectedItems()
-        sel_shape_ids = []
+        sel_shape_ids: list[str] = []
+        diagram_shape = None
         for it in items:
             sh = getattr(it, "model", None)
             if isinstance(sh, Shape):
                 sel_shape_ids.append(sh.id)
-                if sh.is_diagram:
-                    self.task_pane.show_pane("smartart")
-                    self.smartart_pane.set_diagram(sh)
-                    return
-        if hasattr(self, "animation_pane") and sel_shape_ids:
+                if sh.is_diagram and diagram_shape is None:
+                    diagram_shape = sh
+        if diagram_shape is not None:
+            self.task_pane.show_pane("smartart")
+            self.smartart_pane.set_diagram(diagram_shape)
+        if hasattr(self, "animation_pane"):
             self.animation_pane.set_selected_shapes(sel_shape_ids)
 
     def _on_anim_shape_selection_requested(self, shape_id: str) -> None:
@@ -1840,11 +1909,17 @@ class LecternWorkspace(QWidget):
                 self.canvas_view.ensureVisible(it)
                 break
 
+    def _on_animation_edited(self, *_args: object) -> None:
+        self._refresh_current_thumbnail()
+        self.content_edited.emit("animation")
+
     def _on_transition_changed(self, trans: object) -> None:
         self._refresh_current_thumbnail()
+        self.content_edited.emit("transition")
 
     def _on_apply_transition_to_all(self, trans: object) -> None:
         self._refresh_thumbnails()
+        self.content_edited.emit("transition")
 
     def insert_smartart(
         self,

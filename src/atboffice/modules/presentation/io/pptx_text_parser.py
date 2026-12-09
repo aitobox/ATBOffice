@@ -92,10 +92,19 @@ class PptxTextParserMixin:
                 props["spcAft"] = spc_aft
 
             bu_char = _get_child(lvl_elem, "buChar")
+            bu_auto = _get_child(lvl_elem, "buAutoNum")
             if bu_char is not None:
                 props["bu"] = {"t": "char", "ch": _get_attr(bu_char, "char", "•") or "•"}
-            elif _get_child(lvl_elem, "buAutoNum") is not None:
-                props["bu"] = {"t": "auto", "ch": "1."}
+            elif bu_auto is not None:
+                scheme = _get_attr(bu_auto, "type") or "arabicPeriod"
+                try:
+                    start = int(_get_attr(bu_auto, "startAt") or 1)
+                except (TypeError, ValueError):
+                    start = 1
+                bu_d: dict[str, Any] = {"t": "auto", "ch": "1.", "scheme": scheme}
+                if start != 1:
+                    bu_d["start"] = start
+                props["bu"] = bu_d
             elif _get_child(lvl_elem, "buNone") is not None:
                 props["bu"] = {"t": "none"}
 
@@ -845,11 +854,17 @@ class PptxTextParserMixin:
             spc_aft = _parse_spacing(_get_child(p_pr, "spcAft"))
 
             bu_char = _get_child(p_pr, "buChar")
+            bu_auto = _get_child(p_pr, "buAutoNum")
             if bu_char is not None:
                 char_val = _get_attr(bu_char, "char", "•") or "•"
                 bullet = BulletInfo(type="char", char=char_val)
-            elif _get_child(p_pr, "buAutoNum") is not None:
-                bullet = BulletInfo(type="auto", char="1.")
+            elif bu_auto is not None:
+                scheme = _get_attr(bu_auto, "type") or "arabicPeriod"
+                try:
+                    start = int(_get_attr(bu_auto, "startAt") or 1)
+                except (TypeError, ValueError):
+                    start = 1
+                bullet = BulletInfo(type="auto", char="1.", scheme=scheme, start=start)
 
             p_def_r_pr = _get_child(p_pr, "defRPr")
             p_def_sz = None
@@ -999,6 +1014,7 @@ class PptxTextParserMixin:
         text = t_elem.text if (t_elem is not None and t_elem.text) else ""
 
         font: str | None = None
+        font_ea: str | None = None
         size: float | None = None
         color: str | None = None
         bold = False
@@ -1006,6 +1022,8 @@ class PptxTextParserMixin:
         underline = False
         strike = False
         link: str | None = None
+        baseline = 0
+        shadow = False
 
         if r_pr is not None:
             sz_val = _get_attr(r_pr, "sz")
@@ -1027,13 +1045,28 @@ class PptxTextParserMixin:
             strike_val = _get_attr(r_pr, "strike")
             strike = strike_val not in (None, "noStrike")
 
+            base_val = _get_attr(r_pr, "baseline")
+            if base_val:
+                try:
+                    baseline = int(float(base_val))
+                except ValueError:
+                    baseline = 0
+
             latin = _get_child(r_pr, "latin")
             if latin is not None:
                 font = _get_attr(latin, "typeface")
 
+            ea_el = _get_child(r_pr, "ea")
+            if ea_el is not None:
+                font_ea = _get_attr(ea_el, "typeface")
+
             solid_fill = _get_child(r_pr, "solidFill")
             if solid_fill is not None:
                 color = self._extract_color(solid_fill)
+
+            eff_lst = _get_child(r_pr, "effectLst")
+            if eff_lst is not None and _get_child(eff_lst, "outerShdw") is not None:
+                shadow = True
 
             hlink_elem = _get_child(r_pr, "hlinkClick")
             if hlink_elem is not None:
@@ -1059,6 +1092,7 @@ class PptxTextParserMixin:
         return Run(
             text=text,
             font=font,
+            font_ea=font_ea,
             size=size,
             color=color,
             bold=bold,
@@ -1066,4 +1100,6 @@ class PptxTextParserMixin:
             underline=underline,
             strike=strike,
             link=link,
+            baseline=baseline,
+            shadow=shadow,
         )

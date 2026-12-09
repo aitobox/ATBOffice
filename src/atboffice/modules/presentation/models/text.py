@@ -14,14 +14,21 @@ from typing import Any
 class BulletInfo:
     """Bullet formatting for paragraphs."""
 
-    type: str = "none"  # "none", "char", "auto"
+    type: str = "none"  # "none", "char", "auto", "num"
     char: str = "•"
     color: str | None = None
+    scheme: str | None = None
+    start: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.type}
         if self.type == "char":
             d["ch"] = self.char
+        if self.type in ("auto", "num"):
+            if self.scheme:
+                d["scheme"] = self.scheme
+            if self.start != 1:
+                d["start"] = self.start
         if self.color:
             d["c"] = self.color
         return d
@@ -33,7 +40,12 @@ class BulletInfo:
         t = data.get("t", "none")
         ch = data.get("ch", "•")
         c = data.get("c")
-        return cls(type=t, char=ch, color=c)
+        scheme = data.get("scheme")
+        try:
+            start = int(data.get("start", 1))
+        except (TypeError, ValueError):
+            start = 1
+        return cls(type=t, char=ch, color=c, scheme=scheme, start=start)
 
 
 @dataclass
@@ -157,6 +169,7 @@ class TextRun:
     field: str | None = None  # "dt", "sldNum", "ftr"
     link: str | None = None
     baseline: int = 0
+    shadow: bool = False
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
     math: Any = dataclasses.field(default=None, repr=False, compare=False)
 
@@ -184,6 +197,8 @@ class TextRun:
             d["link"] = self.link
         if self.baseline != 0:
             d["base"] = self.baseline
+        if self.shadow:
+            d["shd"] = True
         return d
 
     @classmethod
@@ -203,6 +218,7 @@ class TextRun:
             field=data.get("fld"),
             link=data.get("link"),
             baseline=int(data.get("base", 0)),
+            shadow=bool(data.get("shd", data.get("shadow", False))),
         )
 
 

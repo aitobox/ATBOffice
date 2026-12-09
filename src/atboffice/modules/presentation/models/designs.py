@@ -377,6 +377,18 @@ class DesignTemplate:
             d["clrMap"] = dict(self.clr_map)
         if self.title_decorations is not None:
             d["titleDeco"] = [s.to_dict() for s in self.title_decorations]
+        if self.text_styles:
+            ts_out: dict[str, Any] = {}
+            for k, v in self.text_styles.items():
+                if isinstance(v, list):
+                    ts_out[k] = [
+                        x.to_dict() if hasattr(x, "to_dict") else copy.deepcopy(x) for x in v
+                    ]
+                else:
+                    ts_out[k] = copy.deepcopy(v)
+            d["textStyles"] = ts_out
+        if self.footer_style:
+            d["footerStyle"] = dict(self.footer_style)
         if self.title_bg:
             d["titleBg"] = self.title_bg.to_dict()
         return d
@@ -402,6 +414,8 @@ class DesignTemplate:
             title_decorations=title_decos,
             title_bg=title_bg,
             placeholder_frames=ph_frames,
+            text_styles=copy.deepcopy(data.get("textStyles", {})),
+            footer_style=dict(data.get("footerStyle", {})),
             ctr_title_algn=str(data.get("ctrTitleAlgn", "ctr")),
             sub_title_algn=str(data.get("subTitleAlgn", "ctr")),
             clr_map=dict(data.get("clrMap", {})),

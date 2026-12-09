@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import math
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QRectF, QSizeF, Qt, Signal
@@ -28,6 +31,7 @@ from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsTextItem,
     QMenu,
+    QStyleOptionGraphicsItem,
 )
 
 from atboffice.core.i18n import safe_tr
@@ -52,6 +56,138 @@ PROP_OUTLINE_LEVEL = QTextFormat.Property.UserProperty + 1
 PROP_BULLET_TYPE = QTextFormat.Property.UserProperty + 2
 PROP_BULLET_CHAR = QTextFormat.Property.UserProperty + 3
 PROP_TEXT_SHADOW = QTextFormat.Property.UserProperty + 4
+PROP_LOGICAL_FONT_SIZE = QTextFormat.Property.UserProperty + 5
+PROP_TEXT_LINK = QTextFormat.Property.UserProperty + 6
+PROP_TEXT_FIELD = QTextFormat.Property.UserProperty + 7
+PROP_TEXT_MATH = QTextFormat.Property.UserProperty + 8
+PROP_TEXT_FONT_EA = QTextFormat.Property.UserProperty + 9
+PROP_TEXT_BASELINE = QTextFormat.Property.UserProperty + 10
+PROP_BULLET_SCHEME = QTextFormat.Property.UserProperty + 11
+PROP_BULLET_START = QTextFormat.Property.UserProperty + 12
+PROP_BULLET_COLOR = QTextFormat.Property.UserProperty + 13
+PROP_PARA_EXTRA = QTextFormat.Property.UserProperty + 14
+PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
+PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
+
+_PT_TO_SCENE_SCALE = 72.0 / 96.0
+
+
+def pt_to_scene_pt(size_pt: float) -> float:
+    """Convert logical PowerPoint point size to QTextDocument scene points (96->72 DPI)."""
+    return max(1.0, float(size_pt) * _PT_TO_SCENE_SCALE)
+
+
+def scene_pt_to_pt(scene_pt: float) -> float:
+    """Convert QTextDocument scene points back to logical PowerPoint points."""
+    return round(float(scene_pt) / _PT_TO_SCENE_SCALE, 1)
+
+
+def _int_to_roman(n: int, upper: bool = False) -> str:
+    """Convert positive integer to Roman numeral string."""
+    if n <= 0:
+        return str(n)
+    numerals = (
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    )
+    out: list[str] = []
+    rem = n
+    for val, sym in numerals:
+        while rem >= val:
+            out.append(sym)
+            rem -= val
+    res = "".join(out)
+    return res if upper else res.lower()
+
+
+def _int_to_alpha(n: int, upper: bool = False) -> str:
+    """Convert 1-based integer to Excel/OOXML alphabetic sequence (a, b, ..., z, aa)."""
+    if n <= 0:
+        return str(n)
+    out: list[str] = []
+    rem = n
+    base = ord("A") if upper else ord("a")
+    while rem > 0:
+        rem -= 1
+        out.append(chr(base + (rem % 26)))
+        rem //= 26
+    return "".join(reversed(out))
+
+
+def format_bullet_number(index: int, scheme: str | None = None) -> str:
+    """Format a 1-based list counter according to OOXML buAutoNum scheme."""
+    sc = (scheme or "arabicPeriod").strip()
+    if sc == "arabicParenR":
+        return f"{index})"
+    if sc == "arabicParenBoth":
+        return f"({index})"
+    if sc == "arabicPlain":
+        return f"{index}"
+    if sc == "alphaLcPeriod":
+        return f"{_int_to_alpha(index, upper=False)}."
+    if sc == "alphaLcParenR":
+        return f"{_int_to_alpha(index, upper=False)})"
+    if sc == "alphaLcParenBoth":
+        return f"({_int_to_alpha(index, upper=False)})"
+    if sc == "alphaUcPeriod":
+        return f"{_int_to_alpha(index, upper=True)}."
+    if sc == "alphaUcParenR":
+        return f"{_int_to_alpha(index, upper=True)})"
+    if sc == "alphaUcParenBoth":
+        return f"({_int_to_alpha(index, upper=True)})"
+    if sc == "romanLcPeriod":
+        return f"{_int_to_roman(index, upper=False)}."
+    if sc == "romanLcParenR":
+        return f"{_int_to_roman(index, upper=False)})"
+    if sc == "romanUcPeriod":
+        return f"{_int_to_roman(index, upper=True)}."
+    if sc == "romanUcParenR":
+        return f"{_int_to_roman(index, upper=True)})"
+    return f"{index}."
+
+
+def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
+    """Compute (bu_type, prefix_text) for each paragraph, numbering per outline level."""
+    counters: dict[int, int] = {}
+    results: list[tuple[str, str]] = []
+    for para in paragraphs:
+        level = clamp_outline_level(para.level)
+        bu_info = para.props.get("bu")
+        bu_type = bu_info.get("t", "none") if isinstance(bu_info, dict) else "none"
+        if bu_type == "char":
+            bu_char = bu_info.get("ch", BODY_BULLETS[level]) if isinstance(bu_info, dict) else "•"
+            for lv in [k for k in counters if k >= level]:
+                del counters[lv]
+            results.append(("char", str(bu_char or "")))
+        elif bu_type in ("num", "auto"):
+            for lv in [k for k in counters if k > level]:
+                del counters[lv]
+            scheme = bu_info.get("scheme") if isinstance(bu_info, dict) else None
+            try:
+                start_at = int((bu_info.get("start", 1) if isinstance(bu_info, dict) else 1) or 1)
+            except (TypeError, ValueError):
+                start_at = 1
+            if level not in counters:
+                counters[level] = start_at
+            else:
+                counters[level] += 1
+            results.append((bu_type, format_bullet_number(counters[level], scheme)))
+        else:
+            counters.clear()
+            results.append(("none", ""))
+    return results
+
 
 STANDARD_FONT_SIZES = [
     8.0,
@@ -164,6 +300,7 @@ def measure_text_body_height(
     cursor.beginEditBlock()
 
     paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
+    prefixes = compute_paragraph_prefixes(paragraphs)
     for p_idx, para in enumerate(paragraphs):
         if p_idx > 0:
             cursor.insertBlock()
@@ -182,22 +319,32 @@ def measure_text_body_height(
         else:
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
+        bu_type, bu_prefix = prefixes[p_idx]
+        has_bullet = bu_type in ("char", "num", "auto") and bool(bu_prefix)
+
         mar_l_raw = para.props.get("marL")
-        mar_l = (
-            float(mar_l_raw)
-            if isinstance(mar_l_raw, (int, float))
+        if (
+            isinstance(mar_l_raw, (int, float))
             and not isinstance(mar_l_raw, bool)
             and math.isfinite(mar_l_raw)
-            else BODY_MARL[level]
-        ) * font_scale
+        ):
+            mar_l = float(mar_l_raw) * font_scale
+        elif has_bullet:
+            mar_l = BODY_MARL[level] * font_scale
+        else:
+            mar_l = 0.0
+
         indent_raw = para.props.get("indent")
-        indent = (
-            float(indent_raw)
-            if isinstance(indent_raw, (int, float))
+        if (
+            isinstance(indent_raw, (int, float))
             and not isinstance(indent_raw, bool)
             and math.isfinite(indent_raw)
-            else BODY_INDENT[level]
-        ) * font_scale
+        ):
+            indent = float(indent_raw) * font_scale
+        elif has_bullet:
+            indent = BODY_INDENT[level] * font_scale
+        else:
+            indent = 0.0
         block_fmt.setLeftMargin(mar_l)
         block_fmt.setTextIndent(indent)
 
@@ -211,10 +358,10 @@ def measure_text_body_height(
         if ln_spc and isinstance(ln_spc, dict):
             if "pct" in ln_spc and ln_spc["pct"] is not None:
                 ln_pct = float(ln_spc["pct"]) / 100.0
-                factor = max(0.5, ln_pct * (1.0 - ln_spc_reduction))
+                factor = max(0.3, ln_pct * 1.2 * (1.0 - ln_spc_reduction))
                 block_fmt.setLineHeight(
-                    factor * 100.0,
-                    QTextBlockFormat.LineHeightTypes.ProportionalHeight.value,
+                    max(4.0, first_run_sz * factor),
+                    QTextBlockFormat.LineHeightTypes.FixedHeight.value,
                 )
             elif "pts" in ln_spc and ln_spc["pts"] is not None:
                 ln_pts = max(4.0, float(ln_spc["pts"]) * (1.0 - ln_spc_reduction) * font_scale)
@@ -223,10 +370,15 @@ def measure_text_body_height(
                     QTextBlockFormat.LineHeightTypes.FixedHeight.value,
                 )
         elif ln_spc_reduction > 0.0:
-            factor = max(0.5, 1.0 - ln_spc_reduction)
+            factor = max(0.3, 1.2 * (1.0 - ln_spc_reduction))
             block_fmt.setLineHeight(
-                factor * 100.0,
-                QTextBlockFormat.LineHeightTypes.ProportionalHeight.value,
+                max(4.0, first_run_sz * factor),
+                QTextBlockFormat.LineHeightTypes.FixedHeight.value,
+            )
+        else:
+            block_fmt.setLineHeight(
+                max(4.0, first_run_sz * 1.2),
+                QTextBlockFormat.LineHeightTypes.FixedHeight.value,
             )
 
         # Spacing before / after
@@ -247,15 +399,6 @@ def measure_text_body_height(
 
         cursor.setBlockFormat(block_fmt)
 
-        # Bullet prefix
-        bu_info = para.props.get("bu")
-        bu_type = bu_info.get("t", "none") if isinstance(bu_info, dict) else "none"
-        bu_char = (
-            bu_info.get("ch", BODY_BULLETS[level])
-            if isinstance(bu_info, dict)
-            else BODY_BULLETS[level]
-        )
-
         runs = para.runs if para.runs else [TextRun()]
         for r_idx, run in enumerate(runs):
             char_fmt = QTextCharFormat()
@@ -266,15 +409,15 @@ def measure_text_body_height(
                 char_fmt.setFontFamily(fam)
 
             sz = (run.size if run.size is not None else BODY_SIZES[level]) * font_scale
-            char_fmt.setFontPointSize(max(1.0, sz))
+            char_fmt.setFontPointSize(pt_to_scene_pt(sz))
             if run.bold:
                 char_fmt.setFontWeight(QFont.Weight.Bold)
             if run.italic:
                 char_fmt.setFontItalic(True)
 
             prefix = ""
-            if r_idx == 0 and bu_type == "char" and bu_char:
-                prefix = f"{bu_char} "
+            if r_idx == 0 and has_bullet:
+                prefix = f"{bu_prefix}\t"
 
             cursor.insertText(prefix + run.text, char_fmt)
 
@@ -418,23 +561,20 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         shape_item: ShapeGraphicsItem,
         parent: QGraphicsItem | None = None,
     ) -> None:
-        import copy
-
         super().__init__(parent or shape_item)
         self.shape_item = shape_item
         self.model = shape_item.model
         self._is_finishing = False
         self._orig_text_body = copy.deepcopy(self.model.text) if self.model.text else None
+        self._math_refs: dict[str, Any] = {}
 
         self.setZValue(200.0)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
         self.setTabChangesFocus(False)  # Intercept Tab for outline demote/promote
 
-        # Layout positioning
-        self._sync_geometry_from_shape()
-
-        # Load text model into document
+        # Load text model into document first, then align geometry with vertical anchor
         self.load_from_text_body(self.model.text)
+        self._sync_geometry_from_shape()
 
         # Connect contents change
         self.document().contentsChanged.connect(self._on_contents_changed)
@@ -570,10 +710,26 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         cursor.beginEditBlock()
 
         paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
+        prefixes = compute_paragraph_prefixes(paragraphs)
+        has_shadow = any(getattr(r, "shadow", False) for p in paragraphs for r in p.runs)
+        shadow_doc: QTextDocument | None = None
+        shadow_cursor: QTextCursor | None = None
+        if has_shadow:
+            shadow_doc = QTextDocument()
+            shadow_doc.setDocumentMargin(0.0)
+            shadow_doc.setDefaultTextOption(doc.defaultTextOption())
+            shadow_doc.setTextWidth(doc.textWidth())
+            if num_cols > 1:
+                shadow_doc.setPageSize(doc.pageSize())
+            shadow_cursor = QTextCursor(shadow_doc)
+            shadow_cursor.beginEditBlock()
+
         prev_spc_aft = 0.0
         for p_idx, para in enumerate(paragraphs):
             if p_idx > 0:
                 cursor.insertBlock()
+                if shadow_cursor is not None:
+                    shadow_cursor.insertBlock()
 
             level = clamp_outline_level(para.level)
             block_fmt = QTextBlockFormat()
@@ -589,15 +745,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             else:
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
-            # Bullet info & margins
-            bu_info = para.props.get("bu")
-            bu_type = bu_info.get("t", "none") if isinstance(bu_info, dict) else "none"
-            bu_char = (
-                bu_info.get("ch", BODY_BULLETS[level])
-                if isinstance(bu_info, dict)
-                else BODY_BULLETS[level]
-            )
-            has_bullet = bu_type == "char" and bool(bu_char)
+            # Bullet / Numbering info & margins
+            bu_type, bu_prefix = prefixes[p_idx]
+            has_bullet = bu_type in ("char", "num", "auto") and bool(bu_prefix)
 
             if has_bullet:
                 mar_l_raw = para.props.get("marL")
@@ -697,6 +847,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             prev_spc_aft = curr_spc_aft
 
             cursor.setBlockFormat(block_fmt)
+            if shadow_cursor is not None:
+                shadow_cursor.setBlockFormat(block_fmt)
 
             runs = para.runs if para.runs else [TextRun()]
             for r_idx, run in enumerate(runs):
@@ -708,7 +860,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontFamily(fam)
 
                 sz = (run.size if run.size is not None else fallback_sz) * font_scale
-                char_fmt.setFontPointSize(max(1.0, sz * 72.0 / 96.0))
+                char_fmt.setFontPointSize(pt_to_scene_pt(sz))
                 if run.bold:
                     char_fmt.setFontWeight(QFont.Weight.Bold)
                 if run.italic:
@@ -717,6 +869,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontUnderline(True)
                 if run.strike:
                     char_fmt.setFontStrikeOut(True)
+                if run.baseline > 0:
+                    char_fmt.setVerticalAlignment(
+                        QTextCharFormat.VerticalAlignment.AlignSuperScript
+                    )
+                elif run.baseline < 0:
+                    char_fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSubScript)
                 if run.link:
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
@@ -724,62 +882,81 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 prefix = ""
                 if r_idx == 0 and has_bullet:
-                    prefix = f"{bu_char}\t"
+                    prefix = f"{bu_prefix}\t"
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 cursor.insertText(prefix + display_text, char_fmt)
+                if shadow_cursor is not None:
+                    shd_fmt = QTextCharFormat(char_fmt)
+                    if getattr(run, "shadow", False):
+                        shd_fmt.setForeground(QColor(0, 0, 0, 110))
+                    else:
+                        shd_fmt.setForeground(QColor(0, 0, 0, 0))
+                    shadow_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
+        if shadow_cursor is not None:
+            shadow_cursor.endEditBlock()
 
-        painter.save()
-        if rotated_vert:
+        def _paint_doc_layout(
+            target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
+        ) -> None:
+            painter.save()
+            if rotated_vert:
+                if text_body.wrap:
+                    painter.setClipRect(text_rect)
+                cx = text_rect.center().x()
+                cy = text_rect.center().y()
+                painter.translate(cx + dx, cy + dy_off)
+                painter.rotate(-90.0 if vert == "vert270" else 90.0)
+                doc_h = target_doc.size().height()
+                dy = 0.0
+                if text_body.anchor == "ctr":
+                    dy = max(0.0, (layout_h - doc_h) / 2.0)
+                elif text_body.anchor == "b":
+                    dy = max(0.0, layout_h - doc_h)
+                painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
+                draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
+                target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
+                painter.restore()
+                return
+
             if text_body.wrap:
                 painter.setClipRect(text_rect)
-            cx = text_rect.center().x()
-            cy = text_rect.center().y()
-            painter.translate(cx, cy)
-            painter.rotate(-90.0 if vert == "vert270" else 90.0)
-            doc_h = doc.size().height()
-            dy = 0.0
-            if text_body.anchor == "ctr":
-                dy = max(0.0, (layout_h - doc_h) / 2.0)
-            elif text_body.anchor == "b":
-                dy = max(0.0, layout_h - doc_h)
-            painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
-            draw_w = layout_w if text_body.wrap else max(layout_w, doc.size().width())
-            doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
+
+            if num_cols > 1:
+                col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
+                col_h = balance_column_height(target_doc, col_w, avail_h, num_cols)
+                for c in range(min(num_cols, target_doc.pageCount())):
+                    col_x = (
+                        (num_cols - 1 - c) * (col_w + col_gap) if rtl_col else c * (col_w + col_gap)
+                    )
+                    col_clip = QRectF(text_rect.x() + col_x, text_rect.y(), col_w, col_h)
+                    painter.save()
+                    painter.setClipRect(col_clip)
+                    painter.translate(
+                        text_rect.x() + col_x + dx, text_rect.y() - c * col_h + dy_off
+                    )
+                    target_doc.drawContents(painter, QRectF(0.0, c * col_h, col_w, col_h))
+                    painter.restore()
+            else:
+                doc_h = target_doc.size().height()
+                dy = 0.0
+                if text_body.anchor == "ctr":
+                    dy = max(0.0, (avail_h - doc_h) / 2.0)
+                elif text_body.anchor == "b":
+                    dy = max(0.0, avail_h - doc_h)
+
+                painter.translate(text_rect.x() + dx, text_rect.y() + dy + dy_off)
+                # drawContents() replaces the clip with this rect; let no-wrap
+                # lines keep their full width so they overflow the box like Office.
+                draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
+                target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
             painter.restore()
-            return
 
-        if text_body.wrap:
-            painter.setClipRect(text_rect)
-
-        if num_cols > 1:
-            col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
-            col_h = balance_column_height(doc, col_w, avail_h, num_cols)
-            for c in range(min(num_cols, doc.pageCount())):
-                col_x = (num_cols - 1 - c) * (col_w + col_gap) if rtl_col else c * (col_w + col_gap)
-                col_clip = QRectF(text_rect.x() + col_x, text_rect.y(), col_w, col_h)
-                painter.save()
-                painter.setClipRect(col_clip)
-                painter.translate(text_rect.x() + col_x, text_rect.y() - c * col_h)
-                doc.drawContents(painter, QRectF(0.0, c * col_h, col_w, col_h))
-                painter.restore()
-        else:
-            doc_h = doc.size().height()
-            dy = 0.0
-            if text_body.anchor == "ctr":
-                dy = max(0.0, (avail_h - doc_h) / 2.0)
-            elif text_body.anchor == "b":
-                dy = max(0.0, avail_h - doc_h)
-
-            painter.translate(text_rect.x(), text_rect.y() + dy)
-            # drawContents() replaces the clip with this rect; let no-wrap
-            # lines keep their full width so they overflow the box like Office.
-            draw_w = avail_w if text_body.wrap else max(avail_w, doc.size().width())
-            doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
-
-        painter.restore()
+        if shadow_doc is not None:
+            _paint_doc_layout(shadow_doc, dx=1.0, dy_off=1.0)
+        _paint_doc_layout(doc)
 
     @staticmethod
     def _render_vertical_ea_text(
@@ -899,6 +1076,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         tb = text_body or TextBody.create_empty()
         font_scale = tb.font_scale if tb else 1.0
         ln_spc_red = tb.ln_spc_reduction if tb else 0.0
+        self._math_refs.clear()
 
         doc = self.document()
         doc.setDocumentMargin(0.0)
@@ -918,24 +1096,57 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             # Outline level & margins
             block_fmt.setProperty(PROP_OUTLINE_LEVEL, level)
+
+            # Bullets
+            bu_info = para.props.get("bu")
+            bu_type = bu_info.get("t", "none") if isinstance(bu_info, dict) else "none"
+            bu_char = (
+                bu_info.get("ch", BODY_BULLETS[level])
+                if isinstance(bu_info, dict)
+                else BODY_BULLETS[level]
+            )
+            has_bullet = bu_type in ("char", "num", "auto")
+            block_fmt.setProperty(PROP_BULLET_TYPE, bu_type)
+            block_fmt.setProperty(PROP_BULLET_CHAR, bu_char)
+            if isinstance(bu_info, dict):
+                if bu_info.get("scheme"):
+                    block_fmt.setProperty(PROP_BULLET_SCHEME, str(bu_info["scheme"]))
+                if bu_info.get("start") is not None:
+                    block_fmt.setProperty(PROP_BULLET_START, int(bu_info["start"]))
+                if bu_info.get("c"):
+                    block_fmt.setProperty(PROP_BULLET_COLOR, str(bu_info["c"]))
+
             mar_l_raw = para.props.get("marL")
-            mar_l = (
-                float(mar_l_raw)
-                if isinstance(mar_l_raw, (int, float))
+            if (
+                isinstance(mar_l_raw, (int, float))
                 and not isinstance(mar_l_raw, bool)
                 and math.isfinite(mar_l_raw)
-                else BODY_MARL[level]
-            ) * font_scale
+            ):
+                mar_l = float(mar_l_raw) * font_scale
+            elif has_bullet:
+                mar_l = BODY_MARL[level] * font_scale
+            else:
+                mar_l = 0.0
+
             indent_raw = para.props.get("indent")
-            indent = (
-                float(indent_raw)
-                if isinstance(indent_raw, (int, float))
+            if (
+                isinstance(indent_raw, (int, float))
                 and not isinstance(indent_raw, bool)
                 and math.isfinite(indent_raw)
-                else BODY_INDENT[level]
-            ) * font_scale
+            ):
+                indent = float(indent_raw) * font_scale
+            elif has_bullet:
+                indent = BODY_INDENT[level] * font_scale
+            else:
+                indent = 0.0
             block_fmt.setLeftMargin(mar_l)
             block_fmt.setTextIndent(indent)
+
+            extra_props = {k: v for k, v in (para.props or {}).items() if k not in ("algn", "bu")}
+            if extra_props:
+                block_fmt.setProperty(PROP_PARA_EXTRA, json.dumps(extra_props))
+            if para.end_props:
+                block_fmt.setProperty(PROP_END_PROPS, json.dumps(para.end_props))
 
             # Alignment
             algn = para.props.get("algn", "l")
@@ -949,10 +1160,15 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
             # Line spacing & line spacing reduction (matching .vibeoffice default 1.2x factor)
+            fallback_sz = (
+                18.0
+                if level == 0 and not getattr(tb, "_is_placeholder", False)
+                else BODY_SIZES[level]
+            )
             first_run_sz = (
                 para.runs[0].size
                 if (para.runs and para.runs[0].size is not None)
-                else BODY_SIZES[level]
+                else (BODY_SIZES[level] if para.runs else fallback_sz)
             ) * font_scale
             ln_spc = para.props.get("lnSpc")
             if ln_spc and isinstance(ln_spc, dict):
@@ -997,17 +1213,6 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 elif "pct" in spc_aft and spc_aft["pct"] is not None:
                     block_fmt.setBottomMargin((float(spc_aft["pct"]) / 100.0) * first_run_sz)
 
-            # Bullets
-            bu_info = para.props.get("bu")
-            bu_type = bu_info.get("t", "none") if isinstance(bu_info, dict) else "none"
-            bu_char = (
-                bu_info.get("ch", BODY_BULLETS[level])
-                if isinstance(bu_info, dict)
-                else BODY_BULLETS[level]
-            )
-            block_fmt.setProperty(PROP_BULLET_TYPE, bu_type)
-            block_fmt.setProperty(PROP_BULLET_CHAR, bu_char)
-
             cursor.setBlockFormat(block_fmt)
             cursor.block().setUserState(level)
 
@@ -1021,24 +1226,45 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 else:
                     char_fmt.setFontFamily(family)
 
-                fallback_sz = (
-                    18.0
-                    if level == 0 and not getattr(text_body, "_is_placeholder", False)
-                    else BODY_SIZES[level]
-                )
-                sz = (run.size if run.size is not None else fallback_sz) * font_scale
-                char_fmt.setFontPointSize(max(1.0, sz))
+                logical_sz = run.size if run.size is not None else fallback_sz
+                sz = logical_sz * font_scale
+                char_fmt.setFontPointSize(pt_to_scene_pt(sz))
+                char_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, round(float(logical_sz), 2))
 
                 if run.bold:
                     char_fmt.setFontWeight(QFont.Weight.Bold)
                 if run.italic:
                     char_fmt.setFontItalic(True)
-                if run.underline:
+                if run.underline or bool(run.link):
                     char_fmt.setFontUnderline(True)
                 if run.strike:
                     char_fmt.setFontStrikeOut(True)
+                if getattr(run, "shadow", False):
+                    char_fmt.setProperty(PROP_TEXT_SHADOW, True)
+                if run.font_ea:
+                    char_fmt.setProperty(PROP_TEXT_FONT_EA, str(run.font_ea))
+                if run.field:
+                    char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
+                if run.link:
+                    char_fmt.setProperty(PROP_TEXT_LINK, str(run.link))
+                if run.baseline:
+                    char_fmt.setProperty(PROP_TEXT_BASELINE, int(run.baseline))
+                    if run.baseline > 0:
+                        char_fmt.setVerticalAlignment(
+                            QTextCharFormat.VerticalAlignment.AlignSuperScript
+                        )
+                    else:
+                        char_fmt.setVerticalAlignment(
+                            QTextCharFormat.VerticalAlignment.AlignSubScript
+                        )
+                if run.math is not None:
+                    m_key = f"m_{uuid.uuid4().hex[:10]}"
+                    self._math_refs[m_key] = run.math
+                    char_fmt.setProperty(PROP_TEXT_MATH, m_key)
 
-                c = resolve_color(run.color)
+                if run.color and not str(run.color).startswith("#"):
+                    char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
+                c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
 
                 if run.text:
@@ -1056,16 +1282,21 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         """Convert QTextDocument contents back to an ATBOffice TextBody model."""
         orig_tb = self.model.text
         anchor = orig_tb.anchor if orig_tb else "t"
+        anchor_ctr = orig_tb.anchor_ctr if orig_tb else False
         wrap = orig_tb.wrap if orig_tb else True
         autofit = orig_tb.autofit if orig_tb else "none"
         insets = orig_tb.insets if orig_tb else (7.2, 3.6, 7.2, 3.6)
         vert = orig_tb.vert if orig_tb else None
         font_scale = orig_tb.font_scale if orig_tb else 1.0
+        has_explicit_fs = orig_tb.has_explicit_font_scale if orig_tb else False
+        cols = orig_tb.cols if orig_tb else 1
+        col_gap = orig_tb.col_gap if orig_tb else 0.0
+        rtl_col = orig_tb.rtl_col if orig_tb else False
+        prompt_run = orig_tb.prompt_run if orig_tb else None
 
         paragraphs: list[Paragraph] = []
         doc = self.document()
 
-        p_idx = 0
         block = doc.begin()
         while block.isValid():
             block_fmt = block.blockFormat()
@@ -1086,17 +1317,45 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             else:
                 algn = "l"
 
-            props: dict[str, Any] = {"algn": algn}
-            if orig_tb and p_idx < len(orig_tb.paragraphs):
-                orig_p = orig_tb.paragraphs[p_idx]
-                for k in ("lnSpc", "spcBef", "spcAft", "marL", "indent"):
-                    if k in orig_p.props:
-                        props[k] = orig_p.props[k]
+            props: dict[str, Any] = {}
+            extra_raw = block_fmt.property(PROP_PARA_EXTRA)
+            if isinstance(extra_raw, str) and extra_raw:
+                try:
+                    loaded_extra = json.loads(extra_raw)
+                    if isinstance(loaded_extra, dict):
+                        props.update(loaded_extra)
+                except ValueError:
+                    pass
+            props["algn"] = algn
+
+            end_props: dict[str, Any] = {}
+            end_raw = block_fmt.property(PROP_END_PROPS)
+            if isinstance(end_raw, str) and end_raw:
+                try:
+                    loaded_end = json.loads(end_raw)
+                    if isinstance(loaded_end, dict):
+                        end_props = loaded_end
+                except ValueError:
+                    pass
 
             bu_type = block_fmt.property(PROP_BULLET_TYPE) or "none"
             bu_char = block_fmt.property(PROP_BULLET_CHAR) or BODY_BULLETS[level]
             if bu_type != "none":
-                props["bu"] = {"t": bu_type, "ch": bu_char}
+                bu_dict: dict[str, Any] = {"t": bu_type}
+                if bu_type == "char":
+                    bu_dict["ch"] = bu_char
+                elif bu_type in ("num", "auto"):
+                    bu_dict["ch"] = bu_char or "1."
+                    scheme = block_fmt.property(PROP_BULLET_SCHEME)
+                    if scheme:
+                        bu_dict["scheme"] = str(scheme)
+                    start_val = block_fmt.property(PROP_BULLET_START)
+                    if start_val is not None and int(start_val) != 1:
+                        bu_dict["start"] = int(start_val)
+                bu_clr = block_fmt.property(PROP_BULLET_COLOR)
+                if bu_clr:
+                    bu_dict["c"] = str(bu_clr)
+                props["bu"] = bu_dict
 
             runs: list[TextRun] = []
             it = block.begin()
@@ -1106,8 +1365,35 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     txt = frag.text()
                     cf = frag.charFormat()
                     raw_sz = cf.fontPointSize()
-                    norm_sz = round(raw_sz / font_scale, 1) if raw_sz > 0 else BODY_SIZES[level]
+                    if cf.hasProperty(PROP_LOGICAL_FONT_SIZE):
+                        logical_val = float(cf.property(PROP_LOGICAL_FONT_SIZE))
+                        if (
+                            raw_sz <= 0
+                            or abs(pt_to_scene_pt(logical_val * font_scale) - raw_sz) < 0.6
+                        ):
+                            norm_sz = round(logical_val, 1)
+                        else:
+                            norm_sz = round(scene_pt_to_pt(raw_sz) / font_scale, 1)
+                    else:
+                        norm_sz = (
+                            round(scene_pt_to_pt(raw_sz) / font_scale, 1)
+                            if raw_sz > 0
+                            else BODY_SIZES[level]
+                        )
+
                     color_hex = cf.foreground().color().name().upper()
+                    tok = (
+                        cf.property(PROP_TEXT_COLOR_TOKEN)
+                        if cf.hasProperty(PROP_TEXT_COLOR_TOKEN)
+                        else None
+                    )
+                    if isinstance(tok, str) and tok:
+                        if resolve_color(tok).name().upper() == color_hex:
+                            color_val = tok
+                        else:
+                            color_val = color_hex
+                    else:
+                        color_val = color_hex
 
                     fam = None
                     # fontFamilies() crashes in PySide6 when the property is unset
@@ -1123,16 +1409,50 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             else None
                         ) or "Tahoma"
 
+                    font_ea = (
+                        str(cf.property(PROP_TEXT_FONT_EA))
+                        if cf.hasProperty(PROP_TEXT_FONT_EA)
+                        else None
+                    )
+                    field_val = (
+                        str(cf.property(PROP_TEXT_FIELD))
+                        if cf.hasProperty(PROP_TEXT_FIELD)
+                        else None
+                    )
+                    link_val = (
+                        str(cf.property(PROP_TEXT_LINK)) if cf.hasProperty(PROP_TEXT_LINK) else None
+                    )
+                    base_val = (
+                        int(cf.property(PROP_TEXT_BASELINE))
+                        if cf.hasProperty(PROP_TEXT_BASELINE)
+                        else 0
+                    )
+                    math_key = (
+                        str(cf.property(PROP_TEXT_MATH)) if cf.hasProperty(PROP_TEXT_MATH) else None
+                    )
+                    math_obj = self._math_refs.get(math_key) if math_key else None
+                    shd_val = (
+                        bool(cf.property(PROP_TEXT_SHADOW))
+                        if cf.hasProperty(PROP_TEXT_SHADOW)
+                        else False
+                    )
+
                     runs.append(
                         TextRun(
                             text=txt,
                             font=fam,
+                            font_ea=font_ea,
                             size=norm_sz,
-                            color=color_hex,
+                            color=color_val,
                             bold=cf.fontWeight() >= QFont.Weight.Bold,
                             italic=cf.fontItalic(),
                             underline=cf.fontUnderline(),
                             strike=cf.fontStrikeOut(),
+                            field=field_val,
+                            link=link_val,
+                            baseline=base_val,
+                            shadow=shd_val,
+                            math=math_obj,
                         )
                     )
                 it += 1
@@ -1140,13 +1460,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             if not runs and block.length() <= 1:
                 runs = []
 
-            paragraphs.append(Paragraph(level=level, props=props, runs=runs))
-            p_idx += 1
+            paragraphs.append(Paragraph(level=level, props=props, runs=runs, end_props=end_props))
             block = block.next()
 
         ln_spc_reduction = orig_tb.ln_spc_reduction if orig_tb else 0.0
-        return TextBody(
+        tb_out = TextBody(
             anchor=anchor,
+            anchor_ctr=anchor_ctr,
             wrap=wrap,
             autofit=autofit,
             insets=insets,
@@ -1154,7 +1474,15 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             vert=vert,
             font_scale=font_scale,
             ln_spc_reduction=ln_spc_reduction,
+            has_explicit_font_scale=has_explicit_fs,
+            cols=cols,
+            col_gap=col_gap,
+            rtl_col=rtl_col,
+            prompt_run=prompt_run,
         )
+        if orig_tb is not None and getattr(orig_tb, "_is_placeholder", False):
+            setattr(tb_out, "_is_placeholder", True)
+        return tb_out
 
     # ------------------------------------------------------------------
     # Formatting APIs
@@ -1196,13 +1524,29 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    def current_font_size(self) -> float:
+        """Return logical PowerPoint font size (pt) at current text cursor."""
+        cf = self.textCursor().charFormat()
+        font_scale = (
+            self.model.text.font_scale if (self.model.text and self.model.text.font_scale) else 1.0
+        )
+        raw_sz = cf.fontPointSize()
+        if cf.hasProperty(PROP_LOGICAL_FONT_SIZE):
+            logical = float(cf.property(PROP_LOGICAL_FONT_SIZE))
+            if raw_sz <= 0 or abs(pt_to_scene_pt(logical * font_scale) - raw_sz) < 0.6:
+                return round(logical, 1)
+        if raw_sz > 0:
+            return round(scene_pt_to_pt(raw_sz) / font_scale, 1)
+        return 18.0
+
     def set_font_size(self, size: float) -> None:
         """Set font point size for selected text."""
         if size <= 0:
             return
         font_scale = self.model.text.font_scale if self.model.text else 1.0
         new_fmt = QTextCharFormat()
-        new_fmt.setFontPointSize(size * font_scale)
+        new_fmt.setFontPointSize(pt_to_scene_pt(float(size) * font_scale))
+        new_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, round(float(size), 2))
         cursor = self.textCursor()
         cursor.mergeCharFormat(new_fmt)
         self.setTextCursor(cursor)
@@ -1210,10 +1554,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1) through standard size ladder."""
-        cursor = self.textCursor()
-        cur_sz = cursor.charFormat().fontPointSize() or 18.0
-        font_scale = self.model.text.font_scale if self.model.text else 1.0
-        base_sz = cur_sz / font_scale
+        base_sz = self.current_font_size()
 
         if direction > 0:
             next_sz = next((s for s in STANDARD_FONT_SIZES if s > base_sz + 0.1), base_sz + 4.0)
@@ -1272,6 +1613,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         c = resolve_color(color_name)
         new_fmt = QTextCharFormat()
         new_fmt.setForeground(c)
+        if (
+            color_name
+            and not str(color_name).startswith("#")
+            and not str(color_name).startswith("rgb")
+        ):
+            new_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(color_name))
+        else:
+            new_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, "")
         cursor = self.textCursor()
         cursor.mergeCharFormat(new_fmt)
         self.setTextCursor(cursor)
@@ -1286,6 +1635,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
         self.formatChanged.emit()
 
+    def toggle_text_shadow(self) -> None:
+        """Toggle text shadow metadata on selected text."""
+        cursor = self.textCursor()
+        cur = bool(cursor.charFormat().property(PROP_TEXT_SHADOW))
+        self.set_text_shadow(not cur)
+
     def reset_formatting(self) -> None:
         """Reset character formatting back to level default."""
         cursor = self.textCursor()
@@ -1295,11 +1650,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         new_fmt = QTextCharFormat()
         new_fmt.setFontFamily("Tahoma")
-        new_fmt.setFontPointSize(BODY_SIZES[level] * font_scale)
+        new_fmt.setFontPointSize(pt_to_scene_pt(BODY_SIZES[level] * font_scale))
+        new_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, BODY_SIZES[level])
         new_fmt.setFontWeight(QFont.Weight.Normal)
         new_fmt.setFontItalic(False)
         new_fmt.setFontUnderline(False)
         new_fmt.setFontStrikeOut(False)
+        new_fmt.setProperty(PROP_TEXT_SHADOW, False)
+        new_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, "")
         new_fmt.setForeground(QColor("#000000"))
         cursor.setCharFormat(new_fmt)
         self.setTextCursor(cursor)
@@ -1356,9 +1714,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     cf = frag.charFormat()
                     cur_sz = cf.fontPointSize()
                     # If matches old level size or default, update to new level size
-                    old_expected = BODY_SIZES[cur_level] * font_scale
+                    old_expected = pt_to_scene_pt(BODY_SIZES[cur_level] * font_scale)
                     if abs(cur_sz - old_expected) < 0.5 or cur_sz <= 0:
-                        cf.setFontPointSize(BODY_SIZES[new_level] * font_scale)
+                        cf.setFontPointSize(pt_to_scene_pt(BODY_SIZES[new_level] * font_scale))
+                        cf.setProperty(PROP_LOGICAL_FONT_SIZE, BODY_SIZES[new_level])
                         frag_cursor = QTextCursor(doc)
                         frag_cursor.setPosition(frag.position())
                         frag_cursor.setPosition(
@@ -1376,38 +1735,61 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.formatChanged.emit()
 
     def set_alignment(self, align: str) -> None:
-        """Set paragraph alignment ('l', 'ctr', 'r', 'just' or long names)."""
+        """Set paragraph alignment ('l', 'ctr', 'r', 'just' or long names) via mergeBlockFormat."""
         alias = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
         code = alias.get(align, align)
         cursor = self.textCursor()
-        block_fmt = cursor.blockFormat()
+        fmt = QTextBlockFormat()
         if code == "ctr":
-            block_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif code == "r":
-            block_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
+            fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
         elif code == "just":
-            block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+            fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
         else:
-            block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        cursor.setBlockFormat(block_fmt)
+            fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        cursor.mergeBlockFormat(fmt)
+        self.setTextCursor(cursor)
         self.formatChanged.emit()
 
     def set_bullet_type(self, bu_type: str, char: str | None = None) -> None:
-        """Toggle or set bullet formatting ('none', 'char', 'num')."""
+        """Toggle or set bullet formatting ('none', 'char', 'num') across selected blocks."""
         alias = {"bullet": "char", "number": "num"}
         bu_code = alias.get(bu_type, bu_type)
         cursor = self.textCursor()
-        block = cursor.block()
-        level = clamp_outline_level(block.userState())
+        doc = self.document()
+        start_block = doc.findBlock(cursor.selectionStart())
+        end_block = doc.findBlock(cursor.selectionEnd())
+        font_scale = (
+            self.model.text.font_scale if (self.model.text and self.model.text.font_scale) else 1.0
+        )
 
-        block_fmt = block.blockFormat()
-        block_fmt.setProperty(PROP_BULLET_TYPE, bu_code)
-        if char:
-            block_fmt.setProperty(PROP_BULLET_CHAR, char)
-        elif bu_code == "char":
-            block_fmt.setProperty(PROP_BULLET_CHAR, BODY_BULLETS[level])
-
-        cursor.setBlockFormat(block_fmt)
+        cursor.beginEditBlock()
+        block = start_block
+        while block.isValid():
+            level = clamp_outline_level(block.userState())
+            fmt = QTextBlockFormat()
+            fmt.setProperty(PROP_BULLET_TYPE, bu_code)
+            if bu_code == "char":
+                fmt.setProperty(PROP_BULLET_CHAR, char or BODY_BULLETS[level])
+                if block.blockFormat().leftMargin() <= 0.0:
+                    fmt.setLeftMargin(BODY_MARL[level] * font_scale)
+                    fmt.setTextIndent(BODY_INDENT[level] * font_scale)
+            elif bu_code in ("num", "auto"):
+                fmt.setProperty(PROP_BULLET_CHAR, "1.")
+                if not block.blockFormat().hasProperty(PROP_BULLET_SCHEME):
+                    fmt.setProperty(PROP_BULLET_SCHEME, "arabicPeriod")
+                if block.blockFormat().leftMargin() <= 0.0:
+                    fmt.setLeftMargin(BODY_MARL[level] * font_scale)
+                    fmt.setTextIndent(BODY_INDENT[level] * font_scale)
+            else:
+                fmt.setLeftMargin(0.0)
+                fmt.setTextIndent(0.0)
+            QTextCursor(block).mergeBlockFormat(fmt)
+            if block == end_block:
+                break
+            block = block.next()
+        cursor.endEditBlock()
         self.formatChanged.emit()
 
     # ------------------------------------------------------------------
@@ -1487,6 +1869,74 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     # ------------------------------------------------------------------
     # Lifecycle & Commit
     # ------------------------------------------------------------------
+    def paint(self, painter: QPainter, option: Any, widget: Any = None) -> None:
+        """Paint editable text plus visual bullet/number prefixes in hanging margins."""
+        if option is None:
+            option = QStyleOptionGraphicsItem()
+        super().paint(painter, option, widget)
+        doc = self.document()
+        counters: dict[int, int] = {}
+        block = doc.begin()
+        while block.isValid():
+            bf = block.blockFormat()
+            level = clamp_outline_level(
+                bf.property(PROP_OUTLINE_LEVEL)
+                if bf.hasProperty(PROP_OUTLINE_LEVEL)
+                else block.userState()
+            )
+            bu_type = bf.property(PROP_BULLET_TYPE) or "none"
+            prefix = ""
+            if bu_type == "char":
+                for lv in [k for k in counters if k >= level]:
+                    del counters[lv]
+                prefix = str(bf.property(PROP_BULLET_CHAR) or BODY_BULLETS[level])
+            elif bu_type in ("num", "auto"):
+                for lv in [k for k in counters if k > level]:
+                    del counters[lv]
+                scheme = bf.property(PROP_BULLET_SCHEME)
+                try:
+                    start_at = int(bf.property(PROP_BULLET_START) or 1)
+                except (TypeError, ValueError):
+                    start_at = 1
+                counters[level] = start_at if level not in counters else counters[level] + 1
+                prefix = format_bullet_number(counters[level], str(scheme) if scheme else None)
+            else:
+                counters.clear()
+
+            if prefix:
+                layout = block.layout()
+                if layout and layout.lineCount() > 0:
+                    line0 = layout.lineAt(0)
+                    bpos = layout.position()
+                    mar_l = bf.leftMargin()
+                    indent = bf.textIndent()
+                    px = max(0.0, mar_l + indent)
+                    pw = max(14.0, mar_l - px)
+                    py = bpos.y() + line0.y()
+                    ph = line0.height()
+                    it = block.begin()
+                    cf = it.fragment().charFormat() if not it.atEnd() else block.charFormat()
+                    font = cf.font()
+                    bu_clr = bf.property(PROP_BULLET_COLOR)
+                    color = resolve_color(str(bu_clr)) if bu_clr else cf.foreground().color()
+                    painter.save()
+                    painter.setFont(font)
+                    painter.setPen(color)
+                    painter.drawText(
+                        QRectF(px, py, pw, ph),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        prefix,
+                    )
+                    painter.restore()
+            block = block.next()
+
+    def sync_to_model(self) -> None:
+        """Write current editor contents back to the underlying shape model."""
+        updated_tb = self.to_text_body()
+        self.model.text = updated_tb
+        if not updated_tb.is_empty() and hasattr(self.shape_item, "promote_if_inherited"):
+            self.shape_item.promote_if_inherited()
+
     def commit_and_finish(self) -> None:
         """Sync changes back to shape.text model and end in-place editing."""
         if self._is_finishing:
@@ -1508,6 +1958,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         # Run AutoFit before closing
         self.apply_autofit()
+
+        # Promote inherited placeholder into slide.shapes if text was entered/changed
+        changed_from_orig = self.model.text != self._orig_text_body
+        if (not self.model.text.is_empty() or changed_from_orig) and hasattr(
+            self.shape_item, "promote_if_inherited"
+        ):
+            self.shape_item.promote_if_inherited()
 
         # Emit completion signal
         self.editingFinished.emit(self.model.id, self.model.text)
@@ -1563,7 +2020,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 sc.views()[0].setFocus()
             return
 
-        # 2. Tab & Shift+Tab: Demote / Promote
+        # 2. Tab & Shift+Tab (or Backtab): Demote / Promote
+        if key == Qt.Key.Key_Backtab:
+            event.accept()
+            self.promote()
+            return
         if key == Qt.Key.Key_Tab:
             event.accept()
             if modifiers & Qt.KeyboardModifier.ShiftModifier:
@@ -1644,33 +2105,33 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
     def _populate_context_menu(self, menu: QMenu) -> None:
         """Build context menu with i18n support."""
-        act_cut = menu.addAction(safe_tr("Cut"))
+        act_cut = menu.addAction(safe_tr("剪切"))
         act_cut.triggered.connect(self.cut)
-        act_copy = menu.addAction(safe_tr("Copy"))
+        act_copy = menu.addAction(safe_tr("复制"))
         act_copy.triggered.connect(self.copy)
-        act_paste = menu.addAction(safe_tr("Paste"))
+        act_paste = menu.addAction(safe_tr("粘贴"))
         act_paste.triggered.connect(self.paste)
         menu.addSeparator()
 
-        act_bold = menu.addAction(safe_tr("Bold"))
+        act_bold = menu.addAction(safe_tr("加粗"))
         act_bold.triggered.connect(lambda: self.set_bold())
-        act_italic = menu.addAction(safe_tr("Italic"))
+        act_italic = menu.addAction(safe_tr("倾斜"))
         act_italic.triggered.connect(lambda: self.set_italic())
-        act_underline = menu.addAction(safe_tr("Underline"))
+        act_underline = menu.addAction(safe_tr("下划线"))
         act_underline.triggered.connect(lambda: self.set_underline())
         menu.addSeparator()
 
-        act_inc_sz = menu.addAction(safe_tr("Increase Font Size"))
+        act_inc_sz = menu.addAction(safe_tr("增大字号"))
         act_inc_sz.triggered.connect(lambda: self.step_font_size(1))
-        act_dec_sz = menu.addAction(safe_tr("Decrease Font Size"))
+        act_dec_sz = menu.addAction(safe_tr("减小字号"))
         act_dec_sz.triggered.connect(lambda: self.step_font_size(-1))
         menu.addSeparator()
 
-        act_demote = menu.addAction(safe_tr("Increase Indent"))
+        act_demote = menu.addAction(safe_tr("增加缩进量"))
         act_demote.triggered.connect(self.demote)
-        act_promote = menu.addAction(safe_tr("Decrease Indent"))
+        act_promote = menu.addAction(safe_tr("减少缩进量"))
         act_promote.triggered.connect(self.promote)
         menu.addSeparator()
 
-        act_reset = menu.addAction(safe_tr("Reset Formatting"))
+        act_reset = menu.addAction(safe_tr("重置格式"))
         act_reset.triggered.connect(self.reset_formatting)
