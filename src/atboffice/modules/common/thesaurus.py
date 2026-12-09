@@ -17,6 +17,34 @@ logger = logging.getLogger(__name__)
 DEFAULT_THESAURUS_PATH: Path = (
     Path(__file__).resolve().parents[2] / "resources" / "dict" / "en.thes"
 )
+_OUR_RE = re.compile(r"our\b")
+_OR_RE = re.compile(r"or\b")
+_RE_SUFFIX_RE = re.compile(r"([bcdfghjklmnpqrstvwxz])re\b")
+_ER_SUFFIX_RE = re.compile(r"([bcdfghjklmnpqrstvwxz])er\b")
+
+
+def _alt_dialect_forms(word: str) -> list[str]:
+    """Generate simple UK<->US spelling equivalents for fallback lookup."""
+    w = word.lower()
+    alts: list[str] = []
+    if w.endswith("our"):
+        alts.append(w[:-3] + "or")
+    elif w.endswith("or") and len(w) > 4:
+        alts.append(w[:-2] + "our")
+    if w.endswith("ise"):
+        alts.append(w[:-3] + "ize")
+    elif w.endswith("ize"):
+        alts.append(w[:-3] + "ise")
+    if w.endswith("yse"):
+        alts.append(w[:-3] + "yze")
+    elif w.endswith("yze"):
+        alts.append(w[:-3] + "yse")
+    if w.endswith("re") and len(w) > 3:
+        alts.append(w[:-2] + "er")
+    elif w.endswith("er") and len(w) > 4:
+        alts.append(w[:-2] + "re")
+    return alts
+
 
 _DOUBLED_ED_RE = re.compile(r"([b-df-hj-np-tv-z])\1ed$")
 _DOUBLED_ING_RE = re.compile(r"([b-df-hj-np-tv-z])\1ing$")
@@ -128,6 +156,61 @@ class ThesaurusEngine:
         self._lock = threading.Lock()
         self._data: dict[str, str] | None = None
         self._keys: list[str] | None = None
+        self._gb_words: set[str] | None = None
+        self._us_words: set[str] | None = None
+
+    def _ensure_variant_words(self) -> tuple[set[str], set[str]]:
+        if self._gb_words is not None and self._us_words is not None:
+            return self._gb_words, self._us_words
+        dict_dir = self._dict_path.parent
+        gb: set[str] = set()
+        us: set[str] = set()
+        for target, fname in ((gb, "en_GB.words"), (us, "en_US.words")):
+            p = dict_dir / fname
+            if p.exists():
+                try:
+                    for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        w = ln.strip().lower()
+                        if w:
+                            target.add(w)
+                except OSError:
+                    pass
+        self._gb_words = gb
+        self._us_words = us
+        return gb, us
+
+    def _order_for_variant(self, entry: ThesaurusEntry, variant: str) -> ThesaurusEntry:
+        gb, us = self._ensure_variant_words()
+        if not gb and not us:
+            return entry
+        prefer_gb = variant.lower() in ("en_gb", "uk", "thesaurusuk")
+        pref_set = gb if prefer_gb else us
+        other_set = us if prefer_gb else gb
+
+        def _score(w: str) -> int:
+            lw = w.lower()
+            in_pref = lw in pref_set
+            in_other = lw in other_set
+            if in_pref and not in_other:
+                return 0  # Variant-specific preferred word first
+            if in_pref:
+                return 1
+            if not in_other:
+                return 2
+            return 3  # Other-variant-only word last
+
+        def _reorder(words: tuple[str, ...]) -> tuple[str, ...]:
+            return tuple(sorted(words, key=lambda w: _score(w)))
+
+        senses = tuple(
+            ThesaurusSense(pos=s.pos, synonyms=_reorder(s.synonyms)) for s in entry.senses
+        )
+        return ThesaurusEntry(
+            head=entry.head,
+            from_base=entry.from_base,
+            senses=senses,
+            antonyms=_reorder(entry.antonyms),
+        )
 
     @classmethod
     def get_instance(cls) -> ThesaurusEngine:
@@ -169,18 +252,24 @@ class ThesaurusEngine:
             self._data = mapping
             self._keys = sorted(mapping.keys())
 
-    def lookup(self, word: str) -> ThesaurusEntry | None:
-        """Look up ``word`` or its inflected base form; returns ``None`` if absent."""
+    def lookup(self, word: str, *, variant: str = "en_US") -> ThesaurusEntry | None:
+        """Look up ``word`` or base form, ordered for ``variant`` (``en_US``/``en_GB``)."""
         self.ensure_loaded()
         assert self._data is not None
         candidates = _stem_candidates(word)
         if not candidates:
             return None
         query = candidates[0]
-        for cand in candidates:
+        extended = list(candidates)
+        for cand in candidates[:2]:
+            for alt in _alt_dialect_forms(cand):
+                if alt not in extended:
+                    extended.append(alt)
+        for cand in extended:
             line = self._data.get(cand)
             if line is not None:
-                return _parse_entry_line(line, from_base=(cand != query))
+                entry = _parse_entry_line(line, from_base=(cand != query))
+                return self._order_for_variant(entry, variant)
         return None
 
     def near(self, word: str, limit: int = 12) -> list[str]:

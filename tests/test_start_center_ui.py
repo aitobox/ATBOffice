@@ -615,9 +615,15 @@ def test_start_center_retranslate_full_coverage(qtbot):
     assert win.btn_themes.text() == "Theme"
     assert win.btn_settings.text() == "Options"
     assert win.btn_about.text() == "About"
+    assert any(card.lbl_title.text() == "Blank document" for card in win.template_cards)
+    assert "Text Document" in next(
+        lbl.text() for lbl, _, _ in win._template_sections if "Text" in lbl.text()
+    )
+    assert "Open" in win.menu_bar.action_map["open"].text()
 
     load_locale("zh-CN")
     win.retranslate_ui()
     assert win.btn_themes.text() == "主题"
     assert win.btn_settings.text() == "选项"
     assert win.btn_about.text() == "关于"
+    assert any(card.lbl_title.text() == "空白文档" for card in win.template_cards)

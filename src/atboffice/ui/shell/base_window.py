@@ -844,12 +844,18 @@ class BaseOfficeWindow(QMainWindow):
             cw.zoom_reset()
 
     def show_help(self) -> None:
-        """Display help documentation dialog for current application."""
-        QMessageBox.information(
-            self,
-            safe_tr("帮助 — {app_name}").format(app_name=self.app_name),
-            safe_tr("有关 {app_name} 的帮助与快捷键文档。").format(app_name=self.app_name),
-        )
+        """Display searchable Help documentation dialog for the current application."""
+        from atboffice.ui.dialogs.help_dialog import HelpDialog
+
+        dlg = getattr(self, "_help_dialog", None)
+        if dlg is None or not is_alive(dlg):
+            dlg = HelpDialog(self, app_name=self.app_name)
+            self._help_dialog = dlg
+        else:
+            dlg.retranslate_ui()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def show_about(self) -> None:
         """Display application about dialog."""
@@ -877,7 +883,7 @@ class BaseOfficeWindow(QMainWindow):
         """Toggle global Scout desktop companion assistant visibility."""
         from atboffice.modules.common.assistant_scout import toggle_assistant
 
-        toggle_assistant(getattr(self, "action_registry", None))
+        toggle_assistant(getattr(self, "action_registry", None), host_window=self)
 
     def check_for_updates(self) -> None:
         """Check for ATBOffice updates."""
@@ -1501,7 +1507,14 @@ class BaseOfficeWindow(QMainWindow):
         elif action == "help":
             self.show_help()
         elif action.startswith("search:"):
-            self.show_help()
+            query = action.split(":", 1)[1].strip()
+            box = getattr(self, "command_search_box", None)
+            if box is None and hasattr(self, "init_command_search_box"):
+                box = self.init_command_search_box()
+            if box is not None and hasattr(box, "search_query"):
+                box.search_query(query)
+            else:
+                self.show_help()
 
     THUMBNAIL_WIDTH = 240
 
