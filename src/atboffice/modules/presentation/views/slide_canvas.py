@@ -16,9 +16,12 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QGuiApplication,
+    QImage,
     QInputMethodEvent,
     QKeyEvent,
     QPainter,
+    QPainterPath,
+    QPaintEvent,
     QPen,
     QResizeEvent,
     QShowEvent,
@@ -28,6 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsItem,
+    QGraphicsPathItem,
     QGraphicsScene,
     QGraphicsSceneMouseEvent,
     QGraphicsView,
@@ -50,8 +54,15 @@ from atboffice.modules.presentation.views.comment_overlay import (
     CommentCardWidget,
     CommentMarkerItem,
 )
-from atboffice.modules.presentation.views.geometry_helper import connector_local_endpoints
-from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
+from atboffice.modules.presentation.views.geometry_helper import (
+    calculate_connector_route,
+    connector_local_endpoints,
+    create_shape_path,
+)
+from atboffice.modules.presentation.views.shape_item import (
+    ShapeGraphicsItem,
+    is_text_editable_shape,
+)
 from atboffice.modules.presentation.views.smart_guides import SmartGuideController
 
 
@@ -72,6 +83,9 @@ class SlideScene(QGraphicsScene):
         slide_height: float = 540.0,
         presentation: Any | None = None,
         parent: QWidget | None = None,
+        *,
+        show_placeholder_prompts: bool = True,
+        export_mode: bool = False,
     ) -> None:
         super().__init__(parent)
         if presentation is None and hasattr(slide_width, "w") and hasattr(slide_width, "h"):
@@ -86,6 +100,7 @@ class SlideScene(QGraphicsScene):
         self.current_tool: dict[str, Any] | None = None
         self._is_drawing_shape: bool = False
         self._draw_start_pos: QPointF | None = None
+        self._draw_preview_item: QGraphicsPathItem | None = None
 
         self.guide_controller = SmartGuideController(snap_threshold=6.0)
         self._items_by_id: dict[str, ShapeGraphicsItem] = {}
@@ -96,10 +111,17 @@ class SlideScene(QGraphicsScene):
         self._is_loading_slide: bool = False
         # Empty placeholders show prompt text and a dashed outline: an editing aid
         # only. Scenes rendered for print or export turn this off.
-        self.show_placeholder_prompts: bool = True
+        self.show_placeholder_prompts: bool = show_placeholder_prompts
+        self.export_mode: bool = export_mode
+        self.show_grid: bool = False
 
         self._update_scene_rect()
         self.load_slide(self.slide)
+        self.selectionChanged.connect(self._on_qt_selection_changed)
+
+    def _on_qt_selection_changed(self) -> None:
+        if is_alive(self):
+            self.selectionChangedCustom.emit()
 
     def _update_scene_rect(self) -> None:
         """Keep a fixed pasteboard margin around the slide, whatever its size."""
@@ -157,8 +179,11 @@ class SlideScene(QGraphicsScene):
             if not shiboken6.isValid(item) or not getattr(item, "is_editing_text", False):
                 continue
             ed = getattr(item, "_text_editor", None)
-            if ed is not None and shiboken6.isValid(ed) and hasattr(ed, "to_text_body"):
-                ed.model.text = ed.to_text_body()
+            if ed is not None and shiboken6.isValid(ed):
+                if hasattr(ed, "sync_to_model"):
+                    ed.sync_to_model()
+                elif hasattr(ed, "to_text_body"):
+                    ed.model.text = ed.to_text_body()
 
     def load_slide(self, slide: Slide) -> None:
         """Load a slide model and populate graphics items safely."""
@@ -186,6 +211,7 @@ class SlideScene(QGraphicsScene):
                 self._dragged_item = None
                 self._is_drawing_shape = False
                 self._draw_start_pos = None
+                self._draw_preview_item = None
                 self.guide_controller.clear_guides(self)
                 self.clear()
 
@@ -286,17 +312,23 @@ class SlideScene(QGraphicsScene):
         self.addItem(marker)
         self._comment_items.append(marker)
         self.commentClicked.emit(new_cm)
+        self.contentEdited.emit()
         self.update()
         return new_cm
 
     def remove_comment(self, comment: Comment) -> None:
         """Remove a comment and its marker item from the scene."""
+        removed = False
         if comment in self.slide.comments:
             self.slide.comments.remove(comment)
+            removed = True
         to_remove = [m for m in self._comment_items if m.comment == comment]
         for m in to_remove:
             self.removeItem(m)
             self._comment_items.remove(m)
+            removed = True
+        if removed:
+            self.contentEdited.emit()
         self.update()
 
     def get_comment_markers(self) -> list[CommentMarkerItem]:
@@ -399,16 +431,8 @@ class SlideScene(QGraphicsScene):
     # Background rendering (Slide paper & shadow)
     # ------------------------------------------------------------------
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
-        # Fill whole canvas workspace with workspace color (matching .vibeoffice --work: #B7C6E2)
-        painter.fillRect(rect, QColor("#B7C6E2"))
-
         slide_rect = QRectF(0.0, 0.0, self.slide_width, self.slide_height)
 
-        # Hard 3px drop shadow (lectern/index.html `box-shadow: 3px 3px 0 var(--page-shadow)`)
-        shadow_rect = slide_rect.translated(3.0, 3.0)
-        painter.fillRect(shadow_rect, QColor("#59657C"))
-
-        # Slide background fill
         design = None
         if self.presentation and hasattr(self.presentation, "get_design_for_slide"):
             design = self.presentation.get_design_for_slide(self.slide)
@@ -417,6 +441,17 @@ class SlideScene(QGraphicsScene):
         if fill_to_paint is None and design and hasattr(design, "bg"):
             fill_to_paint = design.bg
 
+        if self.export_mode:
+            paint_fill_rect(painter, slide_rect, fill_to_paint, design)
+            return
+
+        # Fill whole canvas workspace with workspace color (matching .vibeoffice --work: #B7C6E2)
+        painter.fillRect(rect, QColor("#B7C6E2"))
+
+        # Hard 3px drop shadow (lectern/index.html `box-shadow: 3px 3px 0 var(--page-shadow)`)
+        shadow_rect = slide_rect.translated(3.0, 3.0)
+        painter.fillRect(shadow_rect, QColor("#59657C"))
+
         paint_fill_rect(painter, slide_rect, fill_to_paint, design)
 
         # Thin border around slide
@@ -424,6 +459,29 @@ class SlideScene(QGraphicsScene):
         painter.setPen(border_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(slide_rect)
+
+    def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
+        super().drawForeground(painter, rect)
+        if not getattr(self, "show_grid", False):
+            return
+        slide_rect = QRectF(0.0, 0.0, self.slide_width, self.slide_height).intersected(rect)
+        if slide_rect.isEmpty():
+            return
+        step = 36.0  # 0.5 inch in points
+        painter.save()
+        grid_pen = QPen(QColor(160, 160, 160, 110), 0.75, Qt.PenStyle.DotLine)
+        painter.setPen(grid_pen)
+        x = step
+        while x < self.slide_width:
+            if slide_rect.left() - 1.0 <= x <= slide_rect.right() + 1.0:
+                painter.drawLine(QPointF(x, 0.0), QPointF(x, self.slide_height))
+            x += step
+        y = step
+        while y < self.slide_height:
+            if slide_rect.top() - 1.0 <= y <= slide_rect.bottom() + 1.0:
+                painter.drawLine(QPointF(0.0, y), QPointF(self.slide_width, y))
+            y += step
+        painter.restore()
 
     def set_slide_background(self, fill: Fill | None, hide_master: bool = False) -> None:
         """Update the current slide's background and trigger a canvas repaint."""
@@ -443,6 +501,7 @@ class SlideScene(QGraphicsScene):
         self.current_tool = tool
         self._is_drawing_shape = False
         self._draw_start_pos = None
+        self._clear_draw_preview()
         for v in self.views():
             if hasattr(v, "update_tool_cursor"):
                 v.update_tool_cursor()
@@ -477,6 +536,8 @@ class SlideScene(QGraphicsScene):
                 text=TextBody.from_text(safe_tr("单击此处添加文本")),
             )
         elif kind == "line":
+            if geom == "bentConnector":
+                geom = "bentConnector2"
             is_conn = geom in (
                 "straightConnector1",
                 "bentConnector2",
@@ -523,6 +584,34 @@ class SlideScene(QGraphicsScene):
             else:
                 sh_geom = geom if is_conn else "line"
                 sh_name = "Connector" if is_conn else "Line"
+                adj_dict: dict[str, Any] = {
+                    "p1": [round(x0, 2), round(y0, 2)],
+                    "p2": [round(x1, 2), round(y1, 2)],
+                }
+                flip_h = x1 < x0
+                flip_v = y1 < y0
+                if is_conn:
+                    s1 = cxn_start["idx"] if cxn_start else None
+                    s2 = cxn_end["idx"] if cxn_end else None
+                    route = calculate_connector_route(
+                        (x0 - x, y0 - y),
+                        (x1 - x, y1 - y),
+                        geom=sh_geom,
+                        site1_idx=s1,
+                        site2_idx=s2,
+                    )
+                    adj_dict["route"] = [[round(rx, 2), round(ry, 2)] for rx, ry in route]
+                    if s1 is not None:
+                        adj_dict["site1"] = s1
+                    if s2 is not None:
+                        adj_dict["site2"] = s2
+                    flip_h = False
+                    flip_v = False
+                line_obj = Line(color="#000000", width=1.5)
+                if tool.get("head"):
+                    line_obj.head = dict(tool["head"])
+                if tool.get("tail"):
+                    line_obj.tail = dict(tool["tail"])
                 new_sh = Shape(
                     id=shape_id,
                     type="line",
@@ -532,11 +621,13 @@ class SlideScene(QGraphicsScene):
                     y=round(y, 2),
                     w=round(w, 2),
                     h=round(h, 2),
+                    flip_h=flip_h,
+                    flip_v=flip_v,
                     fill=Fill.none(),
-                    line=Line(color="#000000", width=1.5),
+                    line=line_obj,
                     cxn_start=cxn_start,
                     cxn_end=cxn_end,
-                    adj={"p1": [round(x0, 2), round(y0, 2)], "p2": [round(x1, 2), round(y1, 2)]},
+                    adj=adj_dict,
                 )
         elif geom in ("ellipse", "oval"):
             w = max(w, 60.0)
@@ -597,6 +688,7 @@ class SlideScene(QGraphicsScene):
             self.clearSelection()
             self._is_drawing_shape = True
             self._draw_start_pos = event.scenePos()
+            self._start_draw_preview(self._draw_start_pos)
             event.accept()
             return
 
@@ -617,9 +709,51 @@ class SlideScene(QGraphicsScene):
             self._is_dragging_item = True
         super().mousePressEvent(event)
 
+    def _start_draw_preview(self, pos: QPointF) -> None:
+        self._clear_draw_preview()
+        preview = QGraphicsPathItem()
+        pen = QPen(QColor(0, 120, 215, 220), 1.5, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        preview.setPen(pen)
+        preview.setZValue(9999.0)
+        self.addItem(preview)
+        self._draw_preview_item = preview
+        self._update_draw_preview(pos)
+
+    def _update_draw_preview(self, pos: QPointF) -> None:
+        if self._draw_preview_item is None or not shiboken6.isValid(self._draw_preview_item):
+            return
+        if self._draw_start_pos is None:
+            return
+        tool = self.current_tool or {}
+        kind = tool.get("kind", "shape")
+        geom = str(tool.get("geom", "rect"))
+        if geom == "bentConnector":
+            geom = "bentConnector2"
+        p0 = self._draw_start_pos
+        path = QPainterPath()
+        if kind == "line" and geom != "rightArrow":
+            path.moveTo(p0)
+            path.lineTo(pos)
+        else:
+            x = min(p0.x(), pos.x())
+            y = min(p0.y(), pos.y())
+            w = max(2.0, abs(pos.x() - p0.x()))
+            h = max(2.0, abs(pos.y() - p0.y()))
+            path = create_shape_path(geom, w, h)
+            path.translate(x, y)
+        self._draw_preview_item.setPath(path)
+
+    def _clear_draw_preview(self) -> None:
+        if self._draw_preview_item is not None and shiboken6.isValid(self._draw_preview_item):
+            if self._draw_preview_item.scene() is self:
+                self.removeItem(self._draw_preview_item)
+        self._draw_preview_item = None
+
     @guard_qt_event("lectern_scene", "mouse_move")
     def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if self._is_drawing_shape:
+            self._update_draw_preview(event.scenePos())
             event.accept()
             return
 
@@ -673,6 +807,7 @@ class SlideScene(QGraphicsScene):
             and event.button() == Qt.MouseButton.LeftButton
         ):
             self._is_drawing_shape = False
+            self._clear_draw_preview()
             p0 = self._draw_start_pos
             p1 = event.scenePos()
             self._draw_start_pos = None
@@ -865,15 +1000,37 @@ class SlideScene(QGraphicsScene):
         return new_item
 
     def ungroup_selected(self) -> list[ShapeGraphicsItem]:
-        """Ungroup any selected group shapes."""
+        """Ungroup any selected group shapes, baking parent transforms into kids."""
         selected = self.selected_shape_items()
         unpacked_items: list[ShapeGraphicsItem] = []
         kids_ids: list[str] = []
 
         for it in selected:
             if it.model.type == "group" and it.model.kids:
-                self.slide.remove_shape(it.model.id)
-                for kid in it.model.kids:
+                grp = it.model
+                gx = grp.x + grp.w / 2.0
+                gy = grp.y + grp.h / 2.0
+                rad = math.radians(grp.rot)
+                cos_a, sin_a = math.cos(rad), math.sin(rad)
+                self.slide.remove_shape(grp.id)
+                for kid in grp.kids:
+                    kid.sa = None
+                    kx = kid.x + kid.w / 2.0 - gx
+                    ky = kid.y + kid.h / 2.0 - gy
+                    if grp.flip_h:
+                        kx = -kx
+                        kid.flip_h = not kid.flip_h
+                    if grp.flip_v:
+                        ky = -ky
+                        kid.flip_v = not kid.flip_v
+                    rx = kx * cos_a - ky * sin_a
+                    ry = kx * sin_a + ky * cos_a
+                    ncx = gx + rx
+                    ncy = gy + ry
+                    dx = ncx - kid.w / 2.0 - kid.x
+                    dy = ncy - kid.h / 2.0 - kid.y
+                    kid.translate(dx, dy)
+                    kid.rot = (kid.rot + grp.rot) % 360.0
                     self.slide.add_shape(kid)
                     kids_ids.append(kid.id)
 
@@ -924,6 +1081,7 @@ class SlideCanvasView(QGraphicsView):
         self.viewport().setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.show_rulers: bool = False
+        self.view_color_mode: str = "color"
         self._shape_clipboard: list[Shape] = []
         self.retranslate_ui()
 
@@ -942,6 +1100,49 @@ class SlideCanvasView(QGraphicsView):
         """View > Ruler: horizontal and vertical inch rulers centred on the slide."""
         self.show_rulers = bool(visible)
         self.viewport().update()
+
+    def set_color_mode(self, mode: str) -> None:
+        """Switch viewport color filter ('color', 'grayscale', 'bw')."""
+        self.view_color_mode = mode if mode in ("color", "grayscale", "bw") else "color"
+        self.viewport().update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if (
+            not shiboken6.isValid(self)
+            or self.scene() is None
+            or not shiboken6.isValid(self.scene())
+        ):
+            return
+        if self.view_color_mode == "color":
+            super().paintEvent(event)
+            return
+        vp = self.viewport()
+        if vp is None or vp.width() <= 0 or vp.height() <= 0:
+            super().paintEvent(event)
+            return
+        dpr = max(1.0, float(vp.devicePixelRatioF() or 1.0))
+        img = QImage(
+            max(1, int(round(vp.width() * dpr))),
+            max(1, int(round(vp.height() * dpr))),
+            QImage.Format.Format_ARGB32_Premultiplied,
+        )
+        img.setDevicePixelRatio(dpr)
+        img.fill(QColor("#B7C6E2"))
+        p = QPainter(img)
+        self.render(p)
+        p.end()
+        if self.view_color_mode == "grayscale":
+            img = img.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(
+                QImage.Format.Format_ARGB32_Premultiplied
+            )
+        elif self.view_color_mode == "bw":
+            img = img.convertToFormat(QImage.Format.Format_Mono).convertToFormat(
+                QImage.Format.Format_ARGB32_Premultiplied
+            )
+        img.setDevicePixelRatio(dpr)
+        out = QPainter(vp)
+        out.drawImage(0, 0, img)
+        out.end()
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawForeground(painter, rect)
@@ -1081,6 +1282,7 @@ class SlideCanvasView(QGraphicsView):
     def insert_comment_at(self, x: float, y: float, text: str = "") -> Comment:
         """Insert a comment at given canvas coordinates and present card."""
         cm = self._scene.add_comment_at(x, y, text=text)
+        self._scene.contentEdited.emit()
         self.show_comment_card(cm)
         return cm
 
@@ -1102,10 +1304,20 @@ class SlideCanvasView(QGraphicsView):
 
         view_pos = self.mapFromScene(QPointF(comment.x, comment.y))
         card.move(int(view_pos.x() + 35), int(view_pos.y()))
+        card.commentUpdated.connect(self._on_comment_updated)
         card.commentDeleted.connect(lambda c: self._scene.remove_comment(c))
         card.show()
         card.raise_()
         card.text_edit.setFocus()
+
+    def _on_comment_updated(self, comment: Comment) -> None:
+        if self._scene is None:
+            return
+        for marker in self._scene.get_comment_markers():
+            if marker.comment == comment and hasattr(marker, "update_tooltip"):
+                marker.update_tooltip()
+                marker.update()
+        self._scene.contentEdited.emit()
 
     def _active_text_editor(self) -> Any | None:
         """Return the active ShapeTextEditorItem if a shape or table cell is editing."""
@@ -1121,13 +1333,7 @@ class SlideCanvasView(QGraphicsView):
     def _can_start_direct_text_edit(self, item: Any) -> bool:
         """Return True when a selected shape can enter inline text editing on typing."""
         model = getattr(item, "model", None)
-        if model is None:
-            return False
-        if getattr(model, "type", "") in ("pic", "line", "chart", "media", "group", "table"):
-            return False
-        if getattr(model, "tbl", None) is not None:
-            return False
-        return hasattr(item, "start_text_editing")
+        return is_text_editable_shape(model) and hasattr(item, "start_text_editing")
 
     def cut(self) -> None:
         """Cut active text selection or selected shapes to clipboard."""
@@ -1151,10 +1357,10 @@ class SlideCanvasView(QGraphicsView):
     def copy(self) -> None:
         """Copy active text selection or selected shapes to clipboard."""
         ed = self._active_text_editor()
+        cb = QGuiApplication.clipboard()
         if ed is not None:
             cursor = ed.textCursor()
             if cursor.hasSelection():
-                cb = QGuiApplication.clipboard()
                 if cb is not None:
                     cb.setText(cursor.selectedText().replace("\u2029", "\n"))
             return
@@ -1167,9 +1373,41 @@ class SlideCanvasView(QGraphicsView):
             for it in selected
             if getattr(it.model, "text", None) is not None
         ]
-        cb = QGuiApplication.clipboard()
-        if cb is not None and any(texts):
-            cb.setText("\n".join(t for t in texts if t))
+        joined = "\n".join(t for t in texts if t)
+        if cb is not None:
+            if joined:
+                cb.setText(joined)
+                self._shape_clip_text = joined
+            else:
+                self._shape_clip_text = cb.text()
+
+    @staticmethod
+    def _clone_shape_tree(src: Shape, dx: float = 12.0, dy: float = 12.0) -> Shape:
+        """Clone a shape or group tree with fresh IDs and translated coordinates."""
+        cloned = copy.deepcopy(src)
+        id_map: dict[str, str] = {}
+
+        def _assign_ids(sh: Shape) -> None:
+            old_id = sh.id
+            new_id = f"sh_{uuid.uuid4().hex[:8]}"
+            if old_id:
+                id_map[old_id] = new_id
+            sh.id = new_id
+            for kid in sh.kids or []:
+                _assign_ids(kid)
+
+        def _remap_connectors(sh: Shape) -> None:
+            if sh.cxn_start and sh.cxn_start.get("id") in id_map:
+                sh.cxn_start["id"] = id_map[sh.cxn_start["id"]]
+            if sh.cxn_end and sh.cxn_end.get("id") in id_map:
+                sh.cxn_end["id"] = id_map[sh.cxn_end["id"]]
+            for kid in sh.kids or []:
+                _remap_connectors(kid)
+
+        _assign_ids(cloned)
+        _remap_connectors(cloned)
+        cloned.translate(dx, dy)
+        return cloned
 
     def paste(self) -> None:
         """Paste text into active editor or clone copied shapes onto the current slide."""
@@ -1185,13 +1423,13 @@ class SlideCanvasView(QGraphicsView):
             return
         if self._scene is None or self._scene.slide is None:
             return
-        if self._shape_clipboard:
+        cb_text = cb.text() if cb is not None else ""
+        # Prefer newer system clipboard text over an older internal shape clipboard.
+        has_newer_text = bool(cb_text and cb_text != getattr(self, "_shape_clip_text", None))
+        if self._shape_clipboard and not has_newer_text:
             new_ids: list[str] = []
             for src in self._shape_clipboard:
-                cloned = copy.deepcopy(src)
-                cloned.id = f"sh_{uuid.uuid4().hex[:8]}"
-                cloned.x = round(float(cloned.x) + 12.0, 2)
-                cloned.y = round(float(cloned.y) + 12.0, 2)
+                cloned = self._clone_shape_tree(src, 12.0, 12.0)
                 self._scene.slide.add_shape(cloned)
                 new_ids.append(cloned.id)
             self._scene.load_slide(self._scene.slide)
@@ -1201,7 +1439,7 @@ class SlideCanvasView(QGraphicsView):
                     item.setSelected(True)
             self._scene.contentEdited.emit()
             return
-        if cb is not None and cb.text():
+        if cb_text:
             new_sh = Shape(
                 id=f"sh_{uuid.uuid4().hex[:8]}",
                 type="text",
@@ -1213,7 +1451,7 @@ class SlideCanvasView(QGraphicsView):
                 h=60.0,
                 fill=Fill.none(),
                 line=Line.none(),
-                text=TextBody.from_text(cb.text()),
+                text=TextBody.from_text(cb_text),
             )
             self._scene.slide.add_shape(new_sh)
             self._scene.load_slide(self._scene.slide)
@@ -1236,6 +1474,11 @@ class SlideCanvasView(QGraphicsView):
         act_comment.triggered.connect(lambda: self.insert_comment_at(scene_pos.x(), scene_pos.y()))
         menu.addSeparator()
 
+        def _emit_edit(fn: Any, *args: Any) -> None:
+            fn(*args)
+            if self._scene is not None:
+                self._scene.contentEdited.emit()
+
         # Z-Order submenu
         order_menu = menu.addMenu(safe_tr("叠放次序"))
         act_front = order_menu.addAction(safe_tr("置于顶层"))
@@ -1243,10 +1486,10 @@ class SlideCanvasView(QGraphicsView):
         act_forward = order_menu.addAction(safe_tr("上移一层"))
         act_backward = order_menu.addAction(safe_tr("下移一层"))
 
-        act_front.triggered.connect(self._scene.bring_to_front)
-        act_back.triggered.connect(self._scene.send_to_back)
-        act_forward.triggered.connect(self._scene.bring_forward)
-        act_backward.triggered.connect(self._scene.send_backward)
+        act_front.triggered.connect(lambda: _emit_edit(self._scene.bring_to_front))
+        act_back.triggered.connect(lambda: _emit_edit(self._scene.send_to_back))
+        act_forward.triggered.connect(lambda: _emit_edit(self._scene.bring_forward))
+        act_backward.triggered.connect(lambda: _emit_edit(self._scene.send_backward))
 
         # Alignment submenu
         align_menu = menu.addMenu(safe_tr("对齐方式"))
@@ -1261,24 +1504,24 @@ class SlideCanvasView(QGraphicsView):
         act_dh = align_menu.addAction(safe_tr("横向分布"))
         act_dv = align_menu.addAction(safe_tr("纵向分布"))
 
-        act_al.triggered.connect(lambda: self._scene.align_shapes("L"))
-        act_ac.triggered.connect(lambda: self._scene.align_shapes("C"))
-        act_ar.triggered.connect(lambda: self._scene.align_shapes("R"))
-        act_at.triggered.connect(lambda: self._scene.align_shapes("T"))
-        act_am.triggered.connect(lambda: self._scene.align_shapes("M"))
-        act_ab.triggered.connect(lambda: self._scene.align_shapes("B"))
-        act_dh.triggered.connect(lambda: self._scene.distribute_shapes("h"))
-        act_dv.triggered.connect(lambda: self._scene.distribute_shapes("v"))
+        act_al.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "L"))
+        act_ac.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "C"))
+        act_ar.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "R"))
+        act_at.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "T"))
+        act_am.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "M"))
+        act_ab.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "B"))
+        act_dh.triggered.connect(lambda: _emit_edit(self._scene.distribute_shapes, "h"))
+        act_dv.triggered.connect(lambda: _emit_edit(self._scene.distribute_shapes, "v"))
 
         menu.addSeparator()
         act_grp = menu.addAction(safe_tr("组合"))
         act_ungrp = menu.addAction(safe_tr("取消组合"))
-        act_grp.triggered.connect(self._scene.group_selected)
-        act_ungrp.triggered.connect(self._scene.ungroup_selected)
+        act_grp.triggered.connect(lambda: _emit_edit(self._scene.group_selected))
+        act_ungrp.triggered.connect(lambda: _emit_edit(self._scene.ungroup_selected))
 
         menu.addSeparator()
         act_del = menu.addAction(safe_tr("删除"))
-        act_del.triggered.connect(self._scene.delete_selected)
+        act_del.triggered.connect(lambda: _emit_edit(self._scene.delete_selected))
 
         menu.addSeparator()
         act_bg = menu.addAction(safe_tr("背景(&K)..."))
@@ -1297,6 +1540,7 @@ class SlideCanvasView(QGraphicsView):
 
     def _on_background_applied(self, fill: Any, apply_to_all: bool) -> None:
         self._scene.update()
+        self._scene.contentEdited.emit()
         for v in self._scene.views():
             v.viewport().update()
 

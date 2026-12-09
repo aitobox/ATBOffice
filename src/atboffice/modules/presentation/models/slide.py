@@ -29,6 +29,7 @@ class Transition:
     spokes: int | None = None
     orient: str | None = None
     dur: int | None = None
+    sound: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -47,6 +48,8 @@ class Transition:
             d["orient"] = self.orient
         if self.dur is not None:
             d["dur"] = self.dur
+        if self.sound:
+            d["sound"] = self.sound
         return d
 
     @classmethod
@@ -63,6 +66,7 @@ class Transition:
             spokes=int(data["spokes"]) if data.get("spokes") is not None else None,
             orient=str(data["orient"]) if data.get("orient") is not None else None,
             dur=int(data["dur"]) if data.get("dur") is not None else None,
+            sound=str(data.get("sound", "") or ""),
         )
 
 
@@ -174,6 +178,7 @@ class Slide:
     raw_timing_xml: str | None = None
     is_imported: bool = False
     clr_map_ovr: dict[str, str] = field(default_factory=dict)
+    hf: Any | None = None
     # Numeric id from <p:sldId id="..."> (256..2^31-1). Kept on save because section
     # lists and custom shows reference slides by it. None for slides created here.
     pres_slide_id: int | None = None
@@ -239,6 +244,10 @@ class Slide:
             d["hideMaster"] = True
         if self.clr_map_ovr:
             d["clrMapOvr"] = dict(self.clr_map_ovr)
+        if self.hf is not None and hasattr(self.hf, "to_dict"):
+            d["hf"] = self.hf.to_dict()
+        elif isinstance(self.hf, dict):
+            d["hf"] = dict(self.hf)
         return d
 
     @classmethod
@@ -246,6 +255,11 @@ class Slide:
         bg_data = data.get("bg")
         bg_fill = Fill.from_dict(bg_data) if bg_data else None
         hide_master = bool(data.get("hide_master", data.get("hideMaster", False)))
+        hf_val = None
+        if data.get("hf") is not None:
+            from atboffice.modules.presentation.models.presentation import HeaderFooterSettings
+
+            hf_val = HeaderFooterSettings.from_dict(data.get("hf"))
         return cls(
             id=str(data.get("id", f"sl_{uuid.uuid4().hex[:8]}")),
             layout=str(data.get("layout", "text")),
@@ -259,6 +273,7 @@ class Slide:
             bg=bg_fill,
             hide_master=hide_master,
             clr_map_ovr=dict(data.get("clrMapOvr", {})),
+            hf=hf_val,
         )
 
 

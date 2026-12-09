@@ -36,6 +36,12 @@ def _lectern_selected_kind(window: Any) -> str | None:
         stype = getattr(shape, "type", "") if shape else ""
         if stype == "table" or (shape and getattr(shape, "tbl", None)):
             return "table"
+        if (
+            stype == "wordart"
+            or (shape and getattr(shape, "wordart", None))
+            or (shape and getattr(shape, "name", "").startswith("WordArt"))
+        ):
+            return "wordart"
         if stype in ("image", "picture") or (shape and getattr(shape, "media_item", None)):
             return "picture"
         if (
@@ -44,8 +50,6 @@ def _lectern_selected_kind(window: Any) -> str | None:
             or (shape and getattr(shape, "sa", None))
         ):
             return "smartart"
-        if stype == "wordart" or (shape and getattr(shape, "name", "").startswith("WordArt")):
-            return "wordart"
     return "drawing"
 
 
@@ -340,6 +344,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     label="符号",
                     items=(RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),),
                 ),
+                RibbonGroupSpec(
+                    label="媒体",
+                    items=(
+                        RibbonItemSpec(cmd="insertVideo", size="small", label="视频"),
+                        RibbonItemSpec(cmd="insertAudio", size="small", label="音频"),
+                    ),
+                ),
             ),
         ),
         RibbonTabSpec(
@@ -367,6 +378,23 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="计时",
                     items=(RibbonItemSpec(cmd="rehearse", size="large", label="排练计时"),),
+                ),
+            ),
+        ),
+        RibbonTabSpec(
+            tab_id="animations",
+            label="动画",
+            groups=(
+                RibbonGroupSpec(
+                    label="预览",
+                    items=(RibbonItemSpec(cmd="playAnimation", size="large", label="预览"),),
+                ),
+                RibbonGroupSpec(
+                    label="动画",
+                    items=(
+                        RibbonItemSpec(cmd="slideAnimationSchemes", size="large", label="动画方案"),
+                        RibbonItemSpec(cmd="customAnimation", size="large", label="自定义动画"),
+                    ),
                 ),
             ),
         ),

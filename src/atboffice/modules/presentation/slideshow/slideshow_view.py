@@ -7,10 +7,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
+    QDesktopServices,
     QFont,
     QImage,
     QKeyEvent,
@@ -29,7 +30,6 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.models.shape import Fill, Line, Shape
 from atboffice.modules.presentation.models.slide import Slide, Transition
 from atboffice.modules.presentation.slideshow.animations import (
     AnimationStep,
@@ -74,6 +74,8 @@ class SlideShowView(QWidget):
     slideChanged = Signal(int)
     showEnded = Signal()
     timerTicked = Signal(int)
+    inkSaved = Signal()
+    slideImageUpdated = Signal(object)
 
     def __init__(
         self,
@@ -99,16 +101,29 @@ class SlideShowView(QWidget):
         self.ink_strokes: dict[int, list[Any]] = self.annotation_overlay.strokes_map
         self.laser_pos: tuple[float, float] | None = None
         self.pen_tool: str = "arrow"
-        self.pen_color: str = "#FF0000"
+        show_cfg = getattr(presentation, "show", None)
+        self.pen_color: str = getattr(show_cfg, "pen_color", "#FF0000") or "#FF0000"
         self._active_stroke: Any | None = None
+        self._last_slide_index: int = max(0, start_slide_index)
+        self._hovered_link_shape_id: str | None = None
 
-        # Build slide display order (all slide indices)
-        self.order: list[int] = list(range(len(presentation.slides)))
+        # Build slide display order honoring Setup Show range
+        total_slides = len(presentation.slides)
+        from_s = int(getattr(show_cfg, "from_slide", 0) or 0) if show_cfg else 0
+        to_s = int(getattr(show_cfg, "to_slide", 0) or 0) if show_cfg else 0
+        if total_slides > 0 and from_s > 0 and to_s >= from_s:
+            lo = max(0, from_s - 1)
+            hi = min(total_slides, to_s)
+            self.order: list[int] = list(range(lo, hi)) or list(range(total_slides))
+        else:
+            self.order = list(range(total_slides))
         if not self.order:
             self.order = [0]
 
         # Starting position in order
-        if 0 <= start_slide_index < len(self.order):
+        if start_slide_index in self.order:
+            self.slide_pos = self.order.index(start_slide_index)
+        elif 0 <= start_slide_index < len(self.order):
             self.slide_pos = start_slide_index
         else:
             self.slide_pos = 0
@@ -162,7 +177,8 @@ class SlideShowView(QWidget):
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
 
-        if fullscreen:
+        use_fullscreen = bool(fullscreen and not getattr(show_cfg, "window_mode", False))
+        if use_fullscreen:
             self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
             self.showFullScreen()
         else:
@@ -170,8 +186,11 @@ class SlideShowView(QWidget):
             self.resize(960, 540)
 
         # Initialize slide animations and render first slide immediately
+        self._media_players: dict[str, Any] = {}
         self._init_current_slide_animations()
         self._load_current_slide_image()
+        self._start_slide_media()
+        self._start_auto_animations_if_ready()
         self._schedule_auto_advance()
         self._idle_timer.start()
 
@@ -233,7 +252,10 @@ class SlideShowView(QWidget):
                     return s_idx
             next_pos += 1
 
-        if self.presentation.show.loop and len(self.order) > 0:
+        show_cfg = getattr(self.presentation, "show", None)
+        if (getattr(show_cfg, "loop", False) or getattr(show_cfg, "kiosk", False)) and len(
+            self.order
+        ) > 0:
             loop_pos = 0
             while loop_pos < len(self.order):
                 s_idx = self.order[loop_pos]
@@ -288,19 +310,35 @@ class SlideShowView(QWidget):
             self.hud.update_slide_context(
                 self.current_slide_index, len(self.order), self.presentation
             )
+        if self._img_curr is not None:
+            self.slideImageUpdated.emit(self._img_curr)
 
     def _init_current_slide_animations(self) -> None:
         """Compile and set initial state for current slide animations."""
         self._anim_player.stop()
         slide = self.current_slide
-        if slide and slide.animations:
-            self._anim_steps = compile_steps(slide, self.presentation.w, self.presentation.h)
+        no_anim = bool(getattr(getattr(self.presentation, "show", None), "no_anim", False))
+        if slide and slide.animations and not no_anim:
+            self._anim_steps = compile_steps(
+                slide, self.presentation.w, self.presentation.h, no_anim=no_anim
+            )
             self._anim_step_idx = 0
             self._frame_states = apply_initial_state(self._anim_steps)
         else:
             self._anim_steps = []
             self._anim_step_idx = 0
             self._frame_states = {}
+
+    def _start_auto_animations_if_ready(self) -> None:
+        """Auto-start step-0 animations configured With/After Previous when ready."""
+        if (
+            not self.in_transition
+            and self._anim_steps
+            and self._anim_step_idx == 0
+            and self._anim_steps[0].is_auto
+            and not self._anim_player.is_playing
+        ):
+            self._play_current_anim_step()
 
     def _play_current_anim_step(self) -> None:
         """Play the current build animation step."""
@@ -374,7 +412,8 @@ class SlideShowView(QWidget):
 
         # 7. Check if past end
         if next_pos >= len(self.order):
-            if self.presentation.show.loop:
+            show_cfg = getattr(self.presentation, "show", None)
+            if getattr(show_cfg, "loop", False) or getattr(show_cfg, "kiosk", False):
                 # Wrap to beginning
                 loop_pos = 0
                 while loop_pos < len(self.order) - 1:
@@ -460,20 +499,92 @@ class SlideShowView(QWidget):
         if self.order:
             self._transition_to_pos(len(self.order) - 1)
 
+    def _stop_slide_media(self, release_all: bool = False) -> None:
+        """Stop or release active media players on slide exit / show end."""
+        slide = self.current_slide
+        for sid, player in list(self._media_players.items()):
+            pb = getattr(getattr(player, "media_item", None), "playback", None)
+            if not release_all and pb and getattr(pb, "play_across_slides", False):
+                continue
+            player.release()
+            self._media_players.pop(sid, None)
+        if release_all and slide is not None:
+            for player in list(self._media_players.values()):
+                player.release()
+            self._media_players.clear()
+
+    def _start_slide_media(self) -> None:
+        """Start any audio/video shapes configured for auto-play on the active slide."""
+        from atboffice.modules.presentation.views.media_playback import MediaPlayback
+
+        slide = self.current_slide
+        if slide is None:
+            return
+        for sh in slide.shapes:
+            mi = getattr(sh, "media_item", None)
+            if mi is None or not (getattr(mi, "is_audio", False) or getattr(mi, "is_video", False)):
+                continue
+            pb = getattr(mi, "playback", None)
+            if pb and getattr(pb, "auto_play", False):
+                player = self._media_players.get(sh.id)
+                if player is None:
+                    player = MediaPlayback(mi, self.update, self, presentation=self.presentation)
+                    self._media_players[sh.id] = player
+                player.play()
+
+    def _toggle_media_at(self, pt: tuple[float, float]) -> bool:
+        """Toggle play/pause if click hits a media shape on the current slide."""
+        from atboffice.modules.presentation.views.media_playback import MediaPlayback
+
+        slide = self.current_slide
+        if slide is None:
+            return False
+        px, py = pt
+        for sh in reversed(slide.shapes):
+            mi = getattr(sh, "media_item", None)
+            if mi is None or not (getattr(mi, "is_audio", False) or getattr(mi, "is_video", False)):
+                continue
+            if sh.x <= px <= sh.x + sh.w and sh.y <= py <= sh.y + sh.h:
+                player = self._media_players.get(sh.id)
+                if player is None:
+                    player = MediaPlayback(mi, self.update, self, presentation=self.presentation)
+                    self._media_players[sh.id] = player
+                    player.play()
+                else:
+                    q_player = getattr(player, "player", None)
+                    q_state = getattr(q_player, "playbackState", lambda: None)()
+                    playing_enum = getattr(
+                        getattr(q_player, "PlaybackState", None),
+                        "PlayingState",
+                        None,
+                    )
+                    if playing_enum is not None and q_state == playing_enum:
+                        player.pause()
+                    else:
+                        player.play()
+                self.update()
+                return True
+        return False
+
     def _transition_to_pos(self, new_pos: int) -> None:
         """Transition from current slide to new_pos."""
+        self._stop_slide_media(release_all=False)
         self._auto_timer.stop()
         self._anim_player.stop()
         old_idx = self.current_slide_index
+        if old_idx != new_pos:
+            self._last_slide_index = old_idx
         self.slide_pos = new_pos
         new_idx = self.current_slide_index
         self.is_ended = False
+        self._hovered_link_shape_id = None
         if hasattr(self, "annotation_overlay"):
             self.annotation_overlay.set_slide_index(new_idx)
 
         self._img_prev = self._img_curr or self._get_slide_image(old_idx)
         self._init_current_slide_animations()
         self._load_current_slide_image()
+        self._start_slide_media()
 
         # Get transition definition
         slide = self.current_slide
@@ -487,6 +598,7 @@ class SlideShowView(QWidget):
             self._active_transition = None
             self._img_prev = None
             self.update()
+            self._start_auto_animations_if_ready()
             self._schedule_auto_advance()
 
         self.slideChanged.emit(new_idx)
@@ -498,6 +610,7 @@ class SlideShowView(QWidget):
         else:
             self._img_prev = None
             self.update()
+            self._start_auto_animations_if_ready()
             self._schedule_auto_advance()
 
     def _on_transition_frame(self, progress: float) -> None:
@@ -508,10 +621,14 @@ class SlideShowView(QWidget):
         """Invoked when slide transition finishes."""
         self._img_prev = None
         self.update()
+        self._start_auto_animations_if_ready()
         self._schedule_auto_advance()
 
     def _schedule_auto_advance(self) -> None:
-        """Schedule automatic slide transition if configured."""
+        """Schedule automatic slide transition if configured and timings enabled."""
+        show_cfg = getattr(self.presentation, "show", None)
+        if show_cfg is not None and not getattr(show_cfg, "use_timings", True):
+            return
         slide = self.current_slide
         if slide and slide.transition and slide.transition.after is not None:
             if slide.transition.after > 0:
@@ -555,6 +672,7 @@ class SlideShowView(QWidget):
         """Close slide show view and exit presentation mode."""
         if not self.is_active:
             return
+        self.is_active = False
 
         has_ink = any(len(strokes) > 0 for strokes in self.ink_strokes.values())
         if prompt_ink and has_ink:
@@ -567,38 +685,33 @@ class SlideShowView(QWidget):
             )
             keep_ink = res == QMessageBox.StandardButton.Yes
 
-        if keep_ink:
-            for s_idx, strokes in self.ink_strokes.items():
+        saved_any = False
+        if keep_ink and has_ink:
+            from atboffice.modules.presentation.views.slide_renderer import build_ink_shape
+
+            for s_idx, strokes in list(self.ink_strokes.items()):
                 if 0 <= s_idx < len(self.presentation.slides):
                     slide = self.presentation.slides[s_idx]
                     for stroke in strokes:
-                        pts = getattr(stroke, "points", [])
-                        if pts:
-                            poly_pts = [list(pt) for pt in pts]
-                            color = getattr(stroke, "color", "#FF0000")
-                            width = getattr(stroke, "width", 3.0)
-                            line_style = Line(color=color, width=width)
-                            ink_shape = Shape(
-                                id=f"ink_{s_idx}_{len(slide.shapes)}",
-                                type="shape",
-                                name=f"Ink Annotation {len(slide.shapes) + 1}",
-                                geom="freeform",
-                                poly=poly_pts,
-                                line=line_style,
-                                fill=Fill.none(),
-                            )
+                        ink_shape = build_ink_shape(stroke, s_idx, len(slide.shapes))
+                        if ink_shape is not None:
                             slide.shapes.append(ink_shape)
+                            saved_any = True
+            self.ink_strokes.clear()
 
+        self._stop_slide_media(release_all=True)
         self.transition_player.stop()
         self._anim_player.stop()
         self._auto_timer.stop()
         self._idle_timer.stop()
         self._presentation_timer.stop()
-        self.is_active = False
+        if saved_any:
+            self.inkSaved.emit()
         self.showEnded.emit()
         if self._presenter_console is not None:
-            self._presenter_console.close()
+            console = self._presenter_console
             self._presenter_console = None
+            console.close()
         self.close()
 
     # --------------------------------------------------------------------------
@@ -810,6 +923,89 @@ class SlideShowView(QWidget):
         else:
             super().mousePressEvent(event)
 
+    def _find_interactive_shape_at(
+        self, pt: tuple[float, float], event_kind: str = "click"
+    ) -> Any | None:
+        slide = self.current_slide
+        if slide is None:
+            return None
+        px, py = pt
+        for sh in reversed(slide.shapes):
+            if not (sh.x <= px <= sh.x + sh.w and sh.y <= py <= sh.y + sh.h):
+                continue
+            link = getattr(sh, "link", None)
+            if not isinstance(link, dict) or not link:
+                continue
+            actions = link.get("actions")
+            if isinstance(actions, dict):
+                act = actions.get(event_kind)
+                if isinstance(act, dict) and not act.get("none", True) and act.get("action"):
+                    return sh
+            if event_kind == "click" and link.get("url"):
+                return sh
+        return None
+
+    def _run_action_entry(self, entry: dict[str, Any]) -> bool:
+        act = str(entry.get("action", "") or "")
+        if act == "next":
+            if self.slide_pos + 1 < len(self.order):
+                self._transition_to_pos(self.slide_pos + 1)
+            else:
+                self.next_slide()
+            return True
+        if act == "prev":
+            self.prev_slide()
+            return True
+        if act == "first" and self.order:
+            self.goto_slide(self.order[0])
+            return True
+        if act == "last" and self.order:
+            self.goto_slide(self.order[-1])
+            return True
+        if act == "lastViewed":
+            self.goto_slide(self._last_slide_index)
+            return True
+        if act == "end":
+            self.end_show()
+            return True
+        if act == "slide":
+            target_id = entry.get("slide")
+            for idx, s in enumerate(self.presentation.slides):
+                if s.id == target_id or str(idx + 1) == str(target_id):
+                    self.goto_slide(idx)
+                    return True
+            if isinstance(target_id, int) and 0 <= target_id < len(self.presentation.slides):
+                self.goto_slide(target_id)
+                return True
+        if act == "url":
+            url = str(entry.get("url", "") or "").strip()
+            if url:
+                QDesktopServices.openUrl(QUrl(url))
+                return True
+        return False
+
+    def _execute_shape_action(self, pt: tuple[float, float], event_kind: str = "click") -> bool:
+        sh = self._find_interactive_shape_at(pt, event_kind)
+        if sh is None:
+            return False
+        link = sh.link or {}
+        actions = link.get("actions")
+        if isinstance(actions, dict):
+            entry = actions.get(event_kind)
+            if isinstance(entry, dict) and not entry.get("none", True):
+                if self._run_action_entry(entry):
+                    return True
+        if event_kind == "click" and link.get("url"):
+            raw = str(link["url"]).strip()
+            if raw.startswith("#slide:") or raw.startswith("slide:"):
+                raw_num = raw.split(":", 1)[1].strip()
+                if raw_num.isdigit():
+                    self.goto_slide(max(0, int(raw_num) - 1))
+                    return True
+            QDesktopServices.openUrl(QUrl(raw))
+            return True
+        return False
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._active_stroke is not None:
             self._active_stroke = None
@@ -820,6 +1016,15 @@ class SlideShowView(QWidget):
             self._mouse_down = False
             event.accept()
             if self.pen_tool == "arrow":
+                pt = self._map_to_slide_coords(event.position())
+                if pt is not None:
+                    if self._toggle_media_at(pt):
+                        return
+                    if self._execute_shape_action(pt, "click"):
+                        return
+                show_cfg = getattr(self.presentation, "show", None)
+                if show_cfg is not None and getattr(show_cfg, "kiosk", False):
+                    return
                 self.next_slide()
             return
         super().mouseReleaseEvent(event)
@@ -865,6 +1070,23 @@ class SlideShowView(QWidget):
                 self.update()
                 event.accept()
                 return
+
+        if self.pen_tool == "arrow":
+            pt = self._map_to_slide_coords(event.position())
+            if pt is not None:
+                hover_sh = self._find_interactive_shape_at(pt, "hover")
+                click_sh = hover_sh or self._find_interactive_shape_at(pt, "click")
+                self.setCursor(
+                    Qt.CursorShape.PointingHandCursor if click_sh else Qt.CursorShape.ArrowCursor
+                )
+                hid = hover_sh.id if hover_sh is not None else None
+                if hid != self._hovered_link_shape_id:
+                    self._hovered_link_shape_id = hid
+                    if hover_sh is not None:
+                        self._execute_shape_action(pt, "hover")
+            else:
+                self._hovered_link_shape_id = None
+                self.setCursor(Qt.CursorShape.ArrowCursor)
 
         super().mouseMoveEvent(event)
 
@@ -1032,6 +1254,20 @@ class SlideShowView(QWidget):
             elif self._img_curr:
                 painter.drawImage(stage_rect, self._img_curr)
 
+            # Draw active live video frames over their shape bounds
+            slide = self.current_slide
+            if slide is not None and getattr(self, "_media_players", None):
+                sx_s = sw / pw
+                sy_s = sh / ph
+                for sh_m in slide.shapes:
+                    mp = self._media_players.get(sh_m.id)
+                    frame = getattr(mp, "current_frame", None) if mp is not None else None
+                    if frame is not None and not frame.isNull():
+                        v_rect = QRectF(
+                            ox + sh_m.x * sx_s, oy + sh_m.y * sy_s, sh_m.w * sx_s, sh_m.h * sy_s
+                        )
+                        painter.drawImage(v_rect, frame)
+
             # Draw ink annotation strokes for current slide
             strokes = self.ink_strokes.get(self.current_slide_index, [])
             if strokes:
@@ -1095,33 +1331,8 @@ class SlideShowView(QWidget):
                 painter.setFont(font)
                 painter.drawText(overlay_rect, Qt.AlignmentFlag.AlignCenter, overlay_text)
 
-            # 6. Floating Navigation Popbar at bottom-left
-            if self._cursor_visible and not self.is_ended:
-                self._draw_popbar(painter, ox, oy + sh - 40.0 * scale, scale)
-
         finally:
             painter.end()
-
-    def _draw_popbar(self, painter: QPainter, x: float, y: float, scale: float) -> None:
-        """Draw minimalist floating on-screen buttons (Prev / Menu / Next) at bottom-left."""
-        w = 120.0 * scale
-        h = 30.0 * scale
-        r = QRectF(x + 10.0, y - h - 10.0, w, h)
-        painter.fillRect(r, QColor(40, 40, 40, 160))
-        painter.setPen(QPen(QColor(180, 180, 180, 200), 1.0))
-        painter.drawRoundedRect(r, 4.0, 4.0)
-
-        painter.setPen(QColor("#FFFFFF"))
-        font = QFont("Arial", max(8, int(11 * scale)))
-        painter.setFont(font)
-
-        # Draw symbols: <  ≡  >
-        b_w = w / 3.0
-        painter.drawText(QRectF(r.left(), r.top(), b_w, h), Qt.AlignmentFlag.AlignCenter, "◄")
-        painter.drawText(QRectF(r.left() + b_w, r.top(), b_w, h), Qt.AlignmentFlag.AlignCenter, "≡")
-        painter.drawText(
-            QRectF(r.left() + b_w * 2.0, r.top(), b_w, h), Qt.AlignmentFlag.AlignCenter, "►"
-        )
 
     def retranslate_ui(self) -> None:
         """Update window title and UI strings."""

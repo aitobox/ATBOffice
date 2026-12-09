@@ -165,6 +165,9 @@ class CommentMarkerItem(QGraphicsItem):
             pos = self.pos()
             self.comment.x = round(pos.x(), 2)
             self.comment.y = round(pos.y(), 2)
+            sc = self.scene()
+            if sc is not None and hasattr(sc, "contentEdited"):
+                sc.contentEdited.emit()
         return super().itemChange(change, value)
 
 

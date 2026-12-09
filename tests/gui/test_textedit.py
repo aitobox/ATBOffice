@@ -211,13 +211,16 @@ class TestFormattingCommands:
         editor.selectAll()
 
         editor.set_font_size(36.0)
-        assert editor.textCursor().charFormat().fontPointSize() == 36.0
+        assert editor.current_font_size() == 36.0
+        assert editor.textCursor().charFormat().fontPointSize() == pytest.approx(36.0 * 72.0 / 96.0)
 
         editor.step_font_size(1)
-        assert editor.textCursor().charFormat().fontPointSize() == 40.0
+        assert editor.current_font_size() == 40.0
+        assert editor.textCursor().charFormat().fontPointSize() == pytest.approx(40.0 * 72.0 / 96.0)
 
         editor.step_font_size(-1)
-        assert editor.textCursor().charFormat().fontPointSize() == 36.0
+        assert editor.current_font_size() == 36.0
+        assert editor.textCursor().charFormat().fontPointSize() == pytest.approx(36.0 * 72.0 / 96.0)
 
         editor.commit_and_finish()
 

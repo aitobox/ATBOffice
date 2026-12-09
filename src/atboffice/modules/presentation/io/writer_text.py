@@ -82,6 +82,14 @@ def run_props_to_xml(
         c_xml = color_to_xml(color, design=design)
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
+    shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
+    if shadow:
+        inner_xml += (
+            '<a:effectLst><a:outerShdw blurRad="38100" dist="38100" dir="2700000" algn="tl">'
+            '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>'
+            "</a:outerShdw></a:effectLst>"
+        )
+
     font = run.font if isinstance(run, TextRun) else run.get("font")
     if font:
         inner_xml += f'<a:latin typeface="{escape_xml(font)}"/>'
@@ -124,8 +132,17 @@ def bullet_to_xml(
     if b_type == "char":
         return xml + f'<a:buFont typeface="Arial"/><a:buChar char="{escape_xml(b_char)}"/>'
     if b_type in ("auto", "num"):
-        scheme = "arabicPeriod" if isinstance(bullet, BulletInfo) else bullet.get("scheme")
-        return xml + f'<a:buAutoNum type="{escape_xml(scheme or "arabicPeriod")}"/>'
+        if isinstance(bullet, BulletInfo):
+            scheme = bullet.scheme or "arabicPeriod"
+            start = int(bullet.start or 1)
+        else:
+            scheme = bullet.get("scheme") or "arabicPeriod"
+            try:
+                start = int(bullet.get("start", 1) or 1)
+            except (TypeError, ValueError):
+                start = 1
+        start_attr = f' startAt="{start}"' if start != 1 else ""
+        return xml + f'<a:buAutoNum type="{escape_xml(scheme)}"{start_attr}/>'
     return xml
 
 

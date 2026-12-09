@@ -25,6 +25,7 @@ NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 NS_P188 = "http://schemas.microsoft.com/office/powerpoint/2018/8/main"
 NS_ATB = "http://schemas.atboffice.org/presentationml/2026/main"
 ATB_HANDOUT_EXT_URI = "{A7B0FF1C-4A2D-4B8E-9C1A-000000000001}"
+ATB_HF_EXT_URI = "{A7B0FF1C-4A2D-4B8E-9C1A-000000000002}"
 
 ET.register_namespace("p", NS_P)
 ET.register_namespace("a", NS_A)
@@ -403,4 +404,75 @@ def transform_to_xml(
 def geometry_to_xml(shape: Any) -> str:
     """Generate preset or custom geometry XML (<a:prstGeom> or <a:custGeom>)."""
     geom = getattr(shape, "geom", "rect") or "rect"
+    if geom in ("poly", "freeform") and getattr(shape, "poly", None):
+        sx = float(getattr(shape, "x", 0.0) or 0.0)
+        sy = float(getattr(shape, "y", 0.0) or 0.0)
+        w_emu = max(1, pt_to_emu(max(1.0, float(getattr(shape, "w", 1.0) or 1.0))))
+        h_emu = max(1, pt_to_emu(max(1.0, float(getattr(shape, "h", 1.0) or 1.0))))
+        cmds: list[str] = []
+        for idx, pt in enumerate(shape.poly):
+            px_emu = pt_to_emu(float(pt[0]) - sx)
+            py_emu = pt_to_emu(float(pt[1]) - sy)
+            tag = "a:moveTo" if idx == 0 else "a:lnTo"
+            cmds.append(f'<{tag}><a:pt x="{px_emu}" y="{py_emu}"/></{tag}>')
+        return (
+            "<a:custGeom>"
+            "<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+            '<a:rect l="0" t="0" r="r" b="b"/>'
+            f'<a:pathLst><a:path w="{w_emu}" h="{h_emu}">{"".join(cmds)}</a:path></a:pathLst>'
+            "</a:custGeom>"
+        )
+    if geom == "custom" and getattr(shape, "custom_path", None):
+        paths = shape.custom_path.get("paths") or []
+        p_xml: list[str] = []
+        for p_info in paths:
+            pw_emu = max(1, pt_to_emu(float(p_info.get("w", getattr(shape, "w", 100.0)) or 100.0)))
+            ph_emu = max(1, pt_to_emu(float(p_info.get("h", getattr(shape, "h", 100.0)) or 100.0)))
+            cmds = []
+            for cmd in p_info.get("cmds", []):
+                op = cmd[0]
+                if op == "M" and len(cmd) >= 3:
+                    x_e, y_e = pt_to_emu(cmd[1]), pt_to_emu(cmd[2])
+                    cmds.append(f'<a:moveTo><a:pt x="{x_e}" y="{y_e}"/></a:moveTo>')
+                elif op == "L" and len(cmd) >= 3:
+                    cmds.append(
+                        f'<a:lnTo><a:pt x="{pt_to_emu(cmd[1])}" y="{pt_to_emu(cmd[2])}"/></a:lnTo>'
+                    )
+                elif op == "C" and len(cmd) >= 7:
+                    pts = "".join(
+                        f'<a:pt x="{pt_to_emu(cmd[i])}" y="{pt_to_emu(cmd[i + 1])}"/>'
+                        for i in (1, 3, 5)
+                    )
+                    cmds.append(f"<a:cubicBezTo>{pts}</a:cubicBezTo>")
+                elif op == "Z":
+                    cmds.append("<a:close/>")
+            p_xml.append(f'<a:path w="{pw_emu}" h="{ph_emu}">{"".join(cmds)}</a:path>')
+        return (
+            "<a:custGeom>"
+            "<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+            '<a:rect l="0" t="0" r="r" b="b"/>'
+            f"<a:pathLst>{''.join(p_xml)}</a:pathLst>"
+            "</a:custGeom>"
+        )
     return f'<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>'
+
+
+def hf_ext_to_xml(hf: Any) -> str:
+    """Serialize HeaderFooterSettings into a <p:extLst><p:ext><atb:hf .../></p:ext></p:extLst>."""
+    if hf is None:
+        return ""
+    attrs = [
+        f'dt="{"1" if getattr(hf, "dt", False) else "0"}"',
+        f'dtAuto="{"1" if getattr(hf, "dt_auto", True) else "0"}"',
+        f'dtFmt="{escape_xml(str(getattr(hf, "dt_fmt", "datetime1") or "datetime1"))}"',
+        f'dtText="{escape_xml(str(getattr(hf, "dt_text", "") or ""))}"',
+        f'num="{"1" if getattr(hf, "num", False) else "0"}"',
+        f'ftr="{"1" if getattr(hf, "ftr", False) else "0"}"',
+        f'ftrText="{escape_xml(str(getattr(hf, "ftr_text", "") or ""))}"',
+        f'notOnTitle="{"1" if getattr(hf, "not_on_title", False) else "0"}"',
+    ]
+    return (
+        f'<p:extLst><p:ext uri="{ATB_HF_EXT_URI}">'
+        f'<atb:hf xmlns:atb="{NS_ATB}" {" ".join(attrs)}/>'
+        "</p:ext></p:extLst>"
+    )

@@ -17,6 +17,7 @@ Provides:
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
@@ -285,6 +286,7 @@ class SlideSorterView(QScrollArea):
     slide_selected = Signal(int)
     slide_double_clicked = Signal(int)
     slides_reordered = Signal(list, int)
+    content_edited = Signal(str)
 
     def __init__(
         self,
@@ -295,6 +297,7 @@ class SlideSorterView(QScrollArea):
         self.presentation = presentation or Presentation()
         self.cards: list[SlideSorterCard] = []
         self._selected_indices: set[int] = set()
+        self._slide_clipboard: list[Slide] = []
         self._thumb_load_gen: int = 0
         self.card_width: int = 180
         self.spacing: int = 16
@@ -305,6 +308,7 @@ class SlideSorterView(QScrollArea):
         self._dragging_indices: list[int] = []
         self._drop_target_index: int | None = None
 
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setStyleSheet("QScrollArea { background-color: #E8E8E8; }")
@@ -588,27 +592,100 @@ class SlideSorterView(QScrollArea):
         self.load_presentation(self.presentation)
         self._selected_indices = set(new_indices)
         self._sync_card_selection()
+        self.content_edited.emit("duplicate_slide")
 
     def delete_selected_slides(self) -> None:
         """Delete all currently selected slides."""
         if not self._selected_indices or not self.presentation.slides:
             return
+        first_removed = min(self._selected_indices)
         for idx in sorted(self._selected_indices, reverse=True):
             if 0 <= idx < len(self.presentation.slides):
                 del self.presentation.slides[idx]
 
         self.load_presentation(self.presentation)
+        if self.presentation.slides:
+            next_idx = min(first_removed, len(self.presentation.slides) - 1)
+            self._selected_indices = {next_idx}
+            self._sync_card_selection()
+        self.content_edited.emit("delete_slide")
 
     def toggle_hide_selected_slides(self) -> None:
         """Toggle hidden state for selected slides."""
         if not self._selected_indices or not self.presentation.slides:
             return
-        for idx in self._selected_indices:
+        prev = set(self._selected_indices)
+        for idx in prev:
             if 0 <= idx < len(self.presentation.slides):
                 s = self.presentation.slides[idx]
                 s.hidden = not s.hidden
 
         self.load_presentation(self.presentation)
+        self._selected_indices = {i for i in prev if 0 <= i < len(self.presentation.slides)}
+        self._sync_card_selection()
+        self.content_edited.emit("hide_slide")
+
+    def copy_selected_slides(self) -> None:
+        """Snapshot copies of selected slides to the sorter clipboard."""
+        if not self._selected_indices or not self.presentation.slides:
+            return
+        self._slide_clipboard = [
+            copy.deepcopy(self.presentation.slides[i])
+            for i in sorted(self._selected_indices)
+            if 0 <= i < len(self.presentation.slides)
+        ]
+
+    def cut_selected_slides(self) -> None:
+        """Copy selected slides and delete them from the presentation."""
+        if not self._selected_indices or not self.presentation.slides:
+            return
+        self.copy_selected_slides()
+        self.delete_selected_slides()
+
+    def paste_slides(self) -> None:
+        """Paste cloned slides from the sorter clipboard after the current selection."""
+        if not self._slide_clipboard:
+            return
+        insert_pos = (
+            max(self._selected_indices) + 1
+            if self._selected_indices
+            else len(self.presentation.slides)
+        )
+        insert_pos = max(0, min(len(self.presentation.slides), insert_pos))
+        new_indices: list[int] = []
+        for offset, src in enumerate(self._slide_clipboard):
+            clone = copy.deepcopy(src)
+            clone.id = f"slide_{id(clone)}"
+            pos = insert_pos + offset
+            self.presentation.slides.insert(pos, clone)
+            new_indices.append(pos)
+        self.load_presentation(self.presentation)
+        self._selected_indices = set(new_indices)
+        self._sync_card_selection()
+        self.content_edited.emit("paste_slide")
+
+    def keyPressEvent(self, event: Any) -> None:
+        """Handle Delete/Backspace, Copy, Cut and Paste keys in Slide Sorter view."""
+        key = event.key()
+        mods = event.modifiers()
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            self.delete_selected_slides()
+            event.accept()
+            return
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            if key == Qt.Key.Key_C:
+                self.copy_selected_slides()
+                event.accept()
+                return
+            if key == Qt.Key.Key_X:
+                self.cut_selected_slides()
+                event.accept()
+                return
+            if key == Qt.Key.Key_V:
+                self.paste_slides()
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
     def _on_card_context_menu(self, index: int, global_pos: QPoint) -> None:
         """Pop up context menu for card operations."""
