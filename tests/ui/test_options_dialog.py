@@ -54,18 +54,24 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     # Check defaults
     assert settings.get_value("general/recent_files_limit") == 20
     assert settings.get_value("save/auto_save_interval") == 10
+    assert settings.get_value("view/ui_scale") == "100%"
+    assert settings.get_value("edit/default_font_size") == 14
+    assert settings.get_default_font() == ("Tahoma", 14)
     assert settings.get_value("theme/active_theme") == "apple"
-    assert settings.get_value("theme/ui_style") == "ribbon"
+    assert settings.get_value("theme/ui_style") == "classic"
     assert settings.get_value("edit/show_gridlines") is True
 
     # Mutate values
     settings.set_value("general/recent_files_limit", 35)
     settings.set_value("save/auto_save_interval", 25)
+    settings.set_value("edit/default_font_size", 18)
     settings.set_value("theme/active_theme", "silver")
     settings.set_value("edit/show_gridlines", False)
 
     assert settings.get_value("general/recent_files_limit") == 35
     assert settings.get_value("save/auto_save_interval") == 25
+    assert settings.get_value("edit/default_font_size") == 18
+    assert settings.get_default_font() == ("Tahoma", 18)
     assert settings.get_value("theme/active_theme") == "silver"
     assert settings.get_value("edit/show_gridlines") is False
 
@@ -73,8 +79,11 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     settings.reset_defaults()
     assert settings.get_value("general/recent_files_limit") == 20
     assert settings.get_value("save/auto_save_interval") == 10
+    assert settings.get_value("view/ui_scale") == "100%"
+    assert settings.get_value("edit/default_font_size") == 14
+    assert settings.get_default_font() == ("Tahoma", 14)
     assert settings.get_value("theme/active_theme") == "apple"
-    assert settings.get_value("theme/ui_style") == "ribbon"
+    assert settings.get_value("theme/ui_style") == "classic"
     assert settings.get_value("edit/show_gridlines") is True
 
 
@@ -90,6 +99,8 @@ def test_options_dialog_init_and_tabs(qapp):
 
     assert dialog.spin_recent_limit.value() == 20
     assert dialog.spin_auto_save.value() == 10
+    assert dialog.combo_ui_scale.currentText() == "100%"
+    assert dialog.spin_font_size.value() == 14
     assert dialog.rb_start_center.isChecked()
     assert dialog.chk_show_gridlines.isChecked()
 
@@ -176,15 +187,15 @@ def test_theme_dialog_cards_and_selection(qtbot):
     for skey in ("classic", "paper", "ribbon"):
         assert skey in theme_dialog.style_cards
 
-    # Select silver color while keeping ribbon style
+    # Select silver color while keeping classic style
     theme_dialog._on_color_selected("silver")
     assert theme_dialog.selected_theme == "silver"
-    assert theme_dialog.selected_style == "ribbon"
+    assert theme_dialog.selected_style == "classic"
     assert theme_dialog.color_cards["silver"].is_selected
-    assert theme_dialog.style_cards["ribbon"].is_selected
-    assert theme_dialog.style_cards["ribbon"].preview.color_theme == "silver"
+    assert theme_dialog.style_cards["classic"].is_selected
+    assert theme_dialog.style_cards["classic"].preview.color_theme == "silver"
     assert get_app_settings().get_value("theme/active_theme") == "silver"
-    assert get_app_settings().get_value("theme/ui_style") == "ribbon"
+    assert get_app_settings().get_value("theme/ui_style") == "classic"
 
     # Toggle live preview off reverts active theme until accepted
     theme_dialog.chk_live_preview.setChecked(False)
@@ -405,7 +416,7 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
         dlg.combo_ui_scale.setCurrentText("125%")
         dlg.spin_status_timeout.setValue(4500)
         dlg.combo_font_family.setCurrentText("Arial")
-        dlg.spin_font_size.setValue(14)
+        dlg.spin_font_size.setValue(16)
         dlg.chk_show_gridlines.setChecked(False)
         dlg.chk_scan_system_fonts.setChecked(False)
         dlg.spin_auto_save.setValue(5)
@@ -432,12 +443,12 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
             qtbot.addWidget(w)
 
         assert q_win.writer_view.canvas_view.doc.styles["Normal"].r_pr.font == "Arial"
-        assert q_win.writer_view.canvas_view.doc.styles["Normal"].r_pr.sz == 14.0
+        assert q_win.writer_view.canvas_view.doc.styles["Normal"].r_pr.sz == 16.0
         assert l_win.spreadsheet_view.model.default_font_family == "Arial"
-        assert l_win.spreadsheet_view.model.default_font_size == 14
+        assert l_win.spreadsheet_view.model.default_font_size == 16
         assert l_win.spreadsheet_view.model.view_state.show_grid_lines is False
         assert p_win.presentation_view.presentation.default_font_family == "Arial"
-        assert p_win.presentation_view.presentation.default_font_size == 14
+        assert p_win.presentation_view.presentation.default_font_size == 16
 
         seen_open_dirs: list[str] = []
         seen_save_targets: list[str] = []

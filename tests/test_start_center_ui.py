@@ -418,7 +418,7 @@ def test_suite_theme_dialog_cards_and_switching(qtbot):
     assert SuiteThemeDialog is ThemeDialog
     settings = get_app_settings()
     prev_theme = settings.get_value("theme/active_theme", "apple")
-    prev_style = settings.get_value("theme/ui_style", "ribbon")
+    prev_style = settings.get_value("theme/ui_style", "classic")
     try:
         dlg = SuiteThemeDialog()
         qtbot.addWidget(dlg)
