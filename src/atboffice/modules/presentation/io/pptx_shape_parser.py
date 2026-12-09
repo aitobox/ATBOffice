@@ -514,6 +514,31 @@ class PptxShapeParserMixin:
         srgb = _get_child(clr_from, "srgbClr") if clr_from is not None else None
         if srgb is not None and _get_attr(srgb, "val"):
             clr_change = "#" + str(_get_attr(srgb, "val")).upper()
+
+        pic_brightness = 0.0
+        pic_contrast = 0.0
+        pic_color_mode = "auto"
+        if blip is not None:
+            if _get_child(blip, "grayscl") is not None:
+                pic_color_mode = "gray"
+            elif _get_child(blip, "biLevel") is not None:
+                pic_color_mode = "bw"
+            lum_el = _get_child(blip, "lum")
+            if lum_el is not None:
+                b_raw = _get_attr(lum_el, "bright")
+                c_raw = _get_attr(lum_el, "contrast")
+                if b_raw is not None:
+                    pic_brightness = max(-1.0, min(1.0, safe_float(b_raw, 0.0) / 100000.0))
+                if c_raw is not None:
+                    pic_contrast = max(-1.0, min(1.0, safe_float(c_raw, 0.0) / 100000.0))
+                if (
+                    pic_color_mode == "auto"
+                    and abs(pic_brightness - 0.7) < 0.05
+                    and abs(pic_contrast + 0.7) < 0.05
+                ):
+                    pic_color_mode = "washout"
+                    pic_brightness = 0.0
+                    pic_contrast = 0.0
         embed_id = ""
         if blip is not None:
             for k, v in blip.attrib.items():
@@ -615,12 +640,29 @@ class PptxShapeParserMixin:
             )
 
         media_key = poster_path or (media_item.media_path if media_item else None)
+        pic_line = self._parse_line(sp_pr)
+        pic_shadow = self._parse_shadow(sp_pr)
+        pic_geom, pic_adj = self._parse_geometry(sp_pr)
+        wordart_spec: dict[str, Any] | None = None
+        pic_ext_lst = _get_child(elem, "extLst")
+        if pic_ext_lst is not None:
+            for ext in pic_ext_lst:
+                for child in ext:
+                    if _local_tag(child.tag) == "wordart" and child.text:
+                        try:
+                            import json as _json
+
+                            parsed_wa = _json.loads(child.text)
+                            if isinstance(parsed_wa, dict):
+                                wordart_spec = parsed_wa
+                        except ValueError:
+                            pass
 
         return Shape(
             id=pic_id or "pic_1",
             type="image",
             name=pic_name or "Picture",
-            geom="rect",
+            geom=pic_geom or "rect",
             x=x,
             y=y,
             w=w,
@@ -629,11 +671,17 @@ class PptxShapeParserMixin:
             flip_h=flip_h,
             flip_v=flip_v,
             fill=Fill.none(),
-            line=Line.none(),
+            line=pic_line,
+            shadow=pic_shadow,
+            adj=pic_adj,
             media=media_key,
             media_item=media_item,
             crop=crop,
             clr_change=clr_change,
+            brightness=pic_brightness,
+            contrast=pic_contrast,
+            color_mode=pic_color_mode,
+            wordart=wordart_spec,
         )
 
     @staticmethod
@@ -929,7 +977,14 @@ class PptxShapeParserMixin:
             )
             if ln.type == "none":
                 return {"c": None, "w": 0.0, "dash": "solid"}
-            return {"c": ln.color or "tx1", "w": float(ln.width or 0.75), "dash": ln.dash}
+            out_ln: dict[str, Any] = {
+                "c": ln.color or "tx1",
+                "w": float(ln.width or 0.75),
+                "dash": "double" if ln.cmpd == "dbl" and ln.dash == "solid" else ln.dash,
+            }
+            if ln.cmpd and ln.cmpd != "sng":
+                out_ln["cmpd"] = ln.cmpd
+            return out_ln
 
         tbl_pr = _get_child(tbl_elem, "tblPr")
         flags = {
@@ -1397,6 +1452,10 @@ class PptxShapeParserMixin:
             res.width = emu_to_pt(w_emu, default=res.width or 0.75)
         elif res.type == "none":
             res.width = 0.75
+
+        cmpd_val = _get_attr(ln_elem, "cmpd")
+        if cmpd_val:
+            res.cmpd = cmpd_val
 
         solid_fill = _get_child(ln_elem, "solidFill")
         if solid_fill is not None:

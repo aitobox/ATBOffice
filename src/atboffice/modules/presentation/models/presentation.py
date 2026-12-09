@@ -90,6 +90,8 @@ class SlideShowSettings:
     to_slide: int = 0
     pen_color: str = "#FF0000"
     kiosk: bool = False
+    window_mode: bool = False
+    no_narration: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -100,6 +102,8 @@ class SlideShowSettings:
             "to": self.to_slide,
             "penColor": self.pen_color,
             "kiosk": self.kiosk,
+            "windowMode": self.window_mode,
+            "noNarration": self.no_narration,
         }
 
     @classmethod
@@ -114,6 +118,8 @@ class SlideShowSettings:
             to_slide=int(data.get("to", 0)),
             pen_color=str(data.get("penColor", "#FF0000")),
             kiosk=bool(data.get("kiosk", False)),
+            window_mode=bool(data.get("windowMode", False)),
+            no_narration=bool(data.get("noNarration", False)),
         )
 
 

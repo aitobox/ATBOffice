@@ -232,7 +232,16 @@ def warp_points(
     return pts
 
 
-def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) -> QPainterPath:
+def create_wordart_composite_path(
+    text: str,
+    style: WordArtStyle,
+    rect: QRectF,
+    *,
+    spacing: float = 0.0,
+    same_height: bool = False,
+    vertical: bool = False,
+    align: str = "ctr",
+) -> QPainterPath:
     """Generate a combined vector QPainterPath of deformed glyphs for WordArt."""
     composite_path = QPainterPath()
     cleaned = text.strip()
@@ -242,6 +251,51 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
     w = max(1.0, rect.width())
     h = max(1.0, rect.height())
     warp = style.warp or WarpMode.PLAIN
+    sp_factor = max(-0.35, min(1.5, float(spacing or 0.0)))
+
+    def _glyph_path(ch: str, fnt: QFont, cap_h: float) -> QPainterPath:
+        gp = QPainterPath()
+        gp.addText(QPointF(0.0, 0.0), fnt, ch)
+        if same_height and ch.strip():
+            gb = gp.boundingRect()
+            if gb.height() > 0.5 and cap_h > 0.5 and abs(gb.height() - cap_h) > 0.5:
+                sy = cap_h / gb.height()
+                xf_sh = QTransform()
+                xf_sh.translate(0.0, gb.bottom())
+                xf_sh.scale(1.0, sy)
+                xf_sh.translate(0.0, -gb.bottom())
+                gp = xf_sh.map(gp)
+        return gp
+
+    # Vertical text mode: stack glyphs vertically top-to-bottom
+    if vertical:
+        chars = [c for c in cleaned.replace("\n", " ") if c != "\r"]
+        n = max(1, len(chars))
+        step_h = h / n
+        fs = max(8.0, min(w * 0.72, step_h * 0.82 / max(0.5, 1.0 + sp_factor * 0.35)))
+        font = QFont(style.font_family, int(fs))
+        font.setBold(style.bold)
+        font.setItalic(style.italic)
+        cap_probe = QPainterPath()
+        cap_probe.addText(QPointF(0.0, 0.0), font, "H")
+        cap_h = cap_probe.boundingRect().height() or fs * 0.72
+        for i, ch in enumerate(chars):
+            if not ch.strip():
+                continue
+            gp = _glyph_path(ch, font, cap_h)
+            gb = gp.boundingRect()
+            if gb.isEmpty():
+                continue
+            cy = rect.top() + (i + 0.5) * step_h
+            if align in ("l", "left"):
+                tx = rect.left() + 2.0 - gb.left()
+            elif align in ("r", "right"):
+                tx = rect.right() - 2.0 - gb.right()
+            else:
+                tx = rect.center().x() - gb.center().x()
+            ty = cy - gb.center().y()
+            composite_path.addPath(QTransform.fromTranslate(tx, ty).map(gp))
+        return composite_path
 
     # Plain text layout
     if warp == WarpMode.PLAIN or "\n" in cleaned:
@@ -251,21 +305,53 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
         font = QFont(style.font_family, int(max(6.0, fs)))
         font.setBold(style.bold)
         font.setItalic(style.italic)
+        cap_probe = QPainterPath()
+        cap_probe.addText(QPointF(0.0, 0.0), font, "H")
+        cap_h = cap_probe.boundingRect().height() or fs * 0.72
 
         for i, line in enumerate(lines):
             line_path = QPainterPath()
             y_baseline = rect.top() + (i + 1) * lh - lh * 0.2
-            # Add line text stretched to fit width
-            line_path.addText(QPointF(rect.left(), y_baseline), font, line)
-            # Scale horizontally to match target width if needed
+            if same_height or abs(sp_factor) > 1e-3:
+                cur_x = rect.left()
+                extra_adv = fs * sp_factor * 0.55
+                for ch in line:
+                    gp = _glyph_path(ch, font, cap_h)
+                    gb = gp.boundingRect()
+                    adv = (gb.width() if gb.width() > 0 else fs * 0.35) + fs * 0.08 + extra_adv
+                    line_path.addPath(
+                        QTransform.fromTranslate(cur_x - gb.left(), y_baseline).map(gp)
+                    )
+                    cur_x += max(2.0, adv)
+            else:
+                line_path.addText(QPointF(rect.left(), y_baseline), font, line)
             b = line_path.boundingRect()
             if b.width() > 0:
-                sx = w / b.width()
-                t = QTransform()
-                t.translate(rect.left(), 0.0)
-                t.scale(sx, 1.0)
-                t.translate(-rect.left(), 0.0)
-                line_path = t.map(line_path)
+                if align in ("just", "justify") or (
+                    len(lines) == 1 and align == "ctr" and abs(sp_factor) < 1e-3
+                ):
+                    sx = w / b.width()
+                    t = QTransform()
+                    t.translate(rect.left(), 0.0)
+                    t.scale(sx, 1.0)
+                    t.translate(-rect.left(), 0.0)
+                    line_path = t.map(line_path)
+                else:
+                    if b.width() > w:
+                        sx = w / b.width()
+                        t = QTransform()
+                        t.translate(b.left(), 0.0)
+                        t.scale(sx, 1.0)
+                        t.translate(-b.left(), 0.0)
+                        line_path = t.map(line_path)
+                        b = line_path.boundingRect()
+                    if align in ("r", "right"):
+                        dx = rect.right() - b.right()
+                    elif align in ("l", "left"):
+                        dx = rect.left() - b.left()
+                    else:
+                        dx = rect.center().x() - b.center().x()
+                    line_path = QTransform.fromTranslate(dx, 0.0).map(line_path)
             composite_path.addPath(line_path)
         return composite_path
 
@@ -280,6 +366,9 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
     font = QFont(style.font_family, int(fs))
     font.setBold(style.bold)
     font.setItalic(style.italic)
+    cap_probe = QPainterPath()
+    cap_probe.addText(QPointF(0.0, 0.0), font, "H")
+    cap_h = cap_probe.boundingRect().height() or fs * 0.72
 
     num_samples = max(64, n * 8)
     pts = warp_points(warp, w, h, fs, num_points=num_samples)
@@ -297,10 +386,19 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
     if total_len <= 0.0:
         return composite_path
 
+    span_ratio = max(0.35, min(1.0, 0.78 + sp_factor * 0.4))
+    span_len = total_len * span_ratio
+    if align in ("l", "left"):
+        start_offset = 0.0
+    elif align in ("r", "right"):
+        start_offset = total_len - span_len
+    else:
+        start_offset = (total_len - span_len) / 2.0
+
     for i, ch in enumerate(chars):
         # Character progress along arc
-        t_target = (i + 0.5) / float(n) * total_len
-        # Binary search or scan for corresponding point
+        t_target = start_offset + (i + 0.5) / float(n) * span_len
+        t_target = max(0.0, min(total_len, t_target))
         idx = 0
         for k in range(len(cum_lens) - 1):
             if cum_lens[k] <= t_target <= cum_lens[k + 1]:
@@ -314,18 +412,14 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
         cur_x = rect.left() + p0[0] + sub_t * (p1[0] - p0[0])
         cur_y = rect.top() + p0[1] + sub_t * (p1[1] - p0[1])
 
-        # Angle of tangent
         tangent_dx = p1[0] - p0[0]
         tangent_dy = p1[1] - p0[1]
         angle_rad = math.atan2(tangent_dy, tangent_dx)
         angle_deg = math.degrees(angle_rad)
 
-        # Create single character path centered at origin
-        char_path = QPainterPath()
-        char_path.addText(QPointF(0.0, 0.0), font, ch)
+        char_path = _glyph_path(ch, font, cap_h)
         cb = char_path.boundingRect()
 
-        # Transform: center char, rotate along tangent, translate to curve point
         xf = QTransform()
         xf.translate(cur_x, cur_y)
         xf.rotate(angle_deg)
@@ -337,9 +431,27 @@ def create_wordart_composite_path(text: str, style: WordArtStyle, rect: QRectF) 
     return composite_path
 
 
-def render_wordart(painter: QPainter, text: str, style: WordArtStyle, rect: QRectF) -> None:
+def render_wordart(
+    painter: QPainter,
+    text: str,
+    style: WordArtStyle,
+    rect: QRectF,
+    *,
+    spacing: float = 0.0,
+    same_height: bool = False,
+    vertical: bool = False,
+    align: str = "ctr",
+) -> None:
     """Render WordArt onto a QPainter surface with fills, outlines, and shadows."""
-    path = create_wordart_composite_path(text, style, rect)
+    path = create_wordart_composite_path(
+        text,
+        style,
+        rect,
+        spacing=spacing,
+        same_height=same_height,
+        vertical=vertical,
+        align=align,
+    )
     if path.isEmpty():
         return
 
@@ -750,6 +862,10 @@ def wordart_box(spec: dict[str, Any]) -> tuple[float, float]:
     """Natural (width, height) in points for the WordArt text at its font size."""
     lines = spec["text"].split("\n")
     size = float(spec.get("size") or 36)
+    if spec.get("vertical"):
+        chars = max(1, len(spec["text"].replace("\n", "")))
+        sp = max(0.5, 1.0 + float(spec.get("spacing", 0.0) or 0.0) * 0.4)
+        return size * 1.5, max(size * 2.0, chars * size * 1.05 * sp)
     longest = max((len(line) for line in lines), default=1)
     width = max(size * 2.0, longest * size * 0.72 * (1.0 + float(spec.get("spacing", 0.0))))
     return width, size * 1.5 * len(lines)
@@ -770,7 +886,16 @@ def render_wordart_png(spec: dict[str, Any], scale: float = 3.0) -> bytes:
     img.fill(Qt.GlobalColor.transparent)
     painter = QPainter(img)
     painter.scale(scale, scale)
-    render_wordart(painter, spec["text"], style, QRectF(pad, pad, w_pt, h_pt))
+    render_wordart(
+        painter,
+        spec["text"],
+        style,
+        QRectF(pad, pad, w_pt, h_pt),
+        spacing=float(spec.get("spacing", 0.0) or 0.0),
+        same_height=bool(spec.get("same_height", False)),
+        vertical=bool(spec.get("vertical", False)),
+        align=str(spec.get("align", "ctr") or "ctr"),
+    )
     painter.end()
     buf = QByteArray()
     dev = QBuffer(buf)

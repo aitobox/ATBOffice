@@ -386,6 +386,13 @@ class LecternToolBarCluster:
             return item
 
         if isinstance(item, tuple):
+            if len(item) == 4 and item[0] == "submenu":
+                _, sub_aid, sub_lbl, sub_items = item
+                sub_menu = menu.addMenu(safe_tr(str(sub_lbl)))
+                sub_menu.setProperty("drop_aid", str(sub_aid))
+                for sub_it in sub_items:
+                    self._add_menu_item(sub_menu, sub_it, parent_aid=str(sub_aid))
+                return sub_menu.menuAction()
             aid = item[0]
             label = item[1]
             if len(item) > 2:
@@ -1048,7 +1055,86 @@ class LecternToolBarCluster:
         self._add_drop(
             tb,
             "自选图形(&U)",
-            ["线条", "连接符", "基本形状", "箭头总汇", "流程图", "星与旗帜", "标注"],
+            [
+                (
+                    "submenu",
+                    "ashape_lines",
+                    "线条",
+                    [
+                        ("ashape_lines", "直线", True, False),
+                        ("ashape_line_arrow", "箭头", True, False),
+                        ("ashape_line_double_arrow", "双箭头", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_connectors",
+                    "连接符",
+                    [
+                        ("ashape_conn_straight", "直接连接符", True, False),
+                        ("ashape_connectors", "肘形连接符", True, False),
+                        ("ashape_conn_elbow", "双肘形连接符", True, False),
+                        ("ashape_conn_curved", "曲线连接符", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_basic",
+                    "基本形状",
+                    [
+                        ("ashape_basic", "矩形", True, False),
+                        ("ashape_basic_roundrect", "圆角矩形", True, False),
+                        ("ashape_basic_oval", "椭圆", True, False),
+                        ("ashape_basic_triangle", "等腰三角形", True, False),
+                        ("ashape_basic_diamond", "菱形", True, False),
+                        ("ashape_basic_parallelogram", "平行四边形", True, False),
+                        ("ashape_basic_trapezoid", "梯形", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_arrows",
+                    "箭头总汇",
+                    [
+                        ("ashape_arrows", "右箭头", True, False),
+                        ("ashape_arrow_left", "左箭头", True, False),
+                        ("ashape_arrow_up", "上箭头", True, False),
+                        ("ashape_arrow_down", "下箭头", True, False),
+                        ("ashape_arrow_leftright", "左右箭头", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_flowchart",
+                    "流程图",
+                    [
+                        ("ashape_flowchart", "流程图: 过程", True, False),
+                        ("ashape_fc_decision", "流程图: 决策", True, False),
+                        ("ashape_fc_terminator", "流程图: 终止", True, False),
+                        ("ashape_fc_data", "流程图: 数据", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_stars",
+                    "星与旗帜",
+                    [
+                        ("ashape_stars", "五角星", True, False),
+                        ("ashape_star_4", "四角星", True, False),
+                        ("ashape_star_8", "八角星", True, False),
+                    ],
+                ),
+                (
+                    "submenu",
+                    "ashape_callouts",
+                    "标注",
+                    [
+                        ("ashape_callouts", "矩形标注", True, False),
+                        ("ashape_callout_round", "圆角矩形标注", True, False),
+                        ("ashape_callout_cloud", "云形标注", True, False),
+                    ],
+                ),
+            ],
         )
 
         self._add(tb, "drawLine", "线条(&L)", "自由绘制直线段", checkable=True)
@@ -1083,8 +1169,29 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(tb, "线型", ["0.75 磅", "1.5 磅", "3 磅", "4.5 磅", "6 磅"], aid="lineStyle")
-        self._add_drop(tb, "虚线线型", ["实线", "圆点", "短划线", "长划线", "点划线"])
+        self._add_drop(
+            tb,
+            "线型",
+            [
+                ("draw_weight_075", "0.75 磅", True, False),
+                ("draw_weight_15", "1.5 磅", True, False),
+                ("draw_weight_30", "3 磅", True, False),
+                ("draw_weight_45", "4.5 磅", True, False),
+                ("draw_weight_60", "6 磅", True, False),
+            ],
+            aid="lineStyle",
+        )
+        self._add_drop(
+            tb,
+            "虚线线型",
+            [
+                ("draw_dash_solid", "实线", True, False),
+                ("draw_dash_round_dot", "圆点", True, False),
+                ("draw_dash_short_dash", "短划线", True, False),
+                ("draw_dash_long_dash", "长划线", True, False),
+                ("draw_dash_dash_dot", "点划线", True, False),
+            ],
+        )
         self._add_drop(tb, "箭头样式", ["无箭头", "箭头样式 1", "箭头样式 2", "双向箭头"])
         self._add_drop(tb, "阴影样式", ["无阴影", "阴影样式 1", "阴影样式 2", "阴影样式 3"])
 
