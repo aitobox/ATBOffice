@@ -179,3 +179,66 @@ def test_mac_menu_and_base_window_wordart_integration(qapp):
     assert "艺术字" in act.text()
 
     win.close()
+
+
+def test_wordart_shadow_blur_spacing_monotonic_and_all_fonts(qapp):
+    """Verify shadow_blur rendering, monotonic spacing, and uncapped system fonts."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter
+
+    from atboffice.modules.common.wordart_gallery import (
+        WA_STYLES,
+        WordArtTextDialog,
+        create_wordart_composite_path,
+        render_wordart,
+        render_wordart_png,
+    )
+
+    plain_style = WA_STYLES[0]
+    w_tight = (
+        create_wordart_composite_path("HELLO", plain_style, QRectF(0, 0, 500, 80), spacing=-0.2)
+        .boundingRect()
+        .width()
+    )
+    w_norm = (
+        create_wordart_composite_path("HELLO", plain_style, QRectF(0, 0, 500, 80), spacing=0.0)
+        .boundingRect()
+        .width()
+    )
+    w_loose = (
+        create_wordart_composite_path("HELLO", plain_style, QRectF(0, 0, 500, 80), spacing=0.2)
+        .boundingRect()
+        .width()
+    )
+    w_very = (
+        create_wordart_composite_path("HELLO", plain_style, QRectF(0, 0, 500, 80), spacing=0.4)
+        .boundingRect()
+        .width()
+    )
+    assert w_tight < w_norm < w_loose < w_very
+
+    blur_style = next(s for s in WA_STYLES if s.shadow and s.shadow_blur > 0.0)
+    img_blur = QImage(220, 80, QImage.Format.Format_ARGB32_Premultiplied)
+    img_blur.fill(QColor(255, 255, 255))
+    p = QPainter(img_blur)
+    render_wordart(p, "BlurTest", blur_style, QRectF(10, 10, 200, 60))
+    p.end()
+    png_bytes = render_wordart_png(
+        {
+            "text": "BlurTest",
+            "style": vars(blur_style),
+            "size": 36,
+            "spacing": 0.2,
+            "align": "ctr",
+        }
+    )
+    assert png_bytes.startswith(b"\x89PNG")
+
+    fams_before = set(QFontDatabase.families())
+    dlg = WordArtTextDialog("Hello", initial_font=plain_style.font_family)
+    combo_fams = {dlg.font_combo.itemText(i) for i in range(dlg.font_combo.count())}
+    if len(fams_before) > 30:
+        assert len(combo_fams) > 30
+    assert fams_before.issubset(combo_fams)
+    assert any(f in combo_fams for f in ("SimHei", "PingFang SC", "Songti SC", "Microsoft YaHei"))
+    dlg.close()

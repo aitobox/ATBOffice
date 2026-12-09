@@ -348,10 +348,15 @@ class TemplateCard(QFrame):
         on_create: Callable[[], None],
         parent: QWidget | None = None,
         template_id: str | None = None,
+        *,
+        title_src: str | None = None,
+        subtitle_src: str | None = None,
     ) -> None:
         super().__init__(parent)
         self.on_create = on_create
         self.template_id = template_id
+        self._title_src = title_src if title_src is not None else title
+        self._subtitle_src = subtitle_src if subtitle_src is not None else subtitle
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(200, 186)
@@ -383,6 +388,11 @@ class TemplateCard(QFrame):
         self.lbl_subtitle.setWordWrap(True)
         layout.addWidget(self.lbl_subtitle)
         layout.addStretch(1)
+
+    def retranslate_ui(self) -> None:
+        """Update localized title and subtitle for this template card."""
+        self.lbl_title.setText(safe_tr(self._title_src))
+        self.lbl_subtitle.setText(safe_tr(self._subtitle_src))
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Trigger template creation when clicked."""
@@ -626,26 +636,30 @@ class StartCenterWindow(BaseOfficeWindow):
 
         registry = TemplateRegistry.get_instance()
         self.template_cards: list[TemplateCard] = []
+        self._template_sections: list[tuple[QLabel, str, str]] = []
         sections = (
             (
                 "quire",
-                "Quire " + safe_tr("文本文档"),
-                safe_tr("空白文档"),
-                safe_tr("标准空白页面"),
+                "Quire ",
+                "文本文档",
+                "空白文档",
+                "标准空白页面",
                 APP_ICONS["quire"],
             ),
             (
                 "ledger",
-                "Ledger " + safe_tr("电子表格"),
-                safe_tr("空白工作簿"),
-                safe_tr("标准多标签表格"),
+                "Ledger ",
+                "电子表格",
+                "空白工作簿",
+                "标准多标签表格",
                 APP_ICONS["ledger"],
             ),
             (
                 "lectern",
-                "Lectern " + safe_tr("演示文稿"),
-                safe_tr("空白幻灯片"),
-                safe_tr("16:9 宽屏演示"),
+                "Lectern ",
+                "演示文稿",
+                "空白幻灯片",
+                "16:9 宽屏演示",
                 APP_ICONS["lectern"],
             ),
         )
@@ -658,19 +672,38 @@ class StartCenterWindow(BaseOfficeWindow):
 
             return open_it
 
-        for app, title, blank_title, blank_sub, blank_icon in sections:
-            items: list[tuple[Any, ...]] = [(blank_title, blank_sub, blank_icon, opener(app), None)]
+        for app, app_prefix, title_suffix, blank_title_src, blank_sub_src, blank_icon in sections:
+            items: list[tuple[Any, ...]] = [
+                (
+                    safe_tr(blank_title_src),
+                    safe_tr(blank_sub_src),
+                    blank_icon,
+                    opener(app),
+                    None,
+                    blank_title_src,
+                    blank_sub_src,
+                )
+            ]
             for info in registry.list_templates(app):
+                sub_src = info.description or info.category or ""
                 items.append(
                     (
                         safe_tr(info.name),
-                        safe_tr(info.description or info.category or ""),
+                        safe_tr(sub_src),
                         blank_icon,
                         opener(app, info.id),
                         info.id,
+                        info.name,
+                        sub_src,
                     )
                 )
-            self._add_template_section(scroll_layout, title=title, items=items)
+            self._add_template_section(
+                scroll_layout,
+                title=f"{app_prefix}{safe_tr(title_suffix)}",
+                items=items,
+                app_prefix=app_prefix,
+                title_suffix=title_suffix,
+            )
 
         scroll_layout.addStretch(1)
         scroll.setWidget(scroll_content)
@@ -683,11 +716,16 @@ class StartCenterWindow(BaseOfficeWindow):
         container_layout: QVBoxLayout,
         title: str,
         items: list[tuple[Any, ...]],
+        *,
+        app_prefix: str = "",
+        title_suffix: str = "",
     ) -> None:
         """Add a category row of template cards."""
         sec_title = QLabel(title)
         sec_title.setProperty("scSection", True)
         container_layout.addWidget(sec_title)
+        if hasattr(self, "_template_sections") and title_suffix:
+            self._template_sections.append((sec_title, app_prefix, title_suffix))
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(14)
@@ -696,7 +734,17 @@ class StartCenterWindow(BaseOfficeWindow):
         for idx, item in enumerate(items):
             card_title, subtitle, icon, callback = item[0], item[1], item[2], item[3]
             tid = item[4] if len(item) > 4 else None
-            card = TemplateCard(card_title, subtitle, icon, callback, template_id=tid)
+            title_src = item[5] if len(item) > 5 else None
+            sub_src = item[6] if len(item) > 6 else None
+            card = TemplateCard(
+                card_title,
+                subtitle,
+                icon,
+                callback,
+                template_id=tid,
+                title_src=title_src,
+                subtitle_src=sub_src,
+            )
             if hasattr(self, "template_cards"):
                 self.template_cards.append(card)
             grid.addWidget(card, idx // per_row, idx % per_row)
@@ -786,10 +834,12 @@ class StartCenterWindow(BaseOfficeWindow):
             "演示文稿 (*.pptx *.ppt *.odp);;"
             "所有文件 (*.*)"
         )
+        from atboffice.core.settings import get_app_settings
+
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             safe_tr("打开文档"),
-            "",
+            get_app_settings().get_default_open_path(),
             file_filters,
         )
         if file_path:
@@ -1055,7 +1105,16 @@ class StartCenterWindow(BaseOfficeWindow):
 
     def retranslate_ui(self) -> None:
         """Update localized UI text across all widgets."""
-        self.update_window_title()
+        super().retranslate_ui()
+        if hasattr(self, "menu_bar"):
+            self.menu_bar.retranslate_ui()
+            registry = self.menu_bar.action_registry
+            reason = safe_tr("启动中心不支持此命令，请先新建或打开一份文档")
+            canonical_ids = {registry.resolve_id(key) for key in self.menu_bar.action_map}
+            for action_id in canonical_ids - self._SUPPORTED_MENU_ACTIONS:
+                spec = registry.get_spec(action_id)
+                if spec is not None and spec.disabled_reason:
+                    spec.disabled_reason = reason
 
         if hasattr(self, "lbl_brand_subtitle"):
             self.lbl_brand_subtitle.setText(safe_tr("原生现代办公套件"))
@@ -1095,5 +1154,9 @@ class StartCenterWindow(BaseOfficeWindow):
             )
         if hasattr(self, "lbl_templates_title"):
             self.lbl_templates_title.setText(safe_tr("模板库与新建"))
+        for lbl, app_prefix, suffix_src in getattr(self, "_template_sections", ()):
+            lbl.setText(f"{app_prefix}{safe_tr(suffix_src)}")
+        for card in getattr(self, "template_cards", ()):
+            card.retranslate_ui()
 
         self.refresh_recent_files()

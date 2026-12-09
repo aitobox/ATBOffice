@@ -285,14 +285,25 @@ def fill_to_xml(
             c_xml = color_to_xml(s.get("c", "#000000"), s.get("a", 1.0), design)
             gs_items.append(f'<a:gs pos="{pos}">{c_xml}</a:gs>')
         gs_lst = "".join(gs_items)
-        ang_val = int(round((((fill.angle % 360) + 360) % 360) * 60000))
-        lin = f'<a:lin ang="{ang_val}" scaled="1"/>'
-        return f'<a:gradFill rotWithShape="1"><a:gsLst>{gs_lst}</a:gsLst>{lin}</a:gradFill>'
+        path_kind = getattr(fill, "path", "lin") or "lin"
+        if path_kind in ("circle", "rect", "shape"):
+            ftr = getattr(fill, "fill_to_rect", None)
+            ftr_xml = ""
+            if ftr is not None:
+                ftr_xml = (
+                    f'<a:fillToRect l="{round(ftr[0] * 100000)}" t="{round(ftr[1] * 100000)}" '
+                    f'r="{round(ftr[2] * 100000)}" b="{round(ftr[3] * 100000)}"/>'
+                )
+            grad_geom = f'<a:path path="{escape_xml(path_kind)}">{ftr_xml}</a:path>'
+        else:
+            ang_val = int(round((((fill.angle % 360) + 360) % 360) * 60000))
+            grad_geom = f'<a:lin ang="{ang_val}" scaled="1"/>'
+        return f'<a:gradFill rotWithShape="1"><a:gsLst>{gs_lst}</a:gsLst>{grad_geom}</a:gradFill>'
 
     if fill.type == "patt":
         prst = fill.pattern or "pct50"
         fg_clr = color_to_xml(fill.fg or "#000000", design=design)
-        bg_clr = color_to_xml(fill.bg or "#FFFFFF", design=design)
+        bg_clr = color_to_xml(fill.bg or "#FFFFFF", getattr(fill, "bg_alpha", 1.0), design=design)
         return (
             f'<a:pattFill prst="{prst}">'
             f"<a:fgClr>{fg_clr}</a:fgClr>"
@@ -334,10 +345,22 @@ def line_to_xml(
     c_xml = color_to_xml(line.color, alpha, design)
     inner = f"<a:solidFill>{c_xml}</a:solidFill>"
 
-    if line.dash and line.dash != "solid":
+    custom_dash = getattr(line, "custom_dash", None)
+    if custom_dash:
+        ds_xml = "".join(
+            f'<a:ds d="{int(round(float(custom_dash[i]) * 100000))}" '
+            f'sp="{int(round(float(custom_dash[i + 1] if i + 1 < len(custom_dash) else custom_dash[i]) * 100000))}"/>'  # noqa: E501
+            for i in range(0, len(custom_dash), 2)
+        )
+        inner += f"<a:custDash>{ds_xml}</a:custDash>"
+    elif line.dash and line.dash != "solid":
         inner += f'<a:prstDash val="{line.dash}"/>'
 
-    # Schema order: ... prstDash, (round|bevel|miter), headEnd, tailEnd
+    join = getattr(line, "join", None)
+    if join in ("round", "bevel", "miter") and join != "miter":
+        inner += f"<a:{join}/>"
+
+    # Schema order: ... prstDash/custDash, (round|bevel|miter), headEnd, tailEnd
     for end_tag, end in (("a:headEnd", line.head), ("a:tailEnd", line.tail)):
         if isinstance(end, dict) and end.get("type") and end["type"] != "none":
             end_attrs = f'type="{end["type"]}"'
@@ -352,22 +375,30 @@ def line_to_xml(
 def shadow_to_xml(
     shadow: Shadow | None,
     design: DesignTemplate | None = None,
+    glow: dict[str, Any] | None = None,
 ) -> str:
-    """Generate DrawingML shadow XML (<a:effectLst>)."""
-    if not shadow:
+    """Generate DrawingML effects XML (<a:effectLst> with outerShdw and/or glow)."""
+    if not shadow and not isinstance(glow, dict):
         return ""
-    dist_emu = pt_to_emu(shadow.dist, default=12700)
-    blur_emu = pt_to_emu(shadow.blur, default=25400)
-    dir_val = int(round((((shadow.angle % 360) + 360) % 360) * 60000))
-    clr_xml = color_to_xml(shadow.color, shadow.alpha, design)
-    return (
-        "<a:effectLst>"
-        f'<a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" '
-        f'dir="{dir_val}" algn="tl" rotWithShape="0">'
-        f"{clr_xml}"
-        "</a:outerShdw>"
-        "</a:effectLst>"
-    )
+    parts: list[str] = []
+    if isinstance(glow, dict):
+        rad_emu = pt_to_emu(float(glow.get("rad", 4.0) or 4.0), default=50800)
+        g_clr = color_to_xml(
+            str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)), design
+        )
+        parts.append(f'<a:glow rad="{rad_emu}">{g_clr}</a:glow>')
+    if shadow:
+        dist_emu = pt_to_emu(shadow.dist, default=12700)
+        blur_emu = pt_to_emu(shadow.blur, default=25400)
+        dir_val = int(round((((shadow.angle % 360) + 360) % 360) * 60000))
+        clr_xml = color_to_xml(shadow.color, shadow.alpha, design)
+        parts.append(
+            f'<a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" '
+            f'dir="{dir_val}" algn="tl" rotWithShape="0">'
+            f"{clr_xml}"
+            "</a:outerShdw>"
+        )
+    return f"<a:effectLst>{''.join(parts)}</a:effectLst>"
 
 
 def transform_to_xml(
@@ -444,6 +475,18 @@ def geometry_to_xml(shape: Any) -> str:
                         for i in (1, 3, 5)
                     )
                     cmds.append(f"<a:cubicBezTo>{pts}</a:cubicBezTo>")
+                elif op == "Q" and len(cmd) >= 5:
+                    pts = "".join(
+                        f'<a:pt x="{pt_to_emu(cmd[i])}" y="{pt_to_emu(cmd[i + 1])}"/>'
+                        for i in (1, 3)
+                    )
+                    cmds.append(f"<a:quadBezTo>{pts}</a:quadBezTo>")
+                elif op == "A" and len(cmd) >= 5:
+                    wr_e = pt_to_emu(cmd[1])
+                    hr_e = pt_to_emu(cmd[2])
+                    st_a = int(round(float(cmd[3]) * 60000.0))
+                    sw_a = int(round(float(cmd[4]) * 60000.0))
+                    cmds.append(f'<a:arcTo wR="{wr_e}" hR="{hr_e}" stAng="{st_a}" swAng="{sw_a}"/>')
                 elif op == "Z":
                     cmds.append("<a:close/>")
             p_xml.append(f'<a:path w="{pw_emu}" h="{ph_emu}">{"".join(cmds)}</a:path>')
@@ -454,7 +497,14 @@ def geometry_to_xml(shape: Any) -> str:
             f"<a:pathLst>{''.join(p_xml)}</a:pathLst>"
             "</a:custGeom>"
         )
-    return f'<a:prstGeom prst="{geom}"><a:avLst/></a:prstGeom>'
+    adj_dict = getattr(shape, "adj", None) or {}
+    gds = "".join(
+        f'<a:gd name="{escape_xml(str(k))}" fmla="val {int(round(float(v)))}"/>'
+        for k, v in adj_dict.items()
+        if isinstance(v, (int, float))
+    )
+    av_xml = f"<a:avLst>{gds}</a:avLst>" if gds else "<a:avLst/>"
+    return f'<a:prstGeom prst="{geom}">{av_xml}</a:prstGeom>'
 
 
 def hf_ext_to_xml(hf: Any) -> str:

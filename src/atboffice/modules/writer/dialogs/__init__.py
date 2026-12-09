@@ -50,7 +50,6 @@ from atboffice.modules.writer.dialogs.tabs_dialog import TabsDialog
 from atboffice.modules.writer.dialogs.tools_dialogs import (
     AutoCorrectDialog,
     AutoSummarizeDialog,
-    CustomizeDialog,
     EnvelopesLabelsDialog,
     HyphenationDialog,
     LetterWizardDialog,
@@ -75,7 +74,6 @@ __all__ = [
     "ChangeCaseDialog",
     "ColumnsDialog",
     "CrossRefDialog",
-    "CustomizeDialog",
     "CustomizeListDialog",
     "DateTimeDialog",
     "DeleteCellsDialog",

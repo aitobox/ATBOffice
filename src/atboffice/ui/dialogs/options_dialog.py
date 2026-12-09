@@ -8,8 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -38,6 +38,7 @@ from atboffice.core.i18n import (
 )
 from atboffice.core.settings import DEFAULT_SETTINGS, get_app_settings
 from atboffice.core.window_manager import WindowManager
+from atboffice.utils.font_registry import scan_system_fonts
 
 if TYPE_CHECKING:
     pass
@@ -278,9 +279,9 @@ class OptionsDialog(QDialog):
         self.lbl_auto_save = QLabel(safe_tr("自动恢复信息保存时间间隔："), self.tab_save)
         form.addRow(self.lbl_auto_save, self.spin_auto_save)
 
-        # Default Save Format
+        # Default Save Format (only formats supported for saving across suite editors)
         self.combo_save_format = QComboBox(self.tab_save)
-        self.combo_save_format.addItems(["docx", "xlsx", "pptx", "odt", "ods", "odp"])
+        self.combo_save_format.addItems(["docx", "xlsx", "pptx"])
         self.lbl_save_format = QLabel(safe_tr("默认保存文件格式："), self.tab_save)
         form.addRow(self.lbl_save_format, self.combo_save_format)
 
@@ -385,22 +386,34 @@ class OptionsDialog(QDialog):
         self.settings.set_value("general/start_behavior", start_beh)
 
         # View
-        self.settings.set_value("view/ui_scale", self.combo_ui_scale.currentText())
+        old_scale = str(self.settings.get_value("view/ui_scale", "100%"))
+        new_scale = self.combo_ui_scale.currentText()
+        self.settings.set_value("view/ui_scale", new_scale)
         self.settings.set_value("view/status_bar_timeout", self.spin_status_timeout.value())
         self.settings.set_value("view/pane_follows_selection", self.chk_pane_follows.isChecked())
+        if new_scale != old_scale:
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                from atboffice.ui.styles.luna_2003 import apply_application_look
+
+                color = str(self.settings.get_value("theme/active_theme", "apple"))
+                apply_application_look(app, color)
 
         # Edit
         self.settings.set_value("edit/default_font_family", self.combo_font_family.currentText())
         self.settings.set_value("edit/default_font_size", self.spin_font_size.value())
-        self.settings.set_value("edit/show_gridlines", self.chk_show_gridlines.isChecked())
+        show_grid = self.chk_show_gridlines.isChecked()
+        self.settings.set_value("edit/show_gridlines", show_grid)
         if hasattr(self, "chk_scan_system_fonts"):
             self.settings.set_value(
                 "fonts/scan_system_fonts", self.chk_scan_system_fonts.isChecked()
             )
 
         # Save
-        self.settings.set_value("save/auto_save_interval", self.spin_auto_save.value())
+        auto_save_min = self.spin_auto_save.value()
+        self.settings.set_value("save/auto_save_interval", auto_save_min)
         self.settings.set_value("save/default_save_format", self.combo_save_format.currentText())
+        WindowManager.get_instance().refresh_recovery_intervals(auto_save_min)
 
         # Language
         new_loc = self.combo_language.currentData()
@@ -425,7 +438,7 @@ class OptionsDialog(QDialog):
         if not hasattr(self, "lbl_font_info"):
             return
         try:
-            families = QFontDatabase.families()
+            families = scan_system_fonts(force=force_scan)
             count = len(families)
             self.lbl_font_info.setText(safe_tr("已加载 {count} 款系统字体。").format(count=count))
         except Exception:

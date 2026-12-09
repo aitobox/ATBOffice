@@ -1999,28 +1999,29 @@ class DocxWriter:
         ext.set("cx", cx)
         ext.set("cy", cy)
 
-        prst_geom = ET.SubElement(sp_pr, _a("prstGeom"))
-        prst_geom.set("prst", item.geometry or "rect")
-        av_lst = ET.SubElement(prst_geom, _a("avLst"))
-        for k, v in (getattr(item, "adjustments", None) or {}).items():
-            gd = ET.SubElement(av_lst, _a("gd"))
-            gd.set("name", str(k))
-            gd.set("fmla", f"val {int(round(float(v)))}")
-
-        fill_kind = getattr(item.fill, "kind", "none") if item.fill is not None else "none"
-        fill_color = (
-            _clean_hex(getattr(item.fill, "color", None)) if item.fill is not None else None
-        )
-        if fill_kind == "solid" and fill_color and fill_color != "auto":
-            sf = ET.SubElement(sp_pr, _a("solidFill"))
-            clr = ET.SubElement(sf, _a("srgbClr"))
-            clr.set("val", fill_color)
+        if (item.geometry == "custom" or item.custom_path) and getattr(item, "custom_path", None):
+            self._write_cust_geom(sp_pr, item)
         else:
-            ET.SubElement(sp_pr, _a("noFill"))
+            prst_geom = ET.SubElement(sp_pr, _a("prstGeom"))
+            prst_geom.set("prst", item.geometry or "rect")
+            av_lst = ET.SubElement(prst_geom, _a("avLst"))
+            for k, v in (getattr(item, "adjustments", None) or {}).items():
+                gd = ET.SubElement(av_lst, _a("gd"))
+                gd.set("name", str(k))
+                gd.set("fmla", f"val {int(round(float(v)))}")
+
+        self._write_shape_fill(sp_pr, item.fill)
 
         ln_w = getattr(item.line, "width", 1.0) if item.line is not None else 1.0
         ln = ET.SubElement(sp_pr, _a("ln"))
         ln.set("w", _pt_to_emu(ln_w))
+        if item.line is not None:
+            cap = getattr(item.line, "cap", "flat")
+            if cap in ("flat", "rnd", "sq") and cap != "flat":
+                ln.set("cap", cap)
+            cmpd = getattr(item.line, "cmpd", "sng")
+            if cmpd and cmpd != "sng":
+                ln.set("cmpd", cmpd)
         line_vis = bool(getattr(item.line, "visible", False)) if item.line is not None else False
         line_color = (
             _clean_hex(getattr(item.line, "color", None)) if item.line is not None else None
@@ -2029,6 +2030,11 @@ class DocxWriter:
             sf = ET.SubElement(ln, _a("solidFill"))
             clr = ET.SubElement(sf, _a("srgbClr"))
             clr.set("val", line_color)
+            l_alpha = float(getattr(item.line, "alpha", 1.0))
+            if l_alpha < 0.999:
+                ET.SubElement(clr, _a("alpha")).set(
+                    "val", str(int(round(max(0.0, l_alpha) * 100000)))
+                )
         else:
             ET.SubElement(ln, _a("noFill"))
         if item.line is not None:
@@ -2170,12 +2176,158 @@ class DocxWriter:
             if abs(contrast) > 1e-6:
                 lum.set("contrast", str(int(round(contrast * 100000))))
 
+    def _write_cust_geom(self, sp_pr: Any, item: Any) -> None:
+        cust = ET.SubElement(sp_pr, _a("custGeom"))
+        ET.SubElement(cust, _a("avLst"))
+        ET.SubElement(cust, _a("gdLst"))
+        ET.SubElement(cust, _a("ahLst"))
+        ET.SubElement(cust, _a("cxnLst"))
+        rect = ET.SubElement(cust, _a("rect"))
+        for k, v in (("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")):
+            rect.set(k, v)
+        path_lst = ET.SubElement(cust, _a("pathLst"))
+        for p_info in (item.custom_path or {}).get("paths", []):
+            p_el = ET.SubElement(path_lst, _a("path"))
+            pw = p_info.get("w")
+            ph = p_info.get("h")
+            if pw:
+                p_el.set("w", str(int(round(float(pw)))))
+            if ph:
+                p_el.set("h", str(int(round(float(ph)))))
+            if p_info.get("fill") and p_info.get("fill") != "norm":
+                p_el.set("fill", str(p_info["fill"]))
+            for cmd in p_info.get("cmds", []):
+                op = cmd[0]
+                if op == "M" and len(cmd) >= 3:
+                    pt = ET.SubElement(ET.SubElement(p_el, _a("moveTo")), _a("pt"))
+                    pt.set("x", str(int(round(float(cmd[1])))))
+                    pt.set("y", str(int(round(float(cmd[2])))))
+                elif op == "L" and len(cmd) >= 3:
+                    pt = ET.SubElement(ET.SubElement(p_el, _a("lnTo")), _a("pt"))
+                    pt.set("x", str(int(round(float(cmd[1])))))
+                    pt.set("y", str(int(round(float(cmd[2])))))
+                elif op == "C" and len(cmd) >= 7:
+                    cb = ET.SubElement(p_el, _a("cubicBezTo"))
+                    for i in (1, 3, 5):
+                        pt = ET.SubElement(cb, _a("pt"))
+                        pt.set("x", str(int(round(float(cmd[i])))))
+                        pt.set("y", str(int(round(float(cmd[i + 1])))))
+                elif op == "Q" and len(cmd) >= 5:
+                    qb = ET.SubElement(p_el, _a("quadBezTo"))
+                    for i in (1, 3):
+                        pt = ET.SubElement(qb, _a("pt"))
+                        pt.set("x", str(int(round(float(cmd[i])))))
+                        pt.set("y", str(int(round(float(cmd[i + 1])))))
+                elif op == "A" and len(cmd) >= 5:
+                    arc = ET.SubElement(p_el, _a("arcTo"))
+                    arc.set("wR", str(int(round(float(cmd[1])))))
+                    arc.set("hR", str(int(round(float(cmd[2])))))
+                    arc.set("stAng", str(int(round(float(cmd[3]) * 60000.0))))
+                    arc.set("swAng", str(int(round(float(cmd[4]) * 60000.0))))
+                elif op == "Z":
+                    ET.SubElement(p_el, _a("close"))
+
+    def _write_srgb(self, parent: Any, hex_str: str | None, alpha: float = 1.0) -> None:
+        clr = ET.SubElement(parent, _a("srgbClr"))
+        clr.set("val", _clean_hex(hex_str) or "000000")
+        if alpha < 0.999:
+            ET.SubElement(clr, _a("alpha")).set(
+                "val", str(int(round(max(0.0, min(1.0, float(alpha))) * 100000)))
+            )
+
+    def _write_shape_fill(self, sp_pr: Any, fill: Any) -> None:
+        fill_kind = getattr(fill, "kind", "none") if fill is not None else "none"
+        if fill_kind == "solid":
+            fill_color = _clean_hex(getattr(fill, "color", None))
+            if fill_color and fill_color != "auto":
+                sf = ET.SubElement(sp_pr, _a("solidFill"))
+                self._write_srgb(sf, fill_color, float(getattr(fill, "alpha", 1.0)))
+                return
+        elif fill_kind == "gradient" and getattr(fill, "stops", None):
+            gf = ET.SubElement(sp_pr, _a("gradFill"))
+            gs_lst = ET.SubElement(gf, _a("gsLst"))
+            for pos, col, alpha in sorted(fill.stops, key=lambda s: s[0]):
+                gs = ET.SubElement(gs_lst, _a("gs"))
+                gs.set("pos", str(int(round(max(0.0, min(1.0, float(pos))) * 100000))))
+                self._write_srgb(gs, col, float(alpha))
+            gtype = getattr(fill, "grad_type", "lin") or "lin"
+            if gtype == "lin":
+                lin = ET.SubElement(gf, _a("lin"))
+                lin.set("ang", str(int(round((float(getattr(fill, "angle", 90.0)) % 360) * 60000))))
+            else:
+                pel = ET.SubElement(gf, _a("path"))
+                pel.set("path", gtype)
+                ftr = getattr(fill, "fill_to_rect", None)
+                if ftr is not None:
+                    f_el = ET.SubElement(pel, _a("fillToRect"))
+                    for k, v in zip(("l", "t", "r", "b"), ftr):
+                        f_el.set(k, str(int(round(float(v) * 100000))))
+            return
+        elif fill_kind == "pattern":
+            pf = ET.SubElement(sp_pr, _a("pattFill"))
+            pf.set("prst", str(getattr(fill, "pattern", "pct50") or "pct50"))
+            self._write_srgb(
+                ET.SubElement(pf, _a("fgClr")),
+                getattr(fill, "color", "#000000"),
+                float(getattr(fill, "alpha", 1.0)),
+            )
+            self._write_srgb(
+                ET.SubElement(pf, _a("bgClr")),
+                getattr(fill, "bg_color", "#FFFFFF"),
+                float(getattr(fill, "bg_alpha", 1.0)),
+            )
+            return
+        elif fill_kind == "blip" and getattr(fill, "image_bytes", None):
+            img_bytes = bytes(fill.image_bytes)
+            idx = 1
+            while True:
+                rel_target = f"media/shape_fill_{idx}.png"
+                part_path = resolve_part_uri(self._main_path, rel_target)
+                in_src = self.source_pkg is not None and self.source_pkg.has_part(part_path)
+                if not in_src and part_path not in self._added_media:
+                    break
+                idx += 1
+            self._added_media[part_path] = (img_bytes, "image/png")
+            r_id = self._gen_r_id()
+            self.rels.append(Relationship(id=r_id, type=REL_IMAGE, target=rel_target))
+            bf = ET.SubElement(sp_pr, _a("blipFill"))
+            ET.SubElement(bf, _a("blip")).set(_r("embed"), r_id)
+            if getattr(fill, "blip_tile", False):
+                ET.SubElement(bf, _a("tile"))
+            else:
+                ET.SubElement(ET.SubElement(bf, _a("stretch")), _a("fillRect"))
+            return
+        ET.SubElement(sp_pr, _a("noFill"))
+
     def _write_line_ends(self, ln: Any, line: Any) -> None:
-        """``a:prstDash`` and arrow heads of an outline, in schema order."""
-        dash = {"dot": "sysDot", "dash": "dash", "dashDot": "dashDot", "dashDotDot": "lgDashDotDot"}
-        val = dash.get(str(getattr(line, "dash", "solid") or "solid"))
-        if val:
-            ET.SubElement(ln, _a("prstDash")).set("val", val)
+        """``a:prstDash`` / ``a:custDash``, join, and arrow heads in schema order."""
+        custom_dash = getattr(line, "custom_dash", None)
+        if custom_dash:
+            cd = ET.SubElement(ln, _a("custDash"))
+            for i in range(0, len(custom_dash), 2):
+                d_v = custom_dash[i]
+                sp_v = custom_dash[i + 1] if i + 1 < len(custom_dash) else d_v
+                ds = ET.SubElement(cd, _a("ds"))
+                ds.set("d", str(int(round(float(d_v) * 100000))))
+                ds.set("sp", str(int(round(float(sp_v) * 100000))))
+        else:
+            dash = {
+                "dot": "sysDot",
+                "dash": "dash",
+                "lgDash": "lgDash",
+                "dashDot": "dashDot",
+                "sysDashDot": "sysDashDot",
+                "lgDashDot": "lgDashDot",
+                "dashDotDot": "lgDashDotDot",
+                "lgDashDotDot": "lgDashDotDot",
+                "sysDashDotDot": "sysDashDotDot",
+            }
+            val = dash.get(str(getattr(line, "dash", "solid") or "solid"))
+            if val:
+                ET.SubElement(ln, _a("prstDash")).set("val", val)
+        join = getattr(line, "join", "miter")
+        if join in ("round", "bevel"):
+            ET.SubElement(ln, _a(join))
         for tag, end in (
             ("headEnd", getattr(line, "head", None)),
             ("tailEnd", getattr(line, "tail", None)),
@@ -2187,22 +2339,27 @@ class DocxWriter:
                         el.set(key, str(end[key]))
 
     def _write_shadow(self, sp_pr: Any, item: Any) -> None:
-        """Drop shadow as ``a:effectLst/a:outerShdw`` (after ``a:ln``)."""
+        """Drop shadow (``a:outerShdw``) and glow (``a:glow``) in ``a:effectLst``."""
         from atboffice.modules.writer.views.picture_effects import shadow_spec
 
         spec = shadow_spec(item)
-        if spec is None:
+        raw = getattr(item, "raw_data", None)
+        glow = raw.get("glow") if isinstance(raw, dict) else None
+        if spec is None and not isinstance(glow, dict):
             return
-        shdw = ET.SubElement(ET.SubElement(sp_pr, _a("effectLst")), _a("outerShdw"))
-        shdw.set("blurRad", _pt_to_emu(float(spec["blur"])))
-        shdw.set("dist", _pt_to_emu(float(spec["dist"])))
-        shdw.set("dir", str(int(round(float(spec["angle"]) % 360 * 60000))))
-        shdw.set("algn", "tl")
-        shdw.set("rotWithShape", "0")
-        clr = ET.SubElement(shdw, _a("srgbClr"))
-        clr.set("val", _clean_hex(str(spec["color"])) or "000000")
-        alpha = ET.SubElement(clr, _a("alpha"))
-        alpha.set("val", str(int(round(max(0.0, min(1.0, float(spec["alpha"]))) * 100000))))
+        eff_lst = ET.SubElement(sp_pr, _a("effectLst"))
+        if isinstance(glow, dict):
+            gl = ET.SubElement(eff_lst, _a("glow"))
+            gl.set("rad", _pt_to_emu(float(glow.get("rad", 4.0))))
+            self._write_srgb(gl, str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
+        if spec is not None:
+            shdw = ET.SubElement(eff_lst, _a("outerShdw"))
+            shdw.set("blurRad", _pt_to_emu(float(spec["blur"])))
+            shdw.set("dist", _pt_to_emu(float(spec["dist"])))
+            shdw.set("dir", str(int(round(float(spec["angle"]) % 360 * 60000))))
+            shdw.set("algn", "tl")
+            shdw.set("rotWithShape", "0")
+            self._write_srgb(shdw, str(spec["color"]), float(spec["alpha"]))
 
     def _build_comments_xml(self) -> bytes:
         """Serialize ``doc.comments`` into ``word/comments.xml``."""

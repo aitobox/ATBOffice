@@ -5,19 +5,30 @@
 
 from __future__ import annotations
 
+import logging
 import math
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
+    QColor,
     QFont,
+    QFontMetricsF,
     QImage,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
+    QPolygonF,
 )
 
 from .constants import (
+    AC_SRC_ALPHA,
+    RGN_AND,
+    RGN_COPY,
+    RGN_DIFF,
+    RGN_OR,
+    RGN_XOR,
     ROP_BLACKNESS,
     ROP_PATCOPY,
     ROP_SRCAND,
@@ -26,6 +37,8 @@ from .constants import (
 )
 from .dib import compose_mask_xor
 from .state import GdiBrush, GdiPen, GdiState, gdi_color_to_qcolor
+
+logger = logging.getLogger(__name__)
 
 
 class MetafilePlayer:
@@ -120,6 +133,16 @@ class MetafilePlayer:
         cy = tr.top() + ((dy - fr[1]) * tr.height()) / fh
         return cx, cy
 
+    def dev_pt(self, dx: float, dy: float) -> tuple[float, float]:
+        """Convert EMF device coordinates to canvas pixel coordinates."""
+        tr = self.target_rect
+        fr = self._emf_fr
+        fw = (fr[2] - fr[0]) or 1.0
+        fh = (fr[3] - fr[1]) or 1.0
+        cx = tr.left() + ((dx - fr[0]) * tr.width()) / fw
+        cy = tr.top() + ((dy - fr[1]) * tr.height()) / fh
+        return cx, cy
+
     def scale_factor(self) -> tuple[float, float]:
         """Compute horizontal and vertical scaling factors from logical units to canvas pixels."""
         p0 = self.pt(0.0, 0.0)
@@ -206,30 +229,105 @@ class MetafilePlayer:
             self.painter.save()
 
     def restore(self, count: int = 1) -> None:
-        k = -count if count < 0 else 1
-        st = None
-        while k > 0 and self.stack:
+        if count == 0 or not self.stack:
+            return
+        if count < 0:
+            pops = -count
+            if pops > len(self.stack):
+                return
+        else:
+            if count > len(self.stack):
+                return
+            pops = len(self.stack) - count + 1
+
+        st: GdiState | None = None
+        while pops > 0 and self.stack:
             st = self.stack.pop()
-            k -= 1
+            if self.painter:
+                self.painter.restore()
+            pops -= 1
         if st is not None:
             self.state = st
-        if self.painter:
-            self.painter.restore()
+
+    def _apply_clip(self, painter: QPainter) -> None:
+        if self.state.clip is not None:
+            painter.setClipPath(self.state.clip)
+
+    def combine_clip(self, region: QPainterPath, mode: int = RGN_COPY) -> None:
+        """Combine `region` (in canvas pixel coordinates) into the active DC clip path."""
+        s = self.state
+        if mode == RGN_COPY:
+            s.clip = QPainterPath(region)
+        elif mode == RGN_AND:
+            s.clip = s.clip.intersected(region) if s.clip is not None else QPainterPath(region)
+        elif mode == RGN_OR:
+            s.clip = s.clip.united(region) if s.clip is not None else QPainterPath(region)
+        elif mode == RGN_XOR:
+            if s.clip is not None:
+                s.clip = s.clip.united(region).subtracted(s.clip.intersected(region))
+            else:
+                s.clip = QPainterPath(region)
+        elif mode == RGN_DIFF:
+            if s.clip is None:
+                base = QPainterPath()
+                base.addRect(self.target_rect)
+                s.clip = base.subtracted(region)
+            else:
+                s.clip = s.clip.subtracted(region)
 
     def intersect_clip(self, left: float, top: float, right: float, bottom: float) -> None:
         p0 = self.pt(left, top)
         p1 = self.pt(right, bottom)
-        nc = [min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1])]
-        s = self.state
-        if s.clip:
-            s.clip = [
-                max(s.clip[0], nc[0]),
-                max(s.clip[1], nc[1]),
-                min(s.clip[2], nc[2]),
-                min(s.clip[3], nc[3]),
-            ]
-        else:
-            s.clip = nc
+        region = QPainterPath()
+        region.addRect(
+            QRectF(min(p0[0], p1[0]), min(p0[1], p1[1]), abs(p1[0] - p0[0]), abs(p1[1] - p0[1]))
+        )
+        self.combine_clip(region, RGN_AND)
+
+    def exclude_clip_rect(self, left: float, top: float, right: float, bottom: float) -> None:
+        """Exclude the logical rectangle from the active DC clip region (RGN_DIFF)."""
+        p0 = self.pt(left, top)
+        p1 = self.pt(right, bottom)
+        region = QPainterPath()
+        region.addRect(
+            QRectF(min(p0[0], p1[0]), min(p0[1], p1[1]), abs(p1[0] - p0[0]), abs(p1[1] - p0[1]))
+        )
+        self.combine_clip(region, RGN_DIFF)
+
+    def select_clip_path(self, mode: int) -> None:
+        """Select the current bracketed/closed path as the DC clipping region."""
+        target = self.path or self.last_path
+        if target is not None:
+            fill_rule = Qt.FillRule.OddEvenFill if self.state.fill == 1 else Qt.FillRule.WindingFill
+            region = QPainterPath(target)
+            region.setFillRule(fill_rule)
+            self.combine_clip(region, mode)
+            self.path = None
+            self.last_path = None
+        elif mode in (0, RGN_COPY):
+            self.state.clip = None
+
+    def ext_select_clip_rgn(
+        self, rects_dev: list[tuple[float, float, float, float]], mode: int = RGN_COPY
+    ) -> None:
+        """Apply an EMR_EXTSELECTCLIPRGN region defined by device-space rectangles."""
+        if not rects_dev:
+            if mode == RGN_COPY:
+                self.state.clip = None
+            return
+        region = QPainterPath()
+        for left, top, right, bottom in rects_dev:
+            p0 = self.dev_pt(left, top)
+            p1 = self.dev_pt(right, bottom)
+            region.addRect(
+                QRectF(
+                    min(p0[0], p1[0]),
+                    min(p0[1], p1[1]),
+                    abs(p1[0] - p0[0]),
+                    abs(p1[1] - p0[1]),
+                )
+            )
+        self.combine_clip(region, mode)
 
     # ---------- Path Operations ----------
 
@@ -282,9 +380,7 @@ class MetafilePlayer:
         p.save()
 
         # Apply clipping if present
-        if self.state.clip:
-            c = self.state.clip
-            p.setClipRect(QRectF(c[0], c[1], max(0.0, c[2] - c[0]), max(0.0, c[3] - c[1])))
+        self._apply_clip(p)
 
         if fill_it and self.is_brush_on():
             p.setBrush(self.make_qbrush())
@@ -477,17 +573,23 @@ class MetafilePlayer:
 
         size = max(1.0, abs(f.h or 12) * sy * (0.82 if f.h > 0 else 1.0))
         weight = QFont.Weight.Bold if f.w >= 600 else QFont.Weight.Normal
-        font = QFont(f.face or "Arial", round(size))
+        font = QFont(f.face or "Arial")
+        font.setPixelSize(max(1, round(size)))
         font.setWeight(weight)
         font.setItalic(f.i)
 
         p.save()
-        if s.clip:
-            c = s.clip
-            p.setClipRect(QRectF(c[0], c[1], max(0.0, c[2] - c[0]), max(0.0, c[3] - c[1])))
+        self._apply_clip(p)
 
         p.setFont(font)
         p.setPen(gdi_color_to_qcolor(s.text))
+
+        fm = QFontMetricsF(font)
+        total_w = (
+            sum(dx * sx for dx in dxs)
+            if (dxs and len(dxs) == len(txt))
+            else fm.horizontalAdvance(txt)
+        )
 
         use_cp = bool(s.align & 1)
         pt_x, pt_y = (s.x, s.y) if use_cp else (x, y)
@@ -497,37 +599,46 @@ class MetafilePlayer:
         if f.esc:
             p.rotate(-f.esc / 10.0)
 
-        # Text alignment
+        # GDI Text Alignment:
+        # TA_LEFT=0, TA_RIGHT=2, TA_CENTER=6; TA_TOP=0, TA_BOTTOM=8, TA_BASELINE=24
         ha = s.align & 6
         va = s.align & 24
-        flags = 0
+
         if ha == 6:
-            flags |= Qt.AlignmentFlag.AlignHCenter
+            ox = -total_w / 2.0
         elif ha == 2:
-            flags |= Qt.AlignmentFlag.AlignRight
+            ox = -total_w
         else:
-            flags |= Qt.AlignmentFlag.AlignLeft
+            ox = 0.0
 
         if va == 24:
-            flags |= Qt.AlignmentFlag.AlignBaseline
+            oy = 0.0
         elif va == 8:
-            flags |= Qt.AlignmentFlag.AlignBottom
+            oy = -fm.descent()
         else:
-            flags |= Qt.AlignmentFlag.AlignTop
+            oy = fm.ascent()
 
-        if dxs and len(dxs) == len(txt) and ha == 0:
-            cur_x = 0.0
+        if s.bk_mode == 2 and total_w > 0:
+            p.fillRect(
+                QRectF(ox, oy - fm.ascent(), total_w, fm.height()),
+                gdi_color_to_qcolor(s.bk),
+            )
+
+        if dxs and len(dxs) == len(txt):
+            cur_x = ox
             for char, dx in zip(txt, dxs):
-                p.drawText(round(cur_x), 0, char)
+                p.drawText(QPointF(cur_x, oy), char)
                 cur_x += dx * sx
         else:
-            p.drawText(0, 0, txt)
+            p.drawText(QPointF(ox, oy), txt)
 
         p.restore()
 
         if use_cp:
-            w_px = p.fontMetrics().horizontalAdvance(txt)
-            s.x += w_px / sx
+            if ha == 2:
+                s.x -= total_w / sx
+            elif ha == 0:
+                s.x += total_w / sx
 
     def draw_blit(
         self,
@@ -591,9 +702,7 @@ class MetafilePlayer:
 
         p = self.painter
         p.save()
-        if self.state.clip:
-            c = self.state.clip
-            p.setClipRect(QRectF(c[0], c[1], max(0.0, c[2] - c[0]), max(0.0, c[3] - c[1])))
+        self._apply_clip(p)
 
         src_rect = QRectF(
             max(0, sx),
@@ -602,6 +711,162 @@ class MetafilePlayer:
             max(1, abs(sh) or img.height()),
         )
         p.drawImage(QRectF(x, y, w, h), img, src_rect)
+        p.restore()
+
+    def draw_alpha_blend(
+        self,
+        img: QImage | None,
+        sx: int,
+        sy: int,
+        sw: int,
+        sh: int,
+        dx: int,
+        dy: int,
+        dw: int,
+        dh: int,
+        const_alpha: int = 255,
+        alpha_format: int = 0,
+    ) -> None:
+        """Render an EMR_ALPHABLEND bitmap with constant and/or per-pixel alpha."""
+        if img is None or not self.painter or dw == 0 or dh == 0 or sw == 0 or sh == 0:
+            return
+        src_img = (
+            img
+            if (alpha_format & AC_SRC_ALPHA)
+            else img.convertToFormat(QImage.Format.Format_RGB32)
+        )
+        p0 = self.pt(dx, dy)
+        p1 = self.pt(dx + dw, dy + dh)
+        dst_rect = QRectF(
+            min(p0[0], p1[0]),
+            min(p0[1], p1[1]),
+            abs(p1[0] - p0[0]),
+            abs(p1[1] - p0[1]),
+        )
+        src_rect = QRectF(
+            max(0, sx),
+            max(0, sy),
+            max(1, abs(sw) or src_img.width()),
+            max(1, abs(sh) or src_img.height()),
+        )
+        p = self.painter
+        p.save()
+        self._apply_clip(p)
+        p.setOpacity(max(0.0, min(1.0, const_alpha / 255.0)))
+        p.drawImage(dst_rect, src_img, src_rect)
+        p.restore()
+
+    def draw_gradient_fill(
+        self,
+        vertices: list[tuple[float, float, int, int, int, int]],
+        primitives: list[tuple[int, ...]],
+        mode: int,
+    ) -> None:
+        """Render EMR_GRADIENTFILL rectangles (H/V) and Gouraud-shaded triangles."""
+        if not self.painter or not vertices or not primitives:
+            return
+        all_zero_alpha = all(v[5] == 0 for v in vertices)
+
+        def v_color(v: tuple[float, float, int, int, int, int]) -> QColor:
+            return QColor(v[2], v[3], v[4], 255 if all_zero_alpha else v[5])
+
+        p = self.painter
+        p.save()
+        self._apply_clip(p)
+        p.setPen(Qt.PenStyle.NoPen)
+
+        if mode in (0, 1):
+            for prim in primitives:
+                if len(prim) < 2:
+                    continue
+                i0, i1 = prim[0], prim[1]
+                if not (0 <= i0 < len(vertices) and 0 <= i1 < len(vertices)):
+                    continue
+                v0, v1 = vertices[i0], vertices[i1]
+                p0 = self.pt(v0[0], v0[1])
+                p1 = self.pt(v1[0], v1[1])
+                rect = QRectF(
+                    min(p0[0], p1[0]),
+                    min(p0[1], p1[1]),
+                    abs(p1[0] - p0[0]),
+                    abs(p1[1] - p0[1]),
+                )
+                if rect.isEmpty():
+                    continue
+                if mode == 0:
+                    grad = QLinearGradient(p0[0], rect.top(), p1[0], rect.top())
+                else:
+                    grad = QLinearGradient(rect.left(), p0[1], rect.left(), p1[1])
+                grad.setColorAt(0.0, v_color(v0))
+                grad.setColorAt(1.0, v_color(v1))
+                p.fillRect(rect, QBrush(grad))
+        elif mode == 2:
+            for prim in primitives:
+                if len(prim) < 3:
+                    continue
+                i0, i1, i2 = prim[0], prim[1], prim[2]
+                if not (
+                    0 <= i0 < len(vertices) and 0 <= i1 < len(vertices) and 0 <= i2 < len(vertices)
+                ):
+                    continue
+                va, vb, vc = vertices[i0], vertices[i1], vertices[i2]
+                pa = self.pt(va[0], va[1])
+                pb = self.pt(vb[0], vb[1])
+                pc = self.pt(vc[0], vc[1])
+                denom = (pb[1] - pc[1]) * (pa[0] - pc[0]) + (pc[0] - pb[0]) * (pa[1] - pc[1])
+                if abs(denom) < 1e-6:
+                    continue
+                ca, cb, cc = v_color(va), v_color(vb), v_color(vc)
+                xs = (pa[0], pb[0], pc[0])
+                ys = (pa[1], pb[1], pc[1])
+                bbox = QRectF(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+                if bbox.isEmpty():
+                    continue
+                gw, gh = 64, 64
+                tri_img = QImage(gw, gh, QImage.Format.Format_RGBA8888)
+                buf = bytearray(gw * gh * 4)
+                for row in range(gh):
+                    py = bbox.top() + ((row + 0.5) / gh) * bbox.height()
+                    for col in range(gw):
+                        px = bbox.left() + ((col + 0.5) / gw) * bbox.width()
+                        w0 = (
+                            (pb[1] - pc[1]) * (px - pc[0]) + (pc[0] - pb[0]) * (py - pc[1])
+                        ) / denom
+                        w1 = (
+                            (pc[1] - pa[1]) * (px - pc[0]) + (pa[0] - pc[0]) * (py - pc[1])
+                        ) / denom
+                        w2 = 1.0 - w0 - w1
+                        w0c = max(0.0, min(1.0, w0))
+                        w1c = max(0.0, min(1.0, w1))
+                        w2c = max(0.0, min(1.0, w2))
+                        wsum = (w0c + w1c + w2c) or 1.0
+                        w0n, w1n, w2n = w0c / wsum, w1c / wsum, w2c / wsum
+                        o = (row * gw + col) * 4
+                        buf[o] = min(
+                            255, max(0, round(ca.red() * w0n + cb.red() * w1n + cc.red() * w2n))
+                        )
+                        buf[o + 1] = min(
+                            255,
+                            max(0, round(ca.green() * w0n + cb.green() * w1n + cc.green() * w2n)),
+                        )
+                        buf[o + 2] = min(
+                            255, max(0, round(ca.blue() * w0n + cb.blue() * w1n + cc.blue() * w2n))
+                        )
+                        buf[o + 3] = min(
+                            255,
+                            max(0, round(ca.alpha() * w0n + cb.alpha() * w1n + cc.alpha() * w2n)),
+                        )
+                tri_img = QImage(bytes(buf), gw, gh, gw * 4, QImage.Format.Format_RGBA8888).copy()
+                tri_path = QPainterPath()
+                tri_path.addPolygon(
+                    QPolygonF([QPointF(pa[0], pa[1]), QPointF(pb[0], pb[1]), QPointF(pc[0], pc[1])])
+                )
+                tri_path.closeSubpath()
+                p.save()
+                p.setClipPath(tri_path, Qt.ClipOperation.IntersectClip)
+                p.drawImage(bbox, tri_img)
+                p.restore()
+
         p.restore()
 
     def pat_blt(self, rop: int, x: float, y: float, w: float, h: float) -> None:
@@ -644,6 +909,7 @@ class MetafilePlayer:
         is_emf = kind == "emf" or (kind == "auto" and EMFParser.is_emf(data))
         is_wmf = kind == "wmf" or (kind == "auto" and WMFParser.is_wmf(data))
 
+        self.stack.clear()
         painter.save()
         try:
             if is_emf:
@@ -652,6 +918,9 @@ class MetafilePlayer:
                 return WMFParser.parse_and_play(data, self)
             return False
         finally:
+            while self.stack:
+                self.stack.pop()
+                painter.restore()
             painter.restore()
 
     def render_to_image(

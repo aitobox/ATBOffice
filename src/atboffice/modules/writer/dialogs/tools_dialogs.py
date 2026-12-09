@@ -6,7 +6,6 @@
 Includes:
 - AutoCorrectDialog: AutoCorrect options (自动更正选项，3标签)
 - QuireOptionsDialog: Quire Tools Options (工具选项，10标签)
-- CustomizeDialog: Customize Toolbars & Commands (自定义，4标签)
 - EnvelopesLabelsDialog: Envelopes and Labels (信封和标签，2标签)
 - LetterWizardDialog: Letter Creation Wizard (信件向导，4步骤)
 - AutoSummarizeDialog: AutoSummarize document (自动摘要)
@@ -17,7 +16,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -32,7 +30,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
-    QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
@@ -373,23 +370,20 @@ class QuireOptionsDialog(QDialog):
         f_sec.addRow("", self.chk_warn_tracked)
         self.tab_widget.addTab(self.tab_sec, safe_tr("安全性"))
 
-        # Tab 7: Spelling & Grammar
+        # Tab 7: Spelling
         self.tab_spell = QWidget(self.tab_widget)
         l_spell = QVBoxLayout(self.tab_spell)
         self.chk_spell_as_type = QCheckBox(safe_tr("键入时检查拼写(&S)"), self.tab_spell)
         self.chk_ignore_caps = QCheckBox(safe_tr("忽略全部大写的单词(&U)"), self.tab_spell)
         self.chk_ignore_nums = QCheckBox(safe_tr("忽略包含数字的单词(&N)"), self.tab_spell)
-        self.chk_grammar_as_type = QCheckBox(safe_tr("键入时检查语法(&G)"), self.tab_spell)
         self.chk_spell_as_type.setChecked(True)
         self.chk_ignore_caps.setChecked(True)
         self.chk_ignore_nums.setChecked(True)
-        self.chk_grammar_as_type.setChecked(True)
         l_spell.addWidget(self.chk_spell_as_type)
         l_spell.addWidget(self.chk_ignore_caps)
         l_spell.addWidget(self.chk_ignore_nums)
-        l_spell.addWidget(self.chk_grammar_as_type)
         l_spell.addStretch()
-        self.tab_widget.addTab(self.tab_spell, safe_tr("拼写和语法"))
+        self.tab_widget.addTab(self.tab_spell, safe_tr("拼写检查"))
 
         # Tab 8: Track Changes
         self.tab_track = QWidget(self.tab_widget)
@@ -476,126 +470,13 @@ class QuireOptionsDialog(QDialog):
             safe_tr("打印"),
             safe_tr("保存"),
             safe_tr("安全性"),
-            safe_tr("拼写和语法"),
+            safe_tr("拼写检查"),
             safe_tr("修订"),
             safe_tr("用户信息"),
             safe_tr("兼容性"),
         ]
         for i, lab in enumerate(labels):
             self.tab_widget.setTabText(i, lab)
-
-
-class CustomizeDialog(QDialog):
-    """Customize Toolbars & Commands dialog with 4 tabs (自定义)."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(safe_tr("自定义"))
-        self.resize(460, 380)
-
-        main_layout = QVBoxLayout(self)
-        self.tab_widget = QTabWidget(self)
-
-        # Tab 1: Toolbars
-        self.tab_tbs = QWidget(self.tab_widget)
-        l_tbs = QVBoxLayout(self.tab_tbs)
-        self.list_tbs = QListWidget(self.tab_tbs)
-        toolbars = [
-            safe_tr("常用"),
-            safe_tr("格式"),
-            safe_tr("绘图"),
-            safe_tr("表格与边框"),
-            safe_tr("审阅"),
-            safe_tr("图片"),
-            safe_tr("大纲"),
-            safe_tr("页眉和页脚"),
-            safe_tr("邮件合并"),
-            safe_tr("艺术字"),
-        ]
-        for tb in toolbars:
-            it = QListWidgetItem(tb, self.list_tbs)
-            it.setCheckState(Qt.CheckState.Checked)
-        l_tbs.addWidget(QLabel(safe_tr("工具栏(&T):"), self.tab_tbs))
-        l_tbs.addWidget(self.list_tbs)
-        self.tab_widget.addTab(self.tab_tbs, safe_tr("工具栏"))
-
-        # Tab 2: Commands
-        self.tab_cmds = QWidget(self.tab_widget)
-        h_cmds = QHBoxLayout(self.tab_cmds)
-        v_cat = QVBoxLayout()
-        v_cat.addWidget(QLabel(safe_tr("类别(&G):"), self.tab_cmds))
-        self.list_cats = QListWidget(self.tab_cmds)
-        self.list_cats.addItems(
-            [
-                safe_tr("文件"),
-                safe_tr("编辑"),
-                safe_tr("视图"),
-                safe_tr("插入"),
-                safe_tr("格式"),
-                safe_tr("工具"),
-                safe_tr("表格"),
-                safe_tr("窗口"),
-                safe_tr("帮助"),
-            ]
-        )
-        v_cat.addWidget(self.list_cats)
-        h_cmds.addLayout(v_cat)
-
-        v_cmd = QVBoxLayout()
-        v_cmd.addWidget(QLabel(safe_tr("命令(&D):"), self.tab_cmds))
-        self.list_cmds = QListWidget(self.tab_cmds)
-        self.list_cmds.addItems(
-            [
-                safe_tr("新建"),
-                safe_tr("打开"),
-                safe_tr("关闭"),
-                safe_tr("保存"),
-                safe_tr("另存为"),
-                safe_tr("打印"),
-                safe_tr("打印预览"),
-            ]
-        )
-        v_cmd.addWidget(self.list_cmds)
-        h_cmds.addLayout(v_cmd)
-        self.tab_widget.addTab(self.tab_cmds, safe_tr("命令"))
-
-        # Tab 3: Options
-        self.tab_opts = QWidget(self.tab_widget)
-        l_opts = QVBoxLayout(self.tab_opts)
-        self.chk_large_icons = QCheckBox(safe_tr("大图标(&L)"), self.tab_opts)
-        self.chk_screen_tips = QCheckBox(safe_tr("在工具栏上显示屏幕提示(&T)"), self.tab_opts)
-        self.chk_shortcut_tips = QCheckBox(safe_tr("在屏幕提示中包含快捷键(&K)"), self.tab_opts)
-        self.chk_screen_tips.setChecked(True)
-        l_opts.addWidget(self.chk_large_icons)
-        l_opts.addWidget(self.chk_screen_tips)
-        l_opts.addWidget(self.chk_shortcut_tips)
-        l_opts.addStretch()
-        self.tab_widget.addTab(self.tab_opts, safe_tr("选项"))
-
-        # Tab 4: Keyboard
-        self.tab_kb = QWidget(self.tab_widget)
-        f_kb = QFormLayout(self.tab_kb)
-        self.edit_new_key = QLineEdit(self.tab_kb)
-        self.edit_new_key.setPlaceholderText(safe_tr("请按新快捷键"))
-        self.lbl_curr_key = QLabel(safe_tr("当前快捷键: 无"), self.tab_kb)
-        self.btn_assign = QPushButton(safe_tr("指定(&A)"), self.tab_kb)
-        f_kb.addRow(self.lbl_curr_key)
-        f_kb.addRow(safe_tr("按新快捷键(&N):"), self.edit_new_key)
-        f_kb.addRow("", self.btn_assign)
-        self.tab_widget.addTab(self.tab_kb, safe_tr("键盘"))
-
-        main_layout.addWidget(self.tab_widget)
-
-        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
-        self.button_box.rejected.connect(self.reject)
-        main_layout.addWidget(self.button_box)
-
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("自定义"))
-        self.tab_widget.setTabText(0, safe_tr("工具栏"))
-        self.tab_widget.setTabText(1, safe_tr("命令"))
-        self.tab_widget.setTabText(2, safe_tr("选项"))
-        self.tab_widget.setTabText(3, safe_tr("键盘"))
 
 
 class EnvelopesLabelsDialog(QDialog):

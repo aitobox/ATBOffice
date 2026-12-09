@@ -407,7 +407,8 @@ def test_menu_ids_reconciled_and_ledger_items_present(win: LedgerWindow) -> None
         )
     ]
     assert leftovers == []
-    assert not win.action_registry.is_enabled("draw_group")
+    act_group = win.action_registry.get_action("draw_group")
+    assert act_group is None or not act_group.isVisible()
 
 
 def test_ledger_only_menu_items_hidden_in_other_apps(qapp: QApplication) -> None:

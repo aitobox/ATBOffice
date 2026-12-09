@@ -35,7 +35,6 @@ if TYPE_CHECKING:
 CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_color")
 # Disabled placeholder rows shown in empty undo/redo drop-downs.
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
-GROUP_REASON = "请先选择多个图形对象再组合（多选功能将在后续版本提供）"
 
 
 def _sections(code: str) -> dict[str, str]:
@@ -551,10 +550,6 @@ class LedgerCommands:
         for aid in PLACEHOLDER_COMMANDS:
             reg.register_whitelist_action(aid, kind="abstract", reason="empty-history placeholder")
             reg.set_enabled(aid, False)
-        spec = reg.get_spec("draw_group")
-        if spec is not None:
-            spec.disabled_reason = GROUP_REASON
-        reg.set_enabled("draw_group", False)
 
 
 def bind_ledger_commands(window: LedgerWindow) -> LedgerCommands:

@@ -259,3 +259,109 @@ def test_feature_matrix_entry() -> None:
                 assert row[4] == "yes", f"Expected 'yes' clone status, got {row[4]}"
                 break
     assert found, "Document Printing and Print Preview Subsystem entry not found in features.csv"
+
+
+def _pdf_page_count(pdf_path: Path) -> int:
+    import re
+
+    raw = pdf_path.read_bytes()
+    return len(re.findall(rb"/Type\s*/Page\b", raw))
+
+
+def test_quire_print_page_ranges_pdf(qtbot, tmp_path):
+    """Verify Quire render_to_printer honors PageRange, CurrentPage, and Selection."""
+    from PySide6.QtPrintSupport import QPrinter
+
+    from atboffice.modules.writer.layout import paginate_document
+    from atboffice.modules.writer.models.document import Paragraph, TextItem
+    from atboffice.ui.shell.quire_window import QuireWindow
+
+    win = QuireWindow()
+    qtbot.addWidget(win)
+    canvas = win.writer_view.canvas_view
+    doc = canvas.doc
+    doc.main.blocks = [Paragraph(runs=[TextItem(text=f"Line {i}")]) for i in range(140)]
+    canvas.pagination = paginate_document(doc)
+    assert len(canvas.pagination.pages) >= 3
+
+    def _print_pdf(name: str, pr: QPrinter.PrintRange, f_p: int = 0, t_p: int = 0) -> int:
+        out = tmp_path / name
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(str(out))
+        printer.setPrintRange(pr)
+        if pr == QPrinter.PrintRange.PageRange:
+            printer.setFromTo(f_p, t_p)
+        win.render_to_printer(printer)
+        return _pdf_page_count(out)
+
+    assert _print_pdf("quire_range.pdf", QPrinter.PrintRange.PageRange, 2, 3) == 2
+    assert _print_pdf("quire_cur.pdf", QPrinter.PrintRange.CurrentPage) == 1
+    assert _print_pdf("quire_sel_collapsed.pdf", QPrinter.PrintRange.Selection) == 1
+    win.set_modified(False)
+    win.close()
+
+
+def test_ledger_print_page_ranges_pdf(qtbot, tmp_path):
+    """Verify Ledger render_to_printer honors PageRange, CurrentPage, and Selection."""
+    from PySide6.QtPrintSupport import QPrinter
+
+    from atboffice.ui.shell.ledger_window import LedgerWindow
+
+    win = LedgerWindow()
+    qtbot.addWidget(win)
+    sheet = win.spreadsheet_view.model
+    for r in range(120):
+        sheet.set_cell_value(r, 0, f"Row {r}")
+
+    def _print_pdf(name: str, pr: QPrinter.PrintRange, f_p: int = 0, t_p: int = 0) -> int:
+        out = tmp_path / name
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(str(out))
+        printer.setPrintRange(pr)
+        if pr == QPrinter.PrintRange.PageRange:
+            printer.setFromTo(f_p, t_p)
+        win.render_to_printer(printer)
+        return _pdf_page_count(out)
+
+    total = _print_pdf("ledger_all.pdf", QPrinter.PrintRange.AllPages)
+    assert total >= 2
+    assert _print_pdf("ledger_range.pdf", QPrinter.PrintRange.PageRange, 1, 1) == 1
+    assert _print_pdf("ledger_cur.pdf", QPrinter.PrintRange.CurrentPage) == 1
+    win.spreadsheet_view.selection.select_block(0, 0, 5, 0)
+    assert _print_pdf("ledger_sel.pdf", QPrinter.PrintRange.Selection) == 1
+    win.set_modified(False)
+    win.close()
+
+
+def test_lectern_print_page_ranges_pdf(qtbot, tmp_path):
+    """Verify Lectern render_to_printer honors PageRange, CurrentPage, and Selection."""
+    from PySide6.QtPrintSupport import QPrinter
+
+    from atboffice.ui.shell.lectern_window import LecternWindow
+
+    win = LecternWindow()
+    qtbot.addWidget(win)
+    pres = win.presentation_view.presentation
+    pres.add_slide()
+    pres.add_slide()
+    assert len(pres.slides) == 3
+
+    def _print_pdf(name: str, pr: QPrinter.PrintRange, f_p: int = 0, t_p: int = 0) -> int:
+        out = tmp_path / name
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(str(out))
+        printer.setPrintRange(pr)
+        if pr == QPrinter.PrintRange.PageRange:
+            printer.setFromTo(f_p, t_p)
+        win.render_to_printer(printer)
+        return _pdf_page_count(out)
+
+    assert _print_pdf("lectern_range.pdf", QPrinter.PrintRange.PageRange, 2, 3) == 2
+    assert _print_pdf("lectern_cur.pdf", QPrinter.PrintRange.CurrentPage) == 1
+    win.presentation_view.workspace.sorter_view._selected_indices = {0, 2}
+    assert _print_pdf("lectern_sel.pdf", QPrinter.PrintRange.Selection) == 2
+    win.set_modified(False)
+    win.close()

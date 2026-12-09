@@ -543,10 +543,13 @@ class BaseOfficeWindow(QMainWindow):
 
     def open_file_dialog(self) -> bool:
         """Present standard file dialog to select and open a document."""
+        from atboffice.core.settings import get_app_settings
+
+        initial_dir = get_app_settings().get_default_open_path()
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             safe_tr("打开文档"),
-            "",
+            initial_dir,
             self.get_file_filter(),
         )
         if file_path:
@@ -841,12 +844,18 @@ class BaseOfficeWindow(QMainWindow):
             cw.zoom_reset()
 
     def show_help(self) -> None:
-        """Display help documentation dialog for current application."""
-        QMessageBox.information(
-            self,
-            safe_tr("帮助 — {app_name}").format(app_name=self.app_name),
-            safe_tr("有关 {app_name} 的帮助与快捷键文档。").format(app_name=self.app_name),
-        )
+        """Display searchable Help documentation dialog for the current application."""
+        from atboffice.ui.dialogs.help_dialog import HelpDialog
+
+        dlg = getattr(self, "_help_dialog", None)
+        if dlg is None or not is_alive(dlg):
+            dlg = HelpDialog(self, app_name=self.app_name)
+            self._help_dialog = dlg
+        else:
+            dlg.retranslate_ui()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def show_about(self) -> None:
         """Display application about dialog."""
@@ -874,7 +883,7 @@ class BaseOfficeWindow(QMainWindow):
         """Toggle global Scout desktop companion assistant visibility."""
         from atboffice.modules.common.assistant_scout import toggle_assistant
 
-        toggle_assistant(getattr(self, "action_registry", None))
+        toggle_assistant(getattr(self, "action_registry", None), host_window=self)
 
     def check_for_updates(self) -> None:
         """Check for ATBOffice updates."""
@@ -1048,9 +1057,30 @@ class BaseOfficeWindow(QMainWindow):
         """Return file filter pattern for save/open dialogs."""
         return safe_tr("所有支持的格式 (*.*);;所有文件 (*.*)")
 
+    def _default_save_target_path(self) -> str:
+        """Build initial directory/filename suggestion using global save settings."""
+        if self.current_file_path is not None:
+            return str(self.current_file_path)
+        from atboffice.core.settings import get_app_settings
+
+        settings = get_app_settings()
+        base_dir = settings.get_default_open_path()
+        def_ext = (
+            str(settings.get_value("save/default_save_format", "") or "")
+            .strip()
+            .lstrip(".")
+            .lower()
+        )
+        doc_name = getattr(self, "default_doc_name", "") or ""
+        flt = self.get_file_filter().lower()
+        if def_ext and f".{def_ext}" in flt and doc_name:
+            name = doc_name if Path(doc_name).suffix else f"{doc_name}.{def_ext}"
+            return str(Path(base_dir) / name) if base_dir else name
+        return base_dir
+
     def save_file_as(self) -> bool:
         """Prompt user with standard file dialog to save document to a new path."""
-        default_path = str(self.current_file_path) if self.current_file_path is not None else ""
+        default_path = self._default_save_target_path()
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             safe_tr("另存为"),
@@ -1067,6 +1097,9 @@ class BaseOfficeWindow(QMainWindow):
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
             dialog = QPrintDialog(printer, self)
             dialog.setWindowTitle(safe_tr("打印 — {name}").format(name=self.app_name))
+            dialog.setOption(QPrintDialog.PrintDialogOption.PrintPageRange, True)
+            dialog.setOption(QPrintDialog.PrintDialogOption.PrintCurrentPage, True)
+            dialog.setOption(QPrintDialog.PrintDialogOption.PrintSelection, True)
             if dialog.exec() != QPrintDialog.DialogCode.Accepted:
                 return False
 
@@ -1474,7 +1507,14 @@ class BaseOfficeWindow(QMainWindow):
         elif action == "help":
             self.show_help()
         elif action.startswith("search:"):
-            self.show_help()
+            query = action.split(":", 1)[1].strip()
+            box = getattr(self, "command_search_box", None)
+            if box is None and hasattr(self, "init_command_search_box"):
+                box = self.init_command_search_box()
+            if box is not None and hasattr(box, "search_query"):
+                box.search_query(query)
+            else:
+                self.show_help()
 
     THUMBNAIL_WIDTH = 240
 
@@ -1532,8 +1572,12 @@ class BaseOfficeWindow(QMainWindow):
                 self.load_template(selected_id)
         return res
 
-    def show_status_message(self, message: str, timeout: int = 2000) -> None:
+    def show_status_message(self, message: str, timeout: int | None = None) -> None:
         """Show a transient message in the status bar (editors may override)."""
+        if timeout is None:
+            from atboffice.core.settings import get_app_settings
+
+            timeout = get_app_settings().get_status_bar_timeout()
         bar = self.statusBar()
         if bar is not None and hasattr(bar, "showMessage"):
             bar.showMessage(message, timeout)
