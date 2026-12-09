@@ -66,14 +66,14 @@ class BaseOfficeWindow(QMainWindow):
         self._in_close_event: bool = False
         self._is_closed: bool = False
         self._owned_timers: list[QTimer] = []
-        self.current_theme: str = "blue"
+        self.current_theme: str = "apple"
         self.current_style: str = "classic"
         try:
             from atboffice.core.settings import get_app_settings
 
             self.current_theme, self.current_style = read_saved_theme_and_style(get_app_settings())
         except Exception:
-            self.current_theme = "blue"
+            self.current_theme = "apple"
             self.current_style = "classic"
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None

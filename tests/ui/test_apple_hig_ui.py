@@ -25,7 +25,9 @@ from atboffice.ui.shell.quire_window import QuireWindow
 from atboffice.ui.shell.start_center import RecentItemWidget, StartCenterWindow
 from atboffice.ui.styles.luna_2003 import (
     COLOR_THEME_ITEMS,
+    active_theme_and_style,
     read_saved_theme_and_style,
+    resolve_theme_and_style,
     ui_font_style,
 )
 
@@ -42,10 +44,26 @@ def _isolated_apple_defaults():
     AppSettings.reset_instance()
 
 
-def test_fresh_defaults_resolve_to_apple_ribbon() -> None:
-    """Fresh default settings resolve to ('apple', 'ribbon') with HIG font scale."""
+def test_fresh_defaults_resolve_to_apple_classic() -> None:
+    """Fresh default settings resolve to ('apple', 'classic'), 100% scale, and 14pt font."""
     settings = AppSettings.get_instance()
-    assert read_saved_theme_and_style(settings) == ("apple", "ribbon")
+    assert read_saved_theme_and_style(settings) == ("apple", "classic")
+    assert resolve_theme_and_style("apple", None) == ("apple", "classic")
+    assert active_theme_and_style(None) == ("apple", "classic")
+    assert settings.get_value("view/ui_scale") == "100%"
+    assert settings.get_value("edit/default_font_size") == 14
+
+    empty_settings = AppSettings("ATBOfficeEmptyTest", "ATBOfficeEmptyTestApp")
+    empty_settings._qsettings.clear()
+    empty_settings._qsettings.sync()
+    try:
+        assert read_saved_theme_and_style(empty_settings) == ("apple", "classic")
+        assert empty_settings.get_value("view/ui_scale") == "100%"
+        assert empty_settings.get_value("edit/default_font_size") == 14
+    finally:
+        empty_settings._qsettings.clear()
+        empty_settings._qsettings.sync()
+
     body = ui_font_style("body")
     caption = ui_font_style("caption")
     assert body.pointSizeF() >= 10.0
@@ -102,7 +120,10 @@ def test_ribbon_zero_folding_and_zero_clipping_at_default_size(
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("theme,style", [("blue", "classic"), ("apple", "paper")])
+@pytest.mark.parametrize(
+    "theme,style",
+    [("apple", "classic"), ("blue", "classic"), ("apple", "paper")],
+)
 def test_classic_and_paper_toolbars_hig_metrics_no_overflow(
     qapp: QApplication, theme: str, style: str
 ) -> None:
@@ -171,7 +192,7 @@ def test_start_center_and_theme_dialog_apple_hig(qapp: QApplication, tmp_path: P
         ]
         assert list(dlg.style_cards.keys()) == ["classic", "paper", "ribbon"]
         assert dlg.selected_theme == "apple"
-        assert dlg.selected_style == "ribbon"
+        assert dlg.selected_style == "classic"
     finally:
         dlg.close()
         qapp.processEvents()
