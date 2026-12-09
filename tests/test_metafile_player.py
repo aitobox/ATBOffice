@@ -315,3 +315,380 @@ def test_metafile_dimensions_and_submodules():
     emf_dims = player.get_dimensions(emf_bytes, kind="emf")
     assert emf_dims is not None
     assert emf_dims[0] > 0 and emf_dims[1] > 0
+
+
+def _build_emf_from_records(recs: list[tuple[int, bytes]], w: int = 200, h: int = 200) -> bytes:
+    """Helper to assemble a valid 32-bit EMF stream from (rec_type, payload) tuples."""
+    rec_blobs: list[bytes] = []
+    for rtype, payload in recs:
+        padded = payload + (b"\x00" * ((4 - len(payload) % 4) % 4))
+        rec_size = 8 + len(padded)
+        rec_blobs.append(struct.pack("<II", rtype, rec_size) + padded)
+
+    eof = struct.pack("<IIIII", 14, 20, 0, 0, 20)
+    hdr_size = 88
+    n_bytes = hdr_size + sum(len(b) for b in rec_blobs) + len(eof)
+    n_records = 1 + len(rec_blobs) + 1
+    hdr = (
+        struct.pack("<II", 1, hdr_size)
+        + struct.pack("<iiii", 0, 0, w, h)
+        + struct.pack("<iiii", 0, 0, w * 10, h * 10)
+        + struct.pack("<IIII", 0x464D4520, 0x00010000, n_bytes, n_records)
+        + struct.pack("<HHIII", 8, 0, 0, 0, 0)
+        + struct.pack("<iiii", 1000, 1000, 100, 100)
+    )
+    return hdr + b"".join(rec_blobs) + eof
+
+
+def test_emf_text_alignment_pixel_size_and_updatecp():
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    recs = [
+        (17, struct.pack("<I", 8)),  # SETMAPMODE MM_ANISOTROPIC
+        (9, struct.pack("<ii", 200, 200)),  # SETWINDOWEXTEX
+        (11, struct.pack("<ii", 200, 200)),  # SETVIEWPORTEXTEX
+        # EXTCREATEFONTINDIRECTW h=-24, w=400, face="Arial"
+        (
+            82,
+            struct.pack("<IiiiiiBBBBBBBB", 1, -24, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0)
+            + "Arial".encode("utf-16le").ljust(64, b"\x00"),
+        ),
+        (37, struct.pack("<I", 1)),  # SELECTOBJECT font
+        (22, struct.pack("<I", 1 | 24)),  # SETTEXTALIGN TA_UPDATECP | TA_BASELINE
+        (27, struct.pack("<ii", 20, 80)),  # MOVETOEX
+        # EXTTEXTOUTW "AB" at current pos (x=20,y=80)
+        (
+            84,
+            struct.pack("<iiiiIff", 0, 0, 200, 200, 1, 1.0, 1.0)
+            + struct.pack("<iiIIIiiiiI", 0, 0, 2, 76, 0, 0, 0, 0, 0, 0)
+            + "AB".encode("utf-16le"),
+        ),
+    ]
+    emf_data = _build_emf_from_records(recs, 200, 200)
+    player = MetafilePlayer()
+    img = QImage(200, 200, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    painter = QPainter(img)
+    assert player.play(emf_data, painter, QRectF(0, 0, 200, 200), kind="emf")
+    painter.end()
+    assert player.state.x > 20.0
+
+    # Center-aligned text should paint pixels symmetrically around x=100
+    recs_center = [
+        (22, struct.pack("<I", 6 | 24)),  # TA_CENTER | TA_BASELINE
+        (24, struct.pack("<I", 0x0000FF)),  # Red text
+        (
+            84,
+            struct.pack("<iiiiIff", 0, 0, 200, 200, 1, 1.0, 1.0)
+            + struct.pack("<iiIIIiiiiI", 100, 100, 4, 76, 0, 0, 0, 0, 0, 0)
+            + "MMMM".encode("utf-16le"),
+        ),
+    ]
+    emf_center = _build_emf_from_records(recs_center, 200, 200)
+    img_c = QImage(200, 200, QImage.Format.Format_ARGB32)
+    img_c.fill(QColor(255, 255, 255))
+    p_c = QPainter(img_c)
+    assert MetafilePlayer().play(emf_center, p_c, QRectF(0, 0, 200, 200), kind="emf")
+    p_c.end()
+    red_xs = [
+        x
+        for y in range(60, 120)
+        for x in range(200)
+        if QColor(img_c.pixel(x, y)).red() > 200 and QColor(img_c.pixel(x, y)).blue() < 50
+    ]
+    assert red_xs
+    assert min(red_xs) < 100 < max(red_xs)
+
+
+def test_emf_save_restore_dc_absolute_and_unclosed():
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    recs = [
+        (39, struct.pack("<IIII", 1, 0, 0x0000FF, 0)),  # brush 1: red
+        (37, struct.pack("<I", 1)),
+        (33, b""),  # SAVEDC -> #1 (red)
+        (39, struct.pack("<IIII", 2, 0, 0x00FF00, 0)),  # brush 2: green
+        (37, struct.pack("<I", 2)),
+        (33, b""),  # SAVEDC -> #2 (green)
+        (39, struct.pack("<IIII", 3, 0, 0xFF0000, 0)),  # brush 3: blue
+        (37, struct.pack("<I", 3)),
+        (34, struct.pack("<i", 1)),  # RESTOREDC(1) -> back to #1 (red) and clear #1,#2
+        (33, b""),  # SAVEDC left intentionally unclosed
+    ]
+    emf_data = _build_emf_from_records(recs, 100, 100)
+    player = MetafilePlayer()
+    img = QImage(100, 100, QImage.Format.Format_ARGB32)
+    painter = QPainter(img)
+    painter.save()
+    assert player.play(emf_data, painter, QRectF(0, 0, 100, 100), kind="emf")
+    assert player.state.brush.color == 0x0000FF
+    assert len(player.stack) == 0
+    painter.restore()
+    assert painter.end()
+
+
+def test_emf_clip_path_extselectcliprgn_and_excludecliprect():
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    # 1. EMR_SELECTCLIPPATH(67): clip to left half [0..100], draw full [0..200]
+    recs = [
+        (59, b""),  # BEGINPATH
+        (43, struct.pack("<iiii", 0, 0, 100, 200)),  # RECTANGLE 0..100
+        (60, b""),  # ENDPATH
+        (67, struct.pack("<I", 5)),  # EMR_SELECTCLIPPATH RGN_COPY
+        (29, struct.pack("<iiii", 0, 0, 40, 200)),  # EMR_EXCLUDECLIPRECT 0..40
+        (39, struct.pack("<IIII", 1, 0, 0x0000FF, 0)),  # Red brush
+        (37, struct.pack("<I", 1)),
+        (43, struct.pack("<iiii", 0, 0, 200, 200)),  # Draw full 200x200
+    ]
+    img = QImage(200, 200, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    painter = QPainter(img)
+    assert MetafilePlayer().play(
+        _build_emf_from_records(recs, 200, 200), painter, QRectF(0, 0, 200, 200), kind="emf"
+    )
+    painter.end()
+    assert QColor(img.pixel(20, 100)) == QColor(255, 255, 255)  # Excluded 0..40
+    assert QColor(img.pixel(70, 100)) == QColor(255, 0, 0)  # Inside 40..100
+    assert QColor(img.pixel(150, 100)) == QColor(255, 255, 255)  # Outside 100..200
+
+    # 2. EMR_EXTSELECTCLIPRGN(75) with RGNDATA
+    rgn_hdr = struct.pack("<IIIIiiii", 32, 1, 1, 16, 10, 10, 90, 90)
+    rgn_rect = struct.pack("<iiii", 10, 10, 90, 90)
+    rgn_payload = struct.pack("<II", 48, 5) + rgn_hdr + rgn_rect
+    recs2 = [
+        (75, rgn_payload),
+        (39, struct.pack("<IIII", 1, 0, 0xFF0000, 0)),  # Blue brush
+        (37, struct.pack("<I", 1)),
+        (43, struct.pack("<iiii", 0, 0, 200, 200)),
+    ]
+    img2 = QImage(200, 200, QImage.Format.Format_ARGB32)
+    img2.fill(QColor(255, 255, 255))
+    p2 = QPainter(img2)
+    assert MetafilePlayer().play(
+        _build_emf_from_records(recs2, 200, 200), p2, QRectF(0, 0, 200, 200), kind="emf"
+    )
+    p2.end()
+    assert QColor(img2.pixel(50, 50)) == QColor(0, 0, 255)
+    assert QColor(img2.pixel(150, 150)) == QColor(255, 255, 255)
+
+
+def test_wmf_excludecliprect():
+    from atboffice.vfs.metafile_player import render_metafile_to_image
+
+    records = bytearray()
+
+    def add_rec(fn: int, params: bytes):
+        size_words = 3 + len(params) // 2
+        records.extend(struct.pack("<IH", size_words, fn) + params)
+
+    add_rec(0x020B, struct.pack("<hh", 0, 0))
+    add_rec(0x020C, struct.pack("<hh", 100, 100))
+    add_rec(0x0415, struct.pack("<hhhh", 50, 50, 0, 0))  # EXCLUDECLIPRECT [0..50, 0..50]
+    add_rec(0x02FC, struct.pack("<HHHH", 0, 0x00FF, 0x0000, 0))  # Red brush
+    add_rec(0x012D, struct.pack("<H", 0))
+    add_rec(0x041B, struct.pack("<hhhh", 100, 100, 0, 0))
+    add_rec(0x0000, b"")
+
+    total_words = 9 + len(records) // 2
+    wmf_hdr = struct.pack("<HHHIHIH", 1, 9, 0x0300, total_words, 2, 32, 0)
+    img = render_metafile_to_image(wmf_hdr + bytes(records), kind="wmf", max_px=100)
+    assert img is not None
+    assert img.pixelColor(25, 25).alpha() == 0
+    assert QColor(img.pixel(75, 75)) == QColor(255, 0, 0)
+
+
+def test_emf_alphablend_bitblt_and_gradientfill():
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    # 1x1 32bpp DIB red pixel (B=0, G=0, R=255, A=128)
+    bmi = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 32, 0, 4, 0, 0, 0, 0)
+    pix = struct.pack("<BBBB", 0, 0, 255, 128)
+    off_bmi = 8 + 100  # inside record from rec start
+    off_bits = off_bmi + len(bmi)
+    # EMR_ALPHABLEND (114): payload size = 100 + bmi + pix
+    ab_payload = (
+        struct.pack("<iiii", 0, 0, 100, 100)  # bounds
+        + struct.pack("<iiii", 10, 10, 40, 40)  # xDest, yDest, cxDest, cyDest
+        + struct.pack("<BBBB", 0, 0, 255, 1)  # AC_SRC_OVER, alpha=255, AC_SRC_ALPHA=1
+        + struct.pack("<ii", 0, 0)  # xSrc, ySrc
+        + struct.pack("<ffffff", 1, 0, 0, 1, 0, 0)  # xformSrc
+        + struct.pack("<IIIIII", 0, 0, off_bmi, len(bmi), off_bits, len(pix))
+        + struct.pack("<ii", 1, 1)  # cxSrc, cySrc
+        + bmi
+        + pix
+    )
+
+    # EMR_BITBLT (76): 4x4 green DIB at (110, 10) — off_bmi = 8 + 92
+    bmi_4x4 = struct.pack("<IiiHHIIiiII", 40, 4, 4, 1, 32, 0, 64, 0, 0, 0, 0)
+    bb_off_bmi = 8 + 92
+    bb_off_bits = bb_off_bmi + len(bmi_4x4)
+    pix_g = struct.pack("<BBBB", 0, 255, 0, 255) * 16
+    bb_payload = (
+        struct.pack("<iiii", 0, 0, 200, 200)
+        + struct.pack("<iiii", 110, 10, 4, 4)
+        + struct.pack("<I", 0x00CC0020)  # SRCCOPY
+        + struct.pack("<ii", 0, 0)
+        + struct.pack("<ffffff", 1, 0, 0, 1, 0, 0)
+        + struct.pack("<IIIIII", 0, 0, bb_off_bmi, len(bmi_4x4), bb_off_bits, len(pix_g))
+        + bmi_4x4
+        + pix_g
+    )
+
+    # EMR_STRETCHBLT (77): stretch 1x1 cyan DIB to 40x40 at (120, 10) — off_bmi = 8 + 100
+    pix_c = struct.pack("<BBBB", 255, 255, 0, 255)
+    sb_payload = (
+        struct.pack("<iiii", 0, 0, 200, 200)
+        + struct.pack("<iiii", 120, 10, 40, 40)
+        + struct.pack("<I", 0x00CC0020)
+        + struct.pack("<ii", 0, 0)
+        + struct.pack("<ffffff", 1, 0, 0, 1, 0, 0)
+        + struct.pack("<IIIIII", 0, 0, off_bmi, len(bmi), off_bits, len(pix_c))
+        + struct.pack("<ii", 1, 1)
+        + bmi
+        + pix_c
+    )
+
+    # EMR_GRADIENTFILL (118): horizontal rect blue->yellow at y=100..150
+    v0 = struct.pack("<iiHHHH", 10, 100, 0, 0, 0xFF00, 0)
+    v1 = struct.pack("<iiHHHH", 190, 150, 0xFF00, 0xFF00, 0, 0)
+    gf_rect = (
+        struct.pack("<iiii", 10, 100, 190, 150)
+        + struct.pack("<III", 2, 1, 0)
+        + v0
+        + v1
+        + struct.pack("<II", 0, 1)
+    )
+
+    # EMR_GRADIENTFILL (118): triangle at y=155..195
+    tv0 = struct.pack("<iiHHHH", 100, 155, 0xFF00, 0, 0, 0xFF00)
+    tv1 = struct.pack("<iiHHHH", 20, 195, 0, 0xFF00, 0, 0xFF00)
+    tv2 = struct.pack("<iiHHHH", 180, 195, 0, 0, 0xFF00, 0xFF00)
+    gf_tri = (
+        struct.pack("<iiii", 20, 155, 180, 195)
+        + struct.pack("<III", 3, 1, 2)
+        + tv0
+        + tv1
+        + tv2
+        + struct.pack("<III", 0, 1, 2)
+    )
+
+    emf_data = _build_emf_from_records(
+        [(114, ab_payload), (76, bb_payload), (77, sb_payload), (118, gf_rect), (118, gf_tri)],
+        200,
+        200,
+    )
+    img = QImage(200, 200, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    p = QPainter(img)
+    assert MetafilePlayer().play(emf_data, p, QRectF(0, 0, 200, 200), kind="emf")
+    p.end()
+
+    ab_col = QColor(img.pixel(30, 30))
+    assert ab_col.red() == 255 and 100 < ab_col.green() < 160  # Semi-transparent over white
+    assert QColor(img.pixel(112, 12)) == QColor(0, 255, 0)  # BitBlt with fixed offset
+    assert QColor(img.pixel(140, 30)) == QColor(0, 255, 255)  # StretchBlt with fixed offset
+    left_g = QColor(img.pixel(20, 125))
+    right_g = QColor(img.pixel(180, 125))
+    assert left_g.blue() > right_g.blue()
+    assert right_g.red() > left_g.red()
+    assert QColor(img.pixel(100, 175)) != QColor(255, 255, 255)
+
+
+def test_emf_comment_emfplus_only_and_malformed_logs(caplog):
+    import logging
+
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    # EMF+ Only comment with EmfPlusHeader (flags=0, non-dual) + EmfPlusClear(red)
+    ep_hdr = struct.pack("<HHII", 0x4001, 0x0000, 12, 0)
+    ep_clr = struct.pack("<HHII", 0x4009, 0x0000, 16, 4) + struct.pack("<I", 0xFFFF0000)
+    comment_body = b"EMF+" + ep_hdr + ep_clr
+    emf_plus = _build_emf_from_records(
+        [(70, struct.pack("<I", len(comment_body)) + comment_body)], 100, 100
+    )
+
+    img = QImage(100, 100, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    p = QPainter(img)
+    assert MetafilePlayer().play(emf_plus, p, QRectF(0, 0, 100, 100), kind="emf")
+    p.end()
+    assert QColor(img.pixel(50, 50)) == QColor(255, 0, 0)
+
+    # Truncated EMR_RECTANGLE at stream end triggers warning log instead of silent failure
+    bad_emf = _build_emf_from_records([(43, b"\x01\x02")], 100, 100)[:-20]
+    with caplog.at_level(logging.WARNING):
+        img2 = QImage(50, 50, QImage.Format.Format_ARGB32)
+        p2 = QPainter(img2)
+        MetafilePlayer().play(bad_emf, p2, QRectF(0, 0, 50, 50), kind="emf")
+        p2.end()
+    assert any("Failed to parse EMF record" in r.message for r in caplog.records)
+
+
+def test_dib_rle_bitfields_jpeg_png_alpha():
+    from atboffice.vfs.metafile.dib import decode_dib_to_image
+
+    # 1. BI_RLE8 (2x2: bottom row [1, 1], top row [2, 2])
+    pal = struct.pack("<BBBBBBBBBBBB", 0, 0, 0, 0, 0, 0, 255, 0, 255, 0, 0, 0)
+    rle8_bits = bytes([2, 1, 0, 0, 2, 2, 0, 1])
+    hdr_rle8 = struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 8, 1, len(rle8_bits), 0, 0, 3, 0)
+    img_rle8 = decode_dib_to_image(hdr_rle8 + pal + rle8_bits, 0)
+    assert img_rle8 is not None
+    assert QColor(img_rle8.pixel(0, 0)) == QColor(0, 0, 255)
+    assert QColor(img_rle8.pixel(0, 1)) == QColor(255, 0, 0)
+
+    # 2. BI_RLE4 (2x2: bottom [1, 2], top [2, 1])
+    rle4_bits = bytes([2, 0x12, 0, 0, 2, 0x21, 0, 1])
+    hdr_rle4 = struct.pack("<IiiHHIIiiII", 40, 2, 2, 1, 4, 2, len(rle4_bits), 0, 0, 3, 0)
+    img_rle4 = decode_dib_to_image(hdr_rle4 + pal + rle4_bits, 0)
+    assert img_rle4 is not None
+    assert QColor(img_rle4.pixel(0, 0)) == QColor(0, 0, 255)
+    assert QColor(img_rle4.pixel(1, 0)) == QColor(255, 0, 0)
+
+    # 3. BI_BITFIELDS 16-bpp RGB565 (pure green = 0x07E0)
+    hdr_565 = struct.pack("<IiiHHIIiiII", 40, 1, -1, 1, 16, 3, 4, 0, 0, 0, 0)
+    masks_565 = struct.pack("<III", 0xF800, 0x07E0, 0x001F)
+    pix_565 = struct.pack("<HH", 0x07E0, 0)
+    img_565 = decode_dib_to_image(hdr_565 + masks_565 + pix_565, 0)
+    assert img_565 is not None
+    assert QColor(img_565.pixel(0, 0)) == QColor(0, 255, 0)
+
+    # 4. BI_PNG
+    from PySide6.QtCore import QBuffer, QIODevice
+
+    png_src = QImage(4, 4, QImage.Format.Format_RGBA8888)
+    png_src.fill(QColor(12, 34, 56, 200))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    png_src.save(buf, "PNG")
+    png_bytes = bytes(buf.data())
+    hdr_png = struct.pack("<IiiHHIIiiII", 40, 4, 4, 1, 0, 5, len(png_bytes), 0, 0, 0, 0)
+    img_png = decode_dib_to_image(hdr_png + png_bytes, 0)
+    assert img_png is not None
+    assert img_png.size() == png_src.size()
+
+    # 5. 32bpp alpha vs legacy BGRX
+    hdr_32 = struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 32, 0, 4, 0, 0, 0, 0)
+    img_legacy = decode_dib_to_image(hdr_32 + struct.pack("<BBBB", 10, 20, 30, 0), 0)
+    assert img_legacy is not None and img_legacy.pixelColor(0, 0).alpha() == 255
+    img_alpha = decode_dib_to_image(
+        hdr_32 + struct.pack("<BBBB", 10, 20, 30, 0), 0, preserve_alpha=True
+    )
+    assert img_alpha is not None and img_alpha.pixelColor(0, 0).alpha() == 0
+
+
+def test_corpus_emf_renders_cleanly():
+    import zipfile
+    from pathlib import Path
+
+    from atboffice.vfs.metafile_player import render_metafile_to_image
+
+    corpus_pptx = (
+        Path(__file__).resolve().parent
+        / "docs/full_corpus/powerpoint/libreoffice__12b5c8257d02__ole-emf_min.pptx"
+    )
+    with zipfile.ZipFile(corpus_pptx) as zf:
+        emf_bytes = zf.read("ppt/media/image1.emf")
+    img = render_metafile_to_image(emf_bytes, kind="emf", max_px=400)
+    assert img is not None
+    assert img.width() > 0 and img.height() > 0

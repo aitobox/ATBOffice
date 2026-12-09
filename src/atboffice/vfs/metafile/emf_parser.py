@@ -5,18 +5,21 @@
 
 from __future__ import annotations
 
+import logging
 import struct
 from typing import TYPE_CHECKING, Any
 
 from .constants import (
     EMF_SIGNATURE,
     EMR_ABORTPATH,
+    EMR_ALPHABLEND,
     EMR_ARC,
     EMR_ARCTO,
     EMR_BEGINPATH,
     EMR_BITBLT,
     EMR_CHORD,
     EMR_CLOSEFIGURE,
+    EMR_COMMENT,
     EMR_CREATEBRUSHINDIRECT,
     EMR_CREATEDIBPATTERNBRUSHPT,
     EMR_CREATEPEN,
@@ -24,11 +27,14 @@ from .constants import (
     EMR_ELLIPSE,
     EMR_ENDPATH,
     EMR_EOF,
+    EMR_EXCLUDECLIPRECT,
     EMR_EXTCREATEFONTINDIRECTW,
     EMR_EXTCREATEPEN,
+    EMR_EXTSELECTCLIPRGN,
     EMR_EXTTEXTOUTA,
     EMR_EXTTEXTOUTW,
     EMR_FILLPATH,
+    EMR_GRADIENTFILL,
     EMR_HEADER,
     EMR_INTERSECTCLIPRECT,
     EMR_LINETO,
@@ -73,10 +79,30 @@ from .constants import (
     STOCK_OBJECTS,
 )
 from .dib import decode_dib_to_image
-from .state import GdiBrush, GdiFont, GdiPen
+from .state import GdiBrush, GdiFont, GdiPen, decode_gdi_text
 
 if TYPE_CHECKING:
     from .player import MetafilePlayer
+
+logger = logging.getLogger(__name__)
+
+
+def _argb_to_gdi_colorref(argb: int) -> int:
+    """Convert 32-bit 0xAARRGGBB into GDI COLORREF 0x00BBGGRR."""
+    r = (argb >> 16) & 0xFF
+    g = (argb >> 8) & 0xFF
+    b = argb & 0xFF
+    return r | (g << 8) | (b << 16)
+
+
+def _argb_to_qcolor(argb: int) -> Any:
+    from PySide6.QtGui import QColor
+
+    a = (argb >> 24) & 0xFF
+    r = (argb >> 16) & 0xFF
+    g = (argb >> 8) & 0xFF
+    b = argb & 0xFF
+    return QColor(r, g, b, a)
 
 
 def _mul_matrix(a: list[float], b: list[float]) -> list[float]:
@@ -155,6 +181,9 @@ class EMFParser:
         player.setup_emf_mapping(fr)
 
         objs: dict[int, Any] = {}
+        emf_plus_dual = False
+        plus_objs: dict[int, Any] = {}
+        plus_stack: dict[int, Any] = {}
 
         def select_object(ih: int) -> None:
             if ih & 0x80000000:
@@ -280,13 +309,146 @@ class EMFParser:
                         s.xf = _mul_matrix(s.xf, m)
                     else:
                         s.xf = m
+                elif rec_type == EMR_EXCLUDECLIPRECT:
+                    cl, ct, cr, cb = struct.unpack_from("<iiii", data, d)
+                    player.exclude_clip_rect(cl, ct, cr, cb)
                 elif rec_type == EMR_INTERSECTCLIPRECT:
                     cl, ct, cr, cb = struct.unpack_from("<iiii", data, d)
                     player.intersect_clip(cl, ct, cr, cb)
                 elif rec_type == EMR_SELECTCLIPPATH:
                     mode = struct.unpack_from("<I", data, d)[0]
-                    if mode in (0, 5):
-                        s.clip = None
+                    player.select_clip_path(mode)
+                elif rec_type == EMR_EXTSELECTCLIPRGN:
+                    cb_rgn, mode = struct.unpack_from("<II", data, d)
+                    rects: list[tuple[float, float, float, float]] = []
+                    if cb_rgn >= 32 and d + 8 + 32 <= p + rec_size:
+                        rgn_hdr_off = d + 8
+                        n_rects = struct.unpack_from("<I", data, rgn_hdr_off + 8)[0]
+                        rect_off = rgn_hdr_off + 32
+                        for _i in range(n_rects):
+                            if rect_off + 16 > p + rec_size:
+                                break
+                            rl, rt, rr, rb = struct.unpack_from("<iiii", data, rect_off)
+                            rects.append((float(rl), float(rt), float(rr), float(rb)))
+                            rect_off += 16
+                    player.ext_select_clip_rgn(rects, mode)
+                elif rec_type == EMR_COMMENT:
+                    cb_data = struct.unpack_from("<I", data, d)[0]
+                    c_start = d + 4
+                    c_end = min(p + rec_size, c_start + cb_data)
+                    if (
+                        cb_data >= 4
+                        and c_start + 4 <= c_end
+                        and data[c_start : c_start + 4] == b"EMF+"
+                    ):
+                        pos = c_start + 4
+                        while pos + 12 <= c_end:
+                            ep_type, ep_flags, ep_size, ep_dsize = struct.unpack_from(
+                                "<HHII", data, pos
+                            )
+                            ep_rec_end = min(c_end, pos + max(12, ep_size))
+                            ep_data = pos + 12
+                            if ep_type == 0x4001:  # EmfPlusHeader
+                                if ep_flags & 0x0001:
+                                    emf_plus_dual = True
+                            elif not emf_plus_dual:
+                                if ep_type == 0x4008 and ep_data + 8 <= ep_rec_end:
+                                    # EmfPlusObject: Brush(0x01) / Pen(0x02)
+                                    obj_id = ep_flags & 0xFF
+                                    obj_type = (ep_flags >> 8) & 0x7F
+                                    if obj_type == 0x01:
+                                        b_type = struct.unpack_from("<I", data, ep_data + 4)[0]
+                                        if b_type == 0 and ep_data + 12 <= ep_rec_end:
+                                            argb = struct.unpack_from("<I", data, ep_data + 8)[0]
+                                            plus_objs[obj_id] = ("brush", argb)
+                                    elif obj_type == 0x02 and ep_data + 20 <= ep_rec_end:
+                                        pen_w = struct.unpack_from("<f", data, ep_data + 16)[0]
+                                        plus_objs[obj_id] = ("pen", max(1.0, pen_w), 0xFF000000)
+                                elif (
+                                    ep_type == 0x4009
+                                    and ep_data + 4 <= ep_rec_end
+                                    and player.painter
+                                ):
+                                    # EmfPlusClear
+                                    argb = struct.unpack_from("<I", data, ep_data)[0]
+                                    player.painter.fillRect(
+                                        player.target_rect, _argb_to_qcolor(argb)
+                                    )
+                                elif ep_type in (0x400A, 0x400B, 0x400E, 0x400F) and player.painter:
+                                    # FillRects / DrawRects / FillEllipse / DrawEllipse
+                                    brush_val = struct.unpack_from("<I", data, ep_data)[0]
+                                    is_fill = ep_type in (0x400A, 0x400E)
+                                    is_ellipse = ep_type in (0x400E, 0x400F)
+                                    inline_col = bool(ep_flags & 0x8000)
+                                    col_q = (
+                                        _argb_to_qcolor(brush_val)
+                                        if inline_col
+                                        else _argb_to_qcolor(
+                                            plus_objs.get(brush_val & 0xFF, ("brush", 0xFF000000))[
+                                                1
+                                            ]
+                                            if not is_fill
+                                            and plus_objs.get(brush_val & 0xFF, ("",))[0] != "pen"
+                                            else (
+                                                plus_objs[brush_val & 0xFF][2]
+                                                if plus_objs.get(brush_val & 0xFF, ("",))[0]
+                                                == "pen"
+                                                else plus_objs.get(
+                                                    brush_val & 0xFF, ("brush", 0xFF000000)
+                                                )[1]
+                                            )
+                                        )
+                                    )
+                                    compressed = bool(ep_flags & 0x4000)
+                                    if ep_type in (0x400A, 0x400B):
+                                        cnt_r = struct.unpack_from("<I", data, ep_data + 4)[0]
+                                        r_off = ep_data + 8
+                                    else:
+                                        cnt_r = 1
+                                        r_off = ep_data + 4
+                                    keep_b, keep_p = s.brush, s.pen
+                                    if is_fill:
+                                        s.brush = GdiBrush(
+                                            "brush", 0, _argb_to_gdi_colorref(col_q.rgba())
+                                        )
+                                        s.pen = GdiPen("pen", 5)
+                                    else:
+                                        s.brush = GdiBrush("brush", 1)
+                                        s.pen = GdiPen(
+                                            "pen", 0, 1, _argb_to_gdi_colorref(col_q.rgba())
+                                        )
+                                    for _ri in range(cnt_r):
+                                        if compressed:
+                                            if r_off + 8 > ep_rec_end:
+                                                break
+                                            rx, ry, rw, rh = struct.unpack_from(
+                                                "<hhhh", data, r_off
+                                            )
+                                            r_off += 8
+                                        else:
+                                            if r_off + 16 > ep_rec_end:
+                                                break
+                                            rx, ry, rw, rh = struct.unpack_from(
+                                                "<ffff", data, r_off
+                                            )
+                                            r_off += 16
+                                        if is_ellipse:
+                                            player.draw_ellipse(rx, ry, rx + rw, ry + rh)
+                                        else:
+                                            player.draw_rect(rx, ry, rx + rw, ry + rh)
+                                    s.brush, s.pen = keep_b, keep_p
+                                elif ep_type == 0x4025 and ep_data + 4 <= ep_rec_end:
+                                    sid = struct.unpack_from("<I", data, ep_data)[0]
+                                    plus_stack[sid] = len(player.stack)
+                                    player.save()
+                                elif ep_type == 0x4026 and ep_data + 4 <= ep_rec_end:
+                                    sid = struct.unpack_from("<I", data, ep_data)[0]
+                                    if sid in plus_stack:
+                                        player.restore()
+                                        plus_stack.pop(sid, None)
+                            if ep_size < 12:
+                                break
+                            pos = ep_rec_end
                 elif rec_type == EMR_RECTANGLE:
                     rl, rt, rr, rb = struct.unpack_from("<iiii", data, d)
                     player.draw_rect(rl, rt, rr, rb)
@@ -433,8 +595,9 @@ class EMFParser:
                             txt_chars.append(chr(ch))
                         txt = "".join(txt_chars)
                     else:
-                        txt = data[p + off_str : p + off_str + cnt].decode(
-                            "cp1252", errors="replace"
+                        txt = decode_gdi_text(
+                            data[p + off_str : p + off_str + cnt],
+                            s.font.cs,
                         )
 
                     dxs = []
@@ -468,10 +631,10 @@ class EMFParser:
                     rop = struct.unpack_from("<I", data, d + 32)[0]
                     x_src, y_src = struct.unpack_from("<ii", data, d + 36)
                     usage, off_bmi, cb_bmi, off_bits = (
-                        struct.unpack_from("<I", data, d + 68)[0],
                         struct.unpack_from("<I", data, d + 72)[0],
                         struct.unpack_from("<I", data, d + 76)[0],
                         struct.unpack_from("<I", data, d + 80)[0],
+                        struct.unpack_from("<I", data, d + 84)[0],
                     )
                     if cb_bmi == 0:
                         player.pat_blt(rop, x_dst, y_dst, cx_dst, cy_dst)
@@ -480,14 +643,79 @@ class EMFParser:
                             data, p + off_bmi, bits_off=p + off_bits, usage=usage
                         )
                         if rec_type == EMR_STRETCHBLT:
-                            cx_src, cy_src = struct.unpack_from("<ii", data, d + 88)
+                            cx_src, cy_src = struct.unpack_from("<ii", data, d + 92)
                         else:
                             cx_src, cy_src = cx_dst, cy_dst
                         player.draw_blit(
                             img, x_src, y_src, cx_src, cy_src, x_dst, y_dst, cx_dst, cy_dst, rop
                         )
+                elif rec_type == EMR_ALPHABLEND:
+                    x_dst, y_dst, cx_dst, cy_dst = struct.unpack_from("<iiii", data, d + 16)
+                    _blend_op, _blend_flags, src_const_alpha, alpha_format = struct.unpack_from(
+                        "<BBBB", data, d + 32
+                    )
+                    x_src, y_src = struct.unpack_from("<ii", data, d + 36)
+                    usage, off_bmi, cb_bmi, off_bits = (
+                        struct.unpack_from("<I", data, d + 72)[0],
+                        struct.unpack_from("<I", data, d + 76)[0],
+                        struct.unpack_from("<I", data, d + 80)[0],
+                        struct.unpack_from("<I", data, d + 84)[0],
+                    )
+                    cx_src, cy_src = struct.unpack_from("<ii", data, d + 92)
+                    if cb_bmi > 0:
+                        img = decode_dib_to_image(
+                            data,
+                            p + off_bmi,
+                            bits_off=p + off_bits,
+                            usage=usage,
+                            preserve_alpha=True,
+                        )
+                        player.draw_alpha_blend(
+                            img,
+                            x_src,
+                            y_src,
+                            cx_src,
+                            cy_src,
+                            x_dst,
+                            y_dst,
+                            cx_dst,
+                            cy_dst,
+                            const_alpha=src_const_alpha,
+                            alpha_format=alpha_format,
+                        )
+                elif rec_type == EMR_GRADIENTFILL:
+                    n_ver, n_tri, ul_mode = struct.unpack_from("<III", data, d + 16)
+                    v_off = d + 28
+                    vertices: list[tuple[float, float, int, int, int, int]] = []
+                    for _i in range(n_ver):
+                        if v_off + 16 > p + rec_size:
+                            break
+                        vx, vy, r16, g16, b16, a16 = struct.unpack_from("<iiHHHH", data, v_off)
+                        vertices.append(
+                            (float(vx), float(vy), r16 >> 8, g16 >> 8, b16 >> 8, a16 >> 8)
+                        )
+                        v_off += 16
+                    primitives: list[tuple[int, ...]] = []
+                    prim_off = d + 28 + n_ver * 16
+                    if ul_mode in (0, 1):
+                        for _i in range(n_tri):
+                            if prim_off + 8 > p + rec_size:
+                                break
+                            ul, lr = struct.unpack_from("<II", data, prim_off)
+                            primitives.append((ul, lr))
+                            prim_off += 8
+                    elif ul_mode == 2:
+                        for _i in range(n_tri):
+                            if prim_off + 12 > p + rec_size:
+                                break
+                            v1, v2, v3 = struct.unpack_from("<III", data, prim_off)
+                            primitives.append((v1, v2, v3))
+                            prim_off += 12
+                    player.draw_gradient_fill(vertices, primitives, ul_mode)
             except Exception:
-                pass
+                logger.warning(
+                    "Failed to parse EMF record type %d at offset %d", rec_type, p, exc_info=True
+                )
 
             p += rec_size
 

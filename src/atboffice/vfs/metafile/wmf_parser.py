@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import struct
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +23,7 @@ from .constants import (
     WMF_RECORD_DIBSTRETCHBLT,
     WMF_RECORD_ELLIPSE,
     WMF_RECORD_EOF,
+    WMF_RECORD_EXCLUDECLIPRECT,
     WMF_RECORD_EXTTEXTOUT,
     WMF_RECORD_INTERSECTCLIPRECT,
     WMF_RECORD_LINETO,
@@ -56,6 +58,8 @@ from .state import GdiBrush, GdiFont, GdiPen, decode_gdi_text
 
 if TYPE_CHECKING:
     from .player import MetafilePlayer
+
+logger = logging.getLogger(__name__)
 
 
 class WMFParser:
@@ -220,6 +224,9 @@ class WMFParser:
                     player.draw_poly([[s.x, s.y], [float(lx), float(ly)]], closed=False)
                     s.x = float(lx)
                     s.y = float(ly)
+                elif fn == WMF_RECORD_EXCLUDECLIPRECT:
+                    bottom, right, top, left = struct.unpack_from("<hhhh", data, payload_off)
+                    player.exclude_clip_rect(left, top, right, bottom)
                 elif fn == WMF_RECORD_INTERSECTCLIPRECT:
                     bottom, right, top, left = struct.unpack_from("<hhhh", data, payload_off)
                     player.intersect_clip(left, top, right, bottom)
@@ -398,7 +405,9 @@ class WMFParser:
                         dst_y, dst_x = struct.unpack_from("<hh", data, payload_off + 12)
                         player.draw_blit(img, src_x, src_y, w, h, dst_x, dst_y, w, h, rop)
             except Exception:
-                pass
+                logger.warning(
+                    "Failed to parse WMF record 0x%04X at offset %d", fn, p, exc_info=True
+                )
 
             p += size
 
