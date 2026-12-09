@@ -236,7 +236,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),
                         "slideDesign",
                         "hideSlide",
-                        "summarySlide",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -276,9 +275,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "|",
                                 "promote",
                                 "demote",
-                                "moveParaUp",
-                                "moveParaDown",
-                                "expandAll",
                             )
                         ),
                         RibbonItemSpec(row=("alignLeft", "alignCenter", "alignRight")),
@@ -295,9 +291,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             drop=True,
                             menu_builder=_menu_from(window, "drawing", tooltip_src="自选图形"),
                         ),
-                        "selectObjects",
-                        "drawLine",
-                        "drawArrow",
                         "drawRect",
                         "drawOval",
                         "textBox",
@@ -319,7 +312,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="幻灯片",
-                    items=(RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),),
+                    items=(
+                        RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),
+                        "summarySlide",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="表格",
@@ -342,6 +338,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             drop=True,
                             menu_builder=_menu_from(window, "drawing", tooltip_src="自选图形"),
                         ),
+                        "drawLine",
+                        "drawArrow",
+                        "selectObjects",
                         RibbonItemSpec(cmd="draw_insertDiagram", size="large", label="图示"),
                         RibbonItemSpec(cmd="insertChart", size="large", label="图表"),
                     ),
@@ -507,6 +506,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         "view_grayscale",
                         "view_black_and_white",
                     ),
+                ),
+                RibbonGroupSpec(
+                    label="大纲",
+                    items=("moveParaUp", "moveParaDown", "expandAll"),
                 ),
                 RibbonGroupSpec(
                     label="窗口",

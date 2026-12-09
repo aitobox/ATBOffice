@@ -239,8 +239,6 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                         window, "formatting", cmd_id="bordersApply"
                                     ),
                                 ),
-                                "drawBorder",
-                                "eraseBorder",
                                 RibbonItemSpec(widget_factory=_fill_color_btn),
                                 RibbonItemSpec(widget_factory=_font_color_btn),
                             )
@@ -391,6 +389,10 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="排列",
                     items=("bringToFront", "sendToBack"),
+                ),
+                RibbonGroupSpec(
+                    label="边框",
+                    items=("drawBorder", "eraseBorder"),
                 ),
             ),
         ),
