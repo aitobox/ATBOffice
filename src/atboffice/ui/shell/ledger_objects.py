@@ -309,6 +309,9 @@ class LedgerObjectsMixin:
         act_format_obj = self.action_registry.get_action("formatObject")
         if act_format_obj:
             act_format_obj.setEnabled(obj is not None)
+        act_ungroup = self.action_registry.get_action("draw_ungroup")
+        if act_ungroup:
+            act_ungroup.setEnabled(obj is not None and bool(getattr(obj, "children", None)))
         if obj is None:
             ctx_kind = None
         elif is_chart:

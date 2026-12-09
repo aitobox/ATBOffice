@@ -355,10 +355,19 @@ def test_column_presets(quire) -> None:
 
 def test_object_commands_disabled_with_reason(quire) -> None:
     reg = quire.action_registry
-    for aid in OBJECT_COMMANDS:
-        if reg.has_action(aid) and reg.get_spec(aid).handler is None:
-            assert not reg.is_enabled(aid), aid
-            assert reg.get_spec(aid).disabled_reason
+    assert OBJECT_COMMANDS == ()
+    assert reg.has_command("selectObjects")
+    for dead_id in (
+        "draw_group",
+        "draw_ungroup",
+        "insertDiagram",
+        "insertExcel",
+        "permission",
+        "sendMail",
+        "rev_show_ink",
+    ):
+        act = reg.get_action(dead_id)
+        assert act is None or not act.isVisible(), dead_id
 
 
 # ---------------------------------------------------------------------------

@@ -372,7 +372,6 @@ def test_all_dropdown_and_split_actions_registered(qtbot) -> None:
         "draw_menu",
         "bringToFront",
         "sendToBack",
-        "draw_group",
         "draw_ungroup",
     ]
 
@@ -548,7 +547,7 @@ def test_inapplicable_actions_disabled(qtbot) -> None:
     win = LedgerWindow()
     qtbot.addWidget(win)
 
-    # Inapplicable items must be disabled
+    # Inapplicable items must be disabled; unimplemented draw_group is hidden/absent
     act_undo_empty = win.action_registry.get_action("undo_empty")
     act_redo_empty = win.action_registry.get_action("redo_empty")
     act_draw_group = win.action_registry.get_action("draw_group")
@@ -556,7 +555,7 @@ def test_inapplicable_actions_disabled(qtbot) -> None:
 
     assert act_undo_empty is not None and not act_undo_empty.isEnabled()
     assert act_redo_empty is not None and not act_redo_empty.isEnabled()
-    assert act_draw_group is not None and not act_draw_group.isEnabled()
+    assert act_draw_group is None or not act_draw_group.isVisible()
     assert act_draw_ungroup is not None and not act_draw_ungroup.isEnabled()
 
 

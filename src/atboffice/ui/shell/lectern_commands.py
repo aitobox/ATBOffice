@@ -52,7 +52,6 @@ CONTAINER_COMMANDS = (
     "diagram_style_menu",
 )
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
-RECORD_REASON = "录制旁白需要麦克风录音支持，将在后续版本提供"
 
 
 class TableBordersShadingDialog(QDialog):
@@ -1409,13 +1408,6 @@ class LecternCommands:
         for aid in PLACEHOLDER_COMMANDS:
             reg.register_whitelist_action(aid, kind="abstract", reason="empty-history placeholder")
             reg.set_enabled(aid, False)
-        spec = reg.get_spec("slideshow_record")
-        if spec is not None:
-            spec.disabled_reason = RECORD_REASON
-            reg.register_whitelist_action(
-                "slideshow_record", kind="abstract", reason="narration recording"
-            )
-            reg.set_enabled("slideshow_record", False)
 
 
 def bind_lectern_commands(window: LecternWindow) -> LecternCommands:

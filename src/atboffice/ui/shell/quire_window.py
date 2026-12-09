@@ -26,7 +26,6 @@ from atboffice.modules.writer.dialogs import (
     CaptionDialog,
     ChangeCaseDialog,
     CrossRefDialog,
-    CustomizeDialog,
     DateTimeDialog,
     DeleteCellsDialog,
     DocumentThemeDialog,
@@ -203,6 +202,17 @@ class QuireWindow(BaseOfficeWindow):
                 self.current_file_path = p.resolve()
                 self.update_window_title()
         else:
+            from atboffice.core.settings import get_app_settings
+
+            def_family, def_size = get_app_settings().get_default_font()
+            doc = self.writer_view.canvas_view.doc
+            if "r_pr" in doc.defaults and doc.defaults["r_pr"] is not None:
+                doc.defaults["r_pr"].font = def_family
+                doc.defaults["r_pr"].sz = float(def_size)
+            normal_style = doc.styles.get("Normal") if doc.styles else None
+            if normal_style is not None and normal_style.r_pr is not None:
+                normal_style.r_pr.font = def_family
+                normal_style.r_pr.sz = float(def_size)
             self.update_window_title()
 
         self.set_modified(False)
@@ -603,7 +613,6 @@ class QuireWindow(BaseOfficeWindow):
         # Cluster 3: Tools & Options
         self.action_registry.set_handler("autoCorrect", self.open_autocorrect_dialog)
         self.action_registry.set_handler("autocorrect", self.open_autocorrect_dialog)
-        self.action_registry.set_handler("customize", self.open_customize_dialog)
         self.action_registry.set_handler("options", self.open_quire_options_dialog)
         self.action_registry.set_handler("envelopes", self.open_envelopes_labels_dialog)
         self.action_registry.set_handler("letterWizard", self.open_letter_wizard_dialog)
@@ -1275,11 +1284,6 @@ class QuireWindow(BaseOfficeWindow):
         dlg = AutoCorrectDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_autocorrect(dlg.get_autocorrect_settings())
-        return dlg
-
-    def open_customize_dialog(self) -> CustomizeDialog:
-        dlg = CustomizeDialog(self)
-        dlg.exec()
         return dlg
 
     def open_quire_options_dialog(self) -> QuireOptionsDialog:
@@ -2263,8 +2267,12 @@ class QuireWindow(BaseOfficeWindow):
     def _on_nav_dock_visibility_changed(self, visible: bool) -> None:
         self._sync_toolbar_states()
 
-    def show_status_message(self, message: str, timeout: int = 2000) -> None:
+    def show_status_message(self, message: str, timeout: int | None = None) -> None:
         """Show message on status bar."""
+        if timeout is None:
+            from atboffice.core.settings import get_app_settings
+
+            timeout = get_app_settings().get_status_bar_timeout()
         sb = self.statusBar()
         if sb:
             sb.showMessage(message, timeout)
@@ -2628,6 +2636,34 @@ class QuireWindow(BaseOfficeWindow):
         if not pages:
             return
 
+        pr = printer.printRange()
+        if pr == QPrinter.PrintRange.PageRange:
+            f_p = max(1, printer.fromPage() or 1)
+            t_p = min(len(pages), printer.toPage() or len(pages))
+            selected_pages = pages[f_p - 1 : t_p] if f_p <= t_p else []
+        elif pr == QPrinter.PrintRange.CurrentPage:
+            p_idx = canvas.controller.pos_to_canvas(canvas.controller.pos)[0]
+            p_idx = max(0, min(len(pages) - 1, p_idx))
+            selected_pages = [pages[p_idx]]
+        elif pr == QPrinter.PrintRange.Selection:
+            sel = getattr(canvas.controller, "selection", None)
+            if sel is not None and not sel.is_collapsed:
+                start_pos, end_pos = sel.ordered_range(canvas.doc)
+                p0 = canvas.controller.pos_to_canvas(start_pos)[0]
+                p1 = canvas.controller.pos_to_canvas(end_pos)[0]
+                lo = max(0, min(len(pages) - 1, min(p0, p1)))
+                hi = max(0, min(len(pages) - 1, max(p0, p1)))
+                selected_pages = pages[lo : hi + 1]
+            else:
+                p_idx = canvas.controller.pos_to_canvas(canvas.controller.pos)[0]
+                p_idx = max(0, min(len(pages) - 1, p_idx))
+                selected_pages = [pages[p_idx]]
+        else:
+            selected_pages = pages
+
+        if not selected_pages:
+            return
+
         from atboffice.ui.printing.printer_setup import (
             begin_points_painter,
             configure_page,
@@ -2635,10 +2671,10 @@ class QuireWindow(BaseOfficeWindow):
         )
 
         # Each page keeps its section's own paper size and orientation, full page.
-        configure_page(printer, pages[0].width, pages[0].height)
+        configure_page(printer, selected_pages[0].width, selected_pages[0].height)
         painter = begin_points_painter(printer)
         try:
-            for p_idx, page in enumerate(pages):
+            for p_idx, page in enumerate(selected_pages):
                 if p_idx > 0:
                     new_page(printer, page.width, page.height)
                 canvas.render_page_to_painter(painter, page)

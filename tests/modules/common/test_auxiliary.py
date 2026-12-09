@@ -169,6 +169,53 @@ def test_scout_manager_singleton(qapp):
     scout1.hide()
 
 
+def test_scout_actions_help_dialog_getting_started_search_and_i18n(qtbot):
+    """Scout actions focus CommandSearchBox, open HelpDialog, and retranslate_ui."""
+    from atboffice.core.i18n import load_locale
+    from atboffice.ui.shell.quire_window import QuireWindow
+
+    win = QuireWindow()
+    qtbot.addWidget(win)
+    win.show()
+
+    # GettingStartedPane search query forwards to CommandSearchBox
+    win._on_task_pane_action("search:save")
+    assert win.command_search_box is not None
+    assert win.command_search_box.line_edit.text() == "save"
+
+    # BaseOfficeWindow.show_help opens HelpDialog (preserving BaseOfficeWindow.show_help identity)
+    win.show_help()
+    help_dlg = getattr(win, "_help_dialog", None)
+    assert help_dlg is not None and help_dlg.isVisible()
+    help_dlg.search_edit.setText("Alt+Q")
+    visible_items = [
+        help_dlg.topic_list.item(i).text()
+        for i in range(help_dlg.topic_list.count())
+        if not help_dlg.topic_list.item(i).isHidden()
+    ]
+    assert visible_items
+
+    # Scout opens help and localizes on locale_changed
+    scout = ScoutWidget()
+    qtbot.addWidget(scout)
+    scout.attach_registry(win.action_registry, host_window=win)
+    load_locale("en")
+    try:
+        assert scout.balloon.btn_help.text() == "Help"
+        assert scout.balloon.btn_search.text() == "Search commands"
+        scout._on_search_commands()
+        assert win.command_search_box.line_edit.selectedText() == "save"
+        help_dlg.close()
+        scout._on_open_help()
+        assert help_dlg.isVisible()
+    finally:
+        load_locale("zh-CN")
+        help_dlg.close()
+        scout.close()
+        win.set_modified(False)
+        win.close()
+
+
 # ============================================================================
 # 3. Release Updater Tests
 # ============================================================================

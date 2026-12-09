@@ -1,0 +1,440 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Shared Qt DrawingML fill, line, compound stroke, arrowhead and effect painter."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+)
+
+DASH_PATTERNS: dict[str, list[float] | None] = {
+    "solid": None,
+    "dot": [1.0, 2.0],
+    "dash": [4.0, 3.0],
+    "lgDash": [8.0, 3.0],
+    "dashDot": [4.0, 3.0, 1.0, 3.0],
+    "lgDashDot": [8.0, 3.0, 1.0, 3.0],
+    "lgDashDotDot": [8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+    "sysDash": [3.0, 1.0],
+    "sysDot": [1.0, 1.0],
+    "sysDashDot": [3.0, 1.0, 1.0, 1.0],
+    "sysDashDotDot": [3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+}
+
+_CAP_MAP: dict[str, Qt.PenCapStyle] = {
+    "flat": Qt.PenCapStyle.FlatCap,
+    "rnd": Qt.PenCapStyle.RoundCap,
+    "sq": Qt.PenCapStyle.SquareCap,
+}
+
+_JOIN_MAP: dict[str, Qt.PenJoinStyle] = {
+    "miter": Qt.PenJoinStyle.MiterJoin,
+    "round": Qt.PenJoinStyle.RoundJoin,
+    "bevel": Qt.PenJoinStyle.BevelJoin,
+}
+
+
+def dml_color(hex_color: str | None, alpha: float = 1.0) -> QColor:
+    """Resolve a hex/named color string + alpha into a ``QColor``."""
+    col = QColor(hex_color or "#000000")
+    if not col.isValid():
+        col = QColor("#000000")
+    col.setAlphaF(max(0.0, min(1.0, float(alpha))))
+    return col
+
+
+def build_gradient_brush(
+    stops: list[tuple[float, str, float]],
+    rect: QRectF,
+    angle: float = 90.0,
+    grad_type: str = "lin",
+    fill_to_rect: tuple[float, float, float, float] | None = None,
+) -> QBrush:
+    """Build a DrawingML linear, radial (``circle``), ``rect``, or ``shape`` gradient brush."""
+    if not stops or rect.width() <= 0 or rect.height() <= 0:
+        return QBrush(Qt.BrushStyle.NoBrush)
+
+    if grad_type in ("circle", "rect", "shape"):
+        if fill_to_rect is not None:
+            left, top, right, bottom = fill_to_rect
+            fx = (left + (1.0 - right)) * 0.5
+            fy = (top + (1.0 - bottom)) * 0.5
+        else:
+            fx, fy = (0.5, 0.5) if grad_type in ("circle", "shape") else (0.0, 0.0)
+        cx = rect.left() + rect.width() * fx
+        cy = rect.top() + rect.height() * fy
+        center = QPointF(cx, cy)
+        corners = (
+            rect.topLeft(),
+            rect.topRight(),
+            rect.bottomLeft(),
+            rect.bottomRight(),
+        )
+        radius = max(math.hypot(pt.x() - cx, pt.y() - cy) for pt in corners)
+        grad: QLinearGradient | QRadialGradient = QRadialGradient(center, max(1.0, radius))
+    else:
+        rad = math.radians(float(angle))
+        dx, dy = math.cos(rad), math.sin(rad)
+        half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2.0
+        c = rect.center()
+        grad = QLinearGradient(
+            QPointF(c.x() - dx * half, c.y() - dy * half),
+            QPointF(c.x() + dx * half, c.y() + dy * half),
+        )
+
+    for pos, col, alpha in sorted(stops, key=lambda s: s[0]):
+        grad.setColorAt(max(0.0, min(1.0, float(pos))), dml_color(col, alpha))
+    return QBrush(grad)
+
+
+def paint_dml_fill(
+    painter: QPainter,
+    path: QPainterPath,
+    rect: QRectF,
+    fill: Any,
+) -> None:
+    """Paint any ``DmlFill`` (solid, gradient, pattern, blip) clipped/filled into ``path``."""
+    kind = getattr(fill, "kind", "none") if fill is not None else "none"
+    if kind == "none":
+        return
+    if kind == "gradient" and getattr(fill, "stops", None):
+        brush = build_gradient_brush(
+            fill.stops,
+            rect,
+            angle=getattr(fill, "angle", 90.0),
+            grad_type=getattr(fill, "grad_type", "lin") or "lin",
+            fill_to_rect=getattr(fill, "fill_to_rect", None),
+        )
+        if brush.style() != Qt.BrushStyle.NoBrush:
+            painter.fillPath(path, brush)
+        return
+    if kind == "pattern":
+        from atboffice.modules.spreadsheet.dialogs.pattern_defs import create_pattern_brush
+
+        fg = dml_color(getattr(fill, "color", "#000000"), getattr(fill, "alpha", 1.0))
+        bg = dml_color(getattr(fill, "bg_color", "#FFFFFF"), getattr(fill, "bg_alpha", 1.0))
+        brush = create_pattern_brush(getattr(fill, "pattern", "pct50") or "pct50", fg, bg)
+        painter.fillPath(path, brush)
+        return
+    if kind == "blip":
+        raw = getattr(fill, "image_bytes", None)
+        if not raw:
+            return
+        pix = QPixmap()
+        if not pix.loadFromData(raw):
+            return
+        src_rect = getattr(fill, "src_rect", None)
+        if src_rect is not None:
+            left, top, right, bottom = src_rect
+            sx = round(left * pix.width())
+            sy = round(top * pix.height())
+            sw = max(1, round((1.0 - left - right) * pix.width()))
+            sh = max(1, round((1.0 - top - bottom) * pix.height()))
+            pix = pix.copy(sx, sy, sw, sh)
+        painter.save()
+        painter.setClipPath(path)
+        target = rect.toRect()
+        if getattr(fill, "blip_tile", False):
+            painter.drawTiledPixmap(target, pix)
+        else:
+            painter.drawPixmap(target, pix)
+        painter.restore()
+        return
+    col = dml_color(getattr(fill, "color", "#000000"), getattr(fill, "alpha", 1.0))
+    painter.fillPath(path, QBrush(col))
+
+
+def build_dml_pen(
+    color: QColor,
+    width_px: float,
+    *,
+    dash: str = "solid",
+    custom_dash: list[float] | None = None,
+    cap: str = "flat",
+    join: str = "miter",
+) -> QPen:
+    """Build a ``QPen`` honoring preset/custom dashes, cap, and join styles."""
+    pen = QPen(color, max(0.5, float(width_px)), Qt.PenStyle.SolidLine)
+    pen.setCapStyle(_CAP_MAP.get(cap or "flat", Qt.PenCapStyle.FlatCap))
+    pen.setJoinStyle(_JOIN_MAP.get(join or "miter", Qt.PenJoinStyle.MiterJoin))
+    if custom_dash:
+        pat = [
+            float(x)
+            for x in custom_dash
+            if isinstance(x, (int, float)) and math.isfinite(x) and x > 0.0
+        ]
+        if pat:
+            if len(pat) % 2 != 0:
+                pat.append(pat[-1])
+            pen.setDashPattern(pat)
+            return pen
+    if dash in DASH_PATTERNS:
+        pat = DASH_PATTERNS[dash]
+        if pat:
+            pen.setDashPattern(pat)
+    elif dash == "dash":
+        pen.setStyle(Qt.PenStyle.DashLine)
+    elif dash == "dot":
+        pen.setStyle(Qt.PenStyle.DotLine)
+    elif dash == "dashDot":
+        pen.setStyle(Qt.PenStyle.DashDotLine)
+    elif dash == "dashDotDot":
+        pen.setStyle(Qt.PenStyle.DashDotDotLine)
+    return pen
+
+
+def stroke_dml_path(
+    painter: QPainter,
+    path: QPainterPath,
+    pen: QPen,
+    cmpd: str = "sng",
+) -> None:
+    """Stroke ``path`` with ``pen`` and optional DrawingML compound style (``dbl``, ``tri`` ...)."""
+    if pen.style() == Qt.PenStyle.NoPen:
+        return
+    if not cmpd or cmpd == "sng":
+        painter.strokePath(path, pen)
+        return
+
+    w = max(2.0, pen.widthF())
+
+    def _stroked(stroke_w: float) -> QPainterPath:
+        stroker = QPainterPathStroker()
+        stroker.setWidth(stroke_w)
+        stroker.setCapStyle(pen.capStyle())
+        stroker.setJoinStyle(pen.joinStyle())
+        return stroker.createStroke(path)
+
+    if cmpd == "dbl":
+        outline = _stroked(w).subtracted(_stroked(w * 0.34))
+    elif cmpd == "thickThin":
+        outer = _stroked(w)
+        gap = _stroked(w * 0.62).subtracted(_stroked(w * 0.34))
+        outline = outer.subtracted(gap)
+    elif cmpd == "thinThick":
+        outer = _stroked(w)
+        gap = _stroked(w * 0.66).subtracted(_stroked(w * 0.38))
+        outline = outer.subtracted(gap)
+    elif cmpd == "tri":
+        outer = _stroked(w).subtracted(_stroked(w * 0.62))
+        inner = _stroked(w * 0.22)
+        outline = outer.united(inner)
+    else:
+        painter.strokePath(path, pen)
+        return
+
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(pen.color()))
+    painter.drawPath(outline)
+    painter.restore()
+
+
+def paint_dml_arrow_heads(
+    painter: QPainter,
+    path: QPainterPath,
+    pen: QPen,
+    head: dict[str, Any] | None,
+    tail: dict[str, Any] | None,
+) -> None:
+    """Paint DrawingML ``headEnd`` and ``tailEnd`` markers along ``path``."""
+    if path.isEmpty() or path.elementCount() < 2:
+        return
+    if pen.style() == Qt.PenStyle.NoPen:
+        return
+    lw = max(1.0, pen.widthF())
+    size_map = {"sm": 2.0, "med": 3.0, "lg": 5.0}
+    painter.save()
+    painter.setPen(QPen(pen.color(), lw))
+    painter.setBrush(QBrush(pen.color()))
+    for end, pct, toward in ((head, 0.0, 0.02), (tail, 1.0, 0.98)):
+        if not isinstance(end, dict) or end.get("type") in (None, "none"):
+            continue
+        tip = path.pointAtPercent(pct)
+        back = path.pointAtPercent(toward)
+        dx, dy = tip.x() - back.x(), tip.y() - back.y()
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            continue
+        ux, uy = dx / length, dy / length
+        alen = lw * size_map.get(str(end.get("len", "med")), 3.0) + 4.0
+        awid = lw * size_map.get(str(end.get("w", "med")), 3.0) / 2.0 + 2.5
+        base = QPointF(tip.x() - ux * alen, tip.y() - uy * alen)
+        left = QPointF(base.x() - uy * awid, base.y() + ux * awid)
+        right = QPointF(base.x() + uy * awid, base.y() - ux * awid)
+        kind = end.get("type")
+        marker = QPainterPath()
+        if kind == "oval":
+            marker.addEllipse(tip, awid, awid)
+        elif kind == "diamond":
+            marker.moveTo(tip)
+            marker.lineTo(left)
+            marker.lineTo(QPointF(tip.x() - ux * alen * 2.0, tip.y() - uy * alen * 2.0))
+            marker.lineTo(right)
+            marker.closeSubpath()
+        elif kind == "arrow":
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            marker.moveTo(left)
+            marker.lineTo(tip)
+            marker.lineTo(right)
+        else:  # triangle / stealth
+            notch = QPointF(tip.x() - ux * alen * 0.6, tip.y() - uy * alen * 0.6)
+            marker.moveTo(tip)
+            marker.lineTo(left)
+            if kind == "stealth":
+                marker.lineTo(notch)
+            marker.lineTo(right)
+            marker.closeSubpath()
+        painter.drawPath(marker)
+        painter.setBrush(QBrush(pen.color()))
+    painter.restore()
+
+
+def blur_qimage(img: QImage, radius_px: float) -> QImage:
+    """Apply a fast separable multi-pass box blur (headless-safe Gaussian approximation)."""
+    rad = max(0, int(round(radius_px)))
+    if rad <= 0 or img.isNull():
+        return img
+    # Downsample slightly for very large blurs to keep rendering fast and smooth
+    scale = 1
+    work = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    if rad > 4 and work.width() >= 16 and work.height() >= 16:
+        scale = 2
+        work = work.scaled(
+            max(1, work.width() // 2),
+            max(1, work.height() // 2),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        rad = max(1, rad // 2)
+
+    w, h = work.width(), work.height()
+    bpl = work.bytesPerLine()
+    raw = bytearray(bytes(work.constBits()))
+    k = rad * 2 + 1
+
+    for _ in range(2):
+        # Horizontal pass
+        tmp = bytearray(len(raw))
+        for y in range(h):
+            row_off = y * bpl
+            for c in range(4):
+                acc = 0
+                for dx in range(-rad, rad + 1):
+                    sx = max(0, min(w - 1, dx))
+                    acc += raw[row_off + sx * 4 + c]
+                for x in range(w):
+                    tmp[row_off + x * 4 + c] = acc // k
+                    x_out = max(0, x - rad)
+                    x_in = min(w - 1, x + rad + 1)
+                    acc += raw[row_off + x_in * 4 + c] - raw[row_off + x_out * 4 + c]
+        # Vertical pass
+        for x in range(w):
+            x_off = x * 4
+            for c in range(4):
+                acc = 0
+                for dy in range(-rad, rad + 1):
+                    sy = max(0, min(h - 1, dy))
+                    acc += tmp[sy * bpl + x_off + c]
+                for y in range(h):
+                    raw[y * bpl + x_off + c] = acc // k
+                    y_out = max(0, y - rad)
+                    y_in = min(h - 1, y + rad + 1)
+                    acc += tmp[y_in * bpl + x_off + c] - tmp[y_out * bpl + x_off + c]
+
+    out = QImage(bytes(raw), w, h, bpl, QImage.Format.Format_ARGB32_Premultiplied).copy()
+    if scale > 1:
+        out = out.scaled(
+            img.width(),
+            img.height(),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    return out
+
+
+def paint_blurred_path_effect(
+    painter: QPainter,
+    path: QPainterPath,
+    color: QColor,
+    blur_px: float,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    *,
+    is_open: bool = False,
+    pen_width_px: float = 1.0,
+    expand_px: float = 0.0,
+) -> None:
+    """Paint a blurred outer shadow or glow halo for ``path``."""
+    shifted = path.translated(offset_x, offset_y)
+    if blur_px <= 0.6 and expand_px <= 0.1:
+        painter.save()
+        if is_open:
+            painter.setPen(QPen(color, max(0.5, pen_width_px)))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(shifted)
+        else:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(color))
+            painter.drawPath(shifted)
+        painter.restore()
+        return
+
+    pad = math.ceil(blur_px * 2.0 + expand_px + pen_width_px + 4.0)
+    br = shifted.boundingRect()
+    if br.width() <= 0 and br.height() <= 0:
+        return
+    iw = max(4, int(math.ceil(br.width() + pad * 2)))
+    ih = max(4, int(math.ceil(br.height() + pad * 2)))
+    # Cap offscreen surface to avoid huge allocations on massive shapes
+    if iw > 1600 or ih > 1600:
+        painter.save()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(color))
+        painter.drawPath(shifted)
+        painter.restore()
+        return
+
+    img = QImage(iw, ih, QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    ip = QPainter(img)
+    ip.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    ip.translate(pad - br.left(), pad - br.top())
+    if expand_px > 0.1:
+        pen_glow = QPen(
+            color,
+            max(1.0, expand_px * 2.0),
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+        ip.setPen(pen_glow)
+        ip.setBrush(Qt.BrushStyle.NoBrush if is_open else QBrush(color))
+        ip.drawPath(shifted)
+    elif is_open:
+        ip.setPen(QPen(color, max(1.0, pen_width_px)))
+        ip.setBrush(Qt.BrushStyle.NoBrush)
+        ip.drawPath(shifted)
+    else:
+        ip.setPen(Qt.PenStyle.NoPen)
+        ip.setBrush(QBrush(color))
+        ip.drawPath(shifted)
+    ip.end()
+
+    blurred = blur_qimage(img, blur_px)
+    painter.drawImage(QPointF(br.left() - pad, br.top() - pad), blurred)

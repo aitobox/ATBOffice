@@ -296,8 +296,9 @@ class SuiteResearchPane(QWidget):
             else safe_tr("同义词库：英语")
         )
         self._add_section_header(header)
+        variant = "en_GB" if service == "thesaurusUK" else "en_US"
         try:
-            entry = self._engine.lookup(text)
+            entry = self._engine.lookup(text, variant=variant)
         except OSError as exc:
             logger.exception("Thesaurus lookup failed for %r", text)
             self._add_note(safe_tr("无法加载离线同义词库：{0}").format(exc))

@@ -20,6 +20,7 @@ from atboffice.modules.writer.io.docx_graphics import (
 from atboffice.modules.writer.io.docx_shapes import (
     is_vml_shape,
     load_theme_colors,
+    load_theme_fmt,
     parse_group,
     parse_vml_shape,
     parse_wsp,
@@ -597,19 +598,18 @@ def _pct_attr(value: str | None) -> float:
         return 0.0
 
 
-def _outer_shadow(container: ET.Element) -> dict[str, Any] | None:
+def _outer_shadow(
+    container: ET.Element, theme: dict[str, str] | None = None
+) -> dict[str, Any] | None:
     """The ``a:outerShdw`` drop shadow of a drawing, in points / degrees / alpha."""
+    from atboffice.drawing.dml import first_color
+
     for el in container.iter():
         if _local_tag_str(el.tag) != "outerShdw":
             continue
         attrs = _local_attrs(el)
-        color, alpha = "#000000", 1.0
-        for sub in el.iter():
-            name = _local_tag_str(sub.tag)
-            if name == "srgbClr" and sub.get("val"):
-                color = f"#{sub.get('val')}"
-            elif name == "alpha":
-                alpha = _pct_attr(sub.get("val")) or 1.0
+        res = first_color(el, theme or {})
+        color, alpha = res if res is not None else ("#000000", 1.0)
         try:
             return {
                 "blur": float(attrs.get("blurRad", 0) or 0) / 12700.0,
@@ -1115,6 +1115,7 @@ class DocxReader:
         self._fstack: list[dict[str, Any]] = []
         self._fid_seq: int = 0
         self.theme_colors: dict[str, str] = load_theme_colors(None)
+        self.theme_fmt: dict[str, list[ET.Element]] = load_theme_fmt(None)
         self.theme_fonts = ThemeFonts()
         self._settings_root: ET.Element | None = None
         self.doc = Document()
@@ -1261,6 +1262,7 @@ class DocxReader:
         except Exception:
             data = None
         self.theme_colors = load_theme_colors(data)
+        self.theme_fmt = load_theme_fmt(data)
         ea_lang = bidi_lang = ""
         self._settings_root = None
         settings_path = self._rel_target("settings") or "word/settings.xml"
@@ -3421,7 +3423,7 @@ class DocxReader:
             shape.float_pr = float_pr
             shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
             shape.raw_xml = raw_xml
-            shadow = _outer_shadow(container)
+            shadow = _outer_shadow(container, self.theme_colors)
             if shadow is not None and isinstance(shape, ShapeItem):
                 if not isinstance(shape.raw_data, dict):
                     shape.raw_data = {}
@@ -3497,7 +3499,7 @@ class DocxReader:
         extra: dict[str, Any] = {}
         if mode != "auto":
             extra["color_mode"] = mode
-        shadow = _outer_shadow(container)
+        shadow = _outer_shadow(container, self.theme_colors)
         if shadow is not None:
             extra["shadow"] = shadow
         if extra:
@@ -3551,7 +3553,13 @@ class DocxReader:
                 return self._parse_smartart_frame(content, width_pt, height_pt)
             if kind == "wsp":
                 return parse_wsp(
-                    content, width_pt, height_pt, self.theme_colors, self._collect_blocks
+                    content,
+                    width_pt,
+                    height_pt,
+                    self.theme_colors,
+                    self._collect_blocks,
+                    media_resolver=self._resolve_rel_bytes,
+                    theme_fmt=self.theme_fmt,
                 )
             if kind in ("wgp", "wpc"):
                 return parse_group(
@@ -3561,10 +3569,23 @@ class DocxReader:
                     self.theme_colors,
                     self._collect_blocks,
                     self._blip_part,
+                    media_resolver=self._resolve_rel_bytes,
+                    theme_fmt=self.theme_fmt,
                 )
         except Exception:
             return None
         return None
+
+    def _resolve_rel_bytes(self, r_id: str) -> bytes | None:
+        if self.pkg is None or not r_id:
+            return None
+        part = self._rel_part(r_id)
+        if not part or not self.pkg.has_part(part):
+            return None
+        try:
+            return self.pkg.read_part(part)
+        except Exception:
+            return None
 
     def _rel_part(self, r_id: str | None) -> str:
         """Package path of an internal relationship target of the current part ("" if none)."""

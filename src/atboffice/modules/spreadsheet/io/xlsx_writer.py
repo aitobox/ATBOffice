@@ -1766,11 +1766,19 @@ def _hex6(color: str | None, default: str) -> str:
     return clean[:6]
 
 
-def _drawing_fill_xml(obj: Any) -> str:
-    """spPr fill for a floating object (solid, none, gradient or pattern)."""
+def _drawing_fill_xml(obj: Any, image_rids: dict[int, str] | None = None) -> str:
+    """spPr fill for a floating object (solid, none, gradient, pattern or blip)."""
     fill_type = getattr(obj, "fill_type", "solid")
     if fill_type == "none":
         return "<a:noFill/>"
+    if fill_type == "blip" and image_rids and getattr(obj, "id", None) in image_rids:
+        rid = image_rids[obj.id]
+        tile_xml = (
+            "<a:tile/>"
+            if getattr(obj, "blip_tile", False)
+            else "<a:stretch><a:fillRect/></a:stretch>"
+        )
+        return f'<a:blipFill><a:blip xmlns:r="{NS_R}" r:embed="{rid}"/>{tile_xml}</a:blipFill>'
     stops = getattr(obj, "gradient_stops", None) or []
     if fill_type == "gradient" and stops:
         gs = "".join(
@@ -1779,14 +1787,32 @@ def _drawing_fill_xml(obj: Any) -> str:
             + "</a:srgbClr></a:gs>"
             for pos, col, alpha in stops
         )
-        ang = round(getattr(obj, "gradient_angle", 0.0) * 60000)
-        return f'<a:gradFill><a:gsLst>{gs}</a:gsLst><a:lin ang="{ang}"/></a:gradFill>'
+        gtype = getattr(obj, "gradient_type", "lin") or "lin"
+        if gtype == "lin":
+            ang = round(getattr(obj, "gradient_angle", 0.0) * 60000)
+            geom_part = f'<a:lin ang="{ang}"/>'
+        else:
+            ftr = getattr(obj, "gradient_fill_to_rect", None)
+            ftr_xml = ""
+            if ftr is not None:
+                ftr_xml = (
+                    f'<a:fillToRect l="{round(ftr[0] * 100000)}" t="{round(ftr[1] * 100000)}" '
+                    f'r="{round(ftr[2] * 100000)}" b="{round(ftr[3] * 100000)}"/>'
+                )
+            geom_part = f'<a:path path="{_xml_escape(gtype)}">{ftr_xml}</a:path>'
+        return f"<a:gradFill><a:gsLst>{gs}</a:gsLst>{geom_part}</a:gradFill>"
     if fill_type == "pattern":
         prst = _xml_escape(getattr(obj, "pattern", "") or "pct50")
+        fg_alpha = float(getattr(obj, "fill_alpha", 1.0) or 1.0)
+        bg_alpha = float(getattr(obj, "pattern_bg_alpha", 1.0) or 1.0)
+        fg_ax = f'<a:alpha val="{round(max(0.0, fg_alpha) * 100000)}"/>' if fg_alpha < 1.0 else ""
+        bg_ax = f'<a:alpha val="{round(max(0.0, bg_alpha) * 100000)}"/>' if bg_alpha < 1.0 else ""
+        fg_hex = _hex6(obj.fill_color, "000000")
+        bg_hex = _hex6(getattr(obj, "pattern_bg", ""), "FFFFFF")
         return (
             f'<a:pattFill prst="{prst}">'
-            f'<a:fgClr><a:srgbClr val="{_hex6(obj.fill_color, "000000")}"/></a:fgClr>'
-            f'<a:bgClr><a:srgbClr val="{_hex6(getattr(obj, "pattern_bg", ""), "FFFFFF")}"/>'
+            f'<a:fgClr><a:srgbClr val="{fg_hex}">{fg_ax}</a:srgbClr></a:fgClr>'
+            f'<a:bgClr><a:srgbClr val="{bg_hex}">{bg_ax}</a:srgbClr>'
             f"</a:bgClr></a:pattFill>"
         )
     alpha = float(getattr(obj, "fill_alpha", 1.0) or 0.0)
@@ -1839,20 +1865,81 @@ def _custom_geom_xml(custom: dict[str, Any]) -> str:
 
 
 def _drawing_line_xml(obj: Any) -> str:
-    """spPr outline for a floating object, including arrow ends."""
+    """spPr outline for a floating object, including dash, cap, join, cmpd and arrow ends."""
     if not getattr(obj, "line_visible", True):
         return "<a:ln><a:noFill/></a:ln>"
     lw_emu = int(max(0.5, getattr(obj, "line_width", 1.0)) * 12700)
-    ends = ""
-    for tag, attr in (("headEnd", "head_end"), ("tailEnd", "tail_end")):
-        end_type = getattr(obj, attr, "")
-        if end_type:
-            ends += f'<a:{tag} type="{_xml_escape(end_type)}"/>'
-    return (
-        f'<a:ln w="{lw_emu}">'
-        f'<a:solidFill><a:srgbClr val="{_hex6(obj.line_color, "385D8A")}"/></a:solidFill>'
-        f"{ends}</a:ln>"
-    )
+    attrs = [f'w="{lw_emu}"']
+    cap = getattr(obj, "line_cap", "flat")
+    if cap in ("flat", "rnd", "sq") and cap != "flat":
+        attrs.append(f'cap="{cap}"')
+    cmpd = getattr(obj, "line_cmpd", "sng")
+    if cmpd and cmpd != "sng":
+        attrs.append(f'cmpd="{_xml_escape(cmpd)}"')
+
+    l_alpha = float(getattr(obj, "line_alpha", 1.0) or 1.0)
+    alpha_xml = f'<a:alpha val="{round(max(0.0, l_alpha) * 100000)}"/>' if l_alpha < 1.0 else ""
+    l_hex = _hex6(obj.line_color, "385D8A")
+    inner = f'<a:solidFill><a:srgbClr val="{l_hex}">{alpha_xml}</a:srgbClr></a:solidFill>'
+
+    custom_dash = getattr(obj, "line_custom_dash", None)
+    dash = getattr(obj, "line_dash", "solid") or "solid"
+    if custom_dash:
+        ds_parts = []
+        for i in range(0, len(custom_dash), 2):
+            dv = round(float(custom_dash[i]) * 100000)
+            sp_raw = custom_dash[i + 1] if i + 1 < len(custom_dash) else custom_dash[i]
+            ds_parts.append(f'<a:ds d="{dv}" sp="{round(float(sp_raw) * 100000)}"/>')
+        inner += f"<a:custDash>{''.join(ds_parts)}</a:custDash>"
+    elif dash != "solid":
+        inner += f'<a:prstDash val="{_xml_escape(dash)}"/>'
+
+    join = getattr(obj, "line_join", "miter")
+    if join in ("round", "bevel"):
+        inner += f"<a:{join}/>"
+
+    for tag, attr, spec_attr in (
+        ("headEnd", "head_end", "head_end_spec"),
+        ("tailEnd", "tail_end", "tail_end_spec"),
+    ):
+        spec = getattr(obj, spec_attr, None)
+        end_type = (spec.get("type") if isinstance(spec, dict) else None) or getattr(obj, attr, "")
+        if end_type and end_type != "none":
+            e_attrs = f'type="{_xml_escape(end_type)}"'
+            if isinstance(spec, dict):
+                for key in ("w", "len"):
+                    if spec.get(key):
+                        e_attrs += f' {key}="{_xml_escape(str(spec[key]))}"'
+            inner += f"<a:{tag} {e_attrs}/>"
+
+    return f"<a:ln {' '.join(attrs)}>{inner}</a:ln>"
+
+
+def _drawing_effects_xml(obj: Any) -> str:
+    """spPr ``a:effectLst`` for outer shadow and glow."""
+    sh = getattr(obj, "shadow", None)
+    gl = getattr(obj, "glow", None)
+    if not isinstance(sh, dict) and not isinstance(gl, dict):
+        return ""
+    parts: list[str] = []
+    if isinstance(gl, dict):
+        rad = round(float(gl.get("rad", 4.0)) * 12700)
+        ga = float(gl.get("alpha", 0.6))
+        g_ax = f'<a:alpha val="{round(max(0.0, ga) * 100000)}"/>' if ga < 1.0 else ""
+        g_hex = _hex6(gl.get("color"), "FFC000")
+        parts.append(f'<a:glow rad="{rad}"><a:srgbClr val="{g_hex}">{g_ax}</a:srgbClr></a:glow>')
+    if isinstance(sh, dict):
+        blur = round(float(sh.get("blur", 0.0)) * 12700)
+        dist = round(float(sh.get("dist", 0.0)) * 12700)
+        ang = round((float(sh.get("angle", 45.0)) % 360) * 60000)
+        sa = float(sh.get("alpha", 0.35))
+        s_ax = f'<a:alpha val="{round(max(0.0, sa) * 100000)}"/>' if sa < 1.0 else ""
+        parts.append(
+            f'<a:outerShdw blurRad="{blur}" dist="{dist}" dir="{ang}" algn="tl" rotWithShape="0">'
+            f'<a:srgbClr val="{_hex6(sh.get("color"), "000000")}">{s_ax}</a:srgbClr>'
+            f"</a:outerShdw>"
+        )
+    return f"<a:effectLst>{''.join(parts)}</a:effectLst>"
 
 
 def _drawing_geom_xml(obj: Any, geom_map: dict[str, str]) -> str:
@@ -2006,7 +2093,8 @@ def _object_xml(
         f"{nv_sp_pr}"
         f"<xdr:spPr>{xfrm or _flip_xfrm(obj)}"
         f"{_drawing_geom_xml(obj, geom_map)}"
-        f"{_drawing_fill_xml(obj)}{_drawing_line_xml(obj)}"
+        f"{_drawing_fill_xml(obj, image_rids)}{_drawing_line_xml(obj)}"
+        f"{_drawing_effects_xml(obj)}"
         f"</xdr:spPr>"
         f"{tx_body}"
         f"</xdr:sp>"
@@ -3056,7 +3144,9 @@ def write_xlsx(
             drawing_rels: list[tuple[str, str, str, str]] = []
             used_drawing_rids: set[str] = set()
             for obj in _iter_drawings(sheet.drawings):
-                if obj.kind == "image" and getattr(obj, "image_data", None):
+                if (obj.kind == "image" or getattr(obj, "fill_type", "") == "blip") and getattr(
+                    obj, "image_data", None
+                ):
                     mime = getattr(obj, "image_mime", "image/png")
                     ext = "jpg" if ("jpeg" in mime or "jpg" in mime) else "png"
                     media_part = _unique_part(f"xl/media/image{{}}.{ext}", used_parts)

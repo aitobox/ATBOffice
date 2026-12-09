@@ -5,13 +5,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainterPath
 
 from .constants import CHARSET_ENCODINGS
+
+logger = logging.getLogger(__name__)
 
 
 def gdi_color_to_qcolor(cr: int, alpha: int = 255) -> QColor:
@@ -42,6 +45,9 @@ def decode_gdi_text(raw_bytes: bytes, charset: int = 0, face: str = "") -> str:
     try:
         return raw_bytes.decode(enc, errors="replace")
     except Exception:
+        logger.warning(
+            "Failed to decode GDI text with encoding=%s; falling back to latin1", enc, exc_info=True
+        )
         return raw_bytes.decode("latin1", errors="replace")
 
 
@@ -93,7 +99,7 @@ class GdiState:
     map_mode: int = 1  # MM_TEXT
     # [m11, m12, m21, m22, dx, dy]
     xf: list[float] = field(default_factory=lambda: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
-    clip: list[float] | None = None  # [l, t, r, b]
+    clip: QPainterPath | None = None
     palette: list[list[int]] | None = None
 
     def clone(self) -> GdiState:
@@ -115,6 +121,6 @@ class GdiState:
             ve=list(self.ve) if self.ve is not None else None,
             map_mode=self.map_mode,
             xf=list(self.xf),
-            clip=list(self.clip) if self.clip is not None else None,
+            clip=QPainterPath(self.clip) if self.clip is not None else None,
             palette=[list(p) for p in self.palette] if self.palette is not None else None,
         )

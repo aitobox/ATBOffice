@@ -507,6 +507,8 @@ class SheetDataModel:
     def __init__(self, name: str = "Sheet1") -> None:
         self.name = name
         self.cells: dict[tuple[int, int], CellData] = {}
+        self.default_font_family: str = "Arial"
+        self.default_font_size: int = 10
         self.geometry = SheetGeometry()
         self.merges: list[tuple[int, int, int, int]] = []
         self.auto_filter: Any | None = None
@@ -632,7 +634,10 @@ class SheetDataModel:
         """Apply style modifications in delta to cell (r, c)."""
         cell = self.get_cell(r, c)
         if cell is None:
-            cell = CellData()
+            cell = CellData(
+                font_family=self.default_font_family,
+                font_size=self.default_font_size,
+            )
             self.set_cell(r, c, cell)
 
         if delta.format_code is not None:
@@ -735,7 +740,10 @@ class SheetDataModel:
         """Return the cell at (r, c), creating and storing an empty one if absent."""
         cell = self.cells.get((r, c))
         if cell is None:
-            cell = CellData()
+            cell = CellData(
+                font_family=self.default_font_family,
+                font_size=self.default_font_size,
+            )
             self.cells[(r, c)] = cell
             self.dirty = True
         return cell
@@ -748,7 +756,11 @@ class SheetDataModel:
         self.dirty = True
         cell = self.cells.get((r, c))
         if cell is None:
-            cell = CellData(value=value)
+            cell = CellData(
+                value=value,
+                font_family=self.default_font_family,
+                font_size=self.default_font_size,
+            )
             self.cells[(r, c)] = cell
         else:
             cell.value = value

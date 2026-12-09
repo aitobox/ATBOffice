@@ -9,7 +9,6 @@ import re
 from typing import Any
 
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -94,10 +93,6 @@ class SpellingGrammarDialog(QDialog):
 
         self.lbl_lang = QLabel(safe_tr("词典语言: 英语 (美国)"), self)
         left_layout.addWidget(self.lbl_lang)
-
-        self.chk_grammar = QCheckBox(safe_tr("检查语法(&G)"), self)
-        self.chk_grammar.setChecked(True)
-        left_layout.addWidget(self.chk_grammar)
 
         main_layout.addLayout(left_layout, stretch=1)
 
@@ -335,7 +330,6 @@ class SpellingGrammarDialog(QDialog):
         self.lbl_status.setText(safe_tr("不在词典中:"))
         self.lbl_sugg.setText(safe_tr("建议(&N):"))
         self.lbl_lang.setText(safe_tr("词典语言: 英语 (美国)"))
-        self.chk_grammar.setText(safe_tr("检查语法(&G)"))
         self.btn_ignore_once.setText(safe_tr("忽略一次(&I)"))
         self.btn_ignore_all.setText(safe_tr("全部忽略(&G)"))
         self.btn_add_dict.setText(safe_tr("添加到词典(&A)"))

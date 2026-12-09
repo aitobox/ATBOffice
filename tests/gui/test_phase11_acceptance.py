@@ -272,6 +272,9 @@ def test_no_visible_command_falls_back_to_not_wired_toast(qapp, guarded, index):
         )
         if not handled and not spec.disabled_reason and aid not in reg._whitelist_actions:
             unwired.append(aid)
+        if not handled and spec.disabled_reason and not (spec.is_drop or spec.is_split):
+            if aid not in ("undo_empty", "redo_empty"):
+                unwired.append(aid)
     assert unwired == []
     win.close()
 

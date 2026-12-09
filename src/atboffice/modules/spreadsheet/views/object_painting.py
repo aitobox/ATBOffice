@@ -3,9 +3,9 @@
 
 """Painting helpers for imported DrawingML floating objects on the worksheet.
 
-Covers preset/custom geometry, gradient and pattern fills, line ends, group
-children and aspect-locked pictures. Objects created in Ledger without a
-``geometry`` keep using the simple painter in ``object_layer``.
+Covers preset/custom geometry, linear/radial/path gradients, 54 ECMA-376 patterns,
+blip fills, compound/dashed/capped lines, line ends, shadows/glows, group
+children and aspect-locked pictures.
 """
 
 from __future__ import annotations
@@ -13,73 +13,35 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QRect, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
     QPixmap,
-    QPolygonF,
 )
 
+from atboffice.drawing.dml import DmlFill
+from atboffice.drawing.dml_painter import (
+    build_dml_pen,
+    build_gradient_brush,
+    dml_color,
+    paint_blurred_path_effect,
+    paint_dml_arrow_heads,
+    paint_dml_fill,
+    stroke_dml_path,
+)
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
     flip_transform,
 )
+from atboffice.modules.spreadsheet.dialogs.pattern_defs import create_pattern_brush
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.object_layer import FloatingObject
-
-OPEN_GEOMETRIES = frozenset(
-    {
-        "line",
-        "straightConnector1",
-        "bentConnector2",
-        "bentConnector3",
-        "bentConnector4",
-        "bentConnector5",
-        "curvedConnector2",
-        "curvedConnector3",
-        "arc",
-    }
-)
-
-_PATTERN_STYLES: dict[str, Qt.BrushStyle] = {
-    "pct5": Qt.BrushStyle.Dense7Pattern,
-    "pct10": Qt.BrushStyle.Dense7Pattern,
-    "pct20": Qt.BrushStyle.Dense6Pattern,
-    "pct25": Qt.BrushStyle.Dense6Pattern,
-    "pct30": Qt.BrushStyle.Dense5Pattern,
-    "pct40": Qt.BrushStyle.Dense5Pattern,
-    "pct50": Qt.BrushStyle.Dense4Pattern,
-    "pct60": Qt.BrushStyle.Dense3Pattern,
-    "pct70": Qt.BrushStyle.Dense3Pattern,
-    "pct75": Qt.BrushStyle.Dense2Pattern,
-    "pct80": Qt.BrushStyle.Dense2Pattern,
-    "pct90": Qt.BrushStyle.Dense1Pattern,
-    "horz": Qt.BrushStyle.HorPattern,
-    "ltHorz": Qt.BrushStyle.HorPattern,
-    "dkHorz": Qt.BrushStyle.HorPattern,
-    "vert": Qt.BrushStyle.VerPattern,
-    "ltVert": Qt.BrushStyle.VerPattern,
-    "dkVert": Qt.BrushStyle.VerPattern,
-    "cross": Qt.BrushStyle.CrossPattern,
-    "smGrid": Qt.BrushStyle.CrossPattern,
-    "lgGrid": Qt.BrushStyle.CrossPattern,
-    "upDiag": Qt.BrushStyle.BDiagPattern,
-    "ltUpDiag": Qt.BrushStyle.BDiagPattern,
-    "dkUpDiag": Qt.BrushStyle.BDiagPattern,
-    "wdUpDiag": Qt.BrushStyle.BDiagPattern,
-    "dnDiag": Qt.BrushStyle.FDiagPattern,
-    "ltDnDiag": Qt.BrushStyle.FDiagPattern,
-    "dkDnDiag": Qt.BrushStyle.FDiagPattern,
-    "wdDnDiag": Qt.BrushStyle.FDiagPattern,
-    "diagCross": Qt.BrushStyle.DiagCrossPattern,
-    "openDmnd": Qt.BrushStyle.DiagCrossPattern,
-}
 
 
 def child_rect(parent: QRect, frac: tuple[float, float, float, float] | None) -> QRect:
@@ -106,11 +68,24 @@ def fit_aspect_rect(rect: QRect, src_w: int, src_h: int) -> QRect:
 
 
 def _color(hex_color: str, alpha: float) -> QColor:
-    col = QColor(hex_color)
-    if not col.isValid():
-        col = QColor("#000000")
-    col.setAlphaF(max(0.0, min(1.0, alpha)))
-    return col
+    return dml_color(hex_color, alpha)
+
+
+def _obj_to_dml_fill(obj: FloatingObject) -> DmlFill:
+    return DmlFill(
+        kind=getattr(obj, "fill_type", "solid") or "solid",
+        color=getattr(obj, "fill_color", "#4F81BD") or "#4F81BD",
+        alpha=float(getattr(obj, "fill_alpha", 1.0)),
+        stops=list(getattr(obj, "gradient_stops", None) or []),
+        angle=float(getattr(obj, "gradient_angle", 0.0)),
+        grad_type=getattr(obj, "gradient_type", "lin") or "lin",
+        fill_to_rect=getattr(obj, "gradient_fill_to_rect", None),
+        pattern=getattr(obj, "pattern", "") or "",
+        bg_color=getattr(obj, "pattern_bg", "#FFFFFF") or "#FFFFFF",
+        bg_alpha=float(getattr(obj, "pattern_bg_alpha", 1.0)),
+        image_bytes=getattr(obj, "image_data", None),
+        blip_tile=bool(getattr(obj, "blip_tile", False)),
+    )
 
 
 def fill_brush(obj: FloatingObject, rect: QRectF) -> QBrush:
@@ -118,22 +93,17 @@ def fill_brush(obj: FloatingObject, rect: QRectF) -> QBrush:
     if obj.fill_type == "none":
         return QBrush(Qt.BrushStyle.NoBrush)
     if obj.fill_type == "gradient" and obj.gradient_stops:
-        # DrawingML a:lin ang: clockwise from +x in y-down space; the gradient
-        # line spans the rect's projection on that direction.
-        rad = math.radians(obj.gradient_angle)
-        dx, dy = math.cos(rad), math.sin(rad)
-        half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2.0
-        c = rect.center()
-        grad = QLinearGradient(
-            QPointF(c.x() - dx * half, c.y() - dy * half),
-            QPointF(c.x() + dx * half, c.y() + dy * half),
+        return build_gradient_brush(
+            obj.gradient_stops,
+            rect,
+            angle=obj.gradient_angle,
+            grad_type=getattr(obj, "gradient_type", "lin") or "lin",
+            fill_to_rect=getattr(obj, "gradient_fill_to_rect", None),
         )
-        for pos, col, alpha in obj.gradient_stops:
-            grad.setColorAt(max(0.0, min(1.0, pos)), _color(col, alpha))
-        return QBrush(grad)
     if obj.fill_type == "pattern":
-        style = _PATTERN_STYLES.get(obj.pattern, Qt.BrushStyle.Dense4Pattern)
-        return QBrush(_color(obj.fill_color, obj.fill_alpha), style)
+        fg = _color(obj.fill_color, obj.fill_alpha)
+        bg = _color(obj.pattern_bg, getattr(obj, "pattern_bg_alpha", 1.0))
+        return create_pattern_brush(obj.pattern or "pct50", fg, bg)
     return QBrush(_color(obj.fill_color, obj.fill_alpha))
 
 
@@ -146,51 +116,69 @@ def shape_path(obj: FloatingObject, rect: QRect) -> QPainterPath:
     return path.translated(float(rect.x()), float(rect.y()))
 
 
-def _arrow_head(painter: QPainter, tip: QPointF, origin: QPointF, size: float) -> None:
-    ang = math.atan2(tip.y() - origin.y(), tip.x() - origin.x())
-    spread = math.radians(25)
-    p1 = QPointF(tip.x() - size * math.cos(ang - spread), tip.y() - size * math.sin(ang - spread))
-    p2 = QPointF(tip.x() - size * math.cos(ang + spread), tip.y() - size * math.sin(ang + spread))
-    painter.save()
-    painter.setBrush(QBrush(painter.pen().color()))
-    painter.drawPolygon(QPolygonF([tip, p1, p2]))
-    painter.restore()
-
-
-def _path_end_segment(path: QPainterPath, at_start: bool) -> tuple[QPointF, QPointF] | None:
-    n = path.elementCount()
-    if n < 2:
-        return None
-    if at_start:
-        a, b = path.elementAt(0), path.elementAt(1)
-    else:
-        a, b = path.elementAt(n - 2), path.elementAt(n - 1)
-        a, b = b, a
-    return QPointF(a.x, a.y), QPointF(b.x, b.y)
-
-
 def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
-    """Paint a preset or custom geometry shape with its fill, outline and line ends."""
+    """Paint a preset or custom geometry shape with its fill, outline, effects and line ends."""
     path = shape_path(obj, rect)
     is_open = obj.geometry in OPEN_GEOMETRIES or obj.kind == "line"
     painter.save()
-    if obj.fill_type == "pattern" and not is_open:
-        painter.fillPath(path, QBrush(_color(obj.pattern_bg, obj.fill_alpha)))
-    no_brush = QBrush(Qt.BrushStyle.NoBrush)
-    painter.setBrush(no_brush if is_open else fill_brush(obj, path.boundingRect()))
+
+    pen = (
+        build_dml_pen(
+            _color(obj.line_color, getattr(obj, "line_alpha", 1.0)),
+            max(0.5, obj.line_width),
+            dash=getattr(obj, "line_dash", "solid") or "solid",
+            custom_dash=getattr(obj, "line_custom_dash", None),
+            cap=getattr(obj, "line_cap", "flat") or "flat",
+            join=getattr(obj, "line_join", "miter") or "miter",
+        )
+        if obj.line_visible
+        else QPen(Qt.PenStyle.NoPen)
+    )
+
+    shadow = getattr(obj, "shadow", None)
+    if isinstance(shadow, dict):
+        ang = math.radians(float(shadow.get("angle", 45.0)))
+        dist = float(shadow.get("dist", 0.0))
+        blur = float(shadow.get("blur", 0.0))
+        scol = _color(str(shadow.get("color", "#000000")), float(shadow.get("alpha", 0.35)))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            scol,
+            blur,
+            offset_x=dist * math.cos(ang),
+            offset_y=dist * math.sin(ang),
+            is_open=is_open,
+            pen_width_px=pen.widthF() if obj.line_visible else 1.0,
+        )
+
+    glow = getattr(obj, "glow", None)
+    if isinstance(glow, dict):
+        grad = float(glow.get("rad", 4.0))
+        gcol = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            gcol,
+            grad,
+            is_open=is_open,
+            pen_width_px=pen.widthF() if obj.line_visible else 1.0,
+            expand_px=max(1.0, grad * 0.5),
+        )
+
+    if not is_open:
+        paint_dml_fill(painter, path, QRectF(rect), _obj_to_dml_fill(obj))
+
     if obj.line_visible:
-        painter.setPen(QPen(QColor(obj.line_color), max(0.5, obj.line_width)))
-    else:
-        painter.setPen(Qt.PenStyle.NoPen)
-    painter.drawPath(path)
-    if obj.line_visible:
-        size = max(6.0, obj.line_width * 3.0)
-        for end_type, at_start in ((obj.head_end, True), (obj.tail_end, False)):
-            if not end_type:
-                continue
-            seg = _path_end_segment(path, at_start)
-            if seg is not None:
-                _arrow_head(painter, seg[0], seg[1], size)
+        stroke_dml_path(painter, path, pen, cmpd=getattr(obj, "line_cmpd", "sng") or "sng")
+        head = getattr(obj, "head_end_spec", None) or (
+            {"type": obj.head_end, "w": "med", "len": "med"} if obj.head_end else None
+        )
+        tail = getattr(obj, "tail_end_spec", None) or (
+            {"type": obj.tail_end, "w": "med", "len": "med"} if obj.tail_end else None
+        )
+        paint_dml_arrow_heads(painter, path, pen, head, tail)
+
     painter.restore()
 
 

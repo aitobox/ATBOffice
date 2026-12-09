@@ -4,24 +4,25 @@
 """Qt-free DrawingML shape style resolution shared by the document readers.
 
 Turns a shape's ``spPr`` and its ``style`` references (``a:lnRef``, ``a:fillRef``,
-``a:fontRef``) into plain values: preset or custom geometry, a :class:`DmlFill`
-and a :class:`DmlLine`. Painting is done with
-``geometry_helper.create_shape_path`` by each application.
+``a:effectRef``, ``a:fontRef``) into plain values: preset or custom geometry,
+a :class:`DmlFill`, a :class:`DmlLine`, and a :class:`DmlEffect`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from atboffice.drawing.dml import (
     DmlFill,
+    MediaResolver,
     child,
     first_color,
     local_name,
     parse_cust_geom,
     parse_fill,
+    parse_fill_element,
 )
 from atboffice.vfs import etree as ET
 
@@ -36,12 +37,12 @@ _DASHES = {
     "sysDot": "dot",
     "dash": "dash",
     "sysDash": "dash",
-    "lgDash": "dash",
+    "lgDash": "lgDash",
     "dashDot": "dashDot",
-    "sysDashDot": "dashDot",
-    "lgDashDot": "dashDot",
-    "lgDashDotDot": "dashDotDot",
-    "sysDashDotDot": "dashDotDot",
+    "sysDashDot": "sysDashDot",
+    "lgDashDot": "lgDashDot",
+    "lgDashDotDot": "lgDashDotDot",
+    "sysDashDotDot": "sysDashDotDot",
 }
 
 
@@ -53,9 +54,22 @@ class DmlLine:
     color: str = "#000000"
     alpha: float = 1.0
     width: float = 0.75  # points
-    dash: str = "solid"  # solid, dot, dash, dashDot, dashDotDot
+    dash: str = "solid"  # solid, dot, dash, lgDash, dashDot, lgDashDot, lgDashDotDot, custom, ...
+    custom_dash: list[float] | None = None
+    cap: str = "flat"  # flat, rnd, sq
+    join: str = "miter"  # miter, round, bevel
+    cmpd: str = "sng"  # sng, dbl, thickThin, thinThick, tri
     head: dict[str, str] | None = None  # a:headEnd {"type", "w", "len"}; None = no arrow
     tail: dict[str, str] | None = None  # a:tailEnd
+
+
+@dataclass
+class DmlEffect:
+    """Resolved DrawingML ``a:effectLst`` effects (shadows and glow)."""
+
+    outer_shadow: dict[str, Any] | None = None
+    inner_shadow: dict[str, Any] | None = None
+    glow: dict[str, Any] | None = None
 
 
 def style_ref(style: ET.Element | None, name: str) -> tuple[int, ET.Element | None]:
@@ -90,7 +104,17 @@ def parse_shape_geometry(
                 except ValueError:
                     continue
     elif cust is not None:
-        custom = parse_cust_geom(cust)
+        xf = child(sp_pr, "xfrm")
+        ext = child(xf, "ext")
+        w_emu = 0.0
+        h_emu = 0.0
+        if ext is not None:
+            try:
+                w_emu = float(ext.get("cx", "0") or "0")
+                h_emu = float(ext.get("cy", "0") or "0")
+            except ValueError:
+                w_emu = h_emu = 0.0
+        custom = parse_cust_geom(cust, w_emu=w_emu, h_emu=h_emu)
         geom = "custom" if custom else "rect"
     return geom, adj, custom
 
@@ -100,24 +124,102 @@ def resolve_shape_fill(
     style: ET.Element | None,
     theme: Mapping[str, str],
     group_fill: DmlFill | None = None,
+    media_resolver: MediaResolver | None = None,
+    theme_fmt: Mapping[str, Sequence[ET.Element]] | None = None,
 ) -> DmlFill:
-    """Explicit ``spPr`` fill, else the style's ``fillRef`` (idx 0 = none); never ``None``."""
-    fill = parse_fill(sp_pr, theme, group_fill)
+    """Explicit ``spPr`` fill, else ``fillRef`` + theme ``fillStyleLst``/``bgFillStyleLst``."""
+    fill = parse_fill(sp_pr, theme, group_fill, media_resolver=media_resolver)
     if fill is not None:
         return fill
     idx, ref = style_ref(style, "fillRef")
-    res = first_color(ref, theme) if idx > 0 else None
-    if res is None:
+    ph_res = first_color(ref, theme) if idx > 0 else None
+    if idx <= 0 or ph_res is None:
         return DmlFill(kind="none")
-    return DmlFill(kind="solid", color=res[0], alpha=res[1])
+    if theme_fmt:
+        th_el: ET.Element | None = None
+        if idx >= 1001:
+            bg_fills = theme_fmt.get("bgFills") or ()
+            if idx - 1001 < len(bg_fills):
+                th_el = bg_fills[idx - 1001]
+        else:
+            fills = theme_fmt.get("fills") or ()
+            if idx - 1 < len(fills):
+                th_el = fills[idx - 1]
+        if th_el is not None:
+            parsed = parse_fill_element(
+                th_el, theme, group_fill=group_fill, ph_color=ph_res, media_resolver=media_resolver
+            )
+            if parsed is not None:
+                return parsed
+    return DmlFill(kind="solid", color=ph_res[0], alpha=ph_res[1])
+
+
+def _apply_ln_element(
+    line: DmlLine,
+    ln: ET.Element,
+    theme: Mapping[str, str],
+    ph_color: tuple[str, float] | None = None,
+) -> None:
+    try:
+        w = int(ln.get("w", "0") or "0")
+    except ValueError:
+        w = 0
+    if w > 0:
+        line.width = w / EMU_PER_PT
+    cap = ln.get("cap")
+    if cap in ("flat", "rnd", "sq"):
+        line.cap = cap
+    cmpd = ln.get("cmpd")
+    if cmpd in ("sng", "dbl", "thickThin", "thinThick", "tri"):
+        line.cmpd = cmpd
+
+    for c in ln:
+        name = local_name(c.tag)
+        if name == "noFill":
+            line.visible = False
+        elif name in ("solidFill", "gradFill"):
+            if name == "gradFill":
+                gs = child(child(c, "gsLst"), "gs")
+                res = first_color(gs, theme, ph_color)
+            else:
+                res = first_color(c, theme, ph_color)
+            if res is not None:
+                line.color, line.alpha, line.visible = res[0], res[1], True
+        elif name == "prstDash":
+            line.dash = _DASHES.get(c.get("val", "solid"), "solid")
+        elif name == "custDash":
+            dashes: list[float] = []
+            for ds in c:
+                if local_name(ds.tag) != "ds":
+                    continue
+                try:
+                    d_val = float(ds.get("d", "0")) / 100000.0
+                    sp_val = float(ds.get("sp", "0")) / 100000.0
+                except ValueError:
+                    continue
+                if d_val > 0 or sp_val > 0:
+                    dashes.extend([max(0.5, d_val), max(0.5, sp_val)])
+            if dashes:
+                line.custom_dash = dashes
+                line.dash = "custom"
+        elif name in ("round", "bevel", "miter"):
+            line.join = name
+        elif name in ("headEnd", "tailEnd") and c.get("type", "none") != "none":
+            end = {
+                "type": c.get("type", "triangle"),
+                "w": c.get("w", "med"),
+                "len": c.get("len", "med"),
+            }
+            setattr(line, "head" if name == "headEnd" else "tail", end)
 
 
 def resolve_shape_line(
     sp_pr: ET.Element | None,
     style: ET.Element | None,
     theme: Mapping[str, str],
+    theme_fmt: Mapping[str, Sequence[ET.Element]] | None = None,
 ) -> DmlLine:
-    """Outline from ``a:ln`` with ``lnRef`` fallback; no line when neither gives one."""
+    """Outline from ``a:ln`` with ``lnRef`` + ``lnStyleLst`` fallback."""
     idx, ref = style_ref(style, "lnRef")
     ref_color = first_color(ref, theme) if idx > 0 else None
     line = DmlLine(
@@ -126,37 +228,82 @@ def resolve_shape_line(
         alpha=ref_color[1] if ref_color else 1.0,
         width=THEME_LINE_WIDTHS_PT.get(idx, 0.75),
     )
+    if idx > 0 and theme_fmt:
+        lines = theme_fmt.get("lines") or ()
+        if idx - 1 < len(lines):
+            _apply_ln_element(line, lines[idx - 1], theme, ph_color=ref_color)
     ln = child(sp_pr, "ln")
-    if ln is None:
-        return line
-    try:
-        w = int(ln.get("w", "0") or "0")
-    except ValueError:
-        w = 0
-    if w > 0:
-        line.width = w / EMU_PER_PT
-    for c in ln:
-        name = local_name(c.tag)
-        if name == "noFill":
-            line.visible = False
-        elif name in ("solidFill", "gradFill"):
-            if name == "gradFill":
-                gs = child(child(c, "gsLst"), "gs")
-                res = first_color(gs, theme)
-            else:
-                res = first_color(c, theme)
-            if res is not None:
-                line.color, line.alpha, line.visible = res[0], res[1], True
-        elif name == "prstDash":
-            line.dash = _DASHES.get(c.get("val", "solid"), "solid")
-        elif name in ("headEnd", "tailEnd") and c.get("type", "none") != "none":
-            end = {
-                "type": c.get("type", "triangle"),
-                "w": c.get("w", "med"),
-                "len": c.get("len", "med"),
-            }
-            setattr(line, "head" if name == "headEnd" else "tail", end)
+    if ln is not None:
+        _apply_ln_element(line, ln, theme, ph_color=ref_color)
     return line
+
+
+def parse_effect_lst(
+    sp_pr: ET.Element | None,
+    theme: Mapping[str, str],
+    style: ET.Element | None = None,
+    theme_fmt: Mapping[str, Sequence[ET.Element]] | None = None,
+) -> DmlEffect | None:
+    """Parse ``a:effectLst`` (``outerShdw``, ``innerShdw``, ``glow``) from ``spPr`` or theme."""
+    eff_lst = child(sp_pr, "effectLst")
+    ph_color: tuple[str, float] | None = None
+    if eff_lst is None and style is not None and theme_fmt:
+        idx, ref = style_ref(style, "effectRef")
+        if idx > 0:
+            ph_color = first_color(ref, theme)
+            effects = theme_fmt.get("effects") or ()
+            if idx - 1 < len(effects):
+                eff_lst = child(effects[idx - 1], "effectLst")
+    if eff_lst is None:
+        return None
+
+    outer_shadow: dict[str, Any] | None = None
+    inner_shadow: dict[str, Any] | None = None
+    glow: dict[str, Any] | None = None
+
+    outer_el = child(eff_lst, "outerShdw")
+    if outer_el is not None:
+        res = first_color(outer_el, theme, ph_color) or ("#000000", 0.35)
+        try:
+            outer_shadow = {
+                "blur": float(outer_el.get("blurRad", "0") or "0") / EMU_PER_PT,
+                "dist": float(outer_el.get("dist", "0") or "0") / EMU_PER_PT,
+                "angle": float(outer_el.get("dir", "0") or "0") / 60000.0,
+                "color": res[0],
+                "alpha": res[1],
+            }
+        except ValueError:
+            outer_shadow = None
+
+    inner_el = child(eff_lst, "innerShdw")
+    if inner_el is not None:
+        res = first_color(inner_el, theme, ph_color) or ("#000000", 0.35)
+        try:
+            inner_shadow = {
+                "blur": float(inner_el.get("blurRad", "0") or "0") / EMU_PER_PT,
+                "dist": float(inner_el.get("dist", "0") or "0") / EMU_PER_PT,
+                "angle": float(inner_el.get("dir", "0") or "0") / 60000.0,
+                "color": res[0],
+                "alpha": res[1],
+            }
+        except ValueError:
+            inner_shadow = None
+
+    glow_el = child(eff_lst, "glow")
+    if glow_el is not None:
+        res = first_color(glow_el, theme, ph_color) or ("#FFC000", 0.6)
+        try:
+            glow = {
+                "rad": float(glow_el.get("rad", "0") or "0") / EMU_PER_PT,
+                "color": res[0],
+                "alpha": res[1],
+            }
+        except ValueError:
+            glow = None
+
+    if outer_shadow is None and inner_shadow is None and glow is None:
+        return None
+    return DmlEffect(outer_shadow=outer_shadow, inner_shadow=inner_shadow, glow=glow)
 
 
 def font_ref_color(style: ET.Element | None, theme: Mapping[str, str]) -> str | None:

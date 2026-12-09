@@ -73,3 +73,20 @@ def test_thesaurus_near_headwords_and_missing_file(tmp_path: Path) -> None:
     broken = ThesaurusEngine(dict_path=tmp_path / "missing.thes")
     with pytest.raises(FileNotFoundError):
         broken.lookup("happy")
+
+
+def test_thesaurus_uk_vs_us_variant_ordering(tmp_path: Path) -> None:
+    """thesaurusUK prioritizes en_GB spellings and resolves UK<->US dialect forms."""
+    (tmp_path / "en_GB.words").write_text("colour\nfavour\norganise\n", encoding="utf-8")
+    (tmp_path / "en_US.words").write_text("color\nfavor\norganize\n", encoding="utf-8")
+    thes_file = tmp_path / "en.thes"
+    thes_file.write_text("color|noun:hue,color,colour,tint|\n", encoding="utf-8")
+
+    eng = ThesaurusEngine(dict_path=thes_file)
+    us_entry = eng.lookup("color", variant="en_US")
+    uk_entry = eng.lookup("colour", variant="en_GB")
+    assert us_entry is not None and uk_entry is not None
+    us_syns = us_entry.senses[0].synonyms
+    uk_syns = uk_entry.senses[0].synonyms
+    assert us_syns.index("color") < us_syns.index("colour")
+    assert uk_syns.index("colour") < uk_syns.index("color")

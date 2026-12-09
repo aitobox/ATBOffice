@@ -573,7 +573,6 @@ class MacMenuBar(QMenuBar):
         )
         menu_slideshow.addSeparator()
         self._reg_act(menu_slideshow, "slideshow_setup", "slideshow_setup")
-        self._reg_act(menu_slideshow, "slideshow_record", "slideshow_record")
         self._reg_act(menu_slideshow, "slideshow_rehearse", "slideshow_rehearse")
         menu_slideshow.addSeparator()
         self._reg_act(menu_slideshow, "slideshow_transition", "slideshow_transition")
@@ -1247,10 +1246,6 @@ class MacMenuBar(QMenuBar):
             "slideshow_setup": (
                 _src("设置放映方式…"),
                 _src("配置放映类型、循环播放模式与换片方式"),
-            ),
-            "slideshow_record": (
-                _src("录制旁白…"),
-                _src("在幻灯片播放过程中同步录制语音解说"),
             ),
             "slideshow_rehearse": (
                 _src("排练计时"),

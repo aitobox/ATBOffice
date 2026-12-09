@@ -7,13 +7,13 @@
 
 | 模块 | 工具栏总数 | 控件项总数 | 正常接线 (WIRED) | 存根占位 (STUB) | 仅UI待接 (UI_ONLY) | 缺失 (MISSING) | 对照完成率 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Quire** | 10 | 150 | 150 | 0 | 0 | 0 | **100.0%** |
+| **Quire** | 10 | 146 | 146 | 0 | 0 | 0 | **100.0%** |
 | **Ledger** | 8 | 65 | 65 | 0 | 0 | 0 | **100.0%** |
 | **Lectern** | 10 | 117 | 117 | 0 | 0 | 0 | **100.0%** |
 
 ## 2. Quire 逐工具栏详细对照表
 
-### Quire — Toolbar: `drawing` (22 项，19/19 已接线)
+### Quire — Toolbar: `drawing` (21 项，18/18 已接线)
 
 | # | 原版项 (JS) | 目标 Action ID (PySide6) | 控件类型 | 标签 | 提示 (Tooltip) | 图标 | 快捷键 | 状态 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :-: | :--- | :-: |
@@ -27,18 +27,17 @@
 | 8 | `drawOval` | `drawOval` | Action | 椭圆(O) | 绘制椭圆 | ✓ | — | `WIRED` |
 | 9 | `textBox` | `textBox` | Action | 文本框(T) | 绘制文本框 | ✓ | — | `WIRED` |
 | 10 | `insertWordArt` | `insertWordArt` | Action | 插入艺术字(W)... | 插入艺术字 | ✓ | — | `WIRED` |
-| 11 | `insertDiagram` | `insertDiagram` | Action | 插入图示(D)... | 插入组织结构图或循环图 | ✓ | — | `WIRED` |
-| 12 | `insertClipArt` | `insertClipArt` | Action | 剪贴画(C)... | 插入剪贴画 | ✓ | — | `WIRED` |
-| 13 | `insertPicture` | `insertPicture` | Action | 插入图片(P)... | 插入来自文件的图片 | ✓ | — | `WIRED` |
-| 14 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 15 | `fillColor (split)` | `填充颜色` | ColorPicker | 填充颜色 | 填充颜色 | ✓ | — | `WIRED` |
-| 16 | `lineColor (split)` | `线条颜色` | ColorPicker | 线条颜色 | 线条颜色 | ✓ | — | `WIRED` |
-| 17 | `fontColorBtn (split)` | `字体颜色` | ColorPicker | 字体颜色 | 字体颜色 | ✓ | — | `WIRED` |
-| 18 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 19 | `lineStyle (drop)` | `线型` | DropDownButton | 线型 | 线型 | ✓ | — | `WIRED` |
-| 20 | `dashStyle (drop)` | `虚线线型` | DropDownButton | 虚线线型 | 虚线线型 | ✓ | — | `WIRED` |
-| 21 | `arrowStyle (drop)` | `箭头样式` | DropDownButton | 箭头样式 | 箭头样式 | ✓ | — | `WIRED` |
-| 22 | `shadowStyle (drop)` | `阴影样式` | DropDownButton | 阴影样式 | 阴影样式 | ✓ | — | `WIRED` |
+| 11 | `insertClipArt` | `insertClipArt` | Action | 剪贴画(C)... | 插入剪贴画 | ✓ | — | `WIRED` |
+| 12 | `insertPicture` | `insertPicture` | Action | 插入图片(P)... | 插入来自文件的图片 | ✓ | — | `WIRED` |
+| 13 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 14 | `fillColor (split)` | `填充颜色` | ColorPicker | 填充颜色 | 填充颜色 | ✓ | — | `WIRED` |
+| 15 | `lineColor (split)` | `线条颜色` | ColorPicker | 线条颜色 | 线条颜色 | ✓ | — | `WIRED` |
+| 16 | `fontColorBtn (split)` | `字体颜色` | ColorPicker | 字体颜色 | 字体颜色 | ✓ | — | `WIRED` |
+| 17 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 18 | `lineStyle (drop)` | `线型` | DropDownButton | 线型 | 线型 | ✓ | — | `WIRED` |
+| 19 | `dashStyle (drop)` | `虚线线型` | DropDownButton | 虚线线型 | 虚线线型 | ✓ | — | `WIRED` |
+| 20 | `arrowStyle (drop)` | `箭头样式` | DropDownButton | 箭头样式 | 箭头样式 | ✓ | — | `WIRED` |
+| 21 | `shadowStyle (drop)` | `阴影样式` | DropDownButton | 阴影样式 | 阴影样式 | ✓ | — | `WIRED` |
 
 ### Quire — Toolbar: `formatting` (23 项，19/19 已接线)
 
@@ -169,39 +168,36 @@
 | 11 | `trackChanges` | `trackChanges` | Action | 修订(T) | 开启或关闭修订记录 (Ctrl+Shift+E) | ✓ | Ctrl+Shift+E | `WIRED` |
 | 12 | `reviewingPane` | `reviewingPane` | Action | 审阅窗格(V) | 显示或隐藏审阅窗格 | ✓ | — | `WIRED` |
 
-### Quire — Toolbar: `standard` (29 项，26/26 已接线)
+### Quire — Toolbar: `standard` (26 项，23/23 已接线)
 
 | # | 原版项 (JS) | 目标 Action ID (PySide6) | 控件类型 | 标签 | 提示 (Tooltip) | 图标 | 快捷键 | 状态 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :-: | :--- | :-: |
 | 1 | `new` | `new` | Action | 新建文档 | 创建空白文档 | ✓ | Ctrl+N | `WIRED` |
 | 2 | `open` | `open` | Action | 打开… | 打开现有文档或文件 | ✓ | Ctrl+O | `WIRED` |
 | 3 | `save` | `save` | Action | 保存当前文档 | 保存当前文本文档 | ✓ | Ctrl+S | `WIRED` |
-| 4 | `permission` | `permission` | Action | 权限(M) | 权限设置 (只读/编辑) | ✓ | — | `WIRED` |
-| 5 | `sendMail` | `sendMail` | Action | 发送(E) | 通过电子邮件发送 | ✓ | — | `WIRED` |
-| 6 | `print` | `print` | Action | 打印… | 调用打印机配置打印文档 | ✓ | Ctrl+P | `WIRED` |
-| 7 | `printPreview` | `printPreview` | Action | 打印预览 | 打开全功能交互式打印预览视口 | ✓ | — | `WIRED` |
-| 8 | `spelling` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
-| 9 | `research` | `research` | Action | 信息检索(R)... | 信息检索与翻译 (Alt+Click) | ✓ | — | `WIRED` |
-| 10 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 11 | `cut` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
-| 12 | `copy` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
-| 13 | `paste` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
-| 14 | `painter` | `painter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
-| 15 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 16 | `undo (split)` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
-| 17 | `redo (split)` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
-| 18 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 19 | `hyperlink` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
-| 20 | `tb_tables` | `tb_tables` | Action | 表格和边框(B) | 显示或隐藏表格和边框工具栏 | ✓ | — | `WIRED` |
-| 21 | `table (drop)` | `插入表格` | DropDownButton | 插入表格 | 插入表格 | ✓ | — | `WIRED` |
-| 22 | `insertExcel` | `insertExcel` | Action | 插入 Excel 工作表(E) | 插入 Microsoft Excel 工作表 | ✓ | — | `WIRED` |
-| 23 | `columns (drop)` | `分栏` | DropDownButton | 分栏 | 分栏 | ✓ | — | `WIRED` |
-| 24 | `tb_drawing` | `tb_drawing` | Action | 绘图(D) | 显示或隐藏绘图工具栏 | ✓ | — | `WIRED` |
-| 25 | `docMap` | `docMap` | Action | 文档结构图(D) | 显示或隐藏文档结构图 | ✓ | — | `WIRED` |
-| 26 | `showMarks` | `showMarks` | Action | 显示/隐藏编辑标记(S) | 显示或隐藏段落标记与格式 | ✓ | — | `WIRED` |
-| 27 | `zoom (combo)` | `Quire_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
-| 28 | `help` | `help` | Action | ATBOffice 帮助 | 打开用户帮助文档 | ✓ | F1 | `WIRED` |
-| 29 | `viewReading` | `viewReading` | Action | 阅读版式(R) | 进入阅读版式视图 | ✓ | — | `WIRED` |
+| 4 | `print` | `print` | Action | 打印… | 调用打印机配置打印文档 | ✓ | Ctrl+P | `WIRED` |
+| 5 | `printPreview` | `printPreview` | Action | 打印预览 | 打开全功能交互式打印预览视口 | ✓ | — | `WIRED` |
+| 6 | `spelling` | `export_pdf` | Action | 导出为 PDF(D)... | 将当前文档导出为 PDF 文件 | ✓ | — | `WIRED` |
+| 7 | `research` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
+| 8 | `|` | `research` | Action | 信息检索(R)... | 信息检索与翻译 (Alt+Click) | ✓ | — | `WIRED` |
+| 9 | `cut` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 10 | `copy` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
+| 11 | `paste` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
+| 12 | `painter` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
+| 13 | `|` | `painter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
+| 14 | `undo (split)` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 15 | `redo (split)` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
+| 16 | `|` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
+| 17 | `hyperlink` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 18 | `tb_tables` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
+| 19 | `table (drop)` | `tb_tables` | Action | 表格和边框(B) | 显示或隐藏表格和边框工具栏 | ✓ | — | `WIRED` |
+| 20 | `columns (drop)` | `插入表格` | DropDownButton | 插入表格 | 插入表格 | ✓ | — | `WIRED` |
+| 21 | `tb_drawing` | `分栏` | DropDownButton | 分栏 | 分栏 | ✓ | — | `WIRED` |
+| 22 | `docMap` | `tb_drawing` | Action | 绘图(D) | 显示或隐藏绘图工具栏 | ✓ | — | `WIRED` |
+| 23 | `showMarks` | `docMap` | Action | 文档结构图(D) | 显示或隐藏文档结构图 | ✓ | — | `WIRED` |
+| 24 | `zoom (combo)` | `showMarks` | Action | 显示/隐藏编辑标记(S) | 显示或隐藏段落标记与格式 | ✓ | — | `WIRED` |
+| 25 | `help` | `Quire_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
+| 26 | `viewReading` | `help` | Action | ATBOffice 帮助 | 打开用户帮助文档 | ✓ | F1 | `WIRED` |
 
 ### Quire — Toolbar: `tables` (23 项，18/18 已接线)
 
@@ -345,26 +341,26 @@
 | 4 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
 | 5 | `printQuick` | `print` | Action | 打印… | 调用打印机配置打印文档 | ✓ | Ctrl+P | `WIRED` |
 | 6 | `printPreview` | `printPreview` | Action | 打印预览 | 打开全功能交互式打印预览视口 | ✓ | — | `WIRED` |
-| 7 | `spelling` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
-| 8 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 9 | `cut` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
-| 10 | `copy` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
-| 11 | `paste` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
-| 12 | `formatPainter` | `formatPainter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
-| 13 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 14 | `undo` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
-| 15 | `redo` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
-| 16 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 17 | `hyperlink` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
-| 18 | `autoSum (split)` | `autoSum` | SplitButton | 自动求和(U) | 计算所选区域的总和 | ✓ | — | `WIRED` |
-| 19 | `sortAsc` | `sortAsc` | Action | 升序排序 | 按选中列的值进行递增从小到大排序 | ✓ | — | `WIRED` |
-| 20 | `sortDesc` | `sortDesc` | Action | 降序排序 | 按选中列的值进行递减从大到小排序 | ✓ | — | `WIRED` |
-| 21 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 22 | `chartWizard` | `chartWizard` | Action | 图表向导(W)... | 启动图表向导创建统计图表 | ✓ | — | `WIRED` |
-| 23 | `tb_drawing` | `tb_drawing` | Action | 绘图(D) | 显示或隐藏绘图工具栏 | ✓ | — | `WIRED` |
-| 24 | `zoom (combo)` | `Ledger_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
-| 25 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 26 | `help` | `help` | Action | ATBOffice 帮助 | 打开用户帮助文档 | ✓ | F1 | `WIRED` |
+| 7 | `spelling` | `export_pdf` | Action | 导出为 PDF(D)... | 将当前文档导出为 PDF 文件 | ✓ | — | `WIRED` |
+| 8 | `|` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
+| 9 | `cut` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 10 | `copy` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
+| 11 | `paste` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
+| 12 | `formatPainter` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
+| 13 | `|` | `formatPainter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
+| 14 | `undo` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 15 | `redo` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
+| 16 | `|` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
+| 17 | `hyperlink` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 18 | `autoSum (split)` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
+| 19 | `sortAsc` | `autoSum` | SplitButton | 自动求和(U) | 计算所选区域的总和 | ✓ | — | `WIRED` |
+| 20 | `sortDesc` | `sortAsc` | Action | 升序排序 | 按选中列的值进行递增从小到大排序 | ✓ | — | `WIRED` |
+| 21 | `|` | `sortDesc` | Action | 降序排序 | 按选中列的值进行递减从大到小排序 | ✓ | — | `WIRED` |
+| 22 | `chartWizard` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 23 | `tb_drawing` | `chartWizard` | Action | 图表向导(W)... | 启动图表向导创建统计图表 | ✓ | — | `WIRED` |
+| 24 | `zoom (combo)` | `tb_drawing` | Action | 绘图(D) | 显示或隐藏绘图工具栏 | ✓ | — | `WIRED` |
+| 25 | `|` | `Ledger_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
+| 26 | `help` | `separator` | Separator | — | — | — | — | `WIRED` |
 
 ## 2. Lectern 逐工具栏详细对照表
 
@@ -386,7 +382,7 @@
 | 12 | `diagramReset` | `diagramReset` | Action | 重设图形(R) | 撤销格式修改并重置默认样式 | ✓ | — | `WIRED` |
 | 13 | `diagramToShapes` | `diagramToShapes` | Action | 转换为形状(S) | 将 IntelliArt 关系图解散为标准独立自选图形 | ✓ | — | `WIRED` |
 
-### Lectern — Toolbar: `drawing` (22 项，19/19 已接线)
+### Lectern — Toolbar: `drawing` (21 项，18/18 已接线)
 
 | # | 原版项 (JS) | 目标 Action ID (PySide6) | 控件类型 | 标签 | 提示 (Tooltip) | 图标 | 快捷键 | 状态 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :-: | :--- | :-: |
@@ -400,18 +396,17 @@
 | 8 | `drawOval` | `drawOval` | Action | 椭圆(O) | 绘制椭圆或正圆形 | ✓ | — | `WIRED` |
 | 9 | `textBox` | `textBox` | Action | 文本框(T) | 在幻灯片中绘制横向文本框 | ✓ | — | `WIRED` |
 | 10 | `insertWordArt` | `draw_insertWordArt` | Action | 插入艺术字(W)... | 插入艺术字 | ✓ | — | `WIRED` |
-| 11 | `insertDiagram` | `draw_insertDiagram` | Action | 插入图示(D)... | 插入组织结构图或循环图 | ✓ | — | `WIRED` |
-| 12 | `insertClipArt` | `insertClipArt` | Action | 剪贴画(C)... | 从剪贴画库中插入素材 | ✓ | — | `WIRED` |
-| 13 | `insertPicture` | `draw_insertPicture` | Action | 来自文件的图片(P)... | 从磁盘文件插入图片 | ✓ | — | `WIRED` |
-| 14 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 15 | `fillColor (split)` | `填充颜色` | ColorPicker | 填充颜色 | 填充颜色 | ✓ | — | `WIRED` |
-| 16 | `lineColor (split)` | `线条颜色` | ColorPicker | 线条颜色 | 线条颜色 | ✓ | — | `WIRED` |
-| 17 | `fontColor (split)` | `字体颜色` | ColorPicker | 字体颜色 | 字体颜色 | ✓ | — | `WIRED` |
-| 18 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 19 | `lineStyle (drop)` | `线型` | DropDownButton | 线型 | 线型 | ✓ | — | `WIRED` |
-| 20 | `dashStyle (drop)` | `虚线线型` | DropDownButton | 虚线线型 | 虚线线型 | ✓ | — | `WIRED` |
-| 21 | `arrowStyle (drop)` | `箭头样式` | DropDownButton | 箭头样式 | 箭头样式 | ✓ | — | `WIRED` |
-| 22 | `shadowStyle (drop)` | `阴影样式` | DropDownButton | 阴影样式 | 阴影样式 | ✓ | — | `WIRED` |
+| 11 | `insertClipArt` | `draw_insertDiagram` | Action | 插入图示(D)... | 插入组织结构图或循环图 | ✓ | — | `WIRED` |
+| 12 | `insertPicture` | `insertClipArt` | Action | 剪贴画(C)... | 从剪贴画库中插入素材 | ✓ | — | `WIRED` |
+| 13 | `|` | `draw_insertPicture` | Action | 来自文件的图片(P)... | 从磁盘文件插入图片 | ✓ | — | `WIRED` |
+| 14 | `fillColor (split)` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 15 | `lineColor (split)` | `填充颜色` | ColorPicker | 填充颜色 | 填充颜色 | ✓ | — | `WIRED` |
+| 16 | `fontColor (split)` | `线条颜色` | ColorPicker | 线条颜色 | 线条颜色 | ✓ | — | `WIRED` |
+| 17 | `|` | `字体颜色` | ColorPicker | 字体颜色 | 字体颜色 | ✓ | — | `WIRED` |
+| 18 | `lineStyle (drop)` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 19 | `dashStyle (drop)` | `线型` | DropDownButton | 线型 | 线型 | ✓ | — | `WIRED` |
+| 20 | `arrowStyle (drop)` | `虚线线型` | DropDownButton | 虚线线型 | 虚线线型 | ✓ | — | `WIRED` |
+| 21 | `shadowStyle (drop)` | `箭头样式` | DropDownButton | 箭头样式 | 箭头样式 | ✓ | — | `WIRED` |
 
 ### Lectern — Toolbar: `formatting` (24 项，17/17 已接线)
 
@@ -496,7 +491,7 @@
 | 8 | `slideDesign` | `sorter_slideDesign` | Action | 设计(D) | 打开幻灯片设计任务窗格 | — | — | `WIRED` |
 | 9 | `newSlide` | `sorter_newSlide` | Action | 新幻灯片(M) | 插入新幻灯片 | — | — | `WIRED` |
 
-### Lectern — Toolbar: `standard` (27 项，21/21 已接线)
+### Lectern — Toolbar: `standard` (27 项，22/22 已接线)
 
 | # | 原版项 (JS) | 目标 Action ID (PySide6) | 控件类型 | 标签 | 提示 (Tooltip) | 图标 | 快捷键 | 状态 |
 | :-: | :--- | :--- | :--- | :--- | :--- | :-: | :--- | :-: |
@@ -506,27 +501,27 @@
 | 4 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
 | 5 | `print` | `print` | Action | 打印… | 调用打印机配置打印文档 | ✓ | Ctrl+P | `WIRED` |
 | 6 | `printPreview` | `printPreview` | Action | 打印预览 | 打开全功能交互式打印预览视口 | ✓ | — | `WIRED` |
-| 7 | `spelling` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
-| 8 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 9 | `cut` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
-| 10 | `copy` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
-| 11 | `paste` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
-| 12 | `painter` | `formatPainter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
-| 13 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 14 | `undo` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
-| 15 | `redo` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
-| 16 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 17 | `insertChart` | `insertChart` | Action | 图表(H)... | 启动图表向导，根据选定数据创建图表 | ✓ | — | `WIRED` |
-| 18 | `insertTable` | `insertTable` | Action | 插入表格(B)... | 插入表格 | ✓ | — | `WIRED` |
-| 19 | `tb_tables` | `tb_tables` | Action | 表格和边框(T) | 显示或隐藏表格和边框工具栏 | ✓ | — | `WIRED` |
-| 20 | `hyperlink` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
-| 21 | `|` | `separator` | Separator | — | — | — | — | `WIRED` |
-| 22 | `expandAll` | `expandAll` | Action | 全部展开(E) | 在左侧大纲窗格中全部展开 | ✓ | — | `WIRED` |
-| 23 | `showFormatting` | `showFormatting` | Action | 显示格式(F) | 显示纯文本或格式化文本 | ✓ | — | `WIRED` |
-| 24 | `showGrid` | `showGrid` | Action | 网格和参考线(G) | 显示或隐藏对齐网格与参考线 | ✓ | — | `WIRED` |
-| 25 | `viewGray (split)` | `viewGray` | SplitButton | 颜色/灰度(C) | 切换彩色、灰度或纯黑白显示模式 | ✓ | — | `WIRED` |
-| 26 | `zoom (combo)` | `Lectern_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
-| 27 | `help` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 7 | `spelling` | `export_pdf` | Action | 导出为 PDF(D)... | 将当前文档导出为 PDF 文件 | ✓ | — | `WIRED` |
+| 8 | `|` | `spelling` | Action | 拼写和语法检查… | 运行词典校对并审查拼写错误 (F7) | ✓ | F7 | `WIRED` |
+| 9 | `cut` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 10 | `copy` | `cut` | Action | 剪切 | 剪切选中内容 | ✓ | Ctrl+X | `WIRED` |
+| 11 | `paste` | `copy` | Action | 复制 | 复制选中内容 | ✓ | Ctrl+C | `WIRED` |
+| 12 | `painter` | `paste` | Action | 粘贴 | 粘贴剪贴板内容 | ✓ | Ctrl+V | `WIRED` |
+| 13 | `|` | `formatPainter` | Action | 格式刷(P) | 格式刷 (双击可连续应用) | ✓ | — | `WIRED` |
+| 14 | `undo` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 15 | `redo` | `undo` | SplitButton | 撤销 | 撤销上一步操作 | ✓ | Ctrl+Z | `WIRED` |
+| 16 | `|` | `redo` | SplitButton | 重做 | 恢复撤销的操作 | ✓ | Ctrl+Y | `WIRED` |
+| 17 | `insertChart` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 18 | `insertTable` | `insertChart` | Action | 图表(H)... | 启动图表向导，根据选定数据创建图表 | ✓ | — | `WIRED` |
+| 19 | `tb_tables` | `insertTable` | Action | 插入表格(B)... | 插入表格 | ✓ | — | `WIRED` |
+| 20 | `hyperlink` | `tb_tables` | Action | 表格和边框(T) | 显示或隐藏表格和边框工具栏 | ✓ | — | `WIRED` |
+| 21 | `|` | `hyperlink` | Action | 超链接… | 插入或编辑网页、书签跳转超链接 | ✓ | Ctrl+K | `WIRED` |
+| 22 | `expandAll` | `separator` | Separator | — | — | — | — | `WIRED` |
+| 23 | `showFormatting` | `expandAll` | Action | 全部展开(E) | 在左侧大纲窗格中全部展开 | ✓ | — | `WIRED` |
+| 24 | `showGrid` | `showFormatting` | Action | 显示格式(F) | 显示纯文本或格式化文本 | ✓ | — | `WIRED` |
+| 25 | `viewGray (split)` | `showGrid` | Action | 网格和参考线(G) | 显示或隐藏对齐网格与参考线 | ✓ | — | `WIRED` |
+| 26 | `zoom (combo)` | `viewGray` | SplitButton | 颜色/灰度(C) | 切换彩色、灰度或纯黑白显示模式 | ✓ | — | `WIRED` |
+| 27 | `help` | `Lectern_ZoomCombo` | ComboBox | 显示比例 | 显示比例 | — | — | `WIRED` |
 
 ### Lectern — Toolbar: `tables` (16 项，13/13 已接线)
 

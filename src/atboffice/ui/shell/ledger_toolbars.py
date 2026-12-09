@@ -113,7 +113,6 @@ _KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     # Drawing toolbar
     "置于顶层(&F)": ("bringToFront", "&Bring to Front", True, False),
     "置于底层(&B)": ("sendToBack", "&Send to Back", True, False),
-    "组合(&G)": ("draw_group", "&Group", False, False),
     "取消组合(&U)": ("draw_ungroup", "&Ungroup", False, False),
 }
 

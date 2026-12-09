@@ -18,7 +18,6 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QCursor,
-    QFont,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -35,7 +34,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from atboffice.core.i18n import safe_tr
+from atboffice.core.fault_guard import is_alive
+from atboffice.core.i18n import get_i18n_manager, safe_tr
+from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
 
 
 def get_greeting() -> str:
@@ -75,21 +76,15 @@ class ScoutBalloon(QWidget):
         header_layout.setContentsMargins(0, 0, 0, 0)
 
         self.label_title = QLabel(safe_tr("🐶 Scout 助手"), self)
-        font_title = QFont()
-        font_title.setBold(True)
-        self.label_title.setFont(font_title)
-        self.label_title.setStyleSheet("color: #2e6bc6;")
+        self.label_title.setFont(ui_font(10, bold=True))
         header_layout.addWidget(self.label_title)
 
         header_layout.addStretch()
 
         self.btn_close = QPushButton("×", self)
         self.btn_close.setFixedSize(18, 18)
+        self.btn_close.setFont(ui_font(10, bold=True))
         self.btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_close.setStyleSheet(
-            "QPushButton { border: none; font-size: 14px; color: #888; font-weight: bold; }"
-            "QPushButton:hover { color: #d64541; }"
-        )
         self.btn_close.clicked.connect(self.hide)
         header_layout.addWidget(self.btn_close)
 
@@ -98,7 +93,7 @@ class ScoutBalloon(QWidget):
         # Speech body
         self.label_text = QLabel(self)
         self.label_text.setWordWrap(True)
-        self.label_text.setStyleSheet("color: #222; font-size: 13px; line-height: 1.3;")
+        self.label_text.setFont(ui_font(10))
         main_layout.addWidget(self.label_text, stretch=1)
 
         # Office 2003 balloon buttons
@@ -108,14 +103,41 @@ class ScoutBalloon(QWidget):
         self.btn_help = QPushButton(safe_tr("帮助"), self)
         self.btn_hide_scout = QPushButton(safe_tr("隐藏 Scout"), self)
         for btn in (self.btn_search, self.btn_help, self.btn_hide_scout):
+            btn.setFont(ui_font(9))
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(
-                "QPushButton { border: 1px solid #9DB9E0; border-radius: 3px; "
-                "background: #EEF4FC; padding: 2px 6px; font-size: 11px; }"
-                "QPushButton:hover { background: #DCE8F8; }"
-            )
             buttons.addWidget(btn)
         main_layout.addLayout(buttons)
+
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        """Apply active ThemeTokens palette and interface font to balloon widgets."""
+        tok = theme_tokens()
+        self.label_title.setFont(ui_font(10, bold=True))
+        self.label_title.setStyleSheet(f"color: {tok.press_border};")
+        self.btn_close.setStyleSheet(
+            f"QPushButton {{ border: none; color: {tok.grip}; font-weight: bold; }}"
+            f"QPushButton:hover {{ color: {tok.press_border}; }}"
+        )
+        self.label_text.setFont(ui_font(10))
+        self.label_text.setStyleSheet("color: palette(text);")
+        btn_css = (
+            f"QPushButton {{ border: 1px solid {tok.tb_border}; border-radius: 3px; "
+            f"background: {tok.tb_b}; color: palette(text); padding: 2px 6px; }}"
+            f"QPushButton:hover {{ background: {tok.menu_hot}; border-color: {tok.hot_border}; }}"
+        )
+        for btn in (self.btn_search, self.btn_help, self.btn_hide_scout):
+            btn.setFont(ui_font(9))
+            btn.setStyleSheet(btn_css)
+        self.update()
+
+    def retranslate_ui(self) -> None:
+        """Refresh localized balloon labels and buttons."""
+        self.label_title.setText(safe_tr("🐶 Scout 助手"))
+        self.btn_search.setText(safe_tr("搜索命令"))
+        self.btn_help.setText(safe_tr("帮助"))
+        self.btn_hide_scout.setText(safe_tr("隐藏 Scout"))
+        self.adjustSize()
 
     def set_text(self, text: str) -> None:
         """Set speech text and adjust size to fit."""
@@ -125,6 +147,7 @@ class ScoutBalloon(QWidget):
     def paintEvent(self, event: Any) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        tok = theme_tokens()
 
         w = float(self.width())
         h = float(self.height())
@@ -146,11 +169,11 @@ class ScoutBalloon(QWidget):
         )
         path.addPolygon(pointer)
 
-        # Fill bubble
-        painter.fillPath(path, QBrush(QColor(255, 255, 255, 245)))
+        bg = QColor(tok.menu_face)
+        bg.setAlpha(245)
+        painter.fillPath(path, QBrush(bg))
 
-        # Border
-        pen = QPen(QColor(160, 185, 215), 1.6)
+        pen = QPen(QColor(tok.tb_border), 1.6)
         painter.strokePath(path, pen)
         painter.end()
 
@@ -193,10 +216,12 @@ class ScoutWidget(QWidget):
         self._blink_timer.setInterval(4000)
         self._blink_timer.timeout.connect(self._on_blink_due)
         self._registries: list[Any] = []
+        self._host_window: Any | None = None
 
         self.balloon.btn_search.clicked.connect(self._on_search_commands)
         self.balloon.btn_help.clicked.connect(self._on_open_help)
         self.balloon.btn_hide_scout.clicked.connect(self.hide)
+        get_i18n_manager().locale_changed.connect(self._on_locale_changed)
 
         self._trick_timer = QTimer(self)
         self._trick_timer.setInterval(30)
@@ -233,8 +258,10 @@ class ScoutWidget(QWidget):
         self.animate_for(240)
         self._blink_timer.start()
 
-    def attach_registry(self, registry: Any) -> None:
+    def attach_registry(self, registry: Any, host_window: Any = None) -> None:
         """React to commands run in an editor (ActionRegistry.action_triggered)."""
+        if host_window is not None and is_alive(host_window):
+            self._host_window = host_window
         if registry is None or any(r is registry for r in self._registries):
             return
         self._registries.append(registry)
@@ -242,6 +269,37 @@ class ScoutWidget(QWidget):
         registry.destroyed.connect(
             lambda *_a, r=registry: self._registries.remove(r) if r in self._registries else None
         )
+
+    def _on_locale_changed(self, _locale: str) -> None:
+        self.retranslate_ui()
+
+    def retranslate_ui(self) -> None:
+        """Refresh Scout balloon and theme styling after locale or theme changes."""
+        if self.balloon is not None and is_alive(self.balloon):
+            self.balloon.apply_theme()
+            self.balloon.retranslate_ui()
+            if self.balloon.isVisible():
+                self._position_balloon()
+
+    def _resolve_host_window(self) -> Any | None:
+        if self._host_window is not None and is_alive(self._host_window):
+            return self._host_window
+        active = QApplication.activeWindow()
+        if active is not None and active is not self and active is not self.balloon:
+            if hasattr(active, "show_help") or hasattr(active, "command_search_box"):
+                return active
+        try:
+            from atboffice.core.window_manager import WindowManager
+
+            wm = WindowManager.get_instance()
+            for w in wm.active_windows:
+                if is_alive(w):
+                    return w
+            if wm.start_center is not None and is_alive(wm.start_center):
+                return wm.start_center
+        except Exception:
+            pass
+        return None
 
     COMMAND_TIPS: dict[str, str] = {
         "save": "文档已保存。按 Ctrl+S 可以随时保存。",
@@ -371,10 +429,33 @@ class ScoutWidget(QWidget):
         menu.exec(QCursor.pos())
 
     def _on_search_commands(self) -> None:
+        win = self._resolve_host_window()
+        if win is not None:
+            box = getattr(win, "command_search_box", None)
+            if box is None and hasattr(win, "init_command_search_box"):
+                try:
+                    box = win.init_command_search_box()
+                except Exception:
+                    box = None
+            if box is not None and hasattr(box, "focus_and_select_all"):
+                win.raise_()
+                win.activateWindow()
+                box.focus_and_select_all()
+                return
         self.speak(safe_tr("提示：按 Alt+Q 或点击菜单栏可直接检索所有 Office 功能。"))
 
     def _on_open_help(self) -> None:
-        self.speak(safe_tr("您可以点击菜单栏【帮助 -> 帮助文档】查阅详细使用手册。"))
+        win = self._resolve_host_window()
+        if win is not None and hasattr(win, "show_help"):
+            win.show_help()
+            return
+        from atboffice.ui.dialogs.help_dialog import HelpDialog
+
+        dlg = HelpDialog(self)
+        self._help_dialog = dlg
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     def _on_check_update(self) -> None:
         from atboffice.core.updater import check_for_updates
@@ -571,10 +652,11 @@ def get_scout_assistant() -> ScoutWidget:
     return _global_scout
 
 
-def toggle_assistant(registry: Any = None) -> None:
+def toggle_assistant(registry: Any = None, host_window: Any = None) -> None:
     """Toggle visibility of global Scout assistant (reacting to ``registry`` commands)."""
     scout = get_scout_assistant()
-    scout.attach_registry(registry)
+    scout.attach_registry(registry, host_window=host_window)
+    scout.balloon.apply_theme()
     if scout.isVisible():
         scout.hide()
     else:

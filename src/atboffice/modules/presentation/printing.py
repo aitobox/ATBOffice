@@ -394,12 +394,52 @@ def render_notes_page(
 
 
 # ---------------------------------------------------------------------------- entry
-def render_presentation(printer: QPrinter, pres: Any, options: PresentationPrintOptions) -> int:
-    """Paint every page; returns the number of pages produced."""
+def render_presentation(
+    printer: QPrinter,
+    pres: Any,
+    options: PresentationPrintOptions,
+    *,
+    current_slide_index: int | None = None,
+    selected_slide_indices: list[int] | None = None,
+) -> int:
+    """Paint pages honoring ``printer.printRange()``; returns page count."""
     slides = printable_slides(pres, options)
     if not slides:
         return 0
+
+    pr = printer.printRange()
+    if pr == QPrinter.PrintRange.Selection:
+        sel = set(selected_slide_indices or ())
+        if not sel and current_slide_index is not None:
+            sel = {current_slide_index}
+        if sel:
+            filtered = [(i, s) for i, s in slides if i in sel]
+            if filtered:
+                slides = filtered
+            elif current_slide_index is not None:
+                slides = [(i, s) for i, s in slides if i == current_slide_index] or slides[:1]
+
     page_w, page_h = page_size(pres, options)
+
+    def _allowed_page_indices(total_pages: int) -> set[int]:
+        if pr == QPrinter.PrintRange.PageRange:
+            f_p = printer.fromPage() or 1
+            t_p = printer.toPage() or total_pages
+            return {p_i for p_i in range(total_pages) if f_p <= (p_i + 1) <= t_p}
+        if pr == QPrinter.PrintRange.CurrentPage:
+            if options.what in ("slides", "notes") and current_slide_index is not None:
+                for p_i, (s_idx, _) in enumerate(slides):
+                    if s_idx == current_slide_index:
+                        return {p_i}
+            elif options.what == "handouts" and current_slide_index is not None:
+                per_cnt = effective_handout_per_page(pres, options)
+                for p_i in range(total_pages):
+                    chunk = [s_idx for s_idx, _ in slides[p_i * per_cnt : (p_i + 1) * per_cnt]]
+                    if current_slide_index in chunk:
+                        return {p_i}
+            return {0} if total_pages > 0 else set()
+        return set(range(total_pages))
+
     configure_page(printer, page_w, page_h)
     painter = begin_points_painter(printer)
     pages = 0
@@ -412,7 +452,10 @@ def render_presentation(printer: QPrinter, pres: Any, options: PresentationPrint
             pages += 1
 
         if options.what == "slides":
-            for _idx, slide in slides:
+            allowed = _allowed_page_indices(len(slides))
+            for p_i, (_idx, slide) in enumerate(slides):
+                if p_i not in allowed:
+                    continue
                 start()
                 paint_slide(
                     painter,
@@ -425,17 +468,26 @@ def render_presentation(printer: QPrinter, pres: Any, options: PresentationPrint
         elif options.what == "handouts":
             per = effective_handout_per_page(pres, options)
             total = (len(slides) + per - 1) // per
+            allowed = _allowed_page_indices(total)
             for p in range(total):
+                if p not in allowed:
+                    continue
                 start()
                 page_slides = [s for _idx, s in slides[p * per : (p + 1) * per]]
                 render_handout_page(painter, pres, page_slides, page_w, page_h, p + 1, options)
         elif options.what == "notes":
-            for idx, slide in slides:
+            allowed = _allowed_page_indices(len(slides))
+            for p_i, (idx, slide) in enumerate(slides):
+                if p_i not in allowed:
+                    continue
                 start()
                 render_notes_page(painter, pres, slide, page_w, page_h, idx + 1, options)
         elif options.what == "outline":
             outline = _outline_pages(pres, options)
+            allowed = _allowed_page_indices(len(outline))
             for p, lines in enumerate(outline):
+                if p not in allowed:
+                    continue
                 start()
                 _header_footer(painter, page_w, page_h, options.title, p + 1)
                 for level, text, is_title, y in lines:
