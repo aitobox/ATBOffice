@@ -151,7 +151,7 @@ def test_default_blue_keeps_ribbon_unbuilt_and_paper2016_lazily_mounts(
             qapp.processEvents()
     finally:
         settings.set_value("theme/active_theme", "apple")
-        settings.set_value("theme/ui_style", "ribbon")
+        settings.set_value("theme/ui_style", "classic")
 
 
 def test_quire_ribbon_contextual_tabs_and_auto_open(qapp: QApplication) -> None:

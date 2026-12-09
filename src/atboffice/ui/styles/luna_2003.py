@@ -621,7 +621,7 @@ def active_theme_and_style(widget: QWidget | None) -> tuple[str, str]:
         style = getattr(win, "current_style", None)
         if theme is not None or style is not None:
             return resolve_theme_and_style(theme, style)
-    return ("apple", "ribbon")
+    return ("apple", "classic")
 
 
 def apply_luna_theme(widget: QWidget, theme: str = "apple", style: str | None = None) -> None:
@@ -733,8 +733,6 @@ def resolve_theme_and_style(theme: str | None, style: str | None = None) -> tupl
         return ("paper", ui_style)
     color = normalize_color_theme(raw_theme)
     if style is None:
-        if color == "apple":
-            return (color, "ribbon")
         if color == "paper":
             return (color, "paper")
         return (color, "classic")
@@ -748,7 +746,7 @@ def read_saved_theme_and_style(settings: Any) -> tuple[str, str]:
         return ("paper", "ribbon")
     has_style = settings.has_key("theme/ui_style") if hasattr(settings, "has_key") else False
     if has_style:
-        raw_style = str(settings.get_value("theme/ui_style", "ribbon"))
+        raw_style = str(settings.get_value("theme/ui_style", "classic"))
         return (normalize_color_theme(raw_theme), normalize_ui_style(raw_style))
     return resolve_theme_and_style(raw_theme, None)
 

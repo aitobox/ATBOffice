@@ -31,7 +31,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "fonts/scan_system_fonts": True,
     # Edit
     "edit/default_font_family": "Tahoma",
-    "edit/default_font_size": 12,  # point size
+    "edit/default_font_size": 14,  # point size
     "edit/show_gridlines": True,
     # Save
     "save/auto_save_interval": 10,  # minutes
@@ -40,7 +40,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "locale/language": "zh-CN",
     # Theme
     "theme/active_theme": "apple",  # "apple", "blue", "silver", "olive", "classic", "paper"
-    "theme/ui_style": "ribbon",  # "classic", "paper", "ribbon"
+    "theme/ui_style": "classic",  # "classic", "paper", "ribbon"
     # Proofing & AutoCorrect
     "spelling/check_as_you_type": True,
     "spelling/ignore_uppercase": True,
@@ -172,7 +172,7 @@ class AppSettings:
         family = str(self.get_value("edit/default_font_family", "Tahoma") or "Tahoma").strip()
         if not family:
             family = "Tahoma"
-        size = max(6, min(72, int(self.get_value("edit/default_font_size", 12))))
+        size = max(6, min(72, int(self.get_value("edit/default_font_size", 14))))
         return family, size
 
     def apply_startup_settings(self) -> None:

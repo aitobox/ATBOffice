@@ -224,7 +224,7 @@ class OptionsDialog(QDialog):
         # Default Font Size
         self.spin_font_size = QSpinBox(self.tab_edit)
         self.spin_font_size.setRange(6, 72)
-        self.spin_font_size.setValue(12)
+        self.spin_font_size.setValue(int(DEFAULT_SETTINGS["edit/default_font_size"]))
         self.spin_font_size.setSuffix(" pt")
         self.lbl_font_size = QLabel(safe_tr("默认字号："), self.tab_edit)
         form.addRow(self.lbl_font_size, self.spin_font_size)
@@ -350,7 +350,13 @@ class OptionsDialog(QDialog):
         font_idx = self.combo_font_family.findText(font_family)
         if font_idx >= 0:
             self.combo_font_family.setCurrentIndex(font_idx)
-        self.spin_font_size.setValue(int(self.settings.get_value("edit/default_font_size", 12)))
+        self.spin_font_size.setValue(
+            int(
+                self.settings.get_value(
+                    "edit/default_font_size", DEFAULT_SETTINGS["edit/default_font_size"]
+                )
+            )
+        )
         self.chk_show_gridlines.setChecked(
             bool(self.settings.get_value("edit/show_gridlines", True))
         )
