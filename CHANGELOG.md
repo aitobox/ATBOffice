@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
+### Added
+- **Apple Modern HIG Theme & HiDPI**: Added Apple Modern HIG theme, HiDPI icons, and anti-overflow layout refactor (#497; `278f639`).
+- **Stage 0 Hardening**: Crash fixes, data integrity, and shared core hardening (Epic #498 / #548; `0d4970e`).
+- **Quire (Stage 1)**: Deep editing, wrapping, tables, review, layout parity, Table AutoFormat, endnotes, HTML paste, and mail-merge blocks (Epic #512 / #549, #550; `6a68bfc`, `8ad724a`).
+- **Ledger (Stage 2)**: Formula integrity, editing, charts, floating objects, data tools, sheet/workbook protection, and undo parity (Epic #523 / #551; `eb3a7a9`).
+- **Lectern (Stage 3)**: Industrial-grade PowerPoint parity across views, rendering, animations, and round-trip (Epic #533 / #552; `61d2f99`).
+- **DrawingML & Suite Settings (Stage 4)**: DrawingML/EMF fidelity, global settings wiring, and UI honesty (Epic #542 / #553; `787d4b4`).
+- **Build & Packaging**: Added Mac App Store `.pkg` packaging to the macOS release workflow (`ba7e133`).
+
+### Fixed
+- Isolated default theme settings and set classic style in Lectern toolbar tests (`841d45f`), plus theme/options/ribbon parity polish (`ace10ca`).
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
@@ -223,7 +237,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/aitobox/ATBOffice/compare/v0.5.0...v0.6.0
