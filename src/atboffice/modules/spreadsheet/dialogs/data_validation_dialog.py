@@ -330,7 +330,7 @@ class ValidationAlertDialog(QMessageBox):
         message: str = "",
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(title or safe_tr("Microsoft Excel"))
+        self.setWindowTitle(title or safe_tr("ATBOffice Ledger"))
         self.setText(message or safe_tr("The value you entered is not valid."))
 
         if style == AlertStyle.WARNING.value:

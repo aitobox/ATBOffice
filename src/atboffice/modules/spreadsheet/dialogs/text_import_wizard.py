@@ -172,12 +172,12 @@ class TextImportWizard(QDialog):
         self.encoding_label = QLabel(safe_tr("File origin:"), page)
         opts_layout.addWidget(self.encoding_label)
         self.encoding_combo = QComboBox(page)
-        self.encoding_combo.addItem(f"Auto ({self.detected_encoding})", "auto")
-        self.encoding_combo.addItem("Unicode (UTF-8)", "utf-8")
-        self.encoding_combo.addItem("Chinese Simplified (GB18030)", "gb18030")
-        self.encoding_combo.addItem("Windows (ANSI / CP1252)", "windows-1252")
-        self.encoding_combo.addItem("Unicode (UTF-16 LE)", "utf-16le")
-        self.encoding_combo.addItem("Unicode (UTF-16 BE)", "utf-16be")
+        self.encoding_combo.addItem(safe_tr("自动 ({0})", self.detected_encoding), "auto")
+        self.encoding_combo.addItem(safe_tr("Unicode (UTF-8)"), "utf-8")
+        self.encoding_combo.addItem(safe_tr("简体中文 (GB18030)"), "gb18030")
+        self.encoding_combo.addItem(safe_tr("Windows (ANSI / CP1252)"), "windows-1252")
+        self.encoding_combo.addItem(safe_tr("Unicode (UTF-16 LE)"), "utf-16le")
+        self.encoding_combo.addItem(safe_tr("Unicode (UTF-16 BE)"), "utf-16be")
         self.encoding_combo.currentIndexChanged.connect(self._on_encoding_changed)
         opts_layout.addWidget(self.encoding_combo)
 
@@ -559,6 +559,20 @@ class TextImportWizard(QDialog):
         )
         self.start_row_label.setText(safe_tr("Start import at row:"))
         self.encoding_label.setText(safe_tr("File origin:"))
+        enc_labels = {
+            "auto": safe_tr("自动 ({0})", self.detected_encoding),
+            "utf-8": safe_tr("Unicode (UTF-8)"),
+            "gb18030": safe_tr("简体中文 (GB18030)"),
+            "windows-1252": safe_tr("Windows (ANSI / CP1252)"),
+            "utf-16le": safe_tr("Unicode (UTF-16 LE)"),
+            "utf-16be": safe_tr("Unicode (UTF-16 BE)"),
+        }
+        for i in range(self.encoding_combo.count()):
+            code = self.encoding_combo.itemData(i)
+            if code in enc_labels:
+                self.encoding_combo.setItemText(i, enc_labels[code])
+        if self.qualifier_combo.count() >= 3:
+            self.qualifier_combo.setItemText(2, safe_tr("{none}"))
         self.raw_preview_group.setTitle(safe_tr("Preview of file:"))
         self.delim_group.setTitle(safe_tr("Delimiters"))
         self.tab_check.setText(safe_tr("Tab"))

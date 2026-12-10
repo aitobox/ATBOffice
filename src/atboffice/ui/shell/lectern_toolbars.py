@@ -480,10 +480,8 @@ class LecternToolBarCluster:
             or "样式" in label
             or "艺术字" in label
         ) and plain_lbl not in ("箭头样式", "阴影样式")
-        btn_text = safe_tr(label) if not resolved_icon or keep_text else ""
-        btn = tb.add_drop_button(btn_text, resolved_icon, menu, tooltip=safe_tr(label))
-        if resolved_icon and not btn_text:
-            btn.setToolTip(safe_tr(label))
+        raw_btn_text = label if not resolved_icon or keep_text else ""
+        btn = tb.add_drop_button(raw_btn_text, resolved_icon, menu, tooltip=label)
         return btn
 
     def _add_split(
@@ -1047,7 +1045,7 @@ class LecternToolBarCluster:
         )
         draw_menu.setProperty("drop_aid", "draw_menu")
         draw_menu.setProperty("drop_label", "绘图(&R)")
-        tb.add_drop_button(safe_tr("绘图(&R)"), None, draw_menu)
+        tb.add_drop_button("绘图(&R)", None, draw_menu)
         self._add(tb, "selectObjects", "选择对象(&S)", "框选画布中的图形对象", checkable=True)
 
         tb.add_office_separator()

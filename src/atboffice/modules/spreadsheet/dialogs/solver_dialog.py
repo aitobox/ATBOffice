@@ -124,10 +124,11 @@ class _LocaleAwareDialog(QDialog):
                 pass
             self._locale_connected = False
 
+    def retranslate_ui(self) -> None:
+        """Retranslate dialog UI strings (overridden by concrete subclasses)."""
+
     def _on_locale_changed(self, _locale: str) -> None:
-        retranslate = getattr(self, "retranslate_ui", None)
-        if callable(retranslate):
-            retranslate()
+        self.retranslate_ui()
 
     def done(self, result: int) -> None:
         self._disconnect_locale_signal()

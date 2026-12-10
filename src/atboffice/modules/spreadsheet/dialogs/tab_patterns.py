@@ -91,9 +91,11 @@ class PatternChooserDialog(QDialog):
         layout.setSpacing(10)
 
         # 1. 54 Patterns Grid
-        layout.addWidget(QLabel(safe_tr("图案(&P):")))
+        self.lbl_patterns = QLabel(safe_tr("图案(&P):"), self)
+        layout.addWidget(self.lbl_patterns)
         grid_patterns = QGridLayout()
         grid_patterns.setSpacing(4)
+        self._pattern_buttons: dict[str, QPushButton] = {}
 
         row, col = 0, 0
         for pat_key in PATTERNS:
@@ -101,9 +103,10 @@ class PatternChooserDialog(QDialog):
             btn.setFixedSize(28, 24)
             btn.setIcon(QIcon(create_pattern_pixmap(pat_key, "#000000", "#FFFFFF", (20, 16))))
             btn.setIconSize(QSize(20, 16))
-            btn.setToolTip(PATTERN_NAMES.get(pat_key, pat_key))
+            btn.setToolTip(safe_tr(PATTERN_NAMES.get(pat_key, pat_key)))
             btn.clicked.connect(lambda _, k=pat_key: self._on_pattern_clicked(k))
             grid_patterns.addWidget(btn, row, col)
+            self._pattern_buttons[pat_key] = btn
             col += 1
             if col >= 9:
                 col = 0
@@ -111,7 +114,8 @@ class PatternChooserDialog(QDialog):
         layout.addLayout(grid_patterns)
 
         # 2. Pattern Color Palette
-        layout.addWidget(QLabel(safe_tr("图案颜色(&C):")))
+        self.lbl_color = QLabel(safe_tr("图案颜色(&C):"), self)
+        layout.addWidget(self.lbl_color)
         grid_colors = QGridLayout()
         grid_colors.setSpacing(3)
         row, col = 0, 0
@@ -128,9 +132,18 @@ class PatternChooserDialog(QDialog):
         layout.addLayout(grid_colors)
 
         # Close button
-        btn_close = QPushButton(safe_tr("完成"))
-        btn_close.clicked.connect(self.accept)
-        layout.addWidget(btn_close)
+        self.btn_close = QPushButton(safe_tr("完成"), self)
+        self.btn_close.clicked.connect(self.accept)
+        layout.addWidget(self.btn_close)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("选择图案与颜色"))
+        self.lbl_patterns.setText(safe_tr("图案(&P):"))
+        self.lbl_color.setText(safe_tr("图案颜色(&C):"))
+        self.btn_close.setText(safe_tr("完成"))
+        for pat_key, btn in self._pattern_buttons.items():
+            btn.setToolTip(safe_tr(PATTERN_NAMES.get(pat_key, pat_key)))
 
     def _on_pattern_clicked(self, pat_key: str) -> None:
         self.selected_pattern = pat_key

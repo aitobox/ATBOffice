@@ -252,6 +252,7 @@ class DocumentPropertiesDialog(QDialog):
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         form.setSpacing(8)
+        self._general_form = form
 
         self.val_type = QLabel(safe_tr("ATBOffice 文档"), parent)
         form.addRow(safe_tr("类型:"), self.val_type)
@@ -288,6 +289,8 @@ class DocumentPropertiesDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setSpacing(6)
+        self._custom_form = form
+        self._summary_form = form
 
         self.edit_title = QLineEdit(parent)
         form.addRow(safe_tr("标题(&T):"), self.edit_title)
@@ -330,6 +333,7 @@ class DocumentPropertiesDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setSpacing(4)
+        self._stats_form = form
 
         self.stat_created = QLabel(parent)
         form.addRow(safe_tr("创建时间:"), self.stat_created)
@@ -348,9 +352,9 @@ class DocumentPropertiesDialog(QDialog):
 
         layout.addLayout(form)
 
-        lbl_stat_title = QLabel(safe_tr("统计信息:"), parent)
-        lbl_stat_title.setStyleSheet("font-weight: bold; margin-top: 6px;")
-        layout.addWidget(lbl_stat_title)
+        self.lbl_stat_title = QLabel(safe_tr("统计信息:"), parent)
+        self.lbl_stat_title.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        layout.addWidget(self.lbl_stat_title)
 
         self.table_stats = QTableWidget(6, 2, parent)
         self.table_stats.setHorizontalHeaderLabels([safe_tr("项目"), safe_tr("值")])
@@ -388,8 +392,8 @@ class DocumentPropertiesDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)
 
-        lbl = QLabel(safe_tr("文档内容(&C):"), parent)
-        layout.addWidget(lbl)
+        self.lbl_contents = QLabel(safe_tr("文档内容(&C):"), parent)
+        layout.addWidget(self.lbl_contents)
 
         self.list_contents = QListWidget(parent)
         layout.addWidget(self.list_contents)
@@ -402,6 +406,8 @@ class DocumentPropertiesDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setSpacing(6)
+        self._custom_form = form
+        self._summary_form = form
 
         # Name ComboBox (editable)
         self.combo_prop_name = QComboBox(parent)
@@ -439,8 +445,8 @@ class DocumentPropertiesDialog(QDialog):
         btn_layout.addWidget(self.btn_del_prop)
         layout.addLayout(btn_layout)
 
-        lbl_props = QLabel(safe_tr("属性列表(&P):"), parent)
-        layout.addWidget(lbl_props)
+        self.lbl_props = QLabel(safe_tr("属性列表(&P):"), parent)
+        layout.addWidget(self.lbl_props)
 
         # Custom properties table
         self.table_custom = QTableWidget(0, 3, parent)
@@ -593,3 +599,95 @@ class DocumentPropertiesDialog(QDialog):
         self.metadata.comments = self.edit_comments.toPlainText().strip()
         self.metadata.hyperlink_base = self.edit_hyperlink_base.text().strip()
         self.accept()
+
+    @staticmethod
+    def _relabel_form(form: QFormLayout, field: QWidget, text: str) -> None:
+        lbl = form.labelForField(field)
+        if isinstance(lbl, QLabel):
+            lbl.setText(text)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("文档属性"))
+        self.tab_widget.setTabText(0, safe_tr("常规(&G)"))
+        self.tab_widget.setTabText(1, safe_tr("摘要(&S)"))
+        self.tab_widget.setTabText(2, safe_tr("统计(&A)"))
+        self.tab_widget.setTabText(3, safe_tr("内容(&C)"))
+        self.tab_widget.setTabText(4, safe_tr("自定义(&U)"))
+
+        for widget, key in (
+            (self.val_type, "类型:"),
+            (self.val_location, "位置:"),
+            (self.val_size, "大小:"),
+            (self.val_created, "创建时间:"),
+            (self.val_modified, "修改时间:"),
+            (self.val_accessed, "访问时间:"),
+        ):
+            self._relabel_form(self._general_form, widget, safe_tr(key))
+
+        for widget, key in (
+            (self.edit_title, "标题(&T):"),
+            (self.edit_subject, "主题(&S):"),
+            (self.edit_author, "作者(&A):"),
+            (self.edit_manager, "经理(&M):"),
+            (self.edit_company, "单位(&O):"),
+            (self.edit_category, "类别(&C):"),
+            (self.edit_keywords, "关键字(&K):"),
+            (self.edit_comments, "备注(&M):"),
+            (self.edit_hyperlink_base, "超链接基址(&H):"),
+            (self.val_template, "模板:"),
+        ):
+            self._relabel_form(self._summary_form, widget, safe_tr(key))
+
+        for widget, key in (
+            (self.stat_created, "创建时间:"),
+            (self.stat_modified, "修改时间:"),
+            (self.stat_saved_by, "最后保存者:"),
+            (self.stat_revision, "修订号:"),
+            (self.stat_total_time, "编辑总时间:"),
+        ):
+            self._relabel_form(self._stats_form, widget, safe_tr(key))
+
+        self.lbl_stat_title.setText(safe_tr("统计信息:"))
+        self.table_stats.setHorizontalHeaderLabels([safe_tr("项目"), safe_tr("值")])
+        stat_keys = [
+            "页数:",
+            "段落数:",
+            "行数:",
+            "字数:",
+            "字符数(不计空格):",
+            "字符数(计空格):",
+        ]
+        for extra in self._extra_stats:
+            if extra == "sheets":
+                stat_keys.append("工作表数:")
+            elif extra == "slides":
+                stat_keys.append("幻灯片数:")
+        for row, key in enumerate(stat_keys):
+            item = self.table_stats.item(row, 0)
+            if item is not None:
+                item.setText(safe_tr(key))
+
+        self.lbl_contents.setText(safe_tr("文档内容(&C):"))
+        for widget, key in (
+            (self.combo_prop_name, "名称(&N):"),
+            (self.combo_prop_type, "类型(&T):"),
+            (self.edit_prop_val, "值(&V):"),
+        ):
+            self._relabel_form(self._custom_form, widget, safe_tr(key))
+        for i, key in enumerate(("文本", "日期", "数字", "是或否")):
+            if i < self.combo_prop_type.count():
+                self.combo_prop_type.setItemText(i, safe_tr(key))
+        self.btn_add_prop.setText(safe_tr("添加(&A)"))
+        self.btn_del_prop.setText(safe_tr("删除(&D)"))
+        self.lbl_props.setText(safe_tr("属性列表(&P):"))
+        self.table_custom.setHorizontalHeaderLabels(
+            [safe_tr("名称"), safe_tr("类型"), safe_tr("值")]
+        )
+        ok_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText(safe_tr("确定"))
+        cancel_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Cancel)
+        if cancel_btn is not None:
+            cancel_btn.setText(safe_tr("取消"))
+        self._populate_data()

@@ -228,18 +228,18 @@ class EvaluateFormulaDialog(QDialog):
 
         # Top row: Reference indicator
         ref_layout = QHBoxLayout()
-        lbl_ref_title = QLabel(safe_tr("引用(&R):"), self)
+        self.lbl_ref_title = QLabel(safe_tr("引用(&R):"), self)
         cell_name_str = cell_name(self.r, self.c, ra=True, ca=True)
         ref_text = f"'{self.sheet.name}'!{cell_name_str}"
         lbl_ref_val = QLabel(f"<b>{ref_text}</b>", self)
-        ref_layout.addWidget(lbl_ref_title)
+        ref_layout.addWidget(self.lbl_ref_title)
         ref_layout.addWidget(lbl_ref_val)
         ref_layout.addStretch()
         main_layout.addLayout(ref_layout)
 
         # Middle: Evaluation formula display
-        lbl_eval_title = QLabel(safe_tr("求值(&E):"), self)
-        main_layout.addWidget(lbl_eval_title)
+        self.lbl_eval_title = QLabel(safe_tr("求值(&E):"), self)
+        main_layout.addWidget(self.lbl_eval_title)
 
         self.edit_preview = QTextEdit(self)
         self.edit_preview.setReadOnly(True)
@@ -336,4 +336,15 @@ class EvaluateFormulaDialog(QDialog):
         else:
             self.cur_target = next_evaluable_node(self.ast)
 
+        self._render()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("公式求值"))
+        self.lbl_ref_title.setText(safe_tr("引用(&R):"))
+        self.lbl_eval_title.setText(safe_tr("求值(&E):"))
+        self.lbl_hint.setText(
+            safe_tr("若要查看加下划线的表达式的结果，请单击“求值”。最新的结果将显示在框中。")
+        )
+        self.btn_close.setText(safe_tr("关闭(&C)"))
         self._render()

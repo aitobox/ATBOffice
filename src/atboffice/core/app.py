@@ -80,6 +80,10 @@ class ATBApplication(QApplication):
 
         install_macos_cursor_guard(self)
 
+        from atboffice.core.i18n import get_i18n_manager
+
+        get_i18n_manager().ensure_qt_translator()
+
     @property
     def pending_files(self) -> list[str]:
         """Return a copy of the pending file queue."""

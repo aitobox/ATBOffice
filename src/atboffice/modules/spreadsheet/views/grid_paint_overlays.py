@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QPolygonF,
 )
 
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
@@ -158,7 +159,9 @@ class GridOverlayPaintMixin:
                 if pg_rect.intersects(cell_clip):
                     painter.setFont(watermark_font)
                     painter.setPen(QPen(watermark_color))
-                    painter.drawText(pg_rect, Qt.AlignmentFlag.AlignCenter, f"Page {page_num}")
+                    painter.drawText(
+                        pg_rect, Qt.AlignmentFlag.AlignCenter, safe_tr("第 {0} 页", page_num)
+                    )
 
                     # Internal dashed break lines
                     if px > 0:

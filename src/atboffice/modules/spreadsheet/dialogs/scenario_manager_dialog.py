@@ -53,7 +53,8 @@ class ScenarioValuesDialog(QDialog):
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(safe_tr("输入每个可变单元格的值:")))
+        self.lbl_prompt = QLabel(safe_tr("输入每个可变单元格的值:"))
+        layout.addWidget(self.lbl_prompt)
 
         grid = QGridLayout()
         for idx, cell_ref in enumerate(changing_cells):
@@ -67,14 +68,21 @@ class ScenarioValuesDialog(QDialog):
         layout.addStretch(1)
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("方案值"))
+        self.lbl_prompt.setText(safe_tr("输入每个可变单元格的值:"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         for ref, edit in self.edits.items():
@@ -107,40 +115,57 @@ class AddScenarioDialog(QDialog):
         layout.setSpacing(10)
 
         grid = QGridLayout()
-        grid.addWidget(QLabel(safe_tr("方案名称(&S):")), 0, 0)
+        self.lbl_name = QLabel(safe_tr("方案名称(&S):"), self)
+        grid.addWidget(self.lbl_name, 0, 0)
         self.edit_name = QLineEdit(scenario_name, self)
         grid.addWidget(self.edit_name, 0, 1)
 
-        grid.addWidget(QLabel(safe_tr("可变单元格(&C):")), 1, 0)
+        self.lbl_cells = QLabel(safe_tr("可变单元格(&C):"), self)
+        grid.addWidget(self.lbl_cells, 1, 0)
         self.edit_cells = QLineEdit(changing_cells, self)
         grid.addWidget(self.edit_cells, 1, 1)
 
-        grid.addWidget(QLabel(safe_tr("批注(&M):")), 2, 0)
+        self.lbl_comment = QLabel(safe_tr("批注(&M):"), self)
+        grid.addWidget(self.lbl_comment, 2, 0)
         self.edit_comment = QPlainTextEdit(self)
-        default_comment = comment or f"由用户于 {datetime.date.today().strftime('%Y/%m/%d')} 创建"
+        default_comment = comment or safe_tr(
+            "由用户于 {0} 创建", datetime.date.today().strftime("%Y/%m/%d")
+        )
         self.edit_comment.setPlainText(default_comment)
         grid.addWidget(self.edit_comment, 2, 1)
         layout.addLayout(grid)
 
-        grp_prot = QGroupBox(safe_tr("保护:"), self)
-        v_prot = QVBoxLayout(grp_prot)
-        self.chk_prevent = QCheckBox(safe_tr("防止更改(&P)"), grp_prot)
+        self.grp_prot = QGroupBox(safe_tr("保护:"), self)
+        v_prot = QVBoxLayout(self.grp_prot)
+        self.chk_prevent = QCheckBox(safe_tr("防止更改(&P)"), self.grp_prot)
         self.chk_prevent.setChecked(prevent_changes)
-        self.chk_hide = QCheckBox(safe_tr("隐藏(&H)"), grp_prot)
+        self.chk_hide = QCheckBox(safe_tr("隐藏(&H)"), self.grp_prot)
         self.chk_hide.setChecked(hide)
         v_prot.addWidget(self.chk_prevent)
         v_prot.addWidget(self.chk_hide)
-        layout.addWidget(grp_prot)
+        layout.addWidget(self.grp_prot)
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("添加方案"))
+        self.lbl_name.setText(safe_tr("方案名称(&S):"))
+        self.lbl_cells.setText(safe_tr("可变单元格(&C):"))
+        self.lbl_comment.setText(safe_tr("批注(&M):"))
+        self.grp_prot.setTitle(safe_tr("保护:"))
+        self.chk_prevent.setText(safe_tr("防止更改(&P)"))
+        self.chk_hide.setText(safe_tr("隐藏(&H)"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         if not self.edit_name.text().strip():
@@ -178,7 +203,8 @@ class MergeScenariosDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        layout.addWidget(QLabel(safe_tr("从工作表合并方案(&S):"), self))
+        self.lbl_merge = QLabel(safe_tr("从工作表合并方案(&S):"), self)
+        layout.addWidget(self.lbl_merge)
         self.combo_sheets = QComboBox(self)
         for s in self.sheets:
             self.combo_sheets.addItem(s)
@@ -187,14 +213,21 @@ class MergeScenariosDialog(QDialog):
         layout.addStretch(1)
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("合并方案"))
+        self.lbl_merge.setText(safe_tr("从工作表合并方案(&S):"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         self.selected_sheet = self.combo_sheets.currentText()

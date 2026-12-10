@@ -2739,10 +2739,10 @@ class QuireWindow(BaseOfficeWindow):
     def retranslate_ui(self) -> None:
         """Update localized UI strings when application language changes."""
         super().retranslate_ui()
-        if hasattr(self, "toolbars"):
-            retranslate_quire_toolbars(self.toolbars, safe_tr)
         if hasattr(self, "action_registry"):
             self.action_registry.retranslate_ui(safe_tr)
+        if hasattr(self, "toolbars"):
+            retranslate_quire_toolbars(self.toolbars, safe_tr)
         for sub, title in getattr(self, "_quire_submenus", {}).values():
             sub.setTitle(safe_tr(title))
         if hasattr(self, "styles_pane"):

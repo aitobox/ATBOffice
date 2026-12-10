@@ -480,15 +480,15 @@ class ClipartDialog(QDialog):
         filter_layout = QHBoxLayout()
         filter_layout.setSpacing(8)
 
-        lbl_cat = QLabel(safe_tr("分类(&C):"), self)
-        filter_layout.addWidget(lbl_cat)
+        self.lbl_cat = QLabel(safe_tr("分类(&C):"), self)
+        filter_layout.addWidget(self.lbl_cat)
 
         self.combo_category = QComboBox(self)
         self.combo_category.currentIndexChanged.connect(self._on_filter_changed)
         filter_layout.addWidget(self.combo_category)
 
-        lbl_search = QLabel(safe_tr("搜索(&S):"), self)
-        filter_layout.addWidget(lbl_search)
+        self.lbl_search = QLabel(safe_tr("搜索(&S):"), self)
+        filter_layout.addWidget(self.lbl_search)
 
         self.edit_search = QLineEdit(self)
         self.edit_search.setPlaceholderText(safe_tr("输入关键词检索 (如 火箭、奖杯、图表)..."))
@@ -575,6 +575,23 @@ class ClipartDialog(QDialog):
             return None
         clip_id = curr.data(Qt.ItemDataRole.UserRole)
         return get_clipart_by_id(clip_id)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("剪贴画选择库 — ATBOffice"))
+        self.lbl_cat.setText(safe_tr("分类(&C):"))
+        self.lbl_search.setText(safe_tr("搜索(&S):"))
+        self.edit_search.setPlaceholderText(safe_tr("输入关键词检索 (如 火箭、奖杯、图表)..."))
+        self.btn_insert.setText(safe_tr("插入(&I)"))
+        self.btn_cancel.setText(safe_tr("取消(&C)"))
+        cur_cat = self.combo_category.currentData()
+        self.combo_category.blockSignals(True)
+        self._populate_categories()
+        idx = self.combo_category.findData(cur_cat)
+        if idx >= 0:
+            self.combo_category.setCurrentIndex(idx)
+        self.combo_category.blockSignals(False)
+        self._refresh_list()
 
 
 def prompt_insert_clipart(parent_window: QWidget | None = None) -> ClipartItem | None:

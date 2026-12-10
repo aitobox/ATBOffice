@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QVBoxLayout,
@@ -65,13 +66,15 @@ class HeaderFooterDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(safe_tr("页眉和页脚"))
         layout = QVBoxLayout(self)
-        form = QFormLayout()
+        self.form_layout = QFormLayout()
         self.edit_header = QLineEdit(header, self)
         self.edit_footer = QLineEdit(footer, self)
         self.edit_header.setPlaceholderText(safe_tr("例如：&[页码] / &[文件]"))
-        form.addRow(safe_tr("页眉(&A):"), self.edit_header)
-        form.addRow(safe_tr("页脚(&F):"), self.edit_footer)
-        layout.addLayout(form)
+        self.lbl_header = QLabel(safe_tr("页眉(&A):"), self)
+        self.lbl_footer = QLabel(safe_tr("页脚(&F):"), self)
+        self.form_layout.addRow(self.lbl_header, self.edit_header)
+        self.form_layout.addRow(self.lbl_footer, self.edit_footer)
+        layout.addLayout(self.form_layout)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
         )
@@ -81,6 +84,13 @@ class HeaderFooterDialog(QDialog):
 
     def values(self) -> tuple[str, str]:
         return self.edit_header.text(), self.edit_footer.text()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("页眉和页脚"))
+        self.edit_header.setPlaceholderText(safe_tr("例如：&[页码] / &[文件]"))
+        self.lbl_header.setText(safe_tr("页眉(&A):"))
+        self.lbl_footer.setText(safe_tr("页脚(&F):"))
 
 
 class LedgerCommands:

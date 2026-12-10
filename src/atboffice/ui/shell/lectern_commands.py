@@ -57,6 +57,9 @@ PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 class TableBordersShadingDialog(QDialog):
     """Named Borders & Shading dialog for table border/fill customization."""
 
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+
 
 TABLE_DASHES = {"single": "solid", "dash": "dash", "dot": "sysDot", "double": "double"}
 TABLE_WEIGHTS = {

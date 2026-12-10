@@ -173,7 +173,7 @@ class PhotoAlbumDialog(QDialog):
             self,
             safe_tr("插入图片"),
             "",
-            "Images (*.png *.jpg *.jpeg *.bmp *.gif)",
+            safe_tr("图片文件 (*.png *.jpg *.jpeg *.bmp *.gif)"),
         )
         for f in files:
             self.add_picture(f)

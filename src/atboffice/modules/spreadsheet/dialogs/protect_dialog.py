@@ -82,30 +82,43 @@ class ConfirmPasswordDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        layout.addWidget(QLabel(safe_tr("请再次输入密码以继续。此密码需区分大小写。")))
+        self.lbl_prompt = QLabel(safe_tr("请再次输入密码以继续。此密码需区分大小写。"))
+        layout.addWidget(self.lbl_prompt)
 
         self.edit_confirm = QLineEdit(self)
         self.edit_confirm.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.edit_confirm)
 
-        layout.addWidget(
-            QLabel(
-                safe_tr(
-                    "<b>注意:</b> 如果您丢失或忘记了密码，将无法恢复该密码。"
-                    "建议将密码和相应的工作簿及工作表名称保存在安全的地方。"
-                )
+        self.lbl_warn = QLabel(
+            safe_tr(
+                "<b>注意:</b> 如果您丢失或忘记了密码，将无法恢复该密码。"
+                "建议将密码和相应的工作簿及工作表名称保存在安全的地方。"
             )
         )
+        layout.addWidget(self.lbl_warn)
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("确认密码"))
+        self.lbl_prompt.setText(safe_tr("请再次输入密码以继续。此密码需区分大小写。"))
+        self.lbl_warn.setText(
+            safe_tr(
+                "<b>注意:</b> 如果您丢失或忘记了密码，将无法恢复该密码。"
+                "建议将密码和相应的工作簿及工作表名称保存在安全的地方。"
+            )
+        )
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         if self.edit_confirm.text() != self.original_password:
@@ -149,17 +162,19 @@ class ProtectSheetDialog(QDialog):
 
         # Password input
         h_pwd = QHBoxLayout()
-        h_pwd.addWidget(QLabel(safe_tr("取消工作表保护时使用的密码(&P):")))
+        self.lbl_pwd = QLabel(safe_tr("取消工作表保护时使用的密码(&P):"), self)
+        h_pwd.addWidget(self.lbl_pwd)
         self.edit_password = QLineEdit(self)
         self.edit_password.setEchoMode(QLineEdit.EchoMode.Password)
         h_pwd.addWidget(self.edit_password)
         main_layout.addLayout(h_pwd)
 
         # Permissions checklist
-        main_layout.addWidget(QLabel(safe_tr("允许此工作表的所有用户进行(&A):"), self))
+        self.lbl_perms = QLabel(safe_tr("允许此工作表的所有用户进行(&A):"), self)
+        main_layout.addWidget(self.lbl_perms)
         self.list_permissions = QListWidget(self)
-        for perm_id, zh, en, default_chk in SHEET_PERMISSIONS:
-            item = QListWidgetItem(f"{zh} ({en})", self.list_permissions)
+        for perm_id, zh, _en, default_chk in SHEET_PERMISSIONS:
+            item = QListWidgetItem(safe_tr(zh), self.list_permissions)
             item.setData(Qt.ItemDataRole.UserRole, perm_id)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if default_chk else Qt.CheckState.Unchecked)
@@ -220,6 +235,14 @@ class ProtectSheetDialog(QDialog):
     def retranslate_ui(self) -> None:
         self.setWindowTitle(safe_tr("保护工作表"))
         self.check_protect_contents.setText(safe_tr("保护工作表及锁定的单元格内容(&C)"))
+        self.lbl_pwd.setText(safe_tr("取消工作表保护时使用的密码(&P):"))
+        self.lbl_perms.setText(safe_tr("允许此工作表的所有用户进行(&A):"))
+        perm_zh_by_id = {perm_id: zh for perm_id, zh, _en, _chk in SHEET_PERMISSIONS}
+        for idx in range(self.list_permissions.count()):
+            item = self.list_permissions.item(idx)
+            perm_id = item.data(Qt.ItemDataRole.UserRole)
+            if perm_id in perm_zh_by_id:
+                item.setText(safe_tr(perm_zh_by_id[perm_id]))
         self.btn_ok.setText(safe_tr("确定"))
         self.btn_cancel.setText(safe_tr("取消"))
 
@@ -245,20 +268,28 @@ class UnprotectSheetDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        layout.addWidget(QLabel(safe_tr("密码(&P):")))
+        self.lbl_pwd = QLabel(safe_tr("密码(&P):"), self)
+        layout.addWidget(self.lbl_pwd)
         self.edit_password = QLineEdit(self)
         self.edit_password.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.edit_password)
 
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("撤消工作表保护"))
+        self.lbl_pwd.setText(safe_tr("密码(&P):"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         if self.sheet_model is not None and getattr(self.sheet_model, "protection", None):
@@ -373,19 +404,27 @@ class UnprotectWorkbookDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
-        layout.addWidget(QLabel(safe_tr("密码(&P):")))
+        self.lbl_pwd = QLabel(safe_tr("密码(&P):"), self)
+        layout.addWidget(self.lbl_pwd)
         self.edit_password = QLineEdit(self)
         self.edit_password.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.edit_password)
         btn_layout = QHBoxLayout()
-        btn_ok = QPushButton(safe_tr("确定"), self)
-        btn_cancel = QPushButton(safe_tr("取消"), self)
-        btn_ok.clicked.connect(self._on_ok)
-        btn_cancel.clicked.connect(self.reject)
+        self.btn_ok = QPushButton(safe_tr("确定"), self)
+        self.btn_cancel = QPushButton(safe_tr("取消"), self)
+        self.btn_ok.clicked.connect(self._on_ok)
+        self.btn_cancel.clicked.connect(self.reject)
         btn_layout.addStretch(1)
-        btn_layout.addWidget(btn_ok)
-        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(self.btn_ok)
+        btn_layout.addWidget(self.btn_cancel)
         layout.addLayout(btn_layout)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("撤消工作簿保护"))
+        self.lbl_pwd.setText(safe_tr("密码(&P):"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
 
     def _on_ok(self) -> None:
         attrs = self.workbook_model.extra.get("protection")

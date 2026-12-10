@@ -922,7 +922,7 @@ class SpreadsheetObjectLayer(QWidget):
                 painter.drawText(
                     rect,
                     int(Qt.AlignmentFlag.AlignCenter),
-                    f"[Chart: {obj.name}]",
+                    safe_tr("[图表: {0}]", obj.name),
                 )
 
         # Draw textbox or shape text
