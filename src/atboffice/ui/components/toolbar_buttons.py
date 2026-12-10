@@ -72,16 +72,15 @@ class OfficeSplitButton(QToolButton):
         """Update localized text and accessibility descriptions."""
         act = self.defaultAction()
         if act:
-            translate = tr_func or safe_tr
             text = act.text()
             tip = act.toolTip()
             if text:
-                formatted = format_mnemonic(translate(text))
+                formatted = format_mnemonic(text)
                 self.setText(formatted)
                 self.setAccessibleName(formatted)
             if tip:
-                self.setToolTip(translate(tip))
-                self.setStatusTip(translate(tip))
+                self.setToolTip(tip)
+                self.setStatusTip(tip)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
@@ -169,13 +168,13 @@ class OfficeDropDownButton(QToolButton):
             self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
         if text:
-            formatted = format_mnemonic(text)
+            formatted = format_mnemonic(safe_tr(text))
             self.setText(formatted)
             self.setToolTip(formatted)
             self.setStatusTip(formatted)
             self.setAccessibleName(formatted)
         if tooltip:
-            tip_formatted = format_mnemonic(tooltip)
+            tip_formatted = format_mnemonic(safe_tr(tooltip))
             self.setToolTip(tip_formatted)
             self.setStatusTip(tip_formatted)
             self.setAccessibleName(tip_formatted)

@@ -39,6 +39,7 @@ class ConfirmPasswordDialog(QDialog):
         self, prompt: str = "请重新输入打开权限密码:", parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
+        self._raw_prompt = prompt
         self.setWindowTitle(safe_tr("确认密码"))
         self.setWindowFlags(self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint)
         self.setFixedWidth(360)
@@ -46,33 +47,47 @@ class ConfirmPasswordDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 
-        lbl_prompt = QLabel(safe_tr(prompt), self)
-        layout.addWidget(lbl_prompt)
+        self.lbl_prompt = QLabel(safe_tr(prompt), self)
+        layout.addWidget(self.lbl_prompt)
 
         self.edit_pwd = QLineEdit(self)
         self.edit_pwd.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.edit_pwd)
 
-        lbl_warn = QLabel(
+        self.lbl_warn = QLabel(
             safe_tr("警告: 如果您丢失或遗忘了密码，将无法恢复。请妥善保管密码及其对应文档的名称。"),
             self,
         )
-        lbl_warn.setWordWrap(True)
-        lbl_warn.setStyleSheet("color: #666666; font-size: 11px;")
-        layout.addWidget(lbl_warn)
+        self.lbl_warn.setWordWrap(True)
+        self.lbl_warn.setStyleSheet("color: #666666; font-size: 11px;")
+        layout.addWidget(self.lbl_warn)
 
-        btn_box = QDialogButtonBox(
+        self.btn_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
-        btn_box.button(QDialogButtonBox.StandardButton.Ok).setText(safe_tr("确定"))
-        btn_box.button(QDialogButtonBox.StandardButton.Cancel).setText(safe_tr("取消"))
-        btn_box.accepted.connect(self.accept)
-        btn_box.rejected.connect(self.reject)
-        layout.addWidget(btn_box)
+        self.btn_box.button(QDialogButtonBox.StandardButton.Ok).setText(safe_tr("确定"))
+        self.btn_box.button(QDialogButtonBox.StandardButton.Cancel).setText(safe_tr("取消"))
+        self.btn_box.accepted.connect(self.accept)
+        self.btn_box.rejected.connect(self.reject)
+        layout.addWidget(self.btn_box)
 
     def confirmed_password(self) -> str:
         return self.edit_pwd.text()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("确认密码"))
+        self.lbl_prompt.setText(safe_tr(self._raw_prompt))
+        self.lbl_warn.setText(
+            safe_tr("警告: 如果您丢失或遗忘了密码，将无法恢复。请妥善保管密码及其对应文档的名称。")
+        )
+        ok_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText(safe_tr("确定"))
+        cancel_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Cancel)
+        if cancel_btn is not None:
+            cancel_btn.setText(safe_tr("取消"))
 
 
 class SecurityOptionsDialog(QDialog):
@@ -92,27 +107,27 @@ class SecurityOptionsDialog(QDialog):
         layout.setSpacing(12)
 
         # File encryption group
-        lbl_enc = QLabel(safe_tr("此文档的文件加密选项:"), self)
-        lbl_enc.setStyleSheet("font-weight: bold;")
-        layout.addWidget(lbl_enc)
+        self.lbl_enc = QLabel(safe_tr("此文档的文件加密选项:"), self)
+        self.lbl_enc.setStyleSheet("font-weight: bold;")
+        layout.addWidget(self.lbl_enc)
 
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        form.setSpacing(8)
+        self._form = QFormLayout()
+        self._form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        self._form.setSpacing(8)
 
         self.edit_open_pwd = QLineEdit(self)
         self.edit_open_pwd.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_open_pwd.setText(self._options.get("password", ""))
-        form.addRow(safe_tr("打开权限密码(&O):"), self.edit_open_pwd)
+        self._form.addRow(safe_tr("打开权限密码(&O):"), self.edit_open_pwd)
 
         self.edit_modify_pwd = QLineEdit(self)
         self.edit_modify_pwd.setEchoMode(QLineEdit.EchoMode.Password)
         self.edit_modify_pwd.setText(self._options.get("modify_password", ""))
-        form.addRow(safe_tr("修改权限密码(&M):"), self.edit_modify_pwd)
+        self._form.addRow(safe_tr("修改权限密码(&M):"), self.edit_modify_pwd)
         # Not enforced yet: hidden rather than offered as a control with no effect.
-        form.setRowVisible(self.edit_modify_pwd, False)
+        self._form.setRowVisible(self.edit_modify_pwd, False)
 
-        layout.addLayout(form)
+        layout.addLayout(self._form)
 
         # File sharing options
         sep = QFrame(self)
@@ -120,37 +135,63 @@ class SecurityOptionsDialog(QDialog):
         sep.setFrameShadow(QFrame.Shadow.Sunken)
         layout.addWidget(sep)
 
-        lbl_share = QLabel(safe_tr("文件共享选项:"), self)
-        lbl_share.setStyleSheet("font-weight: bold;")
-        layout.addWidget(lbl_share)
+        self.lbl_share = QLabel(safe_tr("文件共享选项:"), self)
+        self.lbl_share.setStyleSheet("font-weight: bold;")
+        layout.addWidget(self.lbl_share)
 
         self.chk_read_only = QCheckBox(safe_tr("建议以只读方式打开(&R)"), self)
         self.chk_read_only.setChecked(bool(self._options.get("read_only_recommended", False)))
         layout.addWidget(self.chk_read_only)
-        for widget in (sep, lbl_share, self.chk_read_only):  # not enforced yet
+        for widget in (sep, self.lbl_share, self.chk_read_only):  # not enforced yet
             widget.setVisible(False)
 
-        lbl_note = QLabel(
+        self.lbl_note = QLabel(
             safe_tr(
                 "注意: 使用密码保存的文件将进行加密保护（AES-256）。"
                 "若未设置密码，则以普通无密码格式保存。"
             ),
             self,
         )
-        lbl_note.setWordWrap(True)
-        lbl_note.setStyleSheet("color: #555555; font-size: 11px;")
-        layout.addWidget(lbl_note)
+        self.lbl_note.setWordWrap(True)
+        self.lbl_note.setStyleSheet("color: #555555; font-size: 11px;")
+        layout.addWidget(self.lbl_note)
 
         # Dialog Buttons
-        btn_box = QDialogButtonBox(
+        self.btn_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
-        btn_box.button(QDialogButtonBox.StandardButton.Ok).setText(safe_tr("确定"))
-        btn_box.button(QDialogButtonBox.StandardButton.Cancel).setText(safe_tr("取消"))
-        btn_box.accepted.connect(self._on_accept)
-        btn_box.rejected.connect(self.reject)
-        layout.addWidget(btn_box)
+        self.btn_box.button(QDialogButtonBox.StandardButton.Ok).setText(safe_tr("确定"))
+        self.btn_box.button(QDialogButtonBox.StandardButton.Cancel).setText(safe_tr("取消"))
+        self.btn_box.accepted.connect(self._on_accept)
+        self.btn_box.rejected.connect(self.reject)
+        layout.addWidget(self.btn_box)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("安全选项"))
+        self.lbl_enc.setText(safe_tr("此文档的文件加密选项:"))
+        for field, key in (
+            (self.edit_open_pwd, "打开权限密码(&O):"),
+            (self.edit_modify_pwd, "修改权限密码(&M):"),
+        ):
+            lbl = self._form.labelForField(field)
+            if isinstance(lbl, QLabel):
+                lbl.setText(safe_tr(key))
+        self.lbl_share.setText(safe_tr("文件共享选项:"))
+        self.chk_read_only.setText(safe_tr("建议以只读方式打开(&R)"))
+        self.lbl_note.setText(
+            safe_tr(
+                "注意: 使用密码保存的文件将进行加密保护（AES-256）。"
+                "若未设置密码，则以普通无密码格式保存。"
+            )
+        )
+        ok_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText(safe_tr("确定"))
+        cancel_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Cancel)
+        if cancel_btn is not None:
+            cancel_btn.setText(safe_tr("取消"))
 
     def _on_accept(self) -> None:
         open_pwd = self.edit_open_pwd.text()
@@ -216,8 +257,8 @@ class InAppSaveAsDialog(QDialog):
         # Top Bar: Look In / Save In
         top_layout = QHBoxLayout()
         top_layout.setSpacing(6)
-        lbl_look_in = QLabel(safe_tr("保存在(&I):"), self)
-        top_layout.addWidget(lbl_look_in)
+        self.lbl_look_in = QLabel(safe_tr("保存在(&I):"), self)
+        top_layout.addWidget(self.lbl_look_in)
 
         self.combo_dir = QComboBox(self)
         self.combo_dir.addItem(self._current_dir.name, str(self._current_dir))
@@ -225,11 +266,11 @@ class InAppSaveAsDialog(QDialog):
         top_layout.addWidget(self.combo_dir, stretch=1)
 
         # Up one level button
-        btn_up = QToolButton(self)
-        btn_up.setText("↑")
-        btn_up.setToolTip(safe_tr("向上"))
-        btn_up.clicked.connect(self._on_navigate_up)
-        top_layout.addWidget(btn_up)
+        self.btn_up = QToolButton(self)
+        self.btn_up.setText("↑")
+        self.btn_up.setToolTip(safe_tr("向上"))
+        self.btn_up.clicked.connect(self._on_navigate_up)
+        top_layout.addWidget(self.btn_up)
 
         layout.addLayout(top_layout)
 
@@ -247,20 +288,20 @@ class InAppSaveAsDialog(QDialog):
         layout.addWidget(self.file_view, stretch=1)
 
         # Bottom Form: File Name & Save As Type
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        form.setSpacing(6)
+        self._form = QFormLayout()
+        self._form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        self._form.setSpacing(6)
 
         self.edit_filename = QLineEdit(self._initial_name, self)
-        form.addRow(safe_tr("文件名(&N):"), self.edit_filename)
+        self._form.addRow(safe_tr("文件名(&N):"), self.edit_filename)
 
         self.combo_type = QComboBox(self)
         filters = [f.strip() for f in self._filter_str.split(";;") if f.strip()]
         for f in filters:
             self.combo_type.addItem(f)
-        form.addRow(safe_tr("保存类型(&T):"), self.combo_type)
+        self._form.addRow(safe_tr("保存类型(&T):"), self.combo_type)
 
-        layout.addLayout(form)
+        layout.addLayout(self._form)
 
         # Bottom action bar: Tools menu button & Save/Cancel buttons
         bottom_bar = QHBoxLayout()
@@ -271,8 +312,8 @@ class InAppSaveAsDialog(QDialog):
         self.btn_tools.setText(safe_tr("工具(&L) ▼"))
         self.btn_tools.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         tools_menu = QMenu(self.btn_tools)
-        act_sec = tools_menu.addAction(safe_tr("安全选项(&S)..."))
-        act_sec.triggered.connect(self._open_security_options)
+        self.act_sec = tools_menu.addAction(safe_tr("安全选项(&S)..."))
+        self.act_sec.triggered.connect(self._open_security_options)
         self.btn_tools.setMenu(tools_menu)
         bottom_bar.addWidget(self.btn_tools)
 
@@ -355,3 +396,20 @@ class InAppSaveAsDialog(QDialog):
     def get_save_info(self) -> tuple[Path | None, str, dict[str, Any]]:
         """Return (target_path, selected_type_filter, security_options)."""
         return self._result_path, self.combo_type.currentText(), dict(self._security_options)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("另存为"))
+        self.lbl_look_in.setText(safe_tr("保存在(&I):"))
+        self.btn_up.setToolTip(safe_tr("向上"))
+        for field, key in (
+            (self.edit_filename, "文件名(&N):"),
+            (self.combo_type, "保存类型(&T):"),
+        ):
+            lbl = self._form.labelForField(field)
+            if isinstance(lbl, QLabel):
+                lbl.setText(safe_tr(key))
+        self.btn_tools.setText(safe_tr("工具(&L) ▼"))
+        self.act_sec.setText(safe_tr("安全选项(&S)..."))
+        self.btn_save.setText(safe_tr("保存(&S)"))
+        self.btn_cancel.setText(safe_tr("取消"))

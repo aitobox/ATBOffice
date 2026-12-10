@@ -14,6 +14,7 @@ from scripts.build.common import (
     get_nuitka_entry_script,
     get_nuitka_env,
     get_project_root,
+    get_qt_translation_include_args,
 )
 
 
@@ -48,6 +49,10 @@ def test_get_base_nuitka_args(tmp_path):
     assert "--standalone" in args
     assert "--enable-plugin=pyside6" in args
     assert "--include-package-data=atboffice" in args
+    qt_qm_args = get_qt_translation_include_args()
+    assert any("qtbase_zh_CN.qm=PySide6/Qt/translations/qtbase_zh_CN.qm" in a for a in qt_qm_args)
+    for qm_arg in qt_qm_args:
+        assert qm_arg in args
 
     entry_script = get_nuitka_entry_script()
     assert Path(args[-1]) == entry_script

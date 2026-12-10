@@ -85,13 +85,13 @@ class TestPhase9AutoFilterInteractive:
                 assert item.isHidden()
 
         # Label updates to "(Select All Search Results)"
-        assert "(Select All Search Results)" in popup.item_select_all.text()
+        assert "(全选搜索结果)" in popup.item_select_all.text()
 
         # Clear search
         popup.search_edit.setText("")
         for item, _ in popup.value_items:
             assert not item.isHidden()
-        assert "(Select All)" in popup.item_select_all.text()
+        assert "(全选)" in popup.item_select_all.text()
 
     def test_filter_dropdown_select_all_search_results(
         self, qapp: QApplication, sales_model: SheetDataModel

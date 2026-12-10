@@ -327,12 +327,12 @@ class BordersShadingDialog(QDialog):
 
         # Toggle buttons row
         row_toggles = QGridLayout()
-        self.btn_top = QPushButton("上", self.tab_borders)
-        self.btn_bottom = QPushButton("下", self.tab_borders)
-        self.btn_left = QPushButton("左", self.tab_borders)
-        self.btn_right = QPushButton("右", self.tab_borders)
-        self.btn_inside_h = QPushButton("横", self.tab_borders)
-        self.btn_inside_v = QPushButton("竖", self.tab_borders)
+        self.btn_top = QPushButton(safe_tr("上"), self.tab_borders)
+        self.btn_bottom = QPushButton(safe_tr("下"), self.tab_borders)
+        self.btn_left = QPushButton(safe_tr("左"), self.tab_borders)
+        self.btn_right = QPushButton(safe_tr("右"), self.tab_borders)
+        self.btn_inside_h = QPushButton(safe_tr("横"), self.tab_borders)
+        self.btn_inside_v = QPushButton(safe_tr("竖"), self.tab_borders)
 
         self.btn_top.clicked.connect(lambda: self._toggle_side("top"))
         self.btn_bottom.clicked.connect(lambda: self._toggle_side("bottom"))
@@ -356,7 +356,7 @@ class BordersShadingDialog(QDialog):
             ("段落", "para"),
             ("文字", "text"),
         ]:
-            self.combo_apply.addItem(app_name, app_val)
+            self.combo_apply.addItem(safe_tr(app_name), app_val)
         if self._target_type == "cell":
             self.combo_apply.setCurrentIndex(1)
         elif self._target_type == "para":
@@ -609,7 +609,19 @@ class BordersShadingDialog(QDialog):
         self.label_style.setText(safe_tr("线型(&Y):"))
         self.label_color.setText(safe_tr("颜色(&C):"))
         self.label_width.setText(safe_tr("宽度(&W):"))
+        self.label_pv.setText(safe_tr("预览"))
+        self.btn_top.setText(safe_tr("上"))
+        self.btn_bottom.setText(safe_tr("下"))
+        self.btn_left.setText(safe_tr("左"))
+        self.btn_right.setText(safe_tr("右"))
+        self.btn_inside_h.setText(safe_tr("横"))
+        self.btn_inside_v.setText(safe_tr("竖"))
         self.label_apply.setText(safe_tr("应用于(&P):"))
+        apply_labels = {"table": "表格", "cell": "单元格", "para": "段落", "text": "文字"}
+        for i in range(self.combo_apply.count()):
+            val = self.combo_apply.itemData(i)
+            if val in apply_labels:
+                self.combo_apply.setItemText(i, safe_tr(apply_labels[val]))
 
         ok_btn = self.button_box.button(QDialogButtonBox.StandardButton.Ok)
         if ok_btn:

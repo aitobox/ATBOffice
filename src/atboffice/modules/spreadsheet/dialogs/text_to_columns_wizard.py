@@ -450,9 +450,12 @@ class TextToColumnsWizard(QDialog):
         grid_d.addWidget(self.chk_consecutive, 3, 0, 1, 2)
 
         h_qual = QHBoxLayout()
-        h_qual.addWidget(QLabel(safe_tr("文本识别符号(&Q):")))
+        self.lbl_qualifier = QLabel(safe_tr("文本识别符号(&Q):"), grp_delim)
+        h_qual.addWidget(self.lbl_qualifier)
         self.combo_qualifier = QComboBox(grp_delim)
-        self.combo_qualifier.addItems(['"', "'", "{none}"])
+        self.combo_qualifier.addItem('"', '"')
+        self.combo_qualifier.addItem("'", "'")
+        self.combo_qualifier.addItem(safe_tr("{none}"), "")
         h_qual.addWidget(self.combo_qualifier)
         h_qual.addStretch(1)
         grid_d.addLayout(h_qual, 4, 0, 1, 2)
@@ -609,11 +612,11 @@ class TextToColumnsWizard(QDialog):
             return split_fixed_width(line, self.get_fixed_breaks())
         from atboffice.modules.spreadsheet.tools.data_tools import split_delimited
 
-        qual = self.combo_qualifier.currentText()
+        qual = self.combo_qualifier.currentData()
         return split_delimited(
             line,
             self._get_delimiters(),
-            None if qual == "{none}" else qual,
+            None if not qual else str(qual),
             self.chk_consecutive.isChecked(),
         )
 
@@ -776,6 +779,9 @@ class TextToColumnsWizard(QDialog):
         self.accept()
 
     def retranslate_ui(self) -> None:
+        self.lbl_qualifier.setText(safe_tr("文本识别符号(&Q):"))
+        if self.combo_qualifier.count() >= 3:
+            self.combo_qualifier.setItemText(2, safe_tr("{none}"))
         self.btn_cancel.setText(safe_tr("取消(&C)"))
         self.btn_back.setText(safe_tr("< 上一步(&B)"))
         self.btn_next.setText(safe_tr("下一步(&N) >"))

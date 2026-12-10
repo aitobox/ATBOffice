@@ -158,7 +158,7 @@ class StylesAndFormattingPane(QWidget):
         )
         box_layout = QVBoxLayout(self.box_cur_style)
         box_layout.setContentsMargins(6, 4, 6, 4)
-        self.lbl_cur_style = QLabel("Normal", self.box_cur_style)
+        self.lbl_cur_style = QLabel(safe_tr("正文"), self.box_cur_style)
         self.lbl_cur_style.setStyleSheet("font-size: 11px; font-weight: bold; color: #000000;")
         box_layout.addWidget(self.lbl_cur_style)
         main_layout.addWidget(self.box_cur_style)

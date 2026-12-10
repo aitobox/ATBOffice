@@ -44,6 +44,8 @@ MAS_INHERIT_ENTITLEMENTS_PATH = Path(__file__).resolve().parent / "entitlements_
 MAS_APP_CATEGORY = "public.app-category.productivity"
 MAS_MIN_SYSTEM_VERSION_FLOOR = "12.0"
 MAS_DISTRIBUTION_CHANNEL_KEY = "ATBOfficeDistributionChannel"
+MACOS_BUNDLE_DEVELOPMENT_REGION = "zh_CN"
+MACOS_BUNDLE_LOCALIZATIONS = ["zh_CN", "zh_TW", "en", "ja", "ko", "fr", "de", "es", "ru"]
 VALID_MACOS_TARGETS = ("dmg", "mas-pkg", "all")
 
 _MACHO_MAGICS = {
@@ -656,6 +658,23 @@ def _resolve_mas_build_number(build_number: str | None, fallback_version: str) -
     return candidate
 
 
+def patch_bundle_localizations(app_path: Path) -> dict[str, Any]:
+    """Ensure ``Contents/Info.plist`` declares supported localizations for macOS native UI."""
+    info_plist = app_path / "Contents" / "Info.plist"
+    if not info_plist.is_file() and not (app_path / "Contents").is_dir():
+        return {}
+    data: dict[str, Any] = {}
+    if info_plist.is_file():
+        loaded = plistlib.loads(info_plist.read_bytes())
+        if isinstance(loaded, dict):
+            data = loaded
+    data["CFBundleDevelopmentRegion"] = MACOS_BUNDLE_DEVELOPMENT_REGION
+    data["CFBundleLocalizations"] = list(MACOS_BUNDLE_LOCALIZATIONS)
+    info_plist.parent.mkdir(parents=True, exist_ok=True)
+    info_plist.write_bytes(plistlib.dumps(data))
+    return data
+
+
 def patch_mas_info_plist(
     app_path: Path,
     version: str | None = None,
@@ -687,6 +706,8 @@ def patch_mas_info_plist(
     data["LSApplicationCategoryType"] = MAS_APP_CATEGORY
     data["LSMinimumSystemVersion"] = min_system_version
     data[MAS_DISTRIBUTION_CHANNEL_KEY] = "mas"
+    data["CFBundleDevelopmentRegion"] = MACOS_BUNDLE_DEVELOPMENT_REGION
+    data["CFBundleLocalizations"] = list(MACOS_BUNDLE_LOCALIZATIONS)
 
     info_plist.parent.mkdir(parents=True, exist_ok=True)
     info_plist.write_bytes(plistlib.dumps(data))
@@ -982,6 +1003,7 @@ def _build_dmg_variant(
     ensure_clean_dir(staging_dir)
     dmg_app = staging_dir / raw_app_bundle.name
     shutil.copytree(raw_app_bundle, dmg_app, symlinks=True)
+    patch_bundle_localizations(dmg_app)
 
     if not skip_signing:
         identity = keychain_ctx.identity if keychain_ctx else "-"

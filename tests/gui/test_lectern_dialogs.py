@@ -60,7 +60,9 @@ def test_format_shape_dialog_init_and_apply(app):
     dialog.color_lines_tab.fill_color_btn.set_color("#FF5500")
     dialog.color_lines_tab.transparency_spin.setValue(20)
     dialog.color_lines_tab.line_weight_spin.setValue(3.5)
-    dialog.color_lines_tab.line_dash_combo.setCurrentText("dot")
+    dash_idx = dialog.color_lines_tab.line_dash_combo.findData("dot")
+    assert dash_idx >= 0
+    dialog.color_lines_tab.line_dash_combo.setCurrentIndex(dash_idx)
 
     dialog.size_tab.width_spin.setValue(250.0)
     dialog.size_tab.height_spin.setValue(180.0)
@@ -262,7 +264,7 @@ def test_format_shape_dialog_edge_cases(app):
     # 3. Line shape
     line_shape = Shape(id="line1", type="line")
     d_line = FormatShapeDialog([line_shape])
-    assert "Line" in d_line.windowTitle()
+    assert "线条" in d_line.windowTitle()
 
 
 def test_setup_show_range_swapping(app):

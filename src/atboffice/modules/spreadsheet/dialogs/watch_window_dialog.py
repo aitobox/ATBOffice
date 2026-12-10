@@ -192,3 +192,20 @@ class WatchWindowDialog(QDialog):
         if 0 <= row < len(self._watches):
             w = self._watches[row]
             self.navigate_requested.emit(w.sheet, w.r, w.c)
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("监视窗口"))
+        self.btn_add.setText(safe_tr("添加监视(&A)..."))
+        self.btn_delete.setText(safe_tr("删除监视(&D)"))
+        self.btn_close.setText(safe_tr("关闭(&C)"))
+        self.table.setHorizontalHeaderLabels(
+            [
+                safe_tr("工作簿"),
+                safe_tr("工作表"),
+                safe_tr("名称"),
+                safe_tr("单元格"),
+                safe_tr("值"),
+                safe_tr("公式"),
+            ]
+        )

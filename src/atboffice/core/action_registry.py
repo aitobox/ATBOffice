@@ -132,8 +132,8 @@ class ActionRegistry(QObject):
         return action
 
     def _apply_spec_to_action(self, action: QAction, spec: ActionSpec) -> None:
-        """Apply properties from ActionSpec onto a QAction."""
-        action.setText(spec.label)
+        """Apply properties from ActionSpec onto a QAction, translating visible text."""
+        action.setText(safe_tr(spec.label))
 
         if spec.icon is not None:
             if isinstance(spec.icon, QIcon):
@@ -142,8 +142,9 @@ class ActionRegistry(QObject):
                 action.setIcon(QIcon.fromTheme(spec.icon))
 
         if spec.tip:
-            action.setToolTip(spec.tip)
-            action.setStatusTip(spec.tip)
+            translated_tip = safe_tr(spec.tip)
+            action.setToolTip(translated_tip)
+            action.setStatusTip(translated_tip)
 
         if spec.shortcut is not None:
             if isinstance(spec.shortcut, QKeySequence):
@@ -350,7 +351,7 @@ class ActionRegistry(QObject):
             info = self._whitelist_actions[action_id]
             message = safe_tr(info.get("reason", "抽象命令接口或动态容器菜单"))
         elif spec:
-            message = safe_tr("{0} 正在联调中", spec.label)
+            message = safe_tr("{0} 正在联调中", safe_tr(spec.label).replace("&", ""))
         else:
             message = safe_tr("功能正在联调中")
 

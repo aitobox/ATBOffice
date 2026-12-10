@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QMainWindow, QMenu, QToolBar, QWidget
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
+from atboffice.core.i18n import get_i18n_manager
 
 
 def test_action_spec_defaults():
@@ -27,45 +28,71 @@ def test_action_spec_defaults():
 
 
 def test_action_registry_register_and_get(qtbot):
-    reg = ActionRegistry()
-    spec = ActionSpec(
-        id="spelling",
-        label="&Spelling...",
-        tip="Check document spelling",
-        shortcut="F7",
-        checkable=True,
-        checked=True,
-        enabled=True,
-    )
-    act = reg.register_action(spec)
-    assert isinstance(act, QAction)
-    assert act.text() == "&Spelling..."
-    assert act.toolTip() == "Check document spelling"
-    assert act.statusTip() == "Check document spelling"
-    assert act.isCheckable() is True
-    assert act.isChecked() is True
-    assert act.isEnabled() is True
-    assert act.shortcut() == QKeySequence("F7")
+    mgr = get_i18n_manager()
+    prev = mgr.current_locale
+    try:
+        mgr.set_locale("en")
+        reg = ActionRegistry()
+        spec = ActionSpec(
+            id="spelling",
+            label="&Spelling...",
+            tip="Check document spelling",
+            shortcut="F7",
+            checkable=True,
+            checked=True,
+            enabled=True,
+        )
+        act = reg.register_action(spec)
+        assert isinstance(act, QAction)
+        assert act.text() == "&Spelling..."
+        assert act.toolTip() == "Check document spelling"
+        assert act.statusTip() == "Check document spelling"
+        assert act.isCheckable() is True
+        assert act.isChecked() is True
+        assert act.isEnabled() is True
+        assert act.shortcut() == QKeySequence("F7")
 
-    # Retrieval
-    assert reg.get_action("spelling") is act
-    assert reg.has_action("spelling") is True
-    assert reg.get_action("non_existent") is None
-    assert reg.has_action("non_existent") is False
+        # Retrieval
+        assert reg.get_action("spelling") is act
+        assert reg.has_action("spelling") is True
+        assert reg.get_action("non_existent") is None
+        assert reg.has_action("non_existent") is False
+    finally:
+        mgr.set_locale(prev)
+
+
+def test_action_registry_translates_on_registration(qtbot):
+    mgr = get_i18n_manager()
+    prev = mgr.current_locale
+    try:
+        mgr.set_locale("zh-CN")
+        reg = ActionRegistry()
+        spec = ActionSpec(id="border_bottom", label="Bottom Border", tip="Apply bottom border")
+        act = reg.register_action(spec)
+        assert act.text() == "下框线"
+        assert spec.label == "Bottom Border"
+    finally:
+        mgr.set_locale(prev)
 
 
 def test_action_registry_idempotent_registration(qtbot):
-    reg = ActionRegistry()
-    spec1 = ActionSpec(id="zoom", label="Zoom &In", tip="Zoom In")
-    act1 = reg.register_action(spec1)
+    mgr = get_i18n_manager()
+    prev = mgr.current_locale
+    try:
+        mgr.set_locale("en")
+        reg = ActionRegistry()
+        spec1 = ActionSpec(id="zoom", label="Zoom &In", tip="Zoom In")
+        act1 = reg.register_action(spec1)
 
-    # Re-register with updated label and tip
-    spec2 = ActionSpec(id="zoom", label="Zoom &Out", tip="Zoom Out")
-    act2 = reg.register_action(spec2)
+        # Re-register with updated label and tip
+        spec2 = ActionSpec(id="zoom", label="Zoom &Out", tip="Zoom Out")
+        act2 = reg.register_action(spec2)
 
-    assert act1 is act2
-    assert act1.text() == "Zoom &Out"
-    assert act1.toolTip() == "Zoom Out"
+        assert act1 is act2
+        assert act1.text() == "Zoom &Out"
+        assert act1.toolTip() == "Zoom Out"
+    finally:
+        mgr.set_locale(prev)
 
 
 def test_action_registry_state_sync_between_menu_and_toolbar(qtbot):

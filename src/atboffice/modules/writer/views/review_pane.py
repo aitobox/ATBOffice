@@ -113,7 +113,8 @@ class CommentEditDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(title)
+        self._raw_title = title
+        self.setWindowTitle(safe_tr(title))
         self.setMinimumSize(360, 220)
 
         layout = QVBoxLayout(self)
@@ -121,17 +122,21 @@ class CommentEditDialog(QDialog):
         self.editor.setPlainText(initial_text)
         layout.addWidget(self.editor)
 
-        buttons = QDialogButtonBox(
+        self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
 
     def get_text(self) -> str:
         """Return the edited comment text."""
         return self.editor.toPlainText().strip()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr(self._raw_title))
 
 
 # ---------------------------------------------------------------------------
@@ -175,30 +180,31 @@ class ReviewToolbar(QToolBar):
 
         # 2. Display for Review Combobox
         self.combo_display = QComboBox(self)
-        self.combo_display.addItems(
-            [
-                "Final Showing Markup",
-                "Final",
-                "Original Showing Markup",
-                "Original",
-            ]
+        for mode_key in (
+            "Final Showing Markup",
+            "Final",
+            "Original Showing Markup",
+            "Original",
+        ):
+            self.combo_display.addItem(safe_tr(mode_key), mode_key)
+        self.combo_display.currentIndexChanged.connect(
+            lambda _idx: self.display_mode_changed.emit(str(self.combo_display.currentData() or ""))
         )
-        self.combo_display.currentTextChanged.connect(self.display_mode_changed.emit)
         self.addWidget(self.combo_display)
 
         # 3. Show Markup Dropdown Menu
         self.btn_show = QToolButton(self)
         self.btn_show.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu_show = QMenu(self.btn_show)
-        self.act_show_comments = self.menu_show.addAction("Comments")
+        self.act_show_comments = self.menu_show.addAction(safe_tr("Comments"))
         self.act_show_comments.setCheckable(True)
         self.act_show_comments.setChecked(True)
         self.act_show_comments.toggled.connect(self._emit_filter_changed)
-        self.act_show_ins_del = self.menu_show.addAction("Insertions and Deletions")
+        self.act_show_ins_del = self.menu_show.addAction(safe_tr("Insertions and Deletions"))
         self.act_show_ins_del.setCheckable(True)
         self.act_show_ins_del.setChecked(True)
         self.act_show_ins_del.toggled.connect(self._emit_filter_changed)
-        self.act_show_formatting = self.menu_show.addAction("Formatting")
+        self.act_show_formatting = self.menu_show.addAction(safe_tr("Formatting"))
         self.act_show_formatting.setCheckable(True)
         self.act_show_formatting.setChecked(True)
         self.act_show_formatting.toggled.connect(self._emit_filter_changed)
@@ -222,9 +228,9 @@ class ReviewToolbar(QToolBar):
         self.btn_accept = QToolButton(self)
         self.btn_accept.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.menu_accept = QMenu(self.btn_accept)
-        self.act_accept_this = self.menu_accept.addAction("Accept Change")
+        self.act_accept_this = self.menu_accept.addAction(safe_tr("Accept Change"))
         self.act_accept_this.triggered.connect(self.accept_change_requested.emit)
-        self.act_accept_all = self.menu_accept.addAction("Accept All Changes")
+        self.act_accept_all = self.menu_accept.addAction(safe_tr("Accept All Changes"))
         self.act_accept_all.triggered.connect(self.accept_all_requested.emit)
         self.btn_accept.setMenu(self.menu_accept)
         self.btn_accept.setDefaultAction(self.act_accept_this)
@@ -234,9 +240,9 @@ class ReviewToolbar(QToolBar):
         self.btn_reject = QToolButton(self)
         self.btn_reject.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.menu_reject = QMenu(self.btn_reject)
-        self.act_reject_this = self.menu_reject.addAction("Reject Change")
+        self.act_reject_this = self.menu_reject.addAction(safe_tr("Reject Change"))
         self.act_reject_this.triggered.connect(self.reject_change_requested.emit)
-        self.act_reject_all = self.menu_reject.addAction("Reject All Changes")
+        self.act_reject_all = self.menu_reject.addAction(safe_tr("Reject All Changes"))
         self.act_reject_all.triggered.connect(self.reject_all_requested.emit)
         self.btn_reject.setMenu(self.menu_reject)
         self.btn_reject.setDefaultAction(self.act_reject_this)
@@ -253,9 +259,9 @@ class ReviewToolbar(QToolBar):
         self.btn_delete_comment = QToolButton(self)
         self.btn_delete_comment.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         self.menu_delete = QMenu(self.btn_delete_comment)
-        self.act_del_this = self.menu_delete.addAction("Delete Comment")
+        self.act_del_this = self.menu_delete.addAction(safe_tr("Delete Comment"))
         self.act_del_this.triggered.connect(self.delete_comment_requested.emit)
-        self.act_del_all = self.menu_delete.addAction("Delete All Comments")
+        self.act_del_all = self.menu_delete.addAction(safe_tr("Delete All Comments"))
         self.act_del_all.triggered.connect(self.delete_all_comments_requested.emit)
         self.btn_delete_comment.setMenu(self.menu_delete)
         self.btn_delete_comment.setDefaultAction(self.act_del_this)
@@ -296,20 +302,10 @@ class ReviewToolbar(QToolBar):
         self.act_track.setToolTip(safe_tr("Track Changes (Ctrl+Shift+E)"))
 
         # Combobox display items
-        cur_idx = self.combo_display.currentIndex()
-        self.combo_display.blockSignals(True)
-        self.combo_display.clear()
-        self.combo_display.addItems(
-            [
-                safe_tr("Final Showing Markup"),
-                safe_tr("Final"),
-                safe_tr("Original Showing Markup"),
-                safe_tr("Original"),
-            ]
-        )
-        if 0 <= cur_idx < self.combo_display.count():
-            self.combo_display.setCurrentIndex(cur_idx)
-        self.combo_display.blockSignals(False)
+        for i in range(self.combo_display.count()):
+            mode_key = self.combo_display.itemData(i)
+            if mode_key:
+                self.combo_display.setItemText(i, safe_tr(str(mode_key)))
 
         self.btn_show.setText(safe_tr("Show"))
         self.act_show_comments.setText(safe_tr("Comments"))

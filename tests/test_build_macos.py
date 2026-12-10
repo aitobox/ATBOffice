@@ -31,6 +31,7 @@ from scripts.build.build_macos import (
     detect_min_macos_version,
     embed_provisioning_profile,
     notarize_and_staple,
+    patch_bundle_localizations,
     patch_mas_info_plist,
     relocate_macos_bundle_resources,
     run_nuitka_build,
@@ -784,9 +785,26 @@ def test_patch_mas_info_plist(tmp_path):
     assert updated["LSApplicationCategoryType"] == "public.app-category.productivity"
     assert updated["LSMinimumSystemVersion"] == "13.0"
     assert updated["ATBOfficeDistributionChannel"] == "mas"
+    assert updated["CFBundleDevelopmentRegion"] == "zh_CN"
+    assert "zh_CN" in updated["CFBundleLocalizations"]
+    assert "en" in updated["CFBundleLocalizations"]
 
     persisted = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
     assert persisted == updated
+
+
+def test_patch_bundle_localizations_for_dmg_bundle(tmp_path):
+    app_path = tmp_path / "ATBOffice.app"
+    _write_file(
+        app_path / "Contents" / "Info.plist",
+        plistlib.dumps({"CFBundleExecutable": "atboffice_launcher"}),
+    )
+    updated = patch_bundle_localizations(app_path)
+    assert updated["CFBundleDevelopmentRegion"] == "zh_CN"
+    assert "zh_CN" in updated["CFBundleLocalizations"]
+    assert "zh_TW" in updated["CFBundleLocalizations"]
+    persisted = plistlib.loads((app_path / "Contents" / "Info.plist").read_bytes())
+    assert persisted["CFBundleLocalizations"] == updated["CFBundleLocalizations"]
 
     with pytest.raises(ValueError, match="CFBundleVersion"):
         patch_mas_info_plist(app_path, version="0.8.0", build_number="bad-build")

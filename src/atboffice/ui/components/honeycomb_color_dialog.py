@@ -331,8 +331,8 @@ class HoneycombColorDialog(QDialog):
         v_std.setContentsMargins(8, 8, 8, 8)
         v_std.setSpacing(6)
 
-        lbl_colors = QLabel(safe_tr("颜色(&C):"), tab_standard)
-        v_std.addWidget(lbl_colors)
+        self.lbl_colors = QLabel(safe_tr("颜色(&C):"), tab_standard)
+        v_std.addWidget(self.lbl_colors)
 
         self.honeycomb = HoneycombWidget(self._current_color, tab_standard)
         self.honeycomb.color_selected.connect(self._on_color_picked)
@@ -359,41 +359,41 @@ class HoneycombColorDialog(QDialog):
 
         # Red
         h_r = QHBoxLayout()
-        lbl_r = QLabel(safe_tr("红色(&R):"), rgb_group)
+        self.lbl_r = QLabel(safe_tr("红色(&R):"), rgb_group)
         self.spin_r = QSpinBox(rgb_group)
         self.spin_r.setRange(0, 255)
         self.spin_r.valueChanged.connect(self._on_rgb_changed)
-        h_r.addWidget(lbl_r)
+        h_r.addWidget(self.lbl_r)
         h_r.addWidget(self.spin_r)
         rgb_layout.addLayout(h_r)
 
         # Green
         h_g = QHBoxLayout()
-        lbl_g = QLabel(safe_tr("绿色(&G):"), rgb_group)
+        self.lbl_g = QLabel(safe_tr("绿色(&G):"), rgb_group)
         self.spin_g = QSpinBox(rgb_group)
         self.spin_g.setRange(0, 255)
         self.spin_g.valueChanged.connect(self._on_rgb_changed)
-        h_g.addWidget(lbl_g)
+        h_g.addWidget(self.lbl_g)
         h_g.addWidget(self.spin_g)
         rgb_layout.addLayout(h_g)
 
         # Blue
         h_b = QHBoxLayout()
-        lbl_b = QLabel(safe_tr("蓝色(&B):"), rgb_group)
+        self.lbl_b = QLabel(safe_tr("蓝色(&B):"), rgb_group)
         self.spin_b = QSpinBox(rgb_group)
         self.spin_b.setRange(0, 255)
         self.spin_b.valueChanged.connect(self._on_rgb_changed)
-        h_b.addWidget(lbl_b)
+        h_b.addWidget(self.lbl_b)
         h_b.addWidget(self.spin_b)
         rgb_layout.addLayout(h_b)
 
         # Hex code
         h_hex = QHBoxLayout()
-        lbl_hex = QLabel(safe_tr("十六进制(&H):"), rgb_group)
+        self.lbl_hex = QLabel(safe_tr("十六进制(&H):"), rgb_group)
         self.edit_hex = QLineEdit(rgb_group)
         self.edit_hex.setMaxLength(7)
         self.edit_hex.textEdited.connect(self._on_hex_changed)
-        h_hex.addWidget(lbl_hex)
+        h_hex.addWidget(self.lbl_hex)
         h_hex.addWidget(self.edit_hex)
         rgb_layout.addLayout(h_hex)
 
@@ -409,17 +409,17 @@ class HoneycombColorDialog(QDialog):
         right_layout.setContentsMargins(0, 24, 0, 0)
         right_layout.setSpacing(10)
 
-        lbl_preview = QLabel(safe_tr("预览:"), right_panel)
-        right_layout.addWidget(lbl_preview)
+        self.lbl_preview = QLabel(safe_tr("预览:"), right_panel)
+        right_layout.addWidget(self.lbl_preview)
 
-        lbl_new = QLabel(safe_tr("新增"), right_panel)
-        right_layout.addWidget(lbl_new, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.lbl_new = QLabel(safe_tr("新增"), right_panel)
+        right_layout.addWidget(self.lbl_new, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self.preview_box = ColorPreviewBox(self._current_color, right_panel)
         right_layout.addWidget(self.preview_box, alignment=Qt.AlignmentFlag.AlignCenter)
 
-        lbl_curr = QLabel(safe_tr("当前"), right_panel)
-        right_layout.addWidget(lbl_curr, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.lbl_curr = QLabel(safe_tr("当前"), right_panel)
+        right_layout.addWidget(self.lbl_curr, alignment=Qt.AlignmentFlag.AlignCenter)
 
         right_layout.addSpacing(16)
 
@@ -488,6 +488,26 @@ class HoneycombColorDialog(QDialog):
     def selected_color(self) -> QColor:
         """Return the color confirmed by the user."""
         return self._selected_color
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("颜色"))
+        self.tabs.setTabText(0, safe_tr("标准(&S)"))
+        self.tabs.setTabText(1, safe_tr("自定义(&U)"))
+        self.lbl_colors.setText(safe_tr("颜色(&C):"))
+        self.lbl_r.setText(safe_tr("红色(&R):"))
+        self.lbl_g.setText(safe_tr("绿色(&G):"))
+        self.lbl_b.setText(safe_tr("蓝色(&B):"))
+        self.lbl_hex.setText(safe_tr("十六进制(&H):"))
+        self.lbl_preview.setText(safe_tr("预览:"))
+        self.lbl_new.setText(safe_tr("新增"))
+        self.lbl_curr.setText(safe_tr("当前"))
+        ok_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText(safe_tr("确定"))
+        cancel_btn = self.btn_box.button(QDialogButtonBox.StandardButton.Cancel)
+        if cancel_btn is not None:
+            cancel_btn.setText(safe_tr("取消"))
 
     @classmethod
     def getColor(

@@ -253,7 +253,9 @@ class WatermarkDialog(QDialog):
         h_pic.addWidget(self.btn_browse)
 
         self.combo_scale = QComboBox(self.grp_picture)
-        self.combo_scale.addItems(["Auto", "500%", "200%", "150%", "100%", "50%"])
+        self.combo_scale.addItem(safe_tr("自动"), "Auto")
+        for sc in ("500%", "200%", "150%", "100%", "50%"):
+            self.combo_scale.addItem(sc, sc)
         self.check_washout = QCheckBox(safe_tr("冲蚀(&W)"), self.grp_picture)
         self.check_washout.setChecked(True)
 
@@ -271,20 +273,8 @@ class WatermarkDialog(QDialog):
 
         self.combo_text = QComboBox(self.grp_text)
         self.combo_text.setEditable(True)
-        self.combo_text.addItems(
-            [
-                "绝密",
-                "机密",
-                "内部参考",
-                "样本",
-                "草稿",
-                "CONFIDENTIAL",
-                "DO NOT COPY",
-                "DRAFT",
-                "ORIGINAL",
-                "TOP SECRET",
-            ]
-        )
+        for preset in ("绝密", "机密", "内部参考", "样本", "草稿"):
+            self.combo_text.addItem(safe_tr(preset), preset)
         if text_content:
             self.combo_text.setEditText(text_content)
 
@@ -305,9 +295,9 @@ class WatermarkDialog(QDialog):
             self.combo_font.setCurrentIndex(idx)
 
         self.combo_size = QComboBox(self.grp_text)
-        self.combo_size.addItems(
-            ["Auto", "36", "40", "44", "48", "54", "60", "66", "72", "80", "96"]
-        )
+        self.combo_size.addItem(safe_tr("自动"), "Auto")
+        for sz in ("36", "40", "44", "48", "54", "60", "66", "72", "80", "96"):
+            self.combo_size.addItem(sz, sz)
 
         self.color_selected = QColor("gray")
         self.btn_color = QPushButton(safe_tr("选择颜色..."), self.grp_text)
@@ -385,11 +375,11 @@ class WatermarkDialog(QDialog):
         return {
             "type": wm_type,
             "picture_path": self.edit_pic_path.text(),
-            "scale": self.combo_scale.currentText(),
+            "scale": self.combo_scale.currentData() or self.combo_scale.currentText(),
             "washout": self.check_washout.isChecked(),
             "text": self.combo_text.currentText(),
             "font": self.combo_font.currentText(),
-            "size": self.combo_size.currentText(),
+            "size": self.combo_size.currentData() or self.combo_size.currentText(),
             "color": self.color_selected.name(),
             "layout": "diagonal" if self.radio_diagonal.isChecked() else "horizontal",
             "semitransparent": self.check_semitransparent.isChecked(),
@@ -413,6 +403,14 @@ class WatermarkDialog(QDialog):
         self.radio_diagonal.setText(safe_tr("斜体/倾斜(&D)"))
         self.radio_horizontal.setText(safe_tr("水平(&H)"))
         self.check_semitransparent.setText(safe_tr("半透明(&S)"))
+        if self.combo_scale.count() > 0:
+            self.combo_scale.setItemText(0, safe_tr("自动"))
+        if self.combo_size.count() > 0:
+            self.combo_size.setItemText(0, safe_tr("自动"))
+        for i in range(self.combo_text.count()):
+            key = self.combo_text.itemData(i)
+            if isinstance(key, str) and key:
+                self.combo_text.setItemText(i, safe_tr(key))
 
 
 class PageNumbersDialog(QDialog):

@@ -257,11 +257,11 @@ class FillEffectsDialog(QDialog):
         bottom_layout = QHBoxLayout()
         bottom_layout.setSpacing(16)
 
-        sample_box = QGroupBox(safe_tr("示例:"), self)
-        sample_vbox = QVBoxLayout(sample_box)
+        self.sample_box = QGroupBox(safe_tr("示例:"), self)
+        sample_vbox = QVBoxLayout(self.sample_box)
         sample_vbox.setContentsMargins(8, 8, 8, 8)
         sample_vbox.addWidget(self.sample_widget, alignment=Qt.AlignmentFlag.AlignCenter)
-        bottom_layout.addWidget(sample_box)
+        bottom_layout.addWidget(self.sample_box)
 
         bottom_layout.addStretch()
 
@@ -560,8 +560,8 @@ class FillEffectsDialog(QDialog):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        lbl = QLabel(safe_tr("纹理(&X):"), self.tab_tex)
-        layout.addWidget(lbl)
+        self.lbl_tex_prompt = QLabel(safe_tr("纹理(&X):"), self.tab_tex)
+        layout.addWidget(self.lbl_tex_prompt)
 
         scroll = QScrollArea(self.tab_tex)
         scroll.setWidgetResizable(True)
@@ -629,8 +629,8 @@ class FillEffectsDialog(QDialog):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
-        lbl = QLabel(safe_tr("图案(&P):"), self.tab_patt)
-        layout.addWidget(lbl)
+        self.lbl_patt_prompt = QLabel(safe_tr("图案(&P):"), self.tab_patt)
+        layout.addWidget(self.lbl_patt_prompt)
 
         scroll = QScrollArea(self.tab_patt)
         scroll.setWidgetResizable(True)
@@ -644,18 +644,18 @@ class FillEffectsDialog(QDialog):
         # Row with Foreground and Background Colors
         color_row = QHBoxLayout()
         color_row.setSpacing(12)
-        lbl_fg = QLabel(safe_tr("前景色(&G):"), self.tab_patt)
+        self.lbl_patt_fg = QLabel(safe_tr("前景色(&G):"), self.tab_patt)
         self.btn_patt_fg = ColorSwatchButton("#000000", self.tab_patt)
         self.btn_patt_fg.colorChanged.connect(self._refresh_pattern_grid)
 
-        lbl_bg = QLabel(safe_tr("背景色(&B):"), self.tab_patt)
+        self.lbl_patt_bg = QLabel(safe_tr("背景色(&B):"), self.tab_patt)
         self.btn_patt_bg = ColorSwatchButton("#FFFFFF", self.tab_patt)
         self.btn_patt_bg.colorChanged.connect(self._refresh_pattern_grid)
 
-        color_row.addWidget(lbl_fg)
+        color_row.addWidget(self.lbl_patt_fg)
         color_row.addWidget(self.btn_patt_fg)
         color_row.addSpacing(16)
-        color_row.addWidget(lbl_bg)
+        color_row.addWidget(self.lbl_patt_bg)
         color_row.addWidget(self.btn_patt_bg)
         color_row.addStretch()
 
@@ -794,6 +794,66 @@ class FillEffectsDialog(QDialog):
                 image_path=self.selected_picture_path, tile=self.chk_tile_pic.isChecked()
             )
         return self.current_fill
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("填充效果"))
+        self.tab_widget.setTabText(0, safe_tr("渐变(&G)"))
+        self.tab_widget.setTabText(1, safe_tr("纹理(&T)"))
+        self.tab_widget.setTabText(2, safe_tr("图案(&P)"))
+        self.tab_widget.setTabText(3, safe_tr("图片(&I)"))
+        self.sample_box.setTitle(safe_tr("示例:"))
+        self.btn_ok.setText(safe_tr("确定"))
+        self.btn_cancel.setText(safe_tr("取消"))
+
+        # Gradient tab
+        self.grp_colors.setTitle(safe_tr("颜色"))
+        self.radio_one_col.setText(safe_tr("单色(&O)"))
+        self.radio_two_col.setText(safe_tr("双色(&T)"))
+        self.radio_preset.setText(safe_tr("预设(&R)"))
+        self.lbl_col1.setText(safe_tr("颜色 1(&1):"))
+        self.lbl_col2.setText(safe_tr("颜色 2(&2):"))
+        self.lbl_dark.setText(safe_tr("变深"))
+        self.lbl_light.setText(safe_tr("变浅"))
+        self.lbl_preset.setText(safe_tr("预设颜色(&E):"))
+        for i, (name, _) in enumerate(GRAD_PRESETS):
+            if i < self.combo_presets.count():
+                self.combo_presets.setItemText(i, safe_tr(name))
+        self.grp_trans.setTitle(safe_tr("透明度"))
+        self.lbl_from.setText(safe_tr("从(&F):"))
+        self.lbl_to.setText(safe_tr("到(&T):"))
+        self.grp_shading.setTitle(safe_tr("底纹样式"))
+        self.radio_horz.setText(safe_tr("水平(&H)"))
+        self.radio_vert.setText(safe_tr("垂直(&V)"))
+        self.radio_dup.setText(safe_tr("对角向上(&U)"))
+        self.radio_ddn.setText(safe_tr("对角向下(&D)"))
+        self.radio_corner.setText(safe_tr("角部(&C)"))
+        self.radio_center.setText(safe_tr("中心(&M)"))
+        self.grp_variants.setTitle(safe_tr("变体"))
+
+        # Texture tab
+        self.lbl_tex_prompt.setText(safe_tr("纹理(&X):"))
+        for btn, tex_name in zip(self.texture_buttons, TEXTURE_NAMES, strict=False):
+            btn.setToolTip(safe_tr(tex_name))
+        if self.selected_texture_name in TEXTURE_NAMES:
+            self.lbl_selected_tex.setText(safe_tr(self.selected_texture_name))
+        self.btn_other_tex.setText(safe_tr("其他纹理(&O)..."))
+
+        # Pattern tab
+        self.lbl_patt_prompt.setText(safe_tr("图案(&P):"))
+        self.lbl_patt_fg.setText(safe_tr("前景色(&G):"))
+        self.lbl_patt_bg.setText(safe_tr("背景色(&B):"))
+        for k, btn in self.patt_buttons.items():
+            btn.setToolTip(safe_tr(PATTERN_NAMES.get(k, k)))
+        self.lbl_selected_patt.setText(
+            safe_tr(PATTERN_NAMES.get(self.selected_pattern_key, self.selected_pattern_key))
+        )
+
+        # Picture tab
+        self.btn_select_pic.setText(safe_tr("选择图片(&S)..."))
+        if not self.selected_picture_path:
+            self.lbl_pic_path.setText(safe_tr("尚未选择图片"))
+        self.chk_tile_pic.setText(safe_tr("平铺图片为纹理(&T)"))
 
 
 # ==============================================================================

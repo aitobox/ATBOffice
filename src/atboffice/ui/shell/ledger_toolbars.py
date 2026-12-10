@@ -307,13 +307,11 @@ class LedgerToolBarCluster:
                 resolved_icon = get_office_icon(drop_key)
 
         keep_text = "绘图" in label or "Draw" in label
-        btn_text = safe_tr(label) if not resolved_icon or keep_text else ""
-        btn = tb.add_drop_button(btn_text, resolved_icon, menu, tooltip=label)
+        raw_btn_text = label if not resolved_icon or keep_text else ""
+        btn = tb.add_drop_button(raw_btn_text, resolved_icon, menu, tooltip=label)
         btn.setProperty("drop_menu", menu)
         if resolved_aid:
             btn.setProperty("drop_aid", resolved_aid)
-        if resolved_icon and not btn_text:
-            btn.setToolTip(safe_tr(label))
         return btn
 
     def _add_split(

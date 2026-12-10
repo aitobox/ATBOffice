@@ -150,9 +150,16 @@ class ColorsLinesTab(QWidget):
         self.line_color_btn = ColorButton(init_line_color)
 
         self.line_dash_combo = QComboBox()
-        self.line_dash_combo.addItems(["solid", "dash", "dot", "dashDot", "lgDash"])
+        for lbl, tok in (
+            ("Solid", "solid"),
+            ("Dash", "dash"),
+            ("Dot", "dot"),
+            ("Dash Dot", "dashDot"),
+            ("Long Dash", "lgDash"),
+        ):
+            self.line_dash_combo.addItem(safe_tr(lbl), tok)
         cur_dash = getattr(self.shape.line, "dash", "solid") or "solid"
-        idx = self.line_dash_combo.findText(cur_dash)
+        idx = self.line_dash_combo.findData(cur_dash)
         if idx >= 0:
             self.line_dash_combo.setCurrentIndex(idx)
 
@@ -196,15 +203,33 @@ class ColorsLinesTab(QWidget):
         self.arrows_group = QGroupBox(safe_tr("Arrows"))
         arrows_layout = QGridLayout(self.arrows_group)
 
+        arrow_styles = (
+            ("None", "none"),
+            ("Triangle", "triangle"),
+            ("Stealth", "stealth"),
+            ("Diamond", "diamond"),
+            ("Oval", "oval"),
+            ("Open", "open"),
+        )
+        arrow_sizes = (
+            ("Small", "small"),
+            ("Medium", "med"),
+            ("Large", "large"),
+        )
+
         self.arrow_begin_style = QComboBox()
-        self.arrow_begin_style.addItems(["none", "triangle", "stealth", "diamond", "oval", "open"])
+        for lbl, tok in arrow_styles:
+            self.arrow_begin_style.addItem(safe_tr(lbl), tok)
         self.arrow_begin_size = QComboBox()
-        self.arrow_begin_size.addItems(["small", "med", "large"])
+        for lbl, tok in arrow_sizes:
+            self.arrow_begin_size.addItem(safe_tr(lbl), tok)
 
         self.arrow_end_style = QComboBox()
-        self.arrow_end_style.addItems(["none", "triangle", "stealth", "diamond", "oval", "open"])
+        for lbl, tok in arrow_styles:
+            self.arrow_end_style.addItem(safe_tr(lbl), tok)
         self.arrow_end_size = QComboBox()
-        self.arrow_end_size.addItems(["small", "med", "large"])
+        for lbl, tok in arrow_sizes:
+            self.arrow_end_size.addItem(safe_tr(lbl), tok)
 
         self._load_arrow_combo(
             getattr(self.shape.line, "head", None), self.arrow_begin_style, self.arrow_begin_size
@@ -238,12 +263,12 @@ class ColorsLinesTab(QWidget):
         if not arrow:
             return
         atype = str(arrow.get("type", "none"))
-        idx = style_cb.findText(atype)
+        idx = style_cb.findData(atype)
         if idx >= 0:
             style_cb.setCurrentIndex(idx)
         sz = str(arrow.get("w") or arrow.get("len") or "med")
         sz_map = {"sm": "small", "lg": "large"}
-        sz_idx = size_cb.findText(sz_map.get(sz, sz))
+        sz_idx = size_cb.findData(sz_map.get(sz, sz))
         if sz_idx >= 0:
             size_cb.setCurrentIndex(sz_idx)
 
@@ -278,6 +303,47 @@ class ColorsLinesTab(QWidget):
         self.arrow_begin_size_lbl.setText(safe_tr("Begin size:"))
         self.arrow_end_style_lbl.setText(safe_tr("End style:"))
         self.arrow_end_size_lbl.setText(safe_tr("End size:"))
+        dash_labels = {
+            "solid": "Solid",
+            "dash": "Dash",
+            "dot": "Dot",
+            "dashDot": "Dash Dot",
+            "lgDash": "Long Dash",
+        }
+        for i in range(self.line_dash_combo.count()):
+            tok = self.line_dash_combo.itemData(i)
+            if tok in dash_labels:
+                self.line_dash_combo.setItemText(i, safe_tr(dash_labels[tok]))
+        cmpd_labels = {
+            "sng": "Single",
+            "dbl": "Double",
+            "thickThin": "Thick Thin",
+            "thinThick": "Thin Thick",
+            "tri": "Triple",
+        }
+        for i in range(self.line_cmpd_combo.count()):
+            tok = self.line_cmpd_combo.itemData(i)
+            if tok in cmpd_labels:
+                self.line_cmpd_combo.setItemText(i, safe_tr(cmpd_labels[tok]))
+        arrow_style_labels = {
+            "none": "None",
+            "triangle": "Triangle",
+            "stealth": "Stealth",
+            "diamond": "Diamond",
+            "oval": "Oval",
+            "open": "Open",
+        }
+        arrow_size_labels = {"small": "Small", "med": "Medium", "large": "Large"}
+        for cb in (self.arrow_begin_style, self.arrow_end_style):
+            for i in range(cb.count()):
+                tok = cb.itemData(i)
+                if tok in arrow_style_labels:
+                    cb.setItemText(i, safe_tr(arrow_style_labels[tok]))
+        for cb in (self.arrow_begin_size, self.arrow_end_size):
+            for i in range(cb.count()):
+                tok = cb.itemData(i)
+                if tok in arrow_size_labels:
+                    cb.setItemText(i, safe_tr(arrow_size_labels[tok]))
 
 
 class SizeTab(QWidget):
@@ -782,13 +848,13 @@ class FormatShapeDialog(QDialog):
 
         line_color = self.color_lines_tab.line_color_btn.get_color()
         line_weight = self.color_lines_tab.line_weight_spin.value()
-        line_dash = self.color_lines_tab.line_dash_combo.currentText()
+        line_dash = str(self.color_lines_tab.line_dash_combo.currentData() or "solid")
         line_cmpd = self.color_lines_tab.line_cmpd_combo.currentData() or "sng"
 
-        h_type = self.color_lines_tab.arrow_begin_style.currentText()
-        h_size = self.color_lines_tab.arrow_begin_size.currentText()
-        t_type = self.color_lines_tab.arrow_end_style.currentText()
-        t_size = self.color_lines_tab.arrow_end_size.currentText()
+        h_type = str(self.color_lines_tab.arrow_begin_style.currentData() or "none")
+        h_size = str(self.color_lines_tab.arrow_begin_size.currentData() or "med")
+        t_type = str(self.color_lines_tab.arrow_end_style.currentData() or "none")
+        t_size = str(self.color_lines_tab.arrow_end_size.currentData() or "med")
         head_dict = {"type": h_type, "w": h_size, "len": h_size} if h_type != "none" else None
         tail_dict = {"type": t_type, "w": t_size, "len": t_size} if t_type != "none" else None
 

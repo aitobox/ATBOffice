@@ -187,7 +187,7 @@ class FontTab(QWidget):
         # Preview
         self.grp_preview = QGroupBox(safe_tr("预览"))
         prev_layout = QVBoxLayout(self.grp_preview)
-        self.font_preview = QLabel("AaBbCcYyZz 123 预览文本")
+        self.font_preview = QLabel(safe_tr("AaBbCcYyZz 123 预览文本"))
         self.font_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.font_preview.setFixedHeight(70)
         self.font_preview.setStyleSheet("background: #FFFFFF; border: 1px solid #C0C0C0;")
@@ -367,4 +367,5 @@ class FontTab(QWidget):
         self.check_super.setText(safe_tr("上标(&E)"))
         self.check_sub.setText(safe_tr("下标(&B)"))
         self.grp_preview.setTitle(safe_tr("预览"))
+        self.font_preview.setText(safe_tr("AaBbCcYyZz 123 预览文本"))
         self.update_preview()

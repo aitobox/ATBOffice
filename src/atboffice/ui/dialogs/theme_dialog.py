@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from atboffice.core.i18n import get_i18n_manager, safe_tr
+from atboffice.core.i18n import safe_tr
 from atboffice.core.settings import get_app_settings
 from atboffice.ui.styles.luna_2003 import (
     COLOR_THEME_ITEMS,
@@ -315,10 +315,7 @@ class ThemeDialog(QDialog):
 
     def retranslate_ui(self) -> None:
         """Update localized UI text dynamically."""
-        if get_i18n_manager().current_locale == "en":
-            self.setWindowTitle("Themes")
-        else:
-            self.setWindowTitle(safe_tr("外观主题选择器"))
+        self.setWindowTitle(safe_tr("外观主题选择器"))
         self.lbl_header.setText(
             safe_tr("自由组合配色方案与界面样式，点击任意卡片可即时预览所有打开窗口的效果。")
         )
@@ -335,6 +332,7 @@ class ThemeDialog(QDialog):
                 self.style_cards[s_key].lbl_title.setText(safe_tr(s_title))
                 self.style_cards[s_key].lbl_desc.setText(safe_tr(s_desc))
                 self.style_cards[s_key]._update_style()
+                self.style_cards[s_key].preview.update()
 
 
 UI_STYLE_ITEMS: list[tuple[str, str, str, str]] = [
@@ -447,14 +445,22 @@ class SuiteThemePreviewCanvas(QWidget):
         preview_font.setPointSize(9)
         painter.setFont(preview_font)
 
+        fm = painter.fontMetrics()
         if self.layout_type == "ribbon" or self.theme_key in ("ribbon", "paper2016"):
             # Tab bar
+            t_file = safe_tr("文件")
+            t_home = safe_tr("开始")
+            t_insert = safe_tr("插入")
+            x_file = 6
+            x_home = max(36, x_file + fm.horizontalAdvance(t_file) + 10)
+            w_home = fm.horizontalAdvance(t_home)
+            x_insert = max(80, x_home + w_home + 12)
             painter.fillRect(0, 0, w, 13, menu_bg)
-            painter.fillRect(36, 1, 38, 12, QColor("#FFFFFF"))
+            painter.fillRect(x_home - 5, 1, max(32, w_home + 10), 12, QColor("#FFFFFF"))
             painter.setPen(label_col)
-            painter.drawText(6, 10, "File")
-            painter.drawText(41, 10, "Home")
-            painter.drawText(80, 10, "Insert")
+            painter.drawText(x_file, 10, t_file)
+            painter.drawText(x_home, 10, t_home)
+            painter.drawText(x_insert, 10, t_insert)
 
             # Ribbon panel
             painter.fillRect(0, 12, w, 22, QColor("#FFFFFF"))
@@ -474,11 +480,17 @@ class SuiteThemePreviewCanvas(QWidget):
             top_h = 35
         else:
             # Menu bar
+            t_file = safe_tr("文件")
+            t_edit = safe_tr("编辑")
+            t_view = safe_tr("视图")
+            x_file = 6
+            x_edit = max(36, x_file + fm.horizontalAdvance(t_file) + 10)
+            x_view = max(68, x_edit + fm.horizontalAdvance(t_edit) + 10)
             painter.fillRect(0, 0, w, 12, menu_bg)
             painter.setPen(label_col)
-            painter.drawText(6, 10, "File")
-            painter.drawText(36, 10, "Edit")
-            painter.drawText(68, 10, "View")
+            painter.drawText(x_file, 10, t_file)
+            painter.drawText(x_edit, 10, t_edit)
+            painter.drawText(x_view, 10, t_view)
             painter.setPen(border_col)
 
             # Toolbar

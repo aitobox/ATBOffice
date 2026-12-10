@@ -133,6 +133,18 @@ class TableOptionsDialog(QDialog):
         sp = self.spin_spacing.value() if self.check_spacing.isChecked() else 0.0
         return mar, sp, self.check_autoresize.isChecked()
 
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("表格选项"))
+        self.group_margins.setTitle(safe_tr("默认单元格边距"))
+        self.label_top.setText(safe_tr("上(&T):"))
+        self.label_bottom.setText(safe_tr("下(&B):"))
+        self.label_left.setText(safe_tr("左(&L):"))
+        self.label_right.setText(safe_tr("右(&R):"))
+        self.group_spacing.setTitle(safe_tr("默认单元格间距"))
+        self.check_spacing.setText(safe_tr("允许单元格间距(&S)"))
+        self.check_autoresize.setText(safe_tr("自动重调尺寸以适应内容(&W)"))
+
 
 class CellOptionsDialog(QDialog):
     """Modal sub-dialog for individual cell margins and wrapping."""
@@ -237,6 +249,19 @@ class CellOptionsDialog(QDialog):
             self.check_wrap.isChecked(),
             self.check_fit.isChecked(),
         )
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("单元格选项"))
+        self.group_margins.setTitle(safe_tr("单元格边距"))
+        self.check_same.setText(safe_tr("与整张表格相同(&S)"))
+        self.label_top.setText(safe_tr("上(&T):"))
+        self.label_bottom.setText(safe_tr("下(&B):"))
+        self.label_left.setText(safe_tr("左(&L):"))
+        self.label_right.setText(safe_tr("右(&R):"))
+        self.group_opt.setTitle(safe_tr("选项"))
+        self.check_wrap.setText(safe_tr("文字换行(&W)"))
+        self.check_fit.setText(safe_tr("适应文字(&F)"))
 
 
 class TablePropertiesDialog(QDialog):
@@ -428,9 +453,7 @@ class TablePropertiesDialog(QDialog):
         layout = QVBoxLayout(self.tab_row)
         layout.setSpacing(8)
 
-        self.label_row_title = QLabel(
-            f"{safe_tr('第')} {self._row_idx + 1} {safe_tr('行:')}", self.tab_row
-        )
+        self.label_row_title = QLabel(safe_tr("第 {0} 行:", self._row_idx + 1), self.tab_row)
         self.label_row_title.setStyleSheet("font-weight: bold;")
         layout.addWidget(self.label_row_title)
 
@@ -481,9 +504,7 @@ class TablePropertiesDialog(QDialog):
         layout = QVBoxLayout(self.tab_column)
         layout.setSpacing(8)
 
-        self.label_col_title = QLabel(
-            f"{safe_tr('第')} {self._col_idx + 1} {safe_tr('列:')}", self.tab_column
-        )
+        self.label_col_title = QLabel(safe_tr("第 {0} 列:", self._col_idx + 1), self.tab_column)
         self.label_col_title.setStyleSheet("font-weight: bold;")
         layout.addWidget(self.label_col_title)
 
@@ -627,6 +648,7 @@ class TablePropertiesDialog(QDialog):
         self.btn_table_options.setText(safe_tr("选项(&O)..."))
 
         self.group_row_size.setTitle(safe_tr("尺寸"))
+        self.label_row_title.setText(safe_tr("第 {0} 行:", self._row_idx + 1))
         self.check_specify_height.setText(safe_tr("指定高度(&S):"))
         self.label_row_rule.setText(safe_tr("行高值是(&R):"))
 
@@ -635,6 +657,7 @@ class TablePropertiesDialog(QDialog):
         self.check_row_header.setText(safe_tr("在各页顶端以标题行形式重复出现(&H)"))
 
         self.group_col_size.setTitle(safe_tr("尺寸"))
+        self.label_col_title.setText(safe_tr("第 {0} 列:", self._col_idx + 1))
         self.check_col_width.setText(safe_tr("指定宽度(&W):"))
 
         self.group_cell_size.setTitle(safe_tr("尺寸"))

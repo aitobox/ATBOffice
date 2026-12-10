@@ -447,28 +447,28 @@ class CFFormatDialog(QDialog):
         self.bg_color = bg_color
         layout = QVBoxLayout(self)
 
-        font_box = QGroupBox(safe_tr("Font"), self)
-        font_layout = QHBoxLayout(font_box)
-        self.chk_bold = QCheckBox(safe_tr("Bold"), font_box)
+        self.font_box = QGroupBox(safe_tr("Font"), self)
+        font_layout = QHBoxLayout(self.font_box)
+        self.chk_bold = QCheckBox(safe_tr("Bold"), self.font_box)
         self.chk_bold.setChecked(bool(bold))
-        self.chk_italic = QCheckBox(safe_tr("Italic"), font_box)
+        self.chk_italic = QCheckBox(safe_tr("Italic"), self.font_box)
         self.chk_italic.setChecked(bool(italic))
-        self.btn_font_color = QPushButton(safe_tr("Color..."), font_box)
+        self.btn_font_color = QPushButton(safe_tr("Color..."), self.font_box)
         self.btn_font_color.clicked.connect(self._pick_font_color)
         font_layout.addWidget(self.chk_bold)
         font_layout.addWidget(self.chk_italic)
         font_layout.addWidget(self.btn_font_color)
-        layout.addWidget(font_box)
+        layout.addWidget(self.font_box)
 
-        fill_box = QGroupBox(safe_tr("Patterns"), self)
-        fill_layout = QHBoxLayout(fill_box)
-        self.btn_fill = QPushButton(safe_tr("Cell Shading..."), fill_box)
+        self.fill_box = QGroupBox(safe_tr("Patterns"), self)
+        fill_layout = QHBoxLayout(self.fill_box)
+        self.btn_fill = QPushButton(safe_tr("Cell Shading..."), self.fill_box)
         self.btn_fill.clicked.connect(self._pick_fill)
-        self.btn_clear = QPushButton(safe_tr("Clear"), fill_box)
+        self.btn_clear = QPushButton(safe_tr("Clear"), self.fill_box)
         self.btn_clear.clicked.connect(self._clear)
         fill_layout.addWidget(self.btn_fill)
         fill_layout.addWidget(self.btn_clear)
-        layout.addWidget(fill_box)
+        layout.addWidget(self.fill_box)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
@@ -505,6 +505,17 @@ class CFFormatDialog(QDialog):
 
     def values(self) -> tuple[str | None, str | None, bool, bool]:
         return self.fg_color, self.bg_color, self.chk_bold.isChecked(), self.chk_italic.isChecked()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("Format Cells"))
+        self.font_box.setTitle(safe_tr("Font"))
+        self.chk_bold.setText(safe_tr("Bold"))
+        self.chk_italic.setText(safe_tr("Italic"))
+        self.btn_font_color.setText(safe_tr("Color..."))
+        self.fill_box.setTitle(safe_tr("Patterns"))
+        self.btn_fill.setText(safe_tr("Cell Shading..."))
+        self.btn_clear.setText(safe_tr("Clear"))
 
 
 class ConditionalFormatDialog(QDialog):

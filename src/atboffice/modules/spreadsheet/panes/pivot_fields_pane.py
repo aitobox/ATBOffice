@@ -108,6 +108,18 @@ class ValueFieldSettingsDialog(QDialog):
             self.selected_func = cur.data(Qt.ItemDataRole.UserRole) or self.selected_func
         self.accept()
 
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("值字段设置"))
+        self.lbl_field.setText(f"{safe_tr('源字段')}: {self.field_name}")
+        self.lbl_prompt.setText(safe_tr("选择计算类型(&S):"))
+        for i in range(self.func_list.count()):
+            item = self.func_list.item(i)
+            fn = item.data(Qt.ItemDataRole.UserRole)
+            if fn:
+                lbl = safe_tr(_AGG_DISPLAY_NAMES.get(fn, fn))
+                item.setText(f"{lbl} ({fn})")
+
 
 class PivotFieldListWidget(QListWidget):
     """Top list widget showing available fields with checkboxes and drag support."""

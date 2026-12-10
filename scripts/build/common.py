@@ -100,6 +100,31 @@ def get_nuitka_entry_script() -> Path:
     return path
 
 
+_QT_BASE_QM_LOCALES = ("zh_CN", "zh_TW", "ja", "ko", "fr", "de", "es", "ru")
+
+
+def get_qt_translation_include_args() -> list[str]:
+    """Return Nuitka ``--include-data-files`` flags for PySide6 ``qtbase_*.qm`` catalogs."""
+    try:
+        from PySide6.QtCore import QLibraryInfo
+    except ImportError:
+        return []
+
+    trans_dir_raw = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if not trans_dir_raw:
+        return []
+    trans_dir = Path(trans_dir_raw)
+    if not trans_dir.is_dir():
+        return []
+
+    args: list[str] = []
+    for loc in _QT_BASE_QM_LOCALES:
+        qm_file = trans_dir / f"qtbase_{loc}.qm"
+        if qm_file.is_file():
+            args.append(f"--include-data-files={qm_file}=PySide6/Qt/translations/{qm_file.name}")
+    return args
+
+
 def get_base_nuitka_args(output_dir: Path) -> list[str]:
     """Return base Nuitka flags common to all platforms."""
     main_script = get_nuitka_entry_script()
@@ -111,6 +136,7 @@ def get_base_nuitka_args(output_dir: Path) -> list[str]:
         "--standalone",
         "--enable-plugin=pyside6",
         "--include-package-data=atboffice",
+        *get_qt_translation_include_args(),
         "--assume-yes-for-downloads",
         "--show-memory",
         "--show-progress",

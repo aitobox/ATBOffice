@@ -590,7 +590,8 @@ class HyperlinkScreenTipDialog(QDialog):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        layout.addWidget(QLabel(safe_tr("屏幕提示文字(&S):"), self))
+        self.lbl_tip = QLabel(safe_tr("屏幕提示文字(&S):"), self)
+        layout.addWidget(self.lbl_tip)
         self.edit_tip = QLineEdit(initial_tip, self)
         layout.addWidget(self.edit_tip)
 
@@ -606,6 +607,11 @@ class HyperlinkScreenTipDialog(QDialog):
 
     def get_screentip(self) -> str:
         return self.edit_tip.text().strip()
+
+    def retranslate_ui(self) -> None:
+        """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("设置超链接屏幕提示"))
+        self.lbl_tip.setText(safe_tr("屏幕提示文字(&S):"))
 
 
 class HyperlinkDialog(QDialog):
@@ -902,7 +908,9 @@ class SymbolDialog(QDialog):
 
         h_top = QHBoxLayout()
         self.combo_font = QComboBox(self.tab_symbols)
-        self.combo_font.addItems(["(普通文本)", "Symbol", "Wingdings", "Arial", "Times New Roman"])
+        self.combo_font.addItem(safe_tr("(普通文本)"), "(normal text)")
+        for fname in ("Symbol", "Wingdings", "Arial", "Times New Roman"):
+            self.combo_font.addItem(fname, fname)
         h_top.addWidget(QLabel(safe_tr("字体(&F):"), self.tab_symbols))
         h_top.addWidget(self.combo_font)
         l_sym.addLayout(h_top)
