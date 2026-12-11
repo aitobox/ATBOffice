@@ -62,6 +62,7 @@ atbsys-bridge/bin/
 # Local agent and tool state
 .agents
 agents
+.claude
 .worktrees/
 .omo
 .superpowers
