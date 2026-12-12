@@ -21,7 +21,7 @@ from action_suite_common import (
     type_text,
     write_json_report,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
@@ -683,6 +683,18 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "as_callouts",
             ):
                 h.trigger(win, sid)
+                if getattr(canvas, "shape_tool", None) is not None:
+                    # AutoShape commands start a drawing tool; a click on the page draws.
+                    page = canvas.page_rect_canvas(0)
+                    at = QPointF(
+                        page.left() + canvas.pt_to_px(150), page.top() + canvas.pt_to_px(300)
+                    )
+                    QTest.mouseClick(
+                        canvas.viewport(),
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                        canvas.canvas_to_viewport(at).toPoint(),
+                    )
 
             # Select a shape and apply drawing commands + FormatObjectDialog
             def _select_float_item(obj: Any) -> None:

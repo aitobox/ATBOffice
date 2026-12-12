@@ -6910,6 +6910,11 @@
       "src/atboffice/modules/presentation/views/slide_canvas.py:1501"
     ]
   },
+  "Align Objects": {
+    "where": [
+      "src/atboffice/modules/writer/views/canvas_object_selection.py:361"
+    ]
+  },
   "Align Right": {
     "where": [
       "quire/js/commands.js:353",
@@ -7232,6 +7237,11 @@
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/format_object_dialog.py:178",
       "src/atboffice/modules/spreadsheet/dialogs/format_object_dialog.py:292"
+    ]
+  },
+  "Alt text": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py:660"
     ]
   },
   "Alt+=": {
@@ -10203,6 +10213,16 @@
   "Center on page": {
     "where": [
       "ledger/js/dialogs3.js:394"
+    ]
+  },
+  "Center the selected objects horizontally": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:564"
+    ]
+  },
+  "Center the selected objects vertically": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:585"
     ]
   },
   "Center vertical": {
@@ -15246,6 +15266,12 @@
       "src/atboffice/modules/presentation/views/slide_canvas.py:1504"
     ]
   },
+  "Distribute Objects": {
+    "where": [
+      "src/atboffice/modules/writer/views/canvas_object_selection.py:402",
+      "src/atboffice/ui/shell/quire_window.py:2376"
+    ]
+  },
   "Distribute Rows Evenl&y": {
     "where": [
       "quire/js/commands.js:440"
@@ -15757,6 +15783,11 @@
   "Drag in the worksheet to insert the text box. Press Esc to cancel.": {
     "where": [
       "ledger/js/drawing.js:480"
+    ]
+  },
+  "Drag on the page to draw the shape; press Esc to cancel": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:2390"
     ]
   },
   "Drag the fill handle (the square at the bottom-right of the selection) to copy cells or extend a series: 1, 2 → 3, 4…; Mon → Tue; Jan → Feb; Q1 → Q2; dates by day, weekday, month or year. Double-click the handle to fill down beside your data. Edit ▸ Fill ▸ Series gives full control; Ctrl+D and Ctrl+R fill down and right.": {
@@ -28216,6 +28247,11 @@
       "src/atboffice/modules/presentation/dialogs/background_dlg.py:730"
     ]
   },
+  "Picture Files (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.svg *.emf *.wmf)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_commands.py:406"
+    ]
+  },
   "Picture Files (*.png *.jpg *.jpeg *.gif *.bmp *.webp)": {
     "where": [
       "src/atboffice/ui/shell/quire_commands.py:391"
@@ -33210,6 +33246,16 @@
       "atboffice/ui"
     ]
   },
+  "Scale height": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py:650"
+    ]
+  },
+  "Scale width": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/format_object_dialog.py:649"
+    ]
+  },
   "Scale with document": {
     "where": [
       "ledger/js/dialogs3.js:402"
@@ -33849,6 +33895,11 @@
   "Select at least one slide.": {
     "where": [
       "lectern/js/dialogs.js:1024"
+    ]
+  },
+  "Select at least three floating objects": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:2378"
     ]
   },
   "Select column / row": {
@@ -36146,6 +36197,16 @@
   "Space Before": {
     "where": [
       "quire/js/commands.js:358"
+    ]
+  },
+  "Space three or more selected objects evenly across": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:599"
+    ]
+  },
+  "Space three or more selected objects evenly down": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py:606"
     ]
   },
   "Space|key": {

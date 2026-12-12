@@ -225,3 +225,41 @@ def test_autoshape_commands_start_drawing(qapp) -> None:
     finally:
         win.set_modified(False)
         win.close()
+
+
+def test_dialog_alt_text_and_alignment_survive_save_and_reopen(qapp, tmp_path) -> None:
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.io.docx_writer import write_docx
+
+    doc = Document()
+    view = _canvas(doc)
+    shape = view.insert_shape("rect")
+    dlg = FormatObjectDialog(shape)
+    dlg.edit_alt_text.setPlainText("Step two")
+    dlg.combo_align_h.setCurrentIndex(dlg.combo_align_h.findData("right"))
+    dlg.combo_rel_h.setCurrentIndex(dlg.combo_rel_h.findData("insideMargin"))
+    canvas_object_commands.apply_format_object_settings(shape, dlg.get_settings())
+    path = tmp_path / "shape.docx"
+    write_docx(view.doc, str(path))
+    back = _shapes(_canvas(read_docx(str(path))))[0]
+    assert back.alt_text == "Step two"
+    assert (back.float_pr.pos_h.align, back.float_pr.pos_h.rel) == ("right", "insideMargin")
+
+
+def test_a_line_drawn_upwards_keeps_its_direction(qapp) -> None:
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem(TEXT)])]
+    view = _canvas(doc)
+    view.show()
+    view.start_shape_tool("line")
+    start, end = QPointF(150.0, 300.0), QPointF(270.0, 240.0)  # bottom-left to top-right
+    QTest.mousePress(
+        view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _vp(view, start)
+    )
+    QTest.mouseMove(view.viewport(), _vp(view, end))
+    QTest.mouseRelease(
+        view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, _vp(view, end)
+    )
+    line = _shapes(view)[0]
+    assert line.flip_v and not line.flip_h
+    view.hide()

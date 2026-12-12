@@ -245,8 +245,12 @@ class CanvasObjectSelectionMixin:
             is_line = kind in ("line", "connector")
             width, height = (144.0, 2.0) if is_line else (72.0, 72.0)
             band = QRectF(start.x(), start.y(), width, height)
+        upwards = kind in ("line", "connector") and (cur.x() < start.x()) != (cur.y() < start.y())
         self.insert_shape(
-            kind, page_idx=src_page, rect=(band.x(), band.y(), band.width(), band.height())
+            kind,
+            page_idx=src_page,
+            rect=(band.x(), band.y(), band.width(), band.height()),
+            flip_v=upwards,
         )
         return True
 

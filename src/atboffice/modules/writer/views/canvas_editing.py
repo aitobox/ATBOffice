@@ -883,6 +883,7 @@ class CanvasEditingMixin:
         shape_type: str = "rect",
         page_idx: int | None = None,
         rect: tuple[float, float, float, float] | None = None,
+        flip_v: bool = False,
     ) -> ShapeItem | None:
         """Insert a floating DrawingML shape or text box.
 
@@ -946,6 +947,7 @@ class CanvasEditingMixin:
             line=line,
             story=story,
         )
+        item.flip_v = bool(flip_v)  # a line drawn upwards runs bottom-left to top-right
         p.runs.append(item)
         self._on_formatting_applied()
         sel_page = 0
