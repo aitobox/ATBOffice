@@ -565,15 +565,7 @@ class GridDataMixin:
         pr = self.selection.primary_range
         r1, c1, r2, c2 = pr.min_r, pr.min_c, pr.max_r, pr.max_c
         if r1 == r2 and c1 == c2:
-            # Single cell selected: expand to bounding box of active cells
-            min_r, min_c, max_r, max_c = r1, c1, r2, c2
-            for (cr, cc), cell in self.model.cells.items():
-                if cell.value is not None and cell.value != "":
-                    min_r = min(min_r, cr)
-                    max_r = max(max_r, cr)
-                    min_c = min(min_c, cc)
-                    max_c = max(max_c, cc)
-            r1, c1, r2, c2 = min_r, min_c, max_r, max_c
+            r1, c1, r2, c2 = self.model.current_region(r1, c1)
 
         af = AutoFilter(r1=r1, c1=c1, r2=r2, c2=c2)
         self.model.auto_filter = af
@@ -615,14 +607,7 @@ class GridDataMixin:
         pr = self.selection.primary_range
         r1, c1, r2, c2 = pr.min_r, pr.min_c, pr.max_r, pr.max_c
         if r1 == r2 and c1 == c2:
-            min_r, min_c, max_r, max_c = r1, c1, r2, c2
-            for (cr, cc), cell in self.model.cells.items():
-                if cell.value is not None and cell.value != "":
-                    min_r = min(min_r, cr)
-                    max_r = max(max_r, cr)
-                    min_c = min(min_c, cc)
-                    max_c = max(max_c, cc)
-            r1, c1, r2, c2 = min_r, min_c, max_r, max_c
+            r1, c1, r2, c2 = self.model.current_region(r1, c1)
 
         from atboffice.modules.spreadsheet.dialogs.sort_dialog import SortDialog
 

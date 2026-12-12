@@ -551,6 +551,31 @@ class SheetDataModel:
                 return col_fill
         return None
 
+    def current_region(self, r: int, c: int) -> tuple[int, int, int, int]:
+        """Expand a single cell to its contiguous non-empty block (Excel CurrentRegion)."""
+        if self.is_empty(r, c):
+            return r, c, r, c
+        r1 = r2 = r
+        c1 = c2 = c
+        changed = True
+        while changed:
+            changed = False
+            if r1 > 0 and any(not self.is_empty(r1 - 1, cc) for cc in range(c1, c2 + 1)):
+                r1 -= 1
+                changed = True
+            if any(not self.is_empty(r2 + 1, cc) for cc in range(c1, c2 + 1)):
+                r2 += 1
+                changed = True
+            if c1 > 0 and any(not self.is_empty(rr, c1 - 1) for rr in range(r1, r2 + 1)):
+                c1 -= 1
+                changed = True
+            if any(not self.is_empty(rr, c2 + 1) for rr in range(r1, r2 + 1)):
+                c2 += 1
+                changed = True
+            if r2 - r1 > 10000 or c2 - c1 > 1000:
+                break
+        return r1, c1, r2, c2
+
     def table_at(self, r: int, c: int) -> Table | None:
         """Return the table covering cell (r, c), if any."""
         for t in self.tables:

@@ -102,14 +102,7 @@ class LedgerDataMixin:
         target_col = self.spreadsheet_view.selection.active_cell[1]
 
         if r1 == r2 and c1 == c2:
-            min_r, min_c, max_r, max_c = r1, c1, r2, c2
-            for (cr, cc), cell in self.spreadsheet_view.model.cells.items():
-                if cell.value is not None and cell.value != "":
-                    min_r = min(min_r, cr)
-                    max_r = max(max_r, cr)
-                    min_c = min(min_c, cc)
-                    max_c = max(max_c, cc)
-            r1, c1, r2, c2 = min_r, min_c, max_r, max_c
+            r1, c1, r2, c2 = self.spreadsheet_view.model.current_region(r1, c1)
 
         has_header = False
         if r1 < r2:
@@ -235,28 +228,7 @@ class LedgerDataMixin:
     @staticmethod
     def _current_region(sheet: object, r: int, c: int) -> tuple[int, int, int, int]:
         """Expand a single cell to its contiguous non-empty block (Excel CurrentRegion)."""
-        if sheet.is_empty(r, c):
-            return r, c, r, c
-        r1 = r2 = r
-        c1 = c2 = c
-        changed = True
-        while changed:
-            changed = False
-            if r1 > 0 and any(not sheet.is_empty(r1 - 1, cc) for cc in range(c1, c2 + 1)):
-                r1 -= 1
-                changed = True
-            if any(not sheet.is_empty(r2 + 1, cc) for cc in range(c1, c2 + 1)):
-                r2 += 1
-                changed = True
-            if c1 > 0 and any(not sheet.is_empty(rr, c1 - 1) for rr in range(r1, r2 + 1)):
-                c1 -= 1
-                changed = True
-            if any(not sheet.is_empty(rr, c2 + 1) for rr in range(r1, r2 + 1)):
-                c2 += 1
-                changed = True
-            if r2 - r1 > 10000 or c2 - c1 > 1000:
-                break
-        return r1, c1, r2, c2
+        return sheet.current_region(r, c)
 
     # ------------------------------------------------------------------
     # Undoable cell edits shared by the Data / Tools dialogs
