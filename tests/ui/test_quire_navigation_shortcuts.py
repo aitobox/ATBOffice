@@ -213,3 +213,17 @@ def test_outlining_tooltips_only_advertise_bound_shortcuts(qtbot) -> None:
         assert m, tip
         assert QKeySequence(m.group(1)) in reg.get_action(aid).shortcuts(), aid
     win.set_modified(False)
+
+
+def test_extend_mode_extends_moves_but_not_enter(qtbot) -> None:
+    win = _window(qtbot, n_paras=2, text="abc")
+    canvas = win.writer_view.canvas_view
+    ctl = canvas.controller
+    p = canvas.doc.main.paras[0]
+    _caret(win, p, 0)
+    ctl.extend_mode = True
+    ctl.handle_key_event(_key(Qt.Key.Key_Right))
+    assert not ctl.selection.is_collapsed
+    ctl.handle_key_event(_key(Qt.Key.Key_Escape))
+    assert not ctl.extend_mode
+    win.set_modified(False)

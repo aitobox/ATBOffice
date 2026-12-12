@@ -80,6 +80,21 @@ def _supports_incremental_pagination(fn: Any) -> bool:
     return supported
 
 
+# Keys that move the caret (F8 extend mode turns them into Shift+key).
+_CARET_MOVE_KEYS = frozenset(
+    {
+        Qt.Key.Key_Left,
+        Qt.Key.Key_Right,
+        Qt.Key.Key_Up,
+        Qt.Key.Key_Down,
+        Qt.Key.Key_Home,
+        Qt.Key.Key_End,
+        Qt.Key.Key_PageUp,
+        Qt.Key.Key_PageDown,
+    }
+)
+
+
 @dataclass(frozen=True)
 class DocPos:
     """Document position addressing a specific paragraph and character offset."""
@@ -2001,8 +2016,8 @@ class CaretController(QObject):
             modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
         )
         is_mac = sys.platform == "darwin"
-        if self.extend_mode:
-            shift = True  # F8 extend selection: every caret move extends (Q48)
+        if self.extend_mode and key in _CARET_MOVE_KEYS:
+            shift = True  # F8 extend selection: caret moves extend it (Q48)
 
         if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
             self.move_page(down=key == Qt.Key.Key_PageDown, extend=shift)
