@@ -2589,6 +2589,8 @@
   "Delete entire &row": "Ganze &Zeile löschen",
   "Delete rows": "Zeilen löschen",
   "Delete series row": "Datenreihenzeile löschen",
+  "Delete slide {0}?": "Folie {0} löschen?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "Folie {0} löschen? Ihre Aufzählungspunkte werden in die vorherige Folie verschoben.",
   "Delete the comment of the selected cells": "Kommentar der ausgewählten Zellen löschen",
   "Delete the comments in the selected cells": "Kommentare in den ausgewählten Zellen löschen",
   "Delete the selected master": "Ausgewählten Master löschen",

@@ -2589,6 +2589,8 @@
   "Delete entire &row": "행 전체 삭제(&R)",
   "Delete rows": "행 삭제",
   "Delete series row": "계열 행 삭제",
+  "Delete slide {0}?": "슬라이드 {0}을(를) 삭제하시겠습니까?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "슬라이드 {0}을(를) 삭제하시겠습니까? 글머리 기호는 이전 슬라이드로 이동합니다.",
   "Delete the comment of the selected cells": "선택한 셀의 메모를 삭제합니다",
   "Delete the comments in the selected cells": "선택한 셀에 있는 메모를 삭제합니다",
   "Delete the selected master": "선택한 마스터를 삭제합니다",

@@ -2589,6 +2589,8 @@
   "Delete entire &row": "行全体を削除する(&R)",
   "Delete rows": "行の削除",
   "Delete series row": "系列行を削除",
+  "Delete slide {0}?": "スライド {0} を削除しますか?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "スライド {0} を削除しますか? 箇条書きは前のスライドに移動します。",
   "Delete the comment of the selected cells": "選択したセルのコメントを削除します",
   "Delete the comments in the selected cells": "選択したセル内のコメントを削除します",
   "Delete the selected master": "選択したマスターを削除します",

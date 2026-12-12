@@ -2589,6 +2589,8 @@
   "Delete entire &row": "Supprimer la &ligne entière",
   "Delete rows": "Supprimer des lignes",
   "Delete series row": "Supprimer la ligne de série",
+  "Delete slide {0}?": "Supprimer la diapositive {0} ?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "Supprimer la diapositive {0} ? Ses puces seront déplacées vers la diapositive précédente.",
   "Delete the comment of the selected cells": "Supprimer le commentaire des cellules sélectionnées",
   "Delete the comments in the selected cells": "Supprimer les commentaires des cellules sélectionnées",
   "Delete the selected master": "Supprimer le masque sélectionné",

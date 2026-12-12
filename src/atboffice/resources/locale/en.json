@@ -14702,6 +14702,16 @@
       "src/atboffice/modules/presentation/dialogs/datasheet_dialog.py:220"
     ]
   },
+  "Delete slide {0}?": {
+    "where": [
+      "src/atboffice/modules/presentation/views/workspace.py"
+    ]
+  },
+  "Delete slide {0}? Its bullets will move to the previous slide.": {
+    "where": [
+      "src/atboffice/modules/presentation/views/workspace.py"
+    ]
+  },
   "Delete the comment of the selected cells": {
     "where": [
       "runtime:LedgerWindow:spec.tip"

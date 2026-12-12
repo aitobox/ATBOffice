@@ -1755,6 +1755,8 @@
   "删除工作表(&l)": "De&lete Sheet",
   "删除工作表上的全部分组": "Remove all groups on the worksheet",
   "删除幻灯片": "Delete Slide",
+  "删除幻灯片 {0}？": "Delete slide {0}?",
+  "删除幻灯片 {0}？其中的要点将并入上一张幻灯片。": "Delete slide {0}? Its bullets will move to the previous slide.",
   "删除幻灯片(&D)": "&Delete Slide",
   "删除当前选中的行、列或整个表格": "Delete the selected rows, columns or the whole table",
   "删除当前选中的表格。": "Delete the selected table.",

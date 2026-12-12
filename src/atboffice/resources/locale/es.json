@@ -2118,6 +2118,8 @@
   "Delete entire &column": "Delete entire column",
   "Delete entire &row": "Delete entire row",
   "Delete rows": "Delete rows",
+  "Delete slide {0}?": "¿Eliminar la diapositiva {0}?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "¿Eliminar la diapositiva {0}? Sus viñetas pasarán a la diapositiva anterior.",
   "Deleted": "Deleted",
   "Delimiters": "Delimiters",
   "Delivery address:": "Delivery address:",

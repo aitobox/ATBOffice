@@ -2589,6 +2589,8 @@
   "Delete entire &row": "删除整行(&r)",
   "Delete rows": "删除行",
   "Delete series row": "删除系列行",
+  "Delete slide {0}?": "删除幻灯片 {0}？",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "删除幻灯片 {0}？其中的要点将并入上一张幻灯片。",
   "Delete the comment of the selected cells": "删除选定单元格批注",
   "Delete the comments in the selected cells": "删除选定单元格中的批注",
   "Delete the selected master": "删除所选母版",

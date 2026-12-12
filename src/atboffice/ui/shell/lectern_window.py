@@ -3375,12 +3375,20 @@ class LecternWindow(BaseOfficeWindow):
         scene = getattr(ws, "scene", None)
         if scene is not None and hasattr(scene, "sync_active_text_editing"):
             scene.sync_active_text_editing()
+        self._flush_outline_edits()
         presentation = copy.deepcopy(self.presentation)
 
         def write(path: Path) -> None:
             write_pptx(presentation, path)
 
         return write
+
+    def _flush_outline_edits(self) -> None:
+        """Apply outline text still waiting for its typing pause before it is written."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        outline = getattr(ws, "outline_editor", None)
+        if outline is not None:
+            outline.flush_pending_edits()
 
     def do_save(self, path: Path) -> bool:
         """Serialize Lectern presentation to destination path."""
@@ -3397,6 +3405,7 @@ class LecternWindow(BaseOfficeWindow):
             scene = getattr(ws, "scene", None)
             if scene is not None and hasattr(scene, "sync_active_text_editing"):
                 scene.sync_active_text_editing()
+            self._flush_outline_edits()
 
             if not self.confirm_compatibility_losses(getattr(self.presentation, "losses", None)):
                 return False

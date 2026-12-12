@@ -2118,6 +2118,8 @@
   "Delete entire &column": "Delete entire column",
   "Delete entire &row": "Delete entire row",
   "Delete rows": "Delete rows",
+  "Delete slide {0}?": "Удалить слайд {0}?",
+  "Delete slide {0}? Its bullets will move to the previous slide.": "Удалить слайд {0}? Его пункты будут перенесены на предыдущий слайд.",
   "Deleted": "Deleted",
   "Delimiters": "Delimiters",
   "Delivery address:": "Delivery address:",
