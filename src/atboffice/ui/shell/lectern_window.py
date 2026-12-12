@@ -269,6 +269,7 @@ class LecternWindow(BaseOfficeWindow):
             btn.setIcon(get_office_icon(icon, size=18))
             btn.setIconSize(QSize(18, 18))
             btn.setFixedSize(26, 22)
+            btn.setProperty("tr_tip", tip)
             btn.setToolTip(safe_tr(tip))
             btn.setCheckable(checkable)
             btn.setAutoRaise(True)
@@ -395,8 +396,8 @@ class LecternWindow(BaseOfficeWindow):
                 self.action_registry.register_action(
                     ActionSpec(
                         id=mid,
-                        label=safe_tr(mlabel),
-                        tip=safe_tr(mtip),
+                        label=mlabel,
+                        tip=mtip,
                         handler=mfn,
                     ),
                     parent=self,
@@ -3991,14 +3992,10 @@ class LecternWindow(BaseOfficeWindow):
             self.presentation_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
-        if hasattr(self, "btn_view_normal") and self.btn_view_normal:
-            self.btn_view_normal.setToolTip(safe_tr("普通视图 (Normal View)"))
-        if hasattr(self, "btn_view_sorter") and self.btn_view_sorter:
-            self.btn_view_sorter.setToolTip(safe_tr("幻灯片浏览视图 (Slide Sorter View)"))
-        if hasattr(self, "btn_view_notes") and self.btn_view_notes:
-            self.btn_view_notes.setToolTip(safe_tr("备注页视图 (Notes Page View)"))
-        if hasattr(self, "btn_view_show") and self.btn_view_show:
-            self.btn_view_show.setToolTip(safe_tr("幻灯片放映 (Slide Show)"))
+        for name in ("btn_view_normal", "btn_view_sorter", "btn_view_notes", "btn_view_show"):
+            btn = getattr(self, name, None)
+            if btn is not None and btn.property("tr_tip"):
+                btn.setToolTip(safe_tr(str(btn.property("tr_tip"))))
         if hasattr(self, "lbl_status_design") and self.lbl_status_design:
             self.lbl_status_design.setText(safe_tr("默认设计模板"))
         if hasattr(self, "slide_layout_pane") and self.slide_layout_pane:

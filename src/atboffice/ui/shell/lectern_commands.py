@@ -20,8 +20,10 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QInputDialog,
+    QLabel,
     QMessageBox,
     QPushButton,
+    QWidget,
 )
 
 from atboffice.core.i18n import safe_tr
@@ -57,10 +59,92 @@ PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 
 
 class TableBordersShadingDialog(QDialog):
-    """Named Borders & Shading dialog for table border/fill customization."""
+    """Format Table > Borders and Shading: border preset, line style, weight, colour, fill."""
+
+    MODES = (
+        ("all", "所有框线"),
+        ("outside", "外侧框线"),
+        ("inside", "内侧框线"),
+        ("none", "无框线"),
+    )
+    DASHES = (("solid", "实线"), ("dash", "虚线"), ("sysDot", "点线"), ("double", "双线"))
+    SHADES = (
+        ("__keep__", "保持不变"),
+        (None, "无填充"),
+        ("#D9D9D9", "浅灰色"),
+        ("#FFFF99", "黄色"),
+        ("#CCECFF", "浅蓝色"),
+        ("#CCFFCC", "浅绿色"),
+    )
+
+    def __init__(self, pen: dict[str, Any] | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        pen = pen or {}
+        layout = QFormLayout(self)
+        self.border_color = str(pen.get("c", "#000000"))
+
+        self.cb_mode = QComboBox(self)
+        for code, _src in self.MODES:
+            self.cb_mode.addItem("", code)
+        self.lbl_mode = QLabel(self)
+        layout.addRow(self.lbl_mode, self.cb_mode)
+
+        self.cb_dash = QComboBox(self)
+        for key, _src in self.DASHES:
+            self.cb_dash.addItem("", key)
+        didx = self.cb_dash.findData(pen.get("dash", "solid"))
+        if didx >= 0:
+            self.cb_dash.setCurrentIndex(didx)
+        self.lbl_dash = QLabel(self)
+        layout.addRow(self.lbl_dash, self.cb_dash)
+
+        self.sp_weight = QDoubleSpinBox(self)
+        self.sp_weight.setRange(0.25, 6.0)
+        self.sp_weight.setSingleStep(0.25)
+        self.sp_weight.setValue(float(pen.get("w", 1.0)))
+        self.lbl_weight = QLabel(self)
+        layout.addRow(self.lbl_weight, self.sp_weight)
+
+        self.btn_border_color = QPushButton(self.border_color, self)
+        self.btn_border_color.clicked.connect(self._pick_border)
+        self.lbl_color = QLabel(self)
+        layout.addRow(self.lbl_color, self.btn_border_color)
+
+        self.cb_shade = QComboBox(self)
+        for val, _src in self.SHADES:
+            self.cb_shade.addItem("", val)
+        self.lbl_shade = QLabel(self)
+        layout.addRow(self.lbl_shade, self.cb_shade)
+
+        bbox = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
+        )
+        bbox.accepted.connect(self.accept)
+        bbox.rejected.connect(self.reject)
+        layout.addRow(bbox)
+        self.retranslate_ui()
+
+    def _pick_border(self) -> None:
+        c = QColorDialog.getColor(QColor(self.border_color), self, safe_tr("边框颜色"))
+        if c.isValid():
+            self.border_color = c.name().upper()
+            self.btn_border_color.setText(self.border_color)
 
     def retranslate_ui(self) -> None:
         """Update localized UI text dynamically."""
+        self.setWindowTitle(safe_tr("边框和底纹"))
+        self.lbl_mode.setText(safe_tr("边框范围:"))
+        self.lbl_dash.setText(safe_tr("边框线型:"))
+        self.lbl_weight.setText(safe_tr("边框粗细(磅):"))
+        self.lbl_color.setText(safe_tr("边框颜色:"))
+        self.lbl_shade.setText(safe_tr("单元格底纹:"))
+        for combo, entries in (
+            (self.cb_mode, self.MODES),
+            (self.cb_dash, self.DASHES),
+            (self.cb_shade, self.SHADES),
+        ):
+            for i, (_data, src) in enumerate(entries):
+                combo.setItemText(i, safe_tr(src))
 
 
 TABLE_DASHES = {"single": "solid", "dash": "dash", "dot": "sysDot", "double": "double"}
@@ -447,77 +531,16 @@ class LecternCommands:
             return
         item, shape, rect = tgt
 
-        dlg = TableBordersShadingDialog(self.w)
-        dlg.setWindowTitle(safe_tr("边框和底纹"))
-        layout = QFormLayout(dlg)
-
-        cb_mode = QComboBox(dlg)
-        for code, lbl in (
-            ("all", safe_tr("所有框线")),
-            ("outside", safe_tr("外侧框线")),
-            ("inside", safe_tr("内侧框线")),
-            ("none", safe_tr("无框线")),
-        ):
-            cb_mode.addItem(lbl, code)
-        layout.addRow(safe_tr("边框范围:"), cb_mode)
-
-        cb_dash = QComboBox(dlg)
-        for key, lbl in (
-            ("solid", safe_tr("实线")),
-            ("dash", safe_tr("虚线")),
-            ("sysDot", safe_tr("点线")),
-            ("double", safe_tr("双线")),
-        ):
-            cb_dash.addItem(lbl, key)
-        didx = cb_dash.findData(self.table_pen.get("dash", "solid"))
-        if didx >= 0:
-            cb_dash.setCurrentIndex(didx)
-        layout.addRow(safe_tr("边框线型:"), cb_dash)
-
-        sp_weight = QDoubleSpinBox(dlg)
-        sp_weight.setRange(0.25, 6.0)
-        sp_weight.setSingleStep(0.25)
-        sp_weight.setValue(float(self.table_pen.get("w", 1.0)))
-        layout.addRow(safe_tr("边框粗细(磅):"), sp_weight)
-
-        chosen_border = [str(self.table_pen.get("c", "#000000"))]
-        btn_border_color = QPushButton(chosen_border[0], dlg)
-
-        def _pick_border() -> None:
-            c = QColorDialog.getColor(QColor(chosen_border[0]), dlg, safe_tr("边框颜色"))
-            if c.isValid():
-                chosen_border[0] = c.name().upper()
-                btn_border_color.setText(chosen_border[0])
-
-        btn_border_color.clicked.connect(_pick_border)
-        layout.addRow(safe_tr("边框颜色:"), btn_border_color)
-
-        cb_shade = QComboBox(dlg)
-        for lbl, val in (
-            (safe_tr("保持不变"), "__keep__"),
-            (safe_tr("无填充"), None),
-            (safe_tr("浅灰色"), "#D9D9D9"),
-            (safe_tr("黄色"), "#FFFF99"),
-            (safe_tr("浅蓝色"), "#CCECFF"),
-            (safe_tr("浅绿色"), "#CCFFCC"),
-        ):
-            cb_shade.addItem(lbl, val)
-        layout.addRow(safe_tr("单元格底纹:"), cb_shade)
-
-        bbox = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dlg
-        )
-        bbox.accepted.connect(dlg.accept)
-        bbox.rejected.connect(dlg.reject)
-        layout.addRow(bbox)
-
+        dlg = TableBordersShadingDialog(self.table_pen, self.w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
-        mode = str(cb_mode.currentData() or "all")
-        dash = str(cb_dash.currentData() or "solid")
-        self.table_pen.update({"c": chosen_border[0], "w": float(sp_weight.value()), "dash": dash})
+        mode = str(dlg.cb_mode.currentData() or "all")
+        dash = str(dlg.cb_dash.currentData() or "solid")
+        self.table_pen.update(
+            {"c": dlg.border_color, "w": float(dlg.sp_weight.value()), "dash": dash}
+        )
         table_ops.apply_borders(shape.tbl, rect, mode, None if mode == "none" else self.table_pen)
-        shade_val = cb_shade.currentData()
+        shade_val = dlg.cb_shade.currentData()
         if shade_val != "__keep__":
             table_ops.apply_shading(shape.tbl, rect, shade_val)
         self._after_table_change(item, shape, safe_tr("已应用边框和底纹"))
