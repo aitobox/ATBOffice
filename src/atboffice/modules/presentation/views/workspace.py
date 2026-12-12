@@ -1435,6 +1435,7 @@ class LecternWorkspace(QWidget):
         )
         self.canvas_view = SlideCanvasView(scene=self.scene, parent=self.center_splitter)
         self.scene.contentEdited.connect(lambda: self.content_edited.emit("canvas"))
+        self.scene.nudged.connect(lambda: self.content_edited.emit("nudge"))
         self.center_splitter.addWidget(self.canvas_view)
 
         self.notes_pane = SpeakerNotesPane(self.center_splitter)

@@ -34,10 +34,11 @@ from atboffice.core.undo import AppliedCommand, UndoService
 logger = logging.getLogger(__name__)
 
 #: Edit kinds whose consecutive steps merge (typing in a pane).
-_MERGEABLE_KINDS = {"notes": 0x4C45_0001, "outline": 0x4C45_0002}
+_MERGEABLE_KINDS = {"notes": 0x4C45_0001, "outline": 0x4C45_0002, "nudge": 0x4C45_0003}
 
 _KIND_LABELS = {
     "canvas": "编辑",
+    "nudge": "微移对象",
     "notes": "键入备注",
     "outline": "编辑大纲",
     "move_slide": "移动幻灯片",
