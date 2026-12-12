@@ -31,6 +31,8 @@ LABELS: dict[str, str] = {
     "clear_formats": "清除格式",
     "clear_comments": "清除批注",
     "autofill": "自动填充",
+    "fill_down": "向下填充",
+    "fill_right": "向右填充",
     "row_resize": "行高",
     "col_resize": "列宽",
     "filter": "筛选",
