@@ -303,3 +303,19 @@ def test_format_object_fill_change_patches_only_the_fill(qtbot: Any) -> None:
     assert _one(sp_pr, "a:solidFill/a:srgbClr").get("val") == "123456"
     assert _one(sp_pr, "a:ln").get("w") == "12700"
     _one(sp_pr, "a:effectLst/a:glow")
+
+
+def test_vml_fallback_of_drawingml_is_left_untouched() -> None:
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    fallback = VML_PIC.replace("margin-left:1cm", "margin-left:3cm")
+    run = (
+        f'<mc:AlternateContent xmlns:mc="{mc}"><mc:Choice Requires="wps">{ANCHOR_PIC}'
+        f"</mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+    )
+    doc = read_docx(_docx(run))
+    pic = _item(doc)
+    pic.float_pr.pos_h.offset = 40.0  # an edit: the choice is patched, the fallback not
+    body = _saved_body(doc)
+    assert "margin-left:3cm" in _one(body, ".//v:shape").get("style")
+    off = _one(body, ".//wp:positionH/wp:posOffset").text
+    assert int(off) == 40 * 12700

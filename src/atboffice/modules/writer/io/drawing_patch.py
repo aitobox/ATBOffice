@@ -676,6 +676,8 @@ def patch_drawing_geometry(elem: Any, item: Any) -> None:
                 container = _anchor_to_inline(container)
             _patch_container(container, item)
         elif name in ("pict", "object") and container.tag.endswith(f"}}{name}"):
+            if any(_local(a.tag) == "Fallback" for a in container.iterancestors()):
+                continue  # the model came from the DrawingML choice; keep the fallback as is
             shape = _top_vml_shape(container)
             if shape is not None:
                 _patch_vml_shape(shape, item)
