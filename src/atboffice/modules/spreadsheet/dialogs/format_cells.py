@@ -189,16 +189,22 @@ class FormatCellsDialog(QDialog):
         should_merge = align_data.get("merge_cells", False)
 
         for rg in self.selection.ranges:
-            for r in range(rg.min_r, rg.max_r + 1):
-                for c in range(rg.min_c, rg.max_c + 1):
-                    self.model.apply_format_delta(r, c, delta)
+            self.model.format_range(
+                rg.min_r,
+                rg.min_c,
+                rg.max_r,
+                rg.max_c,
+                lambda cell, _r, _c: self.model.apply_delta_to(cell, delta),
+            )
 
             if should_merge and (rg.min_r != rg.max_r or rg.min_c != rg.max_c):
                 self.model.add_merge(rg.min_r, rg.min_c, rg.max_r, rg.max_c)
             elif not should_merge:
-                for r in range(rg.min_r, rg.max_r + 1):
-                    for c in range(rg.min_c, rg.max_c + 1):
-                        self.model.remove_merge(r, c)
+                self.model.merges = [
+                    m
+                    for m in self.model.merges
+                    if m[2] < rg.min_r or m[0] > rg.max_r or m[3] < rg.min_c or m[1] > rg.max_c
+                ]
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(safe_tr("设置单元格格式"))

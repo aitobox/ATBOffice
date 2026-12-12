@@ -104,11 +104,9 @@ class LedgerFormattingMixin:
             return
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.font_family = family
-                model.set_cell(r, c, cell)
+        model.format_range(
+            r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "font_family", family)
+        )
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -120,11 +118,7 @@ class LedgerFormattingMixin:
             return
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.font_size = pt
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "font_size", pt))
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -178,11 +172,7 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(r1, c1) or CellData()
         new_val = not active_cell.bold
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.bold = new_val
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "bold", new_val))
         self.spreadsheet_view.grid.viewport().update()
         if self.act_bold:
             self.act_bold.setChecked(new_val)
@@ -195,11 +185,7 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(r1, c1) or CellData()
         new_val = not active_cell.italic
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.italic = new_val
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "italic", new_val))
         self.spreadsheet_view.grid.viewport().update()
         if self.act_italic:
             self.act_italic.setChecked(new_val)
@@ -212,11 +198,7 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(r1, c1) or CellData()
         new_val = not active_cell.underline
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.underline = new_val
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "underline", new_val))
         self.spreadsheet_view.grid.viewport().update()
         if self.act_underline:
             self.act_underline.setChecked(new_val)
@@ -227,11 +209,7 @@ class LedgerFormattingMixin:
         """Set horizontal text alignment for selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.align_h = align
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_h", align))
         self.spreadsheet_view.grid.viewport().update()
         self._sync_formatting_toolbar_states()
         self.set_modified(True)
@@ -241,12 +219,11 @@ class LedgerFormattingMixin:
         """Increase or decrease cell text indentation level."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cur = getattr(cell, "indent", 0) or 0
-                cell.indent = max(0, cur + delta)
-                model.set_cell(r, c, cell)
+
+        def indent(cell: CellData, _r: int, _c: int) -> None:
+            cell.indent = max(0, (cell.indent or 0) + delta)
+
+        model.format_range(r1, c1, r2, c2, indent)
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -257,29 +234,19 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         act_merge = self.action_registry.get_action("mergeCenter")
 
-        is_already_merged = False
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                if model.is_merged(r, c):
-                    is_already_merged = True
-                    break
-            if is_already_merged:
-                break
+        def overlaps(m: tuple[int, int, int, int]) -> bool:
+            return not (m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2)
 
-        if is_already_merged:
-            for r in range(r1, r2 + 1):
-                for c in range(c1, c2 + 1):
-                    model.remove_merge(r, c)
+        if any(overlaps(m) for m in model.merges):
+            model.merges = [m for m in model.merges if not overlaps(m)]
             if act_merge:
                 act_merge.setChecked(False)
         else:
             if r1 != r2 or c1 != c2:
                 model.add_merge(r1, c1, r2, c2)
-                for r in range(r1, r2 + 1):
-                    for c in range(c1, c2 + 1):
-                        cell = model.ensure_cell(r, c)
-                        cell.align_h = "center"
-                        model.set_cell(r, c, cell)
+                model.format_range(
+                    r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_h", "center")
+                )
                 if act_merge:
                     act_merge.setChecked(True)
 
@@ -292,11 +259,9 @@ class LedgerFormattingMixin:
         """Apply number formatting code to selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.format_code = format_code
-                model.set_cell(r, c, cell)
+        model.format_range(
+            r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "format_code", format_code)
+        )
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -326,13 +291,11 @@ class LedgerFormattingMixin:
         """Increase or decrease visible decimal places for selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cur_fmt = cell.format_code or "General"
-                new_fmt = self._adjust_format_decimals(cur_fmt, delta)
-                cell.format_code = new_fmt
-                model.set_cell(r, c, cell)
+
+        def decimals(cell: CellData, _r: int, _c: int) -> None:
+            cell.format_code = self._adjust_format_decimals(cell.format_code or "General", delta)
+
+        model.format_range(r1, c1, r2, c2, decimals)
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -347,59 +310,55 @@ class LedgerFormattingMixin:
         thick = BorderStyle(style="medium", color=color)
         double = BorderStyle(style="double", color=color)
 
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.get_cell(r, c)
-                if cell is None:
-                    cell = CellData()
-                if preset == "none":
-                    cell.border_top = None
-                    cell.border_bottom = None
-                    cell.border_left = None
-                    cell.border_right = None
-                elif preset == "all":
+        def border(cell: CellData, r: int, c: int) -> None:
+            if preset == "none":
+                cell.border_top = None
+                cell.border_bottom = None
+                cell.border_left = None
+                cell.border_right = None
+            elif preset == "all":
+                cell.border_top = thin
+                cell.border_bottom = thin
+                cell.border_left = thin
+                cell.border_right = thin
+            elif preset == "outline":
+                if r == r1:
                     cell.border_top = thin
+                if r == r2:
                     cell.border_bottom = thin
+                if c == c1:
                     cell.border_left = thin
+                if c == c2:
                     cell.border_right = thin
-                elif preset == "outline":
-                    if r == r1:
-                        cell.border_top = thin
-                    if r == r2:
-                        cell.border_bottom = thin
-                    if c == c1:
-                        cell.border_left = thin
-                    if c == c2:
-                        cell.border_right = thin
-                elif preset in ("thickOutline", "thickBox", "thick_box"):
-                    if r == r1:
-                        cell.border_top = thick
-                    if r == r2:
-                        cell.border_bottom = thick
-                    if c == c1:
-                        cell.border_left = thick
-                    if c == c2:
-                        cell.border_right = thick
-                elif preset == "bottom":
-                    if r == r2:
-                        cell.border_bottom = thin
-                elif preset == "thickBottom":
-                    if r == r2:
-                        cell.border_bottom = thick
-                elif preset in ("bottomDouble", "bottom_double", "doubleBottom"):
-                    if r == r2:
-                        cell.border_bottom = double
-                elif preset == "top":
-                    if r == r1:
-                        cell.border_top = thin
-                elif preset == "left":
-                    if c == c1:
-                        cell.border_left = thin
-                elif preset == "right":
-                    if c == c2:
-                        cell.border_right = thin
-                model.set_cell(r, c, cell)
+            elif preset in ("thickOutline", "thickBox", "thick_box"):
+                if r == r1:
+                    cell.border_top = thick
+                if r == r2:
+                    cell.border_bottom = thick
+                if c == c1:
+                    cell.border_left = thick
+                if c == c2:
+                    cell.border_right = thick
+            elif preset == "bottom":
+                if r == r2:
+                    cell.border_bottom = thin
+            elif preset == "thickBottom":
+                if r == r2:
+                    cell.border_bottom = thick
+            elif preset in ("bottomDouble", "bottom_double", "doubleBottom"):
+                if r == r2:
+                    cell.border_bottom = double
+            elif preset == "top":
+                if r == r1:
+                    cell.border_top = thin
+            elif preset == "left":
+                if c == c1:
+                    cell.border_left = thin
+            elif preset == "right":
+                if c == c2:
+                    cell.border_right = thin
 
+        model.format_range(r1, c1, r2, c2, border)
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -409,15 +368,23 @@ class LedgerFormattingMixin:
         self.last_border_color = color
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.get_cell(r, c)
-                if cell:
-                    for side in ("border_top", "border_bottom", "border_left", "border_right"):
-                        b = getattr(cell, side, None)
-                        if b is not None:
-                            setattr(cell, side, BorderStyle(style=b.style, color=color))
-                    model.set_cell(r, c, cell)
+        for (r, c), cell in list(model.cells.items()):
+            if r1 <= r <= r2 and c1 <= c <= c2:
+                for side in ("border_top", "border_bottom", "border_left", "border_right"):
+                    b = getattr(cell, side, None)
+                    if b is not None:
+                        setattr(cell, side, BorderStyle(style=b.style, color=color))
+        geo = model.geometry
+        styles = []
+        if c1 <= 0 and c2 >= geo.max_cols - 1:
+            styles += [st for r, st in model.row_styles.items() if r1 <= r <= r2]
+        if r1 <= 0 and r2 >= geo.max_rows - 1:
+            styles += [st for c, st in model.col_styles.items() if c1 <= c <= c2]
+        for cell in styles:
+            for side in ("border_top", "border_bottom", "border_left", "border_right"):
+                b = getattr(cell, side, None)
+                if b is not None:
+                    setattr(cell, side, BorderStyle(style=b.style, color=color))
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -427,11 +394,7 @@ class LedgerFormattingMixin:
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
         fg = None if color == "auto" else color
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.fg_color = fg
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "fg_color", fg))
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -441,11 +404,7 @@ class LedgerFormattingMixin:
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
         bg = None if color in ("none", "auto") else color
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.bg_color = bg
-                model.set_cell(r, c, cell)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "bg_color", bg))
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
@@ -507,37 +466,34 @@ class LedgerFormattingMixin:
         src = self._format_painter_source
         before_cells = {k: v.clone() for k, v in model.cells.items()}
 
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                cell = model.ensure_cell(r, c)
-                cell.bold = src.bold
-                cell.italic = src.italic
-                cell.underline = src.underline
-                cell.underline_style = src.underline_style
-                cell.strike = src.strike
-                cell.vert_align = src.vert_align
-                cell.font_size = src.font_size
-                cell.font_family = src.font_family
-                cell.fg_color = src.fg_color
-                cell.bg_color = src.bg_color
-                cell.align_h = src.align_h
-                cell.align_v = src.align_v
-                cell.indent = src.indent
-                cell.wrap_text = src.wrap_text
-                cell.format_code = src.format_code
-                cell.border_top = src.border_top.clone() if src.border_top else None
-                cell.border_bottom = src.border_bottom.clone() if src.border_bottom else None
-                cell.border_left = src.border_left.clone() if src.border_left else None
-                cell.border_right = src.border_right.clone() if src.border_right else None
-                cell.border_diag_up = src.border_diag_up.clone() if src.border_diag_up else None
-                cell.border_diag_down = (
-                    src.border_diag_down.clone() if src.border_diag_down else None
-                )
-                cell.pattern = src.pattern
-                cell.pattern_color = src.pattern_color
-                cell.locked = src.locked
-                cell.hidden = src.hidden
-                model.set_cell(r, c, cell)
+        def paint(cell: CellData, _r: int, _c: int) -> None:
+            cell.bold = src.bold
+            cell.italic = src.italic
+            cell.underline = src.underline
+            cell.underline_style = src.underline_style
+            cell.strike = src.strike
+            cell.vert_align = src.vert_align
+            cell.font_size = src.font_size
+            cell.font_family = src.font_family
+            cell.fg_color = src.fg_color
+            cell.bg_color = src.bg_color
+            cell.align_h = src.align_h
+            cell.align_v = src.align_v
+            cell.indent = src.indent
+            cell.wrap_text = src.wrap_text
+            cell.format_code = src.format_code
+            cell.border_top = src.border_top.clone() if src.border_top else None
+            cell.border_bottom = src.border_bottom.clone() if src.border_bottom else None
+            cell.border_left = src.border_left.clone() if src.border_left else None
+            cell.border_right = src.border_right.clone() if src.border_right else None
+            cell.border_diag_up = src.border_diag_up.clone() if src.border_diag_up else None
+            cell.border_diag_down = src.border_diag_down.clone() if src.border_diag_down else None
+            cell.pattern = src.pattern
+            cell.pattern_color = src.pattern_color
+            cell.locked = src.locked
+            cell.hidden = src.hidden
+
+        model.format_range(r1, c1, r2, c2, paint)
 
         if grid and hasattr(grid, "_record_entry"):
             grid._record_entry(

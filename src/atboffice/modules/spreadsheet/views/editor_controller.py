@@ -659,7 +659,8 @@ class EditorController(QObject):
         if text.startswith("="):
             cell = self.model.get_cell(r, c)
             if cell is None:
-                cell = CellData(value=val, formula=formula_body)
+                cell = self.model.new_cell(r, c)
+                cell.value, cell.formula = val, formula_body
                 self.model.set_cell(r, c, cell)
             else:
                 cell.formula = formula_body
@@ -669,7 +670,8 @@ class EditorController(QObject):
         else:
             cell = self.model.get_cell(r, c)
             if cell is None:
-                cell = CellData(value=parsed_val, formula=None)
+                cell = self.model.new_cell(r, c)
+                cell.value = parsed_val
                 self.model.set_cell(r, c, cell)
             else:
                 # If cell has rich_runs and user commits unchanged text, preserve rich_runs
