@@ -2477,6 +2477,7 @@
   "图片文件 (*.png *.jpg *.jpeg *.bmp *.gif);;所有文件 (*.*)": "Picture Files (*.png *.jpg *.jpeg *.bmp *.gif);;All Files (*.*)",
   "图片文件 (*.png *.jpg *.jpeg *.bmp *.svg)": "Picture Files (*.png *.jpg *.jpeg *.bmp *.svg)",
   "图片文件 (*.png *.jpg *.jpeg *.bmp *.webp *.svg);;所有文件 (*.*)": "Picture Files (*.png *.jpg *.jpeg *.bmp *.webp *.svg);;All Files (*.*)",
+  "图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.svg *.emf *.wmf)": "Picture Files (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.svg *.emf *.wmf)",
   "图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp)": "Picture Files (*.png *.jpg *.jpeg *.gif *.bmp *.webp)",
   "图片来源：": "Insert picture from:",
   "图片来自文件…": "Picture From File…",

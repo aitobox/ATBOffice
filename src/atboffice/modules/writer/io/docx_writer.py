@@ -113,6 +113,10 @@ _IMAGE_MIME_TYPES: dict[str, str] = {
     "gif": "image/gif",
     "bmp": "image/bmp",
     "webp": "image/webp",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
+    "emf": "image/x-emf",
+    "wmf": "image/x-wmf",
 }
 
 # Register standard prefixes with ElementTree
