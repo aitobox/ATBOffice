@@ -112,6 +112,9 @@ class CellData:
     locked: bool = True
     hidden: bool = False
 
+    # Text typed with a leading apostrophe (xf quotePrefix): shown and kept as text
+    quote_prefix: bool = False
+
     # Rich text runs
     rich_runs: list[RichTextRun] | None = None
 
@@ -238,6 +241,7 @@ class FormatDelta:
 
     locked: bool | None = None
     hidden: bool | None = None
+    quote_prefix: bool | None = None
 
 
 @dataclass
@@ -752,6 +756,8 @@ class SheetDataModel:
             cell.locked = delta.locked
         if delta.hidden is not None:
             cell.hidden = delta.hidden
+        if delta.quote_prefix is not None:
+            cell.quote_prefix = delta.quote_prefix
 
         return cell
 

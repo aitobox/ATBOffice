@@ -67,7 +67,9 @@ def test_xml_2003_lists_lost_features():
     sheet.set_comment(0, 0, "note")
     sheet.freeze_rows = 1
     sheet.extra["print_setup"] = {"orientation": "landscape"}
-    wb.extra["defined_names"] = {"Total": "Sheet1!$A$1"}
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    defined_names.set_name(wb, "Total", "Sheet1!$A$1")
     losses = ledger_losses(wb, sheet, Path("out.xml"))
     assert len(losses) == 4
     assert ledger_losses(WorkbookModel(), WorkbookModel().active_sheet, Path("x.xml")) == []

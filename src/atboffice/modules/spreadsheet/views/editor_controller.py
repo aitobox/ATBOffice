@@ -409,7 +409,8 @@ class EditorController(QObject):
         if cell is not None and cell.formula:
             self.original_text = "=" + cell.formula.lstrip("=")
         elif cell is not None and cell.value is not None:
-            self.original_text = str(cell.value)
+            prefix = "'" if cell.quote_prefix else ""
+            self.original_text = prefix + str(cell.value)
         else:
             self.original_text = ""
 
@@ -604,6 +605,8 @@ class EditorController(QObject):
             parsed_val: Any = raw_text
             if raw_text == "":
                 parsed_val = None
+            elif raw_text.startswith("'"):
+                parsed_val = raw_text[1:]  # a leading apostrophe keeps the entry as text
             elif text.upper() == "TRUE":
                 parsed_val = True
             elif text.upper() == "FALSE":
@@ -673,6 +676,7 @@ class EditorController(QObject):
             if cell is None:
                 cell = self.model.new_cell(r, c)
                 cell.value = parsed_val
+                cell.quote_prefix = raw_text.startswith("'")
                 self.model.set_cell(r, c, cell)
             else:
                 # If cell has rich_runs and user commits unchanged text, preserve rich_runs
@@ -685,6 +689,7 @@ class EditorController(QObject):
                     ):
                         cell.rich_runs = None
                 cell.value = parsed_val
+                cell.quote_prefix = raw_text.startswith("'")
                 cell.formula = None
                 cell.cached_value = None
                 cell.spill_origin = None  # typed over a spill: blocks it (#SPILL!)

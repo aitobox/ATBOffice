@@ -368,6 +368,7 @@ def _freeze(value: Any) -> Any:
 
 
 _SIGNATURE_FIELDS = (
+    "quote_prefix",
     "format_code",
     "bold",
     "italic",
@@ -788,7 +789,8 @@ class StyleManager:
             or (cell.text_direction and cell.text_direction != "context")
         )
 
-        if not (has_font or has_fill or has_border or has_num_fmt or has_align):
+        quote = bool(getattr(cell, "quote_prefix", False))
+        if not (has_font or has_fill or has_border or has_num_fmt or has_align or quote):
             return 0
 
         font_id = (
@@ -845,7 +847,7 @@ class StyleManager:
                 ro_val,
             )
 
-        xf_key = (font_id, fill_id, border_id, num_fmt_id, align_key)
+        xf_key = (font_id, fill_id, border_id, num_fmt_id, align_key, quote)
         if xf_key in self.cell_xf_map:
             return self.cell_xf_map[xf_key]
 
@@ -857,6 +859,7 @@ class StyleManager:
                 "fillId": fill_id,
                 "borderId": border_id,
                 "align": align_key,
+                "quotePrefix": quote,
             }
         )
         self.cell_xf_map[xf_key] = idx
@@ -900,6 +903,8 @@ class StyleManager:
             attrs.append('applyFill="1"')
         if xf["borderId"] != 0:
             attrs.append('applyBorder="1"')
+        if xf.get("quotePrefix"):
+            attrs.append('quotePrefix="1"')
 
         align_attrs = []
         if xf["align"]:
@@ -1678,6 +1683,10 @@ def _tab_color_xml(sheet: Any) -> str:
 
 def _sheet_pr_xml(sheet: Any) -> str:
     inner = _tab_color_xml(sheet)
+    outline_pr = (getattr(sheet, "extra", {}) or {}).get("outline_pr")
+    if outline_pr:  # schema order: tabColor, outlinePr, pageSetUpPr
+        attrs = " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in outline_pr.items())
+        inner += f"<outlinePr {attrs}/>"
     if _page_setup(sheet).fit_to:
         inner += '<pageSetUpPr fitToPage="1"/>'
     return f"<sheetPr>{inner}</sheetPr>" if inner else ""
@@ -2430,11 +2439,11 @@ def _serialize_workbook(workbook: WorkbookModel, entries: list[_SheetEntry]) -> 
             )
             parts.append(dn_str)
 
+    parts.append(_calc_pr_xml(workbook))  # schema order: calcPr before pivotCaches
     pc_xml = _pivot_caches_xml(workbook)
     if pc_xml:
         parts.append(pc_xml)
 
-    parts.append('<calcPr calcId="124519" fullCalcOnLoad="1"/>')
     parts.append("</workbook>")
     return "".join(parts).encode("utf-8")
 
@@ -2472,6 +2481,16 @@ _WORKBOOK_ELEM_ORDER = [
     "webPublishObjects",
     "extLst",
 ]
+
+
+def _calc_pr_xml(workbook: WorkbookModel) -> str:
+    """``<calcPr>`` from the workbook's calculation settings (manual mode, iteration).
+
+    Values cached in the cells are current, so ``fullCalcOnLoad`` is written only
+    when the workbook asks for it.
+    """
+    attrs = dict(workbook.extra.get("calc_pr") or {"calcId": "191029"})
+    return "<calcPr " + " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in attrs.items()) + "/>"
 
 
 def _patch_workbook_xml(
@@ -2566,6 +2585,17 @@ def _patch_workbook_xml(
         dn_el = LET.Element(q("definedNames"))
         _merge_solver_into_defined_names_el(dn_el, solver_entries, ns)
         insert_in_order(root, dn_el, _WORKBOOK_ORDER)
+        changed = True
+
+    calc_pr = workbook.extra.get("calc_pr")
+    if calc_pr is not None and calc_pr != workbook.extra.get("calc_pr_loaded"):
+        old_calc = find_local(root, "calcPr")
+        if old_calc is not None:
+            root.remove(old_calc)
+        calc_el = LET.Element(q("calcPr"))
+        for k, v in calc_pr.items():
+            calc_el.set(k, str(v))
+        insert_in_order(root, calc_el, _WORKBOOK_ORDER)
         changed = True
 
     if workbook.extra.get("pivots"):

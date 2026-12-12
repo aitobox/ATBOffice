@@ -189,7 +189,9 @@ def ledger_losses(workbook: Any, active_sheet: Any, target: Path) -> list[Loss]:
 def _xmlss_losses(workbook: Any) -> list[Loss]:
     """What XML Spreadsheet 2003 does not keep: it saves cells, styles and merges."""
     out: list[Loss] = []
-    names = (getattr(workbook, "extra", {}) or {}).get("defined_names")
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    names = defined_names.read(workbook) if hasattr(workbook, "extra") else []
     if names:
         out.append(Loss(safe_tr("定义的名称"), safe_tr("工作簿"), count=len(names)))
     for sheet in list(getattr(workbook, "sheets", []) or []):

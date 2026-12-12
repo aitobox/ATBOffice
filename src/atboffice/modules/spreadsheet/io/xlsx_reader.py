@@ -752,6 +752,8 @@ def _parse_styles(
                 elif ro == "0":
                     delta.text_direction = "context"
 
+            if (_attr(xf, "quotePrefix") or "0") in ("1", "true"):
+                delta.quote_prefix = True
             deltas.append(delta)
 
     # 6. Differential formats (<dxfs>)
@@ -1026,6 +1028,9 @@ def _parse_worksheet(
 
     # 0. Sheet properties & Protection
     spr = _find_child(root, "sheetPr")
+    outline_pr = _find_child(spr, "outlinePr") if spr is not None else None
+    if outline_pr is not None:
+        sheet.extra["outline_pr"] = {_clean_tag(k): v for k, v in outline_pr.attrib.items()}
     tab_rgb = _attr(_find_child(spr, "tabColor"), "rgb") if spr is not None else None
     if tab_rgb and len(tab_rgb) >= 6:
         sheet.extra["tab_color"] = "#" + tab_rgb[-6:].upper()
@@ -2170,6 +2175,13 @@ def read_xlsx(
                 wb.extra["code_name"] = c_name
             if _attr(wpr_el, "date1904") in ("1", "true"):
                 wb.extra["date1904"] = True
+
+        # Calculation settings (manual mode, iteration): kept so a save writes them back.
+        calc_el = _find_child(wb_root, "calcPr")
+        if calc_el is not None:
+            calc_pr = {_clean_tag(k): v for k, v in calc_el.attrib.items()}
+            wb.extra["calc_pr"] = calc_pr
+            wb.extra["calc_pr_loaded"] = dict(calc_pr)
 
         fv_el = _find_child(wb_root, "fileVersion")
         if fv_el is not None and _attr(fv_el, "codeName"):
