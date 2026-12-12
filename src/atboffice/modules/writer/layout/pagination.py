@@ -530,6 +530,7 @@ def _move_anchored_floats(
             margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
             col_dims=(col.left + sect.ml, col.width),
             para_top=para_top,
+            odd_page=new_page.page_number % 2 == 1,
         )
         new_page.float_boxes.append(moved)
         boxes[i] = moved
@@ -639,6 +640,7 @@ def table_float_boxes(
     sect: SectionProperties,
     margin_dims: tuple[float, float, float, float],
     item_filter: Callable[[Any], Any] | None = None,
+    odd_page: bool = True,
 ) -> list[FloatBox]:
     """Float boxes for pictures and shapes anchored in the paragraphs of a table's cells.
 
@@ -663,6 +665,7 @@ def table_float_boxes(
                     para_top=p_top,
                     anchor_x=inner_x,
                     anchor_y=p_top,
+                    odd_page=odd_page,
                 )
             )
     return boxes
@@ -777,6 +780,7 @@ def layout_hf_story(
                 sect,
                 (sect.ml + sect.gutter, sect.mr, sect.mt, sect.mb),
                 item_filter=_eval_hf_item,
+                odd_page=page_number % 2 == 1,
             )
         )
     if pending_floats:
@@ -810,6 +814,7 @@ def layout_hf_story(
                     para_top=anchor_y,
                     anchor_x=ml,
                     anchor_y=anchor_y,
+                    odd_page=page_number % 2 == 1,
                 )
             )
 
@@ -2270,6 +2275,7 @@ def _flow_section_blocks(
                     page_now.body_top + col.top + col.used_height,
                     sect,
                     (sect.ml, sect.mr, sect.mt, sect.mb),
+                    odd_page=page_now.page_number % 2 == 1,
                 )
                 if cell_floats and sync_fn is not None:
                     return True, None
@@ -2398,6 +2404,7 @@ def _flow_section_blocks(
                         margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
                         col_dims=(cl, cw),
                         para_top=para_top_y,
+                        odd_page=ctx.current_page.page_number % 2 == 1,
                     )
                     if not any(
                         existing.item is run_item for existing in ctx.current_page.float_boxes

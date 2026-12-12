@@ -25,7 +25,7 @@ from enum import Enum
 from typing import Any
 
 from atboffice.modules.writer.layout import revisions
-from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments
+from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
@@ -627,6 +627,8 @@ class LayoutLine:
     extra_space_per_cjk_gap: float = 0.0
     is_rtl: bool = False
     jc: str = "left"
+    # Exact line spacing cut off an inline object taller than the line (#567).
+    clip_graphics: bool = False
 
     @property
     def baseline_offset(self) -> float:
@@ -1602,6 +1604,8 @@ def decompose_paragraph_to_portions(
             else:
                 w = float(getattr(item, "width", 0.0) or getattr(item, "w", 0.0) or 72.0)
                 h = float(getattr(item, "height", 0.0) or getattr(item, "h", 0.0) or 72.0)
+                # A rotated inline object takes the room of its rotated bounds (#567).
+                w, h = rotated_size(w, h, float(getattr(item, "rotation", 0.0) or 0.0))
                 portions.append(
                     Portion(
                         type=PortionType.GRAPHIC,
@@ -1795,6 +1799,20 @@ def compute_next_tab_stop(
     return pos
 
 
+def _text_metrics(
+    portions: list[Portion], fallback_ascent: float, fallback_descent: float
+) -> tuple[float, float]:
+    """Largest ascent / descent of a line's text, ignoring inline objects."""
+    asc = desc = 0.0
+    found = False
+    for po in portions:
+        if po.counts_for_height and po.type is not PortionType.GRAPHIC:
+            asc = max(asc, po.ascent)
+            desc = max(desc, po.descent)
+            found = True
+    return (asc, desc) if found else (fallback_ascent, fallback_descent)
+
+
 def layout_paragraph(
     p: Paragraph,
     container_width: float,
@@ -1944,12 +1962,12 @@ def layout_paragraph(
             if not segs:
                 # No usable span beside the obstacle(s): continue below them, never on top.
                 overlapping_bottoms = [
-                    (fb.y + fb.h + fb.dist.bottom) - y_offset
+                    (fb.wrap_rect()[3] + fb.dist.bottom) - y_offset
                     for fb in float_boxes
                     if fb.wrap_mode not in (WrapMode.BEHIND, WrapMode.IN_FRONT, WrapMode.INLINE)
                     and (
-                        line_abs_y + est_h > fb.y - fb.dist.top
-                        and line_abs_y < fb.y + fb.h + fb.dist.bottom
+                        line_abs_y + est_h > fb.wrap_rect()[1] - fb.dist.top
+                        and line_abs_y < fb.wrap_rect()[3] + fb.dist.bottom
                     )
                 ]
                 row_seg_index = row_seg_count = 0
@@ -2091,10 +2109,24 @@ def layout_paragraph(
             has_only_pictures = False
 
         # Baseline & line height by line rule
+        clip_graphics = False
         if line_rule == "exact":
             height = line_mult
-            half_leading = max(0.0, (height - (ascent + descent)) / 2.0)
-            baseline = ascent + half_leading
+            if ascent + descent > height + 0.01 and any(
+                p_i.type is PortionType.GRAPHIC and p_i.counts_for_height
+                for p_i in trimmed_portions
+            ):
+                # Word keeps the text baseline where the text alone would put it and cuts
+                # off whatever of a taller inline object reaches above the line (#567).
+                t_asc, t_desc = _text_metrics(trimmed_portions, mark_ascent, mark_descent)
+                if t_asc + t_desc > height:
+                    baseline = height * t_asc / max(t_asc + t_desc, 0.01)
+                else:
+                    baseline = t_asc + (height - (t_asc + t_desc)) / 2.0
+                clip_graphics = True
+            else:
+                half_leading = max(0.0, (height - (ascent + descent)) / 2.0)
+                baseline = ascent + half_leading
         elif line_rule == "atLeast":
             natural = ascent + descent
             if has_only_pictures:
@@ -2150,6 +2182,7 @@ def layout_paragraph(
             extra_space_per_cjk_gap=extra_per_cjk_gap,
             is_rtl=is_bidi_p,
             jc=resolved_jc,
+            clip_graphics=clip_graphics,
         )
         line_idx += 1
         if has_floats and row_seg_index + 1 < row_seg_count:

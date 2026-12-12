@@ -104,6 +104,8 @@ class FloatProperties:
     layout_in_cell: bool = False
     # wp:wrapPolygon of tight / through wrapping, as (x, y) fractions of the extent.
     wrap_polygon: list[tuple[float, float]] | None = None
+    # wp:effectExtent: how far shadows, glow or rotation reach beyond the extent (points).
+    effect_extent: WrapDist = field(default_factory=lambda: WrapDist(0.0, 0.0, 0.0, 0.0))
 
 
 @dataclass

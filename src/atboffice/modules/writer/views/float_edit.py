@@ -17,7 +17,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
-from atboffice.modules.writer.models.drawing import AnchorHandle, drag_handle_resize
+from atboffice.modules.writer.models.drawing import AnchorHandle, WrapDist, drag_handle_resize
 from atboffice.platform.cursors import get_safe_cursor
 
 HANDLE_PT = 3.5  # half size of a sizing handle, in points
@@ -369,6 +369,9 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
         if lock_aspect:  # Shift snaps to 15 degrees, as in Word
             angle = round(angle / 15.0) * 15.0
         item.rotation = round(angle % 360.0, 1)
+        fp = getattr(item, "float_pr", None)
+        if fp is not None:  # the stored effect extent was for the old angle (#567)
+            fp.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
     elif drag.crop and hasattr(item, "crop"):
         apply_crop(item, drag.handle, dx, dy)
     else:

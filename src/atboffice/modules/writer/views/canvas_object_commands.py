@@ -102,7 +102,7 @@ def _set_shadow(item: Any, enabled: bool) -> None:
         raw.pop("shadow", None)
 
 
-def _apply_wrap_to_item(item: Any, mode: str | WrapMode) -> None:
+def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> None:
     target_mode = mode if isinstance(mode, WrapMode) else WrapMode(str(mode))
     if target_mode == WrapMode.INLINE:
         item.float_pr = None
@@ -119,7 +119,42 @@ def _apply_wrap_to_item(item: Any, mode: str | WrapMode) -> None:
         item.float_pr = fp
     fp.wrap = target_mode
     fp.behind = target_mode == WrapMode.BEHIND
+    if target_mode in (WrapMode.TIGHT, WrapMode.THROUGH) and not fp.wrap_polygon:
+        # Text follows what is visible of the object, not its rectangle (#567).
+        from atboffice.modules.writer.views.wrap_outline import auto_wrap_polygon
+
+        fp.wrap_polygon = auto_wrap_polygon(canvas, item)
     _clear_stale_raw_xml(item)
+
+
+def clear_effect_extent(item: Any) -> None:
+    """Forget a stored effect extent once the object turns: it was for the old angle."""
+    fp = getattr(item, "float_pr", None)
+    if fp is not None:
+        fp.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
+
+
+def _keep_visual_position(canvas: Any, item: Any, page_idx: int, old_box: Any) -> None:
+    """Place a just-floated object where it was drawn inline (#567).
+
+    The object stays anchored to its paragraph; its offsets are measured from the
+    new layout, so it moves with the text afterwards like any floating object.
+    """
+    from atboffice.modules.writer.views import float_edit
+
+    fp = item.float_pr
+    fp.pos_h = PositionH(rel="margin", offset=old_box.x - canvas.doc.sect.ml)
+    fp.pos_v = PositionV(rel="paragraph", offset=0.0)
+    canvas.refresh_layout()
+    pages = canvas.pagination.pages if getattr(canvas, "pagination", None) else []
+    new_box = float_edit.box_for_item(pages[page_idx], item) if 0 <= page_idx < len(pages) else None
+    if new_box is None:
+        # The anchor paragraph moved to another page: pin the object to its old page spot.
+        fp.pos_h = PositionH(rel="page", offset=old_box.x)
+        fp.pos_v = PositionV(rel="page", offset=old_box.y)
+        return
+    fp.pos_h.offset += old_box.x - new_box.x
+    fp.pos_v.offset += old_box.y - new_box.y
 
 
 def set_wrap_mode(
@@ -133,9 +168,18 @@ def set_wrap_mode(
         return False
 
     target_mode = mode if isinstance(mode, WrapMode) else WrapMode(str(mode))
+    old_box = None
+    if (
+        target_mode != WrapMode.INLINE
+        and getattr(item, "float_pr", None) is None
+        and hasattr(canvas, "_selected_float_box")
+    ):
+        old_box = canvas._selected_float_box()
 
     def mutate() -> bool:
-        _apply_wrap_to_item(item, target_mode)
+        _apply_wrap_to_item(item, target_mode, canvas)
+        if old_box is not None:
+            _keep_visual_position(canvas, item, old_box[0], old_box[1])
         return True
 
     ok = bool(canvas.run_undoable(mutate, label=safe_tr("文字环绕")))
@@ -192,6 +236,7 @@ def pic_rotate(
     def mutate() -> bool:
         cur_rot = float(getattr(item, "rotation", 0.0) or 0.0)
         item.rotation = round((cur_rot + float(delta)) % 360.0, 1)
+        clear_effect_extent(item)
         _clear_stale_raw_xml(item)
         return True
 
