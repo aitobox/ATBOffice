@@ -11247,6 +11247,11 @@
       "quire/js/panes.js:199"
     ]
   },
+  "Clear Character Formatting": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
+    ]
+  },
   "Clear Co&ntents": {
     "where": [
       "ledger/js/app.js:853",
@@ -17376,6 +17381,11 @@
   "Extend Selection": {
     "where": [
       "quire/js/commands.js:567"
+    ]
+  },
+  "Extend Selection Off": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
     ]
   },
   "Extend data range &formats and formulas": {

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import time
 from typing import Any
 
 from PySide6.QtCore import (
@@ -15,9 +16,11 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     Qt,
+    QTimer,
 )
 from PySide6.QtGui import (
     QContextMenuEvent,
+    QCursor,
     QFocusEvent,
     QFont,
     QFontMetricsF,
@@ -337,6 +340,19 @@ class CanvasInputMixin:
             self.setFocus()
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
 
+            # Triple-click selects the paragraph (Q49).
+            if self._is_triple_click(pos_pt):
+                self._last_double_click = None
+                self.controller.select_paragraph_at(pos)
+                self.viewport().update()
+                return
+            # Clicking the left margin (selection bar) selects whole lines.
+            if self._in_selection_bar(page_idx, pt_doc):
+                self._select_line_at(page_idx, pt_doc, extend=shift_held)
+                self._is_dragging = True
+                self.viewport().update()
+                return
+
             # Hyperlink navigation check
             p = self.controller._paragraph_by_id(pos.para_id)
             if p:
@@ -352,7 +368,9 @@ class CanvasInputMixin:
                     )
                     if ctrl and isinstance(link, dict) and self.open_external_link(link):
                         return
-                    if link and isinstance(link, dict) and link.get("anchor"):
+                    # Internal links (TOC, cross-references) follow on Ctrl+click only,
+                    # so a plain click puts the caret in them for editing (Q47).
+                    if ctrl and isinstance(link, dict) and link.get("anchor"):
                         if self.jump_to_bookmark(link["anchor"]):
                             return
 
@@ -416,6 +434,7 @@ class CanvasInputMixin:
         if self._is_dragging and (event.buttons() & Qt.MouseButton.LeftButton):
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
             self.controller.set_pos(pos, extend_selection=True)
+            self._autoscroll_check(pos_pt)
             self.viewport().update()
             return
 
@@ -518,6 +537,7 @@ class CanvasInputMixin:
                 return
 
             self._is_dragging = False
+            self._stop_autoscroll()
             if self.format_painter_props is not None:
                 self._apply_format_painter()
 
@@ -525,6 +545,7 @@ class CanvasInputMixin:
         """Double-click: header/footer area enters header/footer editing, else select a word."""
         pos_pt = self._event_pos(event)
         if event.button() == Qt.MouseButton.LeftButton:
+            self._last_double_click = (time.monotonic(), QPointF(pos_pt))
             page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
             if self._in_edited_shape(page_idx, pt_doc):
                 self.controller.select_word_at(self.controller.canvas_to_pos(page_idx, pt_doc))
@@ -546,6 +567,72 @@ class CanvasInputMixin:
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
             self.controller.select_word_at(pos)
             self.viewport().update()
+
+    # ------------------------------------------------- triple click, selection bar
+    def _is_triple_click(self, pos_pt: QPointF) -> bool:
+        """A press soon after a double-click at the same spot (Word selects the paragraph)."""
+        last = getattr(self, "_last_double_click", None)
+        if last is None:
+            return False
+        when, where = last
+        interval = QGuiApplication.styleHints().mouseDoubleClickInterval() / 1000.0
+        near = abs(where.x() - pos_pt.x()) <= 6 and abs(where.y() - pos_pt.y()) <= 6
+        return time.monotonic() - when <= interval and near
+
+    def _in_selection_bar(self, page_idx: int, pt: QPointF) -> bool:
+        """``pt`` (page points) lies in the left margin beside the body text."""
+        pages = self.pagination.pages if self.pagination else []
+        if self.view_mode != ViewMode.PRINT or not pages:
+            return False
+        page = pages[max(0, min(page_idx, len(pages) - 1))]
+        in_body = page.body_top <= pt.y() <= page.height - page.body_bottom_gap
+        return in_body and 0.0 <= pt.x() < page.body_left - 2.0
+
+    def _select_line_at(self, page_idx: int, pt: QPointF, extend: bool = False) -> None:
+        page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
+        start = self.controller.canvas_to_pos(page_idx, QPointF(page.body_left + 1.0, pt.y()))
+        self.controller.set_pos(start, extend_selection=extend)
+        self.controller.move_line_end(extend=True)
+
+    # ------------------------------------------------------- drag auto-scroll
+    def _autoscroll_check(self, pos_pt: QPointF) -> None:
+        """Keep scrolling while a drag-selection is above or below the window (Q49)."""
+        h = self.viewport().height()
+        if 0 <= pos_pt.y() <= h:
+            self._stop_autoscroll()
+            return
+        timer = getattr(self, "_autoscroll_timer", None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(50)
+            timer.timeout.connect(self._autoscroll_tick)
+            self._autoscroll_timer = timer
+        if not timer.isActive():
+            timer.start()
+        self._autoscroll_tick(pos_pt)
+
+    def _autoscroll_tick(self, pos_pt: QPointF | None = None) -> None:
+        if not self._is_dragging:
+            self._stop_autoscroll()
+            return
+        if pos_pt is None:
+            pos_pt = QPointF(self.viewport().mapFromGlobal(QCursor.pos()))
+        h = self.viewport().height()
+        dy = pos_pt.y() if pos_pt.y() < 0 else max(0.0, pos_pt.y() - h)
+        if not dy:
+            self._stop_autoscroll()
+            return
+        bar = self.verticalScrollBar()
+        bar.setValue(bar.value() + int(max(-60, min(60, dy))))
+        inside = QPointF(pos_pt.x(), max(0.0, min(float(h), pos_pt.y())))
+        page_idx, pt_doc = self.viewport_to_doc_coords(inside)
+        self.controller.set_pos(self.controller.canvas_to_pos(page_idx, pt_doc), True)
+        self.viewport().update()
+
+    def _stop_autoscroll(self) -> None:
+        timer = getattr(self, "_autoscroll_timer", None)
+        if timer is not None:
+            timer.stop()
 
     # ------------------------------------------------------------ header/footer mode
     def header_footer_zone(self, page_idx: int, pt: QPointF) -> str | None:

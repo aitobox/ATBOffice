@@ -412,8 +412,13 @@ class WriterCanvasView(
         self._font_metrics_cache.clear()
         self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
+        self._update_page_step()
         self.zoom_changed.emit(self._zoom)
         self.viewport().update()
+
+    def _update_page_step(self) -> None:
+        """PageUp/PageDown move the caret about one screen."""
+        self.controller.page_step_pt = max(72.0, self.px_to_pt(self.viewport().height()) * 0.9)
 
     def zoom_in(self) -> None:
         """Increase zoom by 10%."""
@@ -820,6 +825,7 @@ class WriterCanvasView(
         if self.view_mode == ViewMode.WEB:
             self._apply_web_width()
         self._update_scroll_ranges()
+        self._update_page_step()
         self.resized.emit()
 
     # -----------------------------------------------------------------------

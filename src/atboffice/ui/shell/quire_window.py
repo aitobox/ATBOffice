@@ -685,8 +685,10 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("tableFormula", self.open_table_formula_dialog)
         self._bind_menu_dialog_handlers()
         from atboffice.ui.shell.quire_commands import bind_quire_toolbar_commands
+        from atboffice.ui.shell.quire_shortcuts import bind_word_shortcuts
 
         self.toolbar_commands = bind_quire_toolbar_commands(self)
+        self.word_shortcuts = bind_word_shortcuts(self)
         self._install_quire_menu_entries()
 
     # Quire commands whose dialogs had no menu entry (#520): (menu, action, label, tip).

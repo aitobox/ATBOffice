@@ -356,6 +356,10 @@ class CaretController(QObject):
         # Visual state
         self.caret_visible: bool = True
         self.preferred_x: float | None = None
+        # PageUp/PageDown distance (points); the canvas keeps it at one screen.
+        self.page_step_pt: float = 600.0
+        self.overtype = False  # Insert key: typed text replaces the next character
+        self.extend_mode = False  # F8: caret moves extend the selection until Esc
         self.pending_r_pr: RunProperties | None = None
         self.autocorrect: AutoCorrectEngine = AutoCorrectEngine()
         # Undo recorder (``TextEditRecorder``) installed by the canvas view.
@@ -1302,6 +1306,42 @@ class CaretController(QObject):
         new_pos = self.canvas_to_pos(target_page, target_pt)
         self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
 
+    def move_page(self, down: bool, extend: bool = False) -> None:
+        """PageUp/PageDown: move the caret one screen, keeping its horizontal position."""
+        pages = self.pagination.pages
+        if not pages:
+            return
+        page_idx, pt, _h = self.pos_to_canvas(self.pos)
+        if self.preferred_x is None:
+            self.preferred_x = pt.x()
+        y = pt.y() + (self.page_step_pt if down else -self.page_step_pt)
+        while y > pages[page_idx].height and page_idx + 1 < len(pages):
+            y -= pages[page_idx].height
+            page_idx += 1
+        while y < 0 and page_idx > 0:
+            page_idx -= 1
+            y += pages[page_idx].height
+        y = max(0.0, min(y, pages[page_idx].height))
+        new_pos = self.canvas_to_pos(page_idx, QPointF(self.preferred_x, y))
+        self.set_pos(new_pos, extend_selection=extend, reset_preferred_x=False)
+
+    def move_paragraph(self, down: bool, extend: bool = False) -> None:
+        """Ctrl+Up/Down: start of this (or the previous) paragraph, or of the next one."""
+        p = self._paragraph_by_id(self.pos.para_id)
+        if p is None:
+            return
+        paras = self._story_paras(p.id)
+        idx = next((i for i, q in enumerate(paras) if q is p), -1)
+        if down:
+            target = DocPos(paras[idx + 1].id, 0) if 0 <= idx < len(paras) - 1 else None
+            if target is None:
+                target = DocPos(p.id, plen(p))
+        elif self.pos.offset > 0 or idx <= 0:
+            target = DocPos(p.id, 0)
+        else:
+            target = DocPos(paras[idx - 1].id, 0)
+        self.set_pos(target, extend_selection=extend)
+
     def _word_pos_left(self, pos: DocPos) -> DocPos:
         """Find the previous word boundary for Ctrl/Option+Left."""
         p = self._paragraph_by_id(pos.para_id)
@@ -1961,7 +2001,16 @@ class CaretController(QObject):
             modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
         )
         is_mac = sys.platform == "darwin"
+        if self.extend_mode:
+            shift = True  # F8 extend selection: every caret move extends (Q48)
 
+        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            self.move_page(down=key == Qt.Key.Key_PageDown, extend=shift)
+            return True
+        if key == Qt.Key.Key_Insert and not (ctrl or shift or alt):
+            self.overtype = not self.overtype
+            self.caret_changed.emit()
+            return True
         if key == Qt.Key.Key_Left:
             if is_mac and ctrl and not alt:
                 self.move_line_start(extend=shift)
@@ -1978,15 +2027,22 @@ class CaretController(QObject):
             else:
                 self.move_right(extend=shift)
             return True
+        # Paragraph jumps: Ctrl+Up/Down (Option+Up/Down on macOS, where Cmd+Up/Down
+        # go to the start and end of the document).
+        para_jump = (alt and not ctrl) if is_mac else (ctrl and not alt)
         if key == Qt.Key.Key_Up:
             if is_mac and ctrl:
                 self.move_doc_start(extend=shift)
+            elif para_jump:
+                self.move_paragraph(down=False, extend=shift)
             else:
                 self.move_up(extend=shift)
             return True
         if key == Qt.Key.Key_Down:
             if is_mac and ctrl:
                 self.move_doc_end(extend=shift)
+            elif para_jump:
+                self.move_paragraph(down=True, extend=shift)
             else:
                 self.move_down(extend=shift)
             return True
@@ -2032,6 +2088,9 @@ class CaretController(QObject):
             self.select_all()
             return True
         if key == Qt.Key.Key_Escape:
+            if self.extend_mode:
+                self.extend_mode = False
+                return True
             if not self.selection.is_collapsed:
                 self.selection.anchor = self.pos
                 self.selection_changed.emit()
@@ -2041,6 +2100,13 @@ class CaretController(QObject):
 
         text = event.text()
         if text and text.isprintable() and not ctrl:
+            p = self._paragraph_by_id(self.pos.para_id)
+            if self.overtype and self.selection.is_collapsed and p is not None:
+                # Overtype: the typed text replaces the characters after the caret.
+                end = min(plen(p), self.pos.offset + len(text))
+                if end > self.pos.offset:
+                    self.selection = Selection(self.pos, DocPos(p.id, end))
+                    self.pos = DocPos(p.id, end)
             self.insert_text(text)
             return True
 
