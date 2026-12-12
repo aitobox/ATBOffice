@@ -122,31 +122,20 @@ class CellData:
         return c
 
     def get_display_value(self) -> Any:
-        """Return display value, prioritizing cached_value on formula/external error or None."""
+        """Return the value to show; the file's cached value stands in when there is none.
+
+        A cached value also stands in for #NAME? and for errors of formulas linking
+        to other workbooks, which Ledger cannot evaluate. Other errors are shown.
+        """
         val = self.value
-        if (
-            val is None
-            or val == ""
-            or (
-                isinstance(val, str)
-                and (
-                    val
-                    in {
-                        "#NULL!",
-                        "#DIV/0!",
-                        "#VALUE!",
-                        "#REF!",
-                        "#NAME?",
-                        "#NUM!",
-                        "#N/A",
-                        "#SPILL!",
-                        "#CALC!",
-                        "#GETTING_DATA",
-                    }
-                    or (val.startswith("#") and (val.endswith("!") or val.endswith("?")))
-                )
-            )
-        ) and self.cached_value is not None:
+        if self.cached_value is None:
+            return val
+        if val is None or val == "":
+            return self.cached_value
+        code = getattr(val, "code", val)
+        if code == "#NAME?" or (
+            isinstance(code, str) and code.startswith("#") and "[" in (self.formula or "")
+        ):
             return self.cached_value
         return val
 

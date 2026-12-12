@@ -664,6 +664,7 @@ class EditorController(QObject):
                 self.model.set_cell(r, c, cell)
             else:
                 cell.formula = formula_body
+                cell.cached_value = None  # the file's cached result belongs to the old formula
                 cell.spill_origin = None
                 if val is not None:
                     cell.value = val
@@ -685,6 +686,7 @@ class EditorController(QObject):
                         cell.rich_runs = None
                 cell.value = parsed_val
                 cell.formula = None
+                cell.cached_value = None
                 cell.spill_origin = None  # typed over a spill: blocks it (#SPILL!)
 
         if "\n" in raw_text or cell.wrap_text:
@@ -693,9 +695,9 @@ class EditorController(QObject):
                 fit([r], only_auto=True)
 
         wb = getattr(self.viewport, "workbook", None)
-        if wb is not None and hasattr(wb, "recalculate"):
+        if wb is not None and hasattr(wb, "recalculate_cells"):
             try:
-                wb.recalculate()
+                wb.recalculate_cells(self.model.name, [(r, c)])
             except Exception:
                 logging.getLogger(__name__).exception("Workbook recalculate failed after commit")
         if hasattr(self.viewport, "mark_dirty"):
