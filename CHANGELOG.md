@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Shell hygiene (Epic #554)**: A failed open leaves no empty window and an already-open file is brought forward (#555); autosave drafts are serialized off the UI thread and renamed into place (#556); each shortcut has one meaning per editor and Ledger gets Excel's fill/insert/unhide keys (#557); every swallowed exception is logged or explained (#558); dropped files open in their own editor and the Open dialog lists every type (#559); dialogs follow the theme, a theme change reaches every window, each editor has its own default save format, and open errors are translated (#560); update checks run one at a time, a version can be skipped, and no release is not an error (#561).
+
+### Added
+- **Format Painter and fonts (#562)**: Double-clicking Format Painter keeps it on until Esc or another click in Quire, Ledger and Lectern; the font boxes list the installed fonts.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

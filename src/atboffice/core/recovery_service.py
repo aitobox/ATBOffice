@@ -410,6 +410,21 @@ def default_recovery_dir() -> Path:
     return Path(tempfile.gettempdir()) / "atboffice_recovery"
 
 
+#: A draft still being written (see ``RecoveryService._write_draft``).
+PARTIAL_NAME = re.compile(r"^\.(?P<draft>.+)\.partial$")
+
+
+def _remove_stale_partial(entry: Path, draft_name: str) -> None:
+    """Delete a half-written draft left by a process that ended while writing it."""
+    m = DRAFT_NAME.match(draft_name)
+    if m is None or _pid_alive(int(m.group("pid"))):
+        return
+    try:
+        entry.unlink()
+    except OSError:
+        logger.debug("Could not remove the stale partial draft %s", entry, exc_info=True)
+
+
 def list_orphan_drafts(recovery_dir: Path | None = None) -> list[RecoveryDraft]:
     """Drafts whose owning process is gone (crash / forced quit), newest first."""
     folder = recovery_dir or default_recovery_dir()
@@ -419,6 +434,10 @@ def list_orphan_drafts(recovery_dir: Path | None = None) -> list[RecoveryDraft]:
     except OSError:
         return drafts
     for entry in entries:
+        partial = PARTIAL_NAME.match(entry.name)
+        if partial is not None:
+            _remove_stale_partial(entry, partial.group("draft"))
+            continue
         m = DRAFT_NAME.match(entry.name)
         if m is None or not entry.is_file():
             continue
