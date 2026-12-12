@@ -1079,7 +1079,9 @@ class LedgerWindow(
             return False
         if dlg.setup == before:
             return False
-        set_print_setup(sheet, dlg.setup)
+        self.spreadsheet_view.grid.structural_edit(
+            "page_setup", lambda _wb: set_print_setup(sheet, dlg.setup), cells=False
+        )
         self.set_modified(True)
         self.spreadsheet_view.grid.viewport().update()
         return True

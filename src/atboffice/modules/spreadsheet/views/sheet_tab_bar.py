@@ -793,9 +793,35 @@ class SheetTabBar(QWidget):
         copy_sheet = copy.deepcopy(src)
         copy_sheet.name = copy_name
 
-        insert_idx = index + 1
-        new_sheet = self._workbook.add_sheet(name=copy_name, index=insert_idx, sheet=copy_sheet)
-        self.set_active_index(insert_idx)
+        return self._add_sheet_copy(copy_sheet, copy_name, index + 1)
+
+    def copy_sheet(self, index: int, target_index: int) -> SheetDataModel | None:
+        """Move or Copy > Create a copy: copy sheet ``index`` to before ``target_index``."""
+        if self.structure_locked():
+            return None
+        if not (0 <= index < len(self._workbook.sheets)):
+            return None
+        src_sheet = self._workbook.sheets[index]
+        base_name = re.sub(r"\s*\(\d+\)$", "", src_sheet.name)
+        existing_names = {s.name for s in self._workbook.sheets}
+        cand_idx = 2
+        cand = f"{base_name} ({cand_idx})"
+        while cand in existing_names:
+            cand_idx += 1
+            cand = f"{base_name} ({cand_idx})"
+        dest_idx = min(target_index, len(self._workbook.sheets))
+        return self._add_sheet_copy(copy.deepcopy(src_sheet), cand, dest_idx)
+
+    def _add_sheet_copy(self, copy_sheet: SheetDataModel, name: str, index: int) -> SheetDataModel:
+        """Insert an already-copied sheet, activate it and record one undo step."""
+        wb = self._workbook
+        new_sheet = wb.add_sheet(name=name, index=index, sheet=copy_sheet)
+        self.set_active_index(index)
+        self._record(
+            safe_tr("复制工作表"),
+            lambda: wb.remove_sheet(wb.sheet_index(new_sheet)),
+            lambda: wb.add_sheet(sheet=new_sheet, index=index),
+        )
         self.mark_dirty()
         return new_sheet
 
@@ -839,20 +865,7 @@ class SheetTabBar(QWidget):
             if dlg.exec():
                 target_idx = dlg.selected_target_index
                 if dlg.is_create_copy:
-                    src_sheet = self._workbook.sheets[index]
-                    copy_sheet = copy.deepcopy(src_sheet)
-                    base_name = re.sub(r"\s*\(\d+\)$", "", src_sheet.name)
-                    existing_names = {s.name for s in self._workbook.sheets}
-                    cand_idx = 2
-                    cand = f"{base_name} ({cand_idx})"
-                    while cand in existing_names:
-                        cand_idx += 1
-                        cand = f"{base_name} ({cand_idx})"
-                    sheet_count = len(self._workbook.sheets)
-                    dest_idx = target_idx if target_idx < sheet_count else sheet_count
-                    self._workbook.add_sheet(name=cand, index=dest_idx, sheet=copy_sheet)
-                    self.set_active_index(dest_idx)
-                    self.mark_dirty()
+                    self.copy_sheet(index, target_idx)
                 else:
                     if target_idx >= len(self._workbook.sheets):
                         dest_idx = len(self._workbook.sheets) - 1

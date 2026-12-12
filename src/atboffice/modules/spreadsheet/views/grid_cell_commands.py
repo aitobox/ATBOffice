@@ -189,46 +189,91 @@ class GridCellCommandsMixin:
             self.workbook.recalculate()
         self.viewport().update()
 
-    def structural_edit(self, action: str, mutate: Callable[[Any], None]) -> bool:
+    def structural_edit(
+        self, action: str, mutate: Callable[[Any], Any], *, cells: bool = True
+    ) -> bool:
         """Run ``mutate(workbook)`` (a :mod:`models.structure` edit) as one undo step.
 
         The whole structural state of every sheet is captured, because formulas
-        on other sheets and defined names move too. Returns False when the edit
-        was refused (it would split a merged range or table).
+        on other sheets and defined names move too; ``cells=False`` leaves cell
+        content out, for commands that change only sheet settings, outlines,
+        filters, drawings or the sheet list. Returns False when the edit was
+        refused (it would split a merged range or table) or ``mutate`` returned
+        False.
         """
         from atboffice.modules.spreadsheet.models import structure
 
         wb = self._resolve_workbook()
-        sheets = list(getattr(wb, "sheets", None) or [self.model])
-        if self.model not in sheets:
-            sheets.append(self.model)
-        before = structure.capture(wb, sheets)
-        sel_before = self.selection.snapshot()
+        before = self.capture_structure(cells=cells)
         try:
-            mutate(wb)
+            result = mutate(wb)
         except structure.StructureError:
-            structure.restore(wb, before)
+            structure.restore(wb, before["snap"])
             QMessageBox.warning(
                 self,
                 safe_tr("Ledger 电子表格"),
                 safe_tr("无法对合并单元格或表格的一部分进行此操作。"),
             )
             return False
-        after = structure.capture(wb, sheets)
-        sel_after = self.selection.snapshot()
-        entry: dict[str, Any] = {"action": action, "sheet": self.model}
+        if result is False:
+            return False
+        self.commit_structure(action, before, skip_unchanged=False)
+        return True
+
+    def capture_structure(self, *, cells: bool = True) -> dict[str, Any]:
+        """State for :meth:`commit_structure`, taken before a structural change."""
+        from atboffice.modules.spreadsheet.models import structure
+
+        wb = self._resolve_workbook()
+        sheets = list(getattr(wb, "sheets", None) or [self.model])
+        if self.model not in sheets:
+            sheets.append(self.model)
+        return {
+            "snap": structure.capture(wb, sheets, cells=cells),
+            "sheets": sheets,
+            "cells": cells,
+            "sheet": self.model,
+            "sel": self.selection.snapshot(),
+        }
+
+    def commit_structure(
+        self, action: str, before: dict[str, Any], *, skip_unchanged: bool = True
+    ) -> bool:
+        """Record the change since :meth:`capture_structure` as one undo step.
+
+        Returns False, recording nothing, when nothing changed (unless
+        ``skip_unchanged`` is False).
+        """
+        from atboffice.modules.spreadsheet.models import structure
+
+        wb = self._resolve_workbook()
+        sheets = list(before["sheets"])
+        sheets += [sh for sh in getattr(wb, "sheets", []) if sh not in sheets]
+        snap_before = before["snap"]
+        snap_after = structure.capture(wb, sheets, cells=before["cells"])
+        if skip_unchanged and repr(snap_after) == repr(snap_before):
+            return False
+        sel_before, sel_after = before["sel"], self.selection.snapshot()
+        entry: dict[str, Any] = {"action": action, "sheet": before["sheet"]}
 
         def apply(snap: dict[str, Any], sel: Any) -> None:
-            self._activate_sheet(entry["sheet"])
             structure.restore(wb, snap)
+            if entry["sheet"] in getattr(wb, "sheets", [entry["sheet"]]):
+                self._activate_sheet(entry["sheet"])
             if sel:
                 self.selection.restore_snapshot(sel)
+            layer = getattr(self, "object_layer", None)
+            if layer is not None and hasattr(layer, "set_model"):
+                layer.set_model(self.model)
+            relayout = getattr(self, "_relayout_outline_gutter", None)
+            if relayout is not None:
+                relayout()
             self._after_structural_edit()
 
         self.history.record(
             entry_label(entry),
-            lambda: apply(before, sel_before),
-            lambda: apply(after, sel_after),
+            lambda: apply(snap_before, sel_before),
+            lambda: apply(snap_after, sel_after),
             data=entry,
         )
         self._after_structural_edit()

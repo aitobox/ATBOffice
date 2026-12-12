@@ -176,13 +176,15 @@ class LedgerDataMixin:
 
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter for the active worksheet."""
-        if hasattr(self.spreadsheet_view, "grid") and hasattr(
-            self.spreadsheet_view.grid, "toggle_auto_filter"
-        ):
-            self.spreadsheet_view.grid.toggle_auto_filter()
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None or not hasattr(grid, "toggle_auto_filter"):
+            return
+        before = grid.capture_structure(cells=False)
+        grid.toggle_auto_filter()
         is_active = getattr(self.spreadsheet_view.model, "auto_filter", None) is not None
         self.action_registry.set_checked("autoFilter", is_active)
-        self.set_modified(True)
+        if grid.commit_structure("auto_filter", before):
+            self.set_modified(True)
 
     def convert_table_to_range(self) -> None:
         """Convert list/table back to normal range, clearing auto filter and total row."""
@@ -206,9 +208,7 @@ class LedgerDataMixin:
         pr = sel.primary_range
 
         if pr.min_r == pr.max_r and pr.min_c == pr.max_c:
-            used_r2 = max(sheet.max_row, pr.min_r)
-            used_c2 = max(sheet.max_col, pr.min_c)
-            init_range = (0, 0, max(1, used_r2), max(1, used_c2))
+            init_range = sheet.current_region(pr.min_r, pr.min_c)
         else:
             init_range = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
 
@@ -218,7 +218,10 @@ class LedgerDataMixin:
             initial_range=init_range,
             parent=self,
         )
+        grid = self.spreadsheet_view.grid
+        before = grid.capture_structure()
         if dlg.exec():
+            grid.commit_structure("pivot_table", before)
             if getattr(dlg, "created_report", None) is not None:
                 self.open_pivot_fields_pane(dlg.created_report)
             self.set_modified(True)
