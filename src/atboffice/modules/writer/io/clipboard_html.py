@@ -51,7 +51,28 @@ def _wrap(text: str, r_pr: Any) -> str:
     return f'<span style="{style}">{out}</span>' if style else out
 
 
-def paragraph_html(p: Any, start: int = 0, end: int | None = None) -> str:
+ImageSource = Any  # Callable[[item], tuple[bytes, str] | None]
+
+
+def _img_html(item: Any, image_src: ImageSource) -> str:
+    """``<img>`` with the picture embedded as a ``data:`` URI (other apps paste it)."""
+    import base64
+
+    found = image_src(item) if image_src is not None else None
+    if not found:
+        return ""
+    data, ext = found
+    mime = "jpeg" if ext in ("jpg", "jpeg") else ext
+    w_px = round(float(getattr(item, "width", 0.0) or 0.0) / 0.75)
+    h_px = round(float(getattr(item, "height", 0.0) or 0.0) / 0.75)
+    alt = html.escape(str(getattr(item, "alt_text", "") or ""), quote=True)
+    src = f"data:image/{mime};base64,{base64.b64encode(data).decode('ascii')}"
+    return f'<img src="{src}" width="{w_px}" height="{h_px}" alt="{alt}"/>'
+
+
+def paragraph_html(
+    p: Any, start: int = 0, end: int | None = None, image_src: ImageSource = None
+) -> str:
     """HTML for characters [start, end) of paragraph ``p`` (offsets as in ``ptext``)."""
     pieces: list[str] = []
     pos = 0
@@ -70,12 +91,69 @@ def paragraph_html(p: Any, start: int = 0, end: int | None = None) -> str:
             pieces.append("&emsp;")
         elif it.t == "br":
             pieces.append("<br/>")
+        elif getattr(it, "image_part", None):
+            pieces.append(_img_html(it, image_src))
     return "".join(pieces)
 
 
-def selection_html(segments: list[tuple[Any, int, int | None]]) -> str:
-    """``segments`` = [(paragraph, start, end)] in document order."""
-    body = "".join(f"<p>{paragraph_html(p, a, b)}</p>" for p, a, b in segments)
+_JC_CSS = {"center": "center", "right": "right", "both": "justify", "distribute": "justify"}
+
+
+def _paragraph_tag_and_style(p: Any) -> tuple[str, str]:
+    p_pr = getattr(p, "p_pr", None)
+    if p_pr is None:
+        return "p", ""
+    parts = []
+    align = _JC_CSS.get(str(getattr(p_pr, "jc", "left")))
+    if align:
+        parts.append(f"text-align:{align}")
+    ind = getattr(p_pr, "ind", None)
+    if ind is not None:
+        if ind.left:
+            parts.append(f"margin-left:{float(ind.left):g}pt")
+        if ind.right:
+            parts.append(f"margin-right:{float(ind.right):g}pt")
+        if ind.first_line:
+            parts.append(f"text-indent:{float(ind.first_line):g}pt")
+    style = str(getattr(p_pr, "style", "") or "")
+    tag = "p"
+    if style.lower().startswith("heading") and style[7:].strip().isdigit():
+        level = int(style[7:].strip())
+        if 1 <= level <= 6:
+            tag = f"h{level}"
+    return tag, ";".join(parts)
+
+
+def blocks_html(blocks: list[Any], image_src: ImageSource = None) -> str:
+    """HTML document for copied blocks: paragraph formatting, pictures and tables."""
+    from atboffice.modules.writer.models.document import Paragraph, Table
+
+    def para(p: Any) -> str:
+        tag, style = _paragraph_tag_and_style(p)
+        attr = f' style="{style}"' if style else ""
+        return f"<{tag}{attr}>{paragraph_html(p, image_src=image_src)}</{tag}>"
+
+    def table(t: Any) -> str:
+        rows = []
+        for row in t.rows:
+            cells = []
+            for cell in row.cells:
+                span = int(getattr(getattr(cell, "tc_pr", None), "grid_span", 1) or 1)
+                attr = f' colspan="{span}"' if span > 1 else ""
+                inner = "".join(
+                    para(b) if isinstance(b, Paragraph) else table(b)
+                    for b in cell.blocks
+                    if isinstance(b, (Paragraph, Table))
+                )
+                cells.append(f"<td{attr}>{inner}</td>")
+            rows.append(f"<tr>{''.join(cells)}</tr>")
+        return f'<table border="1" style="border-collapse:collapse">{"".join(rows)}</table>'
+
+    body = "".join(
+        para(b) if isinstance(b, Paragraph) else table(b)
+        for b in blocks
+        if isinstance(b, (Paragraph, Table))
+    )
     return f"<html><body><!--StartFragment-->{body}<!--EndFragment--></body></html>"
 
 
@@ -138,6 +216,76 @@ def _apply_html_style(r_pr: Any, tag: str, attrs: dict[str, str]) -> Any:
         if "line-through" in style["text-decoration"]:
             nxt.strike = True
     return nxt
+
+
+class HtmlParagraph(list):  # type: ignore[type-arg]
+    """A pasted paragraph: its runs, plus paragraph formatting in ``props``.
+
+    ``props`` may hold ``align`` (left/center/right/both), ``ind_left``,
+    ``ind_right`` and ``ind_first`` (points), ``heading`` (1-6) and ``list``
+    (``("bullet" | "number", level)``).
+    """
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.props: dict[str, Any] = {}
+
+
+_CSS_ALIGN = {"left": "left", "center": "center", "right": "right", "justify": "both"}
+
+
+def _css_length_pt(value: str | None) -> float | None:
+    if not value:
+        return None
+    v = value.strip().lower()
+    for unit, scale in (
+        ("pt", 1.0),
+        ("px", 0.75),
+        ("in", 72.0),
+        ("cm", 72 / 2.54),
+        ("mm", 72 / 25.4),
+    ):
+        if v.endswith(unit):
+            try:
+                return float(v[: -len(unit)]) * scale
+            except ValueError:
+                return None
+    if v.endswith("em"):
+        try:
+            return float(v[:-2]) * 12.0
+        except ValueError:
+            return None
+    try:
+        return float(v) * 0.75
+    except ValueError:
+        return None
+
+
+def _paragraph_props(node: Any, tag: str) -> dict[str, Any]:
+    """Paragraph formatting of a block element (alignment, indents, heading, list)."""
+    props: dict[str, Any] = {}
+    style = _parse_css_props(node.get("style", ""))
+    align = _CSS_ALIGN.get((style.get("text-align") or node.get("align") or "").lower())
+    if align:
+        props["align"] = align
+    for css, key in (
+        ("margin-left", "ind_left"),
+        ("margin-right", "ind_right"),
+        ("text-indent", "ind_first"),
+    ):
+        length = _css_length_pt(style.get(css))
+        if length is not None:
+            props[key] = round(length, 2)
+    if len(tag) == 2 and tag[0] == "h" and tag[1] in "123456":
+        props["heading"] = int(tag[1])
+    if tag == "li":
+        lists = [
+            a for a in node.iterancestors() if isinstance(a.tag, str) and a.tag in ("ul", "ol")
+        ]
+        if lists:
+            kind = "number" if lists[0].tag == "ol" else "bullet"
+            props["list"] = (kind, min(8, len(lists) - 1))
+    return props
 
 
 @dataclass
@@ -258,7 +406,7 @@ def _parse_flow(root: Any, base_pr: Any, *, tables: bool) -> list[Any]:
     """Blocks of the content of ``root``; nested tables are flattened when not ``tables``."""
     import re
 
-    blocks: list[Any] = [[]]
+    blocks: list[Any] = [HtmlParagraph()]
     # Indices of paragraphs that are empty on purpose (<p></p>, <p><br></p>): kept (#521).
     kept_empty: set[int] = set()
     block_tags = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
@@ -266,7 +414,7 @@ def _parse_flow(root: Any, base_pr: Any, *, tables: bool) -> list[Any]:
 
     def _cur() -> list[tuple[Any, Any]]:
         if not isinstance(blocks[-1], list):
-            blocks.append([])
+            blocks.append(HtmlParagraph())
         return blocks[-1]
 
     def _append_text(txt: str | None, r_pr: Any) -> None:
@@ -314,7 +462,7 @@ def _parse_flow(root: Any, base_pr: Any, *, tables: bool) -> list[Any]:
         if tag == "br":
             if not _cur():
                 kept_empty.add(len(blocks) - 1)
-            blocks.append([])
+            blocks.append(HtmlParagraph())
             return
         if tag == "img":
             found = _image_from_src(node.get("src", ""))
@@ -336,23 +484,27 @@ def _parse_flow(root: Any, base_pr: Any, *, tables: bool) -> list[Any]:
                 if isinstance(blocks[-1], list) and not blocks[-1]:
                     blocks.pop()
                 blocks.append(tbl)
-                blocks.append([])
+                blocks.append(HtmlParagraph())
             return
         if tag in ("td", "th") and node.getprevious() is not None:
             _cur().append(("\t", cur_pr))  # cells of a flattened row are tab separated
         nxt_pr = _apply_html_style(cur_pr, tag, dict(node.attrib)) if tag else cur_pr
         if tag in block_tags and node is not root and _cur():
-            blocks.append([])
+            blocks.append(HtmlParagraph())
+        if tag in block_tags and node is not root and tag != "tr":
+            cur = _cur()
+            if isinstance(cur, HtmlParagraph):
+                cur.props.update(_paragraph_props(node, tag))
         _append_text(node.text, nxt_pr)
         for child in node:
             _walk(child, nxt_pr)
             _append_text(child.tail, nxt_pr)
         if tag in block_tags and node is not root:
             if _cur():
-                blocks.append([])
+                blocks.append(HtmlParagraph())
             elif tag in ("p", "div") and not (node.text or "").strip() and len(node) <= 1:
                 kept_empty.add(len(blocks) - 1)  # an empty line
-                blocks.append([])
+                blocks.append(HtmlParagraph())
 
     _walk(root, base_pr)
     while len(blocks) > 1 and blocks[-1] == [] and len(blocks) - 1 not in kept_empty:

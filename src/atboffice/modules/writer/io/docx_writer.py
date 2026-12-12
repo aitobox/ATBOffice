@@ -1887,17 +1887,17 @@ class DocxWriter:
             container.set("distB", _pt_to_emu(fp.dist.bottom))
             container.set("distL", _pt_to_emu(fp.dist.left))
             container.set("distR", _pt_to_emu(fp.dist.right))
-            container.set("simplePos", "0")
+            container.set("simplePos", "1" if fp.use_simple_pos else "0")
             container.set("relativeHeight", str(max(0, int(fp.z_index))))
             behind = bool(fp.behind or fp.wrap == WrapMode.BEHIND)
             container.set("behindDoc", "1" if behind else "0")
-            container.set("locked", "0")
-            container.set("layoutInCell", "1")
-            container.set("allowOverlap", "1")
+            container.set("locked", "1" if fp.locked else "0")
+            container.set("layoutInCell", "1" if fp.layout_in_cell else "0")
+            container.set("allowOverlap", "1" if fp.allow_overlap else "0")
 
             simple_pos = ET.SubElement(container, _wp("simplePos"))
-            simple_pos.set("x", "0")
-            simple_pos.set("y", "0")
+            simple_pos.set("x", _pt_to_emu(fp.simple_pos[0]))
+            simple_pos.set("y", _pt_to_emu(fp.simple_pos[1]))
 
             pos_h = ET.SubElement(container, _wp("positionH"))
             pos_h.set("relativeFrom", fp.pos_h.rel or "column")
@@ -1971,6 +1971,17 @@ class DocxWriter:
         ET.SubElement(container, _wp("cNvGraphicFramePr"))
         graphic = ET.SubElement(container, _a("graphic"))
         graphic_data = ET.SubElement(graphic, _a("graphicData"))
+        if fp is not None:  # wp14:sizeRelH / sizeRelV follow a:graphic
+            for tag, pct_tag, rel in (
+                ("sizeRelH", "pctWidth", fp.size_rel_h),
+                ("sizeRelV", "pctHeight", fp.size_rel_v),
+            ):
+                if rel is None:
+                    continue
+                el = ET.SubElement(container, f"{{{NS_WP14}}}{tag}", nsmap={"wp14": NS_WP14})
+                el.set("relativeFrom", rel[0])
+                pct = ET.SubElement(el, f"{{{NS_WP14}}}{pct_tag}")
+                pct.text = str(int(round(rel[1] * 100000)))
         return drawing_el, graphic_data
 
     def _rev_id(self) -> str:

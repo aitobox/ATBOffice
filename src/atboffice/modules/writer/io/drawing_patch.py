@@ -1,24 +1,109 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Patch an imported drawing's cached DrawingML with the model's current geometry.
+"""Patch an imported drawing's cached XML with the model's current state.
 
 Imported shapes, pictures, groups and charts keep their original XML (``raw_xml``) so
-markup we do not model survives a save. Moving, resizing, rotating or re-stacking them
-only changes the model, so before that XML is written back its size, rotation, position
-and z-order are rewritten from the model. Values that did not change (within rounding)
-are left untouched, so an unedited drawing is written back byte-for-byte.
+markup we do not model (glow, 3D, gradients, ...) survives a save. Editing them only
+changes the model, so before that XML is written back the parts the model owns are
+rewritten from it: size, rotation, position, z-order, wrapping (including switching
+between inline and floating), crop and alt text, for DrawingML (``w:drawing``) and
+legacy VML (``w:pict``) alike. Values that did not change (within rounding) are left
+untouched, so an unedited drawing is written back byte-for-byte.
+
+Fill and outline are resolved from themes and styles when read, so comparing them
+with the XML would rewrite unedited objects. Commands that change them record it with
+:func:`mark_raw_edit`, and only those aspects are patched.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from atboffice.modules.writer.io.vml_style import (
+    NS_W10,
+    VML_LENGTH_KEYS,
+    VML_POS_H_ALIGN,
+    VML_POS_H_REL,
+    VML_POS_V_ALIGN,
+    VML_POS_V_REL,
+    WRAP_MODE_TO_VML,
+    find_w10_wrap,
+    join_vml_style,
+    split_vml_style,
+    vml_css_length_pt,
+    vml_float_properties,
+    vml_rotation_deg,
+)
+from atboffice.modules.writer.models.drawing import WrapMode, WrapSide
 from atboffice.vfs import etree as ET
 
 NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 NS_WP14 = "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing"
 NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+NS_V = "urn:schemas-microsoft-com:vml"
+NS_O = "urn:schemas-microsoft-com:office:office"
+
+# raw_data key listing the aspects (see FILL, LINE_*) edited since the drawing was read.
+RAW_EDITS_KEY = "_raw_edits"
+FILL = "fill"
+LINE_COLOR = "line_color"
+LINE_WIDTH = "line_width"
+LINE_DASH = "line_dash"
+
+_WRAP_TAGS = ("wrapNone", "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom")
+_WRAP_TAG_MODE = {
+    "wrapSquare": WrapMode.SQUARE,
+    "wrapTight": WrapMode.TIGHT,
+    "wrapThrough": WrapMode.THROUGH,
+    "wrapTopAndBottom": WrapMode.TOP_BOTTOM,
+}
+_MODE_WRAP_TAG = {mode: tag for tag, mode in _WRAP_TAG_MODE.items()}
+_WRAP_SIDE_TEXT = {
+    WrapSide.BOTH: "bothSides",
+    WrapSide.LEFT: "left",
+    WrapSide.RIGHT: "right",
+    WrapSide.LARGEST: "largest",
+}
+_FILL_TAGS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+_DASH_VAL = {
+    "solid": "solid",
+    "dot": "sysDot",
+    "dash": "dash",
+    "lgDash": "lgDash",
+    "dashDot": "dashDot",
+    "sysDashDot": "sysDashDot",
+    "lgDashDot": "lgDashDot",
+    "dashDotDot": "lgDashDotDot",
+    "lgDashDotDot": "lgDashDotDot",
+    "sysDashDotDot": "sysDashDotDot",
+}
+_VML_DASH = {
+    "solid": "solid",
+    "dot": "shortdot",
+    "dash": "dash",
+    "lgDash": "longdash",
+    "dashDot": "dashdot",
+    "lgDashDot": "longdashdot",
+    "dashDotDot": "longdashdotdot",
+    "lgDashDotDot": "longdashdotdot",
+}
+_VML_SHAPE_TAGS = frozenset(
+    {"shape", "rect", "roundrect", "oval", "line", "polyline", "group", "image", "arc", "curve"}
+)
+_VML_FLOAT_KEYS = (
+    "position",
+    "left",
+    "top",
+    "margin-left",
+    "margin-top",
+    "z-index",
+    "mso-position-horizontal",
+    "mso-position-horizontal-relative",
+    "mso-position-vertical",
+    "mso-position-vertical-relative",
+)
 
 _EMU_PER_PT = 12700
 _TOL_EMU = 635  # 0.05 pt: below this a difference is EMU -> pt -> EMU rounding
@@ -76,6 +161,262 @@ def _patch_axis(container: Any, axis: str, pos: Any) -> None:
         ET.SubElement(el, f"{{{NS_WP}}}posOffset").text = new_text
 
 
+def mark_raw_edit(item: Any, *aspects: str) -> None:
+    """Record that ``aspects`` (FILL, LINE_COLOR, ...) of ``item`` were edited."""
+    raw = getattr(item, "raw_data", None)
+    if not isinstance(raw, dict):
+        raw = {}
+        item.raw_data = raw
+    raw[RAW_EDITS_KEY] = sorted(set(raw.get(RAW_EDITS_KEY, ())) | set(aspects))
+
+
+def _raw_edits(item: Any) -> set[str]:
+    raw = getattr(item, "raw_data", None)
+    return set(raw.get(RAW_EDITS_KEY, ())) if isinstance(raw, dict) else set()
+
+
+def _hex(color: Any, default: str = "000000") -> str:
+    text = str(color or "").lstrip("#").upper()
+    return text if len(text) == 6 else default
+
+
+# --- DrawingML -------------------------------------------------------------------
+
+
+def _wp(tag: str) -> str:
+    return f"{{{NS_WP}}}{tag}"
+
+
+def _a(tag: str) -> str:
+    return f"{{{NS_A}}}{tag}"
+
+
+def _xml_wrap(container: Any) -> tuple[Any | None, WrapMode]:
+    """The anchor's wrap element and the mode the reader derives from it."""
+    for child in container:
+        if isinstance(child.tag, str) and child.tag.startswith(f"{{{NS_WP}}}"):
+            name = _local(child.tag)
+            if name in _WRAP_TAGS:
+                if name == "wrapNone":
+                    behind = container.get("behindDoc", "0") in ("1", "true")
+                    return child, WrapMode.BEHIND if behind else WrapMode.IN_FRONT
+                return child, _WRAP_TAG_MODE[name]
+    return None, WrapMode.SQUARE
+
+
+def _new_wrap_elem(fp: Any) -> Any:
+    tag = _MODE_WRAP_TAG.get(fp.wrap, "wrapNone")
+    el = ET.Element(_wp(tag))
+    if tag in ("wrapSquare", "wrapTight", "wrapThrough"):
+        el.set("wrapText", _WRAP_SIDE_TEXT.get(fp.side, "bothSides"))
+    if tag in ("wrapTight", "wrapThrough"):
+        poly = fp.wrap_polygon or [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
+        poly_el = ET.SubElement(el, _wp("wrapPolygon"))
+        poly_el.set("edited", "0")
+        for i, (px, py) in enumerate(poly):
+            pt = ET.SubElement(poly_el, _wp("start" if i == 0 else "lineTo"))
+            pt.set("x", str(int(round(px * 21600))))
+            pt.set("y", str(int(round(py * 21600))))
+    return el
+
+
+def _insert_after(container: Any, new: Any, after: tuple[str, ...]) -> None:
+    """Insert ``new`` after the last child named in ``after`` (else first)."""
+    idx = 0
+    for i, child in enumerate(container):
+        if isinstance(child.tag, str) and _local(child.tag) in after:
+            idx = i + 1
+    container.insert(idx, new)
+
+
+def _same_wrap(a: WrapMode, b: WrapMode) -> bool:
+    """Behind / in front of text differ only in ``behindDoc``, patched separately."""
+    no_wrap = (WrapMode.BEHIND, WrapMode.IN_FRONT)
+    return a == b or (a in no_wrap and b in no_wrap)
+
+
+def _patch_wrap(container: Any, fp: Any) -> None:
+    current, mode = _xml_wrap(container)
+    if not _same_wrap(mode, fp.wrap):
+        new = _new_wrap_elem(fp)
+        if current is not None:
+            current.addprevious(new)
+            current.getparent().remove(current)
+        else:
+            after = ("simplePos", "positionH", "positionV", "extent", "effectExtent")
+            _insert_after(container, new, after)
+    elif current is not None and fp.wrap in (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH):
+        side = _WRAP_SIDE_TEXT.get(fp.side, "bothSides")
+        if current.get("wrapText", "bothSides") != side:
+            current.set("wrapText", side)
+    # The reader's defaults for a missing attribute, so unedited anchors stay as read.
+    for attr, value, default in (
+        ("distT", fp.dist.top, 0.0),
+        ("distB", fp.dist.bottom, 0.0),
+        ("distL", fp.dist.left, 9.0),
+        ("distR", fp.dist.right, 9.0),
+    ):
+        emu = pt_to_emu(value)
+        have = container.get(attr)
+        if _differs(have if have is not None else str(pt_to_emu(default)), emu):
+            container.set(attr, str(emu))
+
+
+def _inline_to_anchor(inline: Any, fp: Any) -> Any:
+    anchor = ET.Element(_wp("anchor"))
+    for attr in ("distT", "distB", "distL", "distR"):
+        anchor.set(attr, "0")
+    anchor.set("simplePos", "1" if fp.use_simple_pos else "0")
+    anchor.set("relativeHeight", str(max(0, int(fp.z_index or 0))))
+    anchor.set("behindDoc", "1" if fp.behind else "0")
+    anchor.set("locked", "1" if fp.locked else "0")
+    anchor.set("layoutInCell", "1" if fp.layout_in_cell else "0")
+    anchor.set("allowOverlap", "1" if fp.allow_overlap else "0")
+    for attr, value in inline.attrib.items():
+        if not attr.startswith("dist"):
+            anchor.set(attr, value)  # wp14:anchorId / editId
+    simple = ET.SubElement(anchor, _wp("simplePos"))
+    simple.set("x", str(pt_to_emu(fp.simple_pos[0])))
+    simple.set("y", str(pt_to_emu(fp.simple_pos[1])))
+    ET.SubElement(anchor, _wp("positionH")).set("relativeFrom", fp.pos_h.rel or "column")
+    ET.SubElement(anchor, _wp("positionV")).set("relativeFrom", fp.pos_v.rel or "paragraph")
+    children = [c for c in inline if isinstance(c.tag, str)]
+    for child in children:
+        if _local(child.tag) in ("extent", "effectExtent"):
+            anchor.append(child)
+    anchor.append(_new_wrap_elem(fp))
+    for child in children:
+        if _local(child.tag) not in ("extent", "effectExtent"):
+            anchor.append(child)
+    inline.addprevious(anchor)
+    inline.getparent().remove(inline)
+    return anchor
+
+
+def _anchor_to_inline(anchor: Any) -> Any:
+    inline = ET.Element(_wp("inline"))
+    for attr in ("distT", "distB", "distL", "distR"):
+        inline.set(attr, "0")
+    for child in list(anchor):
+        if isinstance(child.tag, str) and _local(child.tag) in (
+            "extent",
+            "effectExtent",
+            "docPr",
+            "cNvGraphicFramePr",
+            "graphic",
+        ):
+            inline.append(child)
+    anchor.addprevious(inline)
+    anchor.getparent().remove(anchor)
+    return inline
+
+
+def _patch_crop(container: Any, item: Any) -> None:
+    crop = getattr(item, "crop", None)
+    graphic = container.find(_a("graphic"))
+    if crop is None or graphic is None:
+        return
+    blip_fill = next(graphic.iter(f"{{{NS_PIC}}}blipFill"), None)
+    if blip_fill is None:
+        return
+    src = blip_fill.find(_a("srcRect"))
+    want = {
+        "l": int(round(float(crop.left) * 100000)),
+        "t": int(round(float(crop.top) * 100000)),
+        "r": int(round(float(crop.right) * 100000)),
+        "b": int(round(float(crop.bottom) * 100000)),
+    }
+    have = {k: (src.get(k) if src is not None else None) for k in want}
+    if not any(_differs(have[k], v, tol=1) for k, v in want.items()):
+        return
+    if src is None:
+        src = ET.Element(_a("srcRect"))
+        _insert_after(blip_fill, src, ("blip",))
+    for key, value in want.items():
+        if value:
+            src.set(key, str(value))
+        else:
+            src.attrib.pop(key, None)
+
+
+def _patch_alt_text(container: Any, item: Any) -> None:
+    if not hasattr(item, "alt_text"):
+        return
+    doc_pr = container.find(_wp("docPr"))
+    if doc_pr is None:
+        return
+    current = doc_pr.get("descr") or doc_pr.get("title") or ""
+    alt = str(item.alt_text or "")
+    if current == alt:
+        return
+    # Without a description the reader shows the object's name (or a generic label).
+    if not current and alt in (doc_pr.get("name"), "Shape", "Embedded Object"):
+        return
+    if alt:
+        doc_pr.set("descr", alt)
+    else:
+        doc_pr.attrib.pop("descr", None)
+        doc_pr.attrib.pop("title", None)
+
+
+def _top_sp_pr(container: Any) -> Any | None:
+    graphic = container.find(_a("graphic"))
+    if graphic is None:
+        return None
+    for el in graphic.iter():
+        if isinstance(el.tag, str) and _local(el.tag) in ("spPr", "grpSpPr"):
+            return el if _local(el.tag) == "spPr" else None
+    return None
+
+
+def _solid_fill(color: Any, alpha: float = 1.0) -> Any:
+    fill = ET.Element(_a("solidFill"))
+    clr = ET.SubElement(fill, _a("srgbClr"))
+    clr.set("val", _hex(color))
+    if alpha < 1.0:
+        ET.SubElement(clr, _a("alpha")).set("val", str(int(round(alpha * 100000))))
+    return fill
+
+
+def _replace_fill(parent: Any, new: Any, after: tuple[str, ...]) -> None:
+    for child in list(parent):
+        if isinstance(child.tag, str) and _local(child.tag) in _FILL_TAGS:
+            parent.remove(child)
+    _insert_after(parent, new, after)
+
+
+def _patch_fill_line(container: Any, item: Any, edits: set[str]) -> None:
+    sp_pr = _top_sp_pr(container)
+    if sp_pr is None:
+        return
+    if FILL in edits:
+        fill = getattr(item, "fill", None)
+        if fill is not None and getattr(fill, "kind", "none") == "solid":
+            new = _solid_fill(fill.color, float(getattr(fill, "alpha", 1.0) or 1.0))
+        else:
+            new = ET.Element(_a("noFill"))
+        _replace_fill(sp_pr, new, ("xfrm", "custGeom", "prstGeom"))
+    line = getattr(item, "line", None)
+    if line is None or not edits & {LINE_COLOR, LINE_WIDTH, LINE_DASH}:
+        return
+    ln = sp_pr.find(_a("ln"))
+    if ln is None:
+        ln = ET.Element(_a("ln"))
+        _insert_after(sp_pr, ln, ("xfrm", "custGeom", "prstGeom", *_FILL_TAGS))
+    if LINE_COLOR in edits:
+        new = _solid_fill(line.color) if line.visible else ET.Element(_a("noFill"))
+        _replace_fill(ln, new, ())
+    if LINE_WIDTH in edits and line.visible:
+        ln.set("w", str(pt_to_emu(line.width)))
+    if LINE_DASH in edits:
+        for child in list(ln):
+            if isinstance(child.tag, str) and _local(child.tag) in ("prstDash", "custDash"):
+                ln.remove(child)
+        dash = ET.Element(_a("prstDash"))
+        dash.set("val", _DASH_VAL.get(str(line.dash or "solid"), "solid"))
+        _insert_after(ln, dash, _FILL_TAGS)
+
+
 def _patch_container(container: Any, item: Any) -> None:
     cx, cy = pt_to_emu(item.width), pt_to_emu(item.height)
     extent = container.find(f"{{{NS_WP}}}extent")
@@ -94,8 +435,18 @@ def _patch_container(container: Any, item: Any) -> None:
         behind = "1" if getattr(fp, "behind", False) else "0"
         if container.get("behindDoc", "0") not in (behind, "true" if behind == "1" else "false"):
             container.set("behindDoc", behind)
+        for attr, value, default in (
+            ("locked", fp.locked, False),
+            ("layoutInCell", fp.layout_in_cell, True),
+            ("allowOverlap", fp.allow_overlap, True),
+        ):
+            raw = container.get(attr)
+            have = default if raw is None else raw.strip().lower() in ("1", "true", "on")
+            if have != bool(value):
+                container.set(attr, "1" if value else "0")
         _patch_axis(container, "H", getattr(fp, "pos_h", None))
         _patch_axis(container, "V", getattr(fp, "pos_v", None))
+        _patch_wrap(container, fp)
 
     # Top-level shape transform inside a:graphic (pic:spPr / wps:spPr / wpg:grpSpPr).
     graphic = container.find(f"{{{NS_A}}}graphic")
@@ -114,11 +465,219 @@ def _patch_container(container: Any, item: Any) -> None:
             ext.set("cx", str(cx))
             ext.set("cy", str(cy))
 
+    _patch_crop(container, item)
+    _patch_alt_text(container, item)
+    edits = _raw_edits(item)
+    if edits:
+        _patch_fill_line(container, item, edits)
+
+
+# --- VML -------------------------------------------------------------------------
+
+
+def _fmt_pt(value: float) -> str:
+    return f"{round(float(value), 2):g}pt"
+
+
+class _VmlStyle:
+    """Ordered, editable view of a VML ``style`` attribute."""
+
+    def __init__(self, raw: str) -> None:
+        self.pairs = split_vml_style(raw)
+        self.changed = False
+
+    def get(self, key: str) -> str | None:
+        return next((v for k, v in self.pairs if k == key), None)
+
+    def length(self, key: str) -> float | None:
+        raw = self.get(key)
+        return vml_css_length_pt(raw) if raw is not None else None
+
+    def set(self, key: str, value: str) -> None:
+        for i, (k, v) in enumerate(self.pairs):
+            if k == key:
+                if v != value:
+                    self.pairs[i] = (k, value)
+                    self.changed = True
+                return
+        self.pairs.append((key, value))
+        self.changed = True
+
+    def drop(self, key: str) -> None:
+        kept = [(k, v) for k, v in self.pairs if k != key]
+        if len(kept) != len(self.pairs):
+            self.pairs = kept
+            self.changed = True
+
+    def set_length(self, key: str, value: float) -> None:
+        current = self.length(key)
+        if current is None or abs(current - float(value)) > 0.05:
+            self.set(key, _fmt_pt(value))
+
+    def props(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k, v in self.pairs:
+            if k in VML_LENGTH_KEYS:
+                length = vml_css_length_pt(v)
+                if length is not None:
+                    out[k] = length
+                continue
+            try:
+                out[k] = float(v)
+            except ValueError:
+                out[k] = v
+        return out
+
+
+def _patch_vml_position(
+    style: _VmlStyle, axis: str, pos: Any, rel_map: dict[str, str], valid_align: frozenset[str]
+) -> None:
+    key = "horizontal" if axis == "H" else "vertical"
+    margin = "margin-left" if axis == "H" else "margin-top"
+    reverse = {v: k for k, v in rel_map.items()}
+    cur_rel = rel_map.get(style.get(f"mso-position-{key}-relative") or "text")
+    if pos.rel and pos.rel != cur_rel and pos.rel in reverse:
+        style.set(f"mso-position-{key}-relative", reverse[pos.rel])
+    if pos.align:
+        style.set(f"mso-position-{key}", pos.align)
+        return
+    current = style.length(margin)
+    if current is None:
+        current = style.length("left" if axis == "H" else "top") or 0.0
+    if abs(current - float(pos.offset)) > 0.05:
+        style.set(margin, _fmt_pt(pos.offset))
+    # An aligned position the model no longer has (the object was moved) becomes absolute.
+    if style.get(f"mso-position-{key}") in valid_align:
+        style.set(f"mso-position-{key}", "absolute")
+
+
+def _patch_vml_wrap(shape: Any, style: _VmlStyle, fp: Any) -> None:
+    current = vml_float_properties(style.props(), shape)
+    wrap_el = find_w10_wrap(shape)
+    if fp.wrap != current.wrap or (fp.wrap in WRAP_MODE_TO_VML and fp.side != current.side):
+        vml_type = WRAP_MODE_TO_VML.get(fp.wrap)
+        if vml_type is None:  # in front of / behind text: no wrapping
+            if wrap_el is not None:
+                shape.remove(wrap_el)
+        else:
+            if wrap_el is None:
+                wrap_el = ET.SubElement(shape, f"{{{NS_W10}}}wrap", nsmap={"w10": NS_W10})
+            wrap_el.set("type", vml_type)
+            if fp.side != WrapSide.BOTH:
+                wrap_el.set("side", str(fp.side.value))
+            else:
+                wrap_el.attrib.pop("side", None)
+    z = int(fp.z_index or 0)
+    behind = fp.wrap == WrapMode.BEHIND or bool(fp.behind)
+    if behind != (current.z_index < 0) or (not behind and z != current.z_index):
+        z_abs = abs(z) or abs(current.z_index) or 1
+        style.set("z-index", str(-z_abs if behind else z_abs))
+    for side in ("top", "bottom", "left", "right"):
+        want = float(getattr(fp.dist, side))
+        if abs(want - float(getattr(current.dist, side))) > 0.05:
+            style.set(f"mso-wrap-distance-{side}", _fmt_pt(want))
+
+
+def _patch_vml_fill_line(shape: Any, item: Any, edits: set[str]) -> None:
+    if FILL in edits:
+        fill = getattr(item, "fill", None)
+        if fill is not None and getattr(fill, "kind", "none") == "solid":
+            shape.set("filled", "t")
+            shape.set("fillcolor", f"#{_hex(fill.color)}")
+        else:
+            shape.set("filled", "f")
+    line = getattr(item, "line", None)
+    if line is None:
+        return
+    if LINE_COLOR in edits:
+        if line.visible:
+            shape.set("stroked", "t")
+            shape.set("strokecolor", f"#{_hex(line.color)}")
+        else:
+            shape.set("stroked", "f")
+    if LINE_WIDTH in edits and line.visible:
+        shape.set("strokeweight", _fmt_pt(line.width))
+    if LINE_DASH in edits:
+        stroke = shape.find(f"{{{NS_V}}}stroke")
+        if stroke is None:
+            stroke = ET.SubElement(shape, f"{{{NS_V}}}stroke")
+        stroke.set("dashstyle", _VML_DASH.get(str(line.dash or "solid"), "solid"))
+
+
+def _patch_vml_shape(shape: Any, item: Any) -> None:
+    style = _VmlStyle(shape.get("style", ""))
+    style.set_length("width", item.width)
+    style.set_length("height", item.height)
+    rotation = round(float(getattr(item, "rotation", 0.0) or 0.0), 2) % 360.0
+    if abs(vml_rotation_deg(style.get("rotation")) - rotation) > 0.05:
+        if rotation:
+            style.set("rotation", f"{rotation:g}")
+        else:
+            style.drop("rotation")
+    fp = getattr(item, "float_pr", None)
+    if fp is None:
+        for key in _VML_FLOAT_KEYS:  # inline: drop the floating placement
+            style.drop(key)
+        wrap_el = find_w10_wrap(shape)
+        if wrap_el is not None:
+            shape.remove(wrap_el)
+    else:
+        floating = style.get("position") == "absolute" or any(
+            style.get(k) is not None for k in ("margin-left", "margin-top")
+        )
+        if not floating:
+            style.set("position", "absolute")
+        _patch_vml_position(style, "H", fp.pos_h, VML_POS_H_REL, VML_POS_H_ALIGN)
+        _patch_vml_position(style, "V", fp.pos_v, VML_POS_V_REL, VML_POS_V_ALIGN)
+        _patch_vml_wrap(shape, style, fp)
+    if style.changed:
+        shape.set("style", join_vml_style(style.pairs))
+    edits = _raw_edits(item)
+    if edits:
+        _patch_vml_fill_line(shape, item, edits)
+    if hasattr(item, "alt_text"):
+        imagedata = shape.find(f"{{{NS_V}}}imagedata")
+        title = imagedata.get(f"{{{NS_O}}}title") if imagedata is not None else None
+        alt = str(item.alt_text or "")
+        if (title or shape.get("alt") or "") != alt:
+            if imagedata is not None and title is not None:
+                imagedata.set(f"{{{NS_O}}}title", alt)
+            else:
+                shape.set("alt", alt)
+
+
+def _top_vml_shape(pict: Any) -> Any | None:
+    """The first VML shape directly inside ``w:pict`` / ``w:object`` (not in a group)."""
+    for child in pict:
+        if (
+            isinstance(child.tag, str)
+            and child.tag.startswith(f"{{{NS_V}}}")
+            and _local(child.tag) in _VML_SHAPE_TAGS
+        ):
+            return child
+    return None
+
 
 def patch_drawing_geometry(elem: Any, item: Any) -> None:
-    """Patch every ``wp:inline``/``wp:anchor`` in ``elem`` (incl. mc:AlternateContent)."""
+    """Patch every ``wp:inline``/``wp:anchor`` and VML shape in ``elem``.
+
+    Also switches a DrawingML container between inline and floating when the
+    model's wrapping changed that way. ``mc:AlternateContent`` branches are all patched.
+    """
+    fp = getattr(item, "float_pr", None)
     for container in list(elem.iter()):
-        if _local(container.tag) in ("inline", "anchor") and str(container.tag).startswith(
-            f"{{{NS_WP}}}"
-        ):
+        if not isinstance(container.tag, str):
+            continue
+        name = _local(container.tag)
+        if name in ("inline", "anchor") and container.tag.startswith(f"{{{NS_WP}}}"):
+            if name == "inline" and fp is not None and container.getparent() is not None:
+                container = _inline_to_anchor(container, fp)
+            elif name == "anchor" and fp is None and container.getparent() is not None:
+                container = _anchor_to_inline(container)
             _patch_container(container, item)
+        elif name in ("pict", "object") and container.tag.endswith(f"}}{name}"):
+            if any(_local(a.tag) == "Fallback" for a in container.iterancestors()):
+                continue  # the model came from the DrawingML choice; keep the fallback as is
+            shape = _top_vml_shape(container)
+            if shape is not None:
+                _patch_vml_shape(shape, item)
