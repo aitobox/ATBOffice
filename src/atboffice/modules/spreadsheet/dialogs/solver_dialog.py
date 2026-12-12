@@ -121,7 +121,7 @@ class _LocaleAwareDialog(QDialog):
             try:
                 get_i18n_manager().locale_changed.disconnect(self._on_locale_changed)
             except (RuntimeError, TypeError):
-                pass
+                pass  # Never connected, or the i18n manager is already gone.
             self._locale_connected = False
 
     def retranslate_ui(self) -> None:

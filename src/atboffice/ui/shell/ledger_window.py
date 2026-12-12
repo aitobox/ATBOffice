@@ -624,7 +624,7 @@ class LedgerWindow(
                 if lead.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
                     is_xml_markup = True
         except Exception:
-            pass
+            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
 
         from atboffice.modules.spreadsheet.io.xls_reader import is_xls_supported, read_xls
         from atboffice.ui.shell.base_window import FileOpenCancelled, FileOpenWarningHandled
@@ -712,7 +712,9 @@ class LedgerWindow(
                 self.spreadsheet_view.workbook = old_wb
                 self.spreadsheet_view.grid.viewport().update()
             except Exception:
-                pass
+                logger.debug(
+                    "Could not restore the previous workbook after a failed load", exc_info=True
+                )
             raise bind_err
 
         self.is_read_only_import = bool(is_binary_xls)

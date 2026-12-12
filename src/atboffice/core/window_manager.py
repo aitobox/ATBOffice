@@ -140,7 +140,9 @@ class WindowManager(QObject):
                     ):
                         return "quire"
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read %s to detect its format; opening by extension", p, exc_info=True
+                )
 
         if ext in self.QUIRE_EXTENSIONS:
             return "quire"
@@ -188,7 +190,7 @@ class WindowManager(QObject):
             try:
                 win.window_closed.connect(self.unregister_window)
             except (TypeError, RuntimeError):
-                pass
+                pass  # Already connected to this window.
 
         # Hide start center when a document window is displayed
         if (
@@ -213,7 +215,7 @@ class WindowManager(QObject):
             try:
                 win.window_closed.disconnect(self.unregister_window)
             except (TypeError, RuntimeError):
-                pass
+                pass  # Never connected, or the window is already deleted.
             self._defer_release(win)
 
         if was_active and not self._is_quitting and len(self._active_windows) == 0:
@@ -231,7 +233,7 @@ class WindowManager(QObject):
             try:
                 self._closing_windows.remove(w)
             except ValueError:
-                pass
+                pass  # The window was not waiting to close.
 
         QTimer.singleShot(0, self, release)
 

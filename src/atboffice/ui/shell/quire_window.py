@@ -1580,7 +1580,7 @@ class QuireWindow(BaseOfficeWindow):
                 elif lead.startswith(b"{\\rtf"):
                     is_rtf_header = True
         except Exception:
-            pass
+            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
 
         # 1. Check if legacy or disguised binary document
         self.check_legacy_or_disguised_file(path, "quire")
@@ -1644,7 +1644,9 @@ class QuireWindow(BaseOfficeWindow):
                 if hasattr(self, "nav_dock") and self.nav_dock is not None:
                     self.nav_dock.set_document(old_doc)
             except Exception:
-                pass
+                logger.debug(
+                    "Could not restore the previous document after a failed load", exc_info=True
+                )
             raise bind_err
 
         return True
@@ -1839,7 +1841,7 @@ class QuireWindow(BaseOfficeWindow):
             val = float(clean) / 100.0
             canvas.set_zoom(val)
         except ValueError:
-            pass
+            pass  # Not a percentage: the zoom stays as it is.
 
     def _on_outline_combo_changed(self, index: int) -> None:
         if self._syncing_toolbars:

@@ -219,7 +219,7 @@ def fn_rate(
         if abs(func(rate_val)) < 1e-7:
             return rate_val
     except Exception:
-        pass
+        pass  # This guess overflows or leaves the function's domain; try the next one.
 
     # Bisection fallback
     lo, hi = -0.9999, 10.0
@@ -237,7 +237,7 @@ def fn_rate(
                     hi = mid
             return (lo + hi) / 2.0
     except Exception:
-        pass
+        pass  # This bracket overflows or leaves the function's domain; try the next one.
 
     return NUM
 

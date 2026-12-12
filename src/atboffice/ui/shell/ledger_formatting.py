@@ -168,7 +168,7 @@ class LedgerFormattingMixin:
             ):
                 self.spreadsheet_view.grid.set_zoom(val)
         except (ValueError, TypeError):
-            pass
+            pass  # Not a percentage: the zoom stays as it is.
 
     @_cell_edit("format", scope="selection")
     def _toggle_bold(self) -> None:

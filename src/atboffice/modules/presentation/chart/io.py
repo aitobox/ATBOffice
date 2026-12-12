@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import html
 import io
+import logging
 import zipfile
 from collections.abc import Sequence
 from typing import Any
@@ -14,6 +15,8 @@ from typing import Any
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 NS_C = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 WORKSHEET_CHART_FILL = "#FFFFFF"
@@ -269,7 +272,7 @@ def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
         try:
             spec["a"] = int(alpha.get("val", "100000")) / 100000
         except ValueError:
-            pass
+            logger.debug("Ignoring malformed chart colour alpha", exc_info=True)
     return spec
 
 

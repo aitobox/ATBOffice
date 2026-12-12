@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ from atboffice.modules.presentation.models.shape import (
     Line,
 )
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 
 class PptxThemeParserMixin:
@@ -86,7 +89,7 @@ class PptxThemeParserMixin:
                         "bgFills": list(bg_lst) if bg_lst is not None else [],
                     }
             except Exception:
-                pass
+                logger.warning("Could not read the theme part %s", t_part, exc_info=True)
 
     def _parse_color_scheme(self, elem: ET.Element) -> ColorScheme:
         """Parse 12-slot color scheme from a:clrScheme XML element."""

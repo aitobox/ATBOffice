@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,8 @@ from atboffice.modules.spreadsheet.calc.dag import (
     extract_precedents,
 )
 from atboffice.modules.spreadsheet.calc.parser import parse
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
@@ -133,7 +136,11 @@ class AuditTracer:
                         ast = parse(ftext)
                         graph.set_cell_formula(s.name, cr, cc, ast)
                     except Exception:
-                        pass
+                        logger.debug(
+                            "Formula in %s does not parse; it has no precedents to trace",
+                            s.name,
+                            exc_info=True,
+                        )
 
         deps = graph.get_dependents(sheet_name, r, c)
         arrows: list[AuditArrow] = []

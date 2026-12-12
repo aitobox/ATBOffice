@@ -441,7 +441,7 @@ class TextImportWizard(QDialog):
         try:
             self.fixed_breaks = [int(x.strip()) for x in text.split(",") if x.strip().isdigit()]
         except Exception:
-            pass
+            pass  # Keep the previous column breaks if the text cannot be read.
         self._populate_preview_table(self.step2_table)
         self._populate_preview_table(self.step3_table, with_formats=True)
 

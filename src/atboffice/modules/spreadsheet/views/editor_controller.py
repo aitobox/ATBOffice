@@ -359,7 +359,7 @@ class EditorController(QObject):
             self.selection.active_cell_changed.disconnect(self._on_selection_changed)
             self.selection.selection_changed.disconnect(self._on_selection_range_changed)
         except (RuntimeError, TypeError):
-            pass
+            pass  # Never connected, or the sender is already deleted.
 
         self.model = model
         self.selection = selection

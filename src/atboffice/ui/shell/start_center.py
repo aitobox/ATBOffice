@@ -961,7 +961,7 @@ class StartCenterWindow(BaseOfficeWindow):
             try:
                 event.acceptProposedAction()
             except Exception:
-                pass
+                pass  # No proposed action here; event.accept() below takes the drop.
             event.accept()
         else:
             event.ignore()
@@ -973,7 +973,7 @@ class StartCenterWindow(BaseOfficeWindow):
             try:
                 event.acceptProposedAction()
             except Exception:
-                pass
+                pass  # No proposed action here; event.accept() below takes the drop.
             event.accept()
         else:
             event.ignore()
@@ -1001,7 +1001,7 @@ class StartCenterWindow(BaseOfficeWindow):
             try:
                 event.acceptProposedAction()
             except Exception:
-                pass
+                pass  # No proposed action here; event.accept() below takes the drop.
             event.accept()
         else:
             event.ignore()
@@ -1066,7 +1066,7 @@ class StartCenterWindow(BaseOfficeWindow):
         try:
             draft.path.unlink(missing_ok=True)
         except OSError:
-            pass
+            logger.warning("Could not delete the recovery draft %s", draft.path, exc_info=True)
         self.refresh_recovery_drafts(getattr(self, "_recovery_dir_override", None))
 
     def refresh_recent_files(self) -> None:

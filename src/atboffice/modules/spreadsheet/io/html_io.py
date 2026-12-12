@@ -196,7 +196,7 @@ def _parse_value(text: str) -> Any:
     try:
         return int(candidate)
     except ValueError:
-        pass
+        pass  # Not a number: try the next candidate.
     try:
         return float(candidate)
     except ValueError:

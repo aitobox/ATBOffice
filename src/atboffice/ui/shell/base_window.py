@@ -107,7 +107,7 @@ class BaseOfficeWindow(QMainWindow):
         try:
             get_i18n_manager().locale_changed.connect(self._on_locale_changed)
         except Exception:
-            pass
+            logger.debug("Could not follow language changes in this window", exc_info=True)
         self._start_recovery_service()
 
     # Native draft format for crash-recovery snapshots; ``None`` disables autosave.
@@ -626,7 +626,7 @@ class BaseOfficeWindow(QMainWindow):
             try:
                 target_str = str(os.readlink(file_path))
             except OSError:
-                pass
+                pass  # An unreadable link target is reported below like a missing file.
             if "atboffice_corpora" in target_str or "atboffice_corpora" in str(file_path):
                 QMessageBox.warning(
                     self,
@@ -1044,7 +1044,11 @@ class BaseOfficeWindow(QMainWindow):
                     try:
                         staged_temp_path.unlink()
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Could not remove the staged save file %s",
+                            staged_temp_path,
+                            exc_info=True,
+                        )
                 QMessageBox.critical(
                     self,
                     safe_tr("保存失败"),
@@ -1083,7 +1087,9 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     staged_temp_path.unlink()
                 except Exception:
-                    pass
+                    logger.warning(
+                        "Could not remove the staged save file %s", staged_temp_path, exc_info=True
+                    )
             QMessageBox.critical(
                 self,
                 safe_tr("保存失败"),
@@ -1098,7 +1104,9 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     staged_temp_path.unlink()
                 except Exception:
-                    pass
+                    logger.warning(
+                        "Could not remove the staged save file %s", staged_temp_path, exc_info=True
+                    )
             QMessageBox.critical(
                 self,
                 safe_tr("保存失败"),
@@ -1194,7 +1202,7 @@ class BaseOfficeWindow(QMainWindow):
             try:
                 existing.close_preview()
             except RuntimeError:
-                pass
+                pass  # The preview widget was already deleted by Qt.
         if printer is None:
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         host = self.centralWidget()
@@ -1331,19 +1339,19 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     grid.cancel_drag(why="api")
                 except Exception:
-                    pass
+                    logger.debug("Could not cancel a grid drag while closing", exc_info=True)
             ec = getattr(cw, "editor_controller", None)
             if ec is not None and hasattr(ec, "cancel_editing"):
                 try:
                     ec.cancel_editing()
                 except Exception:
-                    pass
+                    logger.debug("Could not cancel in-cell editing while closing", exc_info=True)
             cleanup_hook = getattr(cw, "cleanup", None) or getattr(cw, "cleanup_resources", None)
             if callable(cleanup_hook):
                 try:
                     cleanup_hook()
                 except Exception:
-                    pass
+                    logger.debug("A window cleanup hook failed while closing", exc_info=True)
 
         # 4. Clean up KeyTips / Ribbon and disconnect locale change listener
         if getattr(self, "_ribbon_bar", None) is not None:
@@ -1354,7 +1362,7 @@ class BaseOfficeWindow(QMainWindow):
         try:
             get_i18n_manager().locale_changed.disconnect(self._on_locale_changed)
         except Exception:
-            pass
+            pass  # Never connected, or the i18n manager is already gone at shutdown.
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Intercept window close to prompt for unsaved changes and emit signal."""

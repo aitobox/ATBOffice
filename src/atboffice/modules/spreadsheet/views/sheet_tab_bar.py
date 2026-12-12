@@ -600,7 +600,7 @@ class SheetTabBar(QWidget):
             self._workbook.sheet_moved.disconnect(self._on_sheet_moved)
             self._workbook.active_sheet_changed.disconnect(self._on_active_sheet_changed)
         except (RuntimeError, TypeError):
-            pass
+            pass  # Never connected, or the sender is already deleted.
 
     # Navigation Button Handlers
     def _on_nav_first(self) -> None:

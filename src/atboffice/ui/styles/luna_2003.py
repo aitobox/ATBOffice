@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from dataclasses import dataclass, fields
@@ -13,6 +14,8 @@ from typing import Any, Final
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QWidget
+
+logger = logging.getLogger(__name__)
 
 # --- Apple Modern Light Color Tokens (WCAG AA Verified) ---
 APPLE_DOCK_TOP: Final = "#F5F5F7"
@@ -947,7 +950,7 @@ def apply_theme_globally(theme: str, style: str | None = None) -> None:
         settings.set_value("theme/active_theme", color_key)
         settings.set_value("theme/ui_style", style_key)
     except Exception:
-        pass
+        logger.warning("Could not save the theme choice", exc_info=True)
 
     try:
         from atboffice.core.window_manager import WindowManager
@@ -971,6 +974,6 @@ def apply_theme_globally(theme: str, style: str | None = None) -> None:
                 else:
                     apply_luna_theme(win, color_key, style_key)
             except Exception:
-                pass
+                logger.debug("Could not apply the theme to a window", exc_info=True)
     except Exception:
-        pass
+        logger.debug("Could not apply the theme to open windows", exc_info=True)

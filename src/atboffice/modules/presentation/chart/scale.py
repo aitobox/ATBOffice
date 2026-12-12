@@ -210,7 +210,7 @@ def format_val(v: float | None, code: str | None = None) -> str:
         try:
             return format_value(v, code).text
         except Exception:
-            pass
+            pass  # An unsupported number format falls back to the plain value below.
     try:
         return format_value(v, "General").text
     except Exception:

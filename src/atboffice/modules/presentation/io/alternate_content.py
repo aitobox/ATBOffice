@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import posixpath
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 NS_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -99,7 +102,7 @@ def collect_namespaces(part_bytes: bytes) -> dict[str, str]:
         for _event, (prefix, uri) in ET.iterparse(io.BytesIO(part_bytes), events=("start-ns",)):
             found.setdefault(prefix, uri)
     except ET.ParseError:
-        pass
+        logger.debug("Could not scan namespaces of a malformed part", exc_info=True)
     return found
 
 

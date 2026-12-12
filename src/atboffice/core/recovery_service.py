@@ -127,7 +127,7 @@ class RecoveryService(QObject):
                 if self._timer.isActive():
                     self._timer.stop()
             except (RuntimeError, Exception):
-                pass
+                pass  # The timer is already deleted by Qt at shutdown.
 
             worker = self._worker_thread
 
@@ -310,7 +310,7 @@ class RecoveryService(QObject):
             try:
                 scratch_dir.rmdir()
             except OSError:
-                pass
+                pass  # The scratch folder is not empty or already gone.
         if data is None:
             return None
         payload = data
@@ -350,7 +350,7 @@ class RecoveryService(QObject):
             try:
                 partial.unlink(missing_ok=True)
             except OSError:
-                pass
+                pass  # Best-effort removal of the partial draft.
             result["ok"] = False
 
     def clear_draft(self) -> None:

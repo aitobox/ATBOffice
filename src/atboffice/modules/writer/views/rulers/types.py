@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import logging
 from enum import StrEnum
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+
+logger = logging.getLogger(__name__)
 
 
 class RulerUnit(StrEnum):
@@ -48,7 +51,7 @@ def default_ruler_unit(
             if saved is not None and str(saved).strip():
                 return default_ruler_unit(locale="", explicit_unit=str(saved))
         except Exception:
-            pass
+            logger.debug("Could not read the saved ruler unit", exc_info=True)
         try:
             from atboffice.core.i18n import get_i18n_manager
 

@@ -73,7 +73,7 @@ class PptxSlideExtrasMixin:
                     try:
                         volume = max(0.0, min(1.0, float(vol_str) / 100000.0))
                     except (ValueError, TypeError):
-                        pass
+                        logger.debug("Ignoring malformed media volume", exc_info=True)
 
                 show_when_stopped = _get_attr(node, "showWhenStopped", "1")
                 hide_while_not_playing = show_when_stopped == "0"
@@ -187,7 +187,9 @@ class PptxSlideExtrasMixin:
                             try:
                                 para_idx = int(st)
                             except ValueError:
-                                pass
+                                logger.debug(
+                                    "Ignoring malformed animation paragraph index", exc_info=True
+                                )
                     break
 
             if not spid:
@@ -348,7 +350,9 @@ class PptxSlideExtrasMixin:
                     try:
                         spokes_val = int(sp_attr)
                     except ValueError:
-                        pass
+                        logger.debug(
+                            "Ignoring malformed wheel transition spoke count", exc_info=True
+                        )
                 thru_attr = _get_attr(child, "thruBlk")
                 if thru_attr in ("1", "true"):
                     thru_blk = True
@@ -406,7 +410,9 @@ class PptxSlideExtrasMixin:
                         if texts:
                             return "\n".join(texts)
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Could not read the notes slide %s", notes_path, exc_info=True
+                        )
         return ""
 
     def _parse_comment_authors(
