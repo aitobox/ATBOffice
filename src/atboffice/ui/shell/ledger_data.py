@@ -102,14 +102,7 @@ class LedgerDataMixin:
         target_col = self.spreadsheet_view.selection.active_cell[1]
 
         if r1 == r2 and c1 == c2:
-            min_r, min_c, max_r, max_c = r1, c1, r2, c2
-            for (cr, cc), cell in self.spreadsheet_view.model.cells.items():
-                if cell.value is not None and cell.value != "":
-                    min_r = min(min_r, cr)
-                    max_r = max(max_r, cr)
-                    min_c = min(min_c, cc)
-                    max_c = max(max_c, cc)
-            r1, c1, r2, c2 = min_r, min_c, max_r, max_c
+            r1, c1, r2, c2 = self.spreadsheet_view.model.current_region(r1, c1)
 
         has_header = False
         if r1 < r2:
@@ -183,13 +176,15 @@ class LedgerDataMixin:
 
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter for the active worksheet."""
-        if hasattr(self.spreadsheet_view, "grid") and hasattr(
-            self.spreadsheet_view.grid, "toggle_auto_filter"
-        ):
-            self.spreadsheet_view.grid.toggle_auto_filter()
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None or not hasattr(grid, "toggle_auto_filter"):
+            return
+        before = grid.capture_structure(cells=False)
+        grid.toggle_auto_filter()
         is_active = getattr(self.spreadsheet_view.model, "auto_filter", None) is not None
         self.action_registry.set_checked("autoFilter", is_active)
-        self.set_modified(True)
+        if grid.commit_structure("auto_filter", before):
+            self.set_modified(True)
 
     def convert_table_to_range(self) -> None:
         """Convert list/table back to normal range, clearing auto filter and total row."""
@@ -213,9 +208,7 @@ class LedgerDataMixin:
         pr = sel.primary_range
 
         if pr.min_r == pr.max_r and pr.min_c == pr.max_c:
-            used_r2 = max(sheet.max_row, pr.min_r)
-            used_c2 = max(sheet.max_col, pr.min_c)
-            init_range = (0, 0, max(1, used_r2), max(1, used_c2))
+            init_range = sheet.current_region(pr.min_r, pr.min_c)
         else:
             init_range = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
 
@@ -225,7 +218,10 @@ class LedgerDataMixin:
             initial_range=init_range,
             parent=self,
         )
+        grid = self.spreadsheet_view.grid
+        before = grid.capture_structure()
         if dlg.exec():
+            grid.commit_structure("pivot_table", before)
             if getattr(dlg, "created_report", None) is not None:
                 self.open_pivot_fields_pane(dlg.created_report)
             self.set_modified(True)
@@ -235,28 +231,7 @@ class LedgerDataMixin:
     @staticmethod
     def _current_region(sheet: object, r: int, c: int) -> tuple[int, int, int, int]:
         """Expand a single cell to its contiguous non-empty block (Excel CurrentRegion)."""
-        if sheet.is_empty(r, c):
-            return r, c, r, c
-        r1 = r2 = r
-        c1 = c2 = c
-        changed = True
-        while changed:
-            changed = False
-            if r1 > 0 and any(not sheet.is_empty(r1 - 1, cc) for cc in range(c1, c2 + 1)):
-                r1 -= 1
-                changed = True
-            if any(not sheet.is_empty(r2 + 1, cc) for cc in range(c1, c2 + 1)):
-                r2 += 1
-                changed = True
-            if c1 > 0 and any(not sheet.is_empty(rr, c1 - 1) for rr in range(r1, r2 + 1)):
-                c1 -= 1
-                changed = True
-            if any(not sheet.is_empty(rr, c2 + 1) for rr in range(r1, r2 + 1)):
-                c2 += 1
-                changed = True
-            if r2 - r1 > 10000 or c2 - c1 > 1000:
-                break
-        return r1, c1, r2, c2
+        return sheet.current_region(r, c)
 
     # ------------------------------------------------------------------
     # Undoable cell edits shared by the Data / Tools dialogs

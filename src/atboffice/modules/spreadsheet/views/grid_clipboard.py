@@ -619,24 +619,35 @@ class GridClipboardMixin:
             self.object_layer.delete_selected()
             return
 
-        before_state = self._snapshot_state()
-
-        for rg in self.selection.ranges:
-            total_cells = (rg.max_r - rg.min_r + 1) * (rg.max_c - rg.min_c + 1)
-            if total_cells > len(self.model.cells):
-                for (r, c), cell in list(self.model.cells.items()):
-                    if rg.contains(r, c):
-                        cell.value = None
-                        cell.formula = None
-            else:
-                for r in range(rg.min_r, rg.max_r + 1):
-                    for c in range(rg.min_c, rg.max_c + 1):
-                        cell = self.model.get_cell(r, c)
-                        if cell is not None:
-                            cell.value = None
-                            cell.formula = None
-
-        self._commit_undo(before_state, action="clear_contents")
+        model = self.model
+        anchors = {
+            (r, c)
+            for (r, c), cell in model.cells.items()
+            if cell.formula and any(rg.contains(r, c) for rg in self.selection.ranges)
+        }
+        # Cells spilled from a cleared anchor are cleared with it.
+        spilled = list(self.selection.ranges)
+        for (r, c), cell in model.cells.items():
+            if cell.spill_origin in anchors:
+                spilled.append(SelectionRange(r, c, r, c))
+        changed: list[tuple[int, int]] = []
+        with self.undoable_edit("clear_contents", scope=spilled):
+            for (r, c), cell in list(model.cells.items()):
+                in_sel = any(rg.contains(r, c) for rg in self.selection.ranges)
+                if not in_sel and cell.spill_origin not in anchors:
+                    continue
+                if cell.value is None and not cell.formula and cell.spill_origin is None:
+                    continue
+                cell.value = None
+                cell.formula = None
+                cell.cached_value = None
+                cell.spill_origin = None
+                model.dirty = True
+                changed.append((r, c))
+            workbook = getattr(self, "workbook", None)
+            if changed and workbook is not None and hasattr(workbook, "recalculate_cells"):
+                workbook.recalculate_cells(model.name, changed)
+        self.viewport().update()
 
     def _holds_data(
         self,

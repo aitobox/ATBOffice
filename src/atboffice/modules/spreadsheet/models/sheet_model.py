@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import datetime
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -26,6 +27,9 @@ class BorderStyle:
     style: str = "thin"
     color: str | None = None
     color_spec: dict[str, Any] | None = None
+
+    def clone(self) -> BorderStyle:
+        return BorderStyle(self.style, self.color, dict(self.color_spec or {}) or None)
 
 
 @dataclass
@@ -108,6 +112,9 @@ class CellData:
     locked: bool = True
     hidden: bool = False
 
+    # Text typed with a leading apostrophe (xf quotePrefix): shown and kept as text
+    quote_prefix: bool = False
+
     # Rich text runs
     rich_runs: list[RichTextRun] | None = None
 
@@ -121,31 +128,20 @@ class CellData:
         return c
 
     def get_display_value(self) -> Any:
-        """Return display value, prioritizing cached_value on formula/external error or None."""
+        """Return the value to show; the file's cached value stands in when there is none.
+
+        A cached value also stands in for #NAME? and for errors of formulas linking
+        to other workbooks, which Ledger cannot evaluate. Other errors are shown.
+        """
         val = self.value
-        if (
-            val is None
-            or val == ""
-            or (
-                isinstance(val, str)
-                and (
-                    val
-                    in {
-                        "#NULL!",
-                        "#DIV/0!",
-                        "#VALUE!",
-                        "#REF!",
-                        "#NAME?",
-                        "#NUM!",
-                        "#N/A",
-                        "#SPILL!",
-                        "#CALC!",
-                        "#GETTING_DATA",
-                    }
-                    or (val.startswith("#") and (val.endswith("!") or val.endswith("?")))
-                )
-            )
-        ) and self.cached_value is not None:
+        if self.cached_value is None:
+            return val
+        if val is None or val == "":
+            return self.cached_value
+        code = getattr(val, "code", val)
+        if code == "#NAME?" or (
+            isinstance(code, str) and code.startswith("#") and "[" in (self.formula or "")
+        ):
             return self.cached_value
         return val
 
@@ -245,6 +241,7 @@ class FormatDelta:
 
     locked: bool | None = None
     hidden: bool | None = None
+    quote_prefix: bool | None = None
 
 
 @dataclass
@@ -532,9 +529,16 @@ class SheetDataModel:
         # (<row s customFormat="1">, <col style>). Stored cells carry their own.
         self.row_fills: dict[int, str] = {}
         self.col_fills: list[tuple[int, int, str]] = []
+        # Formatting applied to whole rows/columns (Excel row and column styles):
+        # templates for cells created later in that row or column. Row wins.
+        self.row_styles: dict[int, CellData] = {}
+        self.col_styles: dict[int, CellData] = {}
 
     def default_fill_at(self, r: int, c: int) -> str | None:
         """Fill an empty cell inherits: row default style first, then column."""
+        style = self.style_template(r, c)
+        if style is not None and style.bg_color:
+            return style.bg_color
         fill = self.row_fills.get(r)
         if fill is not None:
             return fill
@@ -542,6 +546,31 @@ class SheetDataModel:
             if c1 <= c <= c2:
                 return col_fill
         return None
+
+    def current_region(self, r: int, c: int) -> tuple[int, int, int, int]:
+        """Expand a single cell to its contiguous non-empty block (Excel CurrentRegion)."""
+        if self.is_empty(r, c):
+            return r, c, r, c
+        r1 = r2 = r
+        c1 = c2 = c
+        changed = True
+        while changed:
+            changed = False
+            if r1 > 0 and any(not self.is_empty(r1 - 1, cc) for cc in range(c1, c2 + 1)):
+                r1 -= 1
+                changed = True
+            if any(not self.is_empty(r2 + 1, cc) for cc in range(c1, c2 + 1)):
+                r2 += 1
+                changed = True
+            if c1 > 0 and any(not self.is_empty(rr, c1 - 1) for rr in range(r1, r2 + 1)):
+                c1 -= 1
+                changed = True
+            if any(not self.is_empty(rr, c2 + 1) for rr in range(r1, r2 + 1)):
+                c2 += 1
+                changed = True
+            if r2 - r1 > 10000 or c2 - c1 > 1000:
+                break
+        return r1, c1, r2, c2
 
     def table_at(self, r: int, c: int) -> Table | None:
         """Return the table covering cell (r, c), if any."""
@@ -634,12 +663,13 @@ class SheetDataModel:
         """Apply style modifications in delta to cell (r, c)."""
         cell = self.get_cell(r, c)
         if cell is None:
-            cell = CellData(
-                font_family=self.default_font_family,
-                font_size=self.default_font_size,
-            )
+            cell = self.new_cell(r, c)
             self.set_cell(r, c, cell)
+        return self.apply_delta_to(cell, delta)
 
+    @staticmethod
+    def apply_delta_to(cell: CellData, delta: FormatDelta) -> CellData:
+        """Apply the style fields set in ``delta`` to ``cell`` and return it."""
         if delta.format_code is not None:
             cell.format_code = delta.format_code
         if delta.bold is not None:
@@ -726,6 +756,8 @@ class SheetDataModel:
             cell.locked = delta.locked
         if delta.hidden is not None:
             cell.hidden = delta.hidden
+        if delta.quote_prefix is not None:
+            cell.quote_prefix = delta.quote_prefix
 
         return cell
 
@@ -736,14 +768,66 @@ class SheetDataModel:
         self.dirty = True
         self.cells[(r, c)] = cell
 
+    def style_template(self, r: int, c: int) -> CellData | None:
+        """Row or column style a new cell at (r, c) starts from (row first)."""
+        style = self.row_styles.get(r)
+        return style if style is not None else self.col_styles.get(c)
+
+    def new_cell(self, r: int, c: int) -> CellData:
+        """An empty cell for (r, c) carrying its row or column style; not stored."""
+        style = self.style_template(r, c)
+        if style is not None:
+            return style.clone()
+        return CellData(font_family=self.default_font_family, font_size=self.default_font_size)
+
+    def format_range(
+        self, r1: int, c1: int, r2: int, c2: int, apply: Callable[[CellData, int, int], None]
+    ) -> None:
+        """Call ``apply(cell, r, c)`` for every cell of the range, in time bound by used cells.
+
+        A range spanning whole columns or whole rows formats only the stored
+        cells inside it and records the formatting as column or row styles, so
+        Select All or a column header click does not visit a million cells.
+        """
+        geo = self.geometry
+        full_cols = r1 <= 0 and r2 >= geo.max_rows - 1
+        full_rows = c1 <= 0 and c2 >= geo.max_cols - 1
+        if not (full_cols or full_rows):
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    cell = self.ensure_cell(r, c)
+                    apply(cell, r, c)
+            return
+        self.dirty = True
+        for (r, c), cell in list(self.cells.items()):
+            if r1 <= r <= r2 and c1 <= c <= c2:
+                apply(cell, r, c)
+        mid_r, mid_c = (r1 + r2) // 2, (c1 + c2) // 2
+        if full_cols:
+            for c in range(c1, c2 + 1):
+                style = self.col_styles.get(c) or self.new_cell(-1, c)
+                apply(style, mid_r, c)
+                self.col_styles[c] = style
+            if full_rows:  # Select All: rows with their own style change too.
+                for r, style in self.row_styles.items():
+                    apply(style, r, mid_c)
+            else:  # A row style hides the column one: store the crossings.
+                for r in list(self.row_styles):
+                    for c in range(c1, c2 + 1):
+                        if (r, c) not in self.cells:
+                            cell = self.ensure_cell(r, c)
+                            apply(cell, r, c)
+        else:
+            for r in range(r1, r2 + 1):
+                style = self.row_styles.get(r) or self.new_cell(r, -1)
+                apply(style, r, mid_c)
+                self.row_styles[r] = style
+
     def ensure_cell(self, r: int, c: int) -> CellData:
         """Return the cell at (r, c), creating and storing an empty one if absent."""
         cell = self.cells.get((r, c))
         if cell is None:
-            cell = CellData(
-                font_family=self.default_font_family,
-                font_size=self.default_font_size,
-            )
+            cell = self.new_cell(r, c)
             self.cells[(r, c)] = cell
             self.dirty = True
         return cell
@@ -756,11 +840,8 @@ class SheetDataModel:
         self.dirty = True
         cell = self.cells.get((r, c))
         if cell is None:
-            cell = CellData(
-                value=value,
-                font_family=self.default_font_family,
-                font_size=self.default_font_size,
-            )
+            cell = self.new_cell(r, c)
+            cell.value = value
             self.cells[(r, c)] = cell
         else:
             cell.value = value

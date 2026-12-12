@@ -194,6 +194,8 @@ class BorderTab(QWidget):
             if key not in self._borders:
                 self._borders[key] = None
 
+        self._initial = dict(self._borders)
+        self.borders_cleared = False  # the None preset was clicked
         self._active_style = "thin"
         self._active_color = "#000000"
 
@@ -331,6 +333,7 @@ class BorderTab(QWidget):
     def _preset_none(self) -> None:
         for k in self._borders:
             self._borders[k] = None
+        self.borders_cleared = True
         self.canvas.update()
 
     def _preset_outline(self) -> None:
@@ -361,6 +364,10 @@ class BorderTab(QWidget):
 
     def get_borders(self) -> dict[str, BorderStyle | None]:
         return self._borders.copy()
+
+    def changed_borders(self) -> dict[str, BorderStyle | None]:
+        """Edges the person changed (None means the edge was removed)."""
+        return {k: v for k, v in self._borders.items() if v != self._initial.get(k)}
 
     def retranslate_ui(self) -> None:
         self.grp_presets.setTitle(safe_tr("预设"))

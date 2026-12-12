@@ -116,6 +116,7 @@ class PivotCache:
     raw_bytes: bytes | None = None
     records_raw_bytes: bytes | None = None
     rel_id: str | None = None  # r:id in workbook.xml
+    generated: bool = False  # written from a Ledger PivotReport, rebuilt on each save
 
 
 @dataclass
@@ -133,6 +134,7 @@ class PivotTable:
     edited: bool = False
     raw_bytes: bytes | None = None
     rel_id: str | None = None
+    generated: bool = False  # written from a Ledger PivotReport, rebuilt on each save
 
 
 @dataclass

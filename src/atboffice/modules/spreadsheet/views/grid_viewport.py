@@ -1485,6 +1485,7 @@ class GridViewport(
             "before_conditional_formats": copy.deepcopy(model.conditional_formats),
             "before_row_heights": dict(model.geometry.custom_row_heights),
             "before_geometry": _geometry_state(model.geometry),
+            "before_styles": _copy_styles(model),
             "before_sel": self.selection.snapshot(),
         }
 
@@ -1513,6 +1514,7 @@ class GridViewport(
             ("conditional_formats", copy.deepcopy(model.conditional_formats)),
             ("row_heights", dict(model.geometry.custom_row_heights)),
             ("geometry", _geometry_state(model.geometry)),
+            ("styles", _copy_styles(model)),
         ):
             was = before_state.get(f"before_{key}")
             if was is not None and was != now:
@@ -1551,6 +1553,7 @@ class GridViewport(
                 "conditional_formats",
                 "row_heights",
                 "geometry",
+                "styles",
             ):
                 if entry.get(f"before_{key}") == entry.get(f"after_{key}"):
                     entry.pop(f"before_{key}", None)
@@ -1690,6 +1693,10 @@ class GridViewport(
             geo.hidden_rows = set(hidden_r)
             geo.hidden_cols = set(hidden_c)
             self._update_scrollbars()
+        if f"{side}_styles" in cmd:
+            rows, cols = cmd[f"{side}_styles"]
+            self.model.row_styles = {k: v.clone() for k, v in rows.items()}
+            self.model.col_styles = {k: v.clone() for k, v in cols.items()}
         if f"{side}_row_heights" in cmd:
             self.model.geometry.custom_row_heights = dict(cmd[f"{side}_row_heights"])
             self._update_scrollbars()
@@ -1710,6 +1717,14 @@ class GridViewport(
             self._recalculate()
         self.mark_dirty()
         self.viewport().update()
+
+
+def _copy_styles(model: Any) -> tuple[dict[int, CellData], dict[int, CellData]]:
+    """Row and column styles (whole-row/column formatting), for undo."""
+    return (
+        {k: v.clone() for k, v in getattr(model, "row_styles", {}).items()},
+        {k: v.clone() for k, v in getattr(model, "col_styles", {}).items()},
+    )
 
 
 def _geometry_state(geo: Any) -> tuple[dict[int, int], int, frozenset[int], frozenset[int]]:

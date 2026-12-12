@@ -173,6 +173,8 @@ def ledger_losses(workbook: Any, active_sheet: Any, target: Path) -> list[Loss]:
         drawings = len(getattr(active_sheet, "drawings", []) or [])
         if drawings:
             out.append(Loss(safe_tr("图表、图片和图形"), active_sheet.name, count=drawings))
+    elif ext in (".xml", ".xmlss"):
+        out.extend(_xmlss_losses(workbook))
     elif ext in (".html", ".htm"):
         for sheet in list(getattr(workbook, "sheets", []) or []):
             formulas = sum(1 for c in sheet.cells.values() if getattr(c, "formula", None))
@@ -181,4 +183,38 @@ def ledger_losses(workbook: Any, active_sheet: Any, target: Path) -> list[Loss]:
             drawings = len(getattr(sheet, "drawings", []) or [])
             if drawings:
                 out.append(Loss(safe_tr("图表、图片和图形"), sheet.name, count=drawings))
+    return out
+
+
+def _xmlss_losses(workbook: Any) -> list[Loss]:
+    """What XML Spreadsheet 2003 does not keep: it saves cells, styles and merges."""
+    out: list[Loss] = []
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    names = defined_names.read(workbook) if hasattr(workbook, "extra") else []
+    if names:
+        out.append(Loss(safe_tr("定义的名称"), safe_tr("工作簿"), count=len(names)))
+    for sheet in list(getattr(workbook, "sheets", []) or []):
+        extra = getattr(sheet, "extra", {}) or {}
+        checks = [
+            (safe_tr("超链接"), len(getattr(sheet, "links", []) or [])),
+            (safe_tr("批注"), len(getattr(sheet, "comments", {}) or {})),
+            (safe_tr("条件格式"), len(getattr(sheet, "conditional_formats", []) or [])),
+            (safe_tr("数据有效性"), len(getattr(sheet, "data_validations", []) or [])),
+            (safe_tr("自动筛选"), int(getattr(sheet, "auto_filter", None) is not None)),
+            (safe_tr("保护工作表"), int(bool(getattr(sheet, "protection", None)))),
+            (safe_tr("页面设置"), int("print_setup" in extra)),
+            (
+                safe_tr("冻结窗格"),
+                int(
+                    bool(getattr(sheet, "freeze_rows", 0) or 0)
+                    or bool(getattr(sheet, "freeze_cols", 0) or 0)
+                ),
+            ),
+            (safe_tr("图表、图片和图形"), len(getattr(sheet, "drawings", []) or [])),
+            (safe_tr("数据透视表"), len(getattr(sheet, "pivot_reports", []) or [])),
+        ]
+        for feature, count in checks:
+            if count:
+                out.append(Loss(feature, sheet.name, count=count))
     return out
