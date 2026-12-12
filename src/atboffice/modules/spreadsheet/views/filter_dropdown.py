@@ -32,6 +32,7 @@ from atboffice.modules.spreadsheet.models.filter_model import (
     ColumnFilter,
     is_blank,
 )
+from atboffice.ui.styles.luna_2003 import current_ui_colors, ui_font
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
@@ -118,34 +119,35 @@ class FilterDropdownPopup(QWidget):
         self.col_offset = col - af.c1
 
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setFont(ui_font())
+        c = current_ui_colors(self)
         self.setStyleSheet(
-            """
-            FilterDropdownPopup, FilterDropdown {
-                background-color: #ECE9D8;
-                border: 1px solid #7F9DB9;
-                font-family: Arial, sans-serif;
+            f"""
+            FilterDropdownPopup, FilterDropdown {{
+                background-color: {c.panel};
+                border: 1px solid {c.border};
                 font-size: 12px;
-            }
-            QPushButton.action-btn {
+            }}
+            QPushButton.action-btn {{
                 text-align: left;
                 padding: 4px 8px;
                 border: none;
                 background: transparent;
-            }
-            QPushButton.action-btn:hover {
-                background-color: #316AC5;
-                color: white;
-            }
-            QLineEdit.search-edit {
-                background: white;
-                border: 1px solid #7F9DB9;
+            }}
+            QPushButton.action-btn:hover {{
+                background-color: {c.accent};
+                color: {c.on_accent};
+            }}
+            QLineEdit.search-edit {{
+                background: {c.base};
+                border: 1px solid {c.border};
                 padding: 2px 4px;
                 font-size: 11px;
-            }
-            QListWidget {
-                background: white;
-                border: 1px solid #7F9DB9;
-            }
+            }}
+            QListWidget {{
+                background: {c.base};
+                border: 1px solid {c.border};
+            }}
             """
         )
 

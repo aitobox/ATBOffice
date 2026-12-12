@@ -35,7 +35,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "edit/show_gridlines": True,
     # Save
     "save/auto_save_interval": 10,  # minutes
-    "save/default_save_format": "docx",  # "docx", "xlsx", "pptx"
+    "save/default_format_quire": "docx",  # One of SAVE_FORMAT_CHOICES["quire"]
+    "save/default_format_ledger": "xlsx",
+    "save/default_format_lectern": "pptx",
     # Language
     "locale/language": "zh-CN",
     # Theme
@@ -51,6 +53,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "autocorrect/fractions": True,
     "autocorrect/auto_lists": True,
 }
+
+
+#: Formats each editor can save to by default, its own native format first.
+SAVE_FORMAT_CHOICES: dict[str, tuple[str, ...]] = {
+    "quire": ("docx", "docm", "dotx", "rtf", "html", "md", "txt"),
+    "ledger": ("xlsx", "xlsm", "csv", "tsv", "xml", "html"),
+    "lectern": ("pptx", "ppsx", "potx"),
+}
+
+#: The single save format of earlier versions, read when an editor has none of its own.
+LEGACY_SAVE_FORMAT_KEY = "save/default_save_format"
+
+
+def save_format_key(app_type: str) -> str:
+    """Settings key of ``app_type``'s default save format."""
+    return f"save/default_format_{app_type}"
 
 
 def create_qsettings(
@@ -150,6 +168,27 @@ class AppSettings:
             if p.exists() and p.is_dir():
                 return str(p)
         return ""
+
+    def get_default_save_format(self, app_type: str) -> str:
+        """Default save extension (no dot) of ``app_type``, or "" for other windows.
+
+        Each editor has its own setting. Before those existed one global value was
+        saved; it still counts for the editor that can write that format.
+        """
+        choices = SAVE_FORMAT_CHOICES.get(app_type)
+        if not choices:
+            return ""
+        key = save_format_key(app_type)
+        candidates = []
+        if self.has_key(key):
+            candidates.append(self.get_value(key))
+        if self.has_key(LEGACY_SAVE_FORMAT_KEY):
+            candidates.append(self.get_value(LEGACY_SAVE_FORMAT_KEY))
+        for raw in candidates:
+            fmt = str(raw or "").strip().lstrip(".").lower()
+            if fmt in choices:
+                return fmt
+        return choices[0]
 
     def get_ui_scale_factor(self) -> float:
         """Parse ``view/ui_scale`` percentage into a float factor clamped to [1.0, 2.0]."""

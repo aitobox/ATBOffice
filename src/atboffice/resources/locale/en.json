@@ -14397,6 +14397,21 @@
       "src/atboffice/ui/dialogs/options_dialog.py:542"
     ]
   },
+  "Default format for documents:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:57"
+    ]
+  },
+  "Default format for presentations:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:59"
+    ]
+  },
+  "Default format for workbooks:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:58"
+    ]
+  },
   "Default open location:": {
     "where": [
       "src/atboffice/ui/dialogs/options_dialog.py:137",

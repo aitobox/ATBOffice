@@ -777,6 +777,118 @@ def theme_tokens(theme: str | None = "apple") -> ThemeTokens:
     return ThemeTokens(key=key, **values, **extra)
 
 
+@dataclass(frozen=True)
+class UiColors:
+    """Colors of text, panels and accents in dialogs and panes, for one theme.
+
+    Dialogs and the Start Center take every color from here (AGENTS.md rule 4), so a
+    theme change or a new theme reaches them without hunting for hex literals.
+    """
+
+    text: str
+    muted: str
+    base: str
+    panel: str
+    border: str
+    separator: str
+    link: str
+    accent: str
+    on_accent: str
+    accent_hover: str
+    accent_border: str
+    selected_bg: str
+    selected_border: str
+    hover_bg: str
+    pressed_bg: str
+    danger: str
+    danger_bg: str
+    danger_border: str
+    notice_bg: str
+    notice_border: str
+    notice_text: str
+
+
+def ui_colors(theme: str | None = "apple") -> UiColors:
+    """Semantic dialog and pane colors of ``theme``."""
+    tok = theme_tokens(theme)
+    if tok.key == "apple":
+        return UiColors(
+            text="#1D1D1F",
+            muted="#5A5A60",
+            base="#FFFFFF",
+            panel="#F2F2F7",
+            border="#D8D8DF",
+            separator="#E5E5EA",
+            link="#0066CC",
+            accent="#0066CC",
+            on_accent="#FFFFFF",
+            accent_hover="#0077ED",
+            accent_border="#0055AA",
+            selected_bg="#E6F0FA",
+            selected_border="#CCE0F5",
+            hover_bg="#F5F9FF",
+            pressed_bg="#E8E8ED",
+            danger="#C81E1E",
+            danger_bg="#FDECEC",
+            danger_border="#F5C2C2",
+            notice_bg="#FFFBE6",
+            notice_border="#E5D48B",
+            notice_text="#7F6000",
+        )
+    return UiColors(
+        text="#000000",
+        muted="#555555",
+        base="#FFFFFF",
+        panel=tok.face,
+        border=tok.tb_border,
+        separator=tok.tb_c,
+        link="#0033CC",
+        accent=tok.highlight,
+        on_accent="#FFFFFF",
+        accent_hover=QColor(tok.highlight).lighter(125).name().upper(),
+        accent_border=QColor(tok.highlight).darker(130).name().upper(),
+        selected_bg=tok.menu_hot,
+        selected_border=tok.hot_border,
+        hover_bg=tok.hot_a,
+        pressed_bg=tok.press_a,
+        danger="#C00000",
+        danger_bg="#FFE6E6",
+        danger_border="#E8A0A0",
+        notice_bg="#FFFFE1",
+        notice_border="#ACA899",
+        notice_text="#5C4A00",
+    )
+
+
+def current_ui_colors(widget: QWidget | None = None) -> UiColors:
+    """Dialog colors of the theme of ``widget``'s window, else of the saved theme."""
+    node = widget
+    while node is not None:
+        theme = getattr(node, "current_theme", None)
+        if isinstance(theme, str) and theme:
+            return ui_colors(theme)
+        node = node.parentWidget()
+    try:
+        from atboffice.core.settings import get_app_settings
+
+        theme, _style = read_saved_theme_and_style(get_app_settings())
+    except Exception:
+        logger.debug("Could not read the saved theme; using the default", exc_info=True)
+        theme = "apple"
+    return ui_colors(theme)
+
+
+def monospace_font(point_size: float | None = None) -> QFont:
+    """The system fixed-width font, the size of ``ui_font`` unless ``point_size`` is given."""
+    from PySide6.QtGui import QFontDatabase
+
+    font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    size = point_size if point_size is not None else ui_font().pointSizeF()
+    if size > 0:
+        font.setPointSizeF(size)
+    return font
+
+
 def luna_palette(theme: str | None = "apple") -> QPalette:
     """A complete light palette for ``theme``.
 

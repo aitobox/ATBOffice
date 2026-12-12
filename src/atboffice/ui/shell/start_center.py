@@ -40,7 +40,7 @@ from atboffice.core.recent_files import RecentItem
 from atboffice.ui.icons import get_office_icon, get_office_pixmap
 from atboffice.ui.shell.base_window import BaseOfficeWindow
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
-from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font_style
+from atboffice.ui.styles.luna_2003 import theme_tokens, ui_colors, ui_font_style
 
 logger = logging.getLogger(__name__)
 
@@ -57,82 +57,83 @@ APP_ICONS: dict[str, str] = {
 def start_center_stylesheet(theme: str | None = "apple") -> str:
     """Task-pane / Apple HIG look for the Start Center, in the colors of ``theme``."""
     t = theme_tokens(theme)
+    c = ui_colors(theme)
     if t.key == "apple":
-        return """
-    #scSidebar {
-        background: #F2F2F7;
-        border-right: 1px solid #D8D8DF;
-    }
-    #scBrand { color: #1D1D1F; }
-    #scSubtitle { color: #5A5A60; }
-    QLabel[scSection="true"] {
-        color: #5A5A60;
+        return f"""
+    #scSidebar {{
+        background: {c.panel};
+        border-right: 1px solid {c.border};
+    }}
+    #scBrand {{ color: {c.text}; }}
+    #scSubtitle {{ color: {c.muted}; }}
+    QLabel[scSection="true"] {{
+        color: {c.muted};
         font-weight: bold;
-        border-bottom: 1px solid #E5E5EA;
+        border-bottom: 1px solid {c.separator};
         padding: 8px 0 4px 0;
-    }
-    QPushButton[scLink="true"] {
+    }}
+    QPushButton[scLink="true"] {{
         text-align: left;
         padding: 6px 10px;
         border: 1px solid transparent;
         border-radius: 7px;
         background: transparent;
-        color: #1D1D1F;
-    }
-    QPushButton[scLink="true"]:hover {
-        background: #E8E8ED;
-        color: #1D1D1F;
-    }
-    QPushButton[scLink="true"]:checked {
-        background: #E6F0FA;
-        border-color: #CCE0F5;
-        color: #0066CC;
+        color: {c.text};
+    }}
+    QPushButton[scLink="true"]:hover {{
+        background: {c.pressed_bg};
+        color: {c.text};
+    }}
+    QPushButton[scLink="true"]:checked {{
+        background: {c.selected_bg};
+        border-color: {c.selected_border};
+        color: {c.accent};
         font-weight: bold;
-    }
-    QLabel[scTitle="true"] { color: #1D1D1F; }
-    QLabel[scMuted="true"] { color: #5A5A60; }
-    #scRecentList {
-        background: #FFFFFF;
-        border: 1px solid #D8D8DF;
+    }}
+    QLabel[scTitle="true"] {{ color: {c.text}; }}
+    QLabel[scMuted="true"] {{ color: {c.muted}; }}
+    #scRecentList {{
+        background: {c.base};
+        border: 1px solid {c.border};
         border-radius: 10px;
         padding: 4px;
         outline: none;
-    }
-    #scRecentList::item {
-        border-bottom: 1px solid #EFEFF4;
+    }}
+    #scRecentList::item {{
+        border-bottom: 1px solid {c.separator};
         border-radius: 6px;
-    }
-    #scRecentList::item:hover { background: #F5F5F7; }
-    #scRecentList::item:selected { background: #E6F0FA; color: #1D1D1F; }
-    #scThumb { border: 1px solid #D8D8DF; border-radius: 4px; background: #FFFFFF; }
-    QPushButton#scRemove {
+    }}
+    #scRecentList::item:hover {{ background: {c.hover_bg}; }}
+    #scRecentList::item:selected {{ background: {c.selected_bg}; color: {c.text}; }}
+    #scThumb {{ border: 1px solid {c.border}; border-radius: 4px; background: {c.base}; }}
+    QPushButton#scRemove {{
         border: 1px solid transparent;
         border-radius: 6px;
         background: transparent;
-        color: #5A5A60;
+        color: {c.muted};
         font-size: 16px;
         padding: 0px;
         min-height: 0px;
-    }
-    QPushButton#scRemove:hover {
-        border-color: #F5C2C2;
-        background: #FDECEC;
-        color: #C81E1E;
-    }
-    TemplateCard {
-        background: #FFFFFF;
-        border: 1px solid #D8D8DF;
+    }}
+    QPushButton#scRemove:hover {{
+        border-color: {c.danger_border};
+        background: {c.danger_bg};
+        color: {c.danger};
+    }}
+    TemplateCard {{
+        background: {c.base};
+        border: 1px solid {c.border};
         border-radius: 10px;
-    }
-    TemplateCard:hover {
-        background: #F5F9FF;
-        border: 1px solid #0066CC;
-    }
-    #recoveryBox {
-        background: #FFFBE6;
-        border: 1px solid #E5D48B;
+    }}
+    TemplateCard:hover {{
+        background: {c.hover_bg};
+        border: 1px solid {c.accent};
+    }}
+    #recoveryBox {{
+        background: {c.notice_bg};
+        border: 1px solid {c.notice_border};
         border-radius: 8px;
-    }
+    }}
     """
     return f"""
     #scSidebar {{
@@ -140,7 +141,7 @@ def start_center_stylesheet(theme: str | None = "apple") -> str:
         border-right: 1px solid {t.tb_border};
     }}
     #scBrand {{ color: {t.grip}; }}
-    #scSubtitle {{ color: #4D4D4D; }}
+    #scSubtitle {{ color: {c.muted}; }}
     QLabel[scSection="true"] {{
         color: {t.grip};
         font-weight: bold;
@@ -153,36 +154,36 @@ def start_center_stylesheet(theme: str | None = "apple") -> str:
         border: 1px solid transparent;
         border-radius: 6px;
         background: transparent;
-        color: #0033CC;
+        color: {c.link};
     }}
     QPushButton[scLink="true"]:hover {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.hot_a}, stop:1 {t.hot_b});
         border-color: {t.hot_border};
-        color: #000000;
+        color: {c.text};
     }}
     QPushButton[scLink="true"]:checked {{
         background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.chk_a}, stop:1 {t.chk_b});
         border-color: {t.hot_border};
-        color: #000000;
+        color: {c.text};
         font-weight: bold;
     }}
     QLabel[scTitle="true"] {{ color: {t.grip}; }}
-    QLabel[scMuted="true"] {{ color: #555555; }}
+    QLabel[scMuted="true"] {{ color: {c.muted}; }}
     #scRecentList {{
-        background: #FFFFFF;
+        background: {c.base};
         border: 1px solid {t.tb_border};
         border-radius: 6px;
         outline: none;
     }}
-    #scRecentList::item {{ border-bottom: 1px solid #E4E8F0; }}
+    #scRecentList::item {{ border-bottom: 1px solid {c.separator}; }}
     #scRecentList::item:hover {{ background: {t.hot_a}; }}
-    #scRecentList::item:selected {{ background: {t.menu_hot}; color: #000000; }}
-    #scThumb {{ border: 1px solid #A0A0A0; background: #FFFFFF; }}
+    #scRecentList::item:selected {{ background: {t.menu_hot}; color: {c.text}; }}
+    #scThumb {{ border: 1px solid {c.border}; background: {c.base}; }}
     QPushButton#scRemove {{
         border: 1px solid transparent;
         border-radius: 6px;
         background: transparent;
-        color: #5A5A60;
+        color: {c.muted};
         font-size: 16px;
         padding: 0px;
         min-height: 0px;
@@ -190,10 +191,10 @@ def start_center_stylesheet(theme: str | None = "apple") -> str:
     QPushButton#scRemove:hover {{
         border-color: {t.hot_border};
         background: {t.hot_a};
-        color: #C00000;
+        color: {c.danger};
     }}
     TemplateCard {{
-        background: #FFFFFF;
+        background: {c.base};
         border: 1px solid {t.tb_edge};
         border-radius: 6px;
     }}
@@ -202,8 +203,8 @@ def start_center_stylesheet(theme: str | None = "apple") -> str:
         border: 1px solid {t.hot_border};
     }}
     #recoveryBox {{
-        background: #FFFFE1;
-        border: 1px solid #ACA899;
+        background: {c.notice_bg};
+        border: 1px solid {c.notice_border};
         border-radius: 6px;
     }}
     """

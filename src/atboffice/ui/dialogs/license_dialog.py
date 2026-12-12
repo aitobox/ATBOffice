@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors, monospace_font
 
 
 @dataclass(frozen=True)
@@ -224,7 +225,8 @@ class LicenseDialog(QDialog):
 
         self.lbl_intro = QLabel(self)
         self.lbl_intro.setWordWrap(True)
-        self.lbl_intro.setStyleSheet("color: #475569; font-size: 12px;")
+        c = current_ui_colors(self)
+        self.lbl_intro.setStyleSheet(f"color: {c.muted}; font-size: 12px;")
         root_layout.addWidget(self.lbl_intro)
 
         # Filter Search Box
@@ -258,21 +260,19 @@ class LicenseDialog(QDialog):
         right_layout.addWidget(self.lbl_comp_name)
 
         self.lbl_comp_meta = QLabel(right_container)
-        self.lbl_comp_meta.setStyleSheet("color: #0284C7; font-weight: bold; font-size: 11px;")
+        self.lbl_comp_meta.setStyleSheet(f"color: {c.accent}; font-weight: bold; font-size: 11px;")
         right_layout.addWidget(self.lbl_comp_meta)
 
         self.lbl_comp_desc = QLabel(right_container)
         self.lbl_comp_desc.setWordWrap(True)
-        self.lbl_comp_desc.setStyleSheet("color: #334155; font-size: 12px;")
+        self.lbl_comp_desc.setStyleSheet(f"color: {c.text}; font-size: 12px;")
         right_layout.addWidget(self.lbl_comp_desc)
 
         self.text_license = QPlainTextEdit(right_container)
         self.text_license.setReadOnly(True)
-        font = QFont("Courier New", 10)
-        font.setStyleHint(QFont.StyleHint.Monospace)
-        self.text_license.setFont(font)
+        self.text_license.setFont(monospace_font())
         self.text_license.setStyleSheet(
-            "background-color: #F8FAFC; border: 1px solid #CBD5E1; "
+            f"background-color: {c.panel}; border: 1px solid {c.border}; "
             "border-radius: 4px; padding: 6px;"
         )
         right_layout.addWidget(self.text_license, stretch=1)

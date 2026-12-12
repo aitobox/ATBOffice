@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from atboffice import __version__
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 if TYPE_CHECKING:
     from atboffice.core.updater import VersionInfo
@@ -61,13 +62,14 @@ class UpdateDialog(QDialog):
         # Version status message
         self.label_version = QLabel(self)
         self.label_version.setWordWrap(True)
-        self.label_version.setStyleSheet("font-size: 13px; color: #1E293B;")
+        c = current_ui_colors(self)
+        self.label_version.setStyleSheet(f"font-size: 13px; color: {c.text};")
         layout.addWidget(self.label_version)
 
         # Release prompt message
         self.label_prompt = QLabel(self)
         self.label_prompt.setWordWrap(True)
-        self.label_prompt.setStyleSheet("font-size: 12px; color: #64748B;")
+        self.label_prompt.setStyleSheet(f"font-size: 12px; color: {c.muted};")
         layout.addWidget(self.label_prompt)
 
         # Changelog section header
@@ -95,7 +97,7 @@ class UpdateDialog(QDialog):
         self.btn_download = QPushButton(self)
         self.btn_download.setDefault(True)
         self.btn_download.setStyleSheet(
-            "background-color: #0284C7; color: white; font-weight: bold; "
+            f"background-color: {c.accent}; color: {c.on_accent}; font-weight: bold; "
             "padding: 6px 16px; border-radius: 4px;"
         )
         self.btn_download.clicked.connect(self._on_download_clicked)

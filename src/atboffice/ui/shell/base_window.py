@@ -35,6 +35,16 @@ from atboffice.ui.styles.luna_2003 import (
 logger = logging.getLogger(__name__)
 
 
+def is_developer_checkout() -> bool:
+    """Whether this copy runs from a source checkout that has the corpus fetch script.
+
+    Only developers have the test corpora and ``scripts/fetch_corpora.py``; users of an
+    installed build never see messages about them.
+    """
+    root = Path(__file__).resolve().parents[4]
+    return (root / "scripts" / "fetch_corpora.py").is_file()
+
+
 # OOXML package formats that can be wrapped in an encrypted OLE container.
 ENCRYPTABLE_SUFFIXES: frozenset[str] = frozenset(
     {".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".xltx", ".pptx", ".pptm", ".ppsx", ".potx"}
@@ -410,12 +420,16 @@ class BaseOfficeWindow(QMainWindow):
                     self.menu_bar.action_map[act_name].setChecked(self.current_style == s_val)
 
     def set_color_theme(self, color: str) -> None:
-        """Switch color palette while preserving the active UI style."""
-        self.set_theme(color, style=self.current_style)
+        """Switch every window to ``color``, keeping the UI style, and save the choice."""
+        from atboffice.ui.styles.luna_2003 import apply_theme_globally
+
+        apply_theme_globally(color, self.current_style)
 
     def set_ui_style(self, style: str) -> None:
-        """Switch UI layout/chrome style while preserving the active color palette."""
-        self.set_theme(self.current_theme, style=style)
+        """Switch every window to ``style``, keeping the color palette, and save the choice."""
+        from atboffice.ui.styles.luna_2003 import apply_theme_globally
+
+        apply_theme_globally(self.current_theme, style)
 
     def show_options_dialog(self) -> int:
         """Open the multi-tab Options preference dialog."""
@@ -594,10 +608,8 @@ class BaseOfficeWindow(QMainWindow):
         """Tell the user, in the UI language, that the named file is unreadable."""
         QMessageBox.critical(
             self,
-            safe_tr("Open Failed"),
-            safe_tr('Cannot open "{name}": the file is corrupt or unreadable.').format(
-                name=path.name
-            ),
+            safe_tr("打开失败"),
+            safe_tr("无法打开文件“{name}”：文件已损坏或无法读取。").format(name=path.name),
         )
 
     def _window_already_showing(self, file_path: str | Path) -> BaseOfficeWindow | None:
@@ -636,7 +648,8 @@ class BaseOfficeWindow(QMainWindow):
                 target_str = str(os.readlink(file_path))
             except OSError:
                 pass  # An unreadable link target is reported below like a missing file.
-            if "atboffice_corpora" in target_str or "atboffice_corpora" in str(file_path):
+            is_corpus_link = "atboffice_corpora" in f"{target_str} {file_path}"
+            if is_corpus_link and is_developer_checkout():
                 QMessageBox.warning(
                     self,
                     safe_tr("测试语料未下载"),
@@ -1130,19 +1143,14 @@ class BaseOfficeWindow(QMainWindow):
         return safe_tr("所有支持的格式 (*.*);;所有文件 (*.*)")
 
     def _default_save_target_path(self) -> str:
-        """Build initial directory/filename suggestion using global save settings."""
+        """Suggest a folder and file name, in this editor's default save format."""
         if self.current_file_path is not None:
             return str(self.current_file_path)
         from atboffice.core.settings import get_app_settings
 
         settings = get_app_settings()
         base_dir = settings.get_default_open_path()
-        def_ext = (
-            str(settings.get_value("save/default_save_format", "") or "")
-            .strip()
-            .lstrip(".")
-            .lower()
-        )
+        def_ext = settings.get_default_save_format(str(getattr(self, "app_type", "")))
         doc_name = getattr(self, "default_doc_name", "") or ""
         flt = self.get_file_filter().lower()
         if def_ext and f".{def_ext}" in flt and doc_name:
