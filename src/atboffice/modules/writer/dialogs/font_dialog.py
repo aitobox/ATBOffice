@@ -354,6 +354,8 @@ class FontDialog(QDialog):
         # Load initial values
         self._load_from_props()
         self.retranslate_ui()
+        # What the dialog returns untouched: callers write only fields that differ (#578).
+        self.initial_properties = self._read_controls()
 
     def _choose_color(self) -> None:
         init_col = (
@@ -481,7 +483,10 @@ class FontDialog(QDialog):
         self._trigger_preview()
 
     def get_properties(self) -> RunProperties:
-        """Construct updated RunProperties from dialog controls."""
+        """The properties chosen in the dialog."""
+        return self._read_controls()
+
+    def _read_controls(self) -> RunProperties:
         res = copy.copy(self.props)
         res.font = (
             self.combo_latin_font.currentText().strip() or self.props.font or "Times New Roman"

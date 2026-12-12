@@ -794,7 +794,7 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         mixed = doc_actions.mixed_font_fields(doc_actions.selection_run_props(canvas))
         dlg = FontDialog(props=self._selection_run_props(), parent=self, mixed=mixed)
-        baseline = dlg.get_properties()
+        baseline = dlg.initial_properties
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new = dlg.get_properties()
             # Only what the person changed, so mixed formatting in the selection survives.
@@ -815,7 +815,7 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         dlg = ParagraphDialog(props=p.p_pr if p is not None else None, parent=self)
-        baseline = dlg.get_properties()
+        baseline = dlg.initial_properties
         if dlg.exec() == QDialog.DialogCode.Accepted and p is not None:
             new = dlg.get_properties()
             self._apply_dialog(

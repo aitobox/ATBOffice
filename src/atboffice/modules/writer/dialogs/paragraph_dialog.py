@@ -279,6 +279,8 @@ class ParagraphDialog(QDialog):
         self._connect_triggers()
         self._load_from_props()
         self.retranslate_ui()
+        # What the dialog returns untouched: callers write only fields that differ (#578).
+        self.initial_properties = self._read_controls()
 
     def _connect_triggers(self) -> None:
         self.combo_align.currentIndexChanged.connect(self._trigger_preview)
@@ -376,7 +378,10 @@ class ParagraphDialog(QDialog):
             self._trigger_preview()
 
     def get_properties(self) -> ParagraphProperties:
-        """Construct updated ParagraphProperties from dialog controls."""
+        """The properties chosen in the dialog."""
+        return self._read_controls()
+
+    def _read_controls(self) -> ParagraphProperties:
         res = copy.deepcopy(self.props)
         res.jc = self.combo_align.currentData() or "left"
         res.outline_level = self.combo_outline.currentData()
