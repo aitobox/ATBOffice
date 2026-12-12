@@ -3,8 +3,12 @@
 
 """Document auto-recovery and draft persistence service.
 
-Manages periodic background snapshots and crash-recovery drafts for active documents.
-Ensures timers and background tasks terminate cleanly upon window or application close.
+Manages periodic crash-recovery drafts for open documents. Each autosave tick takes a
+snapshot of the document on the UI thread (a deep copy of the model, see
+``BaseOfficeWindow.recovery_snapshot``) and serializes and encrypts that copy on a worker
+thread, so a large document never freezes the window while its draft is written. The
+draft is written to a temporary file and renamed into place, so it is never left half
+written. Timers and the worker stop cleanly when the window or application closes.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import re
 import tempfile
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -62,6 +67,8 @@ class RecoveryService(QObject):
         self._stop_event: threading.Event = threading.Event()
         self._lock: threading.Lock = threading.Lock()
         self._current_draft_file: Path | None = None
+        # Bumped by clear_draft(): a draft started before then is obsolete and dropped.
+        self._generation: int = 0
         # Names this window's drafts, so two windows editing documents with the
         # same name (two "Document1"s, or one file opened twice) never share one.
         self._token: str = uuid.uuid4().hex[:8]
@@ -105,7 +112,7 @@ class RecoveryService(QObject):
                 self._timer.start(self._interval_ms)
             logger.debug("RecoveryService interval updated to %d ms", self._interval_ms)
 
-    def stop(self, timeout_ms: int = 1000) -> None:
+    def stop(self, timeout_ms: int = 10000) -> None:
         """Stop autosave timers and wait for background threads to terminate cleanly.
 
         Args:
@@ -122,19 +129,32 @@ class RecoveryService(QObject):
             except (RuntimeError, Exception):
                 pass
 
-            # 2. Join background worker thread if active
-            if self._worker_thread is not None and self._worker_thread.is_alive():
-                logger.debug("Waiting for recovery worker thread to terminate...")
-                self._worker_thread.join(timeout=timeout_ms / 1000.0)
-                self._worker_thread = None
+            worker = self._worker_thread
+
+        # 2. Wait for an in-flight draft outside the lock: the worker takes the lock to
+        # publish its result. The draft is renamed into place only once complete, so a
+        # worker still running after the timeout can never leave a corrupt draft.
+        if worker is not None and worker.is_alive():
+            logger.debug("Waiting for recovery worker thread to terminate...")
+            worker.join(timeout=timeout_ms / 1000.0)
+            if worker.is_alive():
+                logger.warning("Recovery draft still being written after %d ms", timeout_ms)
 
     def cleanup(self) -> None:
         """Full cleanup hook invoked during window close or destruction."""
         self.stop()
         self._window = None
 
-    def trigger_autosave(self) -> bool:
-        """Trigger an immediate autosave checkpoint if document is modified."""
+    def trigger_autosave(self, wait: bool = False) -> bool:
+        """Write a draft now if the document is modified.
+
+        Args:
+            wait: Block until the draft is on disk (tests, shutdown). Autosave ticks
+                pass False so serialization stays off the UI thread.
+
+        Returns:
+            True if a draft was written (or, without ``wait``, started).
+        """
         if self._window is None:
             return False
 
@@ -145,84 +165,209 @@ class RecoveryService(QObject):
             if not is_modified:
                 return False
 
-            return self.save_draft()
+            return self.save_draft(wait=wait)
         except Exception as exc:
             logger.warning("Autosave trigger encountered error: %s", exc)
             return False
 
-    def save_draft(self, custom_content: bytes | None = None) -> bool:
+    def is_writing(self) -> bool:
+        """Return True while a draft is being serialized on the worker thread."""
+        worker = self._worker_thread
+        return worker is not None and worker.is_alive()
+
+    def wait_for_draft(self, timeout_ms: int | None = None) -> bool:
+        """Wait for an in-flight draft; True once no draft is being written."""
+        worker = self._worker_thread
+        if worker is not None and worker.is_alive():
+            worker.join(None if timeout_ms is None else timeout_ms / 1000.0)
+        return not self.is_writing()
+
+    def _draft_target(self) -> tuple[Path, str]:
+        """Return the draft path for the window's document and its extension."""
+        doc_name: Any = "untitled"
+        if self._window is not None:
+            doc_name = getattr(self._window, "default_doc_name", "untitled")
+        if callable(doc_name):
+            doc_name = doc_name()
+        doc_name = str(doc_name or "untitled")
+        file_path = getattr(self._window, "current_file_path", None) if self._window else None
+        base_name = file_path.stem if file_path else doc_name
+        native_suffix = getattr(self._window, "recovery_suffix", None) if self._window else None
+        # Drafts always use the editor's native format so they round-trip losslessly.
+        ext = native_suffix or (file_path.suffix if file_path else ".bak")
+        draft_filename = f"{base_name}_recovery_{os.getpid()}_{self._token}{ext}"
+        return self._recovery_dir / draft_filename, ext
+
+    def save_draft(self, custom_content: bytes | None = None, wait: bool = False) -> bool:
         """Write a recovery draft file to disk.
+
+        The document is snapshotted here, on the calling (UI) thread; serialization and
+        encryption of the snapshot run on a worker thread.
 
         Args:
             custom_content: Optional raw bytes to write instead of reading from window.
+            wait: Block until the worker has finished and return its result.
 
         Returns:
-            True if draft was written successfully.
+            True if the draft was written, or (without ``wait``) handed to the worker.
         """
         if self._stop_event.is_set():
             return False
+        if self.is_writing():
+            if not wait:
+                # The previous draft is still being written; the next tick catches up.
+                logger.debug("Recovery draft still in progress; skipping this tick")
+                return False
+            self.wait_for_draft()
 
-        target_path: Path | None = None
         try:
-            doc_name: Any = "untitled"
-            if self._window is not None:
-                doc_name = getattr(self._window, "default_doc_name", "untitled")
-            if callable(doc_name):
-                doc_name = doc_name()
-            doc_name = str(doc_name or "untitled")
-            file_path = getattr(self._window, "current_file_path", None) if self._window else None
-            base_name = file_path.stem if file_path else doc_name
-            native_suffix = getattr(self._window, "recovery_suffix", None) if self._window else None
-            # Drafts always use the editor's native format so they round-trip losslessly.
-            ext = native_suffix or (file_path.suffix if file_path else ".bak")
-
-            draft_filename = f"{base_name}_recovery_{os.getpid()}_{self._token}{ext}"
-            target_path = self._recovery_dir / draft_filename
+            target_path, ext = self._draft_target()
             self._recovery_dir.mkdir(parents=True, exist_ok=True)
+        except Exception as exc:
+            logger.warning("Failed to prepare recovery draft: %s", exc)
+            return False
 
-            if custom_content is not None:
-                target_path.write_bytes(custom_content)
-            elif self._window is not None:
-                do_save = getattr(self._window, "do_save", None)
-                if not callable(do_save):
-                    return False
-                previous = getattr(self._window, "_is_autosaving", False)
-                self._window._is_autosaving = True
-                try:
-                    saved = do_save(target_path)
-                finally:
-                    self._window._is_autosaving = previous
-                if not saved:
-                    target_path.unlink(missing_ok=True)
-                    return False
-                encrypt = getattr(self._window, "encrypt_saved_package", None)
-                if callable(encrypt):
-                    encrypt(target_path, ext)
+        generation = self._generation
+        result: dict[str, bool] = {}
+        if custom_content is not None:
+            # Already serialized: writing the bytes is cheap, so do it here.
+            content = custom_content
 
-            previous_draft = self._current_draft_file
-            self._current_draft_file = target_path
+            def write_bytes(path: Path) -> None:
+                path.write_bytes(content)
+
+            self._write_draft(write_bytes, target_path, generation, result)
+            return result.get("ok", False)
+
+        writer = self._snapshot_writer(ext)
+        if writer is None:
+            return False
+
+        worker = threading.Thread(
+            target=self._write_draft,
+            args=(writer, target_path, generation, result),
+            name="atboffice-recovery-draft",
+            daemon=True,
+        )
+        self._worker_thread = worker
+        worker.start()
+        if wait:
+            worker.join()
+            return result.get("ok", False)
+        return True
+
+    def _snapshot_writer(self, ext: str) -> Callable[[Path], None] | None:
+        """Snapshot the window's document; return a thread-safe writer for the copy."""
+        window = self._window
+        if window is None:
+            return None
+        previous = getattr(window, "_is_autosaving", False)
+        window._is_autosaving = True
+        try:
+            snapshot = getattr(window, "recovery_snapshot", None)
+            write_copy = snapshot() if callable(snapshot) else None
+        except Exception:
+            logger.warning("Could not snapshot the document for its draft", exc_info=True)
+            write_copy = None
+        finally:
+            window._is_autosaving = previous
+
+        encrypt_bytes = getattr(window, "recovery_encryptor", None)
+        encrypt = encrypt_bytes(ext) if callable(encrypt_bytes) else None
+
+        if write_copy is None:
+            # No snapshot support: serialize on this thread, as before.
+            return self._synchronous_writer(window, ext, encrypt)
+
+        def writer(path: Path) -> None:
+            write_copy(path)
+            if encrypt is not None:
+                path.write_bytes(encrypt(path.read_bytes()))
+
+        return writer
+
+    @staticmethod
+    def _synchronous_writer(
+        window: Any, ext: str, encrypt: Callable[[bytes], bytes] | None
+    ) -> Callable[[Path], None] | None:
+        """Serialize ``window`` on the UI thread into memory; the worker only writes bytes."""
+        do_save = getattr(window, "do_save", None)
+        if not callable(do_save):
+            return None
+        scratch_dir = Path(tempfile.mkdtemp(prefix="atboffice-draft-"))
+        scratch = scratch_dir / f"draft{ext}"
+        previous = getattr(window, "_is_autosaving", False)
+        window._is_autosaving = True
+        try:
+            saved = do_save(scratch)
+            data = scratch.read_bytes() if saved else None
+        except Exception as exc:
+            logger.warning("Failed to save recovery draft: %s", exc)
+            data = None
+        finally:
+            window._is_autosaving = previous
+            scratch.unlink(missing_ok=True)
+            try:
+                scratch_dir.rmdir()
+            except OSError:
+                pass
+        if data is None:
+            return None
+        payload = data
+
+        def writer(path: Path) -> None:
+            path.write_bytes(encrypt(payload) if encrypt is not None else payload)
+
+        return writer
+
+    def _write_draft(
+        self,
+        writer: Callable[[Path], None],
+        target_path: Path,
+        generation: int,
+        result: dict[str, bool],
+    ) -> None:
+        """Worker: write the draft beside its target, then rename it into place."""
+        partial = target_path.with_name(f".{target_path.name}.partial")
+        try:
+            writer(partial)
+            with self._lock:
+                if generation != self._generation:
+                    # The document was saved or closed meanwhile: this draft is obsolete.
+                    partial.unlink(missing_ok=True)
+                    result["ok"] = False
+                    return
+                os.replace(partial, target_path)
+                previous_draft = self._current_draft_file
+                self._current_draft_file = target_path
             if previous_draft is not None and previous_draft != target_path:
                 # The document was renamed (Save As): drop the draft under the old name.
                 previous_draft.unlink(missing_ok=True)
             logger.debug("Saved recovery draft to %s", target_path)
-            return True
+            result["ok"] = True
         except Exception as exc:
             logger.warning("Failed to save recovery draft: %s", exc)
-            if target_path is not None and target_path != self._current_draft_file:
-                try:
-                    target_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            return False
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError:
+                pass
+            result["ok"] = False
 
     def clear_draft(self) -> None:
-        """Remove existing draft file upon successful user save or clean exit."""
-        if self._current_draft_file is not None and self._current_draft_file.exists():
+        """Remove existing draft file upon successful user save or clean exit.
+
+        A draft still being written is dropped when it finishes instead of replacing
+        the document the person just saved.
+        """
+        with self._lock:
+            self._generation += 1
+            draft = self._current_draft_file
+            self._current_draft_file = None
+        if draft is not None:
             try:
-                self._current_draft_file.unlink(missing_ok=True)
-                self._current_draft_file = None
+                draft.unlink(missing_ok=True)
             except Exception as exc:
-                logger.warning("Could not remove draft %s: %s", self._current_draft_file, exc)
+                logger.warning("Could not remove draft %s: %s", draft, exc)
 
     def _on_autosave_timer_tick(self) -> None:
         """Timer callback triggering periodic autosave."""

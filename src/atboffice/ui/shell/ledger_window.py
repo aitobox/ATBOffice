@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import copy
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -553,6 +555,17 @@ class LedgerWindow(
         if saved:
             self.is_read_only_import = False
         return saved
+
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the workbook so its autosave draft is written off the UI thread."""
+        from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+
+        workbook = copy.deepcopy(self.spreadsheet_view.workbook)
+
+        def write(path: Path) -> None:
+            write_xlsx(workbook, path)
+
+        return write
 
     def do_save(self, path: Path) -> bool:
         """Serialize Ledger workbook to destination path."""

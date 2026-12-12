@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -168,6 +169,27 @@ class BaseOfficeWindow(QMainWindow):
             logger.debug("Compatibility check failed for %s", target, exc_info=True)
             return True
         return self.confirm_compatibility_losses(losses, target.name)
+
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the document for an autosave draft and return a writer for the copy.
+
+        Runs on the UI thread. The returned callable runs on the recovery worker thread,
+        so it may only touch the copy. Editors without snapshot support return None and
+        the draft is serialized on the UI thread instead.
+        """
+        return None
+
+    def recovery_encryptor(self, target_suffix: str) -> Callable[[bytes], bytes] | None:
+        """Return a thread-safe function that encrypts draft bytes like the source file."""
+        password = self._package_password
+        if password is None or target_suffix.lower() not in ENCRYPTABLE_SUFFIXES:
+            return None
+        from atboffice.vfs.crypto import encrypt_package
+
+        def encrypt(data: bytes) -> bytes:
+            return encrypt_package(data, passcode=password)
+
+        return encrypt
 
     def encrypt_saved_package(self, path: Path, target_suffix: str) -> None:
         """Re-encrypt a freshly written package with the password it was opened with."""

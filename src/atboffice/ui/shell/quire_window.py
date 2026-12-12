@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1502,6 +1503,17 @@ class QuireWindow(BaseOfficeWindow):
         """New Document pane > Blank Web page: a new document in Web Layout view."""
         if self.new_file():
             self.switch_view_mode(ViewMode.WEB)
+
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the document so its autosave draft is written off the UI thread."""
+        from atboffice.modules.writer.io.docx_writer import write_docx
+
+        doc = copy.deepcopy(self.writer_view.canvas_view.doc)
+
+        def write(path: Path) -> None:
+            write_docx(doc, path)
+
+        return write
 
     def do_save(self, path: Path) -> bool:
         """Serialize Quire document to destination path."""

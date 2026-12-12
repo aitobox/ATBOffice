@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import copy
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -3336,6 +3338,22 @@ class LecternWindow(BaseOfficeWindow):
 
         self.presentation_view.load_presentation(Presentation.create_new())
         return True
+
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the presentation so its autosave draft is written off the UI thread."""
+        from atboffice.modules.presentation.io.pptx_writer import write_pptx
+
+        # Text typed into an open in-place editor belongs in the draft.
+        ws = getattr(self.presentation_view, "workspace", None)
+        scene = getattr(ws, "scene", None)
+        if scene is not None and hasattr(scene, "sync_active_text_editing"):
+            scene.sync_active_text_editing()
+        presentation = copy.deepcopy(self.presentation)
+
+        def write(path: Path) -> None:
+            write_pptx(presentation, path)
+
+        return write
 
     def do_save(self, path: Path) -> bool:
         """Serialize Lectern presentation to destination path."""
