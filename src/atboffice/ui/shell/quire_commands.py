@@ -396,6 +396,7 @@ class QuireToolbarCommands:
             canvas.format_painter_sticky = True
         else:
             canvas.start_format_painter()
+        self.window._sync_checkable_actions(canvas)
 
     def insert_picture(self) -> bool:
         path, _ = QFileDialog.getOpenFileName(

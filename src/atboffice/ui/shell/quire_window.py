@@ -50,8 +50,12 @@ from atboffice.modules.writer.dialogs import (
     WatermarkDialog,
 )
 from atboffice.modules.writer.layout.pagination import paginate_document
-from atboffice.modules.writer.models.document import ilen
+from atboffice.modules.writer.models.document import ilen, sections
 from atboffice.modules.writer.models.revision import is_tracking
+from atboffice.modules.writer.models.styles import (
+    resolve_p_props_readonly,
+    resolve_r_props_readonly,
+)
 from atboffice.modules.writer.view import WriterView
 from atboffice.modules.writer.views import (
     CloseFullScreenBar,
@@ -114,6 +118,8 @@ class QuireWindow(BaseOfficeWindow):
         super().__init__(parent)
         self.resize(1360, 840)
         self._syncing_toolbars: bool = False
+        self._zoom_fit: str | None = None  # "page_width" / "whole_page" while a fit is active
+        self._fitting_zoom = False
 
         # 1. Embed WriterView first so canvas is ready for action registration
         self.writer_view = WriterView(parent=self)
@@ -1786,6 +1792,8 @@ class QuireWindow(BaseOfficeWindow):
                 wire_toolbar_combo(
                     zoom_combo, self._on_zoom_combo_changed, refocus_cb=self.focus_document
                 )
+                canvas.zoom_changed.connect(self._on_canvas_zoom_changed)
+                canvas.resized.connect(self._reapply_zoom_fit)
 
         # Outline toolbar level combo
         ol_tb = self.toolbars.get("outlining")
@@ -1831,20 +1839,19 @@ class QuireWindow(BaseOfficeWindow):
                 return
         self.writer_view.canvas_view.set_font_size(val)
 
+    @staticmethod
+    def _combo_data_for(combo: QComboBox, text: str) -> Any:
+        """The item data for ``text`` (compared by data, so a language switch is safe)."""
+        idx = combo.findText(text)
+        if idx < 0 and combo.currentText() == text:
+            idx = combo.currentIndex()
+        return combo.itemData(idx) if idx >= 0 else None
+
     def _on_style_combo_changed(self, text: str) -> None:
         if self._syncing_toolbars or not text:
             return
-        style_ids = {
-            safe_tr("正文"): "Normal",
-            safe_tr("标题 1"): "Heading1",
-            safe_tr("标题 2"): "Heading2",
-            safe_tr("标题 3"): "Heading3",
-            safe_tr("副标题"): "Subtitle",
-            safe_tr("页眉"): "Header",
-            safe_tr("页脚"): "Footer",
-        }
-        style_id = style_ids.get(text)
-        if style_id is None:
+        style_id = self._combo_data_for(self.style_combo, text)
+        if not style_id:
             return
         canvas = self.writer_view.canvas_view
         self._apply_dialog(lambda: canvas.apply_style(style_id))
@@ -1852,27 +1859,57 @@ class QuireWindow(BaseOfficeWindow):
     def _on_zoom_combo_changed(self, text: str) -> None:
         if self._syncing_toolbars or not text:
             return
-        canvas = self.writer_view.canvas_view
-        if text in (safe_tr("页宽"), safe_tr("整页")):
-            pages = getattr(canvas.pagination, "pages", None) or []
-            if not pages:
-                return
-            page = pages[0]
-            vp = canvas.viewport()
-            ratio = canvas.pt_to_px_ratio
-            fit_w = (vp.width() - 48) / max(1.0, page.width * ratio)
-            if text == safe_tr("页宽"):
-                canvas.set_zoom(fit_w)
-            else:
-                fit_h = (vp.height() - 40) / max(1.0, page.height * ratio)
-                canvas.set_zoom(min(fit_w, fit_h))
+        data = self._combo_data_for(self.zoom_combo, text)
+        if data in ("page_width", "whole_page"):
+            # Fit modes stay active: the zoom follows window resizes until changed.
+            self._zoom_fit = data
+            self._reapply_zoom_fit()
+            return
+        self._zoom_fit = None
+        if isinstance(data, float):
+            self.writer_view.canvas_view.set_zoom(data)
             return
         clean = text.replace("%", "").strip()
         try:
             val = float(clean) / 100.0
-            canvas.set_zoom(val)
         except ValueError:
-            pass  # Not a percentage: the zoom stays as it is.
+            return  # Not a percentage: the zoom stays as it is.
+        self.writer_view.canvas_view.set_zoom(val)
+
+    def _reapply_zoom_fit(self) -> None:
+        """Re-fit Page Width / Whole Page zoom to the current window size."""
+        mode = self._zoom_fit
+        if mode is None:
+            return
+        canvas = self.writer_view.canvas_view
+        pages = getattr(canvas.pagination, "pages", None) or []
+        if not pages:
+            return
+        page = pages[0]
+        vp = canvas.viewport()
+        ratio = canvas.pt_to_px_ratio
+        fit_w = (vp.width() - 48) / max(1.0, page.width * ratio)
+        if mode == "whole_page":
+            fit_h = (vp.height() - 40) / max(1.0, page.height * ratio)
+            fit_w = min(fit_w, fit_h)
+        self._fitting_zoom = True
+        try:
+            canvas.set_zoom(fit_w)
+        finally:
+            self._fitting_zoom = False
+
+    def _on_canvas_zoom_changed(self, zoom: float) -> None:
+        """Ctrl+wheel and Zoom In/Out: the zoom combo shows the new zoom."""
+        if not self._fitting_zoom:
+            self._zoom_fit = None
+        combo = getattr(self, "zoom_combo", None)
+        if combo is None or self._zoom_fit is not None:
+            return
+        was_syncing, self._syncing_toolbars = self._syncing_toolbars, True
+        try:
+            combo.setCurrentText(f"{round(zoom * 100)}%")
+        finally:
+            self._syncing_toolbars = was_syncing
 
     def _on_outline_combo_changed(self, index: int) -> None:
         if self._syncing_toolbars:
@@ -2525,16 +2562,17 @@ class QuireWindow(BaseOfficeWindow):
 
             r_pr = getattr(canvas.controller, "pending_r_pr", None)
             if r_pr is None:
-                r_pr = p.r_pr
-                if p.runs:
-                    cur_off = 0
-                    for r in p.runs:
-                        r_len = ilen(r)
-                        if cur_off <= pos.offset <= cur_off + r_len:
-                            if r.r_pr:
-                                r_pr = r.r_pr
-                            break
-                        cur_off += r_len
+                # Effective formatting: styles included, so B is on inside a bold heading.
+                item = None
+                cur_off = 0
+                for r in p.runs:
+                    r_len = ilen(r)
+                    if cur_off <= pos.offset <= cur_off + r_len:
+                        item = r
+                        break
+                    cur_off += r_len
+                r_pr = resolve_r_props_readonly(canvas.doc, p, item)
+            eff_p = resolve_p_props_readonly(canvas.doc, p)
 
             # 1. Bold, Italic, Underline
             act_b = self.action_registry.get_action("bold")
@@ -2550,7 +2588,7 @@ class QuireWindow(BaseOfficeWindow):
                 act_u.setChecked(bool(r_pr and r_pr.u and r_pr.u != "none"))
 
             # 2. Paragraph alignment
-            jc = p.p_pr.jc if p.p_pr and p.p_pr.jc else "left"
+            jc = eff_p.jc or "left"
             for aid, target_jc in [
                 ("alignLeft", "left"),
                 ("alignCenter", "center"),
@@ -2591,6 +2629,12 @@ class QuireWindow(BaseOfficeWindow):
                 else:
                     self.size_combo.setCurrentText(sz_str)
                 self.size_combo.blockSignals(False)
+
+            if getattr(self, "style_combo", None) is not None:
+                self._sync_style_combo(p.p_pr.style or "Normal")
+
+            # 5b. Checkable buttons follow the state they toggle (Q35)
+            self._sync_checkable_actions(canvas)
 
             # 6. Contextual enable/disable for Table actions
             table_actions = [
@@ -2662,6 +2706,59 @@ class QuireWindow(BaseOfficeWindow):
             self._sync_object_action_states(canvas.selected_float() is not None)
         finally:
             self._syncing_toolbars = False
+
+    def _sync_style_combo(self, style_id: str) -> None:
+        combo = self.style_combo
+        idx = combo.findData(style_id)
+        if idx < 0:
+            style = (getattr(self.writer_view.canvas_view.doc, "styles", None) or {}).get(style_id)
+            name = getattr(style, "name", "") or style_id
+            combo.addItem(safe_tr(name), style_id)
+            idx = combo.count() - 1
+        blocked = combo.blockSignals(True)
+        combo.setCurrentIndex(idx)
+        combo.blockSignals(blocked)
+
+    def _sync_checkable_actions(self, canvas: Any) -> None:
+        """Check state of toggle buttons from the canvas, document and panes."""
+        settings = canvas.doc.settings
+        states: dict[str, bool] = {
+            "showMarks": bool(canvas.show_formatting_marks),
+            "painter": canvas.format_painter_props is not None,
+            "picCrop": bool(getattr(canvas, "crop_mode", False)),
+            "hfShowText": bool(settings.get("hideBodyText", False)),
+            "reviewingPane": self.writer_view.review_pane.isVisible(),
+            "rev_show_comments": bool(canvas.show_comments),
+            "rev_show_ins_del": bool(canvas.show_ins_del),
+            "rev_show_formatting": bool(canvas.show_formatting_changes),
+            "mmViewData": bool(self.writer_view.mailmerge_engine.preview),
+        }
+        outline = getattr(self.writer_view, "outline_widget", None)
+        if outline is not None:
+            states["olFirstLine"] = bool(outline.first_line_only)
+            states["olFormatting"] = bool(outline.show_formatting)
+        linked = self._hf_linked_to_previous(canvas)
+        if linked is not None:
+            states["hfLinkPrev"] = linked
+        for aid, on in states.items():
+            act = self.action_registry.get_action(aid)
+            if act is not None and act.isCheckable():
+                act.setChecked(on)
+
+    def _hf_linked_to_previous(self, canvas: Any) -> bool | None:
+        """Whether the header/footer being edited follows the previous section's."""
+        kind = getattr(canvas, "hf_edit_kind", None)
+        if kind not in ("hdr", "ftr"):
+            return None
+        pages = getattr(canvas.pagination, "pages", None) or []
+        ctl = canvas.controller
+        idx = ctl.hf_page if ctl.hf_page is not None else ctl.pos_to_canvas(ctl.pos)[0]
+        if not pages:
+            return None
+        sect = getattr(pages[min(idx, len(pages) - 1)], "section", None)
+        if sect is None or sect is sections(canvas.doc)[0]["sect"]:
+            return False
+        return "default" not in (sect.refs.get(kind) or {})
 
     def _toggle_bold(self) -> None:
         """Toggle bold formatting on selection."""

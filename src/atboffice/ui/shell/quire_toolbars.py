@@ -454,7 +454,7 @@ class QuireToolBarCluster:
         self._add(tb, "cut", "剪切(&T)", "剪切 (Ctrl+X)", QKeySequence.StandardKey.Cut)
         self._add(tb, "copy", "复制(&C)", "复制 (Ctrl+C)", QKeySequence.StandardKey.Copy)
         self._add(tb, "paste", "粘贴(&P)", "粘贴 (Ctrl+V)", QKeySequence.StandardKey.Paste)
-        self._add(tb, "painter", "格式刷(&P)", "格式刷 (双击可连续应用)")
+        self._add(tb, "painter", "格式刷(&P)", "格式刷 (双击可连续应用)", checkable=True)
 
         tb.add_office_separator()
 
@@ -488,18 +488,11 @@ class QuireToolBarCluster:
         zoom_combo = QComboBox(tb)
         zoom_combo.setObjectName("Quire_ZoomCombo")
         zoom_combo.setEditable(True)
-        zoom_combo.addItems(
-            [  # the canvas zooms 50 % - 400 % (#521)
-                "400%",
-                "200%",
-                "150%",
-                "100%",
-                "75%",
-                "50%",
-                safe_tr("页宽"),
-                safe_tr("整页"),
-            ]
-        )
+        # the canvas zooms 50 % - 400 % (#521); items carry their zoom (or fit mode) as data
+        for pct in (400, 200, 150, 100, 75, 50):
+            zoom_combo.addItem(f"{pct}%", pct / 100.0)
+        for mode, source in ZOOM_FIT_ITEMS:
+            zoom_combo.addItem(safe_tr(source), mode)
         zoom_combo.setCurrentText("100%")
         zoom_combo.setToolTip(safe_tr("显示比例"))
         tb.addWidget(zoom_combo)
@@ -516,17 +509,8 @@ class QuireToolBarCluster:
 
         style_combo = QComboBox(tb)
         style_combo.setObjectName("Quire_StyleCombo")
-        style_combo.addItems(
-            [
-                safe_tr("正文"),
-                safe_tr("标题 1"),
-                safe_tr("标题 2"),
-                safe_tr("标题 3"),
-                safe_tr("副标题"),
-                safe_tr("页眉"),
-                safe_tr("页脚"),
-            ]
-        )
+        for style_id, source in STYLE_COMBO_ITEMS:
+            style_combo.addItem(safe_tr(source), style_id)
         style_combo.setToolTip(safe_tr("样式"))
         tb.addWidget(style_combo)
 
@@ -946,6 +930,53 @@ def build_quire_toolbars(
     return cluster.build_all()
 
 
+# Toolbar combo items: (data, zh-CN source). Handlers read the data, so they keep
+# working after a language switch retranslates the visible text (#580, Q54).
+STYLE_COMBO_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("Normal", "正文"),
+    ("Heading1", "标题 1"),
+    ("Heading2", "标题 2"),
+    ("Heading3", "标题 3"),
+    ("Subtitle", "副标题"),
+    ("Header", "页眉"),
+    ("Footer", "页脚"),
+)
+ZOOM_FIT_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("page_width", "页宽"),
+    ("whole_page", "整页"),
+)
+
+
+def _retranslate_combo_items(tb: OfficeToolBar, translate: Callable[[str], str]) -> None:
+    """Re-label toolbar combo items in the current language, keeping their data."""
+    sources = dict(STYLE_COMBO_ITEMS) | dict(ZOOM_FIT_ITEMS)
+    for name in ("Quire_StyleCombo", "Quire_ZoomCombo"):
+        combo = tb.findChild(QComboBox, name)
+        if combo is None:
+            continue
+        blocked = combo.blockSignals(True)
+        for i in range(combo.count()):
+            src = sources.get(combo.itemData(i))
+            if src is not None:
+                combo.setItemText(i, translate(src))
+        combo.blockSignals(blocked)
+    ol_combo = tb.findChild(QComboBox, "Quire_OutlineLevelCombo")
+    if ol_combo is not None:
+        blocked = ol_combo.blockSignals(True)
+        for i in range(min(9, ol_combo.count())):
+            ol_combo.setItemText(i, translate("{0} 级").format(i + 1))
+        if ol_combo.count() > 9:
+            ol_combo.setItemText(9, translate("正文文本"))
+        ol_combo.blockSignals(blocked)
+    show_combo = tb.findChild(QComboBox, "Quire_ShowLevelCombo")
+    if show_combo is not None and show_combo.count() >= 10:
+        blocked = show_combo.blockSignals(True)
+        show_combo.setItemText(0, translate("显示所有级别"))
+        for n in range(1, 10):
+            show_combo.setItemText(n, translate("显示级别 {0}").format(n))
+        show_combo.blockSignals(blocked)
+
+
 def retranslate_quire_toolbars(
     toolbars: dict[str, OfficeToolBar],
     tr_func: Callable[[str], str] | None = None,
@@ -974,3 +1005,4 @@ def retranslate_quire_toolbars(
                 btn.retranslate_ui(translate)
             for btn in tb.findChildren(ColorPickerButton):
                 btn.retranslate_ui(translate)
+            _retranslate_combo_items(tb, translate)

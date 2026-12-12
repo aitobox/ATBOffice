@@ -85,6 +85,7 @@ class WriterCanvasView(
     """Word 2003 styled physical paper canvas viewport."""
 
     zoom_changed = Signal(float)
+    resized = Signal()  # viewport size changed (fit-to-width/page zoom follows it)
     caret_moved = Signal(int, int)  # para_id, offset
     view_mode_changed = Signal(object)
     header_footer_requested = Signal(str)  # "hdr" / "ftr"
@@ -816,6 +817,7 @@ class WriterCanvasView(
         if self.view_mode == ViewMode.WEB:
             self._apply_web_width()
         self._update_scroll_ranges()
+        self.resized.emit()
 
     # -----------------------------------------------------------------------
     # Paragraph & Character Formatting Operations
