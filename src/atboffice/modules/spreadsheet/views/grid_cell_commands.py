@@ -58,6 +58,54 @@ def open_url(url: str) -> bool:
 class GridCellCommandsMixin:
     """Insert/delete/resize/hide rows and columns, comments, hyperlinks and format dialogs."""
 
+    def fill_down(self) -> bool:
+        """Ctrl+D: copy the selection's top row into the rows below it, like Excel.
+
+        With a single row selected, the row above the selection is copied into it.
+        Relative references in formulas are adjusted.
+        """
+        return self._fill_from_edge(vertical=True)
+
+    def fill_right(self) -> bool:
+        """Ctrl+R: copy the selection's left column into the columns to its right."""
+        return self._fill_from_edge(vertical=False)
+
+    def _fill_from_edge(self, vertical: bool) -> bool:
+        if len(self.selection.ranges) != 1:
+            return False
+        if self.guard_protect(cell_edit=True):
+            return False
+        rng = self.selection.primary_range
+        if vertical:
+            if rng.min_r == rng.max_r:
+                if rng.min_r == 0:
+                    return False
+                src_row = rng.min_r - 1
+                dest = SelectionRange(src_row, rng.min_c, rng.max_r, rng.max_c)
+            else:
+                src_row = rng.min_r
+                dest = rng
+            src = SelectionRange(src_row, rng.min_c, src_row, rng.max_c)
+        else:
+            if rng.min_c == rng.max_c:
+                if rng.min_c == 0:
+                    return False
+                src_col = rng.min_c - 1
+                dest = SelectionRange(rng.min_r, src_col, rng.max_r, rng.max_c)
+            else:
+                src_col = rng.min_c
+                dest = rng
+            src = SelectionRange(rng.min_r, src_col, rng.max_r, src_col)
+
+        with self.undoable_edit("fill_down" if vertical else "fill_right", scope=[dest]):
+            AutoFillEngine.auto_fill(self.model, src, dest, mode="copy", ctrl_pressed=False)
+            self.mark_dirty()
+        wb = getattr(self, "workbook", None)
+        if wb is not None and hasattr(wb, "recalculate"):
+            wb.recalculate()
+        self.viewport().update()
+        return True
+
     def fill_down_to_data(self) -> None:
         """Double click on fill handle: fill down as far as the adjacent column has data."""
         if len(self.selection.ranges) != 1:

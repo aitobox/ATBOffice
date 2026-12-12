@@ -36,12 +36,28 @@ from atboffice.core.i18n import (
     load_locale,
     safe_tr,
 )
-from atboffice.core.settings import DEFAULT_SETTINGS, get_app_settings
+from atboffice.core.settings import (
+    DEFAULT_SETTINGS,
+    SAVE_FORMAT_CHOICES,
+    get_app_settings,
+    save_format_key,
+)
 from atboffice.core.window_manager import WindowManager
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 from atboffice.utils.font_registry import scan_system_fonts
 
 if TYPE_CHECKING:
     pass
+
+
+def _save_format_label(app_type: str) -> str:
+    """Caption of ``app_type``'s default save format row."""
+    labels = {
+        "quire": safe_tr("文档默认保存格式："),
+        "ledger": safe_tr("工作簿默认保存格式："),
+        "lectern": safe_tr("演示文稿默认保存格式："),
+    }
+    return labels.get(app_type, app_type)
 
 
 class OptionsDialog(QDialog):
@@ -255,7 +271,8 @@ class OptionsDialog(QDialog):
         font_btn_row.addWidget(self.btn_load_fonts)
 
         self.lbl_font_info = QLabel("", self.grp_system_fonts)
-        self.lbl_font_info.setStyleSheet("color: #64748B; font-size: 11px;")
+        c = current_ui_colors(self)
+        self.lbl_font_info.setStyleSheet(f"color: {c.muted}; font-size: 11px;")
         font_btn_row.addWidget(self.lbl_font_info)
         font_btn_row.addStretch(1)
         font_box_layout.addLayout(font_btn_row)
@@ -279,11 +296,16 @@ class OptionsDialog(QDialog):
         self.lbl_auto_save = QLabel(safe_tr("自动恢复信息保存时间间隔："), self.tab_save)
         form.addRow(self.lbl_auto_save, self.spin_auto_save)
 
-        # Default Save Format (only formats supported for saving across suite editors)
-        self.combo_save_format = QComboBox(self.tab_save)
-        self.combo_save_format.addItems(["docx", "xlsx", "pptx"])
-        self.lbl_save_format = QLabel(safe_tr("默认保存文件格式："), self.tab_save)
-        form.addRow(self.lbl_save_format, self.combo_save_format)
+        # Default save format of each editor, from the formats it can write.
+        self.combo_save_formats: dict[str, QComboBox] = {}
+        self.lbl_save_formats: dict[str, QLabel] = {}
+        for app_type, choices in SAVE_FORMAT_CHOICES.items():
+            combo = QComboBox(self.tab_save)
+            combo.addItems(list(choices))
+            label = QLabel(_save_format_label(app_type), self.tab_save)
+            form.addRow(label, combo)
+            self.combo_save_formats[app_type] = combo
+            self.lbl_save_formats[app_type] = label
 
         layout.addLayout(form)
         layout.addStretch(1)
@@ -311,7 +333,8 @@ class OptionsDialog(QDialog):
             self.tab_language,
         )
         self.lbl_lang_hint.setWordWrap(True)
-        self.lbl_lang_hint.setStyleSheet("color: #64748B; font-size: 11px;")
+        c = current_ui_colors(self)
+        self.lbl_lang_hint.setStyleSheet(f"color: {c.muted}; font-size: 11px;")
         layout.addWidget(self.lbl_lang_hint)
 
         layout.addStretch(1)
@@ -368,10 +391,10 @@ class OptionsDialog(QDialog):
 
         # Save
         self.spin_auto_save.setValue(int(self.settings.get_value("save/auto_save_interval", 10)))
-        save_fmt = str(self.settings.get_value("save/default_save_format", "docx"))
-        fmt_idx = self.combo_save_format.findText(save_fmt)
-        if fmt_idx >= 0:
-            self.combo_save_format.setCurrentIndex(fmt_idx)
+        for app_type, combo in self.combo_save_formats.items():
+            fmt_idx = combo.findText(self.settings.get_default_save_format(app_type))
+            if fmt_idx >= 0:
+                combo.setCurrentIndex(fmt_idx)
 
         # Language
         current_loc = str(self.settings.get_value("locale/language", "zh-CN"))
@@ -418,7 +441,8 @@ class OptionsDialog(QDialog):
         # Save
         auto_save_min = self.spin_auto_save.value()
         self.settings.set_value("save/auto_save_interval", auto_save_min)
-        self.settings.set_value("save/default_save_format", self.combo_save_format.currentText())
+        for app_type, combo in self.combo_save_formats.items():
+            self.settings.set_value(save_format_key(app_type), combo.currentText())
         WindowManager.get_instance().refresh_recovery_intervals(auto_save_min)
 
         # Language
@@ -491,9 +515,10 @@ class OptionsDialog(QDialog):
             self._update_font_info_text()
 
         self.spin_auto_save.setValue(int(DEFAULT_SETTINGS["save/auto_save_interval"]))
-        fmt_idx = self.combo_save_format.findText(str(DEFAULT_SETTINGS["save/default_save_format"]))
-        if fmt_idx >= 0:
-            self.combo_save_format.setCurrentIndex(fmt_idx)
+        for app_type, combo in self.combo_save_formats.items():
+            fmt_idx = combo.findText(str(DEFAULT_SETTINGS[save_format_key(app_type)]))
+            if fmt_idx >= 0:
+                combo.setCurrentIndex(fmt_idx)
 
         def_loc = str(DEFAULT_SETTINGS["locale/language"])
         for i in range(self.combo_language.count()):
@@ -553,7 +578,8 @@ class OptionsDialog(QDialog):
         # Save
         self.lbl_auto_save.setText(safe_tr("自动恢复信息保存时间间隔："))
         self.spin_auto_save.setSuffix(" " + safe_tr("分钟"))
-        self.lbl_save_format.setText(safe_tr("默认保存文件格式："))
+        for app_type, label in self.lbl_save_formats.items():
+            label.setText(_save_format_label(app_type))
 
         # Language
         self.lbl_language.setText(safe_tr("界面显示语言："))

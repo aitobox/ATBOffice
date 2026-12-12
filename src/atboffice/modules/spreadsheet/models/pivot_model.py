@@ -13,6 +13,7 @@ Replicates and extends .vibeoffice/public/ledger/js/pivots.js and dialogs2.js:
 
 from __future__ import annotations
 
+import logging
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,6 +32,8 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter
+
+logger = logging.getLogger(__name__)
 
 NS_SPREADSHEETML = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -313,7 +316,7 @@ def read_pivots_from_zip(z: zipfile.ZipFile, workbook: WorkbookModel) -> PivotCo
                 if rid:
                     wb_rels[rid] = (rel_type, resolved)
         except Exception:
-            pass
+            logger.debug("Could not read workbook relationships %s", wb_rels_part, exc_info=True)
 
     # Read pivotCaches from workbook.xml
     try:
@@ -401,11 +404,15 @@ def read_pivots_from_zip(z: zipfile.ZipFile, workbook: WorkbookModel) -> PivotCo
                                     cache_obj.records_part = rec_part
                                     cache_obj.records_raw_bytes = z.read(rec_part)
                     except Exception:
-                        pass
+                        logger.debug(
+                            "Could not read pivot cache relationships %s",
+                            c_rels_part,
+                            exc_info=True,
+                        )
 
                 caches.append(cache_obj)
     except Exception:
-        pass
+        logger.debug("Could not read pivot caches from %s", wb_part, exc_info=True)
 
     # 2. Discover pivotTable definitions in worksheets
     for sheet_idx, sheet in enumerate(workbook.sheets, start=1):
@@ -472,7 +479,7 @@ def read_pivots_from_zip(z: zipfile.ZipFile, workbook: WorkbookModel) -> PivotCo
                         )
                     )
         except Exception:
-            pass
+            logger.debug("Could not read sheet relationships %s", ws_rels_part, exc_info=True)
 
     if not caches and not tables:
         return None

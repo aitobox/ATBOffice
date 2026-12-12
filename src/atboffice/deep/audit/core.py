@@ -865,7 +865,7 @@ def run_real_open_in_process(
                 win.close()
                 win.deleteLater()
             except Exception:
-                pass
+                pass  # The audit window may already be deleted.
 
 
 def _execute_real_open_worker(
@@ -1070,7 +1070,7 @@ class IsolatedRealOpenRunner:
                     task_q.put(None)
                     proc.join(timeout=2.0)
                 except Exception:
-                    pass
+                    pass  # The worker is terminated below if it is still alive.
                 if proc.is_alive():
                     proc.terminate()
                     proc.join(timeout=1.0)

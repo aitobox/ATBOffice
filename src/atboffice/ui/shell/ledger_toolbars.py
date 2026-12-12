@@ -36,6 +36,7 @@ from atboffice.ui.components.toolbar_buttons import (
     OfficeSplitButton,
 )
 from atboffice.ui.icons import get_office_icon, has_office_icon
+from atboffice.utils.font_registry import toolbar_font_families
 
 _LEDGER_DROP_ICONS: Final[dict[str, str]] = {
     "Chart Type": "chart",
@@ -430,18 +431,7 @@ class LedgerToolBarCluster:
         font_combo = QComboBox(tb)
         font_combo.setObjectName("Ledger_FontCombo")
         font_combo.setEditable(True)
-        font_combo.addItems(
-            [
-                "Arial",
-                "Calibri",
-                "宋体",
-                "黑体",
-                "微软雅黑",
-                "Times New Roman",
-                "Courier New",
-                "Verdana",
-            ]
-        )
+        font_combo.addItems(toolbar_font_families())
         font_combo.setToolTip(safe_tr("字体"))
         tb.addWidget(font_combo)
 
@@ -480,9 +470,10 @@ class LedgerToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add(tb, "alignLeft", "左对齐(&L)", "左对齐 (Ctrl+L)", "Ctrl+L", checkable=True)
+        # Excel binds Ctrl+L to Create List and Ctrl+R to Fill Right, not alignment.
+        self._add(tb, "alignLeft", "左对齐(&L)", "左对齐", checkable=True)
         self._add(tb, "alignCenter", "居中(&E)", "居中 (Ctrl+E)", "Ctrl+E", checkable=True)
-        self._add(tb, "alignRight", "右对齐(&R)", "右对齐 (Ctrl+R)", "Ctrl+R", checkable=True)
+        self._add(tb, "alignRight", "右对齐(&R)", "右对齐", checkable=True)
         self._add(tb, "mergeCenter", "合并及居中(&M)", "合并选定单元格并居中文本", checkable=True)
 
         tb.add_office_separator()

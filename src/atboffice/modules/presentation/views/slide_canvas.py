@@ -1062,6 +1062,9 @@ class SlideCanvasView(QGraphicsView):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        # The scene takes no drops; file drags go to the window, which opens documents
+        # and inserts pictures (QGraphicsScene would otherwise accept and drop them).
+        self.setAcceptDrops(False)
         self._scene = scene or SlideScene()
         self.setScene(self._scene)
 

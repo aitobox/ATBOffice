@@ -65,7 +65,7 @@ def decode_bytes(data: bytes, encoding: str | None = None) -> tuple[str, str]:
     try:
         return data.decode("utf-8"), "utf-8"
     except UnicodeDecodeError:
-        pass
+        pass  # Not UTF-8: try the next encoding.
 
     # 4. Chinese GB18030 trial
     try:
@@ -73,7 +73,7 @@ def decode_bytes(data: bytes, encoding: str | None = None) -> tuple[str, str]:
         if any("\u4e00" <= ch <= "\u9fff" for ch in gb_text):
             return gb_text, "gb18030"
     except UnicodeDecodeError:
-        pass
+        pass  # Not GB18030: try the next encoding.
 
     # 5. Windows-1252 / Latin-1 fallback
     try:
@@ -281,7 +281,7 @@ def convert_cell_value(val_str: str | None, col_type: str = "General") -> Any:
         try:
             return float(s[:-1].strip()) / 100.0
         except ValueError:
-            pass
+            pass  # Not a percentage: the field stays text.
 
     # Strip currency symbol ($ or € or ¥) if prefix
     cleaned_num = re.sub(r"^[\$¥€£]\s*", "", s)
@@ -297,7 +297,7 @@ def convert_cell_value(val_str: str | None, col_type: str = "General") -> Any:
         if not math.isnan(float_val) and not math.isinf(float_val):
             return float_val
     except ValueError:
-        pass
+        pass  # Not a number: the field stays text.
 
     # Date parsing (simple ISO, YMD, DMY, MDY checks)
     if col_type.lower().startswith("date") or re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}$", s):

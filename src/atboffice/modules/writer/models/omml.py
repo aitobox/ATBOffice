@@ -10,12 +10,15 @@ matrices, equation arrays, phantoms, and styled alphabets.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.writer.models.document import RunItem
 from atboffice.modules.writer.models.properties import RunProperties
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 NS_M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -800,7 +803,9 @@ def serialize_omml(item: OfficeMathItem) -> ET.Element:
                 raw = raw.replace(NS_STRICT_M, NS_M).replace(NS_STRICT_W, NS_W)
             return ET.fromstring(raw)
         except Exception:
-            pass
+            logger.debug(
+                "Stored equation XML is malformed; rebuilding it from the model", exc_info=True
+            )
 
     if item.display:
         root = ET.Element(_m("oMathPara"))

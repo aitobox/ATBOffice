@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 from typing import Any
 
@@ -22,6 +23,8 @@ from atboffice.modules.writer.models.properties import (
     ParagraphProperties,
     RunProperties,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class RtfReader:
@@ -144,7 +147,7 @@ class _RtfParser:
                 byte_val = int(hex_str, 16)
                 self._add_text(chr(byte_val))
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed RTF hex escape", exc_info=True)
             return
 
         # Control symbol \* (ignore destination if unknown)

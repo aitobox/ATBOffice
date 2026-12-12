@@ -1036,7 +1036,7 @@ def _rewrite(text: str, store: bool) -> str:
 
             walk(ast, get_param)
         except Exception:
-            pass
+            pass  # A formula that does not parse has no LAMBDA parameters to collect.
 
     def raw(k: int) -> str:
         nxt_pos = toks[k + 1].pos if k + 1 < len(toks) else len(clean)

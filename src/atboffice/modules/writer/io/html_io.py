@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -30,6 +31,8 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     ShadingProperties,
 )
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # CSS and Unit Helpers
@@ -403,7 +406,7 @@ class _HtmlDomParser(HTMLParser):
                     if 1 <= s_idx <= 7:
                         new_r_pr.font_size = FONT_SIZE_ATTR[s_idx]
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed HTML font size", exc_info=True)
             if attrs_dict.get("color"):
                 c = parse_color(attrs_dict["color"])
                 if c:
@@ -435,7 +438,7 @@ class _HtmlDomParser(HTMLParser):
                 try:
                     new_r_pr.bold = int(w) >= 600
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed HTML font weight", exc_info=True)
 
         if "font-style" in styles:
             new_r_pr.italic = "italic" in styles["font-style"] or "oblique" in styles["font-style"]

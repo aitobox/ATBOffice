@@ -992,7 +992,7 @@ def _coerce_xml_value(raw: Any) -> Any:
             if math.isfinite(num):
                 return num
         except ValueError:
-            pass
+            pass  # Not numeric text: it stays text.
     return text
 
 

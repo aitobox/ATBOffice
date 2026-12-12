@@ -9,7 +9,7 @@ import copy
 import logging
 import math
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
@@ -1074,6 +1074,53 @@ class GridViewport(
         event.accept()
 
     @guard_qt_event("spreadsheet_grid", "key_press")
+    def excel_shortcut_command(self, event: QKeyEvent) -> Callable[[], Any] | None:
+        """Return the grid command an Excel shortcut key runs, or None.
+
+        Every shortcut shown in the grid's context menus is handled here (or by a
+        window action), so a hint never advertises a key that does nothing.
+        """
+        if self.editor_controller is not None and self.editor_controller.is_active:
+            return None
+        key = event.key()
+        mods = event.modifiers()
+        ctrl = bool(mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier))
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        alt = bool(mods & Qt.KeyboardModifier.AltModifier)
+        K = Qt.Key
+        if alt and not ctrl and key == K.Key_Down:
+            return self.pick_list
+        if not ctrl and not alt and shift and key == K.Key_F2:
+
+            def comment() -> None:
+                r, c = self.selection.active_cell
+                if self.model.get_comment(r, c) is not None:
+                    self.edit_comment(r, c)
+                else:
+                    self.insert_comment(r, c)
+
+            return comment
+        if not ctrl or alt:
+            return None
+        if key in (K.Key_ParenLeft,) or (shift and key == K.Key_9):
+            return self.unhide_selected_rows
+        if key in (K.Key_ParenRight,) or (shift and key == K.Key_0):
+            return self.unhide_selected_cols
+        if shift:
+            if key in (K.Key_Plus, K.Key_Equal):
+                return self.insert_cells_dialog
+            return None
+        table: dict[Any, Callable[[], Any]] = {
+            K.Key_D: self.fill_down,
+            K.Key_R: self.fill_right,
+            K.Key_L: self.create_list,
+            K.Key_0: self.hide_selected_cols,
+            K.Key_9: self.hide_selected_rows,
+            K.Key_Minus: self.delete_cells_dialog,
+            K.Key_Plus: self.insert_cells_dialog,
+        }
+        return table.get(key)
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
         modifiers = event.modifiers()
@@ -1089,6 +1136,13 @@ class GridViewport(
                 self.cancel_drag(why="esc")
                 event.accept()
                 return
+
+        # Excel shortcuts that the context menus advertise (Ctrl+D, Ctrl+9, Shift+F2, ...)
+        command = self.excel_shortcut_command(event)
+        if command is not None:
+            command()
+            event.accept()
+            return
 
         # Shift+F10 to trigger shortcut context menu
         if key == Qt.Key.Key_F10 and bool(modifiers & Qt.KeyboardModifier.ShiftModifier):

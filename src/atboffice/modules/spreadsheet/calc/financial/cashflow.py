@@ -73,7 +73,7 @@ def calc_irr(v: list[float], guess: float = 0.1) -> float | ExcelError:
         if abs(func(r)) < 1e-7:
             return r
     except Exception:
-        pass
+        pass  # This guess overflows or leaves the function's domain; try the next one.
 
     # Bisection fallback on (-0.9999, 10.0)
     lo, hi = -0.9999, 10.0
@@ -91,7 +91,7 @@ def calc_irr(v: list[float], guess: float = 0.1) -> float | ExcelError:
                     hi = m
             return (lo + hi) / 2.0
     except Exception:
-        pass
+        pass  # This bracket overflows or leaves the function's domain; try the next one.
 
     return NUM
 
@@ -250,7 +250,7 @@ def fn_xirr(
         if abs(calc_xnpv(r, v_list, d_list)) < 1e-6:
             return r
     except Exception:
-        pass
+        pass  # This guess overflows or leaves the function's domain; try the next one.
 
     # Bisection
     lo, hi = -0.9999, 100.0
@@ -269,6 +269,6 @@ def fn_xirr(
                     hi = m
             return (lo + hi) / 2.0
     except Exception:
-        pass
+        pass  # This bracket overflows or leaves the function's domain; try the next one.
 
     return NUM

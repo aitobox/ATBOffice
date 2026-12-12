@@ -177,10 +177,19 @@ class MacMenuBar(QMenuBar):
 
         Cmd+M minimizes on macOS, except in Lectern where Ctrl+M adds a slide;
         Alt+Shift+Right / Left group rows in Ledger but promote and demote text
-        in Quire and Lectern.
+        in Quire and Lectern. Ctrl+D is Font only in Quire (Fill Down in Ledger,
+        unbound in Lectern); Shift+F3 is Insert Function only in Ledger. Ledger
+        leaves Ctrl+0 / Ctrl+- / Ctrl++ to the grid (hide columns, delete and insert
+        cells), as Excel does, so its zoom commands have no shortcut.
         """
         is_ledger = self.app_type == "ledger"
-        wanted = {
+        zoom = not is_ledger
+        wanted: dict[str, Any] = {
+            "format_font": "Ctrl+D" if self.app_type == "quire" else "",
+            "insert_function": "Shift+F3" if is_ledger else "",
+            "zoom_in": QKeySequence.StandardKey.ZoomIn if zoom else "",
+            "zoom_out": QKeySequence.StandardKey.ZoomOut if zoom else "",
+            "zoom_reset": "Ctrl+0" if zoom else "",
             "window_minimize": "Ctrl+M"
             if sys.platform == "darwin" and self.app_type != "lectern"
             else "",
@@ -189,7 +198,11 @@ class MacMenuBar(QMenuBar):
         }
         for aid, keys in wanted.items():
             action = self.action_map.get(aid)
-            if action is not None:
+            if action is None:
+                continue
+            if isinstance(keys, QKeySequence.StandardKey):
+                action.setShortcuts(keys)
+            else:
                 action.setShortcut(QKeySequence(keys))
 
     def _update_app_menu(self) -> None:

@@ -38,6 +38,7 @@ from atboffice.ui.components.toolbar_buttons import (
     OfficeSplitButton,
 )
 from atboffice.ui.icons import get_office_icon, has_office_icon
+from atboffice.utils.font_registry import toolbar_font_families
 
 _QUIRE_DROP_ICONS: Final[dict[str, str]] = {
     "插入表格": "table",
@@ -532,9 +533,7 @@ class QuireToolBarCluster:
         font_combo = QComboBox(tb)
         font_combo.setObjectName("Quire_FontCombo")
         font_combo.setEditable(True)
-        font_combo.addItems(
-            ["宋体", "黑体", "楷体", "仿宋", "Arial", "Times New Roman", "Calibri", "Courier New"]
-        )
+        font_combo.addItems(toolbar_font_families())
         font_combo.setToolTip(safe_tr("字体"))
         tb.addWidget(font_combo)
 

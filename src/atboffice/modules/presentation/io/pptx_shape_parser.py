@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from typing import Any
 
 from atboffice.modules.presentation.io import alternate_content as mce
@@ -57,6 +58,8 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
 )
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 
 class PptxShapeParserMixin:
@@ -661,7 +664,7 @@ class PptxShapeParserMixin:
                             if isinstance(parsed_wa, dict):
                                 wordart_spec = parsed_wa
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed WordArt settings", exc_info=True)
 
         return Shape(
             id=pic_id or "pic_1",

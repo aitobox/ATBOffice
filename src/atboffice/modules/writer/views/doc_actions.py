@@ -1408,7 +1408,7 @@ def _neighbour_numbers(ctx: dict[str, Any], direction: str) -> list[float]:
             try:
                 out.append(float(m.group(0).replace(",", "")))
             except ValueError:
-                pass
+                pass  # Not a number: it is left out.
     return out
 
 

@@ -14,6 +14,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
 )
+from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 from atboffice.ui.shell.ledger_common import (
     _cell_edit,
 )
@@ -168,7 +169,7 @@ class LedgerFormattingMixin:
             ):
                 self.spreadsheet_view.grid.set_zoom(val)
         except (ValueError, TypeError):
-            pass
+            pass  # Not a percentage: the zoom stays as it is.
 
     @_cell_edit("format", scope="selection")
     def _toggle_bold(self) -> None:
@@ -456,13 +457,21 @@ class LedgerFormattingMixin:
             self.spreadsheet_view.grid.open_format_cells_dialog()
 
     def toggle_format_painter(self, double_click: bool = False) -> None:
-        """Toggle format painter mode."""
+        """Click: paint once. Double-click: keep painting until Esc or another click."""
         grid = getattr(self.spreadsheet_view, "grid", None)
         if not grid:
             return
 
-        if getattr(self, "_format_painter_active", False):
+        clicks = getattr(self, "_painter_clicks", None)
+        if clicks is None:
+            clicks = self._painter_clicks = PainterClicks()
+        active = bool(getattr(self, "_format_painter_active", False))
+        step = painter_step(clicks, active, bool(getattr(self, "_format_painter_sticky", False)))
+        if step == "stop":
             self._cancel_format_painter()
+            return
+        if step == "sticky":
+            self._format_painter_sticky = True
             return
 
         r1, c1, r2, c2 = self._get_selected_cell_range()

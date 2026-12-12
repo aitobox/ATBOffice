@@ -161,7 +161,7 @@ def _get_git_commit(repo_dir: Path | str, fallback: str = "") -> str:
         if res.returncode == 0 and res.stdout.strip():
             return res.stdout.strip()
     except Exception:
-        pass
+        pass  # Git is not available; the report has no commit id.
     return fallback
 
 
@@ -273,13 +273,13 @@ class CrashDiagnostics:
         try:
             faulthandler.disable()
         except Exception:
-            pass
+            pass  # Faulthandler is already off at shutdown.
 
         if self._faulthandler_file is not None:
             try:
                 self._faulthandler_file.close()
             except Exception:
-                pass
+                pass  # The crash log is already closed at shutdown.
             self._faulthandler_file = None
 
         sys.excepthook = self._original_excepthook

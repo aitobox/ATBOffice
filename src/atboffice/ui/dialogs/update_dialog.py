@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from atboffice import __version__
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 if TYPE_CHECKING:
     from atboffice.core.updater import VersionInfo
@@ -61,13 +62,14 @@ class UpdateDialog(QDialog):
         # Version status message
         self.label_version = QLabel(self)
         self.label_version.setWordWrap(True)
-        self.label_version.setStyleSheet("font-size: 13px; color: #1E293B;")
+        c = current_ui_colors(self)
+        self.label_version.setStyleSheet(f"font-size: 13px; color: {c.text};")
         layout.addWidget(self.label_version)
 
         # Release prompt message
         self.label_prompt = QLabel(self)
         self.label_prompt.setWordWrap(True)
-        self.label_prompt.setStyleSheet("font-size: 12px; color: #64748B;")
+        self.label_prompt.setStyleSheet(f"font-size: 12px; color: {c.muted};")
         layout.addWidget(self.label_prompt)
 
         # Changelog section header
@@ -86,6 +88,10 @@ class UpdateDialog(QDialog):
 
         # Action Buttons
         btn_layout = QHBoxLayout()
+        self.btn_skip = QPushButton(self)
+        self.btn_skip.clicked.connect(self._on_skip_clicked)
+        self.btn_skip.setEnabled(self.info is not None)
+        btn_layout.addWidget(self.btn_skip)
         btn_layout.addStretch(1)
 
         self.btn_later = QPushButton(self)
@@ -95,13 +101,21 @@ class UpdateDialog(QDialog):
         self.btn_download = QPushButton(self)
         self.btn_download.setDefault(True)
         self.btn_download.setStyleSheet(
-            "background-color: #0284C7; color: white; font-weight: bold; "
+            f"background-color: {c.accent}; color: {c.on_accent}; font-weight: bold; "
             "padding: 6px 16px; border-radius: 4px;"
         )
         self.btn_download.clicked.connect(self._on_download_clicked)
         btn_layout.addWidget(self.btn_download)
 
         layout.addLayout(btn_layout)
+
+    def _on_skip_clicked(self) -> None:
+        """Stop offering this release; a later one is offered again."""
+        if self.info is not None:
+            from atboffice.core.updater import skip_version
+
+            skip_version(self.info.version)
+        self.reject()
 
     def _on_download_clicked(self) -> None:
         url = (
@@ -124,5 +138,6 @@ class UpdateDialog(QDialog):
         self.label_version.setText(msg)
         self.label_prompt.setText(safe_tr("现在下载更新吗？您的文档和最近打开的文件将保持原样。"))
         self.label_notes_title.setText(safe_tr("更新说明与日志："))
+        self.btn_skip.setText(safe_tr("跳过此版本(&S)"))
         self.btn_later.setText(safe_tr("稍后提醒(&L)"))
         self.btn_download.setText(safe_tr("前往下载(&D)"))

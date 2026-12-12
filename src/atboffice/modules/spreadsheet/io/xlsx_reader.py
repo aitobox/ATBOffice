@@ -324,7 +324,7 @@ def _parse_rpr(
             try:
                 props["font_size"] = float(val)
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed font size", exc_info=True)
 
     b_el = _find_child(rpr_el, "b")
     if b_el is not None:
@@ -553,7 +553,7 @@ def _parse_styles(
                 try:
                     num_fmts[int(fid)] = code
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed number format id", exc_info=True)
 
     # 2. Fonts
     fonts: list[dict[str, any]] = []
@@ -571,7 +571,7 @@ def _parse_styles(
                 try:
                     font_info["sz"] = int(float(_attr(sz_el, "val")))
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed font size", exc_info=True)
             b_el = _find_child(f, "b")
             if b_el is not None:
                 val = _attr(b_el, "val")
@@ -672,7 +672,7 @@ def _parse_styles(
                         if "color_spec" in finfo:
                             delta.fg_color_spec = finfo["color_spec"]
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed font id", exc_info=True)
 
             # Fill
             fill_id_str = _attr(xf, "fillId")
@@ -692,7 +692,7 @@ def _parse_styles(
                         if "pattern" in fl:
                             delta.pattern = fl["pattern"]
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed fill id", exc_info=True)
 
             # Border
             border_id_str = _attr(xf, "borderId")
@@ -706,7 +706,7 @@ def _parse_styles(
                         delta.border_left = bdata["left"]
                         delta.border_right = bdata["right"]
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed border id", exc_info=True)
 
             # Number Format
             num_fmt_id_str = _attr(xf, "numFmtId")
@@ -715,7 +715,7 @@ def _parse_styles(
                     nf_id = int(num_fmt_id_str)
                     delta.format_code = num_fmts.get(nf_id, "General")
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed number format id", exc_info=True)
 
             # Alignment
             align_el = _find_child(xf, "alignment")
@@ -737,13 +737,13 @@ def _parse_styles(
                     try:
                         delta.text_rotation = int(rot)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed text rotation", exc_info=True)
                 indent = _attr(align_el, "indent")
                 if indent:
                     try:
                         delta.indent = int(indent)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed indent", exc_info=True)
                 ro = _attr(align_el, "readingOrder")
                 if ro == "1":
                     delta.text_direction = "ltr"
@@ -1104,7 +1104,7 @@ def _parse_worksheet(
                         sheet.freeze_cols = max(0, int(float(xs_str or 0)))
                         sheet.freeze_rows = max(0, int(float(ys_str or 0)))
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed freeze pane split", exc_info=True)
 
     # 0b2. Stored manual page breaks (<rowBreaks>/<colBreaks>)
     sheet.view_state.row_breaks = _parse_breaks(_find_child(root, "rowBreaks"))
@@ -1136,7 +1136,7 @@ def _parse_worksheet(
                 if h_px > 0:
                     row_h_px = h_px
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed default row height", exc_info=True)
         try:
             def_col_w = float(_attr(sfp, "defaultColWidth") or "")
             sheet.extra["default_col_width"] = def_col_w
@@ -1190,7 +1190,7 @@ def _parse_worksheet(
                                 if cs_fill:
                                     sheet.col_fills.append((c1, cs_c2, cs_fill))
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed column style index", exc_info=True)
 
                     for c in range(c1, min(c2 + 1, sheet.geometry.max_cols)):
                         if w_px is not None:
@@ -1200,7 +1200,7 @@ def _parse_worksheet(
                         if col_outline > 0:
                             sheet.extra.setdefault("outline_cols", {})[c] = col_outline
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed column range", exc_info=True)
 
     # 2. Sheet data (rows and cells)
     explicit_custom_rows: set[int] = set()
@@ -1214,7 +1214,7 @@ def _parse_worksheet(
                 try:
                     curr_r = int(r_str) - 1
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed row number", exc_info=True)
 
             ht_str = _attr(row_el, "ht")
             if ht_str:
@@ -1224,7 +1224,7 @@ def _parse_worksheet(
                     sheet.geometry.set_row_height(curr_r, ht_px)
                     explicit_custom_rows.add(curr_r)
                 except (ValueError, OverflowError):
-                    pass
+                    logger.debug("Ignoring malformed row height", exc_info=True)
 
             if _attr(row_el, "customHeight") in ("1", "true"):
                 explicit_custom_rows.add(curr_r)
@@ -1242,7 +1242,7 @@ def _parse_worksheet(
                     if row_outline > 0:
                         sheet.extra.setdefault("outline_rows", {})[curr_r] = row_outline
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed row outline level", exc_info=True)
 
             row_style_idx: int | None = None
             row_s_str = _attr(row_el, "s")
@@ -1255,7 +1255,7 @@ def _parse_worksheet(
                         if rs_fill:
                             sheet.row_fills[curr_r] = rs_fill
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed row style index", exc_info=True)
 
             curr_c = -1
             for c_el in _find_children(row_el, "c"):
@@ -1327,7 +1327,7 @@ def _parse_worksheet(
                         if 0 <= cand < len(style_deltas):
                             s_idx = cand
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed cell style index", exc_info=True)
                 if s_idx is None:
                     if row_style_idx is not None:
                         s_idx = row_style_idx
@@ -1372,7 +1372,7 @@ def _parse_worksheet(
             try:
                 priority = int(_attr(r_el, "priority", "1"))
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed conditional format priority", exc_info=True)
             stop_if_true = _attr(r_el, "stopIfTrue") in ("1", "true")
             text_val = _attr(r_el, "text")
             formulas = [
@@ -1399,7 +1399,7 @@ def _parse_worksheet(
                         bold_val = dinfo.get("bold")
                         italic_val = dinfo.get("italic")
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed differential format id", exc_info=True)
 
             # Color scale
             scale_rule = None
@@ -1657,7 +1657,7 @@ def _parse_worksheet_drawings(
                     abs_h = max(4, int(cy_str) // 9525)
                     abs_rect = (0, 0, abs_w, abs_h)
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed drawing extent", exc_info=True)
         elif tag == "absoluteAnchor":
             anchor_type = AnchorType.ABSOLUTE
             pos_el = _find_child(anchor_el, "pos")
@@ -1918,7 +1918,7 @@ def _parse_worksheet_comments(
                         if is_vis:
                             vml_visible_cells.add((vr, vc))
         except Exception:
-            pass
+            logger.warning("Could not read the VML comment shapes %s", vml_path, exc_info=True)
 
     # 3. Parse Comments
     cl_el = _find_child(c_root, "commentList")
@@ -1939,7 +1939,7 @@ def _parse_worksheet_comments(
                 if 0 <= aid < len(authors):
                     author = authors[aid]
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed comment author id", exc_info=True)
 
             text_parts: list[str] = []
             txt_el = _find_child(c_el, "text")
@@ -2265,7 +2265,9 @@ def read_xlsx(
                 wb.extra["theme"] = parsed_theme
                 wb.extra["theme_part"] = theme_path
             except KeyError:
-                pass
+                logger.debug(
+                    "Theme part %s is missing; using the default theme", theme_path, exc_info=True
+                )
 
         style_deltas = (
             _parse_styles(
@@ -2321,7 +2323,7 @@ def read_xlsx(
                     try:
                         active_tab_idx = max(0, int(at_str))
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed active sheet index", exc_info=True)
 
         # Clear existing sheets if workbook already had default sheet
         while len(wb) > 0:

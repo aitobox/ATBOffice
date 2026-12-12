@@ -407,10 +407,11 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
         dlg = OptionsDialog()
         qtbot.addWidget(dlg)
 
-        # Save format dropdown only lists supported formats
-        formats = [dlg.combo_save_format.itemText(i) for i in range(dlg.combo_save_format.count())]
-        assert formats == ["docx", "xlsx", "pptx"]
-        assert "odt" not in formats
+        # Each editor's save format dropdown lists only formats that editor can write
+        for app_type, combo in dlg.combo_save_formats.items():
+            formats = [combo.itemText(i) for i in range(combo.count())]
+            assert formats[0] == {"quire": "docx", "ledger": "xlsx", "lectern": "pptx"}[app_type]
+            assert "odt" not in formats
 
         dlg.txt_default_path.setText(str(custom_dir))
         dlg.combo_ui_scale.setCurrentText("125%")
@@ -420,7 +421,7 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
         dlg.chk_show_gridlines.setChecked(False)
         dlg.chk_scan_system_fonts.setChecked(False)
         dlg.spin_auto_save.setValue(5)
-        dlg.combo_save_format.setCurrentText("docx")
+        dlg.combo_save_formats["quire"].setCurrentText("docx")
         dlg.save_to_settings()
 
         # 1. ui_scale scales ui_font()

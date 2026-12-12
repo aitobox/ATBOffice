@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from atboffice import __app_name__, __version__
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 
 class AboutDialog(QDialog):
@@ -46,19 +47,20 @@ class AboutDialog(QDialog):
         # Apps description
         self.lbl_apps = QLabel(self)
         self.lbl_apps.setWordWrap(True)
-        self.lbl_apps.setStyleSheet("font-size: 13px; color: #1E293B;")
+        c = current_ui_colors(self)
+        self.lbl_apps.setStyleSheet(f"font-size: 13px; color: {c.text};")
         layout.addWidget(self.lbl_apps)
 
         # Storage / Privacy note
         self.lbl_privacy = QLabel(self)
         self.lbl_privacy.setWordWrap(True)
-        self.lbl_privacy.setStyleSheet("font-size: 12px; color: #64748B; line-height: 1.4;")
+        self.lbl_privacy.setStyleSheet(f"font-size: 12px; color: {c.muted}; line-height: 1.4;")
         layout.addWidget(self.lbl_privacy)
 
         # Open Source statement with license action button
         self.lbl_oss = QLabel(self)
         self.lbl_oss.setWordWrap(True)
-        self.lbl_oss.setStyleSheet("font-size: 12px; color: #334155;")
+        self.lbl_oss.setStyleSheet(f"font-size: 12px; color: {c.text};")
         layout.addWidget(self.lbl_oss)
 
         layout.addStretch(1)

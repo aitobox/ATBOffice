@@ -31,6 +31,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
 )
 from atboffice.modules.spreadsheet.views import formula_assist
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.views.formula_bar import FormulaBar
@@ -93,8 +94,10 @@ class InCellEditor(QPlainTextEdit):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setTabChangesFocus(False)
         self.document().setDocumentMargin(1)
+        c = current_ui_colors(self)
         self.setStyleSheet(
-            "QPlainTextEdit { border: 2px solid #214283; background: #ffffff; padding: 0px; }"
+            f"QPlainTextEdit {{ border: 2px solid {c.accent}; background: {c.base}; "
+            "padding: 0px; }"
         )
         self._align = Qt.AlignmentFlag.AlignLeft
         self.textChanged.connect(lambda: self.text_changed.emit(self.text()))
@@ -359,7 +362,7 @@ class EditorController(QObject):
             self.selection.active_cell_changed.disconnect(self._on_selection_changed)
             self.selection.selection_changed.disconnect(self._on_selection_range_changed)
         except (RuntimeError, TypeError):
-            pass
+            pass  # Never connected, or the sender is already deleted.
 
         self.model = model
         self.selection = selection
@@ -437,7 +440,8 @@ class EditorController(QObject):
 
     def _style_in_cell_editor(self, cell: CellData | None) -> None:
         """Apply cell font and alignment styles to in-cell editor."""
-        font = QFont(cell.font_family, cell.font_size) if cell is not None else QFont("Arial", 10)
+        source = cell if cell is not None else CellData()  # An empty cell's default font.
+        font = QFont(source.font_family, source.font_size)
         if cell is not None:
             font.setBold(cell.bold)
             font.setItalic(cell.italic)

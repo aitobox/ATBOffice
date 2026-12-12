@@ -10,6 +10,7 @@ drag-and-drop repositioning, comic speech balloons, and quick contextual actions
 from __future__ import annotations
 
 import datetime
+import logging
 import math
 from typing import Any
 
@@ -37,6 +38,8 @@ from PySide6.QtWidgets import (
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
+
+logger = logging.getLogger(__name__)
 
 
 def get_greeting() -> str:
@@ -298,7 +301,7 @@ class ScoutWidget(QWidget):
             if wm.start_center is not None and is_alive(wm.start_center):
                 return wm.start_center
         except Exception:
-            pass
+            logger.debug("Could not find a window to anchor the assistant", exc_info=True)
         return None
 
     COMMAND_TIPS: dict[str, str] = {

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from collections.abc import Iterator, Sequence
@@ -47,6 +48,8 @@ from atboffice.vfs.xml_tree import (
     parse_lxml,
     serialize_lxml,
 )
+
+logger = logging.getLogger(__name__)
 
 XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -1421,7 +1424,9 @@ def _auto_filter_xml(sheet: SheetDataModel) -> str:
                     r'\s+xmlns="[^"]*"', "", LET.tostring(af_el, encoding="unicode"), count=1
                 )
             except Exception:
-                pass
+                logger.debug(
+                    "Stored autoFilter XML is malformed; writing a plain autoFilter", exc_info=True
+                )
         return f'<autoFilter ref="{ref_str}"/>'
 
     parts = [f'<autoFilter ref="{ref_str}">']

@@ -163,7 +163,7 @@ class CanvasObjectPaintMixin:
                                 self._pixmap_cache[cache_key] = pm
                                 return pm
                     except Exception:
-                        pass
+                        logger.debug("Could not load picture part %s", c, exc_info=True)
 
             # 3. Check local filesystem path
             import os
@@ -180,7 +180,7 @@ class CanvasObjectPaintMixin:
                         self._pixmap_cache[cache_key] = pm
                         return pm
                 except Exception:
-                    pass
+                    logger.debug("Could not load picture %s", part_name, exc_info=True)
 
             # 4. Check doc.keep media dictionary
             media_dict = self.doc.keep.get("media", {})

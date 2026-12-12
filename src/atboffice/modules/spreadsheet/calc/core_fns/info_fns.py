@@ -107,7 +107,7 @@ def fn_isformula(reference: Any, ctx: EvalContext | None = None) -> bool:
             cell = reference.sheet.get_cell(reference.r1, reference.c1)
             return cell.formula is not None and cell.formula != ""
         except Exception:
-            pass
+            pass  # A reference outside the sheet holds no formula.
     return False
 
 

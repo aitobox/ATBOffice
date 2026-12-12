@@ -291,7 +291,7 @@ class SmartArtTextPane(QWidget):
                 try:
                     widget.removeEventFilter(self)
                 except Exception:
-                    pass
+                    pass  # The widget was already deleted by Qt.
                 widget.setParent(None)
                 widget.deleteLater()
         self.row_inputs.clear()

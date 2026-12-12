@@ -21,6 +21,8 @@ from atboffice.modules.spreadsheet.calc.tokens import (
     SheetReference,
 )
 
+logger = logging.getLogger(__name__)
+
 VOLATILE_FUNCTIONS: frozenset[str] = frozenset(
     {
         "NOW",
@@ -551,7 +553,7 @@ class DependencyGraph:
                     try:
                         self.set_cell_formula(sh_name, r, c, formula)
                     except ParseError:
-                        logging.getLogger(__name__).warning(
+                        logger.warning(
                             "Skipping unparseable formula at %s!(%d,%d): %r",
                             sh_name,
                             r,
@@ -623,6 +625,13 @@ class DependencyGraph:
                             cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
                             spill_moved = spill_moved or moved
                     except Exception:
+                        logger.debug(
+                            "Formula at %s!(%d,%d) raised; showing #VALUE!",
+                            addr.sheet,
+                            addr.r,
+                            addr.c,
+                            exc_info=True,
+                        )
                         if getattr(cell, "cached_value", None) is not None:
                             cell.value = cell.cached_value
                         else:
@@ -691,6 +700,13 @@ class DependencyGraph:
                             cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
                             spill_moved = spill_moved or moved
                     except Exception:
+                        logger.debug(
+                            "Formula at %s!(%d,%d) raised; showing #VALUE!",
+                            addr.sheet,
+                            addr.r,
+                            addr.c,
+                            exc_info=True,
+                        )
                         if getattr(cell, "cached_value", None) is not None:
                             cell.value = cell.cached_value
                         else:

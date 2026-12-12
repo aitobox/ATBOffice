@@ -303,7 +303,7 @@ def parse_color_element(el: ET.Element | None) -> dict[str, Any] | None:
             if math.isfinite(tint_val) and tint_val != 0.0:
                 spec["tint"] = tint_val
         except ValueError:
-            pass
+            pass  # A malformed tint is ignored, as Excel does.
 
     return spec
 

@@ -221,6 +221,11 @@ def main(argv: list[str] | None = None, exec_app: bool = True) -> int:
         else:
             window = win_mgr.show_start_center()
 
+    if window is None:
+        # The requested file failed to open (the user has already seen why), so fall
+        # back to the Start Center instead of leaving no window at all.
+        window = win_mgr.show_start_center()
+
     app.register_main_window(window)
 
     if diag_opts["replay_action"]:

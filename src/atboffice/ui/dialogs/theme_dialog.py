@@ -24,6 +24,7 @@ from atboffice.core.settings import get_app_settings
 from atboffice.ui.styles.luna_2003 import (
     COLOR_THEME_ITEMS,
     apply_theme_globally,
+    current_ui_colors,
     normalize_color_theme,
     normalize_ui_style,
     read_saved_theme_and_style,
@@ -108,7 +109,8 @@ class ThemeCard(QFrame):
         hdr.setSpacing(4)
         self.lbl_title = QLabel(title, self)
         self.lbl_title.setFont(ui_font_style("headline"))
-        self.lbl_title.setStyleSheet("color: #1D1D1F;")
+        c = current_ui_colors(self)
+        self.lbl_title.setStyleSheet(f"color: {c.text};")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
@@ -123,7 +125,7 @@ class ThemeCard(QFrame):
         self.lbl_desc.setMinimumHeight(62)
         self.lbl_desc.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.lbl_desc.setFont(ui_font_style("subheadline"))
-        self.lbl_desc.setStyleSheet("color: #5A5A60;")
+        self.lbl_desc.setStyleSheet(f"color: {c.muted};")
         layout.addWidget(self.lbl_desc)
         layout.addStretch(1)
 
@@ -135,17 +137,19 @@ class ThemeCard(QFrame):
         self._update_style()
 
     def _update_style(self) -> None:
+        c = current_ui_colors(self)
         if self.is_selected:
             self.setStyleSheet(
-                "ThemeCard { background: #E6F0FA; border: 2px solid #0066CC; border-radius: 8px; }"
+                f"ThemeCard {{ background: {c.selected_bg}; border: 2px solid {c.accent}; "
+                "border-radius: 8px; }"
             )
             self.lbl_badge.setText("✓ " + safe_tr("当前"))
-            self.lbl_badge.setStyleSheet("color: #0066CC; font-weight: bold;")
+            self.lbl_badge.setStyleSheet(f"color: {c.accent}; font-weight: bold;")
         else:
             self.setStyleSheet(
-                "ThemeCard { background: #FFFFFF; border: 1px solid #D8D8DF; "
+                f"ThemeCard {{ background: {c.base}; border: 1px solid {c.border}; "
                 "border-radius: 8px; }"
-                "ThemeCard:hover { border: 1px solid #0066CC; background: #F5F9FF; }"
+                f"ThemeCard:hover {{ border: 1px solid {c.accent}; background: {c.hover_bg}; }}"
             )
             self.lbl_badge.setText("")
 
@@ -572,7 +576,8 @@ class SuiteThemeCard(QFrame):
         hdr.setSpacing(4)
         self.lbl_title = QLabel(title, self)
         self.lbl_title.setFont(ui_font_style("headline"))
-        self.lbl_title.setStyleSheet("color: #1D1D1F;")
+        c = current_ui_colors(self)
+        self.lbl_title.setStyleSheet(f"color: {c.text};")
         hdr.addWidget(self.lbl_title)
 
         hdr.addStretch(1)
@@ -587,7 +592,7 @@ class SuiteThemeCard(QFrame):
         self.lbl_desc.setMinimumHeight(62)
         self.lbl_desc.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.lbl_desc.setFont(ui_font_style("subheadline"))
-        self.lbl_desc.setStyleSheet("color: #5A5A60;")
+        self.lbl_desc.setStyleSheet(f"color: {c.muted};")
         layout.addWidget(self.lbl_desc)
         layout.addStretch(1)
 
@@ -598,18 +603,20 @@ class SuiteThemeCard(QFrame):
         self._update_style()
 
     def _update_style(self) -> None:
+        c = current_ui_colors(self)
         if self.is_selected:
             self.setStyleSheet(
-                "SuiteThemeCard { background: #E6F0FA; border: 2px solid #0066CC; "
+                f"SuiteThemeCard {{ background: {c.selected_bg}; border: 2px solid {c.accent}; "
                 "border-radius: 8px; }"
             )
             self.lbl_badge.setText("✓ " + safe_tr("当前"))
-            self.lbl_badge.setStyleSheet("color: #0066CC; font-weight: bold;")
+            self.lbl_badge.setStyleSheet(f"color: {c.accent}; font-weight: bold;")
         else:
             self.setStyleSheet(
-                "SuiteThemeCard { background: #FFFFFF; border: 1px solid #D8D8DF; "
+                f"SuiteThemeCard {{ background: {c.base}; border: 1px solid {c.border}; "
                 "border-radius: 8px; }"
-                "SuiteThemeCard:hover { border: 1px solid #0066CC; background: #F5F9FF; }"
+                f"SuiteThemeCard:hover {{ border: 1px solid {c.accent}; "
+                f"background: {c.hover_bg}; }}"
             )
             self.lbl_badge.setText("")
 

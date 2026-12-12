@@ -129,7 +129,7 @@ class SpreadsheetView(QWidget):
                 previous.selection_changed.disconnect(self.selection_changed)
                 previous.active_cell_changed.disconnect(self.active_cell_changed)
             except (RuntimeError, TypeError):
-                pass
+                pass  # Never connected, or the sender is already deleted.
         selection.selection_changed.connect(self.selection_changed)
         selection.active_cell_changed.connect(self.active_cell_changed)
         self._forwarded_selection = selection
@@ -188,11 +188,11 @@ class SpreadsheetView(QWidget):
             try:
                 self._workbook.active_sheet_changed.disconnect(self._on_active_sheet_changed)
             except Exception:
-                pass
+                pass  # Never connected, or the sender is already deleted.
             try:
                 self._workbook.sheet_removed.disconnect(self._on_sheet_removed)
             except Exception:
-                pass
+                pass  # Never connected, or the sender is already deleted.
         self._workbook = value
         if hasattr(self, "grid") and self.grid is not None:
             self.grid.workbook = value
@@ -352,7 +352,7 @@ class SpreadsheetView(QWidget):
         try:
             self.editor_controller.cell_committed.disconnect(self._repaint_split)
         except (RuntimeError, TypeError):
-            pass
+            pass  # Never connected, or the sender is already deleted.
         self.split_grid.setParent(None)
         self.split_grid.deleteLater()
         splitter.setParent(None)

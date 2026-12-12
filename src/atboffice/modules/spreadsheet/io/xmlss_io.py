@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import html
+import logging
 import re
 from typing import Any
 
@@ -24,6 +25,8 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 SS_URN = "urn:schemas-microsoft-com:office:spreadsheet"
 
@@ -279,7 +282,7 @@ def read_xmlss(
                             try:
                                 style_dict["font_size"] = int(float(av))
                             except ValueError:
-                                pass
+                                logger.debug("Ignoring malformed font size", exc_info=True)
                 elif prop_tag == "Interior":
                     for ak, av in prop.attrib.items():
                         aln = _local_name(ak)
@@ -308,12 +311,12 @@ def read_xmlss(
                             try:
                                 style_dict["indent"] = int(av)
                             except ValueError:
-                                pass
+                                logger.debug("Ignoring malformed indent", exc_info=True)
                         elif aln == "Rotate":
                             try:
                                 style_dict["text_rotation"] = int(av)
                             except ValueError:
-                                pass
+                                logger.debug("Ignoring malformed text rotation", exc_info=True)
                 elif prop_tag == "Borders":
                     for b_el in prop:
                         if _local_name(b_el.tag) != "Border":
@@ -360,7 +363,7 @@ def read_xmlss(
                     try:
                         active_sheet_index = int(wb_child.text or "0")
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed active sheet index", exc_info=True)
 
     # 3. Parse all Worksheets
     parsed_sheets: list[SheetDataModel] = []
@@ -385,12 +388,12 @@ def read_xmlss(
                         try:
                             sheet.freeze_rows = int(opt.text or "0")
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed frozen row count", exc_info=True)
                     elif opt_tag == "SplitVertical":
                         try:
                             sheet.freeze_cols = int(opt.text or "0")
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed frozen column count", exc_info=True)
 
         table_el = None
         for ws_child in child:
@@ -405,13 +408,13 @@ def read_xmlss(
                 try:
                     sheet.geometry.default_col_width = int(round(float(def_col_w_pt) / 0.75))
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed default column width", exc_info=True)
             def_row_h_pt = _get_attrib(table_el, "DefaultRowHeight")
             if def_row_h_pt:
                 try:
                     sheet.geometry.default_row_height = int(round(float(def_row_h_pt) / 0.75))
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed default row height", exc_info=True)
 
             # Columns
             col_curr = -1
@@ -432,7 +435,7 @@ def read_xmlss(
                         try:
                             span = int(span_attr)
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed column span", exc_info=True)
 
                     w_attr = _get_attrib(t_child, "Width")
                     hidden_attr = _get_attrib(t_child, "Hidden")
@@ -444,7 +447,7 @@ def read_xmlss(
                                     target_col, int(round(float(w_attr) / 0.75))
                                 )
                             except ValueError:
-                                pass
+                                logger.debug("Ignoring malformed column width", exc_info=True)
                         if hidden_attr == "1":
                             sheet.geometry.hidden_cols.add(target_col)
 
@@ -471,7 +474,7 @@ def read_xmlss(
                     try:
                         span = int(span_attr)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed row span", exc_info=True)
 
                 h_attr = _get_attrib(t_child, "Height")
                 hidden_attr = _get_attrib(t_child, "Hidden")
@@ -483,7 +486,7 @@ def read_xmlss(
                                 target_row, int(round(float(h_attr) / 0.75))
                             )
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed row height", exc_info=True)
                     if hidden_attr == "1":
                         sheet.geometry.hidden_rows.add(target_row)
 
@@ -508,7 +511,7 @@ def read_xmlss(
                         try:
                             merge_across = int(ma_attr)
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed MergeAcross", exc_info=True)
 
                     merge_down = 0
                     md_attr = _get_attrib(cell_el, "MergeDown")
@@ -516,7 +519,7 @@ def read_xmlss(
                         try:
                             merge_down = int(md_attr)
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed MergeDown", exc_info=True)
 
                     if merge_across > 0 or merge_down > 0:
                         sheet.add_merge(

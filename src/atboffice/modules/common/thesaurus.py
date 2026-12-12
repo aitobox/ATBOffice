@@ -174,7 +174,7 @@ class ThesaurusEngine:
                         if w:
                             target.add(w)
                 except OSError:
-                    pass
+                    logger.debug("Could not read word list %s", p, exc_info=True)
         self._gb_words = gb
         self._us_words = us
         return gb, us

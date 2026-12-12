@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from typing import Any
 
@@ -39,6 +40,8 @@ from atboffice.modules.presentation.models.text import (
 )
 from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 
 class PptxTextParserMixin:
@@ -115,7 +118,7 @@ class PptxTextParserMixin:
                     try:
                         props["sz"] = round(float(sz) / 100.0, 1)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed font size", exc_info=True)
                 b_val = _get_attr(def_r_pr, "b")
                 if b_val in ("1", "true", "on"):
                     props["b"] = True
@@ -726,7 +729,7 @@ class PptxTextParserMixin:
                         if spc_col_attr:
                             col_gap = emu_to_pt(spc_col_attr, default=0.0)
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed text column count", exc_info=True)
 
             rtl_col_attr = _get_attr(body_pr, "rtlCol")
             if rtl_col_attr in ("1", "true", "True"):
@@ -878,7 +881,7 @@ class PptxTextParserMixin:
                     try:
                         p_def_sz = round(float(sz_attr) / 100.0, 1)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed default font size", exc_info=True)
                 b_attr = _get_attr(p_def_r_pr, "b")
                 if b_attr in ("1", "true", "on"):
                     p_def_b = True
@@ -1031,7 +1034,7 @@ class PptxTextParserMixin:
                 try:
                     size = round(float(sz_val) / 100.0, 1)
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed font size", exc_info=True)
 
             b_val = _get_attr(r_pr, "b")
             bold = b_val in ("1", "true", "on")

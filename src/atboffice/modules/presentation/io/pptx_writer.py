@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import posixpath
 import re
@@ -100,6 +101,8 @@ from atboffice.modules.presentation.smartart.io import (
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, SourcePackage
 from atboffice.vfs.order import enforce_schema_order
+
+logger = logging.getLogger(__name__)
 
 
 class PptxWriter:
@@ -458,7 +461,11 @@ class PptxWriter:
                             try:
                                 raw_media = Path(m_item.media_path).read_bytes()
                             except OSError:
-                                pass
+                                logger.warning(
+                                    "Could not read media %s; it is left out of the saved file",
+                                    m_item.media_path,
+                                    exc_info=True,
+                                )
                     if raw_media is None:
                         raw_media = b""
 
@@ -487,7 +494,11 @@ class PptxWriter:
                             try:
                                 raw_poster = Path(target_shape.media).read_bytes()
                             except OSError:
-                                pass
+                                logger.warning(
+                                    "Could not read poster image %s; it is left out of the file",
+                                    target_shape.media,
+                                    exc_info=True,
+                                )
                     if raw_poster is None:
                         # Default minimal 1x1 transparent PNG
                         raw_poster = (
@@ -631,7 +642,11 @@ class PptxWriter:
                 try:
                     raw_bytes = Path(media_key).read_bytes()
                 except OSError:
-                    pass
+                    logger.warning(
+                        "Could not read media %s; it is left out of the saved file",
+                        media_key,
+                        exc_info=True,
+                    )
             if raw_bytes is None:
                 raw_bytes = b""
 

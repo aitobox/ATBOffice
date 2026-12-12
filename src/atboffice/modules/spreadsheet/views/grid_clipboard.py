@@ -209,7 +209,7 @@ class GridClipboardMixin:
                             else:
                                 val = int(cell_str)
                         except ValueError:
-                            pass
+                            pass  # Not a number: the pasted text is kept as text.
                         self.model.set_cell_value(ar + dr, ac + dc, val)
         self._recalculate_workbook()
         self._commit_undo(before_state, action="paste")
@@ -284,7 +284,7 @@ class GridClipboardMixin:
                         else:
                             val = int(cell_str)
                     except ValueError:
-                        pass
+                        pass  # Not a number: the pasted text is kept as text.
                     cells[(dr, dc)] = CellData(value=val)
             h = len(rows)
             w = max((len(r.split("\t")) for r in rows), default=1)

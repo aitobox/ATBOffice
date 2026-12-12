@@ -461,7 +461,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
                             for j in range(k_int + 1, 9):
                                 c[j] = None
                     except (ValueError, TypeError):
-                        pass
+                        pass  # Non-numeric keys are not cache slots.
 
         lv_def = num_level_def(doc, num.id, lvl)
 

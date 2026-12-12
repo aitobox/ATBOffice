@@ -453,7 +453,7 @@ def apply_field_formatting(value: Any, fmt_switches: list[str]) -> str:
                     cents = int(round((n - w) * 100))
                     s = f"{_cardinal_text(w).lower()} and {cents:02d}/100"
             except (ValueError, TypeError):
-                pass
+                pass  # Not a number: the switch does not apply.
     return s
 
 

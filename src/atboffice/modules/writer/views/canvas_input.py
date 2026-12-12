@@ -982,6 +982,11 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if event.key() == Qt.Key.Key_Escape and self.format_painter_props is not None:
+            self.stop_format_painter()
+            event.accept()
+            return
+
         if (
             event.key() == Qt.Key.Key_Escape
             and self.controller.selection.is_collapsed
