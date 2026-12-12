@@ -143,6 +143,7 @@ class LecternWindow(BaseOfficeWindow):
         self.attach_undo_history()
         self.bind_undo_service()
 
+        self._purge_plaintext_option_passwords()
         self.set_modified(False)
         self._setup_status_bar_view_buttons()
         self.menu_bar.retranslate_ui()
@@ -2528,10 +2529,32 @@ class LecternWindow(BaseOfficeWindow):
                 ws.set_current_slide_index(first_new_idx)
             ws.content_edited.emit("photo_album")
 
+    def _purge_plaintext_option_passwords(self) -> None:
+        """Drop passwords that older versions saved in plaintext with the Lectern options."""
+        from atboffice.core.settings import AppSettings
+        from atboffice.modules.presentation.dialogs.options_dialog import (
+            strip_password_options,
+        )
+
+        settings = AppSettings.get_instance()
+        saved = settings.get_value("lectern/options", None)
+        if isinstance(saved, dict):
+            clean = strip_password_options(saved)
+            if clean != saved:
+                settings.set_value("lectern/options", clean)
+        pres = getattr(self.presentation_view, "presentation", None)
+        props = getattr(pres, "props", None)
+        if isinstance(props, dict) and isinstance(props.get("options"), dict):
+            props["options"] = strip_password_options(props["options"])
+
     def open_options_dialog(self) -> None:
         from atboffice.core.settings import AppSettings
         from atboffice.modules.presentation.dialogs import LecternOptionsDialog
+        from atboffice.modules.presentation.dialogs.options_dialog import (
+            strip_password_options,
+        )
 
+        self._purge_plaintext_option_passwords()
         pres = getattr(self.presentation_view, "presentation", None)
         settings = AppSettings.get_instance()
         saved = settings.get_value("lectern/options", None)
@@ -2542,8 +2565,9 @@ class LecternWindow(BaseOfficeWindow):
             initial.update(self._lectern_options)
 
         dlg = LecternOptionsDialog(options=initial, parent=self)
+        dlg.security_options_requested.connect(self.show_security_options)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            opts = dlg.get_options()
+            opts = strip_password_options(dlg.get_options())
             self._lectern_options = opts
             settings.set_value("lectern/options", opts)
             if pres is not None:

@@ -27848,6 +27848,11 @@
       "quire/js/panes.js:525"
     ]
   },
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/options_dialog.py"
+    ]
+  },
   "Passwords do not match": {
     "where": [
       "src/atboffice/ui/dialogs/in_app_save_as_dialog.py:205"

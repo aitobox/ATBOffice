@@ -4935,6 +4935,7 @@
   "Password to open:": "Mot de passe pour la lecture :",
   "Password to unprotect sheet:": "Mot de passe pour ôter la protection de la feuille :",
   "Password:": "Mot de passe :",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "Les mots de passe ne sont pas enregistrés avec ces options. Lors de l'enregistrement, le document est chiffré avec le mot de passe défini dans Options de sécurité.",
   "Passwords do not match": "Les mots de passe ne correspondent pas",
   "Paste": "Coller",
   "Paste &Link": "Coller avec &liaison",

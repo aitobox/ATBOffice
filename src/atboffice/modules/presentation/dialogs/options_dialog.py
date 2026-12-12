@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -23,9 +25,20 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 
+#: Option keys that earlier versions stored in plaintext. They must never be persisted.
+PASSWORD_OPTION_KEYS: tuple[str, ...] = ("pw_open", "pw_modify")
+
+
+def strip_password_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``options`` without any password entries."""
+    return {k: v for k, v in options.items() if k not in PASSWORD_OPTION_KEYS}
+
 
 class LecternOptionsDialog(QDialog):
     """Lectern Tools -> Options dialog configuring application and document preferences."""
+
+    #: The Security tab asks the window to run the real save-with-password flow.
+    security_options_requested = Signal()
 
     def __init__(
         self,
@@ -33,7 +46,7 @@ class LecternOptionsDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.options: dict[str, Any] = dict(options or {})
+        self.options: dict[str, Any] = strip_password_options(dict(options or {}))
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -205,22 +218,15 @@ class LecternOptionsDialog(QDialog):
 
         self.grp_security = QGroupBox(safe_tr("此文档的文件加密设置"), tab)
         sec_layout = QVBoxLayout(self.grp_security)
-
-        r_open = QHBoxLayout()
-        self.lbl_pw_open = QLabel(safe_tr("打开文件时的密码(&O):"), tab)
-        self.edit_pw_open = QLineEdit(tab)
-        self.edit_pw_open.setEchoMode(QLineEdit.EchoMode.Password)
-        r_open.addWidget(self.lbl_pw_open)
-        r_open.addWidget(self.edit_pw_open)
-        sec_layout.addLayout(r_open)
-
-        r_mod = QHBoxLayout()
-        self.lbl_pw_modify = QLabel(safe_tr("修改文件时的密码(&M):"), tab)
-        self.edit_pw_modify = QLineEdit(tab)
-        self.edit_pw_modify.setEchoMode(QLineEdit.EchoMode.Password)
-        r_mod.addWidget(self.lbl_pw_modify)
-        r_mod.addWidget(self.edit_pw_modify)
-        sec_layout.addLayout(r_mod)
+        self.lbl_security_hint = QLabel(
+            safe_tr("密码不会保存在选项中。保存时，文档会使用“安全选项”中设置的密码加密。"),
+            tab,
+        )
+        self.lbl_security_hint.setWordWrap(True)
+        sec_layout.addWidget(self.lbl_security_hint)
+        self.btn_security_options = QPushButton(safe_tr("安全选项(&S)..."), tab)
+        self.btn_security_options.clicked.connect(self.security_options_requested.emit)
+        sec_layout.addWidget(self.btn_security_options)
 
         layout.addWidget(self.grp_security)
         layout.addStretch()
@@ -253,9 +259,6 @@ class LecternOptionsDialog(QDialog):
         self.chk_ignore_uppercase.setChecked(bool(o.get("ignore_uppercase", True)))
         self.chk_ignore_numbers.setChecked(bool(o.get("ignore_numbers", False)))
 
-        self.edit_pw_open.setText(str(o.get("pw_open", "")))
-        self.edit_pw_modify.setText(str(o.get("pw_modify", "")))
-
     def _on_accept(self) -> None:
         self.options = self.get_options()
         self.accept()
@@ -282,13 +285,11 @@ class LecternOptionsDialog(QDialog):
             "check_spelling": self.chk_check_spelling.isChecked(),
             "ignore_uppercase": self.chk_ignore_uppercase.isChecked(),
             "ignore_numbers": self.chk_ignore_numbers.isChecked(),
-            "pw_open": self.edit_pw_open.text(),
-            "pw_modify": self.edit_pw_modify.text(),
         }
 
     def set_options(self, opts: dict[str, Any]) -> None:
         """Set new option preferences and update controls."""
-        self.options = dict(opts)
+        self.options = strip_password_options(dict(opts))
         self._load_options()
 
     def retranslate_ui(self) -> None:
@@ -309,5 +310,7 @@ class LecternOptionsDialog(QDialog):
         self.lbl_max_undos.setText(safe_tr("最大撤消次数(&U):"))
         self.grp_spelling.setTitle(safe_tr("拼写"))
         self.grp_security.setTitle(safe_tr("此文档的文件加密设置"))
-        self.lbl_pw_open.setText(safe_tr("打开文件时的密码(&O):"))
-        self.lbl_pw_modify.setText(safe_tr("修改文件时的密码(&M):"))
+        self.lbl_security_hint.setText(
+            safe_tr("密码不会保存在选项中。保存时，文档会使用“安全选项”中设置的密码加密。")
+        )
+        self.btn_security_options.setText(safe_tr("安全选项(&S)..."))

@@ -4935,6 +4935,7 @@
   "Password to open:": "Kennwort zum Öffnen:",
   "Password to unprotect sheet:": "Kennwort zum Aufheben des Blattschutzes:",
   "Password:": "Kennwort:",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "Kennwörter werden nicht mit diesen Optionen gespeichert. Beim Speichern wird das Dokument mit dem unter Sicherheitsoptionen festgelegten Kennwort verschlüsselt.",
   "Passwords do not match": "Kennwörter stimmen nicht überein",
   "Paste": "Einfügen",
   "Paste &Link": "&Verknüpfen",

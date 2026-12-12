@@ -3112,6 +3112,7 @@
   "密码(&P):": "&Password:",
   "密码(&P)：": "&Password:",
   "密码(可选)(&P):": "&Password (optional):",
+  "密码不会保存在选项中。保存时，文档会使用“安全选项”中设置的密码加密。": "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.",
   "密码不匹配": "Passwords do not match",
   "密码不正确。": "The password is incorrect.",
   "密码不正确。{0} 无法打开文档。": "The password is incorrect. {0} cannot open the document.",

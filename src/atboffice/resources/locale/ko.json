@@ -4935,6 +4935,7 @@
   "Password to open:": "열기 암호:",
   "Password to unprotect sheet:": "시트 보호 해제 암호:",
   "Password:": "암호:",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "암호는 이 옵션에 저장되지 않습니다. 저장할 때 보안 옵션에서 설정한 암호로 문서가 암호화됩니다.",
   "Passwords do not match": "암호가 일치하지 않습니다",
   "Paste": "붙여넣기",
   "Paste &Link": "연결하여 붙여넣기(&L)",

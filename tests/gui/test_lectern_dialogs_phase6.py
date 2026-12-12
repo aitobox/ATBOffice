@@ -330,7 +330,7 @@ class TestLecternOptionsDialog:
         assert dlg.chk_startup_pane.isChecked() is False
         assert dlg.edit_user_name.text() == "Test User"
         assert dlg.spin_max_undos.value() == 50
-        assert dlg.edit_pw_open.text() == "secret123"
+        assert "pw_open" not in dlg.get_options()
 
         # Modify values
         dlg.chk_startup_pane.setChecked(True)

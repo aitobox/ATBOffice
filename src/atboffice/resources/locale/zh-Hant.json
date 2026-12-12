@@ -4935,6 +4935,7 @@
   "Password to open:": "開啟檔案的密碼：",
   "Password to unprotect sheet:": "取消工作表保護的密碼：",
   "Password:": "密碼：",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "密碼不會儲存在選項中。儲存時，文件會使用「安全性選項」中設定的密碼加密。",
   "Passwords do not match": "密碼不相符",
   "Paste": "貼上",
   "Paste &Link": "貼上連結(&L)",

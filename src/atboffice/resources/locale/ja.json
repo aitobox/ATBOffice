@@ -4935,6 +4935,7 @@
   "Password to open:": "読み取りパスワード:",
   "Password to unprotect sheet:": "シートの保護を解除するためのパスワード:",
   "Password:": "パスワード:",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "パスワードはこのオプションには保存されません。保存時に、[セキュリティ オプション] で設定したパスワードで文書が暗号化されます。",
   "Passwords do not match": "パスワードが一致しません",
   "Paste": "貼り付け",
   "Paste &Link": "リンク貼り付け(&L)",

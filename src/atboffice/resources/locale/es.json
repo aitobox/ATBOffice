@@ -3967,6 +3967,7 @@
   "Password to open:": "Password to open:",
   "Password to unprotect sheet:": "Password to unprotect sheet:",
   "Password:": "Password:",
+  "Passwords are not stored with these options. When you save, the document is encrypted with the password set in Security Options.": "Las contraseñas no se guardan con estas opciones. Al guardar, el documento se cifra con la contraseña establecida en Opciones de seguridad.",
   "Paste": "Pegar",
   "Paste &Link": "Paste Link",
   "Paste &List": "Paste List",
