@@ -165,23 +165,95 @@ def inline_boxes(page: Any, geometry: Any = None, hf_kind: str | None = None) ->
     return out
 
 
+def _lines_contain(lines: Any, left: float, top: float, pt: QPointF) -> bool:
+    for line in lines:
+        width = float(getattr(line, "width", 0.0) or 0.0)
+        if width <= 0.0:
+            continue
+        x0 = left + line.indent_left
+        y0 = top + line.top
+        if x0 <= pt.x() <= x0 + width and y0 <= pt.y() <= y0 + max(1.0, line.height):
+            return True
+    return False
+
+
+def text_at(page: Any, pt: QPointF, hf_kind: str | None = None) -> bool:
+    """True when ``pt`` lies on a laid-out line of text of the body (or edited header/footer)."""
+    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+
+    def scan(fragments: Any, left: float, top: float) -> bool:
+        for frag in fragments:
+            if frag.table_layout is not None:
+                tl = frag.table_layout
+                for _p, playout, p_top, inner_x in iter_table_paragraphs(
+                    tl, left + tl.x, top + frag.top
+                ):
+                    if _lines_contain(playout.lines, inner_x, p_top, pt):
+                        return True
+                continue
+            if frag.paragraph is not None and _lines_contain(frag.lines, left, top + frag.top, pt):
+                return True
+        return False
+
+    if hf_kind is not None:
+        hf = _story_area(page, hf_kind)
+        return hf is not None and scan(hf.fragments, page.body_left, hf.y)
+    for reg in getattr(page, "regions", ()):
+        for col in reg.columns:
+            if scan(col.fragments, page.body_left + col.left, page.body_top + col.top):
+                return True
+    return False
+
+
 def float_at(
-    page: Any, pt: QPointF, geometry: Any = None, hf_kind: str | None = None
+    page: Any,
+    pt: QPointF,
+    geometry: Any = None,
+    hf_kind: str | None = None,
+    click_through_text: bool = False,
 ) -> Any | None:
     """The top-most float box (else inline object box) on ``page`` containing ``pt``.
 
     With ``hf_kind`` only the objects of the header or footer being edited are hit,
-    as in Word; otherwise only those of the body.
+    as in Word; otherwise only those of the body. With ``click_through_text`` a
+    behind-text object (a watermark or background) is not hit where text covers it,
+    so a click there places the caret (#565).
     """
     boxes = floating_boxes(page, hf_kind)
+    over_text: bool | None = None
     # Foreground boxes paint last, so they are hit first; behind-text boxes come after.
     for fb in sorted(boxes, key=lambda b: (not b.behind, b.z_index), reverse=True):
         if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
+            if fb.behind and click_through_text:
+                if over_text is None:
+                    over_text = text_at(page, pt, hf_kind)
+                if over_text:
+                    continue
             return fb
     for fb in inline_boxes(page, geometry, hf_kind):
         if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
             return fb
     return None
+
+
+def anchor_paragraph(page: Any, y: float) -> Any | None:
+    """The body paragraph starting on ``page`` nearest above ``y`` (else the first one).
+
+    A float dropped on another page is anchored there, so it stays on that page (#565).
+    """
+    best: Any = None
+    first: Any = None
+    for reg in getattr(page, "regions", ()):
+        for col in reg.columns:
+            for frag in col.fragments:
+                if frag.paragraph is None or frag.line_start_idx != 0:
+                    continue
+                top = page.body_top + col.top + frag.top
+                if first is None:
+                    first = frag.paragraph
+                if top <= y:
+                    best = frag.paragraph
+    return best if best is not None else first
 
 
 def can_edit_text(item: Any) -> bool:
@@ -288,6 +360,8 @@ def apply_drag(drag: FloatDrag, end: QPointF, lock_aspect: bool = False) -> bool
         return False
     item = drag.item
     if drag.handle is None:
+        if getattr(item, "float_pr", None) is None:
+            return False  # inline objects move in the text, not by offsets (#565)
         apply_move(item, drag.box[0], drag.box[1], dx, dy)
     elif drag.handle == "rot":
         x, y, w, h = drag.box
