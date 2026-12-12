@@ -957,13 +957,20 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.dialogs.columns_dialog import ColumnsDialog
 
         canvas = self.writer_view.canvas_view
-        sect = canvas.doc.sect
+        sect = doc_actions.caret_section(canvas)
         dlg = ColumnsDialog(
             parent=self, cols=sect.cols, page_width=sect.pg_w, margins=(sect.ml, sect.mr)
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             cols = dlg.get_columns()
-            self._apply_dialog(lambda: setattr(canvas.doc.sect, "cols", copy.deepcopy(cols)))
+            apply_to = dlg.combo_apply.currentData() or doc_actions.APPLY_TO_SECTION
+
+            def apply() -> None:
+                # A new section for columns starts on the same page, as in Word.
+                for target in doc_actions.target_sections(canvas, apply_to, "continuous"):
+                    target.cols = copy.deepcopy(cols)
+
+            self._apply_dialog(apply)
         return dlg
 
     def open_insert_table_dialog(self) -> Any:

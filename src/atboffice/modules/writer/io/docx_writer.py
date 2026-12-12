@@ -190,6 +190,81 @@ def _clean_hex(color_val: str | None) -> str | None:
     return color_val.lstrip("#").upper()
 
 
+# CT_Settings child order (ECMA-376 Part 1, 17.15.1.78), up to the elements written here.
+_SETTINGS_ORDER = (
+    "writeProtection",
+    "view",
+    "zoom",
+    "removePersonalInformation",
+    "removeDateAndTime",
+    "doNotDisplayPageBoundaries",
+    "displayBackgroundShape",
+    "printPostScriptOverText",
+    "printFractionalCharacterWidth",
+    "printFormsData",
+    "embedTrueTypeFonts",
+    "embedSystemFonts",
+    "saveSubsetFonts",
+    "saveFormsData",
+    "mirrorMargins",
+    "alignBordersAndEdges",
+    "bordersDoNotSurroundHeader",
+    "bordersDoNotSurroundFooter",
+    "gutterAtTop",
+    "hideSpellingErrors",
+    "hideGrammaticalErrors",
+    "activeWritingStyle",
+    "proofState",
+    "formsDesign",
+    "attachedTemplate",
+    "linkStyles",
+    "stylePaneFormatFilter",
+    "stylePaneSortMethod",
+    "documentType",
+    "mailMerge",
+    "revisionView",
+    "trackRevisions",
+    "doNotTrackMoves",
+    "doNotTrackFormatting",
+    "documentProtection",
+    "autoFormatOverride",
+    "styleLockTheme",
+    "styleLockQFSet",
+    "defaultTabStop",
+    "autoHyphenation",
+    "consecutiveHyphenLimit",
+    "hyphenationZone",
+    "doNotHyphenateCaps",
+    "showEnvelope",
+    "summaryLength",
+    "clickAndTypeStyle",
+    "defaultTableStyle",
+    "evenAndOddHeaders",
+)
+# Page Setup toggles kept in settings.xml (#579).
+_ON_OFF_SETTINGS = ("mirrorMargins", "gutterAtTop", "evenAndOddHeaders")
+
+
+def _set_on_off_setting(root: ET.Element, name: str, on: bool) -> None:
+    """Add or remove an ST_OnOff settings element, keeping CT_Settings order."""
+    existing = root.find(_w(name))
+    if not on:
+        if existing is not None:
+            root.remove(existing)
+        return
+    if existing is not None:
+        existing.attrib.pop(_w("val"), None)
+        return
+    rank = _SETTINGS_ORDER.index(name)
+    el = ET.Element(_w(name))
+    for i, child in enumerate(root):
+        local = ET.QName(child).localname if isinstance(child.tag, str) else ""
+        if local not in _SETTINGS_ORDER[: rank + 1]:
+            root.insert(i, el)
+            return
+    root.append(el)
+
+
 class DocxWriter:
     """Serializes Quire Document into ECMA-376 compliant DOCX or DOCM packages."""
 
@@ -1827,6 +1902,9 @@ class DocxWriter:
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
+        for name in _ON_OFF_SETTINGS:
+            if name in settings:
+                _set_on_off_setting(root, name, bool(settings[name]))
         if settings.get("autoHyphenation"):
             if root.find(_w("autoHyphenation")) is None:
                 ET.SubElement(root, _w("autoHyphenation"))

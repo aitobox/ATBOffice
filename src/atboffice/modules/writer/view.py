@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Signal
@@ -289,8 +290,10 @@ class WriterView(QWidget):
         from PySide6.QtWidgets import QDialog
 
         from atboffice.modules.writer.dialogs.page_setup import PageSetupDialog
+        from atboffice.modules.writer.views import doc_actions
 
-        sect = self.h_ruler._active_sect or self.canvas_view.doc.sect
+        canvas = self.canvas_view
+        sect = doc_actions.caret_section(canvas)
         if not sect:
             return
 
@@ -309,26 +312,35 @@ class WriterView(QWidget):
             "ftr",
             "v_align",
         )
-        old_state = {k: getattr(sect, k) for k in fields}
-        dlg = PageSetupDialog(props=sect, parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            updated = dlg.get_properties()
-            new_state = {k: getattr(updated, k) for k in fields}
-            for k, val in new_state.items():
-                setattr(sect, k, val)
-            if self.canvas_view and new_state != old_state:
-                self.canvas_view.push_undo_command(
-                    {
-                        "type": "section_margins",
-                        "sect": sect,
-                        "before": old_state,
-                        "after": new_state,
-                    }
-                )
-                self._last_ruler_key = None
-                self.canvas_view.controller.repaginate_and_refresh()
-                self.h_ruler.update_geometry_from_canvas()
-                self.v_ruler.update_geometry_from_canvas()
+        dlg = PageSetupDialog(props=sect, parent=self, settings=canvas.doc.settings)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        updated = dlg.get_properties()
+        new_state = {k: getattr(updated, k) for k in fields}
+        # The dialog's values go to every target section; the start type only if changed,
+        # so applying to the whole document keeps each section break's own type.
+        payload = {k: v for k, v in new_state.items() if k != "sect_type" or v != sect.sect_type}
+        doc_settings = dlg.get_document_settings()
+        apply_to = dlg.get_apply_to()
+
+        def apply() -> bool:
+            settings = canvas.doc.settings
+            if "mirror" in settings and doc_settings["mirrorMargins"] != bool(settings["mirror"]):
+                settings.pop("mirror")
+            for key, val in doc_settings.items():
+                if bool(settings.get(key, False)) != val:
+                    settings[key] = val
+            new_start = payload.get("sect_type", "nextPage")
+            for target in doc_actions.target_sections(canvas, apply_to, new_start):
+                for k, v in payload.items():
+                    setattr(target, k, copy.deepcopy(v))
+            return True
+
+        canvas.run_undoable(apply)
+        self._last_ruler_key = None
+        canvas.controller.repaginate_and_refresh()
+        self.h_ruler.update_geometry_from_canvas()
+        self.v_ruler.update_geometry_from_canvas()
 
     def undo(self) -> bool:
         """Undo last action in canvas view."""

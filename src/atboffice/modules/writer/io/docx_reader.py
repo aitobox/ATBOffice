@@ -1002,7 +1002,7 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
 
 
 # settings.xml elements whose w:val is an ST_OnOff toggle.
-_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
+_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins", "gutterAtTop"})
 
 
 def _parse_hyper_instr(instr: str) -> dict[str, Any] | None:

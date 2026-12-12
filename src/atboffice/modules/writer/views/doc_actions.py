@@ -1541,9 +1541,71 @@ def _neighbour_numbers(ctx: dict[str, Any], direction: str) -> list[float]:
 # ---------------------------------------------------------------------------
 
 
+APPLY_TO_SECTION, APPLY_TO_WHOLE, APPLY_TO_FORWARD = "section", "all", "forward"
+
+
+def _caret_block_index(canvas: Any) -> int | None:
+    """Index in the body of the top-level block holding the caret (None outside the body)."""
+    from atboffice.modules.writer.models.document import info
+
+    doc = canvas.doc
+    p = current_paragraph(canvas)
+    inf = info(doc, p.id) if p is not None else None
+    if not inf or inf["story"] is not doc.main:
+        return None
+    parents = inf.get("parents") or []
+    top = parents[0]["tbl"] if parents else p
+    return next((i for i, b in enumerate(doc.main.blocks) if b is top), None)
+
+
+def caret_section(canvas: Any) -> Any:
+    """The SectionProperties governing the caret (the final section outside the body)."""
+    from atboffice.modules.writer.models.document import sections
+
+    i = _caret_block_index(canvas)
+    if i is None:
+        return canvas.doc.sect
+    return next(s["sect"] for s in sections(canvas.doc) if i < s["to"] or s["end_para"] is None)
+
+
+def target_sections(canvas: Any, apply_to: str, new_start: str = "nextPage") -> list[Any]:
+    """The sections a Page Setup / Columns change applies to (Word's "Apply to").
+
+    ``forward`` starts a new section at the caret's paragraph (``new_start`` is how it
+    begins) unless the caret is already at the start of its section.
+    """
+    from atboffice.modules.writer.models.document import sections
+
+    doc = canvas.doc
+    secs = sections(doc)
+    if apply_to == APPLY_TO_WHOLE:
+        return [s["sect"] for s in secs]
+    i = _caret_block_index(canvas)
+    if i is None:
+        return [doc.sect] if apply_to == APPLY_TO_SECTION else [secs[-1]["sect"]]
+    idx = next(k for k, s in enumerate(secs) if i < s["to"] or s["end_para"] is None)
+    if apply_to == APPLY_TO_SECTION:
+        return [secs[idx]["sect"]]
+    cur = secs[idx]["sect"]
+    if i > secs[idx]["from"]:
+        prev = doc.main.blocks[i - 1]
+        if not isinstance(prev, Paragraph) or prev.sect is not None:
+            prev = Paragraph()
+            doc.main.blocks.insert(i, prev)
+            doc._idx_dirty = True
+        # The part before the caret keeps the old settings and start; the caret's part
+        # becomes a new section beginning at the caret.
+        prev.sect = copy.deepcopy(cur)
+        cur.sect_type = new_start
+    return [s["sect"] for s in secs[idx:]]
+
+
 def set_columns(canvas: Any, preset: int | str) -> None:
-    """Format → Columns presets: 1, 2 or 3 equal columns, or two unequal ``left``/``right``."""
-    sect = canvas.doc.sect
+    """Format → Columns presets: 1, 2 or 3 equal columns, or two unequal ``left``/``right``.
+
+    Applies to the caret's section, as Word's toolbar button does.
+    """
+    sect = caret_section(canvas)
     cols = sect.cols
     cols.space = cols.space or 36.0
     if preset in ("left", "right"):
