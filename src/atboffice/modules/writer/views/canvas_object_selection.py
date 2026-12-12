@@ -201,6 +201,61 @@ class CanvasObjectSelectionMixin:
         self._select_many(hits)
         return True
 
+    # ------------------------------------------------------------ AutoShape drawing
+    def start_shape_tool(self, kind: str | None) -> None:
+        """Draw the next AutoShape by click-drag (``None`` cancels), as in Word (#569)."""
+        self.shape_tool = kind or None
+        self._shape_draw = None
+        if self.shape_tool is not None:
+            if getattr(self, "_table_tool", None) is not None:
+                self.set_table_tool(None)
+            self.set_object_select_mode(False)
+            self.select_float(None, None)
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.viewport().unsetCursor()
+        self.viewport().update()
+
+    def _shape_tool_press(self, page_idx: int, pt: QPointF) -> bool:
+        if self.shape_tool is None:
+            return False
+        self._shape_draw = (page_idx, QPointF(pt), QPointF(pt))
+        self.setFocus()
+        return True
+
+    def _shape_tool_move(self, page_idx: int, pt: QPointF) -> bool:
+        if self._shape_draw is None:
+            return False
+        src_page, start, _cur = self._shape_draw
+        self._shape_draw = (src_page, start, self._page_point(src_page, page_idx, pt))
+        self.viewport().update()
+        return True
+
+    def _shape_tool_release(self, page_idx: int, pt: QPointF) -> bool:
+        if self._shape_draw is None:
+            return False
+        self._shape_tool_move(page_idx, pt)
+        src_page, start, cur = self._shape_draw
+        kind = self.shape_tool or "rect"
+        self._shape_draw = None
+        self.start_shape_tool(None)
+        band = QRectF(start, cur).normalized()
+        if band.width() < 3.0 and band.height() < 3.0:
+            # A click without a drag places a default-size shape at that point.
+            is_line = kind in ("line", "connector")
+            width, height = (144.0, 2.0) if is_line else (72.0, 72.0)
+            band = QRectF(start.x(), start.y(), width, height)
+        self.insert_shape(
+            kind, page_idx=src_page, rect=(band.x(), band.y(), band.width(), band.height())
+        )
+        return True
+
+    def shape_draw_rect(self) -> tuple[int, QRectF] | None:
+        """The page and rubber band of the AutoShape being drawn, for painting."""
+        if self._shape_draw is None:
+            return None
+        return self._shape_draw[0], QRectF(self._shape_draw[1], self._shape_draw[2]).normalized()
+
     # ------------------------------------------------------------ keyboard
     def _object_selection_key(self, event: QKeyEvent) -> bool | None:
         """Keys that act on the object selection; None when the key is not one of them."""

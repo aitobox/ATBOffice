@@ -299,6 +299,9 @@ class CanvasInputMixin:
             if handle_table_tool_press(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if event.button() == Qt.MouseButton.LeftButton and self.shape_tool is not None:
+            self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._hit_test_table_divider(pos_pt)
             if hit is not None:
@@ -363,6 +366,8 @@ class CanvasInputMixin:
             if handle_table_tool_move(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if self._shape_tool_move(*self.viewport_to_doc_coords(pos_pt)):
+            return
         if self._resizing_table:
             self._resize_guide_pos = pos_pt
             self.viewport().update()
@@ -428,6 +433,10 @@ class CanvasInputMixin:
             if handle_table_tool_release(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if event.button() == Qt.MouseButton.LeftButton and self._shape_tool_release(
+            *self.viewport_to_doc_coords(pos_pt)
+        ):
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             if self._resizing_table and self._resize_info:
                 info_ = self._resize_info
@@ -1184,6 +1193,11 @@ class CanvasInputMixin:
             return
         if event.key() == Qt.Key.Key_F9 and event.modifiers() == Qt.KeyboardModifier.NoModifier:
             self.update_fields()  # Update Field (#519)
+            event.accept()
+            return
+
+        if event.key() == Qt.Key.Key_Escape and self.shape_tool is not None:
+            self.start_shape_tool(None)
             event.accept()
             return
 

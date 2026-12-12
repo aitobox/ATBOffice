@@ -148,6 +148,8 @@ class WriterCanvasView(
         self._marquee: tuple[int, QPointF, QPointF] | None = None
         self._nudge_burst: int = 0
         self._nudge_last: float = 0.0
+        self.shape_tool: str | None = None  # AutoShape drawn by the next click-drag (#569)
+        self._shape_draw: tuple[int, QPointF, QPointF] | None = None
         self._float_drag: Any = None
         self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
         self.reading_pages: int = 2  # Reading Layout: one or two pages side by side

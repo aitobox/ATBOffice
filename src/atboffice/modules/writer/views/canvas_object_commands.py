@@ -22,6 +22,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapDist,
     WrapMode,
     WrapSide,
+    crop_object,
 )
 
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
@@ -628,13 +629,31 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
             value = settings.get(key)
             if value is None:
                 continue
-            offset, rel = value
-            changed = abs(float(offset) - pos.offset) > 0.05 or (rel and rel != pos.rel)
+            offset, rel, align = (tuple(value) + (None,))[:3]
+            if align:  # an aligned position ignores the offset
+                pos.align = str(align)
+                pos.rel = str(rel or pos.rel)
+                pos.percent = None
+                continue
+            changed = (
+                abs(float(offset) - pos.offset) > 0.05
+                or bool(rel and rel != pos.rel)
+                or pos.align is not None
+            )
             if changed:  # an explicit position replaces alignment / percentage placement
                 pos.offset = round(float(offset), 2)
                 pos.rel = str(rel or pos.rel)
                 pos.align = None
                 pos.percent = None
+
+    if "alt_text" in settings and hasattr(target, "alt_text"):
+        target.alt_text = str(settings["alt_text"] or "")
+    crop = settings.get("crop")
+    if crop is not None and getattr(target, "crop", None) is not None:
+        crop_object(target, *(float(v) for v in crop))
+    for key in ("brightness", "contrast"):
+        if key in settings and hasattr(target, key):
+            setattr(target, key, max(-1.0, min(1.0, round(float(settings[key]), 4))))
 
     if settings.get("line_visible"):
         line = _ensure_line(target)

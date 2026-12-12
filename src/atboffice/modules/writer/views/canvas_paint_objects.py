@@ -836,6 +836,11 @@ class CanvasObjectPaintMixin:
                 dashed=True,
                 angle=angle,
             )
+        drawing = self.shape_draw_rect()
+        if drawing is not None and drawing[0] == p_idx:
+            r = drawing[1]
+            box = (r.x(), r.y(), r.width(), r.height())
+            float_edit.paint_selection(painter, page_rect, self.pt_to_px, box, dashed=True)
         marquee = self._marquee
         if marquee is not None and marquee[0] == p_idx:
             float_edit.paint_marquee(

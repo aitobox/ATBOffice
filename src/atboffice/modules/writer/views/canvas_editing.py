@@ -9,6 +9,8 @@ import copy
 from collections.abc import Callable
 from typing import Any
 
+from PySide6.QtGui import QColor
+
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
@@ -856,10 +858,44 @@ class CanvasEditingMixin:
         "textbox": "rect",
     }
 
+    def default_shape_colors(self, textbox: bool = False) -> tuple[str, str]:
+        """(fill, line) of a new shape, from the document theme's accent colour (#569).
+
+        A shape gets a light tint of Accent 1 with an Accent 1 shade outline, as in
+        Word; a text box gets the theme's light background with that outline.
+        """
+        from atboffice.modules.writer.io.docx_shapes import load_theme_colors
+
+        theme = {**load_theme_colors(None), **(getattr(self.doc, "theme_colors", None) or {})}
+        accent = QColor(theme.get("accent1", "#4F81BD"))
+        if not accent.isValid():
+            accent = QColor("#4F81BD")
+        line = accent.darker(133).name().upper()
+        if textbox:
+            return str(theme.get("lt1", "#FFFFFF")).upper(), line
+        h, s, lightness, _a = accent.getHslF()
+        fill = QColor.fromHslF(max(0.0, h), s, lightness + (1.0 - lightness) * 0.8)
+        return fill.name().upper(), line
+
     @_undoable("插入图形")
-    def insert_shape(self, shape_type: str = "rect") -> ShapeItem | None:
-        """Insert a floating DrawingML shape or text box anchored at the caret paragraph."""
+    def insert_shape(
+        self,
+        shape_type: str = "rect",
+        page_idx: int | None = None,
+        rect: tuple[float, float, float, float] | None = None,
+    ) -> ShapeItem | None:
+        """Insert a floating DrawingML shape or text box.
+
+        Without ``rect`` it is anchored at the caret paragraph at a default size; with
+        ``rect`` (page points on ``page_idx``, from a click-drag) it takes that spot and
+        size and is anchored to the paragraph there (#569).
+        """
+        from atboffice.modules.writer.views import float_edit
+
         p = self.controller._paragraph_by_id(self.controller.pos.para_id)
+        pages = self.pagination.pages if getattr(self, "pagination", None) else []
+        if rect is not None and page_idx is not None and 0 <= page_idx < len(pages):
+            p = float_edit.anchor_paragraph(pages[page_idx], rect[1]) or p
         if p is None:
             if not self.doc.main.blocks:
                 return None
@@ -871,17 +907,21 @@ class CanvasEditingMixin:
         is_textbox = shape_type == "textbox"
         width = 144.0
         height = 2.0 if is_line else 72.0
+        pos_h = PositionH(rel="margin", offset=72.0)
+        pos_v = PositionV(rel="paragraph", offset=12.0)
+        if rect is not None:
+            x, y, w, h = rect
+            width, height = max(2.0, round(w, 2)), max(2.0, round(h, 2))
+            pos_h = PositionH(rel="page", offset=round(x, 2))
+            pos_v = PositionV(rel="page", offset=round(y, 2))
         story = (
             Story(blocks=[Paragraph(runs=[TextItem(text=safe_tr("文本框"))])])
             if is_textbox
             else None
         )
-        fill = (
-            DmlFill(kind="none")
-            if is_line
-            else DmlFill(kind="solid", color="#FFFFFF" if is_textbox else "#D9E2F3")
-        )
-        line = DmlLine(visible=True, color="#2F5597", width=1.25)
+        fill_color, line_color = self.default_shape_colors(textbox=is_textbox)
+        fill = DmlFill(kind="none") if is_line else DmlFill(kind="solid", color=fill_color)
+        line = DmlLine(visible=True, color=line_color, width=1.25)
         all_runs = [
             r for story_obj in all_stories(self.doc) for para in story_obj.paras for r in para.runs
         ]
@@ -893,8 +933,8 @@ class CanvasEditingMixin:
             height=height,
             float_pr=FloatProperties(
                 wrap=WrapMode.IN_FRONT,
-                pos_h=PositionH(rel="margin", offset=72.0),
-                pos_v=PositionV(rel="paragraph", offset=12.0),
+                pos_h=pos_h,
+                pos_v=pos_v,
                 z_index=max(
                     (getattr(getattr(r, "float_pr", None), "z_index", 0) for r in all_runs),
                     default=0,
@@ -908,15 +948,15 @@ class CanvasEditingMixin:
         )
         p.runs.append(item)
         self._on_formatting_applied()
-        page_idx = 0
-        if getattr(self, "pagination", None) and self.pagination.pages:
-            from atboffice.modules.writer.views import float_edit
-
-            for idx, page in enumerate(self.pagination.pages):
-                if float_edit.box_for_item(page, item) is not None:
-                    page_idx = idx
+        sel_page = 0
+        if pages:
+            order = [page_idx] if page_idx is not None else []
+            order += [i for i in range(len(self.pagination.pages)) if i not in order]
+            for idx in order:
+                if float_edit.box_for_item(self.pagination.pages[idx], item) is not None:
+                    sel_page = idx
                     break
-        self.select_float(page_idx, item)
+        self.select_float(sel_page, item)
         return item
 
     @_undoable_document("调整对象叠放次序")

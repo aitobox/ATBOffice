@@ -621,19 +621,20 @@ class QuireWindow(BaseOfficeWindow):
                     parent=self,
                 )
             self.action_registry.set_handler(aid, handler)
-        self.action_registry.set_handler("as_lines", lambda: self.insert_shape("line"))
-        self.action_registry.set_handler("as_connectors", lambda: self.insert_shape("connector"))
-        self.action_registry.set_handler("as_basic", lambda: self.insert_shape("basic"))
-        self.action_registry.set_handler("as_arrows", lambda: self.insert_shape("arrow"))
-        self.action_registry.set_handler("as_flowchart", lambda: self.insert_shape("flowchart"))
-        self.action_registry.set_handler("as_stars", lambda: self.insert_shape("star"))
-        self.action_registry.set_handler("as_callouts", lambda: self.insert_shape("callout"))
-        self.action_registry.set_handler("drawLine", lambda: self.insert_shape("line"))
-        self.action_registry.set_handler("drawArrow", lambda: self.insert_shape("arrow"))
-        self.action_registry.set_handler("drawRect", lambda: self.insert_shape("rect"))
-        self.action_registry.set_handler("drawOval", lambda: self.insert_shape("oval"))
-        self.action_registry.set_handler("textBox", lambda: self.insert_shape("textbox"))
-        self.action_registry.set_handler("insert_shape", lambda: self.insert_shape("rect"))
+        # AutoShapes are drawn by click-drag on the page, as in Word (#569).
+        self.action_registry.set_handler("as_lines", lambda: self.draw_shape("line"))
+        self.action_registry.set_handler("as_connectors", lambda: self.draw_shape("connector"))
+        self.action_registry.set_handler("as_basic", lambda: self.draw_shape("basic"))
+        self.action_registry.set_handler("as_arrows", lambda: self.draw_shape("arrow"))
+        self.action_registry.set_handler("as_flowchart", lambda: self.draw_shape("flowchart"))
+        self.action_registry.set_handler("as_stars", lambda: self.draw_shape("star"))
+        self.action_registry.set_handler("as_callouts", lambda: self.draw_shape("callout"))
+        self.action_registry.set_handler("drawLine", lambda: self.draw_shape("line"))
+        self.action_registry.set_handler("drawArrow", lambda: self.draw_shape("arrow"))
+        self.action_registry.set_handler("drawRect", lambda: self.draw_shape("rect"))
+        self.action_registry.set_handler("drawOval", lambda: self.draw_shape("oval"))
+        self.action_registry.set_handler("textBox", lambda: self.draw_shape("textbox"))
+        self.action_registry.set_handler("insert_shape", lambda: self.draw_shape("rect"))
         self.action_registry.set_handler("insertClipArt", self.open_clipart_dialog)
 
         # Missing Quire dialog clusters (Phase 6)
@@ -2382,6 +2383,11 @@ class QuireWindow(BaseOfficeWindow):
         if hasattr(canvas, "rotate_selected_object"):
             canvas.rotate_selected_object(angle)
         self.show_status_message(safe_tr("旋转对象: {0}°", angle))
+
+    def draw_shape(self, shape_type: str) -> None:
+        """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...)."""
+        self.writer_view.canvas_view.start_shape_tool(shape_type)
+        self.show_status_message(safe_tr("在页面上拖动以绘制图形，按 Esc 取消"))
 
     def insert_shape(self, shape_type: str) -> None:
         """Insert or activate shape drawing mode ('line', 'basic', 'arrow', etc.)."""

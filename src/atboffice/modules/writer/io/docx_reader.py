@@ -1265,6 +1265,7 @@ class DocxReader:
         except Exception:
             data = None
         self.theme_colors = load_theme_colors(data)
+        self.doc.theme_colors = dict(self.theme_colors)
         self.theme_fmt = load_theme_fmt(data)
         ea_lang = bidi_lang = ""
         self._settings_root = None
