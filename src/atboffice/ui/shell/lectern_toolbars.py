@@ -319,9 +319,11 @@ class LecternToolBarCluster:
 
         spec = ActionSpec(
             id=aid,
-            label=safe_tr(label),
+            # Source (zh-CN) text: the registry translates it now and on every language
+            # switch (ActionRegistry.retranslate_ui).
+            label=label,
             icon=resolved_icon,
-            tip=safe_tr(tip) if tip else "",
+            tip=tip or "",
             shortcut=shortcut,
             checkable=checkable,
             checked=checked,
@@ -1030,7 +1032,7 @@ class LecternToolBarCluster:
         self._reg_act(
             aid="draw_menu",
             label="绘图(&R)",
-            tip=safe_tr("绘图菜单"),
+            tip="绘图菜单",
             is_drop=True,
         )
         draw_menu.setProperty("drop_aid", "draw_menu")

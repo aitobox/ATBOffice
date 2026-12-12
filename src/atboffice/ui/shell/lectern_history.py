@@ -34,10 +34,11 @@ from atboffice.core.undo import AppliedCommand, UndoService
 logger = logging.getLogger(__name__)
 
 #: Edit kinds whose consecutive steps merge (typing in a pane).
-_MERGEABLE_KINDS = {"notes": 0x4C45_0001, "outline": 0x4C45_0002}
+_MERGEABLE_KINDS = {"notes": 0x4C45_0001, "outline": 0x4C45_0002, "nudge": 0x4C45_0003}
 
 _KIND_LABELS = {
     "canvas": "编辑",
+    "nudge": "微移对象",
     "notes": "键入备注",
     "outline": "编辑大纲",
     "move_slide": "移动幻灯片",
@@ -78,6 +79,7 @@ class PresentationHistory(QObject):
         self._kind: str | None = None
         self._restoring = False
         self._flush_timer: QTimer | None = None
+        self._undo_limit: int | None = None
         self.reset()
 
     # -- state -----------------------------------------------------------------
@@ -107,6 +109,15 @@ class PresentationHistory(QObject):
         self._pending = False
         self._label = self._kind = None
         self.service.clear()
+        if self._undo_limit is not None:
+            self.service.stack.setUndoLimit(self._undo_limit)
+
+    def set_undo_limit(self, limit: int) -> None:
+        """Keep at most ``limit`` steps. Qt fixes a stack's limit once it has steps, so a
+        new limit applies now when the history is empty, else from the next history."""
+        self._undo_limit = max(0, int(limit))
+        if self.service.stack.count() == 0:
+            self.service.stack.setUndoLimit(self._undo_limit)
 
     # -- recording -------------------------------------------------------------
 

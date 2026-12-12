@@ -2063,7 +2063,86 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 self.set_underline()
                 return
 
+        # 5. Tools > Options > Edit: smart quotes, AutoCorrect and sentence capitals.
+        typed = event.text()
+        plain_char = (
+            len(typed) == 1
+            and typed.isprintable()
+            and not modifiers
+            & (
+                Qt.KeyboardModifier.ControlModifier
+                | Qt.KeyboardModifier.AltModifier
+                | Qt.KeyboardModifier.MetaModifier
+            )
+        )
+        if plain_char and self._type_smart_quote(typed):
+            event.accept()
+            return
         super().keyPressEvent(event)
+        if plain_char:
+            self._autocorrect_after_typing(typed)
+
+    def _type_smart_quote(self, typed: str) -> bool:
+        """Insert a curly quote for a typed straight quote when Smart quotes is on."""
+        if typed not in "\"'":
+            return False
+        from atboffice.modules.presentation.options import lectern_option
+
+        if not bool(lectern_option("smart_quotes")):
+            return False
+        cursor = self.textCursor()
+        before = cursor.block().text()[: cursor.positionInBlock()]
+        prev = before[-1] if before else ""
+        if typed == '"':
+            quote = "“" if not prev or prev in " \t([{—–/-" else "”"
+        else:
+            quote = "‘" if not prev or prev in " \t([{—–/-" else "’"
+        cursor.insertText(quote)
+        self.setTextCursor(cursor)
+        return True
+
+    def _autocorrect_after_typing(self, typed: str) -> None:
+        """Apply AutoCorrect replacements and sentence capitals after a typed character."""
+        from atboffice.modules.presentation.options import lectern_options
+
+        opts = lectern_options()
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            return
+        block = cursor.block()
+        before = block.text()[: cursor.positionInBlock()]
+        if bool(opts["autocorrect"]):
+            from atboffice.modules.writer.autocorrect import AutoCorrectEngine
+
+            engine = AutoCorrectEngine()
+            # Lectern's own option decides; the Quire-wide switches do not apply here.
+            engine.is_enabled = lambda _key, default=True: True  # type: ignore[method-assign]
+            hit = engine.process_typing(before, typed)
+            if hit is not None:
+                start, end, replacement = hit
+                fix = QTextCursor(block)
+                fix.setPosition(block.position() + start)
+                fix.setPosition(block.position() + end, QTextCursor.MoveMode.KeepAnchor)
+                fix.insertText(replacement)
+                before = block.text()[: self.textCursor().positionInBlock()]
+        if bool(opts["cap_sentence"]) and typed in " .!?":
+            self._capitalize_sentence_start(block, before)
+
+    @staticmethod
+    def _capitalize_sentence_start(block: Any, before: str) -> None:
+        """Capitalize the word just finished when it starts a sentence."""
+        import re
+
+        m = re.search(r"([A-Za-z][\w']*)\W$", before)
+        if m is None or not m.group(1)[0].islower():
+            return
+        lead = before[: m.start(1)].rstrip()
+        if lead and lead[-1] not in ".!?":
+            return
+        fix = QTextCursor(block)
+        fix.setPosition(block.position() + m.start(1))
+        fix.setPosition(block.position() + m.start(1) + 1, QTextCursor.MoveMode.KeepAnchor)
+        fix.insertText(m.group(1)[0].upper())
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """Auto-commit when losing focus."""

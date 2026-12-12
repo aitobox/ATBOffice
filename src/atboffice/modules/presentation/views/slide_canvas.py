@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from atboffice.core.fault_guard import guard_qt_event, is_alive
+from atboffice.core.fault_guard import guard_qt_event, is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.models.comment import Comment
 from atboffice.modules.presentation.models.placeholder_resolver import (
@@ -75,6 +75,8 @@ class SlideScene(QGraphicsScene):
     toolChanged = Signal(object)
     #: The slide's shapes were edited on the canvas (moved, resized, deleted...).
     contentEdited = Signal()
+    #: Selected shapes were moved with the arrow keys (consecutive nudges are one undo step).
+    nudged = Signal()
 
     def __init__(
         self,
@@ -114,6 +116,12 @@ class SlideScene(QGraphicsScene):
         self.show_placeholder_prompts: bool = show_placeholder_prompts
         self.export_mode: bool = export_mode
         self.show_grid: bool = False
+        # Model state of the slide's shapes when last loaded or reported as edited, so a
+        # geometryChanged that really changed the model is reported exactly once.
+        self._press_fingerprint: dict[str, tuple[Any, ...]] | None = None
+        self._model_fingerprint: dict[str, tuple[Any, ...]] = {}
+        self._model_check_pending = False
+        self.contentEdited.connect(self.remember_model_state)
 
         self._update_scene_rect()
         self.load_slide(self.slide)
@@ -274,7 +282,54 @@ class SlideScene(QGraphicsScene):
                 self._comment_items.append(marker)
         finally:
             self._is_loading_slide = False
+        # A press whose release never reached the scene must not silence later edits.
+        self._press_fingerprint = None
+        self.remember_model_state()
         self.selectionChanged.emit()
+
+    def addItem(self, item: Any) -> None:  # noqa: N802 - Qt override
+        super().addItem(item)
+        if isinstance(item, ShapeGraphicsItem):
+            item.geometryChanged.connect(self._on_item_geometry_changed)
+
+    def remember_model_state(self) -> None:
+        """Take the current shapes as the unedited state (after a load or a reported edit)."""
+        self._model_fingerprint = self.geometry_fingerprint()
+
+    def _on_item_geometry_changed(self) -> None:
+        # Mouse drags are reported once on release; loads change nothing the person did.
+        if self._is_loading_slide or self._press_fingerprint is not None:
+            return
+        if not self._model_check_pending:
+            self._model_check_pending = True
+            safe_single_shot(0, self, self._report_model_change)
+
+    def _report_model_change(self) -> None:
+        self._model_check_pending = False
+        if self._is_loading_slide or self._press_fingerprint is not None:
+            return
+        if self.geometry_fingerprint() != self._model_fingerprint:
+            self.contentEdited.emit()
+
+    def cycle_selection(self, step: int) -> bool:
+        """Select the next (step > 0) or previous selectable shape, wrapping around."""
+        items = [
+            it
+            for sh in self.slide.shapes
+            if (it := self._items_by_id.get(sh.id)) is not None
+            and bool(it.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        ]
+        if not items:
+            return False
+        selected = [it for it in items if it.isSelected()]
+        if selected:
+            pos = items.index(selected[-1 if step > 0 else 0]) + (1 if step > 0 else -1)
+        else:
+            pos = 0 if step > 0 else len(items) - 1
+        target = items[pos % len(items)]
+        self.clearSelection()
+        target.setSelected(True)
+        return True
 
     def _on_comment_marker_clicked(self, marker: CommentMarkerItem) -> None:
         self.commentClicked.emit(marker.comment)
@@ -674,12 +729,8 @@ class SlideScene(QGraphicsScene):
     # Mouse events & Smart Guide magnetic snapping
     # ------------------------------------------------------------------
     def geometry_fingerprint(self) -> dict[str, tuple[Any, ...]]:
-        """Position, size, rotation and adjustments of every shape on the slide."""
-        out: dict[str, tuple[Any, ...]] = {}
-        for sid, item in self._items_by_id.items():
-            m = item.model
-            out[sid] = (m.x, m.y, m.w, m.h, getattr(m, "rot", None), repr(getattr(m, "adj", None)))
-        return out
+        """The full model state (geometry, crop, flips, text, chart data...) of every shape."""
+        return {sid: (repr(item.model),) for sid, item in self._items_by_id.items()}
 
     @guard_qt_event("lectern_scene", "mouse_press")
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -1598,13 +1649,18 @@ class SlideCanvasView(QGraphicsView):
                 self._scene.set_drawing_tool(None)
                 event.accept()
                 return
+            if self._scene is not None and self._scene.selectedItems():
+                self._scene.clearSelection()
+                event.accept()
+                return
         ctrl_held = bool(
             event.modifiers()
             & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
         )
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
-            self._scene.delete_selected()
-            self._scene.contentEdited.emit()
+            if self._scene.selected_shape_items():
+                self._scene.delete_selected()
+                self._scene.contentEdited.emit()
             event.accept()
             return
         elif event.key() == Qt.Key.Key_G and ctrl_held:
@@ -1627,13 +1683,15 @@ class SlideCanvasView(QGraphicsView):
             elif event.key() == Qt.Key.Key_Down:
                 dy = step
 
-            for it in self._scene.selected_shape_items():
+            selected = self._scene.selected_shape_items()
+            for it in selected:
                 it.setPos(it.pos().x() + dx, it.pos().y() + dy)
                 it.model.x = round(it.pos().x(), 2)
                 it.model.y = round(it.pos().y(), 2)
             self._scene.update()
-            if self._scene.selected_shape_items():
-                self._scene.contentEdited.emit()
+            if selected:
+                self._scene.remember_model_state()
+                self._scene.nudged.emit()
             event.accept()
             return
 
@@ -1665,6 +1723,17 @@ class SlideCanvasView(QGraphicsView):
                     return
 
         super().keyPressEvent(event)
+
+    def focusNextPrevChild(self, next: bool) -> bool:  # noqa: A002, N802 - Qt override
+        """Tab / Shift+Tab cycle through the shapes on the slide instead of leaving it."""
+        scene = self._scene
+        if (
+            scene is not None
+            and not scene.has_active_text_editing()
+            and scene.cycle_selection(1 if next else -1)
+        ):
+            return True
+        return super().focusNextPrevChild(next)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
