@@ -626,8 +626,8 @@ class WriterView(QWidget):
         dlg.exec()
         return dlg
 
-    def open_mail_merge_wizard(self) -> None:
-        """Open the Word 2003 classic Mail Merge Wizard."""
+    def open_mail_merge_wizard(self, step: int = 1) -> None:
+        """Open the Word 2003 classic Mail Merge Wizard at ``step`` (1-6)."""
         from atboffice.modules.writer.dialogs.mailmerge_wizard import MailMergeWizardDialog
 
         self.canvas_view.doc.mailmerge_engine = self.mailmerge_engine
@@ -637,6 +637,8 @@ class WriterView(QWidget):
             writer_view=self,
             parent=self,
         )
+        dlg.current_step = max(1, min(6, int(step)))
+        dlg._update_step_ui()
         dlg.exec()
 
     def insert_merge_field(self) -> None:

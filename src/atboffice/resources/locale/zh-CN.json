@@ -7114,6 +7114,7 @@
   "This is a TrueType font. The same font will be used on both your printer and your screen.": "这是 TrueType 字体。打印机和屏幕将使用相同的字体。",
   "This is a TrueType font. This font will be used on both printer and screen.": "这是 TrueType 字体。打印机和屏幕均使用此字体。",
   "This is an older binary PowerPoint 97–2003 file (.ppt) with a .pptx name. Save it as .pptx in PowerPoint, Keynote, Google Slides or LibreOffice first.": "这是旧版二进制 PowerPoint 97–2003 文件 (.ppt)，只是使用了 .pptx 文件名。请先在 PowerPoint、Keynote、Google Slides 或 LibreOffice 中将其保存为 .pptx。",
+  "This is the first section; there is no previous section to link to.": "这是第一节，没有可链接的前一节",
   "This link goes to:": "此链接指向：",
   "This modification is not allowed because the selection is locked.": "所选内容已锁定，不允许进行此修改。",
   "This operation requires the merged cells to be identically sized.": "此操作要求合并单元格都具有相同大小。",

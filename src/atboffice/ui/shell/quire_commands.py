@@ -264,6 +264,14 @@ class QuireToolbarCommands:
         self.canvas.enter_header_footer_mode(self.hf_kind, page_idx)
 
     def _hf_append(self, items: list[Any]) -> None:
+        """Insert header/footer items at the caret in the story being edited (Q41).
+
+        Outside header/footer editing they go to the end of the default header/footer.
+        """
+        if self.canvas.hf_edit_kind is not None:
+            self._apply(lambda: doc_actions.insert_items(self.canvas, items))
+            return
+
         def mutate() -> None:
             story = doc_actions._hf_story(self.canvas.doc, self.hf_kind)
             assert story is not None
@@ -296,15 +304,18 @@ class QuireToolbarCommands:
         self._hf_append(self._field("NUMPAGES", str(pages)))
 
     def hf_date(self) -> None:
-        self._hf_append(self._field("DATE", doc_actions._format_date("M/d/yyyy")))
+        pic = doc_actions.locale_date_picture("date")
+        self._hf_append(self._field("DATE", doc_actions._format_date(pic), f'DATE \\@ "{pic}"'))
 
     def hf_time(self) -> None:
-        self._hf_append(self._field("TIME", doc_actions._format_date("h:mm am/pm")))
+        pic = doc_actions.locale_date_picture("time")
+        self._hf_append(self._field("TIME", doc_actions._format_date(pic), f'TIME \\@ "{pic}"'))
 
     def hf_autotext(self, entry: str) -> None:
         page = self._field("PAGE", "1")
         pages = self._field("NUMPAGES", str(len(self.canvas.pagination.pages or []) or 1))
-        date = self._field("DATE", doc_actions._format_date("M/d/yyyy"))
+        pic = doc_actions.locale_date_picture("date")
+        date = self._field("DATE", doc_actions._format_date(pic), f'DATE \\@ "{pic}"')
         author = str(self.canvas.doc.props.get("creator", "")) or safe_tr("作者")
         items: list[Any]
         if entry == "page":
@@ -342,7 +353,11 @@ class QuireToolbarCommands:
         sect_list = [s["sect"] for s in sections(canvas.doc)]
         idx = next((i for i, s in enumerate(sect_list) if s is sect), 0)
         if idx == 0:
-            self._status(safe_tr("文档只有一节，没有其他页眉或页脚"))
+            self._status(
+                safe_tr("文档只有一节，没有其他页眉或页脚")
+                if len(sect_list) == 1
+                else safe_tr("这是第一节，没有可链接的前一节")
+            )
             return
         kind = self.hf_kind
         hf = page.header if kind == "hdr" else page.footer
@@ -572,12 +587,17 @@ class QuireToolbarCommands:
         if merged is None:
             self._status(safe_tr("请先打开邮件合并数据源"))
             return False
-        original = self.canvas.doc
-        self.canvas.set_document(merged)
+        # Print the merged letters from a separate canvas: the document, its undo
+        # history and the caret stay as they are, even when printing is cancelled (Q42).
+        from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+
+        print_canvas = WriterCanvasView(doc=merged)
+        self.window._print_canvas = print_canvas
         try:
             self.window.print_document()
         finally:
-            self.canvas.set_document(original)
+            self.window._print_canvas = None
+            print_canvas.deleteLater()
         return True
 
     def on_record_combo(self, text: str) -> None:

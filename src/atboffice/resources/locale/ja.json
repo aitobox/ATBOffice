@@ -7114,6 +7114,7 @@
   "This is a TrueType font. The same font will be used on both your printer and your screen.": "TrueType フォントです。プリンタと画面で同じフォントが使用されます。",
   "This is a TrueType font. This font will be used on both printer and screen.": "TrueType フォントです。印刷と画面表示の両方で使用されます。",
   "This is an older binary PowerPoint 97–2003 file (.ppt) with a .pptx name. Save it as .pptx in PowerPoint, Keynote, Google Slides or LibreOffice first.": "これは、名前が .pptx になっている以前のバイナリ形式 (PowerPoint 97–2003、.ppt) のファイルです。先に PowerPoint、Keynote、Google スライド、LibreOffice のいずれかで .pptx として保存してください。",
+  "This is the first section; there is no previous section to link to.": "これは最初のセクションです。リンクできる前のセクションはありません。",
   "This link goes to:": "このリンクの移動先：",
   "This modification is not allowed because the selection is locked.": "選択範囲はロックされているため、この変更は許可されていません。",
   "This operation requires the merged cells to be identically sized.": "この操作には、同じサイズの結合セルが必要です。",

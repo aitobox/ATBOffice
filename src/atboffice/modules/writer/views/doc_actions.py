@@ -320,6 +320,22 @@ def _format_date(fmt: str, when: _dt.datetime | None = None) -> str:
     return re.sub(pattern, lambda m: mapping[m.group(0)], fmt)
 
 
+def locale_date_picture(kind: str = "date") -> str:
+    """A Word date/time picture in the UI language's short format (``yyyy/M/d``, ``M/d/yyyy``)."""
+    from PySide6.QtCore import QLocale
+
+    from atboffice.core.i18n import get_i18n_manager
+
+    loc = QLocale(get_i18n_manager().current_locale.replace("-", "_"))
+    if kind == "time":
+        fmt = loc.timeFormat(QLocale.FormatType.ShortFormat).replace(" t", "")
+        # Qt writes AM/PM as "AP"/"A" (or lower case); Word pictures use "AM/PM".
+        return re.sub(r"[Aa][Pp]?", lambda m: "AM/PM" if m[0][0].isupper() else "am/pm", fmt)
+    fmt = loc.dateFormat(QLocale.FormatType.ShortFormat)
+    # Show the full year, as Word's default date fields do.
+    return fmt if "yyyy" in fmt else fmt.replace("yy", "yyyy")
+
+
 def insert_date_time(canvas: Any, fmt_text: str, update_automatically: bool) -> None:
     """Insert → Date and Time. ``fmt_text`` is the chosen sample shown in the dialog."""
     if update_automatically:
@@ -334,8 +350,8 @@ def insert_field_from_dialog(canvas: Any, data: dict[str, str]) -> None:
         return
     name = (data.get("name") or code.split()[0]).upper()
     results = {
-        "DATE": _format_date("M/d/yyyy"),
-        "TIME": _format_date("h:mm am/pm"),
+        "DATE": _format_date(locale_date_picture("date")),
+        "TIME": _format_date(locale_date_picture("time")),
         "PAGE": "1",
         "NUMPAGES": "1",
         "AUTHOR": str(canvas.doc.props.get("creator", "")),

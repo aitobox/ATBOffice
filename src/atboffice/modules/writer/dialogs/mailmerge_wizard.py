@@ -752,9 +752,10 @@ class MailMergeWizardDialog(QDialog):
 
     def _do_insert_field(self, field_name: str) -> None:
         para, offset = self._get_active_paragraph_and_offset()
-        self.engine.insert_field(para, offset=offset, field_name=field_name)
-        if self.writer_view:
-            self.writer_view.canvas_view.update()
+        # Undoable and laid out at once, like the address block and greeting line (Q43).
+        self._edit_document(
+            lambda: self.engine.insert_field(para, offset=offset, field_name=field_name)
+        )
 
     def _preview_step(self, delta: int) -> None:
         self.engine.step(self.doc, delta)

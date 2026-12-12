@@ -39836,6 +39836,11 @@
       "lectern/js/pptx-read.js:748"
     ]
   },
+  "This is the first section; there is no previous section to link to.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_commands.py"
+    ]
+  },
   "This link goes to:": {
     "where": [
       "common/ui.js:495"

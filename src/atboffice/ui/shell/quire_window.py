@@ -119,6 +119,7 @@ class QuireWindow(BaseOfficeWindow):
         self.resize(1360, 840)
         self._syncing_toolbars: bool = False
         self._zoom_fit: str | None = None  # "page_width" / "whole_page" while a fit is active
+        self._print_canvas: Any = None  # canvas to print instead of the document's
         self._fitting_zoom = False
 
         # 1. Embed WriterView first so canvas is ready for action registration
@@ -157,6 +158,8 @@ class QuireWindow(BaseOfficeWindow):
         self.nav_dock.visibilityChanged.connect(self._on_nav_dock_visibility_changed)
         self.nav_dock.doc_map_pane.heading_selected.connect(self.writer_view.scroll_to_paragraph)
         self.nav_dock.thumbnails_pane.page_selected.connect(self.writer_view.scroll_to_page)
+        # Document Map and Thumbnails follow New, Open and any document replacement (Q44).
+        self.writer_view.canvas_view.document_replaced.connect(self._on_document_replaced)
 
         # Initialize Floating Full Screen Bar
         self.fullscreen_bar = CloseFullScreenBar(parent=self)
@@ -431,25 +434,16 @@ class QuireWindow(BaseOfficeWindow):
             )
 
         # Mail merge
-        self.action_registry.set_handler("mmMainDoc", self.writer_view.open_mail_merge_wizard)
-        self.action_registry.set_handler("mmOpenSource", self.writer_view.open_mail_merge_wizard)
-        self.action_registry.set_handler("mmRecipients", self.writer_view.open_mail_merge_wizard)
+        # Main document, data source and recipients each open their own step (Q45).
+        self.action_registry.set_handler("mmMainDoc", lambda: self._mail_merge_wizard(1))
+        self.action_registry.set_handler("mmOpenSource", lambda: self._mail_merge_wizard(3))
+        self.action_registry.set_handler("mmRecipients", self._mail_merge_recipients)
         self.action_registry.set_handler("mmAddress", self.writer_view.insert_address_block)
         self.action_registry.set_handler("mmGreeting", self.writer_view.insert_greeting_line)
         self.action_registry.set_handler("mmInsertField", self.writer_view.insert_merge_field)
-        self.action_registry.set_handler("mmViewData", self.writer_view.toggle_mail_merge_preview)
-        self.action_registry.set_handler(
-            "mmFirst", lambda: self.writer_view.step_mail_merge_record(-9999)
-        )
-        self.action_registry.set_handler(
-            "mmPrev", lambda: self.writer_view.step_mail_merge_record(-1)
-        )
-        self.action_registry.set_handler(
-            "mmNext", lambda: self.writer_view.step_mail_merge_record(1)
-        )
-        self.action_registry.set_handler(
-            "mmLast", lambda: self.writer_view.step_mail_merge_record(9999)
-        )
+        self.action_registry.set_handler("mmViewData", self._toggle_mail_merge_preview)
+        for aid, delta in (("mmFirst", -9999), ("mmPrev", -1), ("mmNext", 1), ("mmLast", 9999)):
+            self.action_registry.set_handler(aid, lambda d=delta: self._step_mail_merge(d))
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wa_insert", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
@@ -2356,6 +2350,53 @@ class QuireWindow(BaseOfficeWindow):
     def _on_view_mode_changed(self, mode: ViewMode) -> None:
         self._sync_toolbar_states()
 
+    def _on_document_replaced(self, doc: Any) -> None:
+        self.nav_dock.set_document(doc)
+        if hasattr(self, "search_adapter"):
+            self.search_adapter.doc = doc
+        self._refresh_mm_record_combo()
+
+    # ------------------------------------------------------------------ Mail merge
+    def _mail_merge_wizard(self, step: int) -> None:
+        self.writer_view.open_mail_merge_wizard(step)
+        self._refresh_mm_record_combo()
+
+    def _mail_merge_recipients(self) -> None:
+        """Mail Merge Recipients: the recipient list, or Select Recipients without a source."""
+        if self.writer_view.mailmerge_engine.data_source is None:
+            self._mail_merge_wizard(3)
+            return
+        from atboffice.modules.writer.dialogs.mailmerge_wizard import MailMergeRecipientsDialog
+
+        MailMergeRecipientsDialog(engine=self.writer_view.mailmerge_engine, parent=self).exec()
+        self._refresh_mm_record_combo()
+
+    def _toggle_mail_merge_preview(self) -> bool:
+        res = self.writer_view.toggle_mail_merge_preview()
+        self._refresh_mm_record_combo()
+        return res
+
+    def _step_mail_merge(self, delta: int) -> int:
+        rec = self.writer_view.step_mail_merge_record(delta)
+        self._refresh_mm_record_combo()
+        return rec
+
+    def _refresh_mm_record_combo(self) -> None:
+        """The Mail Merge toolbar's record box lists the records and shows the current one."""
+        tb = getattr(self, "toolbars", {}).get("mailMerge")
+        combo = tb.findChild(QComboBox, "Quire_MMRecordCombo") if tb is not None else None
+        if combo is None:
+            return
+        engine = self.writer_view.mailmerge_engine
+        count = max(1, engine.active_record_count())
+        current = str(min(engine.current_record, count - 1) + 1)
+        blocked = combo.blockSignals(True)
+        if combo.count() != count:
+            combo.clear()
+            combo.addItems([str(n) for n in range(1, count + 1)])
+        combo.setCurrentText(current)
+        combo.blockSignals(blocked)
+
     def _on_nav_dock_visibility_changed(self, visible: bool) -> None:
         self._sync_toolbar_states()
 
@@ -2799,7 +2840,8 @@ class QuireWindow(BaseOfficeWindow):
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""
-        canvas = self.writer_view.canvas_view
+        # Merge to Printer prints a separate canvas, leaving the document untouched (Q42).
+        canvas = self._print_canvas or self.writer_view.canvas_view
         if not canvas.pagination or not canvas.pagination.pages:
             canvas.pagination = paginate_document(canvas.doc)
 
