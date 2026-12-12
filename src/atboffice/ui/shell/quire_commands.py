@@ -11,10 +11,11 @@ ActionRegistry by :func:`bind_quire_toolbar_commands`.
 from __future__ import annotations
 
 import copy
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QComboBox, QFileDialog
+from PySide6.QtWidgets import QComboBox, QFileDialog, QMessageBox
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import (
@@ -32,6 +33,8 @@ from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
+
+logger = logging.getLogger(__name__)
 
 # Object-scoped commands implemented in ``canvas_object_commands`` that are enabled
 # when a floating object is selected on the canvas.
@@ -399,11 +402,30 @@ class QuireToolbarCommands:
             self.window,
             safe_tr("插入图片"),
             "",
-            safe_tr("图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp)"),
+            safe_tr(
+                "图片文件 (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.svg *.emf *.wmf)"
+            ),
         )
         if not path:
             return False
-        return bool(self._apply(lambda: insert_picture_file(self.canvas, Path(path))))
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            logger.warning("Could not read picture %s", path, exc_info=True)
+            QMessageBox.warning(
+                self.window, safe_tr("插入图片"), safe_tr("无法读取图片文件：{0}").format(str(exc))
+            )
+            return False
+        pic = make_picture_item(self.canvas, data, Path(path).name, Path(path).suffix)
+        if pic is None:
+            logger.warning("Picture %s could not be decoded", path)
+            QMessageBox.warning(
+                self.window,
+                safe_tr("插入图片"),
+                safe_tr("无法插入图片“{name}”。").format(name=Path(path).name),
+            )
+            return False
+        return bool(self._apply(lambda: _insert_picture_item(self.canvas, pic)))
 
     # --------------------------------------------------------- Tables and Borders
     def set_border_style(self, aid: str) -> None:
@@ -488,33 +510,29 @@ class QuireToolbarCommands:
 
 
 def make_picture_item(canvas: Any, data: bytes, name: str, ext: str = "png") -> Any | None:
-    """An inline PictureItem for encoded image bytes, scaled to fit the text width.
+    """An inline PictureItem for encoded image bytes, sized like Word does.
 
-    Returns None when ``data`` is not an image Qt can decode.
+    The picture takes its size from its own resolution, then shrinks to fit the
+    column, table cell or text box at the caret and the page body height. It gets
+    a media part name no other picture uses. Returns None when ``data`` is not a
+    picture Quire can decode (raster, EMF, WMF or SVG).
     """
-    from PySide6.QtGui import QImage
-
     from atboffice.modules.writer.models.drawing import PictureItem
+    from atboffice.modules.writer.views import picture_insert
 
-    image = QImage()
-    if not data or not image.loadFromData(data) or image.isNull():
+    decoded = picture_insert.decode_picture(data, ext)
+    if decoded is None:
         return None
-    ext = (ext or "png").lower().lstrip(".")
-    sect = canvas.doc.sect
-    max_w = max(36.0, sect.pg_w - sect.ml - sect.mr)
-    w_pt = image.width() * 0.75
-    h_pt = image.height() * 0.75
-    if w_pt > max_w:
-        h_pt *= max_w / w_pt
-        w_pt = max_w
+    max_w, max_h = picture_insert.insertion_area(canvas)
+    w_pt, h_pt = picture_insert.fit_size(decoded.width_pt, decoded.height_pt, max_w, max_h)
+    part = picture_insert.unique_media_part(canvas, name, decoded.ext)
     stem = Path(name).stem or "picture"
-    part = name if "." in name else f"{stem}.{ext}"
     pic = PictureItem(
         name=name,
         width=w_pt,
         height=h_pt,
-        raw_data={"bytes": data, "ext": ext},
-        image_part=f"media/{part}",
+        raw_data={"bytes": decoded.data, "ext": decoded.ext},
+        image_part=part,
         alt_text=stem,
     )
     pic.natural_width, pic.natural_height = w_pt, h_pt
@@ -526,6 +544,10 @@ def insert_picture_bytes(canvas: Any, data: bytes, name: str, ext: str = "png") 
     pic = make_picture_item(canvas, data, name, ext)
     if pic is None:
         return False
+    return _insert_picture_item(canvas, pic)
+
+
+def _insert_picture_item(canvas: Any, pic: Any) -> bool:
     with canvas.controller.edit_scope("插入图片"):
         doc_actions.insert_items(canvas, [pic])
     canvas.refresh_layout()
@@ -749,6 +771,9 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
                         break
             p_idx, target = floats[next_idx]
             canvas.select_float(p_idx, target)
+            # Select Objects mode: dragging over empty space selects several (#568).
+            if hasattr(canvas, "set_object_select_mode"):
+                canvas.set_object_select_mode(True)
             canvas.viewport().update()
             window.show_status_message(safe_tr("已选择图形对象"))
         else:

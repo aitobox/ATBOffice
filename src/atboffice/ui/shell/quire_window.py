@@ -559,6 +559,55 @@ class QuireWindow(BaseOfficeWindow):
                 lambda: self.align_selected_objects("left"),
             ),
             (
+                "draw_align_center",
+                "水平居中",
+                "将选定对象水平居中对齐",
+                "alignC",
+                lambda: self.align_selected_objects("center"),
+            ),
+            (
+                "draw_align_right",
+                "右对齐",
+                "将选定对象靠右对齐",
+                "alignR",
+                lambda: self.align_selected_objects("right"),
+            ),
+            (
+                "draw_align_top",
+                "顶端对齐",
+                "将选定对象顶端对齐",
+                "alignT",
+                lambda: self.align_selected_objects("top"),
+            ),
+            (
+                "draw_align_middle",
+                "垂直居中",
+                "将选定对象垂直居中对齐",
+                "alignM",
+                lambda: self.align_selected_objects("middle"),
+            ),
+            (
+                "draw_align_bottom",
+                "底端对齐",
+                "将选定对象底端对齐",
+                "alignB",
+                lambda: self.align_selected_objects("bottom"),
+            ),
+            (
+                "draw_distribute_h",
+                "横向分布",
+                "将三个或更多选定对象横向等距分布",
+                "distH",
+                lambda: self.distribute_selected_objects("horizontal"),
+            ),
+            (
+                "draw_distribute_v",
+                "纵向分布",
+                "将三个或更多选定对象纵向等距分布",
+                "distV",
+                lambda: self.distribute_selected_objects("vertical"),
+            ),
+            (
                 "draw_rotate_right",
                 "向右旋转 90°",
                 "将选定对象向右旋转 90°",
@@ -572,19 +621,20 @@ class QuireWindow(BaseOfficeWindow):
                     parent=self,
                 )
             self.action_registry.set_handler(aid, handler)
-        self.action_registry.set_handler("as_lines", lambda: self.insert_shape("line"))
-        self.action_registry.set_handler("as_connectors", lambda: self.insert_shape("connector"))
-        self.action_registry.set_handler("as_basic", lambda: self.insert_shape("basic"))
-        self.action_registry.set_handler("as_arrows", lambda: self.insert_shape("arrow"))
-        self.action_registry.set_handler("as_flowchart", lambda: self.insert_shape("flowchart"))
-        self.action_registry.set_handler("as_stars", lambda: self.insert_shape("star"))
-        self.action_registry.set_handler("as_callouts", lambda: self.insert_shape("callout"))
-        self.action_registry.set_handler("drawLine", lambda: self.insert_shape("line"))
-        self.action_registry.set_handler("drawArrow", lambda: self.insert_shape("arrow"))
-        self.action_registry.set_handler("drawRect", lambda: self.insert_shape("rect"))
-        self.action_registry.set_handler("drawOval", lambda: self.insert_shape("oval"))
-        self.action_registry.set_handler("textBox", lambda: self.insert_shape("textbox"))
-        self.action_registry.set_handler("insert_shape", lambda: self.insert_shape("rect"))
+        # AutoShapes are drawn by click-drag on the page, as in Word (#569).
+        self.action_registry.set_handler("as_lines", lambda: self.draw_shape("line"))
+        self.action_registry.set_handler("as_connectors", lambda: self.draw_shape("connector"))
+        self.action_registry.set_handler("as_basic", lambda: self.draw_shape("basic"))
+        self.action_registry.set_handler("as_arrows", lambda: self.draw_shape("arrow"))
+        self.action_registry.set_handler("as_flowchart", lambda: self.draw_shape("flowchart"))
+        self.action_registry.set_handler("as_stars", lambda: self.draw_shape("star"))
+        self.action_registry.set_handler("as_callouts", lambda: self.draw_shape("callout"))
+        self.action_registry.set_handler("drawLine", lambda: self.draw_shape("line"))
+        self.action_registry.set_handler("drawArrow", lambda: self.draw_shape("arrow"))
+        self.action_registry.set_handler("drawRect", lambda: self.draw_shape("rect"))
+        self.action_registry.set_handler("drawOval", lambda: self.draw_shape("oval"))
+        self.action_registry.set_handler("textBox", lambda: self.draw_shape("textbox"))
+        self.action_registry.set_handler("insert_shape", lambda: self.draw_shape("rect"))
         self.action_registry.set_handler("insertClipArt", self.open_clipart_dialog)
 
         # Missing Quire dialog clusters (Phase 6)
@@ -2098,6 +2148,13 @@ class QuireWindow(BaseOfficeWindow):
                             "draw_nudge_up",
                             "draw_nudge_down",
                             "draw_align_left",
+                            "draw_align_center",
+                            "draw_align_right",
+                            "draw_align_top",
+                            "draw_align_middle",
+                            "draw_align_bottom",
+                            "draw_distribute_h",
+                            "draw_distribute_v",
                             "draw_rotate_right",
                         ),
                     ),
@@ -2312,12 +2369,25 @@ class QuireWindow(BaseOfficeWindow):
             canvas.align_selected_objects(alignment)
         self.show_status_message(safe_tr("对齐对象: {0}", alignment))
 
+    def distribute_selected_objects(self, axis: str) -> None:
+        """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
+        canvas = self.writer_view.canvas_view
+        if canvas.distribute_selected_objects(axis):
+            self.show_status_message(safe_tr("分布对象"))
+        else:
+            self.show_status_message(safe_tr("请选择至少三个浮动对象"))
+
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""
         canvas = self.writer_view.canvas_view
         if hasattr(canvas, "rotate_selected_object"):
             canvas.rotate_selected_object(angle)
         self.show_status_message(safe_tr("旋转对象: {0}°", angle))
+
+    def draw_shape(self, shape_type: str) -> None:
+        """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...)."""
+        self.writer_view.canvas_view.start_shape_tool(shape_type)
+        self.show_status_message(safe_tr("在页面上拖动以绘制图形，按 Esc 取消"))
 
     def insert_shape(self, shape_type: str) -> None:
         """Insert or activate shape drawing mode ('line', 'basic', 'arrow', etc.)."""

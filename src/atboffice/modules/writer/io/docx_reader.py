@@ -1265,6 +1265,7 @@ class DocxReader:
         except Exception:
             data = None
         self.theme_colors = load_theme_colors(data)
+        self.doc.theme_colors = dict(self.theme_colors)
         self.theme_fmt = load_theme_fmt(data)
         ea_lang = bidi_lang = ""
         self._settings_root = None
@@ -3689,6 +3690,7 @@ class DocxReader:
         wrap_mode = WrapMode.SQUARE
         wrap_side = WrapSide.BOTH
         wrap_polygon: list[tuple[float, float]] | None = None
+        effect_extent = WrapDist(top=0.0, bottom=0.0, left=0.0, right=0.0)
 
         a_attrs = _local_attrs(anchor)
         behind = a_attrs.get("behindDoc") == "1"
@@ -3801,6 +3803,14 @@ class DocxReader:
                 wrap_polygon = _parse_wrap_polygon(c)
             elif c_tag == "wrapTopAndBottom":
                 wrap_mode = WrapMode.TOP_BOTTOM
+            elif c_tag == "effectExtent":
+                e_attrs = _local_attrs(c)
+                effect_extent = WrapDist(
+                    top=_emu_to_pt(e_attrs.get("t"), 0.0),
+                    bottom=_emu_to_pt(e_attrs.get("b"), 0.0),
+                    left=_emu_to_pt(e_attrs.get("l"), 0.0),
+                    right=_emu_to_pt(e_attrs.get("r"), 0.0),
+                )
             elif c_tag == "wrapNone":
                 wrap_mode = WrapMode.BEHIND if behind else WrapMode.IN_FRONT
 
@@ -3813,6 +3823,7 @@ class DocxReader:
             z_index=z_index,
             behind=behind,
             wrap_polygon=wrap_polygon,
+            effect_extent=effect_extent,
         )
 
     def _parse_ruby(

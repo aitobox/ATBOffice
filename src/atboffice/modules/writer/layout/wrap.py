@@ -10,6 +10,7 @@ line obstacle avoidance, and story chaining across linked text boxes.
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -45,6 +46,55 @@ class FloatBox:
     lines: list[Any] = field(default_factory=list)
     # Tight / through wrap outline in page points (None: the bounding rectangle).
     polygon: list[tuple[float, float]] | None = None
+    # How far the wrap area reaches beyond the box (left, top, right, bottom): the
+    # effect extent and the bounds of a rotated object (#567).
+    pad: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+
+    def wrap_rect(self) -> tuple[float, float, float, float]:
+        """(left, top, right, bottom) of the area text keeps clear of, before distances."""
+        pl, pt, pr, pb = self.pad
+        return self.x - pl, self.y - pt, self.x + self.w + pr, self.y + self.h + pb
+
+
+def rotation_pad(width: float, height: float, rotation: float) -> tuple[float, float]:
+    """Half the change (horizontal, vertical) of a box's bounds when rotated.
+
+    Negative where the rotated bounds are narrower or shorter than the box, as for
+    a wide picture turned upright.
+    """
+    rot = float(rotation or 0.0) % 360.0
+    if rot == 0.0 or width <= 0 or height <= 0:
+        return 0.0, 0.0
+    rad = math.radians(rot)
+    c, s = abs(math.cos(rad)), abs(math.sin(rad))
+    bw = width * c + height * s
+    bh = width * s + height * c
+    return (bw - width) / 2.0, (bh - height) / 2.0
+
+
+def rotated_size(width: float, height: float, rotation: float) -> tuple[float, float]:
+    """Width and height of the bounds of a ``width`` x ``height`` box rotated by ``rotation``."""
+    px, py = rotation_pad(width, height, rotation)
+    return width + 2 * px, height + 2 * py
+
+
+def wrap_pad(item: Any) -> tuple[float, float, float, float]:
+    """(left, top, right, bottom) reach of the wrap area beyond the object's extent.
+
+    A document from Word carries it as ``wp:effectExtent``, which already covers the
+    rotation, shadows and glow; otherwise it is the change of a rotated object's
+    bounds (negative on the sides where the bounds get narrower).
+    """
+    fp = getattr(item, "float_pr", None)
+    eff = getattr(fp, "effect_extent", None)
+    if eff is not None and any((eff.left, eff.top, eff.right, eff.bottom)):
+        return float(eff.left), float(eff.top), float(eff.right), float(eff.bottom)
+    rx, ry = rotation_pad(
+        float(getattr(item, "width", 0.0) or 0.0),
+        float(getattr(item, "height", 0.0) or 0.0),
+        float(getattr(item, "rotation", 0.0) or 0.0),
+    )
+    return rx, ry, rx, ry
 
 
 def resolve_frame_box(
@@ -150,6 +200,7 @@ def resolve_float_box(
     para_top: float,
     anchor_x: float = 0.0,
     anchor_y: float = 0.0,
+    odd_page: bool = True,
 ) -> FloatBox:
     """Calculate absolute page coordinates for a floating drawing object.
 
@@ -161,6 +212,7 @@ def resolve_float_box(
         para_top: Top y-coordinate of anchor paragraph.
         anchor_x: X-coordinate of inline anchor.
         anchor_y: Y-coordinate of inline anchor.
+        odd_page: The page is odd-numbered, so "inside" is its left side (#567).
 
     Returns:
         FloatBox with resolved x, y, width, height.
@@ -186,6 +238,9 @@ def resolve_float_box(
     elif pos_h.rel == "rightMargin":
         x0 = pw - mr
         aw = mr
+    elif pos_h.rel in ("insideMargin", "outsideMargin"):
+        left_side = (pos_h.rel == "insideMargin") == odd_page
+        x0, aw = (0.0, ml) if left_side else (pw - mr, mr)
     elif pos_h.rel == "character":
         x0 = anchor_x
         aw = 0.0
@@ -193,11 +248,15 @@ def resolve_float_box(
         x0 = cl
         aw = cw
 
-    if pos_h.align == "center":
+    h_align = pos_h.align
+    if h_align in ("inside", "outside"):
+        # Inside is the binding side: left on odd pages, right on even pages.
+        h_align = "left" if (h_align == "inside") == odd_page else "right"
+    if h_align == "center":
         x = x0 + (aw - ow) / 2.0
-    elif pos_h.align in ("right", "outside"):
+    elif h_align == "right":
         x = x0 + aw - ow
-    elif pos_h.align in ("left", "inside"):
+    elif h_align == "left":
         x = x0
     elif pos_h.percent is not None:
         x = x0 + aw * (pos_h.percent / 100.0)
@@ -239,6 +298,9 @@ def resolve_float_box(
     polygon = None
     if f_pr.wrap in (WrapMode.TIGHT, WrapMode.THROUGH) and f_pr.wrap_polygon:
         polygon = [(x + px * ow, y + py * oh) for px, py in f_pr.wrap_polygon]
+        rot = float(getattr(item, "rotation", 0.0) or 0.0) % 360.0
+        if rot:
+            polygon = _rotate_points(polygon, x + ow / 2.0, y + oh / 2.0, rot)
     return FloatBox(
         x=round(x, 2),
         y=round(y, 2),
@@ -251,7 +313,61 @@ def resolve_float_box(
         behind=f_pr.behind or (f_pr.wrap == WrapMode.BEHIND),
         item=item,
         polygon=polygon,
+        pad=wrap_pad(item),
     )
+
+
+def _rotate_points(
+    points: list[tuple[float, float]], cx: float, cy: float, degrees: float
+) -> list[tuple[float, float]]:
+    """Rotate ``points`` clockwise (y grows down) about ``(cx, cy)``, as QPainter.rotate."""
+    rad = math.radians(degrees)
+    c, s = math.cos(rad), math.sin(rad)
+    return [
+        (cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c)
+        for px, py in points
+    ]
+
+
+def _scanline_intervals(pts: list[tuple[float, float]], y: float) -> list[tuple[float, float]]:
+    xs: list[float] = []
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:], strict=False):
+        if (y1 <= y < y2) or (y2 <= y < y1):
+            xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+    xs.sort()
+    return [(xs[i], xs[i + 1]) for i in range(0, len(xs) - 1, 2)]
+
+
+def polygon_intervals(
+    polygon: list[tuple[float, float]], top: float, bottom: float
+) -> list[tuple[float, float]]:
+    """Horizontal runs covered by ``polygon`` within ``top..bottom``, merged and sorted.
+
+    Unlike :func:`polygon_span` this keeps gaps, so text wrapped *through* an object
+    can enter its open, concave areas.
+    """
+    pts = list(polygon)
+    if len(pts) < 3:
+        return []
+    if pts[0] != pts[-1]:
+        pts.append(pts[0])
+    eps = 1e-6
+    ys = {top + eps, bottom - eps, (top + bottom) / 2.0}
+    for _x, py in pts:
+        if top < py < bottom:
+            ys.update((py - eps, py + eps))
+    runs: list[tuple[float, float]] = []
+    for y in ys:
+        # Sampling just inside the band leaves sub-micro-point noise; round it away.
+        runs.extend((round(a, 4), round(b, 4)) for a, b in _scanline_intervals(pts, y))
+    runs.sort()
+    merged: list[tuple[float, float]] = []
+    for a, b in runs:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def polygon_span(
@@ -275,6 +391,21 @@ def polygon_span(
     if not xs:
         return None
     return min(xs), max(xs)
+
+
+def _cut_segments(
+    segments: list[tuple[float, float]], obs_l: float, obs_r: float, min_width: float
+) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for s_start, s_end in segments:
+        if obs_r <= s_start or obs_l >= s_end:
+            out.append((s_start, s_end))
+            continue
+        if s_start < obs_l and obs_l - s_start >= min_width:
+            out.append((s_start, obs_l))
+        if obs_r < s_end and s_end - obs_r >= min_width:
+            out.append((obs_r, s_end))
+    return out
 
 
 def calculate_line_segments(
@@ -306,8 +437,9 @@ def calculate_line_segments(
         if fb.wrap_mode in (WrapMode.BEHIND, WrapMode.IN_FRONT, WrapMode.INLINE):
             continue
 
-        obs_t = fb.y - fb.dist.top
-        obs_b = fb.y + fb.h + fb.dist.bottom
+        box_l, box_t, box_r, box_b = fb.wrap_rect()
+        obs_t = box_t - fb.dist.top
+        obs_b = box_b + fb.dist.bottom
 
         # Check vertical overlap with line interval [y, y + line_height]
         if not (y + line_height > obs_t and y < obs_b):
@@ -317,37 +449,29 @@ def calculate_line_segments(
         if fb.wrap_mode == WrapMode.TOP_BOTTOM:
             return []
 
-        # Square wrap excludes the box; tight / through follow the wrap polygon.
-        obs_l = fb.x - fb.dist.left
-        obs_r = fb.x + fb.w + fb.dist.right
-        if fb.polygon and fb.wrap_mode in (WrapMode.TIGHT, WrapMode.THROUGH):
+        # Square wrap excludes the box; tight follows the wrap polygon's outer edges and
+        # through also lets text into the polygon's open (concave) areas.
+        obstacles = [(box_l - fb.dist.left, box_r + fb.dist.right)]
+        if fb.polygon and fb.wrap_mode == WrapMode.THROUGH:
+            runs = polygon_intervals(fb.polygon, y, y + line_height)
+            if not runs:
+                continue  # the outline does not reach this line
+            obstacles = [(a - fb.dist.left, b + fb.dist.right) for a, b in runs]
+        elif fb.polygon and fb.wrap_mode == WrapMode.TIGHT:
             span = polygon_span(fb.polygon, y, y + line_height)
             if span is None:
                 continue  # the outline does not reach this line
-            obs_l, obs_r = span[0] - fb.dist.left, span[1] + fb.dist.right
+            obstacles = [(span[0] - fb.dist.left, span[1] + fb.dist.right)]
 
         # Apply side constraint
         if fb.side == WrapSide.LEFT:
-            obs_r = max(obs_r, col_right)
+            obstacles = [(obstacles[0][0], max(obstacles[-1][1], col_right))]
         elif fb.side == WrapSide.RIGHT:
-            obs_l = min(obs_l, col_left)
+            obstacles = [(min(obstacles[0][0], col_left), obstacles[-1][1])]
 
-        new_segs: list[tuple[float, float]] = []
-        for s_start, s_end in segments:
-            # Check if obstacle overlaps segment horizontally
-            if obs_r <= s_start or obs_l >= s_end:
-                new_segs.append((s_start, s_end))
-            else:
-                # Left side of obstacle
-                if s_start < obs_l:
-                    seg_w = obs_l - s_start
-                    if seg_w >= min_segment_width:
-                        new_segs.append((s_start, obs_l))
-                # Right side of obstacle
-                if obs_r < s_end:
-                    seg_w = s_end - obs_r
-                    if seg_w >= min_segment_width:
-                        new_segs.append((obs_r, s_end))
+        new_segs = segments
+        for obs_l, obs_r in obstacles:
+            new_segs = _cut_segments(new_segs, obs_l, obs_r, min_segment_width)
 
         if fb.side == WrapSide.LARGEST and len(new_segs) > 1:
             widest = max(new_segs, key=lambda s: s[1] - s[0])

@@ -299,6 +299,9 @@ class CanvasInputMixin:
             if handle_table_tool_press(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if event.button() == Qt.MouseButton.LeftButton and self.shape_tool is not None:
+            self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             hit = self._hit_test_table_divider(pos_pt)
             if hit is not None:
@@ -312,8 +315,17 @@ class CanvasInputMixin:
             in_text = self._in_edited_shape(page_idx, pt_doc)
             if not in_text and self.controller.drawing_owner() is not None:
                 self.controller.leave_drawing_story()
-            if not in_text and self._float_press(page_idx, pt_doc):
+            ctrl_held = bool(
+                event.modifiers()
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+            )
+            shift_held = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            if not in_text and self._float_press(
+                page_idx, pt_doc, ctrl=ctrl_held, shift=shift_held
+            ):
                 return
+            if not in_text and self._marquee_press(page_idx, pt_doc):
+                return  # Select Objects mode: rubber band over empty space (#568)
             self._commit_ime_if_composing()
             self.setFocus()
             pos = self.controller.canvas_to_pos(page_idx, pt_doc)
@@ -354,20 +366,31 @@ class CanvasInputMixin:
             if handle_table_tool_move(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if self._shape_tool_move(*self.viewport_to_doc_coords(pos_pt)):
+            return
         if self._resizing_table:
             self._resize_guide_pos = pos_pt
             self.viewport().update()
             return
         if self._float_drag is not None:
-            _page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
-            self._float_drag.current = pt_doc
+            page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+            # Keep the preview under the pointer when it crosses a page boundary (#565).
+            self._float_drag.current = self._to_drag_page(page_idx, pt_doc)
+            self._float_drag.lock_aspect = bool(
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
             self.viewport().update()
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        if self._marquee_move(page_idx, pt_doc):
+            return
         if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
             pos_pt, page_idx=page_idx, pt_doc=pt_doc
         ):
+            return
+        if self.object_select_mode():
+            self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
             return
 
         if self._is_dragging and (event.buttons() & Qt.MouseButton.LeftButton):
@@ -410,6 +433,10 @@ class CanvasInputMixin:
             if handle_table_tool_release(self, event):
                 return
         pos_pt = self._event_pos(event)
+        if event.button() == Qt.MouseButton.LeftButton and self._shape_tool_release(
+            *self.viewport_to_doc_coords(pos_pt)
+        ):
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             if self._resizing_table and self._resize_info:
                 info_ = self._resize_info
@@ -440,10 +467,17 @@ class CanvasInputMixin:
                     self.refresh_layout()
                 return
 
+            if self._marquee is not None:
+                page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+                self._marquee_release(page_idx, pt_doc)
+                return
+
             if self._float_drag is not None:
-                _page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+                page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
                 self._float_release(
-                    pt_doc, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                    pt_doc,
+                    bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier),
+                    page_idx=page_idx,
                 )
                 return
 
@@ -578,6 +612,7 @@ class CanvasInputMixin:
         if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
             self.crop_mode = False
         self._float_sel = (page_idx, item) if selected is not None else None
+        self._float_more = []  # a new primary selection replaces the whole selection
         self.viewport().update()
         sig = getattr(self, "float_selected", None)
         if sig is not None:
@@ -593,7 +628,9 @@ class CanvasInputMixin:
         order = [page_idx] + [i for i in range(len(pages)) if i != page_idx]
         for idx in order:  # relayout may move the object to another page
             if 0 <= idx < len(pages):
-                fb = float_edit.box_for_item(pages[idx], item, self._line_geometry)
+                fb = float_edit.box_for_item(
+                    pages[idx], item, self._line_geometry, self.hf_edit_kind
+                )
                 if fb is not None:
                     return idx, fb
         # Undo/redo replaces Paragraph/item instances with deep copies; rebind by identity key.
@@ -603,7 +640,9 @@ class CanvasInputMixin:
             item_cls = type(item)
             for idx in order:
                 if 0 <= idx < len(pages):
-                    for fb in float_edit.object_boxes(pages[idx], self._line_geometry):
+                    for fb in float_edit.object_boxes(
+                        pages[idx], self._line_geometry, self.hf_edit_kind
+                    ):
                         cand = fb.item
                         if (
                             type(cand) is item_cls
@@ -614,8 +653,27 @@ class CanvasInputMixin:
                             return idx, fb
         return None
 
-    def _float_press(self, page_idx: int, pt: QPointF) -> bool:
-        """Start selecting/moving/resizing a floating object. True when consumed."""
+    def _to_drag_page(self, page_idx: int, pt: QPointF) -> QPointF:
+        """``pt`` on page ``page_idx`` in the coordinates of the page the drag started on."""
+        drag = self._float_drag
+        if drag is None or page_idx == drag.page_index:
+            return QPointF(pt)
+        src = self.page_rect_canvas(drag.page_index)
+        dst = self.page_rect_canvas(page_idx)
+        return QPointF(
+            pt.x() + self.px_to_pt(dst.left() - src.left()),
+            pt.y() + self.px_to_pt(dst.top() - src.top()),
+        )
+
+    def _float_press(
+        self, page_idx: int, pt: QPointF, ctrl: bool = False, shift: bool = False
+    ) -> bool:
+        """Start selecting/moving/resizing a floating object. True when consumed.
+
+        A click on text over a behind-text object places the caret; Ctrl+click or the
+        handles of the selected object still reach it (#565). Shift+click adds an
+        object to the selection or takes it out (#568).
+        """
         from atboffice.modules.writer.views import float_edit
 
         if not self.pagination.pages:
@@ -636,46 +694,182 @@ class CanvasInputMixin:
                 )
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt, self._line_geometry)
+        fb = float_edit.float_at(
+            page, pt, self._line_geometry, self.hf_edit_kind, click_through_text=not ctrl
+        )
         if fb is None:
             if self._float_sel is not None:
                 self.select_float(None, None)
             return False
         self.setFocus()
-        self.select_float(page_idx, fb.item)
+        if shift:
+            self._toggle_float_selection(page_idx, fb.item)
+            return True
+        if not any(it is fb.item for it in self.selected_floats()):
+            self.select_float(page_idx, fb.item)
         self._float_drag = float_edit.FloatDrag(
             page_idx, fb.item, None, QPointF(pt), (fb.x, fb.y, fb.w, fb.h)
         )
         return True
 
-    def _float_release(self, pt: QPointF, lock_aspect: bool = False) -> None:
+    def _float_release(
+        self, pt: QPointF, lock_aspect: bool = False, page_idx: int | None = None
+    ) -> None:
         from atboffice.modules.writer.views import float_edit
 
-        drag, self._float_drag = self._float_drag, None
+        drag = self._float_drag
         if drag is None:
             return
-        changed = self.run_undoable(lambda: float_edit.apply_drag(drag, pt, lock_aspect))
+        drop_page = drag.page_index if page_idx is None else page_idx
+        drop_pt = QPointF(pt)
+        pt = self._to_drag_page(drop_page, pt)
+        self._float_drag = None
+        changed: Any = False
+        if drag.handle is None and getattr(drag.item, "float_pr", None) is None:
+            # Dragging an inline picture moves it to the drop point in the text (#565).
+            changed = self._move_inline_object(drag, pt, drop_page, drop_pt)
+        elif drag.handle is None and drop_page != drag.page_index:
+            changed = self._move_float_to_page(drag, pt, drop_page, drop_pt)
+        elif drag.handle is None and len(self.selected_floats()) > 1:
+            changed = self._move_selection(drag, pt)
+        else:
+            changed = self.run_undoable(lambda: float_edit.apply_drag(drag, pt, lock_aspect))
         if changed is False:
             self.viewport().update()
 
-    def delete_selected_float(self) -> bool:
-        """Remove the selected floating object from its paragraph (one undo step)."""
-        item = self.selected_float()
-        if item is None:
-            return False
+    def _move_selection(self, drag: Any, pt: QPointF) -> Any:
+        """Dragging one of several selected objects moves them all (#568)."""
+        from atboffice.modules.writer.views import float_edit
 
-        from atboffice.modules.writer.models.document import all_stories
+        dx = pt.x() - drag.start.x()
+        dy = pt.y() - drag.start.y()
+        if abs(dx) < 0.5 and abs(dy) < 0.5:
+            return False
+        boxes = [fb for _idx, fb in self._selected_boxes() if getattr(fb.item, "float_pr", None)]
 
         def mutate() -> bool:
-            for story in all_stories(self.doc):
-                for para in story.paras:
-                    for i, run in enumerate(para.runs):
-                        if run is item:
-                            del para.runs[i]
-                            return True
+            for fb in boxes:
+                float_edit.apply_move(fb.item, fb.x, fb.y, dx, dy)
+            return bool(boxes)
+
+        return self.run_undoable(mutate, safe_tr("移动对象"))
+
+    def _owner_paragraph(self, item: Any) -> tuple[Paragraph, int] | None:
+        from atboffice.modules.writer.models.document import all_stories
+
+        for story in all_stories(self.doc):
+            for para in story.paras:
+                for i, run in enumerate(para.runs):
+                    if run is item:
+                        return para, i
+        return None
+
+    def _move_inline_object(self, drag: Any, pt: QPointF, drop_page: int, drop_pt: QPointF) -> Any:
+        """Move an inline picture to the text position under ``drop_pt``.
+
+        Nothing is recorded when it would land where it already is.
+        """
+        from atboffice.modules.writer.models.document import ilen, split_at
+
+        if abs(pt.x() - drag.start.x()) < 0.5 and abs(pt.y() - drag.start.y()) < 0.5:
+            return False
+        item = drag.item
+        src = self._owner_paragraph(item)
+        if src is None:
+            return False
+        target = self.controller.canvas_to_pos(drop_page, drop_pt)
+        dst_para = self.controller._paragraph_by_id(target.para_id)
+        if dst_para is None:
+            return False
+        src_para, src_idx = src
+        src_off = sum(ilen(r) for r in src_para.runs[:src_idx])
+        offset = target.offset
+        if dst_para is src_para and src_off <= offset <= src_off + ilen(item):
+            return False  # dropped on itself
+
+        def mutate() -> bool:
+            found = self._owner_paragraph(item)
+            if found is None:
+                return False
+            para, idx = found
+            del para.runs[idx]
+            off = offset
+            if para is dst_para and off > src_off:
+                off -= ilen(item)
+            dst_para.runs.insert(split_at(dst_para, max(0, off)), item)
+            return True
+
+        result = self.run_undoable(mutate, safe_tr("移动对象"))
+        if result:
+            self._reselect(item, drop_page)
+        return result
+
+    def _move_float_to_page(self, drag: Any, pt: QPointF, drop_page: int, drop_pt: QPointF) -> Any:
+        """Drop a float on another page: anchor it there, under the pointer (#565)."""
+        from atboffice.modules.writer.models.drawing import PositionH, PositionV
+        from atboffice.modules.writer.views import float_edit
+
+        pages = self.pagination.pages
+        if not 0 <= drop_page < len(pages):
+            return False
+        item = drag.item
+        # Box top-left on the drop page: the same offset from the pointer as at press.
+        new_x = drop_pt.x() - (drag.start.x() - drag.box[0])
+        new_y = drop_pt.y() - (drag.start.y() - drag.box[1])
+        anchor = float_edit.anchor_paragraph(pages[drop_page], new_y)
+        if anchor is None:
+            anchor = self.controller._paragraph_by_id(
+                self.controller.canvas_to_pos(drop_page, drop_pt).para_id
+            )
+        if anchor is None:
             return False
 
+        def mutate() -> bool:
+            found = self._owner_paragraph(item)
+            if found is None:
+                return False
+            para, idx = found
+            del para.runs[idx]
+            anchor.runs.insert(0, item)
+            fp = item.float_pr
+            fp.pos_h = PositionH(rel="page", offset=round(new_x, 2))
+            fp.pos_v = PositionV(rel="page", offset=round(new_y, 2))
+            return True
+
+        result = self.run_undoable(mutate, safe_tr("移动对象"))
+        if result:
+            self._reselect(item, drop_page)
+        return result
+
+    def _reselect(self, item: Any, page_hint: int) -> None:
+        from atboffice.modules.writer.views import float_edit
+
+        pages = self.pagination.pages
+        order = [page_hint] + [i for i in range(len(pages)) if i != page_hint]
+        for idx in order:
+            if 0 <= idx < len(pages) and float_edit.box_for_item(
+                pages[idx], item, self._line_geometry, self.hf_edit_kind
+            ):
+                self.select_float(idx, item)
+                return
+
+    def delete_selected_float(self) -> bool:
+        """Remove the selected objects from their paragraphs (one undo step)."""
+        items = self.selected_floats()
+        if not items:
+            return False
+
+        def mutate() -> bool:
+            removed = False
+            for item in items:
+                found = self._owner_paragraph(item)
+                if found is not None:
+                    del found[0].runs[found[1]]
+                    removed = True
+            return removed
+
         self._float_sel = None
+        self._float_more = []
         return bool(self.run_undoable(mutate))
 
     def _float_key(self, event: QKeyEvent) -> bool:
@@ -684,7 +878,11 @@ class CanvasInputMixin:
             return self.delete_selected_float()
         if key == Qt.Key.Key_Escape:
             self.select_float(None, None)
+            self.set_object_select_mode(False)
             return True
+        handled = self._object_selection_key(event)
+        if handled is not None:
+            return handled
         item = self.selected_float()
         if item is not None and can_edit_text(item):
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2):
@@ -720,7 +918,9 @@ class CanvasInputMixin:
         pages = self.pagination.pages
         if not pages:
             return None
-        fb = float_edit.float_at(pages[max(0, min(page_idx, len(pages) - 1))], pt)
+        fb = float_edit.float_at(
+            pages[max(0, min(page_idx, len(pages) - 1))], pt, hf_kind=self.hf_edit_kind
+        )
         if fb is None or getattr(fb.item, "float_pr", None) is None:
             return None  # inline shapes have no text frame on the page to edit in
         return fb if can_edit_text(fb.item) else None
@@ -778,7 +978,15 @@ class CanvasInputMixin:
                 self.viewport().setCursor(float_edit.cursor_for(handle))
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt, self._line_geometry)
+        from PySide6.QtWidgets import QApplication
+
+        ctrl = bool(
+            QApplication.keyboardModifiers()
+            & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        )
+        fb = float_edit.float_at(
+            page, pt, self._line_geometry, self.hf_edit_kind, click_through_text=not ctrl
+        )
         if fb is not None:
             inline = getattr(fb.item, "float_pr", None) is None
             self.viewport().setCursor(
@@ -861,7 +1069,13 @@ class CanvasInputMixin:
     def inputMethodEvent(self, event: QInputMethodEvent) -> None:
         """Handle IME preedit composition and committed CJK / dead-key text."""
         if self._float_sel is not None:
-            self.select_float(None, None)
+            item = self.selected_float()
+            typed = bool(event.commitString() or event.preeditString())
+            # Like plain typing, IME text on a selected text box goes into the box (#568).
+            if not (
+                typed and item is not None and can_edit_text(item) and self.edit_float_text(item)
+            ):
+                self.select_float(None, None)
 
         commit_str = event.commitString()
         preedit_str = event.preeditString()
@@ -982,6 +1196,11 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if event.key() == Qt.Key.Key_Escape and self.shape_tool is not None:
+            self.start_shape_tool(None)
+            event.accept()
+            return
+
         if event.key() == Qt.Key.Key_Escape and self.format_painter_props is not None:
             self.stop_format_painter()
             event.accept()
@@ -996,6 +1215,10 @@ class CanvasInputMixin:
             return
 
         if self._float_sel is not None and self._float_key(event):
+            event.accept()
+            return
+        if event.key() == Qt.Key.Key_Escape and self.object_select_mode():
+            self.set_object_select_mode(False)
             event.accept()
             return
 
@@ -1150,15 +1373,24 @@ class CanvasInputMixin:
         return selection_html(segments)
 
     def cut(self) -> None:
-        """Cut selection to clipboard (BaseOfficeWindow command hook)."""
+        """Cut the selected objects, else the text (BaseOfficeWindow command hook)."""
+        if self.selected_floats():
+            self.cut_objects()
+            return
         self.cut_selection()
 
     def copy(self) -> None:
-        """Copy selection to clipboard (BaseOfficeWindow command hook)."""
+        """Copy the selected objects, else the text (BaseOfficeWindow command hook)."""
+        if self.selected_floats():
+            self.copy_objects()
+            return
         self.copy_selection()
 
     def paste(self) -> None:
-        """Paste clipboard content into document (BaseOfficeWindow command hook)."""
+        """Paste copied objects or clipboard content (BaseOfficeWindow command hook)."""
+        if self.paste_objects():
+            self.scroll_to_caret()
+            return
         self.paste_from_clipboard()
 
     def _paste_html_blocks(self, blocks: list[Any]) -> bool:
