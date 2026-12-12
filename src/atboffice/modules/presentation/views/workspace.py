@@ -1724,6 +1724,8 @@ class LecternWorkspace(QWidget):
         gen = self._thumb_load_gen
         sync_batch = 6
 
+        # Rebuilding the strip must not move the current slide (clear/addItem change rows).
+        blocked = self.thumbnail_list.blockSignals(True)
         self.thumbnail_list.clear()
         slides = self.presentation.slides
         w = max(100.0, self.presentation.w or 960.0)
@@ -1747,6 +1749,7 @@ class LecternWorkspace(QWidget):
             self.thumbnail_list.setCurrentRow(
                 max(0, min(self.current_slide_index, len(slides) - 1))
             )
+        self.thumbnail_list.blockSignals(blocked)
 
         if len(slides) > sync_batch:
             QTimer.singleShot(
@@ -1921,10 +1924,29 @@ class LecternWorkspace(QWidget):
             self.content_edited.emit("notes")
 
     def _on_notes_slide_navigated(self, index: int) -> None:
+        # Load the slide (canvas, notes pane, status) as any other slide change does.
         if 0 <= index < len(self.presentation.slides):
-            self.current_slide_index = index
-            if self.thumbnail_list.currentRow() != index:
-                self.thumbnail_list.setCurrentRow(index)
+            self.set_current_slide_index(index)
+
+    def slides_pane_clipboard(self, op: str) -> None:
+        """Cut, copy or paste the current slide from the Slides pane (Normal view)."""
+        sorter = self.sorter_view
+        if sorter.presentation is not self.presentation:
+            sorter.load_presentation(self.presentation)
+        if self.presentation.slides:
+            sorter.set_selected_indices([self.current_slide_index])
+        if op == "copy":
+            sorter.copy_selected_slides()
+        elif op == "cut":
+            if len(self.presentation.slides) > 1:
+                sorter.cut_selected_slides()
+            else:
+                sorter.copy_selected_slides()
+        elif op == "paste":
+            sorter.paste_slides()
+            pasted = sorter.get_selected_indices()
+            if pasted:
+                self.set_current_slide_index(max(pasted))
 
     def _on_sorter_slide_double_clicked(self, index: int) -> None:
         self.set_view_mode("normal")

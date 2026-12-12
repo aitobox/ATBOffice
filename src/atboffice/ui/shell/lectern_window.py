@@ -135,6 +135,7 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.ui.shell.lectern_commands import bind_lectern_commands
 
         self.lectern_commands = bind_lectern_commands(self)
+        self._route_insert_commands_to_canvas()
         self._setup_lectern_context_pane()
         # The window's task pane dock replaces the workspace's embedded task pane
         ws.set_embedded_task_pane_enabled(False)
@@ -3656,6 +3657,48 @@ class LecternWindow(BaseOfficeWindow):
     def start_slideshow_current(self) -> None:
         """Start presentation slideshow from the current slide."""
         self.presentation_view.start_slideshow(from_current=True, fullscreen=True)
+
+    #: Insert commands that place an object on the slide canvas.
+    _CANVAS_INSERT_ACTIONS: tuple[str, ...] = (
+        "insertChart",
+        "insertTable",
+        "tbl_insert_table",
+        "insertAudio",
+        "insertVideo",
+        "insert_picture",
+        "pic_insert",
+        "draw_insertPicture",
+        "insertClipArt",
+        "insert_clipart",
+        "insertWordArt",
+        "insert_wordart",
+        "draw_insertWordArt",
+        "wa_insert",
+        "insertDiagram",
+        "draw_insertDiagram",
+        "insert_shape",
+        "insert_symbol",
+        "insertComment",
+        "textBox",
+    )
+
+    def _route_insert_commands_to_canvas(self) -> None:
+        """Insert commands in Slide Sorter or Notes Page switch to Normal view first.
+
+        Otherwise they would act on the hidden slide canvas.
+        """
+        for aid in self._CANVAS_INSERT_ACTIONS:
+            spec = self.action_registry.get_spec(aid)
+            handler = spec.handler if spec is not None else None
+            if handler is None:
+                continue
+
+            def routed(h: Callable[[], Any] = handler) -> Any:
+                if self.presentation_view.view_mode in ("sorter", "notes"):
+                    self.set_view_mode("normal")
+                return h()
+
+            self.action_registry.set_handler(aid, routed)
 
     def set_view_mode(self, mode: str) -> None:
         """Switch workspace view mode (normal, sorter, notes, master, handout/notes master)."""
