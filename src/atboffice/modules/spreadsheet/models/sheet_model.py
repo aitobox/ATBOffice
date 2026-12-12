@@ -28,6 +28,9 @@ class BorderStyle:
     color: str | None = None
     color_spec: dict[str, Any] | None = None
 
+    def clone(self) -> BorderStyle:
+        return BorderStyle(self.style, self.color, dict(self.color_spec or {}) or None)
+
 
 @dataclass
 class CellComment:

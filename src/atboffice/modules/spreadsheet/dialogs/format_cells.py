@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import dataclasses
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -26,6 +29,15 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     FormatDelta,
     SheetDataModel,
 )
+
+_SIDES = {
+    "top": "border_top",
+    "bottom": "border_bottom",
+    "left": "border_left",
+    "right": "border_right",
+    "diag_up": "border_diag_up",
+    "diag_down": "border_diag_down",
+}
 
 
 class FormatCellsDialog(QDialog):
@@ -63,10 +75,7 @@ class FormatCellsDialog(QDialog):
         self.tab_widget.addTab(self.tab_number, safe_tr("数字"))
 
         # Tab 2: Alignment
-        is_merged = False
-        if self.model and self.selection:
-            ar, ac = self.selection.active_cell
-            is_merged = self.model.is_merged(ar, ac)
+        is_merged = self._selection_merge_state()
 
         self.tab_alignment = AlignmentTab(
             align_h=self.target_cell.align_h,
@@ -132,6 +141,30 @@ class FormatCellsDialog(QDialog):
         layout.addWidget(self.button_box)
 
         self.retranslate_ui()
+        # What the dialog showed when it opened: only fields that differ are applied.
+        self._initial_delta = self.get_delta()
+        self._initial_merge = self.tab_alignment.check_merge.checkState()
+
+    def _selection_merge_state(self) -> bool | None:
+        """True when every selected range is exactly one merge, False when none
+        touches a merge, None (mixed) otherwise."""
+        if not self.model or not self.selection:
+            return False
+        merges = self.model.merges
+        exact = touching = 0
+        for rg in self.selection.ranges:
+            box = (rg.min_r, rg.min_c, rg.max_r, rg.max_c)
+            hits = [
+                m
+                for m in merges
+                if not (m[2] < box[0] or m[0] > box[2] or m[3] < box[1] or m[1] > box[3])
+            ]
+            touching += bool(hits)
+            exact += hits == [box]
+        n = len(self.selection.ranges)
+        if exact == n:
+            return True
+        return False if touching == 0 else None
 
     def _on_accept(self) -> None:
         if self.model and self.selection:
@@ -179,31 +212,69 @@ class FormatCellsDialog(QDialog):
             hidden=prot.get("hidden"),
         )
 
+    def changed_delta(self) -> FormatDelta:
+        """The fields the person changed; the rest stay as each cell has them.
+
+        Borders are applied per position in :meth:`apply_to_selection` and are
+        left out here; "No Color" sets ``clear_fill``.
+        """
+        now = self.get_delta()
+        out = FormatDelta()
+        skip = {"border_top", "border_bottom", "border_left", "border_right"}
+        skip |= {"border_diag_up", "border_diag_down", "clear_borders", "clear_fill"}
+        for f in dataclasses.fields(FormatDelta):
+            if f.name in skip:
+                continue
+            value = getattr(now, f.name)
+            if value != getattr(self._initial_delta, f.name):
+                setattr(out, f.name, value)
+        if out.underline_style is None:
+            out.underline = None
+        out.clear_fill = bool(getattr(self.tab_patterns, "fill_cleared", False))
+        return out
+
     def apply_to_selection(self) -> None:
-        """Apply the format delta to all selected cells in SheetDataModel."""
+        """Apply the changed formatting to every selected cell in SheetDataModel."""
         if not self.model or not self.selection:
             return
 
-        delta = self.get_delta()
-        align_data = self.tab_alignment.get_alignment()
-        should_merge = align_data.get("merge_cells", False)
+        delta = self.changed_delta()
+        changed = self.tab_border.changed_borders()
+        clear_borders = self.tab_border.borders_cleared
+        merge_state = self.tab_alignment.check_merge.checkState()
+        model = self.model
 
         for rg in self.selection.ranges:
-            self.model.format_range(
-                rg.min_r,
-                rg.min_c,
-                rg.max_r,
-                rg.max_c,
-                lambda cell, _r, _c: self.model.apply_delta_to(cell, delta),
-            )
+            r1, c1, r2, c2 = rg.min_r, rg.min_c, rg.max_r, rg.max_c
 
-            if should_merge and (rg.min_r != rg.max_r or rg.min_c != rg.max_c):
-                self.model.add_merge(rg.min_r, rg.min_c, rg.max_r, rg.max_c)
-            elif not should_merge:
-                self.model.merges = [
-                    m
-                    for m in self.model.merges
-                    if m[2] < rg.min_r or m[0] > rg.max_r or m[3] < rg.min_c or m[1] > rg.max_c
+            def apply(cell: CellData, r: int, c: int) -> None:
+                model.apply_delta_to(cell, delta)
+                if clear_borders:
+                    for side in _SIDES.values():
+                        setattr(cell, side, None)
+                # Outer edges on the range boundary, inside lines between its cells.
+                edges = {
+                    "border_top": "top" if r == r1 else "inside_h",
+                    "border_bottom": "bottom" if r == r2 else "inside_h",
+                    "border_left": "left" if c == c1 else "inside_v",
+                    "border_right": "right" if c == c2 else "inside_v",
+                    "border_diag_up": "diag_up",
+                    "border_diag_down": "diag_down",
+                }
+                for side, key in edges.items():
+                    if key in changed:
+                        value = changed[key]
+                        setattr(cell, side, value.clone() if value is not None else None)
+
+            model.format_range(r1, c1, r2, c2, apply)
+
+            if merge_state == self._initial_merge:
+                continue  # Merge untouched: leave existing merges alone
+            if merge_state == Qt.CheckState.Checked and (r1 != r2 or c1 != c2):
+                model.add_merge(r1, c1, r2, c2)
+            elif merge_state == Qt.CheckState.Unchecked:
+                model.merges = [
+                    m for m in model.merges if m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2
                 ]
 
     def retranslate_ui(self) -> None:
