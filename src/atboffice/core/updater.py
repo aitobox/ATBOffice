@@ -26,6 +26,9 @@ DEFAULT_RELEASES_API = "https://api.github.com/repos/aitobox/ATBOffice/releases/
 #: Seconds the release request may take; quitting waits at most a little longer.
 REQUEST_TIMEOUT_S = 5.0
 
+#: Settings key of the release the person chose to skip; it is not offered again.
+SKIPPED_VERSION_KEY = "update/skipped_version"
+
 
 @dataclass
 class VersionInfo:
@@ -79,7 +82,7 @@ def compare_versions(current_ver: str, remote_ver: str) -> int:
 class UpdateCheckWorker(QThread):
     """Background worker thread to query GitHub Releases API."""
 
-    check_completed = Signal(bool, object)  # (has_update, VersionInfo)
+    check_completed = Signal(bool, object)  # (has_update, VersionInfo | None)
     check_failed = Signal(str)  # (error_message)
 
     def __init__(
@@ -91,6 +94,10 @@ class UpdateCheckWorker(QThread):
         super().__init__(parent)
         self.current_version = current_version
         self.api_url = api_url or DEFAULT_RELEASES_API
+        #: Whether someone asked for this check, so its outcome is always shown.
+        self.manual = False
+        #: Window the result dialog belongs to (the last one that asked).
+        self.owner: QWidget | None = None
 
     def run(self) -> None:
         """Fetch release information from GitHub without blocking UI thread."""
@@ -121,7 +128,15 @@ class UpdateCheckWorker(QThread):
             has_update = compare_versions(self.current_version, remote_ver) > 0
             self.check_completed.emit(has_update, info)
 
-        except (HTTPError, URLError, TimeoutError) as e:
+        except HTTPError as e:
+            if self.isInterruptionRequested():
+                return
+            if e.code == 404:
+                # GitHub answers 404 for "latest release" when none is published yet.
+                self.check_completed.emit(False, None)
+                return
+            self.check_failed.emit(safe_tr("检查更新出错: {err}").format(err=str(e)))
+        except (URLError, TimeoutError) as e:
             if self.isInterruptionRequested():
                 return
             self.check_failed.emit(
@@ -160,6 +175,25 @@ def _install_quit_hook() -> None:
     _quit_hook_installed = True
 
 
+def skipped_version() -> str:
+    """The release version the person chose to skip, or ""."""
+    from atboffice.core.settings import get_app_settings
+
+    return str(get_app_settings().get_value(SKIPPED_VERSION_KEY, "") or "").strip()
+
+
+def skip_version(ver: str) -> None:
+    """Stop offering release ``ver``; a later release is offered again."""
+    from atboffice.core.settings import get_app_settings
+
+    get_app_settings().set_value(SKIPPED_VERSION_KEY, ver.strip().lstrip("vV"))
+
+
+def _is_skipped(info: VersionInfo) -> bool:
+    skipped = skipped_version()
+    return bool(skipped) and compare_versions(skipped, info.version) <= 0
+
+
 def _alive(widget: QWidget | None) -> QWidget | None:
     """``widget`` if it still exists (the window may have closed meanwhile)."""
     return widget if widget is not None and shiboken6.isValid(widget) else None
@@ -182,16 +216,34 @@ def check_for_updates(
 
     from atboffice import __version__
 
+    running = next((w for w in _active_workers if w.isRunning()), None)
+    if running is not None:
+        # One check at a time: a repeated click joins the check in flight.
+        if manual:
+            running.manual = True
+            running.owner = parent
+        return
+
     worker = UpdateCheckWorker(current_version=__version__, api_url=api_url)
+    worker.manual = manual
+    worker.owner = parent
     _active_workers.add(worker)
     _install_quit_hook()
 
-    def on_success(has_update: bool, info: VersionInfo) -> None:
-        owner = _alive(parent)
-        if has_update:
+    def on_success(has_update: bool, info: VersionInfo | None) -> None:
+        owner = _alive(worker.owner)
+        if has_update and info is not None and not _is_skipped(info):
             dlg = UpdateDialog(info=info, current_version=__version__, parent=owner)
             dlg.exec()
-        elif manual:
+        elif worker.manual and has_update and info is not None:
+            QMessageBox.information(
+                owner,
+                safe_tr("检查更新"),
+                safe_tr("您已跳过 ATBOffice v{ver}。有更高的版本发布时会再提醒您。").format(
+                    ver=info.version
+                ),
+            )
+        elif worker.manual:
             QMessageBox.information(
                 owner,
                 safe_tr("检查更新"),
@@ -201,8 +253,8 @@ def check_for_updates(
             )
 
     def on_error(err_msg: str) -> None:
-        if manual:
-            QMessageBox.warning(_alive(parent), safe_tr("检查更新失败"), err_msg)
+        if worker.manual:
+            QMessageBox.warning(_alive(worker.owner), safe_tr("检查更新失败"), err_msg)
 
     worker.check_completed.connect(on_success)
     worker.check_failed.connect(on_error)

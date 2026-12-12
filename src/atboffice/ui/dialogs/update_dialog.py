@@ -88,6 +88,10 @@ class UpdateDialog(QDialog):
 
         # Action Buttons
         btn_layout = QHBoxLayout()
+        self.btn_skip = QPushButton(self)
+        self.btn_skip.clicked.connect(self._on_skip_clicked)
+        self.btn_skip.setEnabled(self.info is not None)
+        btn_layout.addWidget(self.btn_skip)
         btn_layout.addStretch(1)
 
         self.btn_later = QPushButton(self)
@@ -104,6 +108,14 @@ class UpdateDialog(QDialog):
         btn_layout.addWidget(self.btn_download)
 
         layout.addLayout(btn_layout)
+
+    def _on_skip_clicked(self) -> None:
+        """Stop offering this release; a later one is offered again."""
+        if self.info is not None:
+            from atboffice.core.updater import skip_version
+
+            skip_version(self.info.version)
+        self.reject()
 
     def _on_download_clicked(self) -> None:
         url = (
@@ -126,5 +138,6 @@ class UpdateDialog(QDialog):
         self.label_version.setText(msg)
         self.label_prompt.setText(safe_tr("现在下载更新吗？您的文档和最近打开的文件将保持原样。"))
         self.label_notes_title.setText(safe_tr("更新说明与日志："))
+        self.btn_skip.setText(safe_tr("跳过此版本(&S)"))
         self.btn_later.setText(safe_tr("稍后提醒(&L)"))
         self.btn_download.setText(safe_tr("前往下载(&D)"))

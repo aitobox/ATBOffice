@@ -4136,6 +4136,11 @@
       "quire/js/dialogs.js:202"
     ]
   },
+  "&Skip This Version": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py:141"
+    ]
+  },
   "&Slide Layout task pane when inserting new slides": {
     "where": [
       "lectern/js/dialogs.js:856"
@@ -42624,6 +42629,11 @@
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/data_table_dialog.py:107",
       "src/atboffice/modules/spreadsheet/tools/data_tools.py:472"
+    ]
+  },
+  "You skipped ATBOffice v{ver}. You will be told when a later version is released.": {
+    "where": [
+      "src/atboffice/core/updater.py:242"
     ]
   },
   "Your Text Here": {
