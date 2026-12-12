@@ -31,6 +31,7 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
+from atboffice.modules.writer.io.vml_style import vml_rotation_deg
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
 from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import RunProperties
@@ -616,10 +617,7 @@ def parse_vml_shape(
     """Parse VML ``rect``/``roundrect``/``oval``/``shape``/``line``/``polyline``/``group``."""
     tag = local_name(shape.tag)
     css = _parse_vml_css(attr(shape, "style"))
-    rot_raw = css.get("rotation", "")
-    rot = 0.0
-    if rot_raw:
-        rot = _safe_float(rot_raw.replace("deg", "").replace("fd", "").strip(), 0.0)
+    rot = vml_rotation_deg(css.get("rotation"))
     flip_raw = css.get("flip", "").lower()
     flip_h = "x" in flip_raw
     flip_v = "y" in flip_raw

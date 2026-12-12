@@ -1469,10 +1469,19 @@ class CaretController(QObject):
             if inf_s is not None and inf_e is not None and inf_s.get("cont") is inf_e.get("cont"):
                 p_start.runs.extend(p_end.runs)
                 cont = inf_s["cont"]
-                remove_ids = {paras[k].id for k in range(min(idx_s + 1, idx_e), idx_e + 1)}
-                cont.blocks = [
-                    b for b in cont.blocks if not (isinstance(b, Paragraph) and b.id in remove_ids)
-                ]
+                blocks = cont.blocks
+                i_s = next((i for i, b in enumerate(blocks) if b is p_start), None)
+                i_e = next((i for i, b in enumerate(blocks) if b is p_end), None)
+                if i_s is not None and i_e is not None and i_s < i_e:
+                    # Tables between the two paragraphs are inside the selection (#573).
+                    cont.blocks = blocks[: i_s + 1] + blocks[i_e + 1 :]
+                else:
+                    remove_ids = {paras[k].id for k in range(min(idx_s + 1, idx_e), idx_e + 1)}
+                    cont.blocks = [
+                        b
+                        for b in cont.blocks
+                        if not (isinstance(b, Paragraph) and b.id in remove_ids)
+                    ]
             else:
                 # Cross-container (e.g. table boundary or cross-cell): clear intermediate cells
                 # without removing cell paragraphs; remove spanned main-story paragraphs.

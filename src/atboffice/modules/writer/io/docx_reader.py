@@ -26,6 +26,12 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_vml_shape,
     parse_wsp,
 )
+from atboffice.modules.writer.io.vml_style import (
+    VML_LENGTH_KEYS,
+    vml_css_length_pt,
+    vml_float_properties,
+    vml_rotation_deg,
+)
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -3695,6 +3701,17 @@ class DocxReader:
         a_attrs = _local_attrs(anchor)
         behind = a_attrs.get("behindDoc") == "1"
 
+        def _flag(name: str, default: bool) -> bool:
+            raw = a_attrs.get(name)
+            return default if raw is None else raw.strip().lower() in ("1", "true", "on")
+
+        layout_in_cell = _flag("layoutInCell", True)
+        allow_overlap = _flag("allowOverlap", True)
+        locked = _flag("locked", False)
+        use_simple_pos = _flag("simplePos", False)
+        simple_pos = (0.0, 0.0)
+        size_rel: dict[str, tuple[str, float]] = {}
+
         dist_t = a_attrs.get("distT")
         if dist_t is not None:
             dist.top = _emu_to_pt(dist_t)
@@ -3813,6 +3830,23 @@ class DocxReader:
                 )
             elif c_tag == "wrapNone":
                 wrap_mode = WrapMode.BEHIND if behind else WrapMode.IN_FRONT
+            elif c_tag == "simplePos":
+                sp_attrs = _local_attrs(c)
+                simple_pos = (
+                    _emu_to_pt(sp_attrs.get("x"), 0.0),
+                    _emu_to_pt(sp_attrs.get("y"), 0.0),
+                )
+            elif c_tag in ("sizeRelH", "sizeRelV"):
+                pct_tag = "pctWidth" if c_tag == "sizeRelH" else "pctHeight"
+                pct_el = next((g for g in c if _local_tag_str(g.tag) == pct_tag), None)
+                pct_text = (pct_el.text or "0").strip() if pct_el is not None else "0"
+                try:
+                    pct = float(pct_text) / 100000.0
+                except ValueError:
+                    logger.debug("Ignoring malformed %s percentage", c_tag, exc_info=True)
+                else:
+                    rel_from = _get_attr(c, "relativeFrom", "page") or "page"
+                    size_rel[c_tag] = (rel_from, pct)
 
         return FloatProperties(
             wrap=wrap_mode,
@@ -3824,6 +3858,13 @@ class DocxReader:
             behind=behind,
             wrap_polygon=wrap_polygon,
             effect_extent=effect_extent,
+            layout_in_cell=layout_in_cell,
+            allow_overlap=allow_overlap,
+            locked=locked,
+            use_simple_pos=use_simple_pos,
+            simple_pos=simple_pos,
+            size_rel_h=size_rel.get("sizeRelH"),
+            size_rel_v=size_rel.get("sizeRelV"),
         )
 
     def _parse_ruby(
@@ -3919,17 +3960,7 @@ class DocxReader:
                     or "margin-left" in props
                     or "margin-top" in props
                 ):
-                    pos_h = PositionH(rel="column", offset=props.get("margin-left", 0.0))
-                    pos_v = PositionV(rel="paragraph", offset=props.get("margin-top", 0.0))
-                    z_index = int(props.get("z-index", 0))
-                    behind = z_index < 0
-                    float_pr = FloatProperties(
-                        wrap=WrapMode.BEHIND if behind else WrapMode.SQUARE,
-                        pos_h=pos_h,
-                        pos_v=pos_v,
-                        z_index=z_index,
-                        behind=behind,
-                    )
+                    float_pr = vml_float_properties(props, shape)
 
                 if is_vml_shape(shape):
                     vml_shape = parse_vml_shape(
@@ -3949,6 +3980,7 @@ class DocxReader:
                 pic = PictureItem(
                     width=props.get("width", fallback_w),
                     height=props.get("height", fallback_h),
+                    rotation=vml_rotation_deg(str(props.get("rotation", ""))),
                     float_pr=float_pr,
                     r_pr=r_pr if r_pr is not None else _new_r_pr(),
                     image_part=image_part,
@@ -3969,7 +4001,13 @@ class DocxReader:
             runs.append(pic)
 
     def _parse_vml_style(self, style_str: str) -> dict[str, Any]:
-        """Parse CSS-like style string from VML elements into numerical point values."""
+        """Parse a VML CSS style string; length properties become numbers in points.
+
+        Units pt, in, px, cm, mm, pc and emu are converted. A unitless length is a
+        CSS pixel. Lengths that cannot be parsed are dropped, so only numbers reach
+        layout arithmetic. Other unitless values (z-index, rotation) stay numbers and
+        keywords (position, mso-position-*) stay strings.
+        """
         res: dict[str, Any] = {}
         for part in style_str.split(";"):
             if ":" not in part:
@@ -3977,26 +4015,17 @@ class DocxReader:
             k, v = part.split(":", 1)
             k = k.strip().lower()
             v = v.strip()
-            if v.endswith("pt"):
-                try:
-                    res[k] = float(v[:-2])
-                except ValueError:
-                    logger.debug("Ignoring malformed VML length in points", exc_info=True)
-            elif v.endswith("in"):
-                try:
-                    res[k] = float(v[:-2]) * 72.0
-                except ValueError:
-                    logger.debug("Ignoring malformed VML length in inches", exc_info=True)
-            elif v.endswith("px"):
-                try:
-                    res[k] = float(v[:-2]) * 0.75
-                except ValueError:
-                    logger.debug("Ignoring malformed VML length in pixels", exc_info=True)
-            else:
-                try:
-                    res[k] = float(v)
-                except ValueError:
-                    res[k] = v
+            if k in VML_LENGTH_KEYS:
+                length = vml_css_length_pt(v)
+                if length is None:
+                    logger.debug("Ignoring malformed VML length %s:%s", k, v)
+                else:
+                    res[k] = length
+                continue
+            try:
+                res[k] = float(v)
+            except ValueError:
+                res[k] = v
         return res
 
 
