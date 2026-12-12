@@ -831,7 +831,23 @@ class CanvasPaintMixin:
                 ):
                     pic_h_px = self.pt_to_px(po.ascent)
                     dest_rect = QRectF(cur_px, baseline_px - pic_h_px, adv_px, pic_h_px)
-                    self._paint_picture(painter, po.data, dest_rect, self._zoom)
+                    if float(getattr(po.data, "rotation", 0.0) or 0.0) % 360.0:
+                        # The portion holds the rotated bounds; the picture keeps its size.
+                        w_px = self.pt_to_px(float(getattr(po.data, "width", 0.0) or 0.0))
+                        h_px = self.pt_to_px(float(getattr(po.data, "height", 0.0) or 0.0))
+                        if w_px > 0 and h_px > 0:
+                            c = dest_rect.center()
+                            dest_rect = QRectF(c.x() - w_px / 2, c.y() - h_px / 2, w_px, h_px)
+                    if getattr(line, "clip_graphics", False):
+                        painter.save()
+                        painter.setClipRect(
+                            QRectF(cur_px - 1.0, y_px, adv_px + 2.0, self.pt_to_px(line.height)),
+                            Qt.ClipOperation.IntersectClip,
+                        )
+                        self._paint_picture(painter, po.data, dest_rect, self._zoom)
+                        painter.restore()
+                    else:
+                        self._paint_picture(painter, po.data, dest_rect, self._zoom)
 
     def _line_geometry(self, line: Any) -> LineVisualGeometry:
         """Visual geometry of ``line`` in device units with the fonts painting uses."""

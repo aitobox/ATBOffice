@@ -20,13 +20,14 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.writer.models.drawing import WrapMode, WrapSide
+from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem, WrapMode, WrapSide
 from atboffice.ui.styles.luna_2003 import theme_tokens, ui_font
 
 _WRAP_CHOICES: tuple[tuple[str, str], ...] = (
@@ -51,13 +52,37 @@ _REL_H: tuple[tuple[str, str], ...] = (
     ("页边距", "margin"),
     ("页面", "page"),
     ("字符", "character"),
+    ("左边距", "leftMargin"),
+    ("右边距", "rightMargin"),
+    ("内侧边距", "insideMargin"),
+    ("外侧边距", "outsideMargin"),
 )
 _REL_V: tuple[tuple[str, str], ...] = (
     ("段落", "paragraph"),
     ("页边距", "margin"),
     ("页面", "page"),
     ("文本行", "line"),
+    ("上边距", "topMargin"),
+    ("下边距", "bottomMargin"),
+    ("内侧边距", "insideMargin"),
+    ("外侧边距", "outsideMargin"),
 )
+# "" is the absolute (offset) position; the rest are Word's alignment keywords.
+_ALIGN_H: tuple[tuple[str, str], ...] = (
+    ("绝对位置", ""),
+    ("左对齐", "left"),
+    ("居中", "center"),
+    ("右对齐", "right"),
+    ("内侧", "inside"),
+    ("外侧", "outside"),
+)
+_ALIGN_V: tuple[tuple[str, str], ...] = (
+    ("绝对位置", ""),
+    ("顶端", "top"),
+    ("居中", "center"),
+    ("底端", "bottom"),
+)
+_CROP_LABELS = ("左", "上", "右", "下")
 _DIST_LABELS = ("上(&T):", "下(&B):", "左(&L):", "右(&R):")
 
 
@@ -88,9 +113,32 @@ class FormatObjectDialog(QDialog):
         self._fill_enabled = fill is not None and fill_kind != "none"
         self._fill_color = _normalize_hex(getattr(fill, "color", None), "#FFFFFF")
 
+        self._is_picture = isinstance(obj, PictureItem) and not isinstance(obj, ShapeItem)
+        self._start_size = (
+            max(1.0, float(getattr(obj, "width", 72.0) or 72.0)),
+            max(1.0, float(getattr(obj, "height", 72.0) or 72.0)),
+        )
+        self._aspect = self._start_size[1] / self._start_size[0]
+        self._natural = self._natural_size(obj) if self._is_picture else None
+
         self._init_ui(obj, init_line_width)
         self._apply_theme()
         self.retranslate_ui()
+
+    @staticmethod
+    def _natural_size(obj: Any) -> tuple[float, float]:
+        """Original picture size in points, derived from the crop when the file gave none."""
+        crop = getattr(obj, "crop", None)
+        left, top, right, bottom = (
+            float(getattr(crop, attr, 0.0) or 0.0) for attr in ("left", "top", "right", "bottom")
+        )
+        vis_w, vis_h = 1.0 - left - right, 1.0 - top - bottom
+        nat_w = float(getattr(obj, "natural_width", 0.0) or 0.0)
+        nat_h = float(getattr(obj, "natural_height", 0.0) or 0.0)
+        if nat_w <= 0 or nat_h <= 0:
+            nat_w = float(getattr(obj, "width", 72.0) or 72.0) / max(0.01, vis_w)
+            nat_h = float(getattr(obj, "height", 72.0) or 72.0) / max(0.01, vis_h)
+        return nat_w, nat_h
 
     def _init_ui(self, obj: Any, init_line_width: float) -> None:
         self.setFont(ui_font())
@@ -125,6 +173,21 @@ class FormatObjectDialog(QDialog):
         self.lbl_height.setBuddy(self.spin_height)
         form_size.addRow(self.lbl_height, self.spin_height)
 
+        self.lbl_scale_w = QLabel(self.grp_size)
+        self.spin_scale_w = self._percent_spin("FormatObjectScaleWSpin", 1.0, 1000.0)
+        self.lbl_scale_w.setBuddy(self.spin_scale_w)
+        form_size.addRow(self.lbl_scale_w, self.spin_scale_w)
+        self.lbl_scale_h = QLabel(self.grp_size)
+        self.spin_scale_h = self._percent_spin("FormatObjectScaleHSpin", 1.0, 1000.0)
+        self.lbl_scale_h.setBuddy(self.spin_scale_h)
+        form_size.addRow(self.lbl_scale_h, self.spin_scale_h)
+
+        self.chk_lock_aspect = QCheckBox(self.grp_size)
+        self.chk_lock_aspect.setObjectName("FormatObjectLockAspectCheck")
+        # Word locks the aspect ratio of pictures by default and leaves shapes free.
+        self.chk_lock_aspect.setChecked(self._is_picture)
+        form_size.addRow("", self.chk_lock_aspect)
+
         self.lbl_rotation = QLabel(self.grp_size)
         self.spin_rotation = QDoubleSpinBox(self.grp_size)
         self.spin_rotation.setObjectName("FormatObjectRotationSpin")
@@ -137,6 +200,8 @@ class FormatObjectDialog(QDialog):
         self.lbl_rotation.setBuddy(self.spin_rotation)
         form_size.addRow(self.lbl_rotation, self.spin_rotation)
         layout.addWidget(self.grp_size)
+
+        self._init_picture_group(obj, layout)
 
         # 2. Wrapping
         self.grp_wrap = QGroupBox(self)
@@ -192,14 +257,16 @@ class FormatObjectDialog(QDialog):
             self.dist_spins.append(spin)
 
         self.lbl_pos_h = QLabel(self.grp_wrap)
-        self.spin_pos_h, self.combo_rel_h = self._position_row(
-            form_wrap, self.lbl_pos_h, getattr(fp, "pos_h", None), _REL_H, "H"
+        self.combo_align_h, self.spin_pos_h, self.combo_rel_h = self._position_row(
+            form_wrap, self.lbl_pos_h, getattr(fp, "pos_h", None), _REL_H, _ALIGN_H, "H"
         )
         self.lbl_pos_v = QLabel(self.grp_wrap)
-        self.spin_pos_v, self.combo_rel_v = self._position_row(
-            form_wrap, self.lbl_pos_v, getattr(fp, "pos_v", None), _REL_V, "V"
+        self.combo_align_v, self.spin_pos_v, self.combo_rel_v = self._position_row(
+            form_wrap, self.lbl_pos_v, getattr(fp, "pos_v", None), _REL_V, _ALIGN_V, "V"
         )
         self.combo_wrap.currentIndexChanged.connect(self._sync_float_controls)
+        self.combo_align_h.currentIndexChanged.connect(self._sync_float_controls)
+        self.combo_align_v.currentIndexChanged.connect(self._sync_float_controls)
         self._sync_float_controls()
         layout.addWidget(self.grp_wrap)
 
@@ -246,6 +313,16 @@ class FormatObjectDialog(QDialog):
         form_style.addRow("", self.chk_shadow)
         layout.addWidget(self.grp_style)
 
+        # 4. Alternative text (read by screen readers and written as the drawing's descr).
+        self.grp_alt = QGroupBox(self)
+        alt_box = QVBoxLayout(self.grp_alt)
+        self.edit_alt_text = QPlainTextEdit(self.grp_alt)
+        self.edit_alt_text.setObjectName("FormatObjectAltTextEdit")
+        self.edit_alt_text.setPlainText(str(getattr(obj, "alt_text", "") or ""))
+        self.edit_alt_text.setFixedHeight(54)
+        alt_box.addWidget(self.edit_alt_text)
+        layout.addWidget(self.grp_alt)
+
         # Dialog buttons
         self.button_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
@@ -257,6 +334,125 @@ class FormatObjectDialog(QDialog):
         layout.addWidget(self.button_box)
 
         self._refresh_color_buttons()
+        self._update_scale_spins()
+        self.spin_width.valueChanged.connect(self._on_width_changed)
+        self.spin_height.valueChanged.connect(self._on_height_changed)
+        self.spin_scale_w.valueChanged.connect(self._on_scale_w_changed)
+        self.spin_scale_h.valueChanged.connect(self._on_scale_h_changed)
+        self.chk_lock_aspect.toggled.connect(self._on_lock_toggled)
+
+    # ------------------------------------------------------------ size and scale
+
+    def _percent_spin(self, name: str, low: float, high: float) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox(self)
+        spin.setObjectName(name)
+        spin.setRange(low, high)
+        spin.setDecimals(1)
+        spin.setSingleStep(5.0 if low >= 0 else 1.0)
+        spin.setSuffix(" %")
+        return spin
+
+    @staticmethod
+    def _set_quietly(spin: QDoubleSpinBox, value: float) -> None:
+        spin.blockSignals(True)
+        spin.setValue(value)
+        spin.blockSignals(False)
+
+    def _base_size(self) -> tuple[float, float]:
+        """Size at 100 %: the visible part of the original picture, or the shape's own size."""
+        if self._natural is None:
+            return self._start_size
+        nat_w, nat_h = self._natural
+        left, top, right, bottom = (spin.value() for spin in self.crop_spins)
+        return max(1.0, nat_w - left - right), max(1.0, nat_h - top - bottom)
+
+    def _update_scale_spins(self) -> None:
+        base_w, base_h = self._base_size()
+        self._set_quietly(self.spin_scale_w, self.spin_width.value() / base_w * 100.0)
+        self._set_quietly(self.spin_scale_h, self.spin_height.value() / base_h * 100.0)
+
+    def _on_width_changed(self, value: float) -> None:
+        if self.chk_lock_aspect.isChecked():
+            self._set_quietly(self.spin_height, value * self._aspect)
+        elif value > 0:
+            self._aspect = self.spin_height.value() / value
+        self._update_scale_spins()
+
+    def _on_height_changed(self, value: float) -> None:
+        if self.chk_lock_aspect.isChecked() and self._aspect > 0:
+            self._set_quietly(self.spin_width, value / self._aspect)
+        elif self.spin_width.value() > 0:
+            self._aspect = value / self.spin_width.value()
+        self._update_scale_spins()
+
+    def _on_scale_w_changed(self, value: float) -> None:
+        self.spin_width.setValue(self._base_size()[0] * value / 100.0)
+
+    def _on_scale_h_changed(self, value: float) -> None:
+        self.spin_height.setValue(self._base_size()[1] * value / 100.0)
+
+    def _on_lock_toggled(self, checked: bool) -> None:
+        if checked and self.spin_width.value() > 0:
+            self._aspect = self.spin_height.value() / self.spin_width.value()
+
+    # ------------------------------------------------------------ picture controls
+
+    def _init_picture_group(self, obj: Any, layout: QVBoxLayout) -> None:
+        """Crop (in points of the original picture), brightness and contrast."""
+        self.grp_picture = QGroupBox(self)
+        form = QFormLayout(self.grp_picture)
+        form.setSpacing(6)
+        self.lbl_crop = QLabel(self.grp_picture)
+        form.addRow(self.lbl_crop)
+        crop = getattr(obj, "crop", None)
+        fractions = [
+            float(getattr(crop, attr, 0.0) or 0.0) for attr in ("left", "top", "right", "bottom")
+        ]
+        nat_w, nat_h = self._natural or self._start_size
+        self.crop_labels: list[QLabel] = []
+        self.crop_spins: list[QDoubleSpinBox] = []
+        for attr, frac, size in zip(
+            ("left", "top", "right", "bottom"), fractions, (nat_w, nat_h, nat_w, nat_h), strict=True
+        ):
+            lbl = QLabel(self.grp_picture)
+            spin = QDoubleSpinBox(self.grp_picture)
+            spin.setObjectName(f"FormatObjectCrop{attr.capitalize()}Spin")
+            spin.setRange(0.0, max(0.0, size - 1.0))
+            spin.setDecimals(1)
+            spin.setSuffix(" pt")
+            spin.setValue(frac * size)
+            lbl.setBuddy(spin)
+            form.addRow(lbl, spin)
+            self.crop_labels.append(lbl)
+            self.crop_spins.append(spin)
+        self.spin_crop_left, self.spin_crop_top, self.spin_crop_right, self.spin_crop_bottom = (
+            self.crop_spins
+        )
+        for spin in self.crop_spins:
+            spin.valueChanged.connect(self._on_crop_changed)
+
+        self.lbl_image_control = QLabel(self.grp_picture)
+        form.addRow(self.lbl_image_control)
+        self.lbl_brightness = QLabel(self.grp_picture)
+        self.spin_brightness = self._percent_spin("FormatObjectBrightnessSpin", -100.0, 100.0)
+        self.spin_brightness.setValue(float(getattr(obj, "brightness", 0.0) or 0.0) * 100.0)
+        self.lbl_brightness.setBuddy(self.spin_brightness)
+        form.addRow(self.lbl_brightness, self.spin_brightness)
+        self.lbl_contrast = QLabel(self.grp_picture)
+        self.spin_contrast = self._percent_spin("FormatObjectContrastSpin", -100.0, 100.0)
+        self.spin_contrast.setValue(float(getattr(obj, "contrast", 0.0) or 0.0) * 100.0)
+        self.lbl_contrast.setBuddy(self.spin_contrast)
+        form.addRow(self.lbl_contrast, self.spin_contrast)
+        layout.addWidget(self.grp_picture)
+        self.grp_picture.setVisible(self._is_picture)
+
+    def _on_crop_changed(self, _value: float) -> None:
+        """Cropping keeps the scale, so the box grows or shrinks with the visible part."""
+        base_w, base_h = self._base_size()
+        self._set_quietly(self.spin_width, base_w * self.spin_scale_w.value() / 100.0)
+        self._set_quietly(self.spin_height, base_h * self.spin_scale_h.value() / 100.0)
+        if self.spin_width.value() > 0:
+            self._aspect = self.spin_height.value() / self.spin_width.value()
 
     def _position_row(
         self,
@@ -264,11 +460,18 @@ class FormatObjectDialog(QDialog):
         label: QLabel,
         pos: Any,
         choices: tuple[tuple[str, str], ...],
+        aligns: tuple[tuple[str, str], ...],
         axis: str,
-    ) -> tuple[QDoubleSpinBox, QComboBox]:
+    ) -> tuple[QComboBox, QDoubleSpinBox, QComboBox]:
         row = QWidget(self.grp_wrap)
         box = QHBoxLayout(row)
         box.setContentsMargins(0, 0, 0, 0)
+        align_combo = QComboBox(row)
+        align_combo.setObjectName(f"FormatObjectAlign{axis}Combo")
+        for label_key, align in aligns:
+            align_combo.addItem(safe_tr(label_key), align)
+        current_align = str(getattr(pos, "align", "") or "")
+        align_combo.setCurrentIndex(max(0, align_combo.findData(current_align)))
         spin = QDoubleSpinBox(row)
         spin.setObjectName(f"FormatObjectPos{axis}Spin")
         spin.setRange(-2000.0, 2000.0)
@@ -284,12 +487,13 @@ class FormatObjectDialog(QDialog):
         self._rel_label = getattr(self, "_rel_label", [])
         rel_lbl = QLabel(row)
         self._rel_label.append(rel_lbl)
+        box.addWidget(align_combo, 1)
         box.addWidget(spin, 1)
         box.addWidget(rel_lbl)
         box.addWidget(combo, 1)
-        label.setBuddy(spin)
+        label.setBuddy(align_combo)
         form.addRow(label, row)
-        return spin, combo
+        return align_combo, spin, combo
 
     def _sync_float_controls(self) -> None:
         """Wrap side and distances apply to wrapping floats; position to every float."""
@@ -299,8 +503,11 @@ class FormatObjectDialog(QDialog):
         self.combo_side.setEnabled(wraps)
         for spin in self.dist_spins:
             spin.setEnabled(floating)
-        for widget in (self.spin_pos_h, self.combo_rel_h, self.spin_pos_v, self.combo_rel_v):
+        for widget in (self.combo_align_h, self.combo_rel_h, self.combo_align_v, self.combo_rel_v):
             widget.setEnabled(floating)
+        # An aligned position has no offset of its own.
+        self.spin_pos_h.setEnabled(floating and not self.combo_align_h.currentData())
+        self.spin_pos_v.setEnabled(floating and not self.combo_align_v.currentData())
 
     def _apply_theme(self) -> None:
         tok = theme_tokens()
@@ -399,7 +606,7 @@ class FormatObjectDialog(QDialog):
     def get_settings(self) -> dict[str, Any]:
         """Return edited object geometry, wrapping, line, fill and shadow values."""
         line_width = float(self.spin_line_width.value())
-        return {
+        settings: dict[str, Any] = {
             "width": float(self.spin_width.value()),
             "height": float(self.spin_height.value()),
             "rotation": float(self.spin_rotation.value()) % 360.0,
@@ -412,9 +619,25 @@ class FormatObjectDialog(QDialog):
             "shadow": bool(self.chk_shadow.isChecked()),
             "wrap_side": str(self.combo_side.currentData() or WrapSide.BOTH.value),
             "dist": tuple(float(spin.value()) for spin in self.dist_spins),
-            "pos_h": (float(self.spin_pos_h.value()), str(self.combo_rel_h.currentData())),
-            "pos_v": (float(self.spin_pos_v.value()), str(self.combo_rel_v.currentData())),
+            "pos_h": (
+                float(self.spin_pos_h.value()),
+                str(self.combo_rel_h.currentData()),
+                str(self.combo_align_h.currentData() or "") or None,
+            ),
+            "pos_v": (
+                float(self.spin_pos_v.value()),
+                str(self.combo_rel_v.currentData()),
+                str(self.combo_align_v.currentData() or "") or None,
+            ),
+            "alt_text": self.edit_alt_text.toPlainText().strip(),
         }
+        if self._is_picture and self._natural is not None:
+            nat_w, nat_h = self._natural
+            left, top, right, bottom = (spin.value() for spin in self.crop_spins)
+            settings["crop"] = (left / nat_w, top / nat_h, right / nat_w, bottom / nat_h)
+            settings["brightness"] = float(self.spin_brightness.value()) / 100.0
+            settings["contrast"] = float(self.spin_contrast.value()) / 100.0
+        return settings
 
     def retranslate_ui(self) -> None:
         """Update all visible text strings for the active locale."""
@@ -423,6 +646,18 @@ class FormatObjectDialog(QDialog):
         self.lbl_width.setText(safe_tr("宽度(&W)："))
         self.lbl_height.setText(safe_tr("高度(&H)："))
         self.lbl_rotation.setText(safe_tr("旋转(&t)："))
+        self.lbl_scale_w.setText(safe_tr("缩放宽度"))
+        self.lbl_scale_h.setText(safe_tr("缩放高度"))
+        self.chk_lock_aspect.setText(safe_tr("锁定纵横比"))
+
+        self.grp_picture.setTitle(safe_tr("图片"))
+        self.lbl_crop.setText(safe_tr("裁剪自"))
+        for lbl, key in zip(self.crop_labels, _CROP_LABELS, strict=True):
+            lbl.setText(safe_tr(key))
+        self.lbl_image_control.setText(safe_tr("图像控制"))
+        self.lbl_brightness.setText(safe_tr("亮度："))
+        self.lbl_contrast.setText(safe_tr("对比度："))
+        self.grp_alt.setTitle(safe_tr("替换文字"))
 
         self.grp_wrap.setTitle(safe_tr("文字环绕"))
         self.lbl_wrap.setText(safe_tr("环绕方式"))
@@ -436,7 +671,12 @@ class FormatObjectDialog(QDialog):
         self.lbl_pos_v.setText(safe_tr("垂直位置"))
         for rel_lbl in self._rel_label:
             rel_lbl.setText(safe_tr("相对于"))
-        for combo, choices in ((self.combo_rel_h, _REL_H), (self.combo_rel_v, _REL_V)):
+        for combo, choices in (
+            (self.combo_rel_h, _REL_H),
+            (self.combo_rel_v, _REL_V),
+            (self.combo_align_h, _ALIGN_H),
+            (self.combo_align_v, _ALIGN_V),
+        ):
             for idx, (label_key, _rel) in enumerate(choices):
                 combo.setItemText(idx, safe_tr(label_key))
         cur_idx = self.combo_wrap.currentIndex()

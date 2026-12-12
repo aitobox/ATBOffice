@@ -106,6 +106,18 @@ REL_ENDNOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 REL_NUMBERING = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"
 REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 
+
+def _set_effect_extent(eff: ET.Element, item: Any) -> None:
+    """Write ``wp:effectExtent``: the stored extent, widened to cover a rotation (#567)."""
+    from atboffice.modules.writer.layout.wrap import wrap_pad
+
+    left, top, right, bottom = wrap_pad(item)
+    eff.set("l", _pt_to_emu(left))
+    eff.set("t", _pt_to_emu(top))
+    eff.set("r", _pt_to_emu(right))
+    eff.set("b", _pt_to_emu(bottom))
+
+
 _IMAGE_MIME_TYPES: dict[str, str] = {
     "png": "image/png",
     "jpg": "image/jpeg",
@@ -113,6 +125,10 @@ _IMAGE_MIME_TYPES: dict[str, str] = {
     "gif": "image/gif",
     "bmp": "image/bmp",
     "webp": "image/webp",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
+    "emf": "image/x-emf",
+    "wmf": "image/x-wmf",
 }
 
 # Register standard prefixes with ElementTree
@@ -1910,11 +1926,7 @@ class DocxWriter:
             ext = ET.SubElement(container, _wp("extent"))
             ext.set("cx", cx)
             ext.set("cy", cy)
-            eff = ET.SubElement(container, _wp("effectExtent"))
-            eff.set("l", "0")
-            eff.set("t", "0")
-            eff.set("r", "0")
-            eff.set("b", "0")
+            _set_effect_extent(ET.SubElement(container, _wp("effectExtent")), item)
 
             wrap_side = {
                 WrapSide.LEFT: "left",
@@ -1949,11 +1961,7 @@ class DocxWriter:
             ext = ET.SubElement(container, _wp("extent"))
             ext.set("cx", cx)
             ext.set("cy", cy)
-            eff = ET.SubElement(container, _wp("effectExtent"))
-            eff.set("l", "0")
-            eff.set("t", "0")
-            eff.set("r", "0")
-            eff.set("b", "0")
+            _set_effect_extent(ET.SubElement(container, _wp("effectExtent")), item)
 
         doc_pr = ET.SubElement(container, _wp("docPr"))
         doc_pr.set("id", str(doc_id))

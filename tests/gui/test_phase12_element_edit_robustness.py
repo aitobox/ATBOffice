@@ -17,7 +17,13 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from atboffice.core.diagnostics import CrashDiagnostics
 from atboffice.core.window_manager import WindowManager
-from atboffice.modules.writer.models.document import Paragraph, Table, all_stories, plain_text
+from atboffice.modules.writer.models.document import (
+    Paragraph,
+    Table,
+    all_stories,
+    drawing_stories,
+    plain_text,
+)
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -161,7 +167,11 @@ def test_quire_open_insert_elements_edit_undo_save(qapp, guarded) -> None:
             for cm in canvas.doc.comments.values()
             for b in getattr(cm, "blocks", [])
         )
-        assert any("Wave1Edit" in plain_text(p) for st in all_stories(canvas.doc) for p in st.paras)
+        # The click may land on the text box inserted into the new table's cell (#564);
+        # typing then goes into the text box, as in Word.
+        drawn = [p for _o, st in drawing_stories(canvas.doc) for p in st.blocks]
+        typed = [*(p for st in all_stories(canvas.doc) for p in st.paras), *drawn]
+        assert any(isinstance(p, Paragraph) and "Wave1Edit" in plain_text(p) for p in typed)
 
         out = tmp_path / f"quire_{idx}.docx"
         win._compat_confirmed = True
@@ -204,7 +214,11 @@ def test_quire_open_insert_elements_edit_undo_save(qapp, guarded) -> None:
             for cm in reopened.comments.values()
             for b in getattr(cm, "blocks", [])
         )
-        assert any("Wave1Edit" in plain_text(p) for st in all_stories(reopened) for p in st.paras)
+        reopened_drawn = [p for _o, st in drawing_stories(reopened) for p in st.blocks]
+        reopened_typed = [*(p for st in all_stories(reopened) for p in st.paras), *reopened_drawn]
+        assert any(
+            isinstance(p, Paragraph) and "Wave1Edit" in plain_text(p) for p in reopened_typed
+        )
 
         for w in (win, again):
             w.set_modified(False)
