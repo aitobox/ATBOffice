@@ -9,6 +9,7 @@ import copy
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.tools import shape_styles, table_ops
+from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.lectern_window import LecternWindow
@@ -127,31 +129,55 @@ LANGUAGES = [
 
 
 class _PickFilter(QObject):
-    """One-shot viewport click filter (Set Transparent Color / Format Painter)."""
+    """Viewport click filter (Set Transparent Color / Format Painter).
 
-    def __init__(self, view: Any, callback: Callable[[QPointF], bool]) -> None:
+    It ends after one left click unless ``sticky``; another button or Esc ends it at
+    once. ``on_end`` runs once when it ends, however that happens.
+    """
+
+    def __init__(
+        self,
+        view: Any,
+        callback: Callable[[QPointF], bool],
+        on_end: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(view)
         self.view = view
         self.callback = callback
+        self.on_end = on_end
+        self.sticky = False
+        self._ended = False
         view.viewport().installEventFilter(self)
+        view.installEventFilter(self)
         view.viewport().setCursor(Qt.CursorShape.CrossCursor)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
-        if event.type() == QEvent.Type.MouseButtonPress:
+        if self._ended:
+            return False
+        if event.type() == QEvent.Type.MouseButtonPress and obj is self.view.viewport():
             if event.button() == Qt.MouseButton.LeftButton:
                 consumed = self.callback(self.view.mapToScene(event.position().toPoint()))
-                self.dispose()
+                if not self.sticky:
+                    self.dispose()
                 return consumed
             self.dispose()
         elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
             self.dispose()
+            return True
         return False
 
     def dispose(self) -> None:
-        vp = self.view.viewport()
-        vp.removeEventFilter(self)
-        vp.unsetCursor()
+        if self._ended:
+            return
+        self._ended = True
+        if shiboken6.isValid(self.view):
+            vp = self.view.viewport()
+            vp.removeEventFilter(self)
+            self.view.removeEventFilter(self)
+            vp.unsetCursor()
         self.deleteLater()
+        if self.on_end is not None:
+            self.on_end()
 
 
 class LecternCommands:
@@ -162,6 +188,7 @@ class LecternCommands:
         self.table_pen: dict[str, Any] = {"w": 1.0, "c": "#000000", "dash": "solid"}
         self._find_dialog: Any = None
         self._painter_source: Any = None
+        self._painter_clicks = PainterClicks()
         self._pick_filter: _PickFilter | None = None
 
     # ------------------------------------------------------------------ helpers
@@ -1226,13 +1253,24 @@ class LecternCommands:
 
     # ------------------------------------------------------------------ format painter
     def toggle_format_painter(self) -> None:
+        """Click: paint once. Double-click: keep painting until Esc or another click."""
         items = self.selected_items()
         act = self.w.action_registry.get_action("formatPainter")
-        if self._painter_source is not None or not items:
-            self._painter_source = None
+        flt = self._pick_filter if self._painter_source is not None else None
+        step = painter_step(
+            self._painter_clicks,
+            self._painter_source is not None,
+            bool(flt is not None and flt.sticky),
+        )
+        if step == "sticky" and flt is not None:
+            flt.sticky = True
             if act is not None:
-                act.setChecked(False)
-            if not items:
+                act.setChecked(True)
+            self.w.show_status_message(safe_tr("格式刷：单击要应用格式的对象"), 5000)
+            return
+        if step != "start" or not items:
+            self._end_format_painter()
+            if not items and step == "start":
                 self.w.show_status_message(safe_tr("请先选择要复制格式的对象"), 3000)
             return
         src = items[0].model
@@ -1249,7 +1287,9 @@ class LecternCommands:
         if view is not None:
             if self._pick_filter is not None:
                 self._pick_filter.dispose()
-            self._pick_filter = _PickFilter(view, self._paint_format_at)
+            self._pick_filter = _PickFilter(
+                view, self._paint_format_at, on_end=self._on_format_painter_end
+            )
         self.w.show_status_message(safe_tr("格式刷：单击要应用格式的对象"), 5000)
 
     @staticmethod
@@ -1263,12 +1303,29 @@ class LecternCommands:
                 }
         return None
 
-    def _paint_format_at(self, scene_pos: QPointF) -> bool:
+    def _end_format_painter(self) -> None:
+        """Turn the Format Painter off, whichever way it was started."""
+        if self._pick_filter is not None and self._painter_source is not None:
+            self._pick_filter.dispose()  # Calls _on_format_painter_end.
+        else:
+            self._on_format_painter_end()
+
+    def _on_format_painter_end(self) -> None:
         self._pick_filter = None
-        fmt, self._painter_source = self._painter_source, None
+        self._painter_source = None
         act = self.w.action_registry.get_action("formatPainter")
         if act is not None:
             act.setChecked(False)
+
+    def _paint_format_at(self, scene_pos: QPointF) -> bool:
+        fmt = self._painter_source
+        flt = self._pick_filter
+        if flt is None or not flt.sticky:
+            # One use: end now (the click filter ends itself after this call too).
+            if flt is not None:
+                flt.dispose()
+            else:
+                self._on_format_painter_end()
         sc = self.scene
         if fmt is None or sc is None:
             return False

@@ -28,6 +28,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import BorderProperties, ShadingProperties
 from atboffice.modules.writer.views import canvas_object_commands, doc_actions
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
+from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
@@ -125,6 +126,7 @@ class QuireToolbarCommands:
 
     def __init__(self, window: QuireWindow) -> None:
         self.window = window
+        self._painter_clicks = PainterClicks()
         self.hf_kind = "hdr"  # the header/footer story the HF toolbar edits
         self.border_style = "single"
         self.border_weight = 0.5
@@ -378,10 +380,19 @@ class QuireToolbarCommands:
         self.canvas.viewport().update()
 
     def format_painter(self) -> None:
-        if self.canvas.format_painter_props is not None:
-            self.canvas.stop_format_painter()
-            return
-        self.canvas.start_format_painter()
+        """Click: paint once. Double-click: keep painting until Esc or another click."""
+        canvas = self.canvas
+        step = painter_step(
+            self._painter_clicks,
+            canvas.format_painter_props is not None,
+            canvas.format_painter_sticky,
+        )
+        if step == "stop":
+            canvas.stop_format_painter()
+        elif step == "sticky":
+            canvas.format_painter_sticky = True
+        else:
+            canvas.start_format_painter()
 
     def insert_picture(self) -> bool:
         path, _ = QFileDialog.getOpenFileName(
