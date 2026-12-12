@@ -436,6 +436,7 @@ class LedgerWindow(
             self._find_replace_dialog = FindReplaceDialog(
                 controller=self.search_controller, parent=self
             )
+            self._find_replace_dialog.set_sheet_options_visible(True)
         return self._find_replace_dialog
 
     def open_find_dialog(self) -> None:
