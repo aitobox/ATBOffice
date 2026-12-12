@@ -7051,6 +7051,11 @@
       "src/atboffice/modules/writer/views/review_pane.py:674"
     ]
   },
+  "All Supported Formats": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py:3227"
+    ]
+  },
   "All Supported Formats (*.*);;All Files (*.*)": {
     "where": [
       "src/atboffice/ui/shell/base_window.py:1058"
@@ -9769,6 +9774,11 @@
   "Cancel an entry": {
     "where": [
       "ledger/js/panes.js:131"
+    ]
+  },
+  "Cannot Open Files": {
+    "where": [
+      "src/atboffice/ui/shell/file_drops.py:78"
     ]
   },
   "Cannot change part of a merged cell.": {
@@ -12819,6 +12829,11 @@
   "Could not complete \"{0}\":\n{1}": {
     "where": [
       "src/atboffice/core/action_registry.py:341"
+    ]
+  },
+  "Could not insert the picture “{name}”.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py:1432"
     ]
   },
   "Could not load offline thesaurus: {0}": {
@@ -39339,6 +39354,11 @@
   "Thesaurus: English (U.S.)": {
     "where": [
       "quire/js/panes.js:255"
+    ]
+  },
+  "These files were not opened because they are not a supported document type:\n{files}": {
+    "where": [
+      "src/atboffice/ui/shell/file_drops.py:79"
     ]
   },
   "These settings apply to every app of VibeOffice.work.": {

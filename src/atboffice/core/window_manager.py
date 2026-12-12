@@ -100,6 +100,11 @@ class WindowManager(QObject):
             if rec_svc is not None and getattr(win, "recovery_suffix", None):
                 rec_svc.set_interval(interval_ms)
 
+    @classmethod
+    def document_extensions(cls) -> frozenset[str]:
+        """Every extension one of the editors opens."""
+        return cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+
     def detect_app_type(self, path: str | Path) -> str:
         """Determine module routing key from file extension and content header.
 

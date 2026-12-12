@@ -13,9 +13,6 @@ from typing import Any
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import (
-    QDragEnterEvent,
-    QDragMoveEvent,
-    QDropEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
@@ -826,15 +823,21 @@ class StartCenterWindow(BaseOfficeWindow):
 
     def _on_open_file_clicked(self) -> None:
         """Prompt user to choose an office file and open via WindowManager."""
-        file_filters = safe_tr(
-            "所有支持的格式 (*.docx *.doc *.odt *.rtf *.txt *.html *.htm *.xlsx *.xls *.csv *.tsv "
-            "*.ods *.pptx *.ppt *.odp);;"
-            "文本文档 (*.docx *.doc *.odt *.rtf *.txt *.html *.htm);;"
-            "电子表格 (*.xlsx *.xls *.csv *.tsv *.ods);;"
-            "演示文稿 (*.pptx *.ppt *.odp);;"
-            "所有文件 (*.*)"
-        )
         from atboffice.core.settings import get_app_settings
+        from atboffice.core.window_manager import WindowManager
+
+        def patterns(exts: frozenset[str]) -> str:
+            return " ".join(f"*{ext}" for ext in sorted(exts))
+
+        file_filters = ";;".join(
+            [
+                f"{safe_tr('所有支持的格式')} ({patterns(WindowManager.document_extensions())})",
+                f"{safe_tr('文本文档')} ({patterns(WindowManager.QUIRE_EXTENSIONS)})",
+                f"{safe_tr('电子表格')} ({patterns(WindowManager.LEDGER_EXTENSIONS)})",
+                f"{safe_tr('演示文稿')} ({patterns(WindowManager.LECTERN_EXTENSIONS)})",
+                f"{safe_tr('所有文件')} (*.*)",
+            ]
+        )
 
         file_path, _ = QFileDialog.getOpenFileName(
             self,
@@ -954,57 +957,8 @@ class StartCenterWindow(BaseOfficeWindow):
     # -------------------------------------------------------------------------
     # Drag and Drop Implementation
     # -------------------------------------------------------------------------
-    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
-        """Accept drag events carrying file URLs."""
-        mime_data = event.mimeData()
-        if mime_data is not None and mime_data.hasUrls():
-            try:
-                event.acceptProposedAction()
-            except Exception:
-                pass  # No proposed action here; event.accept() below takes the drop.
-            event.accept()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        """Accept move events during URL drag-over."""
-        mime_data = event.mimeData()
-        if mime_data is not None and mime_data.hasUrls():
-            try:
-                event.acceptProposedAction()
-            except Exception:
-                pass  # No proposed action here; event.accept() below takes the drop.
-            event.accept()
-        else:
-            event.ignore()
-
-    def dropEvent(self, event: QDropEvent) -> None:
-        """Extract dropped local file paths and route via WindowManager."""
-        mime_data = event.mimeData()
-        if mime_data is None or not mime_data.hasUrls():
-            event.ignore()
-            return
-
-        from atboffice.core.window_manager import WindowManager
-
-        wm = WindowManager.get_instance()
-        opened_any = False
-
-        for url in mime_data.urls():
-            local_path = url.toLocalFile()
-            if local_path:
-                p = Path(local_path).resolve()
-                wm.open_file_auto(p)
-                opened_any = True
-
-        if opened_any:
-            try:
-                event.acceptProposedAction()
-            except Exception:
-                pass  # No proposed action here; event.accept() below takes the drop.
-            event.accept()
-        else:
-            event.ignore()
+    # Dropped files are handled by BaseOfficeWindow: documents open in their editor,
+    # anything else is refused with a message (the Start Center inserts no pictures).
 
     # -------------------------------------------------------------------------
     # Public Refresh and i18n

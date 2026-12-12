@@ -12,7 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShowEvent
+from PySide6.QtGui import (
+    QCloseEvent,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QKeySequence,
+    QShowEvent,
+)
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
 
@@ -70,6 +77,8 @@ class BaseOfficeWindow(QMainWindow):
         self._in_close_event: bool = False
         self._is_closed: bool = False
         self._owned_timers: list[QTimer] = []
+        # Documents dropped on any window open; pictures dropped on an editor insert.
+        self.setAcceptDrops(True)
         self.current_theme: str = "apple"
         self.current_style: str = "classic"
         try:
@@ -1363,6 +1372,66 @@ class BaseOfficeWindow(QMainWindow):
             get_i18n_manager().locale_changed.disconnect(self._on_locale_changed)
         except Exception:
             pass  # Never connected, or the i18n manager is already gone at shutdown.
+
+    # ------------------------------------------------------------------ drops
+    def _drop_takes_images(self) -> bool:
+        """Editors insert dropped pictures; the Start Center only opens documents."""
+        return getattr(self, "app_type", "") in ("quire", "ledger", "lectern")
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        """Accept a drag that carries a document, or a picture for an editor."""
+        from atboffice.ui.shell.file_drops import can_accept
+
+        if can_accept(event.mimeData(), images=self._drop_takes_images()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        """Keep accepting the drag while it moves over the window."""
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Open dropped documents, insert dropped pictures, and name what was refused."""
+        from atboffice.ui.shell.file_drops import classify_drop
+
+        found = classify_drop(event.mimeData(), images=self._drop_takes_images())
+        if not (found.documents or found.images or found.unsupported):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.handle_dropped_files(found.documents, found.images, found.unsupported)
+
+    def handle_dropped_files(
+        self, documents: list[Path], images: list[Path], unsupported: list[Path]
+    ) -> None:
+        """Open each document in its editor and insert each picture into this document."""
+        from atboffice.core.window_manager import WindowManager
+        from atboffice.ui.shell.file_drops import report_unsupported
+
+        manager = WindowManager.get_instance()
+        for path in documents:
+            manager.open_file_auto(path.resolve())
+        for path in images:
+            self.insert_dropped_image(path)
+        report_unsupported(self, unsupported)
+
+    def insert_dropped_image(self, path: Path) -> bool:
+        """Insert the picture file at ``path``; tell the person if it cannot be used."""
+        insert = getattr(self, "insert_image_bytes", None)
+        ok = False
+        if callable(insert):
+            try:
+                ok = bool(insert(path.read_bytes(), path.suffix.lower().lstrip("."), path.stem))
+            except OSError:
+                logger.warning("Could not read dropped picture %s", path, exc_info=True)
+        if not ok:
+            QMessageBox.warning(
+                self,
+                safe_tr("插入图片"),
+                safe_tr("无法插入图片“{name}”。").format(name=path.name),
+            )
+        return ok
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Intercept window close to prompt for unsaved changes and emit signal."""
