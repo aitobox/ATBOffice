@@ -1654,6 +1654,7 @@ class QuireWindow(BaseOfficeWindow):
 
             candidate_doc = MarkdownReader().read(path.read_text(encoding="utf-8"))
         elif ext == ".txt":
+            from atboffice.modules.writer.io.text_io import decode_text
             from atboffice.modules.writer.models.document import (
                 Document,
                 Paragraph,
@@ -1663,7 +1664,15 @@ class QuireWindow(BaseOfficeWindow):
 
             candidate_doc = Document()
             candidate_doc.main = Story(kind="main", blocks=[])
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            decoded = decode_text(path.read_bytes())
+            if decoded.lossy:  # say so rather than silently replace the bytes (#575)
+                logger.warning("Undecodable bytes in %s replaced with U+FFFD", path)
+                QMessageBox.warning(
+                    self,
+                    safe_tr("文本编码"),
+                    safe_tr("“{0}”中有无法识别的字符，已显示为 �。保存前请检查文本。", path.name),
+                )
+            lines = decoded.text.splitlines()
             if not lines:
                 lines = [""]
             for line in lines:
