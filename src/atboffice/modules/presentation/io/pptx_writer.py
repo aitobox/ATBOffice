@@ -48,6 +48,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     CT_NOTES_SLIDE,
     CT_PRES_PROPS,
     CT_PRESENTATION,
+    CT_PRESENTATION_MACRO,
     CT_SLIDE,
     CT_SLIDE_LAYOUT,
     CT_SLIDE_MASTER,
@@ -111,7 +112,7 @@ class PptxWriter:
     def __init__(self, presentation: Presentation, format: str = "pptx") -> None:
         self.pres = presentation
         self.format = format.lower().strip()
-        if self.format not in ("pptx", "ppsx", "potx"):
+        if self.format not in ("pptx", "pptm", "ppsx", "potx"):
             self.format = "pptx"
 
         self.source_pkg: SourcePackage | None = presentation.props.get("_source_package")
@@ -132,6 +133,8 @@ class PptxWriter:
             return CT_SLIDESHOW
         if self.format == "potx":
             return CT_TEMPLATE
+        if self.format == "pptm":
+            return CT_PRESENTATION_MACRO
         return CT_PRESENTATION
 
     def write(self) -> bytes:

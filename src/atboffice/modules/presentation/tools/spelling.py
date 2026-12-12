@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,7 +16,9 @@ from atboffice.modules.presentation.tools.text_targets import (
     paragraph_text,
     replace_at,
 )
-from atboffice.modules.spreadsheet.tools.sheet_spelling import WORD_RE
+
+#: Words of letters, digits and inner apostrophes; words without letters are never checked.
+WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9']*[A-Za-z0-9]|[A-Za-z0-9]")
 
 
 @dataclass
@@ -29,9 +32,19 @@ class SlideSpellIssue:
 class PresentationSpellChecker:
     """Walks slides in order from ``start_slide`` (wrapping), like PowerPoint."""
 
-    def __init__(self, presentation: Any, engine: Any, start_slide: int = 0) -> None:
+    def __init__(
+        self,
+        presentation: Any,
+        engine: Any,
+        start_slide: int = 0,
+        *,
+        ignore_uppercase: bool = True,
+        ignore_numbers: bool = False,
+    ) -> None:
         self.presentation = presentation
         self.engine = engine
+        self.ignore_uppercase = ignore_uppercase
+        self.ignore_numbers = ignore_numbers
         refs = [ref for ref, _ in iter_paragraphs(presentation)]
         n = len(getattr(presentation, "slides", []))
         start = max(0, min(start_slide, n - 1)) if n else 0
@@ -45,8 +58,16 @@ class PresentationSpellChecker:
         self.changed = False
 
     def _is_ok(self, word: str) -> bool:
-        if word.lower() in self.ignore_all or len(word) <= 1 or word.isupper():
+        if word.lower() in self.ignore_all or len(word) <= 1:
             return True
+        if not any(ch.isalpha() for ch in word):
+            return True
+        if self.ignore_uppercase and word.isupper():
+            return True
+        if any(ch.isdigit() for ch in word):
+            if self.ignore_numbers:
+                return True
+            return False
         return bool(self.engine.is_valid_word(word))
 
     def next_issue(self) -> SlideSpellIssue | None:

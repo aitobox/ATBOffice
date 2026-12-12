@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
+import shiboken6
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication
 
@@ -84,7 +85,13 @@ class WindowManager(QObject):
     @property
     def start_center(self) -> BaseOfficeWindow | None:
         """Return the start center window instance if created."""
+        self._forget_deleted_start_center()
         return self._start_center
+
+    def _forget_deleted_start_center(self) -> None:
+        """Drop the Start Center reference once Qt has deleted the window."""
+        if self._start_center is not None and not shiboken6.isValid(self._start_center):
+            self._start_center = None
 
     @property
     def active_windows(self) -> set[BaseOfficeWindow]:
@@ -159,6 +166,7 @@ class WindowManager(QObject):
 
     def show_start_center(self) -> BaseOfficeWindow:
         """Create or reveal and raise the Start Center window."""
+        self._forget_deleted_start_center()
         if self._start_center is None:
             try:
                 from atboffice.ui.shell.start_center import StartCenterWindow
@@ -198,6 +206,7 @@ class WindowManager(QObject):
                 pass  # Already connected to this window.
 
         # Hide start center when a document window is displayed
+        self._forget_deleted_start_center()
         if (
             self._start_center is not None
             and self._start_center is not win

@@ -1138,6 +1138,10 @@ class BaseOfficeWindow(QMainWindow):
         finally:
             self._compat_confirmed = False
 
+    def get_save_file_filter(self) -> str:
+        """File types offered by Save As (by default, the ones the editor opens)."""
+        return self.get_file_filter()
+
     def get_file_filter(self) -> str:
         """Return file filter pattern for save/open dialogs."""
         return safe_tr("所有支持的格式 (*.*);;所有文件 (*.*)")
@@ -1165,7 +1169,7 @@ class BaseOfficeWindow(QMainWindow):
             self,
             safe_tr("另存为"),
             default_path,
-            self.get_file_filter(),
+            self.get_save_file_filter(),
         )
         if file_path:
             return self.save_file(file_path)

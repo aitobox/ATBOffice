@@ -877,8 +877,22 @@ def wordart_spec(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def wordart_style_from_spec(spec: dict[str, Any]) -> WordArtStyle:
+    """Build the style of a stored WordArt spec; missing or unknown keys use defaults."""
+    import dataclasses
+
+    raw = spec.get("style")
+    data = dict(raw) if isinstance(raw, dict) else {}
+    known = {f.name for f in dataclasses.fields(WordArtStyle)}
+    kwargs = {k: v for k, v in data.items() if k in known}
+    kwargs.setdefault("id", 0)
+    kwargs.setdefault("name", "WordArt")
+    return WordArtStyle(**kwargs)
+
+
 def wordart_box(spec: dict[str, Any]) -> tuple[float, float]:
     """Natural (width, height) in points for the WordArt text at its font size."""
+    spec = {**spec, "text": str(spec.get("text") or "WordArt")}
     lines = spec["text"].split("\n")
     size = float(spec.get("size") or 36)
     if spec.get("vertical"):
@@ -894,7 +908,7 @@ def render_wordart_png(spec: dict[str, Any], scale: float = 3.0) -> bytes:
     """Render WordArt (fill, outline, shadow and warp) to a transparent PNG."""
     from PySide6.QtCore import QBuffer, QByteArray, QIODevice
 
-    style = WordArtStyle(**spec["style"])
+    style = wordart_style_from_spec(spec)
     w_pt, h_pt = wordart_box(spec)
     blur_pad = (style.shadow_blur * 2.5) if (style.shadow and style.shadow_blur > 0.0) else 0.0
     pad = max(
@@ -912,7 +926,7 @@ def render_wordart_png(spec: dict[str, Any], scale: float = 3.0) -> bytes:
     painter.scale(scale, scale)
     render_wordart(
         painter,
-        spec["text"],
+        str(spec.get("text") or "WordArt"),
         style,
         QRectF(pad, pad, w_pt, h_pt),
         spacing=float(spec.get("spacing", 0.0) or 0.0),

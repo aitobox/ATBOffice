@@ -283,6 +283,8 @@ class SlideSorterGridWidget(QWidget):
 class SlideSorterView(QScrollArea):
     """Scrollable multi-column Slide Sorter View."""
 
+    DEFAULT_ZOOM = 0.25
+
     slide_selected = Signal(int)
     slide_double_clicked = Signal(int)
     slides_reordered = Signal(list, int)
@@ -302,7 +304,7 @@ class SlideSorterView(QScrollArea):
         self.card_width: int = 180
         self.spacing: int = 16
         self.padding: int = 16
-        self.zoom: float = 0.25
+        self.zoom: float = self.DEFAULT_ZOOM
 
         # Drag state
         self._dragging_indices: list[int] = []
@@ -390,6 +392,12 @@ class SlideSorterView(QScrollArea):
                 0,
                 lambda g=gen, next_start=end: self._refresh_card_chunk(g, next_start, chunk_size),
             )
+
+    def set_selected_indices(self, indices: list[int]) -> None:
+        """Select exactly ``indices`` (out-of-range indices are ignored)."""
+        count = len(self.presentation.slides)
+        self._selected_indices = {i for i in indices if 0 <= i < count}
+        self._sync_card_selection()
 
     def get_selected_indices(self) -> set[int]:
         """Return the set of currently selected slide indices."""

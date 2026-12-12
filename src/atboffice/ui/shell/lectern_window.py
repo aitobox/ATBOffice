@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QFont, QResizeEvent, QShowEvent
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
+from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.view import PresentationView
 from atboffice.ui.components.color_picker import ColorPickerButton
@@ -135,6 +136,7 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.ui.shell.lectern_commands import bind_lectern_commands
 
         self.lectern_commands = bind_lectern_commands(self)
+        self._route_insert_commands_to_canvas()
         self._setup_lectern_context_pane()
         # The window's task pane dock replaces the workspace's embedded task pane
         ws.set_embedded_task_pane_enabled(False)
@@ -143,6 +145,7 @@ class LecternWindow(BaseOfficeWindow):
         self.attach_undo_history()
         self.bind_undo_service()
 
+        self._purge_plaintext_option_passwords()
         self.set_modified(False)
         self._setup_status_bar_view_buttons()
         self.menu_bar.retranslate_ui()
@@ -150,6 +153,7 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.hide_unhandled_actions()
         if self.is_ribbon_mode():
             self._sync_theme_chrome(self.current_theme, self.current_style)
+        self._apply_startup_options()
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""
@@ -265,6 +269,7 @@ class LecternWindow(BaseOfficeWindow):
             btn.setIcon(get_office_icon(icon, size=18))
             btn.setIconSize(QSize(18, 18))
             btn.setFixedSize(26, 22)
+            btn.setProperty("tr_tip", tip)
             btn.setToolTip(safe_tr(tip))
             btn.setCheckable(checkable)
             btn.setAutoRaise(True)
@@ -391,8 +396,8 @@ class LecternWindow(BaseOfficeWindow):
                 self.action_registry.register_action(
                     ActionSpec(
                         id=mid,
-                        label=safe_tr(mlabel),
-                        tip=safe_tr(mtip),
+                        label=mlabel,
+                        tip=mtip,
                         handler=mfn,
                     ),
                     parent=self,
@@ -680,25 +685,25 @@ class LecternWindow(BaseOfficeWindow):
 
     def _on_bring_to_front(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.bring_to_front()
             self.set_modified(True)
 
     def _on_send_to_back(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.send_to_back()
             self.set_modified(True)
 
     def _on_bring_forward(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.bring_forward()
             self.set_modified(True)
 
     def _on_send_backward(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.send_backward()
             self.set_modified(True)
 
@@ -734,15 +739,23 @@ class LecternWindow(BaseOfficeWindow):
                     item.setSelected(True)
             self._on_group_shapes()
 
+    def _selected_shape_items(self) -> list[Any]:
+        """Shape items selected on the slide canvas (empty when there is no canvas)."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        scene = getattr(ws, "scene", None)
+        if scene is None:
+            return []
+        return [it for it in scene.selectedItems() if getattr(it, "model", None) is not None]
+
     def _align_shapes(self, mode: str) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.align_shapes(mode)
             self.set_modified(True)
 
     def _distribute_shapes(self, axis: str) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.distribute_shapes(axis)
             self.set_modified(True)
 
@@ -1536,13 +1549,13 @@ class LecternWindow(BaseOfficeWindow):
 
     def rotate_selected_left(self) -> None:
         """Rotate selected object 90 degrees counter-clockwise."""
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if hasattr(item, "model") and item.model:
-                    item.model.rot = (item.model.rot - 90.0) % 360.0
-                    item.setRotation(item.model.rot)
-                    item.update()
+        items = self._selected_shape_items()
+        if not items:
+            return
+        for item in items:
+            item.model.rot = (item.model.rot - 90.0) % 360.0
+            item.setRotation(item.model.rot)
+            item.update()
         self.set_modified(True)
         self.show_status_message(safe_tr("向左旋转 90°"))
 
@@ -2142,12 +2155,43 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("已应用设计模板: {0}", design_key))
         self.set_modified(True)
 
-    def _on_browse_design_template(self) -> None:
-        import copy
+    def _ask_design_scope(self) -> bool | None:
+        """Ask whether a browsed design goes to all slides (True), the selected ones
+        (False), or nowhere (None)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(safe_tr("应用设计模板"))
+        box.setText(safe_tr("将此设计模板应用于哪些幻灯片？"))
+        btn_all = box.addButton(safe_tr("应用于所有幻灯片(&A)"), QMessageBox.ButtonRole.YesRole)
+        btn_sel = box.addButton(safe_tr("应用于选定幻灯片(&S)"), QMessageBox.ButtonRole.NoRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(btn_all)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_all:
+            return True
+        if clicked is btn_sel:
+            return False
+        return None
 
+    def _selected_slides_for_design(self) -> list[Any]:
+        ws = self.presentation_view.workspace
+        pres = self.presentation_view.presentation
+        if ws.view_mode == "sorter":
+            picked = sorted(ws.sorter_view.get_selected_indices())
+            slides = [pres.slides[i] for i in picked if 0 <= i < len(pres.slides)]
+            if slides:
+                return slides
+        return [ws.current_slide] if pres.slides else []
+
+    def _on_browse_design_template(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        from atboffice.modules.presentation.io.pptx_reader import read_pptx
+        running = getattr(self, "_design_reader", None)
+        if running is not None and is_alive(running) and running.isRunning():
+            # One import at a time: its result belongs to the request that started it.
+            self.show_status_message(safe_tr("正在读取设计模板..."))
+            return
 
         chosen, _ = QFileDialog.getOpenFileName(
             self,
@@ -2157,23 +2201,63 @@ class LecternWindow(BaseOfficeWindow):
         )
         if not chosen:
             return
-        pres = getattr(self.presentation_view, "presentation", None)
-        if pres is None:
+        if getattr(self.presentation_view, "presentation", None) is None:
             return
-        try:
-            src_pres = read_pptx(chosen)
-        except Exception as exc:
-            QMessageBox.warning(self, safe_tr("设计模板"), str(exc))
+        apply_to_all = self._ask_design_scope()
+        if apply_to_all is None:
             return
-        src_design = next(iter(src_pres.designs.values()), None)
-        if src_design is None:
+        targets = None if apply_to_all else self._selected_slides_for_design()
+        self._pending_design_import = (Path(chosen), targets)
+        worker = _DesignFileReader(Path(chosen), self)
+        # Bound slots of the window run on the UI thread (queued from the worker).
+        worker.loaded.connect(self._on_design_file_loaded)
+        worker.failed.connect(self._on_design_file_failed)
+        worker.finished.connect(worker.deleteLater)
+        self._design_reader = worker
+        self.show_status_message(safe_tr("正在读取设计模板..."))
+        worker.start()
+
+    def _on_design_file_loaded(self, src_pres: Any) -> None:
+        pending = getattr(self, "_pending_design_import", None)
+        self._pending_design_import = None
+        if pending is not None:
+            self._import_designs(src_pres, *pending)
+
+    def _on_design_file_failed(self, message: str) -> None:
+        self._pending_design_import = None
+        QMessageBox.warning(self, safe_tr("设计模板"), message)
+
+    def _import_designs(self, src_pres: Any, path: Path, targets: list[Any] | None) -> None:
+        """Add every design of ``src_pres`` under new ids and apply its main design."""
+        import copy
+        import uuid
+
+        pres = self.presentation_view.presentation
+        if not src_pres.designs:
+            QMessageBox.warning(
+                self,
+                safe_tr("设计模板"),
+                safe_tr("“{0}”中没有可用的设计模板。").format(path.name),
+            )
             return
-        cloned = copy.deepcopy(src_design)
-        cloned.id = f"dsn_{Path(chosen).stem}"
-        pres.designs[cloned.id] = cloned
-        for s in pres.slides:
-            s.design_id = cloned.id
+        main_src = src_pres.get_design_for_slide(src_pres.slides[0] if src_pres.slides else None)
+        applied = None
+        for design in src_pres.designs.values():
+            cloned = copy.deepcopy(design)
+            cloned.id = f"dsn_{uuid.uuid4().hex[:8]}"
+            pres.designs[cloned.id] = cloned
+            if design is main_src:
+                applied = cloned
+        if applied is None:
+            return
+        live = {id(s) for s in pres.slides}
+        slides = pres.slides if targets is None else [s for s in targets if id(s) in live]
+        for s in slides:
+            s.design_id = applied.id
         self._refresh_after_design_change("design")
+        if hasattr(self, "slide_design_pane"):
+            self.slide_design_pane.refresh_used_designs()
+        self.show_status_message(safe_tr("已应用设计模板: {0}", path.stem))
         self.set_modified(True)
 
     @staticmethod
@@ -2528,10 +2612,44 @@ class LecternWindow(BaseOfficeWindow):
                 ws.set_current_slide_index(first_new_idx)
             ws.content_edited.emit("photo_album")
 
+    def _apply_startup_options(self) -> None:
+        """Re-apply the saved Lectern options when the window opens."""
+        from atboffice.modules.presentation.options import lectern_option, saved_lectern_options
+
+        # App-wide choices (recent files, pane following) persist in their own settings;
+        # the window-level ones are applied to each new window.
+        saved = saved_lectern_options()
+        window_keys = ("status_bar", "vertical_ruler", "max_undos")
+        self._apply_lectern_options({k: saved[k] for k in window_keys if k in saved})
+        if bool(lectern_option("startup_pane")) and self.task_pane_dock is not None:
+            self.task_pane_dock.show()
+
+    def _purge_plaintext_option_passwords(self) -> None:
+        """Drop passwords that older versions saved in plaintext with the Lectern options."""
+        from atboffice.core.settings import AppSettings
+        from atboffice.modules.presentation.dialogs.options_dialog import (
+            strip_password_options,
+        )
+
+        settings = AppSettings.get_instance()
+        saved = settings.get_value("lectern/options", None)
+        if isinstance(saved, dict):
+            clean = strip_password_options(saved)
+            if clean != saved:
+                settings.set_value("lectern/options", clean)
+        pres = getattr(self.presentation_view, "presentation", None)
+        props = getattr(pres, "props", None)
+        if isinstance(props, dict) and isinstance(props.get("options"), dict):
+            props["options"] = strip_password_options(props["options"])
+
     def open_options_dialog(self) -> None:
         from atboffice.core.settings import AppSettings
         from atboffice.modules.presentation.dialogs import LecternOptionsDialog
+        from atboffice.modules.presentation.dialogs.options_dialog import (
+            strip_password_options,
+        )
 
+        self._purge_plaintext_option_passwords()
         pres = getattr(self.presentation_view, "presentation", None)
         settings = AppSettings.get_instance()
         saved = settings.get_value("lectern/options", None)
@@ -2541,9 +2659,11 @@ class LecternWindow(BaseOfficeWindow):
         if hasattr(self, "_lectern_options") and isinstance(self._lectern_options, dict):
             initial.update(self._lectern_options)
 
+        initial["pane_follows"] = bool(settings.get_value("view/pane_follows_selection", True))
         dlg = LecternOptionsDialog(options=initial, parent=self)
+        dlg.security_options_requested.connect(self.show_security_options)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            opts = dlg.get_options()
+            opts = strip_password_options(dlg.get_options())
             self._lectern_options = opts
             settings.set_value("lectern/options", opts)
             if pres is not None:
@@ -2552,16 +2672,34 @@ class LecternWindow(BaseOfficeWindow):
                     pres.props["user_name"] = str(opts["user_name"])
                 if opts.get("initials"):
                     pres.props["initials"] = str(opts["initials"])
-            if "status_bar" in opts:
-                self.statusBar().setVisible(bool(opts["status_bar"]))
-            ws = getattr(self.presentation_view, "workspace", None)
-            if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
-                ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
-            history = getattr(self, "history", None)
-            svc = getattr(history, "service", None) if history is not None else None
-            if svc is not None and hasattr(svc, "stack") and "max_undos" in opts:
-                svc.stack.setUndoLimit(max(0, int(opts["max_undos"])))
+            self._apply_lectern_options(opts)
             self.show_status_message(safe_tr("选项设置已更新"))
+
+    def _apply_lectern_options(self, opts: dict[str, Any]) -> None:
+        """Apply the window- and app-wide Lectern options present in ``opts``.
+
+        Slide show and text-editing options are read where they act (slide show,
+        in-place text editor, spelling checker) from the saved options.
+        """
+        from atboffice.core.settings import AppSettings
+        from atboffice.core.window_manager import WindowManager
+
+        settings = AppSettings.get_instance()
+        if "status_bar" in opts:
+            self.statusBar().setVisible(bool(opts["status_bar"]))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
+            ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
+        if "pane_follows" in opts:
+            settings.set_value("view/pane_follows_selection", bool(opts["pane_follows"]))
+        if "recent_count" in opts or "show_recent" in opts:
+            show = bool(opts.get("show_recent", True))
+            count = max(0, int(opts.get("recent_count", 4))) if show else 0
+            settings.set_value("general/recent_files_limit", count)
+            WindowManager.get_instance().recent_files.set_max_items(count)
+        history = getattr(self, "history", None)
+        if history is not None and "max_undos" in opts:
+            history.set_undo_limit(int(opts["max_undos"]))
 
     def open_fill_effects_dialog(self) -> None:
         import copy
@@ -2600,7 +2738,17 @@ class LecternWindow(BaseOfficeWindow):
                 if p.is_file():
                     ext = p.suffix.lstrip(".").lower() or "png"
                     key = f"ppt/media/fill_{uuid.uuid4().hex[:8]}.{ext}"
-                    pres.props.setdefault("_media_map", {})[key] = p.read_bytes()
+                    try:
+                        data = p.read_bytes()
+                    except OSError as exc:
+                        logger.warning("Cannot read fill picture %s: %s", p, exc)
+                        QMessageBox.warning(
+                            self,
+                            safe_tr("填充效果"),
+                            safe_tr("无法读取图片文件“{0}”：{1}").format(p.name, exc),
+                        )
+                        return
+                    pres.props.setdefault("_media_map", {})[key] = data
                     fill.image_path = key
             if selected:
                 for it in selected:
@@ -2851,16 +2999,37 @@ class LecternWindow(BaseOfficeWindow):
                         touched = True
         if touched and ws and ws.scene:
             ws.scene.contentEdited.emit()
-        self.set_modified(True)
+            self.set_modified(True)
 
     def _on_shape_line_color_selected(self, color_hex: str) -> None:
-        """Apply outline color to selected shapes."""
+        """Apply outline color to selected shapes, or to the borders of selected table cells."""
+        from atboffice.modules.presentation.models.shape import Line
+        from atboffice.modules.presentation.tools import table_ops
+
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if hasattr(item, "model") and item.model:
-                    item.model.line.color = color_hex
-                    item.update()
+        items = self._selected_shape_items()
+        if not items:
+            return
+        for item in items:
+            model = item.model
+            if model.tbl:
+                n_rows, n_cols = table_ops.dims(model.tbl)
+                rect = getattr(item, "table_sel", None) or (
+                    0,
+                    0,
+                    max(0, n_rows - 1),
+                    max(0, n_cols - 1),
+                )
+                table_ops.apply_borders(model.tbl, rect, "all", {"w": 1.0, "c": color_hex})
+            else:
+                if getattr(model, "line", None) is None:
+                    model.line = Line()
+                if model.line.type == "none":
+                    model.line.type = "solid"
+                model.line.color = color_hex
+            item.update()
+        if ws is not None and ws.scene is not None:
+            ws.scene.contentEdited.emit()
         self.set_modified(True)
 
     def _sync_toolbar_states(self) -> None:
@@ -3224,10 +3393,19 @@ class LecternWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Lectern save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.pptx *.ppsx *.potx);;"
-            "PowerPoint 演示文稿 (*.pptx *.ppsx *.potx);;"
+            "所有支持的格式 (*.pptx *.pptm *.ppsx *.potx);;"
+            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.potx);;"
             "PowerPoint 97-2003 演示文稿 (*.ppt *.pps *.pot);;"
             "所有文件 (*.*)"
+        )
+
+    def get_save_file_filter(self) -> str:
+        """Save As offers only the formats Lectern writes (no PowerPoint 97-2003)."""
+        return safe_tr(
+            "PowerPoint 演示文稿 (*.pptx);;"
+            "启用宏的 PowerPoint 演示文稿 (*.pptm);;"
+            "PowerPoint 放映 (*.ppsx);;"
+            "PowerPoint 模板 (*.potx)"
         )
 
     @property
@@ -3323,6 +3501,11 @@ class LecternWindow(BaseOfficeWindow):
         history = getattr(self, "history", None)
         if history is not None and hasattr(history, "cancel_pending"):
             history.cancel_pending()
+        reader = getattr(self, "_design_reader", None)
+        self._pending_design_import = None
+        if reader is not None and is_alive(reader) and reader.isRunning():
+            # Its result has nowhere to go; let the read finish before the window goes.
+            reader.wait()
         super().cleanup_resources()
 
     def _apply_template_result(self, result: Any) -> None:
@@ -3351,6 +3534,7 @@ class LecternWindow(BaseOfficeWindow):
         scene = getattr(ws, "scene", None)
         if scene is not None and hasattr(scene, "sync_active_text_editing"):
             scene.sync_active_text_editing()
+        self._flush_outline_edits()
         presentation = copy.deepcopy(self.presentation)
 
         def write(path: Path) -> None:
@@ -3358,12 +3542,19 @@ class LecternWindow(BaseOfficeWindow):
 
         return write
 
+    def _flush_outline_edits(self) -> None:
+        """Apply outline text still waiting for its typing pause before it is written."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        outline = getattr(ws, "outline_editor", None)
+        if outline is not None:
+            outline.flush_pending_edits()
+
     def do_save(self, path: Path) -> bool:
         """Serialize Lectern presentation to destination path."""
         path.parent.mkdir(parents=True, exist_ok=True)
         ext = path.suffix.lower()
-        if ext in {".ppt", ".pps", ".pot"}:
-            return False
+        # PowerPoint 97-2003 (.ppt/.pps/.pot) cannot be written: UnsupportedSaveFormatError
+        # below tells the person so and which formats to use instead.
         if ext in {".pptx", ".pptm", ".ppsx", ".potx"}:
             from atboffice.modules.presentation.io.pptx_writer import write_pptx
 
@@ -3373,10 +3564,11 @@ class LecternWindow(BaseOfficeWindow):
             scene = getattr(ws, "scene", None)
             if scene is not None and hasattr(scene, "sync_active_text_editing"):
                 scene.sync_active_text_editing()
+            self._flush_outline_edits()
 
             if not self.confirm_compatibility_losses(getattr(self.presentation, "losses", None)):
                 return False
-            write_pptx(self.presentation, path)
+            write_pptx(self.presentation, path, format=ext.lstrip("."))
             return True
         raise UnsupportedSaveFormatError(ext)
 
@@ -3401,7 +3593,7 @@ class LecternWindow(BaseOfficeWindow):
 
         # 3. Parse into candidate presentation
         candidate_pres = None
-        if ext in {".pptx", ".ppsx", ".potx"} or is_enc:
+        if ext in {".pptx", ".pptm", ".ppsx", ".potx"} or is_enc:
             from atboffice.modules.presentation.io.pptx_reader import read_pptx
 
             source = decrypted_bytes if is_enc and decrypted_bytes is not None else path
@@ -3586,6 +3778,10 @@ class LecternWindow(BaseOfficeWindow):
             if hasattr(ws, "outline_editor"):
                 ws.outline_editor.reload(pres)
         self.set_modified(True)
+        from atboffice.modules.presentation.options import lectern_option
+
+        if bool(lectern_option("layout_pane_on_new")):
+            self.open_slide_layout_pane()
 
     def start_slideshow(self) -> None:
         """Start presentation slideshow from the beginning."""
@@ -3594,6 +3790,48 @@ class LecternWindow(BaseOfficeWindow):
     def start_slideshow_current(self) -> None:
         """Start presentation slideshow from the current slide."""
         self.presentation_view.start_slideshow(from_current=True, fullscreen=True)
+
+    #: Insert commands that place an object on the slide canvas.
+    _CANVAS_INSERT_ACTIONS: tuple[str, ...] = (
+        "insertChart",
+        "insertTable",
+        "tbl_insert_table",
+        "insertAudio",
+        "insertVideo",
+        "insert_picture",
+        "pic_insert",
+        "draw_insertPicture",
+        "insertClipArt",
+        "insert_clipart",
+        "insertWordArt",
+        "insert_wordart",
+        "draw_insertWordArt",
+        "wa_insert",
+        "insertDiagram",
+        "draw_insertDiagram",
+        "insert_shape",
+        "insert_symbol",
+        "insertComment",
+        "textBox",
+    )
+
+    def _route_insert_commands_to_canvas(self) -> None:
+        """Insert commands in Slide Sorter or Notes Page switch to Normal view first.
+
+        Otherwise they would act on the hidden slide canvas.
+        """
+        for aid in self._CANVAS_INSERT_ACTIONS:
+            spec = self.action_registry.get_spec(aid)
+            handler = spec.handler if spec is not None else None
+            if handler is None:
+                continue
+
+            def routed(h: Callable[[], Any] = handler) -> Any:
+                if self.presentation_view.view_mode in ("sorter", "notes"):
+                    self.set_view_mode("normal")
+                return h()
+
+            self.action_registry.set_handler(aid, routed)
 
     def set_view_mode(self, mode: str) -> None:
         """Switch workspace view mode (normal, sorter, notes, master, handout/notes master)."""
@@ -3760,14 +3998,10 @@ class LecternWindow(BaseOfficeWindow):
             self.presentation_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
-        if hasattr(self, "btn_view_normal") and self.btn_view_normal:
-            self.btn_view_normal.setToolTip(safe_tr("普通视图 (Normal View)"))
-        if hasattr(self, "btn_view_sorter") and self.btn_view_sorter:
-            self.btn_view_sorter.setToolTip(safe_tr("幻灯片浏览视图 (Slide Sorter View)"))
-        if hasattr(self, "btn_view_notes") and self.btn_view_notes:
-            self.btn_view_notes.setToolTip(safe_tr("备注页视图 (Notes Page View)"))
-        if hasattr(self, "btn_view_show") and self.btn_view_show:
-            self.btn_view_show.setToolTip(safe_tr("幻灯片放映 (Slide Show)"))
+        for name in ("btn_view_normal", "btn_view_sorter", "btn_view_notes", "btn_view_show"):
+            btn = getattr(self, name, None)
+            if btn is not None and btn.property("tr_tip"):
+                btn.setToolTip(safe_tr(str(btn.property("tr_tip"))))
         if hasattr(self, "lbl_status_design") and self.lbl_status_design:
             self.lbl_status_design.setText(safe_tr("默认设计模板"))
         if hasattr(self, "slide_layout_pane") and self.slide_layout_pane:
@@ -3783,3 +4017,23 @@ class LecternWindow(BaseOfficeWindow):
             if "research" in reg_dock:
                 reg_dock["research"].title = safe_tr("信息检索")
             self.research_pane.retranslate_ui()
+
+
+class _DesignFileReader(QThread):
+    """Reads a presentation or template for its designs off the UI thread."""
+
+    loaded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, path: Path, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.path = path
+
+    def run(self) -> None:
+        from atboffice.modules.presentation.io.pptx_reader import read_pptx
+
+        try:
+            self.loaded.emit(read_pptx(self.path))
+        except Exception as exc:
+            logger.exception("Could not read design template %s", self.path)
+            self.failed.emit(safe_tr("无法读取“{0}”：{1}").format(self.path.name, exc))

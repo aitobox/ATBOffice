@@ -16,7 +16,7 @@ import copy
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QIcon,
@@ -63,7 +63,7 @@ from atboffice.modules.presentation.models.layouts import (
 )
 from atboffice.modules.presentation.models.presentation import LoadWarning, Presentation
 from atboffice.modules.presentation.models.shape import Shape
-from atboffice.modules.presentation.models.slide import Slide
+from atboffice.modules.presentation.models.slide import Slide, create_slide
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
@@ -458,17 +458,36 @@ def _apply_outline_lines(
     return updated
 
 
+_OUTLINE_INDENT = "    "
+
+#: One parsed outline slide: (slide index or None for a new slide, title, bullets).
+_OutlineEntry = tuple[int | None, str, list[tuple[int, str]]]
+
+
 class OutlineEditorWidget(QWidget):
-    """Left-pane slide text outline editor with bidirectional canvas sync."""
+    """Left-pane slide text outline editor with bidirectional canvas sync.
+
+    Each ``[n] title`` line maps to slide *n*; indented ``•`` lines are that slide's
+    body bullets (four spaces per level). Edits are applied after a short pause and
+    only to slides whose outline text changed. A line typed at the left margin becomes
+    a new slide; removing a slide's ``[n]`` line deletes that slide only after the
+    person confirms it.
+    """
 
     slide_selected = Signal(int)
     content_changed = Signal()
+    #: Slides were added, removed or reordered from the outline.
+    structure_changed = Signal()
+
+    EDIT_DEBOUNCE_MS = 300
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.presentation: Presentation | None = None
         self._is_syncing = False
         self.show_formatting: bool = True
+        # (title, bullets) per slide as last shown, so a commit touches only changed slides.
+        self._snapshot: list[tuple[str, tuple[tuple[int, str], ...]]] = []
         # Slide switches requested by caret moves are deferred to the event loop so the
         # slide canvas is never rebuilt while the outline is still delivering key events.
         self._pending_slide_index: int | None = None
@@ -476,6 +495,10 @@ class OutlineEditorWidget(QWidget):
         self._slide_select_timer.setSingleShot(True)
         self._slide_select_timer.setInterval(0)
         self._slide_select_timer.timeout.connect(self._emit_pending_slide_selection)
+        self._commit_timer = QTimer(self)
+        self._commit_timer.setSingleShot(True)
+        self._commit_timer.setInterval(self.EDIT_DEBOUNCE_MS)
+        self._commit_timer.timeout.connect(self.flush_pending_edits)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -483,70 +506,210 @@ class OutlineEditorWidget(QWidget):
 
         self.editor = QTextEdit(self)
         self.editor.setFont(ui_font(11))
+        self.editor.setAcceptRichText(False)
+        self.editor.setTabChangesFocus(False)
         self.editor.setPlaceholderText(safe_tr("在此处输入演示文稿大纲..."))
         self.editor.textChanged.connect(self._on_text_changed)
         self.editor.cursorPositionChanged.connect(self._on_cursor_changed)
+        self.editor.installEventFilter(self)
         layout.addWidget(self.editor)
+
+    # -- Model <-> text ------------------------------------------------------------
+
+    @classmethod
+    def _slide_outline(cls, slide: Slide) -> tuple[str, tuple[tuple[int, str], ...]]:
+        title_sh = cls._title_shape(slide)
+        title = title_sh.text.to_plain_text().strip() if title_sh and title_sh.text else ""
+        title = " ".join(title.split())
+        bullets: list[tuple[int, str]] = []
+        body_sh = cls._body_shape(slide)
+        if body_sh is not None and body_sh.text is not None:
+            for para in body_sh.text.paragraphs:
+                t = para.to_plain_text().strip()
+                if t:
+                    bullets.append((max(0, min(8, int(getattr(para, "level", 0) or 0))), t))
+        return title, tuple(bullets)
 
     def reload(self, presentation: Presentation) -> None:
         """Reload presentation slides into the outline view."""
+        self._commit_timer.stop()
         self.presentation = presentation
         self._is_syncing = True
         try:
+            self._snapshot = [self._slide_outline(s) for s in presentation.slides]
             lines: list[str] = []
-            for idx, s in enumerate(presentation.slides):
-                title_sh = next(
-                    (
-                        sh
-                        for sh in s.shapes
-                        if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle")
-                    ),
-                    s.shapes[0] if s.shapes else None,
-                )
-                title = title_sh.text.to_plain_text() if title_sh and title_sh.text else ""
+            for idx, (title, bullets) in enumerate(self._snapshot):
                 lines.append(f"[{idx + 1}] {title}")
-
-                body_sh = next(
-                    (
-                        sh
-                        for sh in s.shapes
-                        if sh.placeholder and sh.placeholder.type in ("body", "subTitle", "obj")
-                    ),
-                    None,
-                )
-                if body_sh and body_sh.text:
-                    for para in body_sh.text.paragraphs:
-                        t = para.to_plain_text().strip()
-                        if t:
-                            lvl = max(0, min(8, int(getattr(para, "level", 0) or 0)))
-                            lines.append(f"{'    ' * (lvl + 1)}• {t}")
+                for lvl, t in bullets:
+                    lines.append(f"{_OUTLINE_INDENT * (lvl + 1)}• {t}")
             self.editor.setPlainText("\n".join(lines))
+        finally:
+            self._is_syncing = False
+
+    def _reload_keep_caret(self) -> None:
+        """Reload from the model, keeping the caret on the same line and column from the end."""
+        if self.presentation is None:
+            return
+        cursor = self.editor.textCursor()
+        block_num = cursor.blockNumber()
+        from_end = cursor.block().length() - 1 - cursor.positionInBlock()
+        self._is_syncing = True
+        try:
+            self.reload(self.presentation)
+            block = self.editor.document().findBlockByNumber(block_num)
+            if not block.isValid():
+                block = self.editor.document().lastBlock()
+            c = self.editor.textCursor()
+            c.setPosition(block.position() + max(0, block.length() - 1 - from_end))
+            self.editor.setTextCursor(c)
         finally:
             self._is_syncing = False
 
     def to_plain_text(self) -> str:
         return self.editor.toPlainText()
 
+    def _parse_outline(self, text: str) -> list[_OutlineEntry]:
+        n_slides = len(self.presentation.slides) if self.presentation else 0
+        entries: list[_OutlineEntry] = []
+        seen: set[int] = set()
+        for raw in text.split("\n"):
+            line = raw.replace("\t", _OUTLINE_INDENT)
+            trimmed = line.strip()
+            if not trimmed:
+                continue
+            header = self._parse_slide_header(trimmed)
+            if header is not None:
+                title = " ".join(trimmed[trimmed.index("]") + 1 :].split())
+                slide_idx: int | None = header
+                if not 0 <= header < n_slides or header in seen:
+                    slide_idx = None
+                else:
+                    seen.add(header)
+                entries.append((slide_idx, title, []))
+                continue
+            leading = len(line) - len(line.lstrip(" "))
+            if leading == 0 and not trimmed.startswith("•"):
+                # A line at the left margin is the title of a new slide.
+                entries.append((None, " ".join(trimmed.split()), []))
+                continue
+            if not entries:
+                continue
+            level = max(0, min(8, (leading // len(_OUTLINE_INDENT)) - 1)) if leading else 0
+            bullet = trimmed.lstrip("•").strip()
+            if bullet:
+                entries[-1][2].append((level, bullet))
+        return entries
+
+    def _add_placeholder(self, slide: Slide, ph_type: str) -> Shape | None:
+        """Give ``slide`` a title or body placeholder laid out like the Title and Text layout."""
+        if self.presentation is None:
+            return None
+        design = self.presentation.get_design_for_slide(slide)
+        frame = next((f for f in layout_frames("text", design) if f["type"] == ph_type), None)
+        if frame is None:
+            return None
+        shape = make_placeholder(frame, design)
+        slide.shapes.append(shape)
+        return shape
+
+    def _apply_entry(self, slide: Slide, title: str, bullets: list[tuple[int, str]]) -> None:
+        title_sh = self._title_shape(slide)
+        if title_sh is None and title:
+            title_sh = self._add_placeholder(slide, "title")
+        if title_sh is not None:
+            title_sh.text = _apply_outline_lines(title_sh.text, [title] if title else [])
+        body_sh = self._body_shape(slide)
+        if body_sh is None and bullets:
+            body_sh = self._add_placeholder(slide, "body")
+        if body_sh is not None:
+            body_sh.text = _apply_outline_lines(body_sh.text, bullets)
+
+    def _confirm_delete_slides(self, indices: list[int], merge: bool) -> bool:
+        numbers = ", ".join(str(i + 1) for i in indices)
+        text = (
+            safe_tr("删除幻灯片 {0}？其中的要点将并入上一张幻灯片。").format(numbers)
+            if merge
+            else safe_tr("删除幻灯片 {0}？").format(numbers)
+        )
+        answer = QMessageBox.question(
+            self,
+            safe_tr("大纲"),
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def flush_pending_edits(self) -> None:
+        """Apply outline text edits to the slides now instead of after the pause."""
+        self._commit_timer.stop()
+        if self._is_syncing or not self.presentation:
+            return
+        slides = self.presentation.slides
+        entries = self._parse_outline(self.editor.toPlainText())
+        kept = [e[0] for e in entries if e[0] is not None]
+        removed = [i for i in range(len(slides)) if i not in set(kept)]
+        if removed and not self._confirm_delete_slides(removed, merge=True):
+            self._reload_keep_caret()
+            return
+        if not entries:
+            # A deck keeps at least one slide.
+            self._reload_keep_caret()
+            return
+
+        changed = False
+        new_order: list[Slide] = []
+        for slide_idx, title, bullets in entries:
+            if slide_idx is None:
+                prev = new_order[-1] if new_order else None
+                design = self.presentation.get_design_for_slide(prev)
+                slide = create_slide("text", design)
+                self._apply_entry(slide, title, bullets)
+                changed = True
+            else:
+                slide = slides[slide_idx]
+                snap = self._snapshot[slide_idx] if slide_idx < len(self._snapshot) else None
+                if snap != (title, tuple(bullets)):
+                    self._apply_entry(slide, title, bullets)
+                    changed = True
+            new_order.append(slide)
+
+        structural = [id(s) for s in new_order] != [id(s) for s in slides]
+        if structural:
+            slides[:] = new_order
+            self._reload_keep_caret()
+            self.structure_changed.emit()
+        elif changed:
+            self._snapshot = [self._slide_outline(s) for s in slides]
+        if changed or structural:
+            self.content_changed.emit()
+
+    def delete_slide_at_caret(self) -> bool:
+        """Delete the slide whose ``[n]`` line holds the caret, after confirmation."""
+        if not self.presentation:
+            return False
+        self.flush_pending_edits()
+        idx = self._parse_slide_header(self.editor.textCursor().block().text())
+        slides = self.presentation.slides
+        if idx is None or not 0 <= idx < len(slides) or len(slides) <= 1:
+            return False
+        if not self._confirm_delete_slides([idx], merge=False):
+            return False
+        del slides[idx]
+        self._reload_keep_caret()
+        self.structure_changed.emit()
+        self.content_changed.emit()
+        return True
+
     def update_slide_title(self, slide_idx: int, new_title: str) -> None:
         """Update slide title shape and outline editor directly."""
         if not self.presentation or not (0 <= slide_idx < len(self.presentation.slides)):
             return
+        self.flush_pending_edits()
         s = self.presentation.slides[slide_idx]
-        title_sh = next(
-            (
-                sh
-                for sh in s.shapes
-                if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle")
-            ),
-            None,
-        )
-        if not title_sh:
-            if s.shapes:
-                title_sh = s.shapes[0]
-            else:
-                title_sh = Shape(id=f"sh_title_{slide_idx}")
-                s.shapes.append(title_sh)
-
+        title_sh = self._title_shape(s) or self._add_placeholder(s, "title")
+        if title_sh is None:
+            return
         title_sh.text = TextBody.from_plain_text(new_title)
         self.reload(self.presentation)
         self.content_changed.emit()
@@ -559,7 +722,7 @@ class OutlineEditorWidget(QWidget):
                 for sh in slide.shapes
                 if sh.placeholder and sh.placeholder.type in ("title", "ctrTitle")
             ),
-            slide.shapes[0] if slide.shapes else None,
+            None,
         )
 
     @staticmethod
@@ -576,41 +739,48 @@ class OutlineEditorWidget(QWidget):
     def _on_text_changed(self) -> None:
         if self._is_syncing or not self.presentation:
             return
-        # Parse outline lines back into slide titles and indented body bullets.
-        text = self.editor.toPlainText()
-        titles: dict[int, str] = {}
-        bodies: dict[int, list[tuple[int, str]]] = {}
-        cur_slide_idx = -1
-        for line in text.split("\n"):
-            trimmed = line.strip()
-            if trimmed.startswith("[") and "]" in trimmed:
-                try:
-                    cur_slide_idx = int(trimmed[1 : trimmed.index("]")]) - 1
-                except ValueError:
-                    continue
-                titles[cur_slide_idx] = trimmed[trimmed.index("]") + 1 :].strip()
-                bodies.setdefault(cur_slide_idx, [])
-                continue
-            if cur_slide_idx < 0:
-                continue
-            leading = len(line) - len(line.lstrip(" "))
-            level = max(0, min(8, (leading // 4) - 1)) if leading >= 4 else 0
-            bullet = trimmed.lstrip("•").strip()
-            if bullet:
-                bodies.setdefault(cur_slide_idx, []).append((level, bullet))
+        self._commit_timer.start()
 
-        slides = self.presentation.slides
-        for idx, title in titles.items():
-            if not 0 <= idx < len(slides):
-                continue
-            slide = slides[idx]
-            title_sh = self._title_shape(slide)
-            if title_sh is not None:
-                title_sh.text = _apply_outline_lines(title_sh.text, [title] if title else [])
-            body_sh = self._body_shape(slide)
-            if body_sh is not None and body_sh is not title_sh:
-                body_sh.text = _apply_outline_lines(body_sh.text, bodies.get(idx, []))
-        self.content_changed.emit()
+    # -- Keys --------------------------------------------------------------------
+
+    def eventFilter(self, obj: Any, event: Any) -> bool:
+        if obj is self.editor and event.type() == QEvent.Type.KeyPress:
+            if self._handle_key(event):
+                return True
+        return super().eventFilter(obj, event)
+
+    def _handle_key(self, event: Any) -> bool:
+        key = event.key()
+        cursor = self.editor.textCursor()
+        block_text = cursor.block().text()
+        is_header = self._parse_slide_header(block_text) is not None
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            # Tab demotes and Shift+Tab promotes; they never insert a tab character.
+            if not is_header and block_text.strip():
+                shift = key == Qt.Key.Key_Backtab or bool(
+                    event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                )
+                self.flush_pending_edits()
+                self.promote_demote_current(-1 if shift else 1)
+            return True
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not is_header:
+            stripped = block_text.lstrip(" \t")
+            if stripped.startswith("•") and not cursor.hasSelection():
+                # A new line after a bullet is another bullet at the same level.
+                indent = block_text[: len(block_text) - len(stripped)]
+                cursor.insertText("\n" + indent + "• ")
+                return True
+            return False
+        if (
+            key == Qt.Key.Key_Backspace
+            and is_header
+            and not cursor.hasSelection()
+            and cursor.positionInBlock() == 0
+            and cursor.blockNumber() > 0
+        ):
+            self.delete_slide_at_caret()
+            return True
+        return False
 
     @staticmethod
     def _parse_slide_header(text: str) -> int | None:
@@ -643,6 +813,7 @@ class OutlineEditorWidget(QWidget):
         """Adjust indentation level of the body bullet under the outline caret."""
         if not self.presentation:
             return False
+        self.flush_pending_edits()
         slide_idx, para_idx = self._current_slide_and_para()
         if (
             slide_idx is None
@@ -677,6 +848,7 @@ class OutlineEditorWidget(QWidget):
 
         if not self.presentation:
             return False
+        self.flush_pending_edits()
         slide_idx, para_idx = self._current_slide_and_para()
         if (
             slide_idx is None
@@ -1229,6 +1401,7 @@ class LecternWorkspace(QWidget):
         self.outline_editor = OutlineEditorWidget(self.left_pane)
         self.outline_editor.slide_selected.connect(self.set_current_slide_index)
         self.outline_editor.content_changed.connect(self._on_outline_content_changed)
+        self.outline_editor.structure_changed.connect(self._on_outline_structure_changed)
         self.left_pane.addTab(self.outline_editor, safe_tr("大纲"))
 
         self.main_splitter.addWidget(self.left_pane)
@@ -1262,6 +1435,7 @@ class LecternWorkspace(QWidget):
         )
         self.canvas_view = SlideCanvasView(scene=self.scene, parent=self.center_splitter)
         self.scene.contentEdited.connect(lambda: self.content_edited.emit("canvas"))
+        self.scene.nudged.connect(lambda: self.content_edited.emit("nudge"))
         self.center_splitter.addWidget(self.canvas_view)
 
         self.notes_pane = SpeakerNotesPane(self.center_splitter)
@@ -1551,6 +1725,8 @@ class LecternWorkspace(QWidget):
         gen = self._thumb_load_gen
         sync_batch = 6
 
+        # Rebuilding the strip must not move the current slide (clear/addItem change rows).
+        blocked = self.thumbnail_list.blockSignals(True)
         self.thumbnail_list.clear()
         slides = self.presentation.slides
         w = max(100.0, self.presentation.w or 960.0)
@@ -1574,6 +1750,7 @@ class LecternWorkspace(QWidget):
             self.thumbnail_list.setCurrentRow(
                 max(0, min(self.current_slide_index, len(slides) - 1))
             )
+        self.thumbnail_list.blockSignals(blocked)
 
         if len(slides) > sync_batch:
             QTimer.singleShot(
@@ -1748,10 +1925,29 @@ class LecternWorkspace(QWidget):
             self.content_edited.emit("notes")
 
     def _on_notes_slide_navigated(self, index: int) -> None:
+        # Load the slide (canvas, notes pane, status) as any other slide change does.
         if 0 <= index < len(self.presentation.slides):
-            self.current_slide_index = index
-            if self.thumbnail_list.currentRow() != index:
-                self.thumbnail_list.setCurrentRow(index)
+            self.set_current_slide_index(index)
+
+    def slides_pane_clipboard(self, op: str) -> None:
+        """Cut, copy or paste the current slide from the Slides pane (Normal view)."""
+        sorter = self.sorter_view
+        if sorter.presentation is not self.presentation:
+            sorter.load_presentation(self.presentation)
+        if self.presentation.slides:
+            sorter.set_selected_indices([self.current_slide_index])
+        if op == "copy":
+            sorter.copy_selected_slides()
+        elif op == "cut":
+            if len(self.presentation.slides) > 1:
+                sorter.cut_selected_slides()
+            else:
+                sorter.copy_selected_slides()
+        elif op == "paste":
+            sorter.paste_slides()
+            pasted = sorter.get_selected_indices()
+            if pasted:
+                self.set_current_slide_index(max(pasted))
 
     def _on_sorter_slide_double_clicked(self, index: int) -> None:
         self.set_view_mode("normal")
@@ -1876,6 +2072,17 @@ class LecternWorkspace(QWidget):
     def _restore_normal_thumbnails(self) -> None:
         self._refresh_thumbnails()
         self.outline_editor.reload(self.presentation)
+
+    def _on_outline_structure_changed(self) -> None:
+        """Slides were added or removed in the outline: rebuild thumbnails and the canvas."""
+        count = len(self.presentation.slides)
+        self.current_slide_index = max(0, min(self.current_slide_index, count - 1))
+        self._refresh_thumbnails()
+        if self.thumbnail_list.currentRow() != self.current_slide_index:
+            self.thumbnail_list.setCurrentRow(self.current_slide_index)
+        if hasattr(self, "notes_view"):
+            self.notes_view.set_current_slide_index(self.current_slide_index)
+        self.slide_changed.emit(self.current_slide_index)
 
     def _on_outline_content_changed(self) -> None:
         # Refresh current slide scene and thumbnail

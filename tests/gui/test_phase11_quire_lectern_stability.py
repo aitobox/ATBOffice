@@ -371,6 +371,7 @@ def outline_ws(workspace: LecternWorkspace) -> LecternWorkspace:
 
 def _replace_outline_text(outline, old: str, new: str) -> None:
     outline.editor.setPlainText(outline.editor.toPlainText().replace(old, new))
+    outline.flush_pending_edits()
 
 
 def test_editing_title_keeps_body_bullets_and_formatting(outline_ws: LecternWorkspace) -> None:
