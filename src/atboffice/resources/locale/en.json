@@ -70,6 +70,11 @@
       "src/atboffice/ui/shell/quire_window.py"
     ]
   },
+  "\"{0}\" contains no design template.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
   "% of text": {
     "where": [
       "lectern/js/dialogs.js:148",
@@ -7091,7 +7096,7 @@
       "src/atboffice/ui/shell/quire_window.py:1434"
     ]
   },
-  "All Supported Formats (*.pptx *.ppsx *.potx);;PowerPoint Presentations (*.pptx *.ppsx *.potx);;PowerPoint 97-2003 Presentations (*.ppt *.pps *.pot);;All Files (*.*)": {
+  "All Supported Formats (*.pptx *.pptm *.ppsx *.potx);;PowerPoint Presentations (*.pptx *.pptm *.ppsx *.potx);;PowerPoint 97-2003 Presentations (*.ppt *.pps *.pot);;All Files (*.*)": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:3221"
     ]
@@ -7648,7 +7653,8 @@
     "where": [
       "lectern/js/panes.js:703",
       "lectern/js/panes.js:706",
-      "lectern/js/panes.js:727"
+      "lectern/js/panes.js:727",
+      "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
   "Apply to &Selected Slides": {
@@ -7656,7 +7662,8 @@
       "lectern/js/panes.js:656",
       "lectern/js/panes.js:703",
       "lectern/js/panes.js:706",
-      "lectern/js/panes.js:727"
+      "lectern/js/panes.js:727",
+      "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
   "Apply to All Slides": {
@@ -9850,6 +9857,16 @@
   "Cannot open the recovered version: {0}": {
     "where": [
       "src/atboffice/ui/shell/start_center.py:1053"
+    ]
+  },
+  "Cannot read \"{0}\": {1}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Cannot read the picture file \"{0}\": {1}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
   "Cannot read the picture file: {0}": {
@@ -28712,6 +28729,11 @@
       "lectern/js/app.js:442"
     ]
   },
+  "PowerPoint Presentation (*.pptx);;PowerPoint Macro-Enabled Presentation (*.pptm);;PowerPoint Show (*.ppsx);;PowerPoint Template (*.potx)": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
   "PowerPoint Show (*.ppsx)": {
     "where": [
       "lectern/js/app.js:443"
@@ -29760,6 +29782,11 @@
     "where": [
       "src/atboffice/modules/writer/views/reading_toolbar.py:34",
       "src/atboffice/modules/writer/views/reading_toolbar.py:109"
+    ]
+  },
+  "Reading design template...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
   "Reading design...": {
@@ -42162,6 +42189,11 @@
   "Where is the data for your list?": {
     "where": [
       "ledger/js/dialogs2.js:364"
+    ]
+  },
+  "Which slides should this design template be applied to?": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
     ]
   },
   "White": {

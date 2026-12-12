@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QFont, QResizeEvent, QShowEvent
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
+from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.view import PresentationView
 from atboffice.ui.components.color_picker import ColorPickerButton
@@ -2153,12 +2154,37 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("已应用设计模板: {0}", design_key))
         self.set_modified(True)
 
+    def _ask_design_scope(self) -> bool | None:
+        """Ask whether a browsed design goes to all slides (True), the selected ones
+        (False), or nowhere (None)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(safe_tr("应用设计模板"))
+        box.setText(safe_tr("将此设计模板应用于哪些幻灯片？"))
+        btn_all = box.addButton(safe_tr("应用于所有幻灯片(&A)"), QMessageBox.ButtonRole.YesRole)
+        btn_sel = box.addButton(safe_tr("应用于选定幻灯片(&S)"), QMessageBox.ButtonRole.NoRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(btn_all)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is btn_all:
+            return True
+        if clicked is btn_sel:
+            return False
+        return None
+
+    def _selected_slides_for_design(self) -> list[Any]:
+        ws = self.presentation_view.workspace
+        pres = self.presentation_view.presentation
+        if ws.view_mode == "sorter":
+            picked = sorted(ws.sorter_view.get_selected_indices())
+            slides = [pres.slides[i] for i in picked if 0 <= i < len(pres.slides)]
+            if slides:
+                return slides
+        return [ws.current_slide] if pres.slides else []
+
     def _on_browse_design_template(self) -> None:
-        import copy
-
         from PySide6.QtWidgets import QFileDialog
-
-        from atboffice.modules.presentation.io.pptx_reader import read_pptx
 
         chosen, _ = QFileDialog.getOpenFileName(
             self,
@@ -2168,23 +2194,63 @@ class LecternWindow(BaseOfficeWindow):
         )
         if not chosen:
             return
-        pres = getattr(self.presentation_view, "presentation", None)
-        if pres is None:
+        if getattr(self.presentation_view, "presentation", None) is None:
             return
-        try:
-            src_pres = read_pptx(chosen)
-        except Exception as exc:
-            QMessageBox.warning(self, safe_tr("设计模板"), str(exc))
+        apply_to_all = self._ask_design_scope()
+        if apply_to_all is None:
             return
-        src_design = next(iter(src_pres.designs.values()), None)
-        if src_design is None:
+        targets = None if apply_to_all else self._selected_slides_for_design()
+        self._pending_design_import = (Path(chosen), targets)
+        worker = _DesignFileReader(Path(chosen), self)
+        # Bound slots of the window run on the UI thread (queued from the worker).
+        worker.loaded.connect(self._on_design_file_loaded)
+        worker.failed.connect(self._on_design_file_failed)
+        worker.finished.connect(worker.deleteLater)
+        self._design_reader = worker
+        self.show_status_message(safe_tr("正在读取设计模板..."))
+        worker.start()
+
+    def _on_design_file_loaded(self, src_pres: Any) -> None:
+        pending = getattr(self, "_pending_design_import", None)
+        self._pending_design_import = None
+        if pending is not None:
+            self._import_designs(src_pres, *pending)
+
+    def _on_design_file_failed(self, message: str) -> None:
+        self._pending_design_import = None
+        QMessageBox.warning(self, safe_tr("设计模板"), message)
+
+    def _import_designs(self, src_pres: Any, path: Path, targets: list[Any] | None) -> None:
+        """Add every design of ``src_pres`` under new ids and apply its main design."""
+        import copy
+        import uuid
+
+        pres = self.presentation_view.presentation
+        if not src_pres.designs:
+            QMessageBox.warning(
+                self,
+                safe_tr("设计模板"),
+                safe_tr("“{0}”中没有可用的设计模板。").format(path.name),
+            )
             return
-        cloned = copy.deepcopy(src_design)
-        cloned.id = f"dsn_{Path(chosen).stem}"
-        pres.designs[cloned.id] = cloned
-        for s in pres.slides:
-            s.design_id = cloned.id
+        main_src = src_pres.get_design_for_slide(src_pres.slides[0] if src_pres.slides else None)
+        applied = None
+        for design in src_pres.designs.values():
+            cloned = copy.deepcopy(design)
+            cloned.id = f"dsn_{uuid.uuid4().hex[:8]}"
+            pres.designs[cloned.id] = cloned
+            if design is main_src:
+                applied = cloned
+        if applied is None:
+            return
+        live = {id(s) for s in pres.slides}
+        slides = pres.slides if targets is None else [s for s in targets if id(s) in live]
+        for s in slides:
+            s.design_id = applied.id
         self._refresh_after_design_change("design")
+        if hasattr(self, "slide_design_pane"):
+            self.slide_design_pane.refresh_used_designs()
+        self.show_status_message(safe_tr("已应用设计模板: {0}", path.stem))
         self.set_modified(True)
 
     @staticmethod
@@ -2665,7 +2731,17 @@ class LecternWindow(BaseOfficeWindow):
                 if p.is_file():
                     ext = p.suffix.lstrip(".").lower() or "png"
                     key = f"ppt/media/fill_{uuid.uuid4().hex[:8]}.{ext}"
-                    pres.props.setdefault("_media_map", {})[key] = p.read_bytes()
+                    try:
+                        data = p.read_bytes()
+                    except OSError as exc:
+                        logger.warning("Cannot read fill picture %s: %s", p, exc)
+                        QMessageBox.warning(
+                            self,
+                            safe_tr("填充效果"),
+                            safe_tr("无法读取图片文件“{0}”：{1}").format(p.name, exc),
+                        )
+                        return
+                    pres.props.setdefault("_media_map", {})[key] = data
                     fill.image_path = key
             if selected:
                 for it in selected:
@@ -3310,10 +3386,19 @@ class LecternWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Lectern save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.pptx *.ppsx *.potx);;"
-            "PowerPoint 演示文稿 (*.pptx *.ppsx *.potx);;"
+            "所有支持的格式 (*.pptx *.pptm *.ppsx *.potx);;"
+            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.potx);;"
             "PowerPoint 97-2003 演示文稿 (*.ppt *.pps *.pot);;"
             "所有文件 (*.*)"
+        )
+
+    def get_save_file_filter(self) -> str:
+        """Save As offers only the formats Lectern writes (no PowerPoint 97-2003)."""
+        return safe_tr(
+            "PowerPoint 演示文稿 (*.pptx);;"
+            "启用宏的 PowerPoint 演示文稿 (*.pptm);;"
+            "PowerPoint 放映 (*.ppsx);;"
+            "PowerPoint 模板 (*.potx)"
         )
 
     @property
@@ -3409,6 +3494,11 @@ class LecternWindow(BaseOfficeWindow):
         history = getattr(self, "history", None)
         if history is not None and hasattr(history, "cancel_pending"):
             history.cancel_pending()
+        reader = getattr(self, "_design_reader", None)
+        self._pending_design_import = None
+        if reader is not None and is_alive(reader) and reader.isRunning():
+            # Its result has nowhere to go; let the read finish before the window goes.
+            reader.wait()
         super().cleanup_resources()
 
     def _apply_template_result(self, result: Any) -> None:
@@ -3456,8 +3546,8 @@ class LecternWindow(BaseOfficeWindow):
         """Serialize Lectern presentation to destination path."""
         path.parent.mkdir(parents=True, exist_ok=True)
         ext = path.suffix.lower()
-        if ext in {".ppt", ".pps", ".pot"}:
-            return False
+        # PowerPoint 97-2003 (.ppt/.pps/.pot) cannot be written: UnsupportedSaveFormatError
+        # below tells the person so and which formats to use instead.
         if ext in {".pptx", ".pptm", ".ppsx", ".potx"}:
             from atboffice.modules.presentation.io.pptx_writer import write_pptx
 
@@ -3471,7 +3561,7 @@ class LecternWindow(BaseOfficeWindow):
 
             if not self.confirm_compatibility_losses(getattr(self.presentation, "losses", None)):
                 return False
-            write_pptx(self.presentation, path)
+            write_pptx(self.presentation, path, format=ext.lstrip("."))
             return True
         raise UnsupportedSaveFormatError(ext)
 
@@ -3496,7 +3586,7 @@ class LecternWindow(BaseOfficeWindow):
 
         # 3. Parse into candidate presentation
         candidate_pres = None
-        if ext in {".pptx", ".ppsx", ".potx"} or is_enc:
+        if ext in {".pptx", ".pptm", ".ppsx", ".potx"} or is_enc:
             from atboffice.modules.presentation.io.pptx_reader import read_pptx
 
             source = decrypted_bytes if is_enc and decrypted_bytes is not None else path
@@ -3924,3 +4014,23 @@ class LecternWindow(BaseOfficeWindow):
             if "research" in reg_dock:
                 reg_dock["research"].title = safe_tr("信息检索")
             self.research_pane.retranslate_ui()
+
+
+class _DesignFileReader(QThread):
+    """Reads a presentation or template for its designs off the UI thread."""
+
+    loaded = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, path: Path, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.path = path
+
+    def run(self) -> None:
+        from atboffice.modules.presentation.io.pptx_reader import read_pptx
+
+        try:
+            self.loaded.emit(read_pptx(self.path))
+        except Exception as exc:
+            logger.exception("Could not read design template %s", self.path)
+            self.failed.emit(safe_tr("无法读取“{0}”：{1}").format(self.path.name, exc))
