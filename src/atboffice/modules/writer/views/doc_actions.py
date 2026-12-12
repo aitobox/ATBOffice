@@ -155,6 +155,14 @@ _PARA_SCALARS = (
     "keep_lines",
     "page_break_before",
     "widow_control",
+    "contextual",
+    "snap_to_grid",
+    "kinsoku",
+    "word_wrap",
+    "overflow_punct",
+    "top_line_punct",
+    "auto_space_de",
+    "auto_space_dn",
 )
 
 

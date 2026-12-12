@@ -1667,7 +1667,7 @@ class QuireWindow(BaseOfficeWindow):
                 elif lead.startswith(b"{\\rtf"):
                     is_rtf_header = True
         except Exception:
-            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
+            logger.warning("Could not read %s to detect XML markup", path, exc_info=True)
 
         # 1. Check if legacy or disguised binary document
         self.check_legacy_or_disguised_file(path, "quire")
@@ -1740,9 +1740,7 @@ class QuireWindow(BaseOfficeWindow):
                 if hasattr(self, "nav_dock") and self.nav_dock is not None:
                     self.nav_dock.set_document(old_doc)
             except Exception:
-                logger.debug(
-                    "Could not restore the previous document after a failed load", exc_info=True
-                )
+                logger.exception("Could not restore the previous document after a failed load")
             raise bind_err
 
         return True
@@ -2472,26 +2470,62 @@ class QuireWindow(BaseOfficeWindow):
         if sb:
             sb.showMessage(message, timeout)
 
+    # Status-bar names for command arguments (zh-CN sources), never the raw ids (Q52).
+    _STATUS_NAMES: dict[str, str] = {
+        "front": "置于顶层",
+        "bring_to_front": "置于顶层",
+        "back": "置于底层",
+        "send_to_back": "置于底层",
+        "forward": "上移一层",
+        "bring_forward": "上移一层",
+        "backward": "下移一层",
+        "send_backward": "下移一层",
+        "left": "左对齐",
+        "center": "水平居中",
+        "right": "右对齐",
+        "top": "顶端对齐",
+        "middle": "垂直居中",
+        "bottom": "底端对齐",
+    }
+    _SHAPE_NAMES: dict[str, str] = {
+        "rect": "矩形",
+        "line": "直线",
+        "ellipse": "椭圆",
+        "oval": "椭圆",
+        "arrow": "箭头",
+    }
+    _BORDER_NAMES: dict[str, str] = {
+        "all": "所有框线",
+        "outside": "外侧框线",
+        "inside": "内部框线",
+        "none": "无框线",
+        "top": "上框线",
+        "bottom": "下框线",
+        "left": "左框线",
+        "right": "右框线",
+    }
+    _VALIGN_NAMES: dict[str, str] = {"top": "靠上", "center": "居中", "bottom": "靠下"}
+
+    def _object_status(self, done: bool, message: str) -> None:
+        """Report an object command, or that nothing was selected for it."""
+        self.show_status_message(message if done else safe_tr("请先在文档中选择图片或图形对象"))
+
     def reorder_selected_object(self, direction: str) -> None:
         """Reorder selected drawing object ('front' or 'back')."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "reorder_selected_object"):
-            canvas.reorder_selected_object(direction)
-        self.show_status_message(safe_tr("已调整对象叠放次序: {0}", direction))
+        done = bool(self.writer_view.canvas_view.reorder_selected_object(direction))
+        name = safe_tr(self._STATUS_NAMES.get(direction, "叠放次序"))
+        self._object_status(done, safe_tr("已调整对象叠放次序: {0}", name))
 
     def nudge_selected_object(self, dx: int, dy: int) -> None:
         """Nudge selected drawing object by (dx, dy) pixels."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "nudge_selected_object"):
-            canvas.nudge_selected_object(dx, dy)
-        self.show_status_message(safe_tr("微移对象"))
+        done = bool(self.writer_view.canvas_view.nudge_selected_object(dx, dy))
+        self._object_status(done, safe_tr("微移对象"))
 
     def align_selected_objects(self, alignment: str) -> None:
         """Align selected drawing objects ('left', 'center', 'right', 'top', etc.)."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "align_selected_objects"):
-            canvas.align_selected_objects(alignment)
-        self.show_status_message(safe_tr("对齐对象: {0}", alignment))
+        done = bool(self.writer_view.canvas_view.align_selected_objects(alignment))
+        name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
+        self._object_status(done, safe_tr("对齐对象: {0}", name))
 
     def distribute_selected_objects(self, axis: str) -> None:
         """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
@@ -2503,10 +2537,8 @@ class QuireWindow(BaseOfficeWindow):
 
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "rotate_selected_object"):
-            canvas.rotate_selected_object(angle)
-        self.show_status_message(safe_tr("旋转对象: {0}°", angle))
+        done = bool(self.writer_view.canvas_view.rotate_selected_object(angle))
+        self._object_status(done, safe_tr("旋转对象: {0}°", f"{angle:g}"))
 
     def draw_shape(self, shape_type: str) -> None:
         """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...)."""
@@ -2515,10 +2547,13 @@ class QuireWindow(BaseOfficeWindow):
 
     def insert_shape(self, shape_type: str) -> None:
         """Insert or activate shape drawing mode ('line', 'basic', 'arrow', etc.)."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "insert_shape"):
-            canvas.insert_shape(shape_type)
-        self.show_status_message(safe_tr("插入自选图形: {0}", shape_type))
+        shape = self.writer_view.canvas_view.insert_shape(shape_type)
+        if shape is None:
+            return
+        src = self._SHAPE_NAMES.get(shape_type)
+        self.show_status_message(
+            safe_tr("插入自选图形: {0}", safe_tr(src)) if src else safe_tr("插入自选图形")
+        )
 
     def apply_border_preset(self, preset: str) -> None:
         """Apply border preset ('none', 'all', 'outside', 'bottom', 'top', 'left', 'right')."""
@@ -2599,7 +2634,8 @@ class QuireWindow(BaseOfficeWindow):
                 tbl.tbl_pr.borders = bds
 
         self._apply_dialog(mutate)
-        self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
+        name = safe_tr(self._BORDER_NAMES.get(border_type, "边框"))
+        self.show_status_message(safe_tr("应用表格边框: {0}", name))
 
     def document_statistics(self) -> dict[str, int]:
         """Page, word, character, paragraph and line counts for File > Properties."""
@@ -2648,7 +2684,8 @@ class QuireWindow(BaseOfficeWindow):
                 cell.tc_pr.v_align_explicit = True
 
         self._apply_dialog(mutate)
-        self.show_status_message(safe_tr("单元格对齐: {0}", align))
+        name = safe_tr(self._VALIGN_NAMES.get(align, "对齐"))
+        self.show_status_message(safe_tr("单元格对齐: {0}", name))
 
     def _on_table_tool_changed(self, kind: str | None) -> None:
         """Sync Draw Table / Eraser checkable states and expand Tables toolbar when active."""

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.modules.writer.io.docx_reader import (
+    ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
 )
@@ -733,6 +734,14 @@ class DocxWriter:
                 tab.set(_w("pos"), str(pt_to_dxa(t.pos)))
                 if t.leader and t.leader != "none":
                     tab.set(_w("leader"), t.leader)
+
+        # Asian typography, in CT_PPrBase order between w:tabs and w:snapToGrid.
+        for tag, attr in ASIAN_TYPOGRAPHY_TAGS.items():
+            val = getattr(p_pr, attr, None)
+            if val is not None:
+                el = ET.SubElement(p_pr_elem, _w(tag))
+                if not val:
+                    el.set(_w("val"), "0")
 
         if p_pr.snap_to_grid is not None:
             snap_elem = ET.SubElement(p_pr_elem, _w("snapToGrid"))

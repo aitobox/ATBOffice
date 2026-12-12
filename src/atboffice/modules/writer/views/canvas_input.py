@@ -541,6 +541,7 @@ class CanvasInputMixin:
             if self.format_painter_props is not None:
                 self._apply_format_painter()
 
+    @guard_qt_event("writer_canvas", "mouse_double_click")
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         """Double-click: header/footer area enters header/footer editing, else select a word."""
         pos_pt = self._event_pos(event)

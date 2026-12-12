@@ -1,4 +1,9 @@
 {
+  " characters": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   " cm": {
     "where": [
       "src/atboffice/modules/writer/dialogs/page_formatting_dialogs.py:113",
@@ -4804,6 +4809,11 @@
       "ledger/js/dialogs.js:102"
     ]
   },
+  "&Use East Asian rules for first and last characters": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "&Use for new presentations": {
     "where": [
       "lectern/js/dialogs.js:566"
@@ -5769,6 +5779,11 @@
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label"
+    ]
+  },
+  "5 ·······(&5)": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/tabs_dialog.py"
     ]
   },
   "5-Point Star": {
@@ -7194,6 +7209,11 @@
       "quire/js/dialogs3.js:71"
     ]
   },
+  "Allow Latin text to &wrap in the middle of a word": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "Allow Multiple Pages": {
     "where": [
       "quire/js/panes.js:711"
@@ -7223,6 +7243,16 @@
   "Allow only this type of editing in the document:": {
     "where": [
       "quire/js/panes.js:519"
+    ]
+  },
+  "Allow punctuation at the start of a line to &compress": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
+  "Allow punctuation to exte&nd into margin": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Allow row to brea&k across pages": {
@@ -7889,6 +7919,11 @@
       "src/atboffice/modules/writer/dialogs/font_dialog.py:553"
     ]
   },
+  "Asian Typography": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "Assign Macro...": {
     "where": [
       "ledger/js/drawing.js:416"
@@ -8278,6 +8313,16 @@
   "Automatically &update document styles": {
     "where": [
       "quire/js/dialogs3.js:518"
+    ]
+  },
+  "Automatically adjust space between Asian and Latin t&ext": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
+  "Automatically adjust space between Asian text and number&s": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Automatically after": {
@@ -15612,6 +15657,11 @@
   "Dodecagon": {
     "where": [
       "common/geometry.js:547"
+    ]
+  },
+  "Don't add spa&ce between paragraphs of the same style": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Don't capitalize after:": {
@@ -24318,6 +24368,11 @@
   "Measure in:": {
     "where": [
       "quire/js/dialogs2.js:726"
+    ]
+  },
+  "Measurement &unit:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Measurement units:": {
@@ -35944,6 +35999,11 @@
   "Snap to": {
     "where": [
       "lectern/js/dialogs.js:932"
+    ]
+  },
+  "Snap to grid when document grid is defined": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Snip Diagonal Corner Rectangle": {
