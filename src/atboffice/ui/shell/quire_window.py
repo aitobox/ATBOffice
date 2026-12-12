@@ -13,7 +13,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QMenu, QMessageBox, QWidget
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
@@ -715,7 +715,27 @@ class QuireWindow(BaseOfficeWindow):
         ("table", "tableAutoFormat", "表格自动套用格式(&F)...", "表格自动套用格式"),
         ("table", "tableSort", "排序(&S)...", "排序"),
         ("table", "tableFormula", "公式(&o)...", "公式"),
+        ("table", "convertTextToTable", "文字转换成表格(&X)...", "将选定文字转换成表格"),
+        ("table", "convertTableToText", "表格转换成文本(&b)...", "将表格转换成文本"),
+        ("edit", "goTo", "定位(&G)...", "定位到页、节或书签"),
     )
+    # Right-click menu commands by context (#584, Q50).
+    _CONTEXT_MENU_ITEMS: dict[str, tuple[str, ...]] = {
+        "text": ("format_font", "format_paragraph", "bulletsNumbering", "hyperlink"),
+        "table": (
+            "tbl_insert_row_above",
+            "tbl_insert_row_below",
+            "tbl_insert_col_left",
+            "tbl_insert_col_right",
+            "table_delete",
+            "mergeCells",
+            "convertTableToText",
+            "table_properties",
+            "format_font",
+            "format_paragraph",
+        ),
+        "picture": ("formatObject", "wrap_inline", "wrap_square", "wrap_tight", "wrap_front"),
+    }
 
     def _install_quire_menu_entries(self) -> None:
         """Give every working Quire dialog a menu entry (#520)."""
@@ -738,6 +758,31 @@ class QuireWindow(BaseOfficeWindow):
             action.setText(safe_tr(spec.label if spec is not None and spec.label else label))
             if action not in menu.actions():
                 menu.addAction(action)
+        go_to = reg.get_action("goTo")
+        if go_to is not None and go_to.shortcut().isEmpty():
+            go_to.setShortcut("Ctrl+G")
+            self.addAction(go_to)
+
+    def _extend_context_menu(self, menu: QMenu, kind: str) -> None:
+        """Add the text, table or picture commands that Word's right-click menu offers."""
+        reg = self.action_registry
+        actions = [reg.get_action(aid) for aid in self._CONTEXT_MENU_ITEMS.get(kind, ())]
+        actions = [a for a in actions if a is not None and a.isVisible()]
+        if actions:
+            menu.addSeparator()
+            for action in actions:
+                menu.addAction(action)
+
+    def open_goto_dialog(self) -> Any:
+        """Edit > Go To (Ctrl+G): a page, section or bookmark."""
+        from atboffice.modules.writer.dialogs.goto_dialog import GoToDialog
+
+        canvas = self.writer_view.canvas_view
+        dlg = GoToDialog(bookmarks=doc_actions.document_bookmarks(canvas.doc), parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            if not doc_actions.go_to(canvas, dlg.target_kind(), dlg.target_value()):
+                self.show_status_message(safe_tr("找不到指定的位置"))
+        return dlg
 
     def _outline_dispatch(self, pane_cmd: Any, canvas_cmd: Any) -> None:
         if getattr(self.writer_view, "view_mode", None) == ViewMode.OUTLINE:
@@ -751,6 +796,21 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         reg = self.action_registry
         reg.set_handler("format_font", self.open_font_dialog)
+        reg.set_handler("goTo", self.open_goto_dialog)
+        reg.set_handler(
+            "convertTextToTable",
+            lambda: self._apply_dialog(lambda: doc_actions.convert_text_to_table(canvas)),
+        )
+        reg.set_handler(
+            "convertTableToText",
+            lambda: self._apply_dialog(lambda: doc_actions.convert_table_to_text(canvas)),
+        )
+        # Edit > Clear: Formats and Contents (Comments/All stay hidden, as in Word).
+        reg.set_handler("clearFormats", canvas.clear_formatting)
+        reg.set_handler(
+            "clearContents", lambda: self._apply_dialog(canvas.controller.delete_selection)
+        )
+        canvas.context_menu_extender = self._extend_context_menu
         reg.set_handler("format_paragraph", self.open_paragraph_dialog)
         reg.set_handler("format_borders", self.open_borders_dialog)
         reg.set_handler("format_tabs", self.writer_view._on_tabs_dialog_requested)

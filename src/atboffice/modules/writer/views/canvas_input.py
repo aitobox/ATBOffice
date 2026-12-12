@@ -1363,10 +1363,35 @@ class CanvasInputMixin:
         self.viewport().update()
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
-        """Display right-click context menu with spelling corrections or standard actions."""
+        """Right-click: move the caret there (unless inside the selection), then show the menu."""
         pos_pt = self._event_pos(event)
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        menu = self.build_context_menu(page_idx, pt_doc)
+        menu.exec(event.globalPos())
+
+    def build_context_menu(self, page_idx: int, pt_doc: QPointF) -> QMenu:
+        """The right-click menu for a point: spelling, clipboard and text, table or
+        picture commands (#584, Q50)."""
+        from atboffice.modules.writer.views import float_edit
+
+        kind = "text"
+        page = None
+        if self.pagination.pages:
+            page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
+        fb = (
+            float_edit.float_at(page, pt_doc, self._line_geometry, self.hf_edit_kind)
+            if page is not None
+            else None
+        )
+        if fb is not None:
+            self.select_float(page_idx, fb.item)
+            kind = "picture"
         pos = self.controller.canvas_to_pos(page_idx, pt_doc)
+        if fb is None and not self._pos_in_selection(pos):
+            self.controller.set_pos(pos)
+            self.viewport().update()
+        if kind == "text" and self.get_current_table_context() is not None:
+            kind = "table"
 
         menu = QMenu(self)
         p = self.controller._paragraph_by_id(pos.para_id)
@@ -1431,7 +1456,11 @@ class CanvasInputMixin:
         act_select_all = menu.addAction(safe_tr("全选(&A)"))
         act_select_all.triggered.connect(self.controller.select_all)
 
-        menu.exec(event.globalPos())
+        # The window adds Font, Paragraph, Bullets, Hyperlink, table or picture items.
+        extender = getattr(self, "context_menu_extender", None)
+        if extender is not None:
+            extender(menu, kind)
+        return menu
 
     def _replace_word_in_para(self, p: Paragraph, start: int, end: int, replacement: str) -> None:
         """Replace a misspelled word from the context menu as one undo step (#521)."""

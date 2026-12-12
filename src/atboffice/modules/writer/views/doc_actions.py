@@ -27,6 +27,7 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     Story,
+    TabItem,
     Table,
     TextItem,
     ilen,
@@ -1681,3 +1682,122 @@ def set_language(canvas: Any, lang: str) -> None:
             r_pr.lang = lang
 
     canvas.format_range(apply)
+
+
+# ---------------------------------------------------------------------------
+# Table menu: Convert Text to Table / Table to Text (#584, Q51)
+# ---------------------------------------------------------------------------
+
+
+def _text_separator(lines: list[str]) -> str | None:
+    """Word's guess for the column separator: tabs, else commas, else one column."""
+    if any("\t" in line for line in lines):
+        return "\t"
+    if any("," in line for line in lines):
+        return ","
+    return None
+
+
+def convert_text_to_table(canvas: Any) -> bool:
+    """Table > Convert > Text to Table: the selected paragraphs become table rows."""
+    from atboffice.modules.writer.models.table import create_simple_table
+
+    paras = canvas._get_selected_paragraphs()
+    if not paras:
+        return False
+    blocks = _story_blocks_of(canvas, paras[0])
+    if any(p not in blocks for p in paras):
+        return False
+    lines = [ptext(p) for p in paras]
+    sep = _text_separator(lines)
+    rows = [line.split(sep) if sep else [line] for line in lines]
+    cols = max(len(r) for r in rows)
+    page_w = canvas.pagination.pages[0].body_width if canvas.pagination.pages else 468.0
+    tbl = create_simple_table(len(rows), cols, width=page_w)
+    for r_idx, cells in enumerate(rows):
+        r_pr = copy.deepcopy(paras[r_idx].runs[0].r_pr) if paras[r_idx].runs else None
+        for c_idx, text in enumerate(cells):
+            cell_p = tbl.rows[r_idx].cells[c_idx].blocks[0]
+            cell_p.p_pr = copy.deepcopy(paras[r_idx].p_pr)
+            cell_p.runs = [TextItem(text.strip() if sep == "," else text, r_pr=r_pr)]
+    start = blocks.index(paras[0])
+    blocks[start : start + len(paras)] = [tbl]
+    if start + 1 >= len(blocks):
+        blocks.append(Paragraph())  # a paragraph must follow a table
+    reindex(canvas.doc)
+    first = tbl.rows[0].cells[0].blocks[0]
+    canvas.controller.pos = DocPos(first.id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
+    return True
+
+
+def convert_table_to_text(canvas: Any) -> bool:
+    """Table > Convert > Table to Text: each row becomes a tab-separated paragraph."""
+    ctx = canvas.get_current_table_context()
+    if ctx is None:
+        return False
+    tbl = ctx["tbl"]
+    holder = _story_blocks_of(canvas, current_paragraph(canvas))
+    blocks = next(
+        (b for b in (holder, canvas.doc.main.blocks) if any(x is tbl for x in b)),
+        None,
+    )
+    if blocks is None:
+        return False
+    new_paras: list[Paragraph] = []
+    for row in tbl.rows:
+        p = Paragraph()
+        for c_idx, cell in enumerate(row.cells):
+            if c_idx:
+                p.runs.append(TabItem())
+            cell_paras = [b for b in cell.blocks if isinstance(b, Paragraph)]
+            if cell_paras and c_idx == 0:
+                p.p_pr = copy.deepcopy(cell_paras[0].p_pr)
+            for k, cp in enumerate(cell_paras):
+                if k:
+                    p.runs.append(TextItem(" "))
+                p.runs.extend(copy.deepcopy(cp.runs))
+        new_paras.append(p)
+    i = next(k for k, b in enumerate(blocks) if b is tbl)
+    blocks[i : i + 1] = new_paras
+    reindex(canvas.doc)
+    canvas.controller.pos = DocPos(new_paras[0].id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
+    return True
+
+
+def go_to(canvas: Any, kind: str, value: str) -> bool:
+    """Edit > Go To: put the caret at the start of a page or section, or at a bookmark."""
+    from PySide6.QtCore import QPointF
+
+    from atboffice.modules.writer.models.document import sections
+
+    if kind == "bookmark":
+        return bool(value) and bool(canvas.jump_to_bookmark(value))
+    try:
+        n = int(value)
+    except ValueError:
+        return False
+    ctl = canvas.controller
+    if kind == "page":
+        pages = canvas.pagination.pages
+        if not 1 <= n <= len(pages):
+            return False
+        page = pages[n - 1]
+        pos = ctl.canvas_to_pos(n - 1, QPointF(page.body_left + 1.0, page.body_top + 1.0))
+    elif kind == "section":
+        secs = sections(canvas.doc)
+        if not 1 <= n <= len(secs):
+            return False
+        blocks = canvas.doc.main.blocks[secs[n - 1]["from"] :]
+        first = next(iter(blocks), None)
+        while isinstance(first, Table):
+            first = first.rows[0].cells[0].blocks[0] if first.rows else None
+        if not isinstance(first, Paragraph):
+            return False
+        pos = DocPos(first.id, 0)
+    else:
+        return False
+    ctl.set_pos(pos)
+    canvas.viewport().update()
+    return True

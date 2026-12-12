@@ -12609,6 +12609,16 @@
       "quire/js/dialogs2.js:238"
     ]
   },
+  "Convert the selected text to a table": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
+  "Convert the table to text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
   "Convert to Number": {
     "where": [
       "ledger/js/dialogs3.js:354",
@@ -19657,6 +19667,11 @@
   "Go to TOC": {
     "where": [
       "quire/js/commands.js:531"
+    ]
+  },
+  "Go to a page, section or bookmark": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
     ]
   },
   "Go to slide {0}": {
@@ -39272,6 +39287,11 @@
   "The slide show took {0}. Do you want to keep the new slide timings?": {
     "where": [
       "src/atboffice/modules/presentation/slideshow/rehearsal.py:141"
+    ]
+  },
+  "The specified location was not found": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
     ]
   },
   "The speller and other proofing tools use the dictionaries of the selected language.": {
