@@ -282,6 +282,8 @@ class SlideScene(QGraphicsScene):
                 self._comment_items.append(marker)
         finally:
             self._is_loading_slide = False
+        # A press whose release never reached the scene must not silence later edits.
+        self._press_fingerprint = None
         self.remember_model_state()
         self.selectionChanged.emit()
 

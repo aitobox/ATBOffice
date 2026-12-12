@@ -126,3 +126,14 @@ def test_tab_cycles_shapes_and_escape_deselects(win):
     QTest.keyClick(view, Qt.Key.Key_Escape)
     assert scene.selected_shape_items() == []
     assert view.hasFocus()
+
+
+def test_press_without_release_does_not_silence_later_edits(win):
+    scene = win.presentation_view.workspace.scene
+    scene._press_fingerprint = scene.geometry_fingerprint()  # release went elsewhere
+    scene.load_slide(scene.slide)
+    item = scene.get_shape_item("b")
+    item.model.flip_h = True
+    item.geometryChanged.emit()
+    _settle(win)
+    assert _steps(win) == 1
