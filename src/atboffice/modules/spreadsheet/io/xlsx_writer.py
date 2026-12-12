@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
@@ -106,6 +107,43 @@ REL_PIVOT_CACHE = (
 
 RE_UNSAFE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 BUILTIN_CODE_TO_ID: dict[str, int] = {v: k for k, v in BUILTIN_NUMFMTS.items()}
+
+
+# Error values Excel accepts in <c t="e">; anything else makes it repair the file.
+XLSX_ERROR_CODES = frozenset(
+    {
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#NUM!",
+        "#N/A",
+        "#GETTING_DATA",
+        "#SPILL!",
+        "#CALC!",
+    }
+)
+# Ledger-only errors and the standard code saved in their place. Excel reports
+# a circular reference that cannot converge as #NUM!.
+_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!"}
+
+
+def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
+    """The standard error code to save for ``value``, or None if it is not an error.
+
+    ``result`` is True for a formula result; typed text such as "#CYCLE!" is
+    an error only if it is already a standard code.
+    """
+    if isinstance(value, ExcelError):
+        code = value.code
+    elif isinstance(value, str):
+        code = value
+    else:
+        return None
+    if result or isinstance(value, ExcelError):
+        code = _ERROR_ON_SAVE.get(code, code)
+    return code if code in XLSX_ERROR_CODES else None
 
 
 def _xml_escape(s: str) -> str:
@@ -1055,13 +1093,12 @@ def _serialize_sheet_data(
                         v_xml = f"<v>{1 if cell.value else 0}</v>"
                     elif isinstance(cell.value, (int, float)):
                         v_xml = f"<v>{cell.value}</v>"
+                    elif (err := _xlsx_error_code(cell.value)) is not None:
+                        t_attr = ' t="e"'
+                        v_xml = f"<v>{_xml_escape(err)}</v>"
                     elif isinstance(cell.value, str):
-                        if cell.value.startswith("#"):
-                            t_attr = ' t="e"'
-                            v_xml = f"<v>{cell.value}</v>"
-                        else:
-                            t_attr = ' t="str"'
-                            v_xml = f"<v>{_xml_escape(cell.value)}</v>"
+                        t_attr = ' t="str"'
+                        v_xml = f"<v>{_xml_escape(cell.value)}</v>"
                 parts.append(f'<c r="{c_ref}"{s_attr}{t_attr}>{f_xml}{v_xml}</c>')
             else:
                 if cell.value is None:
@@ -1073,20 +1110,11 @@ def _serialize_sheet_data(
                     )
                 elif isinstance(cell.value, (int, float)):
                     parts.append(f'<c r="{c_ref}"{s_attr}><v>{cell.value}</v></c>')
+                elif (err := _xlsx_error_code(cell.value, result=False)) is not None:
+                    parts.append(f'<c r="{c_ref}"{s_attr} t="e"><v>{_xml_escape(err)}</v></c>')
                 elif isinstance(cell.value, str):
-                    if cell.value.startswith("#") and cell.value in (
-                        "#NULL!",
-                        "#DIV/0!",
-                        "#VALUE!",
-                        "#REF!",
-                        "#NAME?",
-                        "#NUM!",
-                        "#N/A",
-                    ):
-                        parts.append(f'<c r="{c_ref}"{s_attr} t="e"><v>{cell.value}</v></c>')
-                    else:
-                        sst_id = sst_manager.add(cell.value, cell.rich_runs)
-                        parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
+                    sst_id = sst_manager.add(cell.value, cell.rich_runs)
+                    parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
                 else:
                     sst_id = sst_manager.add(str(cell.value), cell.rich_runs)
                     parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
