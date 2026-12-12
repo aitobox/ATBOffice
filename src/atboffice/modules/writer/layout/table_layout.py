@@ -1312,14 +1312,27 @@ def iter_table_paragraphs(
     (after space-before) and ``inner_x`` the left edge of the cell's text box, both
     in the same coordinate space as ``origin_x`` / ``origin_y`` (the table's origin).
     """
+    for para, playout, top, inner_x, _inner_w in iter_table_paragraph_cells(
+        table_layout, origin_x, origin_y
+    ):
+        yield para, playout, top, inner_x
+
+
+def iter_table_paragraph_cells(
+    table_layout: TableLayout,
+    origin_x: float,
+    origin_y: float,
+) -> Iterator[tuple[Paragraph, ParagraphLayout, float, float, float]]:
+    """Like :func:`iter_table_paragraphs`, also yielding the cell's text-box width."""
     for rl in table_layout.rows:
         for cl in rl.cells:
             inner_x = origin_x + cl.x + cl.mar_l
+            inner_w = max(0.0, cl.width - cl.mar_l - cl.mar_r)
             content_y = origin_y + cl.y + cl.content_offset_y + cl.mar_t
             if cl.block_indices is not None:
                 for item, item_top, b_idx in zip(cl.block_layouts, cl.block_tops, cl.block_indices):
                     if isinstance(item, TableLayout):
-                        yield from iter_table_paragraphs(
+                        yield from iter_table_paragraph_cells(
                             item, inner_x + item.x, content_y + item_top
                         )
                         continue
@@ -1331,14 +1344,23 @@ def iter_table_paragraphs(
                                 item,
                                 content_y + item_top + item.effective_space_before,
                                 inner_x,
+                                inner_w,
                             )
                 continue
             paras = iter([b for b in cl.cell.blocks if isinstance(b, Paragraph)])
             for item, item_top in zip(cl.block_layouts, cl.block_tops):
                 if isinstance(item, TableLayout):
-                    yield from iter_table_paragraphs(item, inner_x + item.x, content_y + item_top)
+                    yield from iter_table_paragraph_cells(
+                        item, inner_x + item.x, content_y + item_top
+                    )
                     continue
                 para = next(paras, None)
                 if para is None:
                     break
-                yield para, item, content_y + item_top + item.effective_space_before, inner_x
+                yield (
+                    para,
+                    item,
+                    content_y + item_top + item.effective_space_before,
+                    inner_x,
+                    inner_w,
+                )

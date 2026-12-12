@@ -593,7 +593,9 @@ class CanvasInputMixin:
         order = [page_idx] + [i for i in range(len(pages)) if i != page_idx]
         for idx in order:  # relayout may move the object to another page
             if 0 <= idx < len(pages):
-                fb = float_edit.box_for_item(pages[idx], item, self._line_geometry)
+                fb = float_edit.box_for_item(
+                    pages[idx], item, self._line_geometry, self.hf_edit_kind
+                )
                 if fb is not None:
                     return idx, fb
         # Undo/redo replaces Paragraph/item instances with deep copies; rebind by identity key.
@@ -603,7 +605,9 @@ class CanvasInputMixin:
             item_cls = type(item)
             for idx in order:
                 if 0 <= idx < len(pages):
-                    for fb in float_edit.object_boxes(pages[idx], self._line_geometry):
+                    for fb in float_edit.object_boxes(
+                        pages[idx], self._line_geometry, self.hf_edit_kind
+                    ):
                         cand = fb.item
                         if (
                             type(cand) is item_cls
@@ -636,7 +640,7 @@ class CanvasInputMixin:
                 )
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt, self._line_geometry)
+        fb = float_edit.float_at(page, pt, self._line_geometry, self.hf_edit_kind)
         if fb is None:
             if self._float_sel is not None:
                 self.select_float(None, None)
@@ -720,7 +724,9 @@ class CanvasInputMixin:
         pages = self.pagination.pages
         if not pages:
             return None
-        fb = float_edit.float_at(pages[max(0, min(page_idx, len(pages) - 1))], pt)
+        fb = float_edit.float_at(
+            pages[max(0, min(page_idx, len(pages) - 1))], pt, hf_kind=self.hf_edit_kind
+        )
         if fb is None or getattr(fb.item, "float_pr", None) is None:
             return None  # inline shapes have no text frame on the page to edit in
         return fb if can_edit_text(fb.item) else None
@@ -778,7 +784,7 @@ class CanvasInputMixin:
                 self.viewport().setCursor(float_edit.cursor_for(handle))
                 return True
         page = self.pagination.pages[max(0, min(page_idx, len(self.pagination.pages) - 1))]
-        fb = float_edit.float_at(page, pt, self._line_geometry)
+        fb = float_edit.float_at(page, pt, self._line_geometry, self.hf_edit_kind)
         if fb is not None:
             inline = getattr(fb.item, "float_pr", None) is None
             self.viewport().setCursor(

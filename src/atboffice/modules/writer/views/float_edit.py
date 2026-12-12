@@ -69,61 +69,116 @@ def handle_points(x: float, y: float, w: float, h: float) -> dict[str, QPointF]:
     }
 
 
-def inline_boxes(page: Any, geometry: Any = None) -> list[Any]:
-    """Page boxes of inline pictures, WordArt and shapes laid out in body text lines.
+def _story_area(page: Any, hf_kind: str | None) -> Any | None:
+    """The header or footer being edited (``"hdr"`` / ``"ftr"``), else None."""
+    if hf_kind == "hdr":
+        return getattr(page, "header", None)
+    if hf_kind == "ftr":
+        return getattr(page, "footer", None)
+    return None
 
-    They are ``FloatBox`` objects with ``WrapMode.INLINE`` so selection, sizing handles
-    and object commands treat inline and floating objects alike (#514).
-    """
+
+def floating_boxes(page: Any, hf_kind: str | None = None) -> list[Any]:
+    """Floating object boxes of the body, or of the header/footer being edited (#564)."""
+    if hf_kind is not None:
+        hf = _story_area(page, hf_kind)
+        return [fb for fb in getattr(hf, "float_boxes", ()) if fb.item is not None]
+    return [fb for fb in getattr(page, "float_boxes", []) if fb.item is not None]
+
+
+def _inline_line_boxes(lines: Any, left: float, top: float, geom: Any, out: list[Any]) -> None:
     from atboffice.modules.writer.layout.portions import PortionType
     from atboffice.modules.writer.layout.wrap import FloatBox
     from atboffice.modules.writer.models.drawing import PictureItem, WrapDist, WrapMode, WrapSide
+
+    for line in lines:
+        for po in line.portions:
+            item = po.data
+            if (
+                po.type is not PortionType.GRAPHIC
+                or po.width <= 0
+                or not isinstance(item, PictureItem)
+                or getattr(item, "float_pr", None) is not None
+            ):
+                continue
+            x = left + line.indent_left + geom(line).offset_to_pt(po.char_offset)
+            y = top + line.baseline - po.ascent
+            out.append(
+                FloatBox(
+                    x,
+                    y,
+                    po.width,
+                    po.ascent,
+                    WrapMode.INLINE,
+                    WrapSide.BOTH,
+                    WrapDist(),
+                    item=item,
+                )
+            )
+
+
+def _fragment_inline_boxes(
+    fragments: Any, left: float, top: float, geom: Any, out: list[Any]
+) -> None:
+    from atboffice.modules.writer.layout.table_layout import iter_table_paragraphs
+
+    for frag in fragments:
+        if frag.table_layout is not None:
+            tl = frag.table_layout
+            # Inline pictures in table cells are objects too (#564).
+            for _para, playout, p_top, inner_x in iter_table_paragraphs(
+                tl, left + tl.x, top + frag.top
+            ):
+                _inline_line_boxes(playout.lines, inner_x, p_top, geom, out)
+            continue
+        if frag.paragraph is None:
+            continue
+        _inline_line_boxes(frag.lines, left, top + frag.top, geom, out)
+
+
+def inline_boxes(page: Any, geometry: Any = None, hf_kind: str | None = None) -> list[Any]:
+    """Page boxes of inline pictures, WordArt and shapes laid out in body text lines.
+
+    They are ``FloatBox`` objects with ``WrapMode.INLINE`` so selection, sizing handles
+    and object commands treat inline and floating objects alike (#514). Pictures in
+    table cells count, and with ``hf_kind`` those of the header or footer being
+    edited instead of the body (#564).
+    """
     from atboffice.modules.writer.views.line_geometry import layout_metrics_geometry
 
     geom = geometry or layout_metrics_geometry
     out: list[Any] = []
+    if hf_kind is not None:
+        hf = _story_area(page, hf_kind)
+        if hf is not None:
+            _fragment_inline_boxes(hf.fragments, page.body_left, hf.y, geom, out)
+        return out
     for reg in getattr(page, "regions", ()):
         for col in reg.columns:
-            for frag in col.fragments:
-                if frag.paragraph is None:
-                    continue
-                top = page.body_top + col.top + frag.top
-                left = page.body_left + col.left
-                for line in frag.lines:
-                    for po in line.portions:
-                        item = po.data
-                        if (
-                            po.type is not PortionType.GRAPHIC
-                            or po.width <= 0
-                            or not isinstance(item, PictureItem)
-                            or getattr(item, "float_pr", None) is not None
-                        ):
-                            continue
-                        x = left + line.indent_left + geom(line).offset_to_pt(po.char_offset)
-                        y = top + line.baseline - po.ascent
-                        out.append(
-                            FloatBox(
-                                x,
-                                y,
-                                po.width,
-                                po.ascent,
-                                WrapMode.INLINE,
-                                WrapSide.BOTH,
-                                WrapDist(),
-                                item=item,
-                            )
-                        )
+            _fragment_inline_boxes(
+                col.fragments,
+                page.body_left + col.left,
+                page.body_top + col.top,
+                geom,
+                out,
+            )
     return out
 
 
-def float_at(page: Any, pt: QPointF, geometry: Any = None) -> Any | None:
-    """The top-most float box (else inline object box) on ``page`` containing ``pt``."""
-    boxes = [fb for fb in getattr(page, "float_boxes", []) if fb.item is not None]
+def float_at(
+    page: Any, pt: QPointF, geometry: Any = None, hf_kind: str | None = None
+) -> Any | None:
+    """The top-most float box (else inline object box) on ``page`` containing ``pt``.
+
+    With ``hf_kind`` only the objects of the header or footer being edited are hit,
+    as in Word; otherwise only those of the body.
+    """
+    boxes = floating_boxes(page, hf_kind)
     # Foreground boxes paint last, so they are hit first; behind-text boxes come after.
     for fb in sorted(boxes, key=lambda b: (not b.behind, b.z_index), reverse=True):
         if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
             return fb
-    for fb in inline_boxes(page, geometry):
+    for fb in inline_boxes(page, geometry, hf_kind):
         if QRectF(fb.x, fb.y, fb.w, fb.h).contains(pt):
             return fb
     return None
@@ -141,20 +196,22 @@ def can_edit_text(item: Any) -> bool:
     return getattr(item, "geometry", "rect") not in OPEN_GEOMETRIES
 
 
-def box_for_item(page: Any, item: Any, geometry: Any = None) -> Any | None:
-    for fb in getattr(page, "float_boxes", []):
+def box_for_item(
+    page: Any, item: Any, geometry: Any = None, hf_kind: str | None = None
+) -> Any | None:
+    for fb in floating_boxes(page, hf_kind):
         if fb.item is item:
             return fb
     if getattr(item, "float_pr", None) is None:
-        for fb in inline_boxes(page, geometry):
+        for fb in inline_boxes(page, geometry, hf_kind):
             if fb.item is item:
                 return fb
     return None
 
 
-def object_boxes(page: Any, geometry: Any = None) -> list[Any]:
+def object_boxes(page: Any, geometry: Any = None, hf_kind: str | None = None) -> list[Any]:
     """Every selectable object box on ``page``: floating first, then inline."""
-    return [*getattr(page, "float_boxes", []), *inline_boxes(page, geometry)]
+    return [*floating_boxes(page, hf_kind), *inline_boxes(page, geometry, hf_kind)]
 
 
 def rotate_point(x: float, y: float, w: float, h: float) -> QPointF:

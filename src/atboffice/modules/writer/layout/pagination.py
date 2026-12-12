@@ -33,6 +33,7 @@ from atboffice.modules.writer.layout.portions import (
 )
 from atboffice.modules.writer.layout.table_layout import (
     TableLayout,
+    iter_table_paragraph_cells,
     layout_table,
     resolve_table_style_props,
     split_table_for_page,
@@ -226,6 +227,15 @@ class Page:
     is_blank: bool = False
     # (x, y) in page points of the 2-inch rule above endnotes starting on this page (#519)
     endnote_separators: list[tuple[float, float]] = field(default_factory=list)
+    # Header/footer floats that wrap body text (square, tight, through, top-and-bottom).
+    # They paint with the header/footer; body text wraps around them too (#564).
+    hf_wrap_boxes: list[FloatBox] = field(default_factory=list)
+
+    def wrap_obstacles(self) -> list[FloatBox]:
+        """Every float the body text on this page wraps around."""
+        if not self.hf_wrap_boxes:
+            return self.float_boxes
+        return [*self.float_boxes, *self.hf_wrap_boxes]
 
 
 @dataclass
@@ -612,6 +622,52 @@ def _evaluate_hf_shape(
     return cloned
 
 
+def _is_floating_run(run: Any) -> bool:
+    """True for a picture or shape laid out outside the text flow."""
+    float_pr = getattr(run, "float_pr", None)
+    return float_pr is not None and getattr(float_pr, "wrap", None) not in (
+        WrapMode.INLINE,
+        "inline",
+        None,
+    )
+
+
+def table_float_boxes(
+    t_layout: TableLayout,
+    origin_x: float,
+    origin_y: float,
+    sect: SectionProperties,
+    margin_dims: tuple[float, float, float, float],
+    item_filter: Callable[[Any], Any] | None = None,
+) -> list[FloatBox]:
+    """Float boxes for pictures and shapes anchored in the paragraphs of a table's cells.
+
+    ``origin_x`` / ``origin_y`` are the table's page origin. Column- and
+    paragraph-relative positions resolve against the cell's text box, like Word's
+    ``layoutInCell`` (#564).
+    """
+    boxes: list[FloatBox] = []
+    for para, _pl, p_top, inner_x, inner_w in iter_table_paragraph_cells(
+        t_layout, origin_x, origin_y
+    ):
+        for run in getattr(para, "runs", ()):
+            if not isinstance(run, (PictureItem, ShapeItem)) or not _is_floating_run(run):
+                continue
+            item = item_filter(run) if item_filter is not None else run
+            boxes.append(
+                resolve_float_box(
+                    item=item,
+                    page_dims=(sect.pg_w, sect.pg_h),
+                    margin_dims=margin_dims,
+                    col_dims=(inner_x, inner_w),
+                    para_top=p_top,
+                    anchor_x=inner_x,
+                    anchor_y=p_top,
+                )
+            )
+    return boxes
+
+
 def layout_hf_story(
     doc: Document,
     story: Story | None,
@@ -634,6 +690,7 @@ def layout_hf_story(
 
     fragments: list[PageFragment] = []
     pending_floats: list[tuple[float, Any]] = []
+    pending_tables: list[tuple[float, TableLayout]] = []
     cur_y = 0.0
     # Headers and footers never snap to the body's East Asian line grid.
     hf_sect = dataclasses.replace(sect, doc_grid=DocGridProperties(type="none", line_pitch=0.0))
@@ -659,6 +716,7 @@ def layout_hf_story(
                 block, container_width=body_width, doc=doc, para_layout_fn=_hf_para_layout
             )
             fragments.append(PageFragment(top=cur_y, height=t_layout.height, table_layout=t_layout))
+            pending_tables.append((cur_y, t_layout))
             cur_y += t_layout.height
         elif isinstance(block, Paragraph):
             for run in block.runs:
@@ -693,6 +751,34 @@ def layout_hf_story(
         actual_y = sect.hdr
 
     hf_floats: list[FloatBox] = []
+
+    def _eval_hf_item(run: Any) -> Any:
+        if not isinstance(run, ShapeItem):
+            return run
+        return _evaluate_hf_shape(
+            run,
+            doc,
+            page_number=page_number,
+            total_pages=total_pages,
+            page_number_format=page_number_format,
+            section_index=section_index,
+            section_pages=section_pages,
+            page=page,
+            pagination_result=pagination_result,
+        )
+
+    # Floats inside header/footer tables: letterhead logos (#564).
+    for tbl_rel_y, t_layout in pending_tables:
+        hf_floats.extend(
+            table_float_boxes(
+                t_layout,
+                sect.ml + sect.gutter + t_layout.x,
+                actual_y + tbl_rel_y,
+                sect,
+                (sect.ml + sect.gutter, sect.mr, sect.mt, sect.mb),
+                item_filter=_eval_hf_item,
+            )
+        )
     if pending_floats:
         ml = sect.ml + sect.gutter
         mr = sect.mr
@@ -1279,6 +1365,19 @@ def _classify_hf_story(story: Story | None) -> tuple[bool, bool, bool]:
     return has_any, dep_total, has_styleref
 
 
+def _hf_wrap_boxes(
+    header: PageHeaderFooter | None, footer: PageHeaderFooter | None
+) -> list[FloatBox]:
+    """Header/footer floats that body text wraps around (#564)."""
+    return [
+        fb
+        for hf in (header, footer)
+        if hf is not None
+        for fb in hf.float_boxes
+        if fb.wrap_mode in (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
+    ]
+
+
 def _refresh_headers_footers_in_place(
     doc: Document,
     res: PaginationResult,
@@ -1349,6 +1448,8 @@ def _refresh_headers_footers_in_place(
                 ftr_changed = True
 
         if hdr_changed or ftr_changed:
+            if not pg.is_blank:
+                pg.hf_wrap_boxes = _hf_wrap_boxes(pg.header, pg.footer)
             hdr_h = pg.header.height if pg.header else 0.0
             ftr_h = pg.footer.height if pg.footer else 0.0
             top = sect.mt
@@ -1624,6 +1725,8 @@ class _PaginationContext:
             regions=[],
             is_blank=is_blank,
         )
+        if not is_blank:
+            page.hf_wrap_boxes = _hf_wrap_boxes(hdr_out, ftr_out)
         self.pages.append(page)
         self.page_start_states.append(
             _PageStartState(
@@ -1654,6 +1757,7 @@ class _PaginationContext:
             and len(pg.regions) == 1
             and len(pg.regions[0].columns) == 1
             and not pg.float_boxes
+            and not pg.hf_wrap_boxes
             and pg.footnote_area is None
         )
 
@@ -2159,6 +2263,16 @@ def _flow_section_blocks(
                         is_clean=(start_row == 0 and row_cell_state is None and is_first_slice),
                     )
 
+                page_now = ctx.current_page
+                cell_floats = table_float_boxes(
+                    sliced_tbl,
+                    page_now.body_left + col.left + sliced_tbl.x,
+                    page_now.body_top + col.top + col.used_height,
+                    sect,
+                    (sect.ml, sect.mr, sect.mt, sect.mb),
+                )
+                if cell_floats and sync_fn is not None:
+                    return True, None
                 frag = PageFragment(
                     paragraph=None,
                     top=col.used_height,
@@ -2167,6 +2281,12 @@ def _flow_section_blocks(
                 )
                 col.fragments.append(frag)
                 col.used_height += sliced_tbl.height
+                # Floats anchored in cells are laid out and painted with the page (#564).
+                for fb in cell_floats:
+                    if not any(e.item is fb.item for e in page_now.float_boxes):
+                        page_now.float_boxes.append(fb)
+                if cell_floats:
+                    ctx.invalidate_current_page_boundary()
                 ctx.keep_chain.clear()
 
                 start_row = next_row
@@ -2293,7 +2413,7 @@ def _flow_section_blocks(
                     sect=sect,
                     doc=doc,
                     is_page_top=is_top,
-                    float_boxes=ctx.current_page.float_boxes,
+                    float_boxes=ctx.current_page.wrap_obstacles(),
                     y_offset=_para_origin_y(col),
                     col_left=(col.left if col else 0.0) + sect.ml,
                     p_pr=p_pr,
@@ -2306,7 +2426,7 @@ def _flow_section_blocks(
                     section_props=sect,
                     doc=doc,
                     is_page_top=is_top,
-                    float_boxes=ctx.current_page.float_boxes,
+                    float_boxes=ctx.current_page.wrap_obstacles(),
                     y_offset=_para_origin_y(col),
                     col_left=(col.left if col else 0.0) + sect.ml,
                     _p_pr=p_pr,
@@ -2362,7 +2482,7 @@ def _flow_section_blocks(
                             sect=sect,
                             doc=doc,
                             is_page_top=is_top,
-                            float_boxes=ctx.current_page.float_boxes,
+                            float_boxes=ctx.current_page.wrap_obstacles(),
                             y_offset=_para_origin_y(col),
                             col_left=(col.left if col else 0.0) + sect.ml,
                             p_pr=p_pr,
@@ -2374,7 +2494,7 @@ def _flow_section_blocks(
                             section_props=sect,
                             doc=doc,
                             is_page_top=is_top,
-                            float_boxes=ctx.current_page.float_boxes,
+                            float_boxes=ctx.current_page.wrap_obstacles(),
                             y_offset=_para_origin_y(col),
                             col_left=(col.left if col else 0.0) + sect.ml,
                             _p_pr=p_pr,
@@ -2406,7 +2526,7 @@ def _flow_section_blocks(
                         section_props=sect,
                         doc=doc,
                         is_page_top=col.used_height == 0.0,
-                        float_boxes=ctx.current_page.float_boxes,
+                        float_boxes=ctx.current_page.wrap_obstacles(),
                         y_offset=ctx.current_page.body_top + col.top + col.used_height,
                         col_left=col.left + sect.ml,
                         start_char_offset=start_char,
@@ -3162,7 +3282,12 @@ def _try_incremental_pagination(
 
         # Verify none of the new pages introduced footnotes/floats/multi-region changes
         for pg in new_pages:
-            if pg.footnote_area is not None or pg.float_boxes or len(pg.regions) != 1:
+            if (
+                pg.footnote_area is not None
+                or pg.float_boxes
+                or pg.hf_wrap_boxes
+                or len(pg.regions) != 1
+            ):
                 doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]
                 return None
 
