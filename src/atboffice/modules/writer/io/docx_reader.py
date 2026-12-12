@@ -3701,6 +3701,17 @@ class DocxReader:
         a_attrs = _local_attrs(anchor)
         behind = a_attrs.get("behindDoc") == "1"
 
+        def _flag(name: str, default: bool) -> bool:
+            raw = a_attrs.get(name)
+            return default if raw is None else raw.strip().lower() in ("1", "true", "on")
+
+        layout_in_cell = _flag("layoutInCell", True)
+        allow_overlap = _flag("allowOverlap", True)
+        locked = _flag("locked", False)
+        use_simple_pos = _flag("simplePos", False)
+        simple_pos = (0.0, 0.0)
+        size_rel: dict[str, tuple[str, float]] = {}
+
         dist_t = a_attrs.get("distT")
         if dist_t is not None:
             dist.top = _emu_to_pt(dist_t)
@@ -3819,6 +3830,23 @@ class DocxReader:
                 )
             elif c_tag == "wrapNone":
                 wrap_mode = WrapMode.BEHIND if behind else WrapMode.IN_FRONT
+            elif c_tag == "simplePos":
+                sp_attrs = _local_attrs(c)
+                simple_pos = (
+                    _emu_to_pt(sp_attrs.get("x"), 0.0),
+                    _emu_to_pt(sp_attrs.get("y"), 0.0),
+                )
+            elif c_tag in ("sizeRelH", "sizeRelV"):
+                pct_tag = "pctWidth" if c_tag == "sizeRelH" else "pctHeight"
+                pct_el = next((g for g in c if _local_tag_str(g.tag) == pct_tag), None)
+                pct_text = (pct_el.text or "0").strip() if pct_el is not None else "0"
+                try:
+                    pct = float(pct_text) / 100000.0
+                except ValueError:
+                    logger.debug("Ignoring malformed %s percentage", c_tag, exc_info=True)
+                else:
+                    rel_from = _get_attr(c, "relativeFrom", "page") or "page"
+                    size_rel[c_tag] = (rel_from, pct)
 
         return FloatProperties(
             wrap=wrap_mode,
@@ -3830,6 +3858,13 @@ class DocxReader:
             behind=behind,
             wrap_polygon=wrap_polygon,
             effect_extent=effect_extent,
+            layout_in_cell=layout_in_cell,
+            allow_overlap=allow_overlap,
+            locked=locked,
+            use_simple_pos=use_simple_pos,
+            simple_pos=simple_pos,
+            size_rel_h=size_rel.get("sizeRelH"),
+            size_rel_v=size_rel.get("sizeRelV"),
         )
 
     def _parse_ruby(

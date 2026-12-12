@@ -101,7 +101,17 @@ class FloatProperties:
     pos_v: PositionV = field(default_factory=PositionV)
     z_index: int = 0
     behind: bool = False
-    layout_in_cell: bool = False
+    # wp:anchor flags, as Word writes them for a new object.
+    layout_in_cell: bool = True
+    allow_overlap: bool = True
+    locked: bool = False
+    # simplePos="1": the object sits at ``simple_pos`` (x, y points from the page corner)
+    # instead of positionH / positionV.
+    use_simple_pos: bool = False
+    simple_pos: tuple[float, float] = (0.0, 0.0)
+    # wp14:sizeRelH / sizeRelV: size as (relativeFrom, fraction) of a page area, or None.
+    size_rel_h: tuple[str, float] | None = None
+    size_rel_v: tuple[str, float] | None = None
     # wp:wrapPolygon of tight / through wrapping, as (x, y) fractions of the extent.
     wrap_polygon: list[tuple[float, float]] | None = None
     # wp:effectExtent: how far shadows, glow or rotation reach beyond the extent (points).

@@ -266,18 +266,18 @@ def _inline_to_anchor(inline: Any, fp: Any) -> Any:
     anchor = ET.Element(_wp("anchor"))
     for attr in ("distT", "distB", "distL", "distR"):
         anchor.set(attr, "0")
-    anchor.set("simplePos", "0")
+    anchor.set("simplePos", "1" if fp.use_simple_pos else "0")
     anchor.set("relativeHeight", str(max(0, int(fp.z_index or 0))))
     anchor.set("behindDoc", "1" if fp.behind else "0")
-    anchor.set("locked", "0")
-    anchor.set("layoutInCell", "1")
-    anchor.set("allowOverlap", "1")
+    anchor.set("locked", "1" if fp.locked else "0")
+    anchor.set("layoutInCell", "1" if fp.layout_in_cell else "0")
+    anchor.set("allowOverlap", "1" if fp.allow_overlap else "0")
     for attr, value in inline.attrib.items():
         if not attr.startswith("dist"):
             anchor.set(attr, value)  # wp14:anchorId / editId
     simple = ET.SubElement(anchor, _wp("simplePos"))
-    simple.set("x", "0")
-    simple.set("y", "0")
+    simple.set("x", str(pt_to_emu(fp.simple_pos[0])))
+    simple.set("y", str(pt_to_emu(fp.simple_pos[1])))
     ET.SubElement(anchor, _wp("positionH")).set("relativeFrom", fp.pos_h.rel or "column")
     ET.SubElement(anchor, _wp("positionV")).set("relativeFrom", fp.pos_v.rel or "paragraph")
     children = [c for c in inline if isinstance(c.tag, str)]
@@ -435,6 +435,15 @@ def _patch_container(container: Any, item: Any) -> None:
         behind = "1" if getattr(fp, "behind", False) else "0"
         if container.get("behindDoc", "0") not in (behind, "true" if behind == "1" else "false"):
             container.set("behindDoc", behind)
+        for attr, value, default in (
+            ("locked", fp.locked, False),
+            ("layoutInCell", fp.layout_in_cell, True),
+            ("allowOverlap", fp.allow_overlap, True),
+        ):
+            raw = container.get(attr)
+            have = default if raw is None else raw.strip().lower() in ("1", "true", "on")
+            if have != bool(value):
+                container.set(attr, "1" if value else "0")
         _patch_axis(container, "H", getattr(fp, "pos_h", None))
         _patch_axis(container, "V", getattr(fp, "pos_v", None))
         _patch_wrap(container, fp)
