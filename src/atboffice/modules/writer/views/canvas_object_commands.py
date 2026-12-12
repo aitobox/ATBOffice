@@ -13,6 +13,13 @@ from PySide6.QtWidgets import QDialog, QWidget
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.shape_style import DmlLine
+from atboffice.modules.writer.io.drawing_patch import (
+    FILL,
+    LINE_COLOR,
+    LINE_DASH,
+    LINE_WIDTH,
+    mark_raw_edit,
+)
 from atboffice.modules.writer.models.drawing import (
     ChartItem,
     Crop,
@@ -91,6 +98,14 @@ def _ensure_line(item: Any) -> DmlLine:
     return line
 
 
+def _show_line(item: Any) -> tuple[str, ...]:
+    """Make the outline visible; a line that was hidden also needs its width written."""
+    line = getattr(item, "line", None)
+    was_visible = line is not None and line.visible
+    _ensure_line(item).visible = True
+    return () if was_visible else (LINE_COLOR, LINE_WIDTH)
+
+
 def _set_shadow(item: Any, enabled: bool) -> None:
     item.shadow = bool(enabled)
     raw = getattr(item, "raw_data", None)
@@ -106,8 +121,7 @@ def _set_shadow(item: Any, enabled: bool) -> None:
 def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> None:
     target_mode = mode if isinstance(mode, WrapMode) else WrapMode(str(mode))
     if target_mode == WrapMode.INLINE:
-        item.float_pr = None
-        _clear_stale_raw_xml(item)
+        item.float_pr = None  # the saved XML is patched to inline (drawing_patch)
         return
 
     fp = getattr(item, "float_pr", None)
@@ -125,7 +139,6 @@ def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> 
         from atboffice.modules.writer.views.wrap_outline import auto_wrap_polygon
 
         fp.wrap_polygon = auto_wrap_polygon(canvas, item)
-    _clear_stale_raw_xml(item)
 
 
 def clear_effect_extent(item: Any) -> None:
@@ -238,7 +251,6 @@ def pic_rotate(
         cur_rot = float(getattr(item, "rotation", 0.0) or 0.0)
         item.rotation = round((cur_rot + float(delta)) % 360.0, 1)
         clear_effect_extent(item)
-        _clear_stale_raw_xml(item)
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("旋转对象")))
@@ -473,10 +485,9 @@ def draw_line_weight(
         return False
 
     def mutate() -> bool:
-        line = _ensure_line(item)
-        line.visible = True
-        line.width = float(width_pt)
-        _clear_stale_raw_xml(item)
+        aspects = _show_line(item)
+        _ensure_line(item).width = float(width_pt)
+        mark_raw_edit(item, LINE_WIDTH, *aspects)
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("线型")))
@@ -493,10 +504,9 @@ def draw_dash_style(
         return False
 
     def mutate() -> bool:
-        line = _ensure_line(item)
-        line.visible = True
-        line.dash = str(dash)
-        _clear_stale_raw_xml(item)
+        aspects = _show_line(item)
+        _ensure_line(item).dash = str(dash)
+        mark_raw_edit(item, LINE_DASH, *aspects)
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("虚线线型")))
@@ -562,7 +572,7 @@ def set_fill_color(
             item.fill = DmlFill(kind="none")
         else:
             item.fill = DmlFill(kind="solid", color=str(color))
-        _clear_stale_raw_xml(item)
+        mark_raw_edit(item, FILL)
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("填充颜色")))
@@ -582,10 +592,11 @@ def set_line_color(
         line = _ensure_line(item)
         if not color or color == "none":
             line.visible = False
+            mark_raw_edit(item, LINE_COLOR)
         else:
-            line.visible = True
+            aspects = _show_line(item)
             line.color = "#000000" if color == "auto" else str(color)
-        _clear_stale_raw_xml(item)
+            mark_raw_edit(item, LINE_COLOR, *aspects)
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("线条颜色")))
@@ -651,32 +662,62 @@ def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:
     crop = settings.get("crop")
     if crop is not None and getattr(target, "crop", None) is not None:
         crop_object(target, *(float(v) for v in crop))
+
+    # Only what the dialog changed is applied: pressing OK must not force a solid fill
+    # or drop markup we cannot write back (glow, 3D, gradients) (#572).
+    unpatched = False  # an edit drawing_patch cannot write into the original XML
     for key in ("brightness", "contrast"):
         if key in settings and hasattr(target, key):
-            setattr(target, key, max(-1.0, min(1.0, round(float(settings[key]), 4))))
+            value = max(-1.0, min(1.0, round(float(settings[key]), 4)))
+            if abs(value - float(getattr(target, key) or 0.0)) > 1e-4:
+                setattr(target, key, value)
+                unpatched = True
 
+    line = getattr(target, "line", None)
+    was_visible = line is not None and line.visible
     if settings.get("line_visible"):
-        line = _ensure_line(target)
-        line.visible = True
-        line.color = str(settings.get("line_color") or "#000000")
-        line.width = max(0.25, float(settings.get("line_width", 0.75)))
-    elif getattr(target, "line", None) is not None:
+        color = str(settings.get("line_color") or "#000000")
+        width = max(0.25, float(settings.get("line_width", 0.75)))
+        aspects: list[str] = []
+        if not was_visible or str(line.color).upper() != color.upper():
+            aspects.append(LINE_COLOR)
+        if not was_visible or abs(float(line.width) - width) > 0.01:
+            aspects.append(LINE_WIDTH)
+        if aspects:
+            line = _ensure_line(target)
+            line.visible = True
+            line.color = color
+            line.width = width
+            mark_raw_edit(target, *aspects)
+    elif was_visible:
         target.line.visible = False
         target.line.width = 0.0
+        mark_raw_edit(target, LINE_COLOR)
 
+    fill = getattr(target, "fill", None)
+    fill_on = fill is not None and getattr(fill, "kind", "none") != "none"
     if settings.get("fill_enabled"):
         fill_color = str(settings.get("fill_color") or "#FFFFFF")
-        fill = getattr(target, "fill", None)
-        if fill is None:
-            target.fill = DmlFill(kind="solid", color=fill_color)
-        else:
-            fill.kind = "solid"
-            fill.color = fill_color
-    elif getattr(target, "fill", None) is not None:
+        if not fill_on or str(getattr(fill, "color", "")).upper() != fill_color.upper():
+            if fill is None:
+                target.fill = DmlFill(kind="solid", color=fill_color)
+            else:
+                fill.kind = "solid"
+                fill.color = fill_color
+            mark_raw_edit(target, FILL)
+    elif fill_on:
         target.fill.kind = "none"
+        mark_raw_edit(target, FILL)
 
-    _set_shadow(target, bool(settings.get("shadow", False)))
-    _clear_stale_raw_xml(target)
+    raw = getattr(target, "raw_data", None)
+    had_shadow = bool(getattr(target, "shadow", False)) or bool(
+        isinstance(raw, dict) and raw.get("shadow")
+    )
+    if bool(settings.get("shadow", False)) != had_shadow:
+        _set_shadow(target, bool(settings.get("shadow", False)))
+        unpatched = True
+    if unpatched:
+        _clear_stale_raw_xml(target)
     return True
 
 

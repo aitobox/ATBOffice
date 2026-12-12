@@ -26,6 +26,12 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_vml_shape,
     parse_wsp,
 )
+from atboffice.modules.writer.io.vml_style import (
+    VML_LENGTH_KEYS,
+    vml_css_length_pt,
+    vml_float_properties,
+    vml_rotation_deg,
+)
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -317,132 +323,6 @@ _VML_SHAPE_TAGS = frozenset(
         "curve",
     }
 )
-# VML CSS properties that hold lengths and must reach layout as points.
-_VML_LENGTH_KEYS = frozenset(
-    {
-        "width",
-        "height",
-        "left",
-        "top",
-        "margin-left",
-        "margin-top",
-        "margin-right",
-        "margin-bottom",
-        "mso-wrap-distance-left",
-        "mso-wrap-distance-top",
-        "mso-wrap-distance-right",
-        "mso-wrap-distance-bottom",
-    }
-)
-_VML_UNIT_PT = (
-    ("emu", 1.0 / 12700.0),
-    ("pt", 1.0),
-    ("pc", 12.0),
-    ("in", 72.0),
-    ("px", 0.75),
-    ("cm", 72.0 / 2.54),
-    ("mm", 72.0 / 25.4),
-)
-# w10:wrap type -> wrap mode ("none" and a missing element mean no wrapping).
-_VML_WRAP_TYPES = {
-    "square": WrapMode.SQUARE,
-    "tight": WrapMode.TIGHT,
-    "through": WrapMode.THROUGH,
-    "topandbottom": WrapMode.TOP_BOTTOM,
-}
-_VML_WRAP_SIDES = {
-    "both": WrapSide.BOTH,
-    "left": WrapSide.LEFT,
-    "right": WrapSide.RIGHT,
-    "largest": WrapSide.LARGEST,
-}
-_VML_POS_H_REL = {
-    "text": "column",
-    "char": "character",
-    "margin": "margin",
-    "page": "page",
-    "left-margin-area": "leftMargin",
-    "right-margin-area": "rightMargin",
-    "inner-margin-area": "insideMargin",
-    "outer-margin-area": "outsideMargin",
-}
-_VML_POS_V_REL = {
-    "text": "paragraph",
-    "line": "line",
-    "margin": "margin",
-    "page": "page",
-    "top-margin-area": "topMargin",
-    "bottom-margin-area": "bottomMargin",
-    "inner-margin-area": "insideMargin",
-    "outer-margin-area": "outsideMargin",
-}
-_VML_POS_H_ALIGN = frozenset({"left", "center", "right", "inside", "outside"})
-_VML_POS_V_ALIGN = frozenset({"top", "center", "bottom", "inside", "outside"})
-
-
-def _vml_css_length_pt(raw: str) -> float | None:
-    """Convert a VML CSS length to points; a unitless number is a CSS pixel."""
-    value = raw.strip().lower()
-    scale = 0.75
-    for unit, unit_scale in _VML_UNIT_PT:
-        if value.endswith(unit):
-            value, scale = value[: -len(unit)], unit_scale
-            break
-    try:
-        return float(value) * scale
-    except ValueError:
-        return None
-
-
-def _vml_float_properties(props: dict[str, Any], shape: ET.Element) -> FloatProperties:
-    """Build floating layout from a VML shape's style and its w10:wrap child."""
-    z_index = int(props.get("z-index", 0) or 0)
-    behind = z_index < 0
-    wrap_el = None
-    for child in shape:
-        if _local_tag_str(child.tag) == "wrap" and child.tag.startswith(f"{{{NS_W10}}}"):
-            wrap_el = child
-            break
-    wrap_attrs = _local_attrs(wrap_el) if wrap_el is not None else {}
-    wrap = _VML_WRAP_TYPES.get(str(wrap_attrs.get("type", "")).lower())
-    if wrap is None:
-        wrap = WrapMode.BEHIND if behind else WrapMode.IN_FRONT
-    side = _VML_WRAP_SIDES.get(str(wrap_attrs.get("side", "")).lower(), WrapSide.BOTH)
-
-    h_rel_raw = str(props.get("mso-position-horizontal-relative", "text"))
-    v_rel_raw = str(props.get("mso-position-vertical-relative", "text"))
-    h_rel = _VML_POS_H_REL.get(h_rel_raw, "column")
-    v_rel = _VML_POS_V_REL.get(v_rel_raw, "paragraph")
-    h_align = str(props.get("mso-position-horizontal", ""))
-    v_align = str(props.get("mso-position-vertical", ""))
-    pos_h = PositionH(
-        rel=h_rel,
-        align=h_align if h_align in _VML_POS_H_ALIGN else None,
-        offset=float(props.get("margin-left", props.get("left", 0.0))),
-    )
-    pos_v = PositionV(
-        rel=v_rel,
-        align=v_align if v_align in _VML_POS_V_ALIGN else None,
-        offset=float(props.get("margin-top", props.get("top", 0.0))),
-    )
-    default_dist = WrapDist()
-    dist = WrapDist(
-        top=float(props.get("mso-wrap-distance-top", default_dist.top)),
-        bottom=float(props.get("mso-wrap-distance-bottom", default_dist.bottom)),
-        left=float(props.get("mso-wrap-distance-left", default_dist.left)),
-        right=float(props.get("mso-wrap-distance-right", default_dist.right)),
-    )
-    return FloatProperties(
-        wrap=wrap,
-        side=side,
-        dist=dist,
-        pos_h=pos_h,
-        pos_v=pos_v,
-        z_index=z_index,
-        behind=behind,
-    )
-
-
 _BLOCK_CONTAINER_TAGS = frozenset(
     {"sdtContent", "customXml", "ins", "del", "smartTag", "moveTo", "moveFrom"}
 )
@@ -4045,7 +3925,7 @@ class DocxReader:
                     or "margin-left" in props
                     or "margin-top" in props
                 ):
-                    float_pr = _vml_float_properties(props, shape)
+                    float_pr = vml_float_properties(props, shape)
 
                 if is_vml_shape(shape):
                     vml_shape = parse_vml_shape(
@@ -4065,6 +3945,7 @@ class DocxReader:
                 pic = PictureItem(
                     width=props.get("width", fallback_w),
                     height=props.get("height", fallback_h),
+                    rotation=vml_rotation_deg(str(props.get("rotation", ""))),
                     float_pr=float_pr,
                     r_pr=r_pr if r_pr is not None else _new_r_pr(),
                     image_part=image_part,
@@ -4099,8 +3980,8 @@ class DocxReader:
             k, v = part.split(":", 1)
             k = k.strip().lower()
             v = v.strip()
-            if k in _VML_LENGTH_KEYS:
-                length = _vml_css_length_pt(v)
+            if k in VML_LENGTH_KEYS:
+                length = vml_css_length_pt(v)
                 if length is None:
                     logger.debug("Ignoring malformed VML length %s:%s", k, v)
                 else:
