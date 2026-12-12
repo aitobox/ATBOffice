@@ -2805,6 +2805,18 @@ class QuireWindow(BaseOfficeWindow):
         canvas.refresh_layout()
         return True
 
+    def dropEvent(self, event: Any) -> None:
+        """Dropped pictures go where they were dropped on the page, not at the caret (#573)."""
+        from atboffice.ui.shell.file_drops import classify_drop
+
+        canvas = self.writer_view.canvas_view
+        if classify_drop(event.mimeData(), images=True).images:
+            vp = canvas.viewport()
+            vp_pt = vp.mapFrom(self, event.position().toPoint())
+            if vp.rect().contains(vp_pt):
+                canvas.place_caret_at_viewport(vp_pt)
+        super().dropEvent(event)
+
     def insert_image_bytes(self, data: bytes, ext: str = "png", name: str = "") -> bool:
         """Picture adapter used by Clip Art, WordArt and image paste."""
         from atboffice.ui.shell.quire_commands import insert_picture_bytes

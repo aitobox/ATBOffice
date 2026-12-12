@@ -99,8 +99,6 @@ class WriterCanvasView(
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setAcceptDrops(True)  # picture files dropped on the page (#573)
-        self.viewport().setAcceptDrops(True)
         from atboffice.utils.font_registry import register_bundled_fonts
 
         register_bundled_fonts()

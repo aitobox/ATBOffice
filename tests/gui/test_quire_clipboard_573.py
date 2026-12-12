@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QPointF, Qt, QUrl
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QDropEvent, QGuiApplication, QImage
 from PySide6.QtWidgets import QDialog
 
@@ -243,19 +243,39 @@ def test_drop_onto_selection_does_nothing(quire) -> None:
     assert plain_text(canvas.doc.main.blocks[0]) == "abcdef"
 
 
-def test_image_file_dropped_on_page_is_inserted(quire, tmp_path) -> None:
+def test_image_file_dropped_on_page_is_inserted_where_dropped(quire, tmp_path) -> None:
     path = tmp_path / "dot.png"
     path.write_bytes(_png())
-    a = Paragraph(runs=[TextItem("text")])
-    canvas = _load(quire, [a])
+    a = Paragraph(runs=[TextItem("first")])
+    b = Paragraph(runs=[TextItem("second")])
+    canvas = _load(quire, [a, b])
+    canvas.controller.set_pos(DocPos(a.id, 0))
+    quire.show()
+    canvas.refresh_layout()
+    # A window point over the start of the second line of text.
+    target = None
+    vp = canvas.viewport()
+    for y in range(0, vp.height(), 2):
+        for x in range(0, vp.width(), 4):
+            pos = canvas.controller.canvas_to_pos(*canvas.viewport_to_doc_coords(QPoint(x, y)))
+            if pos.para_id == b.id and pos.offset == 0:
+                target = QPoint(x, y)
+                break
+        if target is not None:
+            break
+    assert target is not None
     mime = QMimeData()
     mime.setUrls([QUrl.fromLocalFile(str(path))])
     event = QDropEvent(
-        QPointF(10, 10),
+        QPointF(vp.mapTo(quire, target)),
         Qt.DropAction.CopyAction,
         mime,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,
     )
-    canvas.dropEvent(event)
-    assert len(_pictures(canvas.doc)) == 1
+    quire.dropEvent(event)
+    assert not _pictures_in(a) and len(_pictures_in(b)) == 1
+
+
+def _pictures_in(p: Paragraph) -> list[Any]:
+    return [r for r in p.runs if isinstance(r, PictureItem)]

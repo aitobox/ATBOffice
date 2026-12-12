@@ -1437,33 +1437,10 @@ class CanvasInputMixin:
         self.viewport().update()
         return True
 
-    def dragEnterEvent(self, event: Any) -> None:
-        """Accept dropped picture files (and documents, which the window opens)."""
-        from atboffice.ui.shell.file_drops import can_accept
-
-        if can_accept(event.mimeData(), images=True):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
-
-    def dragMoveEvent(self, event: Any) -> None:
-        self.dragEnterEvent(event)
-
-    def dropEvent(self, event: Any) -> None:
-        """Insert dropped picture files where they were dropped on the page (#573)."""
-        from atboffice.ui.shell.file_drops import classify_drop
-
-        found = classify_drop(event.mimeData(), images=True)
-        win = self.window()
-        handler = getattr(win, "handle_dropped_files", None)
-        if handler is None or not (found.documents or found.images or found.unsupported):
-            event.ignore()
-            return
-        event.acceptProposedAction()
-        if found.images:
-            page_idx, pt_doc = self.viewport_to_doc_coords(event.position().toPoint())
-            self.controller.set_pos(self.controller.canvas_to_pos(page_idx, pt_doc))
-        handler(found.documents, found.images, found.unsupported)
+    def place_caret_at_viewport(self, vp_pt: QPoint) -> None:
+        """Move the caret to the text under viewport point ``vp_pt`` (where a file was dropped)."""
+        page_idx, pt_doc = self.viewport_to_doc_coords(vp_pt)
+        self.controller.set_pos(self.controller.canvas_to_pos(page_idx, pt_doc))
 
     def copy_selection(self) -> None:
         """Copy the selection: Quire fragment, HTML with pictures and tables, plain text."""
