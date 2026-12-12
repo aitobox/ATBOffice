@@ -61,11 +61,10 @@ class WorkbookModel(QObject):
         self.theme_major_font: str = "Cambria"
         self.theme_minor_font: str = "Calibri"
         self.indexed_palette: list[str] | None = None
-        # Dependency graph of the last full recalculation, reused by
-        # recalculate_cells; dropped whenever sheets are added, removed or renamed.
+        # Dependency graph of the last full recalculation and the sheets it saw,
+        # reused by recalculate_cells while the sheet list and names are unchanged.
         self._graph: Any = None
-        for signal in (self.sheet_added, self.sheet_removed, self.sheet_renamed):
-            signal.connect(self._drop_graph)
+        self._graph_sheets: list[tuple[int, str]] = []
 
         if sheets:
             for s in sheets:
@@ -264,6 +263,7 @@ class WorkbookModel(QObject):
         graph = DependencyGraph()
         result = graph.recalculate(self)
         self._graph = graph
+        self._graph_sheets = self._sheet_signature()
         # Charts drawn from cell ranges follow the new values.
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
 
@@ -276,7 +276,7 @@ class WorkbookModel(QObject):
         Falls back to a full recalculation when no graph has been built yet.
         Structural changes (rows, columns, sheets) must call :meth:`recalculate`.
         """
-        if self._graph is None:
+        if self._graph is None or self._graph_sheets != self._sheet_signature():
             return self.recalculate()
         changes = [(sheet_name, r, c) for r, c in cells]
         plan = self._graph.recalculate_cells(changes, self)
@@ -285,5 +285,6 @@ class WorkbookModel(QObject):
         sync_range_charts(self)
         return plan
 
-    def _drop_graph(self, *_args: Any) -> None:
-        self._graph = None
+    def _sheet_signature(self) -> list[tuple[int, str]]:
+        """Identity and name of every sheet: a change means the graph is stale."""
+        return [(id(sh), sh.name) for sh in self._sheets]

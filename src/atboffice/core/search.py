@@ -568,10 +568,8 @@ def _typed_value(text: str) -> Any:
     stripped = text.strip()
     if stripped.upper() in ("TRUE", "FALSE"):
         return stripped.upper() == "TRUE"
-    try:
+    if re.fullmatch(r"[+-]?\d+", stripped):
         return int(stripped)
-    except ValueError:
-        pass
     try:
         number = float(stripped)
     except ValueError:
