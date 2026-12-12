@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -46,6 +47,8 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     TextRun,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
@@ -290,7 +293,7 @@ def measure_text_body_height(
 
             app = QApplication(sys.argv if sys.argv else [""])
         except Exception:
-            pass
+            pass  # Another QApplication is starting; QTextDocument works without one.
 
     doc = QTextDocument()
     doc.setDocumentMargin(0.0)
@@ -628,7 +631,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 app = QApplication(sys.argv if sys.argv else [""])
             except Exception:
-                pass
+                pass  # Another QApplication is starting; QTextDocument works without one.
 
         vert = getattr(text_body, "vert", None)
         if vert in ("eaVert", "wordArtVert"):
@@ -1325,7 +1328,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     if isinstance(loaded_extra, dict):
                         props.update(loaded_extra)
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed stored run properties", exc_info=True)
             props["algn"] = algn
 
             end_props: dict[str, Any] = {}
@@ -1336,7 +1339,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     if isinstance(loaded_end, dict):
                         end_props = loaded_end
                 except ValueError:
-                    pass
+                    logger.debug(
+                        "Ignoring malformed stored end-of-paragraph properties", exc_info=True
+                    )
 
             bu_type = block_fmt.property(PROP_BULLET_TYPE) or "none"
             bu_char = block_fmt.property(PROP_BULLET_CHAR) or BODY_BULLETS[level]

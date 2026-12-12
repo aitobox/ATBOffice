@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Sequence
 from typing import Any
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Signal, SignalInstance
 
 from atboffice.modules.spreadsheet.models.color_utils import DEFAULT_THEME_COLORS
 from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
@@ -68,6 +69,20 @@ class WorkbookModel(QObject):
             # Default single worksheet
             self._sheets.append(SheetDataModel(name="Sheet1"))
             self._active_sheet_index = 0
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> WorkbookModel:
+        """Copy the workbook's data into a new, parentless model with no connections.
+
+        Autosave serializes this copy on a worker thread while the person keeps editing.
+        """
+        clone = WorkbookModel.__new__(WorkbookModel)
+        QObject.__init__(clone)
+        memo[id(self)] = clone
+        for key, value in self.__dict__.items():
+            if isinstance(value, SignalInstance):
+                continue  # PySide caches bound signals here; the clone has its own.
+            clone.__dict__[key] = copy.deepcopy(value, memo)
+        return clone
 
     @property
     def sheets(self) -> list[SheetDataModel]:

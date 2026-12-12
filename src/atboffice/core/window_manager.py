@@ -6,8 +6,9 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication
@@ -49,6 +50,10 @@ class WindowManager(QObject):
     LECTERN_EXTENSIONS: frozenset[str] = frozenset(
         {".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps", ".pot", ".odp"}
     )
+
+    # Open failures that mean the file itself is unusable, so its Recent Files entry
+    # is dropped. A cancelled password prompt keeps the entry.
+    RECENT_FAILURE_REASONS: frozenset[str] = frozenset({"missing", "unreadable", "rejected"})
 
     def __init__(self, parent: QObject | None = None) -> None:
         """Initialize WindowManager instance."""
@@ -95,6 +100,11 @@ class WindowManager(QObject):
             if rec_svc is not None and getattr(win, "recovery_suffix", None):
                 rec_svc.set_interval(interval_ms)
 
+    @classmethod
+    def document_extensions(cls) -> frozenset[str]:
+        """Every extension one of the editors opens."""
+        return cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+
     def detect_app_type(self, path: str | Path) -> str:
         """Determine module routing key from file extension and content header.
 
@@ -135,7 +145,9 @@ class WindowManager(QObject):
                     ):
                         return "quire"
             except Exception:
-                pass
+                logger.debug(
+                    "Could not read %s to detect its format; opening by extension", p, exc_info=True
+                )
 
         if ext in self.QUIRE_EXTENSIONS:
             return "quire"
@@ -183,7 +195,7 @@ class WindowManager(QObject):
             try:
                 win.window_closed.connect(self.unregister_window)
             except (TypeError, RuntimeError):
-                pass
+                pass  # Already connected to this window.
 
         # Hide start center when a document window is displayed
         if (
@@ -208,7 +220,7 @@ class WindowManager(QObject):
             try:
                 win.window_closed.disconnect(self.unregister_window)
             except (TypeError, RuntimeError):
-                pass
+                pass  # Never connected, or the window is already deleted.
             self._defer_release(win)
 
         if was_active and not self._is_quitting and len(self._active_windows) == 0:
@@ -226,7 +238,7 @@ class WindowManager(QObject):
             try:
                 self._closing_windows.remove(w)
             except ValueError:
-                pass
+                pass  # The window was not waiting to close.
 
         QTimer.singleShot(0, self, release)
 
@@ -240,28 +252,93 @@ class WindowManager(QObject):
             replacement = self._start_center
         app._main_window = replacement
 
-    def open_quire(
-        self,
-        path: str | Path | None = None,
-        template_id: str | None = None,
-    ) -> BaseOfficeWindow:
-        """Open a Quire word-processing window.
+    def find_window_for_path(self, path: str | Path) -> BaseOfficeWindow | None:
+        """Return the open document window already editing ``path``, if any."""
+        key = self._path_key(path)
+        for win in list(self._active_windows):
+            current = getattr(win, "current_file_path", None)
+            if current is not None and self._path_key(current) == key:
+                return win
+        return None
 
-        Args:
-            path: Optional document file path to load.
-            template_id: Optional template ID to initialize the document with.
+    @staticmethod
+    def _path_key(path: str | Path) -> str:
+        """Normalise a path so the same file compares equal however it was spelled."""
+        try:
+            resolved = Path(path).resolve()
+        except OSError:
+            resolved = Path(path).absolute()
+        return os.path.normcase(str(resolved))
 
-        Returns:
-            The created and registered Quire window.
-        """
+    @staticmethod
+    def _activate_window(win: BaseOfficeWindow) -> None:
+        """Bring an existing window to the front."""
+        if win.isMinimized():
+            win.showNormal()
+        else:
+            win.show()
+        win.raise_()
+        win.activateWindow()
+
+    @staticmethod
+    def _create_window(app_type: str) -> BaseOfficeWindow:
+        """Construct an empty editor window of ``app_type``."""
         win: BaseOfficeWindow
         try:
-            from atboffice.ui.shell.quire_window import QuireWindow
+            if app_type == "ledger":
+                from atboffice.ui.shell.ledger_window import LedgerWindow
 
-            win = QuireWindow(file_path=None)
+                win = LedgerWindow(file_path=None)
+            elif app_type == "lectern":
+                from atboffice.ui.shell.lectern_window import LecternWindow
+
+                win = LecternWindow(file_path=None)
+            else:
+                from atboffice.ui.shell.quire_window import QuireWindow
+
+                win = QuireWindow(file_path=None)
         except Exception:
-            logger.exception("Failed to initialize QuireWindow")
+            logger.exception("Failed to initialize the %s window", app_type)
             raise
+        return win
+
+    def _discard_failed_window(self, win: BaseOfficeWindow, path: Path) -> None:
+        """Dispose of a window whose file could not be opened and fix Recent Files."""
+        reason = getattr(win, "last_open_failure", None)
+        if reason in self.RECENT_FAILURE_REASONS:
+            try:
+                self.recent_files.remove_file(path)
+            except Exception:
+                logger.warning("Could not remove %s from the recent files", path, exc_info=True)
+            if self._start_center is not None and hasattr(
+                self._start_center, "refresh_recent_files"
+            ):
+                try:
+                    self._start_center.refresh_recent_files()
+                except Exception:
+                    logger.warning("Could not refresh the Start Center recents", exc_info=True)
+        win.set_modified(False)
+        win.close()
+        win.deleteLater()
+
+    def _open_editor(
+        self,
+        app_type: str,
+        path: str | Path | None,
+        template_id: str | None,
+    ) -> BaseOfficeWindow | None:
+        """Open ``path`` (or a new document) in an editor window of ``app_type``.
+
+        A file that is already open activates its window instead of opening a second
+        copy. A file that fails to open leaves no window behind and returns ``None``.
+        """
+        if path is not None:
+            existing = self.find_window_for_path(path)
+            if existing is not None:
+                self._activate_window(existing)
+                return existing
+
+        win = self._create_window(app_type)
 
         if template_id is not None:
             win.load_template(template_id)
@@ -269,8 +346,10 @@ class WindowManager(QObject):
         if path is not None:
             resolved = Path(path).resolve()
             opened = win.open_file(path)
-            if opened and win.current_file_path == resolved:
-                self.recent_files.add_file(resolved, "quire")
+            if not opened or win.current_file_path != resolved:
+                self._discard_failed_window(win, resolved)
+                return None
+            self.recent_files.add_file(resolved, app_type)
 
         self.register_window(win)
         win.show()
@@ -278,11 +357,41 @@ class WindowManager(QObject):
         win.activateWindow()
         return win
 
+    @overload
+    def open_quire(self, path: None = None, template_id: str | None = None) -> BaseOfficeWindow: ...
+    @overload
+    def open_quire(
+        self, path: str | Path, template_id: str | None = None
+    ) -> BaseOfficeWindow | None: ...
+    def open_quire(
+        self,
+        path: str | Path | None = None,
+        template_id: str | None = None,
+    ) -> BaseOfficeWindow | None:
+        """Open a Quire word processor window.
+
+        Args:
+            path: Optional document file path to load.
+            template_id: Optional template ID to initialize the document with.
+
+        Returns:
+            The Quire window showing ``path``, or ``None`` if the file failed to open.
+        """
+        return self._open_editor("quire", path, template_id)
+
+    @overload
+    def open_ledger(
+        self, path: None = None, template_id: str | None = None
+    ) -> BaseOfficeWindow: ...
+    @overload
+    def open_ledger(
+        self, path: str | Path, template_id: str | None = None
+    ) -> BaseOfficeWindow | None: ...
     def open_ledger(
         self,
         path: str | Path | None = None,
         template_id: str | None = None,
-    ) -> BaseOfficeWindow:
+    ) -> BaseOfficeWindow | None:
         """Open a Ledger spreadsheet window.
 
         Args:
@@ -290,37 +399,23 @@ class WindowManager(QObject):
             template_id: Optional template ID to initialize the spreadsheet with.
 
         Returns:
-            The created and registered Ledger window.
+            The Ledger window showing ``path``, or ``None`` if the file failed to open.
         """
-        win: BaseOfficeWindow
-        try:
-            from atboffice.ui.shell.ledger_window import LedgerWindow
+        return self._open_editor("ledger", path, template_id)
 
-            win = LedgerWindow(file_path=None)
-        except Exception:
-            logger.exception("Failed to initialize LedgerWindow")
-            raise
-
-        if template_id is not None:
-            win.load_template(template_id)
-
-        if path is not None:
-            resolved = Path(path).resolve()
-            opened = win.open_file(path)
-            if opened and win.current_file_path == resolved:
-                self.recent_files.add_file(resolved, "ledger")
-
-        self.register_window(win)
-        win.show()
-        win.raise_()
-        win.activateWindow()
-        return win
-
+    @overload
+    def open_lectern(
+        self, path: None = None, template_id: str | None = None
+    ) -> BaseOfficeWindow: ...
+    @overload
+    def open_lectern(
+        self, path: str | Path, template_id: str | None = None
+    ) -> BaseOfficeWindow | None: ...
     def open_lectern(
         self,
         path: str | Path | None = None,
         template_id: str | None = None,
-    ) -> BaseOfficeWindow:
+    ) -> BaseOfficeWindow | None:
         """Open a Lectern presentation window.
 
         Args:
@@ -328,31 +423,9 @@ class WindowManager(QObject):
             template_id: Optional template ID to initialize the presentation with.
 
         Returns:
-            The created and registered Lectern window.
+            The Lectern window showing ``path``, or ``None`` if the file failed to open.
         """
-        win: BaseOfficeWindow
-        try:
-            from atboffice.ui.shell.lectern_window import LecternWindow
-
-            win = LecternWindow(file_path=None)
-        except Exception:
-            logger.exception("Failed to initialize LecternWindow")
-            raise
-
-        if template_id is not None:
-            win.load_template(template_id)
-
-        if path is not None:
-            resolved = Path(path).resolve()
-            opened = win.open_file(path)
-            if opened and win.current_file_path == resolved:
-                self.recent_files.add_file(resolved, "lectern")
-
-        self.register_window(win)
-        win.show()
-        win.raise_()
-        win.activateWindow()
-        return win
+        return self._open_editor("lectern", path, template_id)
 
     def open_template(
         self,
@@ -394,18 +467,17 @@ class WindowManager(QObject):
             return None
         return win
 
-    def open_file_auto(self, path: str | Path) -> BaseOfficeWindow:
+    def open_file_auto(self, path: str | Path) -> BaseOfficeWindow | None:
         """Open a file with appropriate office window based on its extension.
 
         Args:
             path: Target document path.
 
         Returns:
-            The created and registered document window.
+            The window showing the document (an existing one if the file is already
+            open), or ``None`` if the file failed to open.
         """
         app_type = self.detect_app_type(path)
-        if app_type == "quire":
-            return self.open_quire(path)
         if app_type == "ledger":
             return self.open_ledger(path)
         if app_type == "lectern":

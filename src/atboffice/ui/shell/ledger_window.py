@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import copy
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -554,6 +556,17 @@ class LedgerWindow(
             self.is_read_only_import = False
         return saved
 
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the workbook so its autosave draft is written off the UI thread."""
+        from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+
+        workbook = copy.deepcopy(self.spreadsheet_view.workbook)
+
+        def write(path: Path) -> None:
+            write_xlsx(workbook, path)
+
+        return write
+
     def do_save(self, path: Path) -> bool:
         """Serialize Ledger workbook to destination path."""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -611,7 +624,7 @@ class LedgerWindow(
                 if lead.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
                     is_xml_markup = True
         except Exception:
-            pass
+            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
 
         from atboffice.modules.spreadsheet.io.xls_reader import is_xls_supported, read_xls
         from atboffice.ui.shell.base_window import FileOpenCancelled, FileOpenWarningHandled
@@ -699,7 +712,9 @@ class LedgerWindow(
                 self.spreadsheet_view.workbook = old_wb
                 self.spreadsheet_view.grid.viewport().update()
             except Exception:
-                pass
+                logger.debug(
+                    "Could not restore the previous workbook after a failed load", exc_info=True
+                )
             raise bind_err
 
         self.is_read_only_import = bool(is_binary_xls)

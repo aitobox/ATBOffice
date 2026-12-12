@@ -13,6 +13,7 @@ like the original ``smartArtFromData``.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Mapping
@@ -35,6 +36,8 @@ from atboffice.modules.writer.models.properties import (
     SpacingProperties,
 )
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 _PERCENT_RE = re.compile(r"^-?\d+(\.\d+)?%$")
 _JC = {"l": "left", "ctr": "center", "r": "right", "just": "both", "dist": "distribute"}
@@ -113,14 +116,14 @@ def dml_text_story(tx_body: ET.Element | None, theme: Mapping[str, str]) -> Stor
             try:
                 sp.line = max(0.1, float(ln_spc.get("val", "100000")) / 100000.0)
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed chart line spacing", exc_info=True)
         for tag, attr in (("spcBef", "before"), ("spcAft", "after")):
             pts = child(child(p_pr_el, tag), "spcPts")
             if pts is not None:
                 try:
                     setattr(sp, attr, float(pts.get("val", "0")) / 100.0)
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed chart paragraph spacing", exc_info=True)
         algn = p_pr_el.get("algn") if p_pr_el is not None else None
         p_pr = ParagraphProperties(jc=_JC.get(algn or "ctr", "center"), sp=sp)
         p_pr.jc_explicit = True
@@ -161,7 +164,7 @@ def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperti
         if r_pr.get("sz"):
             rp.sz = max(1.0, float(r_pr.get("sz", "1800")) / 100.0)
     except ValueError:
-        pass
+        logger.debug("Ignoring malformed chart run font size", exc_info=True)
     b, i = _bool_attr(r_pr.get("b")), _bool_attr(r_pr.get("i"))
     rp.b = bool(b)
     rp.i = bool(i)

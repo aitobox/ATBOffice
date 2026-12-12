@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import array
 import datetime
+import logging
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -22,6 +23,8 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+
+logger = logging.getLogger(__name__)
 
 try:
     import xlrd
@@ -204,7 +207,7 @@ def _extract_cell_data(
                     book, border.bottom_line_style, border.bottom_colour_index
                 )
         except Exception:
-            pass
+            logger.debug("Could not read the style of cell (%s, %s)", r, c, exc_info=True)
 
     if ctype == xlrd.XL_CELL_BLANK:
         has_custom_style = bool(

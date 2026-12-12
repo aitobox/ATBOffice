@@ -10,6 +10,7 @@ for unmodified package parts according to ECMA-376 Open Packaging Conventions.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import tempfile
 import urllib.parse
@@ -20,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
 
 # Standard OPC Namespaces
 NS_CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -393,7 +396,7 @@ class SourcePackage:
                         if part_name and ct:
                             content_types[part_name] = ct
             except Exception:
-                pass
+                logger.warning("Could not read [Content_Types].xml", exc_info=True)
 
         # Parse .rels files
         for name, r_bytes in parts_data.items():
@@ -423,7 +426,7 @@ class SourcePackage:
                                     )
                                 )
                 except Exception:
-                    pass
+                    logger.warning("Could not read relationships part %s", name, exc_info=True)
                 relationships[owner] = rels_list
 
         pkg = cls(
@@ -515,7 +518,7 @@ class SourcePackage:
                         if resolved == norm_target:
                             referrers.append((owner, r))
                     except ValueError:
-                        pass
+                        pass  # A target that does not resolve cannot refer to this part.
         return referrers
 
 
@@ -673,5 +676,5 @@ class PackageWriter:
                 try:
                     temp_path.unlink()
                 except OSError:
-                    pass
+                    pass  # The temporary file is already gone.
             raise

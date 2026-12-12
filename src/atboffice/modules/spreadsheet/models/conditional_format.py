@@ -223,7 +223,7 @@ def _get_range_values(
                                 val = float(v)
                                 out.append(val)
                             except (ValueError, TypeError):
-                                pass
+                                pass  # Non-numeric cells are skipped.
                         else:
                             out.append(v)
     return out
@@ -329,7 +329,7 @@ def _cell_is_operand(
     try:
         return float(text)
     except (ValueError, TypeError):
-        pass
+        pass  # Non-numeric text has no numeric value.
     if not can_parse(text):
         return text  # legacy behaviour: compare against the raw text
     v = eval_at(sheet, text, _anchor(ranges), r, c)
@@ -489,7 +489,7 @@ def _resolve_cfvo(
         float(cfvo.val)
         return cfvo
     except (ValueError, TypeError):
-        pass
+        pass  # Not a constant: evaluate it as a formula below.
     text = str(cfvo.val)
     if not can_parse(text):
         return cfvo
@@ -601,7 +601,7 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
                                 result.bg_color = hex_col
                                 has_format = True
                 except (ValueError, TypeError):
-                    pass
+                    pass  # A non-numeric cell never matches an above/below-average rule.
             if rule.stop_if_true:
                 break
             continue
@@ -639,7 +639,7 @@ def evaluate_cf_for_cell(sheet: SheetDataModel, r: int, c: int) -> CFResult | No
                             }
                             has_format = True
                 except (ValueError, TypeError):
-                    pass
+                    pass  # A non-numeric cell never matches a top/bottom rule.
             if rule.stop_if_true:
                 break
             continue

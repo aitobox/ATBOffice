@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,8 @@ from atboffice.modules.writer.models.properties import (
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
+
+logger = logging.getLogger(__name__)
 
 # Common XML Namespaces
 NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -666,7 +669,7 @@ def _twips_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
     try:
         return float(val) / 20.0
     except (ValueError, TypeError):
-        pass
+        pass  # Not bare twips: try the unit suffixes below.
     s = str(val).strip()
     if len(s) > 2:
         factor = _UNIT_TO_PT.get(s[-2:])
@@ -707,7 +710,7 @@ def _parse_tbl_look(elem: ET.Element) -> dict[str, bool]:
             look["noHBand"] = bool(bits & 0x0200)
             look["noVBand"] = bool(bits & 0x0400)
         except ValueError:
-            pass
+            logger.debug("Ignoring malformed table look bits", exc_info=True)
     for xml_key, model_key in (
         ("firstRow", "firstRow"),
         ("lastRow", "lastRow"),
@@ -751,12 +754,12 @@ def _parse_style_tbl_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, An
             try:
                 out["row_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed table style row band size", exc_info=True)
         elif local == "tblStyleColBandSize" and "col_band" not in out:
             try:
                 out["col_band"] = max(1, int(_get_w_attr(child, "val", _W_VAL, "1") or "1"))
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed table style column band size", exc_info=True)
     return out
 
 
@@ -839,7 +842,7 @@ def _apply_theme_tint(base: str, tint: str | None, shade: str | None) -> str:
             s = int(shade, 16) / 255.0
             rgb = [round(c * s) for c in rgb]
     except ValueError:
-        pass
+        logger.debug("Ignoring malformed theme colour tint", exc_info=True)
     return "".join(f"{c:02X}" for c in rgb)
 
 
@@ -1076,7 +1079,7 @@ def _parse_ff_data(ffd_elem: ET.Element) -> dict[str, Any]:
                     try:
                         ff["max_length"] = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed form field maximum length", exc_info=True)
                 elif slocal == "format":
                     ff["format"] = _get_w_attr(sub, "val", _W_VAL, "") or ""
                 elif slocal == "type":
@@ -1093,7 +1096,7 @@ def _parse_ff_data(ffd_elem: ET.Element) -> dict[str, Any]:
                     try:
                         result_idx = int(_get_w_attr(sub, "val", _W_VAL, "0") or "0")
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed drop-down result index", exc_info=True)
             ff["entries"] = entries
             ff["result"] = result_idx
     return ff
@@ -1450,12 +1453,16 @@ class DocxReader:
                                 try:
                                     width_pt = float(v[:-2])
                                 except ValueError:
-                                    pass
+                                    logger.debug(
+                                        "Ignoring malformed VML shape width", exc_info=True
+                                    )
                             elif k == "height" and v.endswith("pt"):
                                 try:
                                     height_pt = float(v[:-2])
                                 except ValueError:
-                                    pass
+                                    logger.debug(
+                                        "Ignoring malformed VML shape height", exc_info=True
+                                    )
                 elif tag in ("imagedata", "blip"):
                     r_id = _get_attr(elem, "id") or _get_attr(elem, "embed")
                     if r_id and r_id in num_rels:
@@ -1782,7 +1789,9 @@ class DocxReader:
                                     try:
                                         compat_ver = int(cs_val)
                                     except ValueError:
-                                        pass
+                                        logger.debug(
+                                            "Ignoring malformed compatibility mode", exc_info=True
+                                        )
                     settings["compat"] = compat_ver if compat_ver is not None else True
                 elif tag == "docVars":
                     for dv in child:
@@ -1793,12 +1802,16 @@ class DocxReader:
                                 try:
                                     settings["watermark"] = json.loads(d_val)
                                 except Exception:
-                                    pass
+                                    logger.debug(
+                                        "Ignoring malformed watermark settings", exc_info=True
+                                    )
                 else:
                     settings[tag] = val if val is not None else True
             self.doc.settings = settings
         except Exception:
-            pass
+            logger.warning(
+                "Could not read the document settings part; using defaults", exc_info=True
+            )
 
     def _parse_fonts(self) -> None:
         """Parse word/fontTable.xml into doc.props['fonts']."""
@@ -1815,7 +1828,7 @@ class DocxReader:
                     fonts.append(name)
             self.doc.props["fonts"] = fonts
         except Exception:
-            pass
+            logger.warning("Could not read the font table part", exc_info=True)
 
     def _parse_body(self) -> None:
         """Parse main story body blocks from word/document.xml."""
@@ -2483,7 +2496,7 @@ class DocxReader:
                     try:
                         outline_level = int(lvl_val)
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed outline level", exc_info=True)
             elif tag == "tabs":
                 tab_list: list[TabStop] = []
                 for tab_elem in child:
@@ -2635,14 +2648,14 @@ class DocxReader:
                         d["w_scale"] = max(1, int(float(str(raw_w).rstrip("%"))))
                         d["w_scale_explicit"] = True
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed character scale", exc_info=True)
             elif tag == "position":
                 raw_pos = _get_w_attr(child, "val", _W_VAL)
                 if raw_pos is not None:
                     try:
                         d["position"] = float(raw_pos) / 2.0
                     except ValueError:
-                        pass
+                        logger.debug("Ignoring malformed text position", exc_info=True)
             elif tag == "vanish":
                 v_val = _bool_val(child, True)
                 d["vanish"] = v_val
@@ -2868,14 +2881,14 @@ class DocxReader:
                         1, int(_get_w_attr(row_band_elem, "val", _W_VAL, "1") or "1")
                     )
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed table row band size", exc_info=True)
             if col_band_elem is not None:
                 try:
                     tbl_pr.col_band = max(
                         1, int(_get_w_attr(col_band_elem, "val", _W_VAL, "1") or "1")
                     )
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed table column band size", exc_info=True)
 
         # Table Grid
         grid: list[float] = []
@@ -2951,14 +2964,14 @@ class DocxReader:
                                 0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
                             )
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed table row gridBefore", exc_info=True)
                     elif local == "gridAfter":
                         try:
                             tr_pr.grid_after = max(
                                 0, int(_get_w_attr(child, "val", _W_VAL, "0") or "0")
                             )
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed table row gridAfter", exc_info=True)
                 if h_elem is not None:
                     h_attrs = _local_attrs(h_elem)
                     h_val = h_attrs.get("val")
@@ -3230,7 +3243,9 @@ class DocxReader:
                         finally:
                             self.cur_rels = saved_rels
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Could not read the header or footer part %s", part_path, exc_info=True
+                        )
 
     def _parse_footnotes(self) -> None:
         """Parse word/footnotes.xml into doc.fn."""
@@ -3255,7 +3270,7 @@ class DocxReader:
                     blocks.append(Paragraph())
                 self.doc.fn[fn_id] = Story(kind="footnote", blocks=blocks)
         except Exception:
-            pass
+            logger.warning("Could not read the footnotes part %s", fn_path, exc_info=True)
 
     def _parse_endnotes(self) -> None:
         """Parse word/endnotes.xml into doc.en."""
@@ -3280,7 +3295,7 @@ class DocxReader:
                     blocks.append(Paragraph())
                 self.doc.en[en_id] = Story(kind="endnote", blocks=blocks)
         except Exception:
-            pass
+            logger.warning("Could not read the endnotes part %s", en_path, exc_info=True)
 
     def _parse_comments(self) -> None:
         """Parse word/comments.xml and word/commentsExtended.xml into doc.comments."""
@@ -3301,7 +3316,7 @@ class DocxReader:
                     if pid and ppid:
                         ex_parent_by_para[pid] = ppid
             except Exception:
-                pass
+                logger.debug("Could not read the extended comments part %s", ex_path, exc_info=True)
 
         para_owner: dict[str, str] = {}
         comment_para_ids: dict[str, list[str]] = {}
@@ -3347,7 +3362,7 @@ class DocxReader:
                         self.doc.comments[cid_str].parent_id = para_owner[parent_para]
                         break
         except Exception:
-            pass
+            logger.warning("Could not read the comments part %s", cm_path, exc_info=True)
 
         self.doc.keep["comments_part"] = cm_path
         self.doc.keep["comments_snapshot"] = comments_signature(self.doc.comments)
@@ -3697,7 +3712,7 @@ class DocxReader:
             try:
                 z_index = int(rel_h)
             except ValueError:
-                pass
+                logger.debug("Ignoring malformed drawing relativeHeight", exc_info=True)
 
         l_cache = _LOCAL_TAG_CACHE
         anchor_children: list[ET.Element] = []
@@ -3743,7 +3758,9 @@ class DocxReader:
                         try:
                             pos_h.percent = float(sub.text.strip()) / 1000.0
                         except ValueError:
-                            pass
+                            logger.debug(
+                                "Ignoring malformed horizontal position percentage", exc_info=True
+                            )
             elif c_tag == "positionV":
                 pos_v.rel = _get_attr(c, "relativeFrom", "paragraph") or "paragraph"
                 for sub in c:
@@ -3759,7 +3776,9 @@ class DocxReader:
                         try:
                             pos_v.percent = float(sub.text.strip()) / 1000.0
                         except ValueError:
-                            pass
+                            logger.debug(
+                                "Ignoring malformed vertical position percentage", exc_info=True
+                            )
             elif c_tag == "wrapSquare":
                 wrap_mode = WrapMode.SQUARE
                 ws_val = _get_attr(c, "wrapText", "bothSides")
@@ -3951,17 +3970,17 @@ class DocxReader:
                 try:
                     res[k] = float(v[:-2])
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed VML length in points", exc_info=True)
             elif v.endswith("in"):
                 try:
                     res[k] = float(v[:-2]) * 72.0
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed VML length in inches", exc_info=True)
             elif v.endswith("px"):
                 try:
                     res[k] = float(v[:-2]) * 0.75
                 except ValueError:
-                    pass
+                    logger.debug("Ignoring malformed VML length in pixels", exc_info=True)
             else:
                 try:
                     res[k] = float(v)

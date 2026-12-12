@@ -730,7 +730,7 @@ class CanvasEditingMixin:
                     try:
                         total += float(txt)
                     except ValueError:
-                        pass
+                        pass  # Non-numeric cells are left out of the sum.
         curr_p = ctx["cell"].blocks[0] if ctx["cell"].blocks else None
         if curr_p is not None:
             curr_p.runs = [TextItem(text=f"{total:g}", r_pr=copy.deepcopy(curr_p.r_pr))]

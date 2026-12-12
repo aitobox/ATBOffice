@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,8 @@ from atboffice.vfs.opc import (
 )
 from atboffice.vfs.order import enforce_schema_order
 from atboffice.vfs.xml_tree import serialize_xml
+
+logger = logging.getLogger(__name__)
 
 # Standard Namespaces
 NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -525,7 +528,10 @@ class DocxWriter:
                             sc = ET.SubElement(sdt_elem, _w("sdtContent"))
                         stack.append((sdt_elem, sc, ctrl))
                     except Exception:
-                        pass
+                        logger.debug(
+                            "Stored content control XML is malformed; writing content only",
+                            exc_info=True,
+                        )
 
             _, curr_content, _ = stack[-1]
 
@@ -759,7 +765,10 @@ class DocxWriter:
                             i = end_idx + 1
                             continue
                         except Exception:
-                            pass
+                            logger.debug(
+                                "Stored content control XML is malformed; writing content only",
+                                exc_info=True,
+                            )
                 i += 1
                 continue
 
@@ -788,7 +797,9 @@ class DocxWriter:
                     i += 1
                     continue
                 except Exception:
-                    pass
+                    logger.debug(
+                        "Stored drawing XML is malformed; writing it from the model", exc_info=True
+                    )
 
             # 3. Group consecutive items sharing link, ins, del_rev
             raw_link = getattr(item.r_pr, "link", None) if hasattr(item, "r_pr") else None
@@ -918,7 +929,9 @@ class DocxWriter:
                         parent.append(elem)
                     return
                 except Exception:
-                    pass
+                    logger.debug(
+                        "Stored drawing XML is malformed; writing it from the model", exc_info=True
+                    )
             if isinstance(item, ShapeItem):
                 r_elem = ET.SubElement(parent, _w("r"))
                 r_elem.append(self._build_shape_drawing_elem(item))
@@ -1337,7 +1350,10 @@ class DocxWriter:
                             sc = ET.SubElement(sdt_elem, _w("sdtContent"))
                         row_stack.append((sdt_elem, sc, ctrl))
                     except Exception:
-                        pass
+                        logger.debug(
+                            "Stored content control XML is malformed; writing content only",
+                            exc_info=True,
+                        )
 
             _, curr_row_container, _ = row_stack[-1]
             tr_elem = ET.SubElement(curr_row_container, _w("tr"))
@@ -1382,7 +1398,10 @@ class DocxWriter:
                                 sc = ET.SubElement(sdt_elem, _w("sdtContent"))
                             cell_stack.append((sdt_elem, sc, ctrl))
                         except Exception:
-                            pass
+                            logger.debug(
+                                "Stored content control XML is malformed; writing content only",
+                                exc_info=True,
+                            )
 
                 _, curr_cell_container, _ = cell_stack[-1]
                 tc_elem = ET.SubElement(curr_cell_container, _w("tc"))

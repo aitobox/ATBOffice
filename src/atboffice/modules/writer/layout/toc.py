@@ -102,7 +102,7 @@ def collect_toc_entries(
             try:
                 style_map[parts[i].lower()] = int(parts[i + 1])
             except ValueError:
-                pass
+                pass  # A malformed level is ignored, as Word does.
 
     # Map paragraph to page number
     para_page_map: dict[int, int] = {}

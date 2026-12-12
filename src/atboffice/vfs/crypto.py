@@ -249,7 +249,7 @@ def detect_ole_format(data: bytes | str | Path) -> str:
             if reader.entries:
                 return "legacy_binary"
         except Exception:
-            pass
+            pass  # Not a readable OLE container: fall through to the other checks.
 
         # 2. Fallback heuristic: UTF-16LE substring probe in the first 1MB
         # (aligned with .vibeoffice zip.js)
@@ -308,7 +308,7 @@ def inspect_file_format(
                 raw_sample = raw_sample[3:]
             header_prefix = raw_sample.lstrip()
         except Exception:
-            pass
+            pass  # Unreadable input has no header to sniff.
 
         is_xml_or_html = header_prefix.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<"))
         is_rtf_header = header_prefix.startswith(b"{\\rtf")

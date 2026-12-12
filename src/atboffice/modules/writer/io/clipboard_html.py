@@ -12,6 +12,8 @@ from typing import Any
 
 from atboffice.modules.writer.models.document import ilen
 
+logger = logging.getLogger(__name__)
+
 
 def _run_style(r_pr: Any) -> str:
     parts = []
@@ -117,7 +119,7 @@ def _apply_html_style(r_pr: Any, tag: str, attrs: dict[str, str]) -> Any:
             elif sz_s.endswith("px"):
                 nxt.sz = round(float(sz_s[:-2]) * 0.75, 1)
         except ValueError:
-            pass
+            logger.debug("Ignoring malformed pasted font size", exc_info=True)
     if "color" in style:
         col = style["color"].strip()
         if col.startswith("#") and len(col) in (4, 7):

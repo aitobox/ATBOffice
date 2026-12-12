@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 
 class ConfirmPasswordDialog(QDialog):
@@ -59,7 +60,8 @@ class ConfirmPasswordDialog(QDialog):
             self,
         )
         self.lbl_warn.setWordWrap(True)
-        self.lbl_warn.setStyleSheet("color: #666666; font-size: 11px;")
+        c = current_ui_colors(self)
+        self.lbl_warn.setStyleSheet(f"color: {c.muted}; font-size: 11px;")
         layout.addWidget(self.lbl_warn)
 
         self.btn_box = QDialogButtonBox(
@@ -153,7 +155,8 @@ class SecurityOptionsDialog(QDialog):
             self,
         )
         self.lbl_note.setWordWrap(True)
-        self.lbl_note.setStyleSheet("color: #555555; font-size: 11px;")
+        c = current_ui_colors(self)
+        self.lbl_note.setStyleSheet(f"color: {c.muted}; font-size: 11px;")
         layout.addWidget(self.lbl_note)
 
         # Dialog Buttons

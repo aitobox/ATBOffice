@@ -164,8 +164,8 @@ def test_xml_disguised_as_xls_and_doc_dispatched_via_window_manager(
     legacy_doc = (tmp_path / "legacy.doc").resolve()
     legacy_doc.write_bytes(build_legacy_doc())
     win_failed = wm.open_file_auto(legacy_doc)
-    qtbot.addWidget(win_failed)
-    assert win_failed.current_file_path is None
+    # A failed open leaves no window behind (issue #555).
+    assert win_failed is None
     assert len(dialogs) == 1
     assert not any(Path(e.path) == legacy_doc for e in wm.recent_files.get_entries())
 

@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
+import copy
+import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,8 @@ from atboffice.ui.shell.lectern_toolbars import (
     retranslate_lectern_toolbars,
 )
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+
+logger = logging.getLogger(__name__)
 
 
 class LecternWindow(BaseOfficeWindow):
@@ -3337,6 +3342,22 @@ class LecternWindow(BaseOfficeWindow):
         self.presentation_view.load_presentation(Presentation.create_new())
         return True
 
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the presentation so its autosave draft is written off the UI thread."""
+        from atboffice.modules.presentation.io.pptx_writer import write_pptx
+
+        # Text typed into an open in-place editor belongs in the draft.
+        ws = getattr(self.presentation_view, "workspace", None)
+        scene = getattr(ws, "scene", None)
+        if scene is not None and hasattr(scene, "sync_active_text_editing"):
+            scene.sync_active_text_editing()
+        presentation = copy.deepcopy(self.presentation)
+
+        def write(path: Path) -> None:
+            write_pptx(presentation, path)
+
+        return write
+
     def do_save(self, path: Path) -> bool:
         """Serialize Lectern presentation to destination path."""
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -3399,7 +3420,9 @@ class LecternWindow(BaseOfficeWindow):
             try:
                 self.presentation_view.load_presentation(old_pres)
             except Exception:
-                pass
+                logger.debug(
+                    "Could not restore the previous presentation after a failed load", exc_info=True
+                )
             raise bind_err
 
         return True
@@ -3414,14 +3437,14 @@ class LecternWindow(BaseOfficeWindow):
             try:
                 active_show.end_show(prompt_ink=False)
             except Exception:
-                pass
+                logger.debug("Could not end the running slide show", exc_info=True)
             ws._active_slideshow = None
         canvas_view = getattr(ws, "canvas_view", None)
         if canvas_view is not None and getattr(canvas_view, "_active_card", None) is not None:
             try:
                 canvas_view._active_card.close()
             except Exception:
-                pass
+                logger.debug("Could not close the active card", exc_info=True)
             canvas_view._active_card = None
         scene = getattr(ws, "scene", None)
         if scene is not None and hasattr(scene, "finish_active_text_editing"):

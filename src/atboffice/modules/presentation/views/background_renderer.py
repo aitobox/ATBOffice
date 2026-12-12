@@ -164,7 +164,7 @@ def _ensure_app_cache_hook() -> None:
         try:
             app.aboutToQuit.connect(clear_texture_cache)
         except Exception:
-            pass
+            pass  # The application is shutting down; the cache goes with the process.
 
 
 def resolve_fill_color(

@@ -9,6 +9,7 @@ aligned with .vibeoffice/public/ledger/js/panes.js.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,8 @@ from atboffice.modules.spreadsheet.templates.builders import (
     build_tasks_spec,
     build_timecard_spec,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from atboffice.core.templates import TemplateRegistry
@@ -95,7 +98,7 @@ def build_ledger_template(template_id: str) -> WorkbookModel:
         wb.recalculate()
     except Exception:
         # Continue gracefully if DAG encounters any formula parser quirks
-        pass
+        logger.warning("Recalculating the new template workbook failed", exc_info=True)
 
     wb.dirty = False
     wb.extra["template"] = tid

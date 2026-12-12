@@ -7,11 +7,19 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShowEvent
+from PySide6.QtGui import (
+    QCloseEvent,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QKeySequence,
+    QShowEvent,
+)
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QWidget
 
@@ -25,6 +33,16 @@ from atboffice.ui.styles.luna_2003 import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def is_developer_checkout() -> bool:
+    """Whether this copy runs from a source checkout that has the corpus fetch script.
+
+    Only developers have the test corpora and ``scripts/fetch_corpora.py``; users of an
+    installed build never see messages about them.
+    """
+    root = Path(__file__).resolve().parents[4]
+    return (root / "scripts" / "fetch_corpora.py").is_file()
 
 
 # OOXML package formats that can be wrapped in an encrypted OLE container.
@@ -61,11 +79,16 @@ class BaseOfficeWindow(QMainWindow):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.current_file_path: Path | None = None
+        # Why the last open_file() call failed: "unsaved", "corpus", "missing",
+        # "already_open", "cancelled", "rejected" or "unreadable"; None after a success.
+        self.last_open_failure: str | None = None
         self.active_template: Any | None = None
         self._is_modified: bool = False
         self._in_close_event: bool = False
         self._is_closed: bool = False
         self._owned_timers: list[QTimer] = []
+        # Documents dropped on any window open; pictures dropped on an editor insert.
+        self.setAcceptDrops(True)
         self.current_theme: str = "apple"
         self.current_style: str = "classic"
         try:
@@ -103,7 +126,7 @@ class BaseOfficeWindow(QMainWindow):
         try:
             get_i18n_manager().locale_changed.connect(self._on_locale_changed)
         except Exception:
-            pass
+            logger.debug("Could not follow language changes in this window", exc_info=True)
         self._start_recovery_service()
 
     # Native draft format for crash-recovery snapshots; ``None`` disables autosave.
@@ -165,6 +188,27 @@ class BaseOfficeWindow(QMainWindow):
             logger.debug("Compatibility check failed for %s", target, exc_info=True)
             return True
         return self.confirm_compatibility_losses(losses, target.name)
+
+    def recovery_snapshot(self) -> Callable[[Path], None] | None:
+        """Copy the document for an autosave draft and return a writer for the copy.
+
+        Runs on the UI thread. The returned callable runs on the recovery worker thread,
+        so it may only touch the copy. Editors without snapshot support return None and
+        the draft is serialized on the UI thread instead.
+        """
+        return None
+
+    def recovery_encryptor(self, target_suffix: str) -> Callable[[bytes], bytes] | None:
+        """Return a thread-safe function that encrypts draft bytes like the source file."""
+        password = self._package_password
+        if password is None or target_suffix.lower() not in ENCRYPTABLE_SUFFIXES:
+            return None
+        from atboffice.vfs.crypto import encrypt_package
+
+        def encrypt(data: bytes) -> bytes:
+            return encrypt_package(data, passcode=password)
+
+        return encrypt
 
     def encrypt_saved_package(self, path: Path, target_suffix: str) -> None:
         """Re-encrypt a freshly written package with the password it was opened with."""
@@ -376,12 +420,16 @@ class BaseOfficeWindow(QMainWindow):
                     self.menu_bar.action_map[act_name].setChecked(self.current_style == s_val)
 
     def set_color_theme(self, color: str) -> None:
-        """Switch color palette while preserving the active UI style."""
-        self.set_theme(color, style=self.current_style)
+        """Switch every window to ``color``, keeping the UI style, and save the choice."""
+        from atboffice.ui.styles.luna_2003 import apply_theme_globally
+
+        apply_theme_globally(color, self.current_style)
 
     def set_ui_style(self, style: str) -> None:
-        """Switch UI layout/chrome style while preserving the active color palette."""
-        self.set_theme(self.current_theme, style=style)
+        """Switch every window to ``style``, keeping the color palette, and save the choice."""
+        from atboffice.ui.styles.luna_2003 import apply_theme_globally
+
+        apply_theme_globally(self.current_theme, style)
 
     def show_options_dialog(self) -> int:
         """Open the multi-tab Options preference dialog."""
@@ -560,15 +608,37 @@ class BaseOfficeWindow(QMainWindow):
         """Tell the user, in the UI language, that the named file is unreadable."""
         QMessageBox.critical(
             self,
-            safe_tr("Open Failed"),
-            safe_tr('Cannot open "{name}": the file is corrupt or unreadable.').format(
-                name=path.name
-            ),
+            safe_tr("打开失败"),
+            safe_tr("无法打开文件“{name}”：文件已损坏或无法读取。").format(name=path.name),
         )
 
+    def _window_already_showing(self, file_path: str | Path) -> BaseOfficeWindow | None:
+        """Return another open window that already edits ``file_path``, if any."""
+        try:
+            from atboffice.core.window_manager import WindowManager
+
+            other = WindowManager.get_instance().find_window_for_path(file_path)
+        except Exception:
+            logger.warning("Could not check whether %s is already open", file_path, exc_info=True)
+            return None
+        return other if other is not None and other is not self else None
+
     def open_file(self, file_path: str | Path) -> bool:
-        """Open a file from the specified path, prompting to save if dirty."""
+        """Open a file from the specified path, prompting to save if dirty.
+
+        On failure ``last_open_failure`` says why, so callers can tell a cancelled
+        prompt from a file that cannot be opened.
+        """
+        self.last_open_failure = None
+        other = self._window_already_showing(file_path)
+        if other is not None:
+            self.last_open_failure = "already_open"
+            other.raise_()
+            other.activateWindow()
+            return False
+
         if not self.maybe_save_prompt():
+            self.last_open_failure = "unsaved"
             return False
 
         raw_path = Path(file_path)
@@ -577,8 +647,9 @@ class BaseOfficeWindow(QMainWindow):
             try:
                 target_str = str(os.readlink(file_path))
             except OSError:
-                pass
-            if "atboffice_corpora" in target_str or "atboffice_corpora" in str(file_path):
+                pass  # An unreadable link target is reported below like a missing file.
+            is_corpus_link = "atboffice_corpora" in f"{target_str} {file_path}"
+            if is_corpus_link and is_developer_checkout():
                 QMessageBox.warning(
                     self,
                     safe_tr("测试语料未下载"),
@@ -590,6 +661,7 @@ class BaseOfficeWindow(QMainWindow):
                         "目标路径：{target}"
                     ).format(path=file_path, target=target_str or safe_tr("未知")),
                 )
+                self.last_open_failure = "corpus"
                 return False
 
         path = raw_path.resolve()
@@ -599,6 +671,7 @@ class BaseOfficeWindow(QMainWindow):
                 safe_tr("打开失败"),
                 safe_tr("找不到指定的文件：{path}").format(path=path),
             )
+            self.last_open_failure = "missing"
             return False
 
         self._pending_package_password = None
@@ -606,17 +679,21 @@ class BaseOfficeWindow(QMainWindow):
             if not self.do_open(path):
                 logger.error("do_open returned False for %s", path)
                 self._show_unreadable_file_error(path)
+                self.last_open_failure = "unreadable"
                 return False
         except FileOpenCancelled:
             # User cleanly cancelled the operation (e.g. password dialog)
+            self.last_open_failure = "cancelled"
             return False
         except FileOpenWarningHandled:
             # Informative message or rejection guidance was already presented
+            self.last_open_failure = "rejected"
             return False
         except Exception:
             # Keep the raw parser diagnostic in the logs, out of the dialog.
             logger.exception("Failed to open %s", path)
             self._show_unreadable_file_error(path)
+            self.last_open_failure = "unreadable"
             return False
 
         self.current_file_path = path
@@ -989,7 +1066,11 @@ class BaseOfficeWindow(QMainWindow):
                     try:
                         staged_temp_path.unlink()
                     except Exception:
-                        pass
+                        logger.warning(
+                            "Could not remove the staged save file %s",
+                            staged_temp_path,
+                            exc_info=True,
+                        )
                 QMessageBox.critical(
                     self,
                     safe_tr("保存失败"),
@@ -1028,7 +1109,9 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     staged_temp_path.unlink()
                 except Exception:
-                    pass
+                    logger.warning(
+                        "Could not remove the staged save file %s", staged_temp_path, exc_info=True
+                    )
             QMessageBox.critical(
                 self,
                 safe_tr("保存失败"),
@@ -1043,7 +1126,9 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     staged_temp_path.unlink()
                 except Exception:
-                    pass
+                    logger.warning(
+                        "Could not remove the staged save file %s", staged_temp_path, exc_info=True
+                    )
             QMessageBox.critical(
                 self,
                 safe_tr("保存失败"),
@@ -1058,19 +1143,14 @@ class BaseOfficeWindow(QMainWindow):
         return safe_tr("所有支持的格式 (*.*);;所有文件 (*.*)")
 
     def _default_save_target_path(self) -> str:
-        """Build initial directory/filename suggestion using global save settings."""
+        """Suggest a folder and file name, in this editor's default save format."""
         if self.current_file_path is not None:
             return str(self.current_file_path)
         from atboffice.core.settings import get_app_settings
 
         settings = get_app_settings()
         base_dir = settings.get_default_open_path()
-        def_ext = (
-            str(settings.get_value("save/default_save_format", "") or "")
-            .strip()
-            .lstrip(".")
-            .lower()
-        )
+        def_ext = settings.get_default_save_format(str(getattr(self, "app_type", "")))
         doc_name = getattr(self, "default_doc_name", "") or ""
         flt = self.get_file_filter().lower()
         if def_ext and f".{def_ext}" in flt and doc_name:
@@ -1139,7 +1219,7 @@ class BaseOfficeWindow(QMainWindow):
             try:
                 existing.close_preview()
             except RuntimeError:
-                pass
+                pass  # The preview widget was already deleted by Qt.
         if printer is None:
             printer = QPrinter(QPrinter.PrinterMode.HighResolution)
         host = self.centralWidget()
@@ -1276,19 +1356,19 @@ class BaseOfficeWindow(QMainWindow):
                 try:
                     grid.cancel_drag(why="api")
                 except Exception:
-                    pass
+                    logger.debug("Could not cancel a grid drag while closing", exc_info=True)
             ec = getattr(cw, "editor_controller", None)
             if ec is not None and hasattr(ec, "cancel_editing"):
                 try:
                     ec.cancel_editing()
                 except Exception:
-                    pass
+                    logger.debug("Could not cancel in-cell editing while closing", exc_info=True)
             cleanup_hook = getattr(cw, "cleanup", None) or getattr(cw, "cleanup_resources", None)
             if callable(cleanup_hook):
                 try:
                     cleanup_hook()
                 except Exception:
-                    pass
+                    logger.debug("A window cleanup hook failed while closing", exc_info=True)
 
         # 4. Clean up KeyTips / Ribbon and disconnect locale change listener
         if getattr(self, "_ribbon_bar", None) is not None:
@@ -1299,7 +1379,67 @@ class BaseOfficeWindow(QMainWindow):
         try:
             get_i18n_manager().locale_changed.disconnect(self._on_locale_changed)
         except Exception:
-            pass
+            pass  # Never connected, or the i18n manager is already gone at shutdown.
+
+    # ------------------------------------------------------------------ drops
+    def _drop_takes_images(self) -> bool:
+        """Editors insert dropped pictures; the Start Center only opens documents."""
+        return getattr(self, "app_type", "") in ("quire", "ledger", "lectern")
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        """Accept a drag that carries a document, or a picture for an editor."""
+        from atboffice.ui.shell.file_drops import can_accept
+
+        if can_accept(event.mimeData(), images=self._drop_takes_images()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        """Keep accepting the drag while it moves over the window."""
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Open dropped documents, insert dropped pictures, and name what was refused."""
+        from atboffice.ui.shell.file_drops import classify_drop
+
+        found = classify_drop(event.mimeData(), images=self._drop_takes_images())
+        if not (found.documents or found.images or found.unsupported):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        self.handle_dropped_files(found.documents, found.images, found.unsupported)
+
+    def handle_dropped_files(
+        self, documents: list[Path], images: list[Path], unsupported: list[Path]
+    ) -> None:
+        """Open each document in its editor and insert each picture into this document."""
+        from atboffice.core.window_manager import WindowManager
+        from atboffice.ui.shell.file_drops import report_unsupported
+
+        manager = WindowManager.get_instance()
+        for path in documents:
+            manager.open_file_auto(path.resolve())
+        for path in images:
+            self.insert_dropped_image(path)
+        report_unsupported(self, unsupported)
+
+    def insert_dropped_image(self, path: Path) -> bool:
+        """Insert the picture file at ``path``; tell the person if it cannot be used."""
+        insert = getattr(self, "insert_image_bytes", None)
+        ok = False
+        if callable(insert):
+            try:
+                ok = bool(insert(path.read_bytes(), path.suffix.lower().lstrip("."), path.stem))
+            except OSError:
+                logger.warning("Could not read dropped picture %s", path, exc_info=True)
+        if not ok:
+            QMessageBox.warning(
+                self,
+                safe_tr("插入图片"),
+                safe_tr("无法插入图片“{name}”。").format(name=path.name),
+            )
+        return ok
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Intercept window close to prompt for unsaved changes and emit signal."""

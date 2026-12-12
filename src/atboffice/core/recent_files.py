@@ -253,7 +253,7 @@ class RecentFilesManager:
                 try:
                     Path(temp_file.name).unlink(missing_ok=True)
                 except OSError:
-                    pass
+                    pass  # The temporary file is already gone.
                 raise
         except OSError as err:
             logger.error("Failed to save recent files to %s: %s", self.storage_path, err)

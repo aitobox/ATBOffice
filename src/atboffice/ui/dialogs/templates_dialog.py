@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 
 if TYPE_CHECKING:
     from atboffice.core.templates import TemplateInfo
@@ -100,24 +101,25 @@ class TemplatesDialog(QDialog):
 
         self.list_widget = QListWidget(self)
         self.list_widget.setIconSize(QSize(28, 28))
+        c = current_ui_colors(self)
         self.list_widget.setStyleSheet(
-            """
-            QListWidget {
-                border: 1px solid #7B9EBD;
-                background: #FFFFFF;
+            f"""
+            QListWidget {{
+                border: 1px solid {c.border};
+                background: {c.base};
                 font-size: 12px;
-            }
-            QListWidget::item {
+            }}
+            QListWidget::item {{
                 padding: 6px 8px;
-                border-bottom: 1px solid #F1F5F9;
-            }
-            QListWidget::item:selected {
-                background: #3B82F6;
-                color: #FFFFFF;
-            }
-            QListWidget::item:hover:!selected {
-                background: #F8FAFC;
-            }
+                border-bottom: 1px solid {c.separator};
+            }}
+            QListWidget::item:selected {{
+                background: {c.accent};
+                color: {c.on_accent};
+            }}
+            QListWidget::item:hover:!selected {{
+                background: {c.hover_bg};
+            }}
             """
         )
         self.list_widget.currentItemChanged.connect(self._on_item_selected)
@@ -129,12 +131,12 @@ class TemplatesDialog(QDialog):
         self.preview_frame = QFrame(self)
         self.preview_frame.setFrameShape(QFrame.Shape.StyledPanel)
         self.preview_frame.setStyleSheet(
-            """
-            QFrame {
-                background-color: #F8FAFC;
-                border: 1px solid #CBD5E1;
+            f"""
+            QFrame {{
+                background-color: {c.panel};
+                border: 1px solid {c.border};
                 border-radius: 6px;
-            }
+            }}
             """
         )
         preview_layout = QVBoxLayout(self.preview_frame)
@@ -162,19 +164,21 @@ class TemplatesDialog(QDialog):
 
         # App & Category Badges
         self.lbl_preview_meta = QLabel("", self.preview_frame)
-        self.lbl_preview_meta.setStyleSheet("color: #2563EB; font-weight: bold; font-size: 11px;")
+        self.lbl_preview_meta.setStyleSheet(
+            f"color: {c.accent}; font-weight: bold; font-size: 11px;"
+        )
         self.lbl_preview_meta.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview_layout.addWidget(self.lbl_preview_meta)
 
         # Divider line
         div = QFrame(self.preview_frame)
         div.setFrameShape(QFrame.Shape.HLine)
-        div.setStyleSheet("color: #E2E8F0;")
+        div.setStyleSheet(f"color: {c.separator};")
         preview_layout.addWidget(div)
 
         # Description
         self.lbl_preview_desc = QLabel("", self.preview_frame)
-        self.lbl_preview_desc.setStyleSheet("color: #475569; font-size: 11px; line-height: 1.4;")
+        self.lbl_preview_desc.setStyleSheet(f"color: {c.muted}; font-size: 11px; line-height: 1.4;")
         self.lbl_preview_desc.setWordWrap(True)
         preview_layout.addWidget(self.lbl_preview_desc)
 

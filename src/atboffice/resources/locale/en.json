@@ -4136,6 +4136,11 @@
       "quire/js/dialogs.js:202"
     ]
   },
+  "&Skip This Version": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py:141"
+    ]
+  },
   "&Slide Layout task pane when inserting new slides": {
     "where": [
       "lectern/js/dialogs.js:856"
@@ -7051,6 +7056,11 @@
       "src/atboffice/modules/writer/views/review_pane.py:674"
     ]
   },
+  "All Supported Formats": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py:3227"
+    ]
+  },
   "All Supported Formats (*.*);;All Files (*.*)": {
     "where": [
       "src/atboffice/ui/shell/base_window.py:1058"
@@ -9769,6 +9779,11 @@
   "Cancel an entry": {
     "where": [
       "ledger/js/panes.js:131"
+    ]
+  },
+  "Cannot Open Files": {
+    "where": [
+      "src/atboffice/ui/shell/file_drops.py:78"
     ]
   },
   "Cannot change part of a merged cell.": {
@@ -12821,6 +12836,11 @@
       "src/atboffice/core/action_registry.py:341"
     ]
   },
+  "Could not insert the picture “{name}”.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py:1432"
+    ]
+  },
   "Could not load offline thesaurus: {0}": {
     "where": [
       "src/atboffice/modules/common/research_pane.py:304"
@@ -14380,6 +14400,21 @@
     "where": [
       "src/atboffice/ui/dialogs/options_dialog.py:221",
       "src/atboffice/ui/dialogs/options_dialog.py:542"
+    ]
+  },
+  "Default format for documents:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:57"
+    ]
+  },
+  "Default format for presentations:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:59"
+    ]
+  },
+  "Default format for workbooks:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py:58"
     ]
   },
   "Default open location:": {
@@ -39341,6 +39376,11 @@
       "quire/js/panes.js:255"
     ]
   },
+  "These files were not opened because they are not a supported document type:\n{files}": {
+    "where": [
+      "src/atboffice/ui/shell/file_drops.py:79"
+    ]
+  },
   "These settings apply to every app of VibeOffice.work.": {
     "where": [
       "index.html:309"
@@ -42589,6 +42629,11 @@
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/data_table_dialog.py:107",
       "src/atboffice/modules/spreadsheet/tools/data_tools.py:472"
+    ]
+  },
+  "You skipped ATBOffice v{ver}. You will be told when a later version is released.": {
+    "where": [
+      "src/atboffice/core/updater.py:242"
     ]
   },
   "Your Text Here": {

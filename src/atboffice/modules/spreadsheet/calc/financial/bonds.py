@@ -315,7 +315,7 @@ def fn_yield(
         if abs(calc_price(b, r_f, y, red_f, date1904) - pr_f) < 1e-7:
             return y
     except Exception:
-        pass
+        pass  # This guess overflows or leaves the function's domain; try the next one.
     return NUM
 
 

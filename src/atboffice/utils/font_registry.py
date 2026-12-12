@@ -64,6 +64,16 @@ def scan_system_fonts(force: bool = False) -> list[str]:
     return sorted(_BUNDLED_FAMILIES)
 
 
+def toolbar_font_families() -> list[str]:
+    """Font names for the editors' font boxes: the installed families, sorted.
+
+    Follows ``fonts/scan_system_fonts`` like ``scan_system_fonts``; private (system UI)
+    families are left out, as Office leaves them out of its font list.
+    """
+    families = {f for f in scan_system_fonts() if not QFontDatabase.isPrivateFamily(f)}
+    return sorted(families, key=str.casefold)
+
+
 def register_bundled_fonts() -> bool:
     """Load the bundled fonts and install substitutions once per process.
 

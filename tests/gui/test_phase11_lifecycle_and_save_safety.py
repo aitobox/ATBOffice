@@ -332,9 +332,9 @@ def test_recovery_draft_uses_native_suffix_and_has_content(
     qtbot.addWidget(win)
     monkeypatch.setattr(win.recovery_service, "_recovery_dir", tmp_path)
 
-    assert win.recovery_service.trigger_autosave() is False  # unmodified → no draft
+    assert win.recovery_service.trigger_autosave(wait=True) is False  # unmodified → no draft
     win.set_modified(True)
-    assert win.recovery_service.trigger_autosave() is True
+    assert win.recovery_service.trigger_autosave(wait=True) is True
 
     drafts = list(tmp_path.iterdir())
     assert len(drafts) == 1
@@ -354,7 +354,7 @@ def test_recovery_draft_never_prompts(qtbot, tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(QMessageBox, "warning", boom)
     win.set_modified(True)
 
-    assert win.recovery_service.trigger_autosave() is True
+    assert win.recovery_service.trigger_autosave(wait=True) is True
     win.set_modified(False)
 
 
@@ -367,14 +367,14 @@ def test_recovery_draft_cleared_after_manual_save_and_close(
     qtbot.addWidget(win)
     monkeypatch.setattr(win.recovery_service, "_recovery_dir", drafts_dir)
     win.set_modified(True)
-    assert win.recovery_service.trigger_autosave() is True
+    assert win.recovery_service.trigger_autosave(wait=True) is True
     assert list(drafts_dir.iterdir())
 
     assert win.save_file(tmp_path / "saved.docx", confirm_overwrite=False) is True
     assert list(drafts_dir.iterdir()) == []
 
     win.set_modified(True)
-    assert win.recovery_service.trigger_autosave() is True
+    assert win.recovery_service.trigger_autosave(wait=True) is True
     win.set_modified(False)
     win.close()
     assert list(drafts_dir.iterdir()) == []
@@ -399,7 +399,7 @@ def test_recovery_draft_of_encrypted_document_is_encrypted(
     monkeypatch.setattr(win.recovery_service, "_recovery_dir", drafts_dir)
     win.set_modified(True)
 
-    assert win.recovery_service.trigger_autosave() is True
+    assert win.recovery_service.trigger_autosave(wait=True) is True
     (draft,) = list(drafts_dir.iterdir())
     assert is_encrypted_package(draft)
     win.set_modified(False)
@@ -410,13 +410,13 @@ def test_failed_recovery_draft_leaves_no_partial_file(qtbot, tmp_path: Path, mon
     qtbot.addWidget(win)
     monkeypatch.setattr(win.recovery_service, "_recovery_dir", tmp_path)
 
-    def broken_save(path: Path) -> bool:
+    def broken_save(path: Path) -> None:
         path.write_bytes(b"partial")
         raise OSError("disk full")
 
-    monkeypatch.setattr(win, "do_save", broken_save)
+    monkeypatch.setattr(win, "recovery_snapshot", lambda: broken_save)
     win.set_modified(True)
 
-    assert win.recovery_service.trigger_autosave() is False
+    assert win.recovery_service.trigger_autosave(wait=True) is False
     assert list(tmp_path.iterdir()) == []
     win.set_modified(False)

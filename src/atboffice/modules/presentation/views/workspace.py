@@ -19,7 +19,6 @@ import shiboken6
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
-    QFont,
     QIcon,
     QKeySequence,
     QPainter,
@@ -70,7 +69,7 @@ from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
     SlideScene,
 )
-from atboffice.ui.styles.luna_2003 import ui_font
+from atboffice.ui.styles.luna_2003 import current_ui_colors, ui_font
 
 
 def render_slide_thumbnail(
@@ -301,13 +300,14 @@ class MasterViewCloseBar(QFrame):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        c = current_ui_colors(self)
         self.setStyleSheet(
-            """
-            MasterViewCloseBar {
-                background-color: #FFF2CC;
-                border-bottom: 2px solid #D6B656;
+            f"""
+            MasterViewCloseBar {{
+                background-color: {c.notice_bg};
+                border-bottom: 2px solid {c.notice_border};
                 padding: 4px 8px;
-            }
+            }}
             """
         )
         layout = QHBoxLayout(self)
@@ -316,7 +316,7 @@ class MasterViewCloseBar(QFrame):
 
         self.title_label = QLabel(safe_tr("幻灯片母版视图 — 在此定制全局母版排版与样式"), self)
         self.title_label.setFont(ui_font(10, bold=True))
-        self.title_label.setStyleSheet("color: #7F6000;")
+        self.title_label.setStyleSheet(f"color: {c.notice_text};")
         layout.addWidget(self.title_label)
 
         layout.addStretch()
@@ -325,17 +325,17 @@ class MasterViewCloseBar(QFrame):
         self.btn_close.setText(safe_tr("关闭母版视图"))
         self.btn_close.setFont(ui_font(9, bold=True))
         self.btn_close.setStyleSheet(
-            """
-            QToolButton {
-                background-color: #2B579A;
-                color: #FFFFFF;
-                border: 1px solid #1E3D6B;
+            f"""
+            QToolButton {{
+                background-color: {c.accent};
+                color: {c.on_accent};
+                border: 1px solid {c.accent_border};
                 border-radius: 3px;
                 padding: 4px 14px;
-            }
-            QToolButton:hover {
-                background-color: #3B72C4;
-            }
+            }}
+            QToolButton:hover {{
+                background-color: {c.accent_hover};
+            }}
             """
         )
         self.btn_close.clicked.connect(self.close_clicked)
@@ -361,30 +361,31 @@ class SlideThumbnailList(QListWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.setIconSize(QSize(160, 90))
         self.setSpacing(6)
+        c = current_ui_colors(self)
         self.setStyleSheet(
-            """
-            QListWidget {
-                background-color: #F0F0F0;
+            f"""
+            QListWidget {{
+                background-color: {c.panel};
                 border: none;
                 padding: 4px;
-            }
-            QListWidget::item {
-                background-color: #FFFFFF;
-                border: 1px solid #D0D0D0;
+            }}
+            QListWidget::item {{
+                background-color: {c.base};
+                border: 1px solid {c.border};
                 border-radius: 3px;
                 padding: 4px;
                 margin-bottom: 4px;
-                color: #333333;
+                color: {c.text};
                 font-weight: bold;
-            }
-            QListWidget::item:selected {
-                background-color: #DCE6F1;
-                border: 2px solid #2B579A;
-                color: #000000;
-            }
-            QListWidget::item:hover {
-                border: 1px solid #707070;
-            }
+            }}
+            QListWidget::item:selected {{
+                background-color: {c.selected_bg};
+                border: 2px solid {c.accent};
+                color: {c.text};
+            }}
+            QListWidget::item:hover {{
+                border: 1px solid {c.muted};
+            }}
             """
         )
 
@@ -749,12 +750,11 @@ class SpeakerNotesPane(QWidget):
 
         self.editor = QTextEdit(self)
         self.editor.setAccessibleName(safe_tr("演讲者备注"))
-        notes_font = QFont("Arial")
-        notes_font.setPixelSize(12)
-        self.editor.setFont(notes_font)
+        self.editor.setFont(ui_font())
         self.editor.setFrameShape(QFrame.Shape.NoFrame)
         self.editor.setViewportMargins(10, 6, 10, 6)
-        self.editor.setStyleSheet("QTextEdit { background: #FFFFFF; }")
+        c = current_ui_colors(self)
+        self.editor.setStyleSheet(f"QTextEdit {{ background: {c.base}; }}")
         self.editor.setPlaceholderText(safe_tr("Click to add notes"))
         self.editor.textChanged.connect(self._on_text_changed)
         layout.addWidget(self.editor)
@@ -817,10 +817,11 @@ class SlideLayoutPane(QWidget):
             "Other Layouts": safe_tr("其他版式:"),
         }
 
+        c = current_ui_colors(self)
         for grp_key, grp_layouts in groups.items():
             lbl = QLabel(group_names.get(grp_key, grp_key), self)
             lbl.setFont(ui_font(9, bold=True))
-            lbl.setStyleSheet("color: #333333; margin-top: 4px;")
+            lbl.setStyleSheet(f"color: {c.text}; margin-top: 4px;")
             layout.addWidget(lbl)
 
             grid_widget = QWidget()
@@ -839,18 +840,18 @@ class SlideLayoutPane(QWidget):
                 btn.setIcon(self._create_layout_icon(layout_item.key))
                 btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
                 btn.setStyleSheet(
-                    """
-                    QToolButton {
-                        background-color: #FFFFFF;
-                        border: 1px solid #C0C0C0;
+                    f"""
+                    QToolButton {{
+                        background-color: {c.base};
+                        border: 1px solid {c.border};
                         border-radius: 2px;
                         padding: 4px;
                         font-size: 10px;
-                    }
-                    QToolButton:hover {
-                        background-color: #E5EEF8;
-                        border: 1px solid #2B579A;
-                    }
+                    }}
+                    QToolButton:hover {{
+                        background-color: {c.hover_bg};
+                        border: 1px solid {c.accent};
+                    }}
                     """
                 )
                 key = layout_item.key
@@ -920,7 +921,8 @@ class SlideDesignPane(QWidget):
 
         lbl = QLabel(safe_tr("可供使用的设计模板:"), self)
         lbl.setFont(ui_font(9, bold=True))
-        lbl.setStyleSheet("color: #333333;")
+        c = current_ui_colors(self)
+        lbl.setStyleSheet(f"color: {c.text};")
         layout.addWidget(lbl)
 
         for d in DESIGNS:
@@ -931,19 +933,19 @@ class SlideDesignPane(QWidget):
             btn.setIcon(self._create_design_icon(d.key))
             btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             btn.setStyleSheet(
-                """
-                QToolButton {
-                    background-color: #FFFFFF;
-                    border: 1px solid #D0D0D0;
+                f"""
+                QToolButton {{
+                    background-color: {c.base};
+                    border: 1px solid {c.border};
                     border-radius: 2px;
                     padding: 4px;
                     font-size: 11px;
                     text-align: left;
-                }
-                QToolButton:hover {
-                    background-color: #E5EEF8;
-                    border: 1px solid #2B579A;
-                }
+                }}
+                QToolButton:hover {{
+                    background-color: {c.hover_bg};
+                    border: 1px solid {c.accent};
+                }}
                 """
             )
             key = d.key
@@ -999,7 +1001,8 @@ class LecternTaskPane(QWidget):
 
         # Header
         header = QFrame(self)
-        header.setStyleSheet("background-color: #EBEBEB; border-bottom: 1px solid #CCCCCC;")
+        c = current_ui_colors(self)
+        header.setStyleSheet(f"background-color: {c.panel}; border-bottom: 1px solid {c.border};")
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(4, 4, 4, 4)
         header_layout.setSpacing(2)
@@ -1105,15 +1108,17 @@ class DegradedLoadBanner(QFrame):
         self._warnings: list[LoadWarning] = []
         self.setObjectName("degradedLoadBanner")
         self.setFrameShape(QFrame.Shape.StyledPanel)
+        c = current_ui_colors(self)
         self.setStyleSheet(
-            "#degradedLoadBanner {  background-color: #FFF4CE;  border-bottom: 1px solid #E2B857;}"
+            f"#degradedLoadBanner {{ background-color: {c.notice_bg}; "
+            f"border-bottom: 1px solid {c.notice_border}; }}"
         )
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 6, 12, 6)
         layout.setSpacing(8)
 
         self.summary_label = QLabel(self)
-        self.summary_label.setStyleSheet("color: #6B4F00; font-weight: 500;")
+        self.summary_label.setStyleSheet(f"color: {c.notice_text}; font-weight: 500;")
         layout.addWidget(self.summary_label, 1)
 
         self.details_btn = QPushButton(self)
