@@ -825,19 +825,35 @@ class CanvasObjectPaintMixin:
 
         drag = self._float_drag
         if drag is not None and drag.page_index == p_idx and drag.current is not None:
-            float_edit.paint_selection(
-                painter, page_rect, self.pt_to_px, float_edit.preview_box(drag), dashed=True
-            )
-        found = self._selected_float_box()
-        if found is not None and found[0] == p_idx:
-            fb = found[1]
+            angle = 0.0
+            if getattr(drag.item, "float_pr", None) is not None:
+                angle = float(getattr(drag.item, "rotation", 0.0) or 0.0)
             float_edit.paint_selection(
                 painter,
                 page_rect,
                 self.pt_to_px,
-                (fb.x, fb.y, fb.w, fb.h),
-                rotate=True,
-                crop=self.crop_mode,
+                float_edit.preview_box(drag),
+                dashed=True,
+                angle=angle,
+            )
+        marquee = self._marquee
+        if marquee is not None and marquee[0] == p_idx:
+            float_edit.paint_marquee(
+                painter, page_rect, self.pt_to_px, QRectF(marquee[1], marquee[2])
+            )
+        for i, (sel_page, fb) in enumerate(self._selected_boxes()):
+            if sel_page != p_idx:
+                continue
+            box, angle = float_edit.selection_frame(fb)
+            # Handles follow the rotation; only floating objects can be turned (#568).
+            float_edit.paint_selection(
+                painter,
+                page_rect,
+                self.pt_to_px,
+                box,
+                rotate=i == 0 and getattr(fb.item, "float_pr", None) is not None,
+                crop=i == 0 and self.crop_mode,
+                angle=angle,
             )
         hf_story = self.controller.hf_story()
         hf_frame = self.controller.hf_frame(hf_story) if hf_story is not None else None

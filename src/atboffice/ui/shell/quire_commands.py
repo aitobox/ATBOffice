@@ -771,6 +771,9 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
                         break
             p_idx, target = floats[next_idx]
             canvas.select_float(p_idx, target)
+            # Select Objects mode: dragging over empty space selects several (#568).
+            if hasattr(canvas, "set_object_select_mode"):
+                canvas.set_object_select_mode(True)
             canvas.viewport().update()
             window.show_status_message(safe_tr("已选择图形对象"))
         else:

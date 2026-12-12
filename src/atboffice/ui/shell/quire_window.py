@@ -559,6 +559,55 @@ class QuireWindow(BaseOfficeWindow):
                 lambda: self.align_selected_objects("left"),
             ),
             (
+                "draw_align_center",
+                "水平居中",
+                "将选定对象水平居中对齐",
+                "alignC",
+                lambda: self.align_selected_objects("center"),
+            ),
+            (
+                "draw_align_right",
+                "右对齐",
+                "将选定对象靠右对齐",
+                "alignR",
+                lambda: self.align_selected_objects("right"),
+            ),
+            (
+                "draw_align_top",
+                "顶端对齐",
+                "将选定对象顶端对齐",
+                "alignT",
+                lambda: self.align_selected_objects("top"),
+            ),
+            (
+                "draw_align_middle",
+                "垂直居中",
+                "将选定对象垂直居中对齐",
+                "alignM",
+                lambda: self.align_selected_objects("middle"),
+            ),
+            (
+                "draw_align_bottom",
+                "底端对齐",
+                "将选定对象底端对齐",
+                "alignB",
+                lambda: self.align_selected_objects("bottom"),
+            ),
+            (
+                "draw_distribute_h",
+                "横向分布",
+                "将三个或更多选定对象横向等距分布",
+                "distH",
+                lambda: self.distribute_selected_objects("horizontal"),
+            ),
+            (
+                "draw_distribute_v",
+                "纵向分布",
+                "将三个或更多选定对象纵向等距分布",
+                "distV",
+                lambda: self.distribute_selected_objects("vertical"),
+            ),
+            (
                 "draw_rotate_right",
                 "向右旋转 90°",
                 "将选定对象向右旋转 90°",
@@ -2098,6 +2147,13 @@ class QuireWindow(BaseOfficeWindow):
                             "draw_nudge_up",
                             "draw_nudge_down",
                             "draw_align_left",
+                            "draw_align_center",
+                            "draw_align_right",
+                            "draw_align_top",
+                            "draw_align_middle",
+                            "draw_align_bottom",
+                            "draw_distribute_h",
+                            "draw_distribute_v",
                             "draw_rotate_right",
                         ),
                     ),
@@ -2311,6 +2367,14 @@ class QuireWindow(BaseOfficeWindow):
         if hasattr(canvas, "align_selected_objects"):
             canvas.align_selected_objects(alignment)
         self.show_status_message(safe_tr("对齐对象: {0}", alignment))
+
+    def distribute_selected_objects(self, axis: str) -> None:
+        """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
+        canvas = self.writer_view.canvas_view
+        if canvas.distribute_selected_objects(axis):
+            self.show_status_message(safe_tr("分布对象"))
+        else:
+            self.show_status_message(safe_tr("请选择至少三个浮动对象"))
 
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""

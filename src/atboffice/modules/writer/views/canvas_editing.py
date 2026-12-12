@@ -940,35 +940,14 @@ class CanvasEditingMixin:
 
     @_undoable_document("微移对象")
     def nudge_selected_object(self, dx: float, dy: float) -> bool:
-        """Move the currently selected floating object by (dx, dy) points."""
-        item = self.selected_float()
-        fp = getattr(item, "float_pr", None) if item is not None else None
-        if fp is None:
-            return False
+        """Move the selected floating objects by (dx, dy) points (toolbar Nudge)."""
         from atboffice.modules.writer.views import float_edit
 
-        found = self._selected_float_box()
-        fb_x = found[1].x if found is not None else fp.pos_h.offset
-        fb_y = found[1].y if found is not None else fp.pos_v.offset
-        float_edit.apply_move(item, fb_x, fb_y, float(dx), float(dy))
-        self._on_formatting_applied()
-        return True
-
-    @_undoable_document("对齐对象")
-    def align_selected_objects(self, alignment: str) -> bool:
-        """Align the selected floating object horizontally or vertically on the page."""
-        item = self.selected_float()
-        fp = getattr(item, "float_pr", None) if item is not None else None
-        if fp is None:
+        boxes = [fb for _idx, fb in self._selected_boxes() if getattr(fb.item, "float_pr", None)]
+        if not boxes:
             return False
-        if alignment in ("left", "center", "right"):
-            fp.pos_h.rel = "margin"
-            fp.pos_h.align = alignment
-            fp.pos_h.percent = None
-        elif alignment in ("top", "middle", "bottom"):
-            fp.pos_v.rel = "margin"
-            fp.pos_v.align = "center" if alignment == "middle" else alignment
-            fp.pos_v.percent = None
+        for fb in boxes:
+            float_edit.apply_move(fb.item, fb.x, fb.y, float(dx), float(dy))
         self._on_formatting_applied()
         return True
 

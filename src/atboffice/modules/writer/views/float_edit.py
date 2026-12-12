@@ -22,6 +22,7 @@ from atboffice.platform.cursors import get_safe_cursor
 
 HANDLE_PT = 3.5  # half size of a sizing handle, in points
 ROTATE_HANDLE_PT = 16.0  # distance of the green rotate handle above the top edge
+OBJECT_MIME = "application/x-atboffice-quire-objects"  # copied floating objects (#568)
 _HANDLES = (
     AnchorHandle.NW,
     AnchorHandle.N,
@@ -54,6 +55,7 @@ class FloatDrag:
     box: tuple[float, float, float, float]  # x, y, w, h at press
     current: QPointF | None = None
     crop: bool = False  # crop mode: side/corner handles crop the picture
+    lock_aspect: bool = False  # Shift held: corner handles keep the aspect ratio (#568)
 
 
 def handle_points(x: float, y: float, w: float, h: float) -> dict[str, QPointF]:
@@ -290,11 +292,48 @@ def rotate_point(x: float, y: float, w: float, h: float) -> QPointF:
     return QPointF(x + w / 2, y - ROTATE_HANDLE_PT)
 
 
+def selection_frame(fb: Any) -> tuple[tuple[float, float, float, float], float]:
+    """The object's unrotated frame (page points) and its clockwise rotation in degrees.
+
+    A floating box is the unrotated frame already; an inline rotated picture takes the
+    room of its rotated bounds, so its frame is centred in that box (#568).
+    """
+    item = getattr(fb, "item", None)
+    angle = float(getattr(item, "rotation", 0.0) or 0.0) % 360.0
+    box = (fb.x, fb.y, fb.w, fb.h)
+    if angle and getattr(item, "float_pr", None) is None:
+        w = float(getattr(item, "width", fb.w) or fb.w)
+        h = float(getattr(item, "height", fb.h) or fb.h)
+        box = (fb.x + (fb.w - w) / 2, fb.y + (fb.h - h) / 2, w, h)
+    return box, angle
+
+
+def _unrotate(pt: QPointF, box: tuple[float, float, float, float], angle: float) -> QPointF:
+    """``pt`` mapped into the frame of ``box`` before its clockwise rotation by ``angle``."""
+    if not angle:
+        return QPointF(pt)
+    x, y, w, h = box
+    cx, cy = x + w / 2, y + h / 2
+    rad = math.radians(-angle)
+    dx, dy = pt.x() - cx, pt.y() - cy
+    return QPointF(
+        cx + dx * math.cos(rad) - dy * math.sin(rad), cy + dx * math.sin(rad) + dy * math.cos(rad)
+    )
+
+
 def handle_at(fb: Any, pt: QPointF, tolerance: float) -> str | None:
-    rp = rotate_point(fb.x, fb.y, fb.w, fb.h)
-    if abs(rp.x() - pt.x()) <= tolerance and abs(rp.y() - pt.y()) <= tolerance:
-        return "rot"
-    for name, hp in handle_points(fb.x, fb.y, fb.w, fb.h).items():
+    """The sizing or rotate handle of ``fb`` under ``pt``; handles follow the rotation.
+
+    Inline objects have no rotate handle, as in Word (#568).
+    """
+    box, angle = selection_frame(fb)
+    pt = _unrotate(pt, box, angle)
+    x, y, w, h = box
+    if getattr(getattr(fb, "item", None), "float_pr", None) is not None:
+        rp = rotate_point(x, y, w, h)
+        if abs(rp.x() - pt.x()) <= tolerance and abs(rp.y() - pt.y()) <= tolerance:
+            return "rot"
+    for name, hp in handle_points(x, y, w, h).items():
         if abs(hp.x() - pt.x()) <= tolerance and abs(hp.y() - pt.y()) <= tolerance:
             return name
     return None
@@ -326,6 +365,13 @@ def preview_box(drag: FloatDrag) -> tuple[float, float, float, float]:
     if "n" in drag.handle:
         y, h = y + dy, h - dy
     w, h = max(2.0, w), max(2.0, h)
+    x0, y0, w0, h0 = drag.box
+    if drag.lock_aspect and len(drag.handle) == 2 and w0 > 0 and h0 > 0:
+        # Shift keeps the proportions, as the committed resize does (#568).
+        ratio = max(w / w0, h / h0)
+        w, h = w0 * ratio, h0 * ratio
+        x = x0 + w0 - w if "w" in drag.handle else x0
+        y = y0 + h0 - h if "n" in drag.handle else y0
     return x, y, w, h
 
 
@@ -412,6 +458,23 @@ def apply_crop(item: Any, handle: str, dx: float, dy: float) -> None:
             fp.pos_v.offset = round(fp.pos_v.offset + (h - item.height), 2)
 
 
+def paint_marquee(painter: QPainter, page_rect_vp: QRectF, to_px: Any, rect: QRectF) -> None:
+    """Dotted rubber band of a Select Objects drag (#568)."""
+    r = rect.normalized()
+    painter.save()
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(0, 0, 0), 1.0, Qt.PenStyle.DotLine))
+    painter.drawRect(
+        QRectF(
+            page_rect_vp.left() + to_px(r.x()),
+            page_rect_vp.top() + to_px(r.y()),
+            to_px(r.width()),
+            to_px(r.height()),
+        )
+    )
+    painter.restore()
+
+
 def paint_selection(
     painter: QPainter,
     page_rect_vp: QRectF,
@@ -420,11 +483,17 @@ def paint_selection(
     dashed: bool = False,
     rotate: bool = False,
     crop: bool = False,
+    angle: float = 0.0,
 ) -> None:
-    """Selection frame with eight sizing handles (Word 2003 style)."""
+    """Selection frame with eight sizing handles (Word 2003 style), turned by ``angle``."""
     x, y, w, h = box
     rect = QRectF(page_rect_vp.left() + to_px(x), page_rect_vp.top() + to_px(y), to_px(w), to_px(h))
     painter.save()
+    if angle:
+        centre = rect.center()
+        painter.translate(centre)
+        painter.rotate(angle)
+        painter.translate(-centre)
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.setPen(
         QPen(QColor(0, 0, 0), 1.0, Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine)

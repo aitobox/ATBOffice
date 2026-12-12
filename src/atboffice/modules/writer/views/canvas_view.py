@@ -62,6 +62,7 @@ from atboffice.modules.writer.views.canvas_common import (  # noqa: F401  re-exp
 )
 from atboffice.modules.writer.views.canvas_editing import CanvasEditingMixin
 from atboffice.modules.writer.views.canvas_input import CanvasInputMixin
+from atboffice.modules.writer.views.canvas_object_selection import CanvasObjectSelectionMixin
 from atboffice.modules.writer.views.canvas_paint import CanvasPaintMixin
 from atboffice.modules.writer.views.canvas_paint_objects import CanvasObjectPaintMixin
 from atboffice.modules.writer.views.caret_controller import (
@@ -76,6 +77,7 @@ logger = logging.getLogger(__name__)
 class WriterCanvasView(
     CanvasObjectPaintMixin,
     CanvasPaintMixin,
+    CanvasObjectSelectionMixin,
     CanvasInputMixin,
     CanvasEditingMixin,
     QAbstractScrollArea,
@@ -141,6 +143,11 @@ class WriterCanvasView(
         self._table_draw_current: QPoint | None = None
         self._table_draw_start_cell: dict[str, Any] | None = None
         self._float_sel: tuple[int, Any] | None = None  # (page index, drawing item)
+        self._float_more: list[tuple[int, Any]] = []  # other selected objects (#568)
+        self._object_select_mode: bool = False  # Select Objects: drag draws a rubber band
+        self._marquee: tuple[int, QPointF, QPointF] | None = None
+        self._nudge_burst: int = 0
+        self._nudge_last: float = 0.0
         self._float_drag: Any = None
         self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
         self.reading_pages: int = 2  # Reading Layout: one or two pages side by side
@@ -204,6 +211,8 @@ class WriterCanvasView(
         self._invalidate_page_geom_cache()
         self.history.clear()
         self._float_sel = None
+        self._float_more = []
+        self._marquee = None
         self._float_drag = None
         self.hf_edit_kind = None
         self._ime_preedit = ""
