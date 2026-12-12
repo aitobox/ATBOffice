@@ -21,6 +21,7 @@ from atboffice.modules.spreadsheet.calc.solver import (
     solver_params_to_defined_names,
 )
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
+from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
@@ -2938,6 +2939,7 @@ def write_xlsx(
     from atboffice.modules.spreadsheet.models.defined_names import sync_print_names
 
     sync_print_names(workbook)  # Page Setup print area / titles -> _xlnm.* names
+    sync_ledger_pivots(workbook)  # PivotTables built in Ledger get OOXML parts
     source_pkg: SourcePackage | None = None
     if source_opc is not None:
         if isinstance(source_opc, SourcePackage):
