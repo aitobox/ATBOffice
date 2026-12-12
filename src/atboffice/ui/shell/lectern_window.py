@@ -2187,6 +2187,12 @@ class LecternWindow(BaseOfficeWindow):
     def _on_browse_design_template(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
+        running = getattr(self, "_design_reader", None)
+        if running is not None and is_alive(running) and running.isRunning():
+            # One import at a time: its result belongs to the request that started it.
+            self.show_status_message(safe_tr("正在读取设计模板..."))
+            return
+
         chosen, _ = QFileDialog.getOpenFileName(
             self,
             safe_tr("应用设计模板"),

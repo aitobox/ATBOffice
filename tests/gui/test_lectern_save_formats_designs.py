@@ -190,3 +190,20 @@ def test_fill_effects_reports_unreadable_picture(win, monkeypatch, tmp_path):
     win.open_fill_effects_dialog()
     assert warnings and "pic.png" in warnings[0]
     assert win.is_modified is False
+
+
+def test_second_browse_while_reading_is_ignored(win, qtbot, monkeypatch, tmp_path):
+    class _Busy:
+        def isRunning(self) -> bool:
+            return True
+
+    import atboffice.ui.shell.lectern_window as lw
+
+    monkeypatch.setattr(lw, "is_alive", lambda obj: True)
+    win._design_reader = _Busy()
+    asked: list[bool] = []
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: (str(tmp_path / "x"), ""))
+    monkeypatch.setattr(win, "_ask_design_scope", lambda: asked.append(True) or True)
+    win._on_browse_design_template()
+    assert asked == []
+    win._design_reader = None
