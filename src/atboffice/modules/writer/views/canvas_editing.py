@@ -124,10 +124,14 @@ class CanvasEditingMixin:
         paras = self._get_selected_paragraphs()
         if not paras:
             return
+        from atboffice.modules.writer.views.doc_actions import _add_numbering, list_kind
+
         first = paras[0]
-        has_num = first.p_pr and first.p_pr.num is not None
-        num_target = "1" if kind == "bullet" else "2"
-        is_same = has_num and first.p_pr.num.id == num_target
+        is_same = list_kind(self.doc, first.p_pr.num if first.p_pr else None) == kind
+        num_target = None if is_same else self._list_id_for(first, kind)
+        if num_target is None and not is_same:
+            levels = [("bullet", "•", "")] if kind == "bullet" else [("decimal", "%1.", "")]
+            num_target = _add_numbering(self.doc, levels)
 
         for p in paras:
             if p.p_pr is None:
@@ -137,6 +141,20 @@ class CanvasEditingMixin:
             else:
                 p.p_pr.num = NumberingRef(id=num_target, lvl=0)
         self._on_formatting_applied()
+
+    def _list_id_for(self, first: Paragraph, kind: str) -> str | None:
+        """The list of ``kind`` directly above ``first`` (Word continues it), else None."""
+        from atboffice.modules.writer.views.doc_actions import list_kind
+
+        prev = None
+        for p in self.doc.all_paras():
+            if p is first:
+                break
+            prev = p
+        num = prev.p_pr.num if prev is not None and prev.p_pr else None
+        if num is not None and list_kind(self.doc, num) == kind:
+            return str(num.id)
+        return None
 
     def format_range(self, fn: Callable[[RunProperties], None]) -> None:
         """Apply a formatting function to all runs in the current selection (one undo step).

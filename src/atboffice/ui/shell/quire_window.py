@@ -2591,15 +2591,14 @@ class QuireWindow(BaseOfficeWindow):
                     act.setChecked(jc == target_jc)
 
             # 3. Lists
-            has_num = p.p_pr and p.p_pr.num is not None
-            num_id = p.p_pr.num.id if has_num else None
+            kind = doc_actions.list_kind(canvas.doc, p.p_pr.num if p.p_pr else None)
             act_bullets = self.action_registry.get_action("bullets")
             if act_bullets:
-                act_bullets.setChecked(num_id == "1")
+                act_bullets.setChecked(kind == "bullet")
 
             act_numbering = self.action_registry.get_action("numbering")
             if act_numbering:
-                act_numbering.setChecked(num_id == "2")
+                act_numbering.setChecked(kind == "number")
 
             # 4. Track changes
             act_tc = self.action_registry.get_action("trackChanges")

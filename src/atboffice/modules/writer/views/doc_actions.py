@@ -759,6 +759,20 @@ def _add_numbering(doc: Any, levels: list[tuple[str, str, str]]) -> str:
     return str(nid)
 
 
+def list_kind(doc: Any, num: Any) -> str | None:
+    """``"bullet"`` or ``"number"`` for a paragraph's numbering reference, from its definition."""
+    from atboffice.modules.writer.layout.portions import num_level_def
+
+    num_id = getattr(num, "id", None)
+    if num_id is None or str(num_id) in ("", "0"):
+        return None
+    lvl = int(getattr(num, "lvl", 0) or 0)
+    level = num_level_def(doc, num_id, lvl) or num_level_def(doc, num_id, 0)
+    if not level:
+        return None
+    return "bullet" if level.get("fmt") == "bullet" else "number"
+
+
 def apply_bullets_numbering(canvas: Any, result: dict[str, Any]) -> None:
     """Format > Bullets and Numbering: the chosen list style on the selected paragraphs."""
     from atboffice.modules.writer.models.properties import NumberingRef
