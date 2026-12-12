@@ -85,6 +85,13 @@ class SlideShowView(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        from atboffice.modules.presentation.options import lectern_options
+
+        opts = lectern_options()
+        #: Tools > Options > View: slide show behaviour.
+        self.end_with_black_slide = bool(opts["end_black_slide"])
+        self.popup_menu_on_right_click = bool(opts["popup_menu_click"])
+        self.show_popup_menu_button = bool(opts["popup_menu_button"])
         self.presentation = presentation
         self.is_active = True
         self.is_ended = False
@@ -202,6 +209,7 @@ class SlideShowView(QWidget):
         self.hud.blank_screen_requested.connect(self.toggle_blank)
         self.hud.end_clicked.connect(self.end_show)
         self.hud.pen_mode_changed.connect(self._on_hud_pen_mode_changed)
+        self.hud.btn_menu.setVisible(self.show_popup_menu_button)
         self._reposition_hud()
         self.hud.fade_in()
 
@@ -425,6 +433,8 @@ class SlideShowView(QWidget):
                         break
                     loop_pos += 1
                 self._transition_to_pos(loop_pos)
+            elif not self.end_with_black_slide:
+                self.end_show()
             else:
                 self.is_ended = True
                 self._auto_timer.stop()
@@ -1177,6 +1187,11 @@ class SlideShowView(QWidget):
         return menu
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        if not self.popup_menu_on_right_click:
+            # As in PowerPoint, a right-click then goes back one step.
+            self.prev_slide()
+            event.accept()
+            return
         menu = self.create_context_menu()
         menu.exec_(event.globalPos())
         event.accept()

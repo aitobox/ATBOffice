@@ -94,8 +94,11 @@ class RecentFilesManager:
         self.load()
 
     def set_max_items(self, count: int) -> None:
-        """Update maximum retention capacity and truncate entries if needed."""
-        self.max_items = max(1, count)
+        """Update maximum retention capacity and truncate entries if needed.
+
+        0 keeps no recent files (the person turned the list off).
+        """
+        self.max_items = max(0, count)
         if len(self._entries) > self.max_items:
             self._entries = self._entries[: self.max_items]
             self.save()

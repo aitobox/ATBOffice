@@ -809,8 +809,15 @@ class LecternCommands:
         editor = self.active_editor()
         if editor is not None:
             editor.commit_and_finish()
+        from atboffice.modules.presentation.options import lectern_options
+
+        opts = lectern_options()
         checker = PresentationSpellChecker(
-            ws.presentation, SpellEngine.get_instance(), ws.current_slide_index
+            ws.presentation,
+            SpellEngine.get_instance(),
+            ws.current_slide_index,
+            ignore_uppercase=bool(opts["ignore_uppercase"]),
+            ignore_numbers=bool(opts["ignore_numbers"]),
         )
         dlg = SheetSpellingDialog(checker, parent=self.w)
         dlg.finished_message = safe_tr("拼写检查已完成。")

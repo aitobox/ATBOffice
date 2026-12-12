@@ -152,6 +152,7 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.hide_unhandled_actions()
         if self.is_ribbon_mode():
             self._sync_theme_chrome(self.current_theme, self.current_style)
+        self._apply_startup_options()
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""
@@ -2538,6 +2539,18 @@ class LecternWindow(BaseOfficeWindow):
                 ws.set_current_slide_index(first_new_idx)
             ws.content_edited.emit("photo_album")
 
+    def _apply_startup_options(self) -> None:
+        """Re-apply the saved Lectern options when the window opens."""
+        from atboffice.modules.presentation.options import lectern_option, saved_lectern_options
+
+        # App-wide choices (recent files, pane following) persist in their own settings;
+        # the window-level ones are applied to each new window.
+        saved = saved_lectern_options()
+        window_keys = ("status_bar", "vertical_ruler", "max_undos")
+        self._apply_lectern_options({k: saved[k] for k in window_keys if k in saved})
+        if bool(lectern_option("startup_pane")) and self.task_pane_dock is not None:
+            self.task_pane_dock.show()
+
     def _purge_plaintext_option_passwords(self) -> None:
         """Drop passwords that older versions saved in plaintext with the Lectern options."""
         from atboffice.core.settings import AppSettings
@@ -2573,6 +2586,7 @@ class LecternWindow(BaseOfficeWindow):
         if hasattr(self, "_lectern_options") and isinstance(self._lectern_options, dict):
             initial.update(self._lectern_options)
 
+        initial["pane_follows"] = bool(settings.get_value("view/pane_follows_selection", True))
         dlg = LecternOptionsDialog(options=initial, parent=self)
         dlg.security_options_requested.connect(self.show_security_options)
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -2585,16 +2599,34 @@ class LecternWindow(BaseOfficeWindow):
                     pres.props["user_name"] = str(opts["user_name"])
                 if opts.get("initials"):
                     pres.props["initials"] = str(opts["initials"])
-            if "status_bar" in opts:
-                self.statusBar().setVisible(bool(opts["status_bar"]))
-            ws = getattr(self.presentation_view, "workspace", None)
-            if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
-                ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
-            history = getattr(self, "history", None)
-            svc = getattr(history, "service", None) if history is not None else None
-            if svc is not None and hasattr(svc, "stack") and "max_undos" in opts:
-                svc.stack.setUndoLimit(max(0, int(opts["max_undos"])))
+            self._apply_lectern_options(opts)
             self.show_status_message(safe_tr("选项设置已更新"))
+
+    def _apply_lectern_options(self, opts: dict[str, Any]) -> None:
+        """Apply the window- and app-wide Lectern options present in ``opts``.
+
+        Slide show and text-editing options are read where they act (slide show,
+        in-place text editor, spelling checker) from the saved options.
+        """
+        from atboffice.core.settings import AppSettings
+        from atboffice.core.window_manager import WindowManager
+
+        settings = AppSettings.get_instance()
+        if "status_bar" in opts:
+            self.statusBar().setVisible(bool(opts["status_bar"]))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
+            ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
+        if "pane_follows" in opts:
+            settings.set_value("view/pane_follows_selection", bool(opts["pane_follows"]))
+        if "recent_count" in opts or "show_recent" in opts:
+            show = bool(opts.get("show_recent", True))
+            count = max(0, int(opts.get("recent_count", 4))) if show else 0
+            settings.set_value("general/recent_files_limit", count)
+            WindowManager.get_instance().recent_files.set_max_items(count)
+        history = getattr(self, "history", None)
+        if history is not None and "max_undos" in opts:
+            history.set_undo_limit(int(opts["max_undos"]))
 
     def open_fill_effects_dialog(self) -> None:
         import copy
@@ -3649,6 +3681,10 @@ class LecternWindow(BaseOfficeWindow):
             if hasattr(ws, "outline_editor"):
                 ws.outline_editor.reload(pres)
         self.set_modified(True)
+        from atboffice.modules.presentation.options import lectern_option
+
+        if bool(lectern_option("layout_pane_on_new")):
+            self.open_slide_layout_pane()
 
     def start_slideshow(self) -> None:
         """Start presentation slideshow from the beginning."""

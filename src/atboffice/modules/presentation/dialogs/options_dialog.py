@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.options import LECTERN_OPTION_DEFAULTS
 
 #: Option keys that earlier versions stored in plaintext. They must never be persisted.
 PASSWORD_OPTION_KEYS: tuple[str, ...] = ("pw_open", "pw_modify")
@@ -198,11 +199,9 @@ class LecternOptionsDialog(QDialog):
 
         self.grp_spelling = QGroupBox(safe_tr("拼写"), tab)
         spelling_layout = QVBoxLayout(self.grp_spelling)
-        self.chk_check_spelling = QCheckBox(safe_tr("键入时检查拼写(&S)"), tab)
         self.chk_ignore_uppercase = QCheckBox(safe_tr("忽略全部大写的单词(&P)"), tab)
         self.chk_ignore_numbers = QCheckBox(safe_tr("忽略包含数字的单词(&N)"), tab)
 
-        spelling_layout.addWidget(self.chk_check_spelling)
         spelling_layout.addWidget(self.chk_ignore_uppercase)
         spelling_layout.addWidget(self.chk_ignore_numbers)
         layout.addWidget(self.grp_spelling)
@@ -234,30 +233,29 @@ class LecternOptionsDialog(QDialog):
         self.tabs.addTab(tab, safe_tr("安全性"))
 
     def _load_options(self) -> None:
-        o = self.options
-        self.chk_startup_pane.setChecked(bool(o.get("startup_pane", True)))
-        self.chk_layout_pane.setChecked(bool(o.get("layout_pane_on_new", True)))
-        self.chk_pane_follows.setChecked(bool(o.get("pane_follows", False)))
-        self.chk_status_bar.setChecked(bool(o.get("status_bar", True)))
-        self.chk_vertical_ruler.setChecked(bool(o.get("vertical_ruler", True)))
+        o = {**LECTERN_OPTION_DEFAULTS, **self.options}
+        self.chk_startup_pane.setChecked(bool(o["startup_pane"]))
+        self.chk_layout_pane.setChecked(bool(o["layout_pane_on_new"]))
+        self.chk_pane_follows.setChecked(bool(o["pane_follows"]))
+        self.chk_status_bar.setChecked(bool(o["status_bar"]))
+        self.chk_vertical_ruler.setChecked(bool(o["vertical_ruler"]))
 
-        self.chk_popup_menu_click.setChecked(bool(o.get("popup_menu_click", True)))
-        self.chk_popup_menu_button.setChecked(bool(o.get("popup_menu_button", True)))
-        self.chk_end_black_slide.setChecked(bool(o.get("end_black_slide", True)))
+        self.chk_popup_menu_click.setChecked(bool(o["popup_menu_click"]))
+        self.chk_popup_menu_button.setChecked(bool(o["popup_menu_button"]))
+        self.chk_end_black_slide.setChecked(bool(o["end_black_slide"]))
 
-        self.edit_user_name.setText(str(o.get("user_name", "")))
-        self.edit_initials.setText(str(o.get("initials", "")))
-        self.chk_recent.setChecked(bool(o.get("show_recent", True)))
-        self.spin_recent.setValue(int(o.get("recent_count", 4)))
+        self.edit_user_name.setText(str(o["user_name"]))
+        self.edit_initials.setText(str(o["initials"]))
+        self.chk_recent.setChecked(bool(o["show_recent"]))
+        self.spin_recent.setValue(int(o["recent_count"]))
 
-        self.chk_smart_quotes.setChecked(bool(o.get("smart_quotes", True)))
-        self.chk_autocorrect.setChecked(bool(o.get("autocorrect", True)))
-        self.chk_cap_sentence.setChecked(bool(o.get("cap_sentence", True)))
-        self.spin_max_undos.setValue(int(o.get("max_undos", 20)))
+        self.chk_smart_quotes.setChecked(bool(o["smart_quotes"]))
+        self.chk_autocorrect.setChecked(bool(o["autocorrect"]))
+        self.chk_cap_sentence.setChecked(bool(o["cap_sentence"]))
+        self.spin_max_undos.setValue(int(o["max_undos"]))
 
-        self.chk_check_spelling.setChecked(bool(o.get("check_spelling", True)))
-        self.chk_ignore_uppercase.setChecked(bool(o.get("ignore_uppercase", True)))
-        self.chk_ignore_numbers.setChecked(bool(o.get("ignore_numbers", False)))
+        self.chk_ignore_uppercase.setChecked(bool(o["ignore_uppercase"]))
+        self.chk_ignore_numbers.setChecked(bool(o["ignore_numbers"]))
 
     def _on_accept(self) -> None:
         self.options = self.get_options()
@@ -282,7 +280,6 @@ class LecternOptionsDialog(QDialog):
             "autocorrect": self.chk_autocorrect.isChecked(),
             "cap_sentence": self.chk_cap_sentence.isChecked(),
             "max_undos": self.spin_max_undos.value(),
-            "check_spelling": self.chk_check_spelling.isChecked(),
             "ignore_uppercase": self.chk_ignore_uppercase.isChecked(),
             "ignore_numbers": self.chk_ignore_numbers.isChecked(),
         }
