@@ -681,25 +681,25 @@ class LecternWindow(BaseOfficeWindow):
 
     def _on_bring_to_front(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.bring_to_front()
             self.set_modified(True)
 
     def _on_send_to_back(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.send_to_back()
             self.set_modified(True)
 
     def _on_bring_forward(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.bring_forward()
             self.set_modified(True)
 
     def _on_send_backward(self) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.send_backward()
             self.set_modified(True)
 
@@ -735,15 +735,23 @@ class LecternWindow(BaseOfficeWindow):
                     item.setSelected(True)
             self._on_group_shapes()
 
+    def _selected_shape_items(self) -> list[Any]:
+        """Shape items selected on the slide canvas (empty when there is no canvas)."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        scene = getattr(ws, "scene", None)
+        if scene is None:
+            return []
+        return [it for it in scene.selectedItems() if getattr(it, "model", None) is not None]
+
     def _align_shapes(self, mode: str) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.align_shapes(mode)
             self.set_modified(True)
 
     def _distribute_shapes(self, axis: str) -> None:
         ws = self.presentation_view.workspace
-        if hasattr(ws, "scene") and ws.scene is not None:
+        if self._selected_shape_items():
             ws.scene.distribute_shapes(axis)
             self.set_modified(True)
 
@@ -1537,13 +1545,13 @@ class LecternWindow(BaseOfficeWindow):
 
     def rotate_selected_left(self) -> None:
         """Rotate selected object 90 degrees counter-clockwise."""
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if hasattr(item, "model") and item.model:
-                    item.model.rot = (item.model.rot - 90.0) % 360.0
-                    item.setRotation(item.model.rot)
-                    item.update()
+        items = self._selected_shape_items()
+        if not items:
+            return
+        for item in items:
+            item.model.rot = (item.model.rot - 90.0) % 360.0
+            item.setRotation(item.model.rot)
+            item.update()
         self.set_modified(True)
         self.show_status_message(safe_tr("向左旋转 90°"))
 
@@ -2875,16 +2883,37 @@ class LecternWindow(BaseOfficeWindow):
                         touched = True
         if touched and ws and ws.scene:
             ws.scene.contentEdited.emit()
-        self.set_modified(True)
+            self.set_modified(True)
 
     def _on_shape_line_color_selected(self, color_hex: str) -> None:
-        """Apply outline color to selected shapes."""
+        """Apply outline color to selected shapes, or to the borders of selected table cells."""
+        from atboffice.modules.presentation.models.shape import Line
+        from atboffice.modules.presentation.tools import table_ops
+
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if hasattr(item, "model") and item.model:
-                    item.model.line.color = color_hex
-                    item.update()
+        items = self._selected_shape_items()
+        if not items:
+            return
+        for item in items:
+            model = item.model
+            if model.tbl:
+                n_rows, n_cols = table_ops.dims(model.tbl)
+                rect = getattr(item, "table_sel", None) or (
+                    0,
+                    0,
+                    max(0, n_rows - 1),
+                    max(0, n_cols - 1),
+                )
+                table_ops.apply_borders(model.tbl, rect, "all", {"w": 1.0, "c": color_hex})
+            else:
+                if getattr(model, "line", None) is None:
+                    model.line = Line()
+                if model.line.type == "none":
+                    model.line.type = "solid"
+                model.line.color = color_hex
+            item.update()
+        if ws is not None and ws.scene is not None:
+            ws.scene.contentEdited.emit()
         self.set_modified(True)
 
     def _sync_toolbar_states(self) -> None:

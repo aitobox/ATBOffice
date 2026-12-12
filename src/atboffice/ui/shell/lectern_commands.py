@@ -642,7 +642,7 @@ class LecternCommands:
         for it in items:
             it.model.wa_shape = WORDART_SHAPES[key]
             if getattr(it.model, "wordart", None):
-                it.model.wordart["style"]["warp"] = WORDART_SHAPES[key]
+                it.model.wordart.setdefault("style", {})["warp"] = WORDART_SHAPES[key]
                 self._rerender_wordart(it)
         if items:
             self._update_items(items, safe_tr("已设置艺术字形状"))
