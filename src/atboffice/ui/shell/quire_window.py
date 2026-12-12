@@ -304,6 +304,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("cut", self.cut)
         self.action_registry.set_handler("copy", self.copy)
         self.action_registry.set_handler("paste", self.paste)
+        self.action_registry.set_handler("pasteSpecial", lambda: canvas.paste_special(self))
         self.action_registry.set_handler("undo", self.undo)
         self.action_registry.set_handler("redo", self.redo)
         self.action_registry.set_handler("find", self.open_find_dialog)

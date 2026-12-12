@@ -277,6 +277,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_edit, "copy", "edit_copy", shortcut=QKeySequence.StandardKey.Copy)
         self._reg_act(menu_edit, "officeClipboard", "edit_office_clipboard")
         self._reg_act(menu_edit, "paste", "edit_paste", shortcut=QKeySequence.StandardKey.Paste)
+        self._reg_act(menu_edit, "pasteSpecial", "edit_paste_special")
         menu_edit.addSeparator()
 
         self._reg_act(
@@ -865,6 +866,8 @@ class MacMenuBar(QMenuBar):
             "copy": (_src("复制"), _src("复制选中内容")),
             "edit_paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
             "paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
+            "edit_paste_special": (_src("选择性粘贴(&S)…"), _src("以选定的格式粘贴剪贴板内容")),
+            "pasteSpecial": (_src("选择性粘贴(&S)…"), _src("以选定的格式粘贴剪贴板内容")),
             "edit_select_all": (_src("全选"), _src("选定当前文档全部内容")),
             "selectAll": (_src("全选"), _src("选定当前文档全部内容")),
             "edit_find": (_src("查找…"), _src("在当前文档或工作表中查找文本")),

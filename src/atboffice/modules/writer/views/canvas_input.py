@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import copy
+import itertools
 from typing import Any
 
 from PySide6.QtCore import (
@@ -26,6 +28,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QDialog,
     QMenu,
 )
 
@@ -34,7 +37,6 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import (
     Paragraph,
     Story,
-    paras_between,
     plen,
     ptext,
 )
@@ -49,6 +51,11 @@ from atboffice.modules.writer.views.caret_controller import (
 )
 from atboffice.modules.writer.views.float_edit import can_edit_text
 from atboffice.modules.writer.views.view_modes import ViewMode
+
+# Clipboard format of a copied Quire fragment: a token for an entry of _FRAGMENTS.
+FRAGMENT_MIME = "application/x-atboffice-quire-fragment"
+_FRAGMENTS: dict[str, dict[str, Any]] = {}
+_FRAGMENT_TOKENS = itertools.count(1)
 
 
 class CanvasInputMixin:
@@ -352,6 +359,11 @@ class CanvasInputMixin:
             modifiers = event.modifiers()
             shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
 
+            if not shift and self._pos_in_selection(pos):
+                # Dragging selected text moves it (Ctrl copies), as in Word (#573).
+                self._text_drag = {"origin": pos, "target": None}
+                return
+
             self._is_dragging = True
             self.setFocus()
             self.controller.set_pos(pos, extend_selection=shift)
@@ -383,6 +395,14 @@ class CanvasInputMixin:
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        text_drag = getattr(self, "_text_drag", None)
+        if text_drag is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            text_drag["target"] = self.controller.canvas_to_pos(page_idx, pt_doc)
+            copying = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            self.viewport().setCursor(
+                Qt.CursorShape.DragCopyCursor if copying else Qt.CursorShape.DragMoveCursor
+            )
+            return
         if self._marquee_move(page_idx, pt_doc):
             return
         if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
@@ -479,6 +499,22 @@ class CanvasInputMixin:
                     bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier),
                     page_idx=page_idx,
                 )
+                return
+
+            text_drag = getattr(self, "_text_drag", None)
+            if text_drag is not None:
+                self._text_drag = None
+                self.viewport().setCursor(Qt.CursorShape.IBeamCursor)
+                target = text_drag["target"]
+                if target is None:  # a click inside the selection places the caret
+                    self.controller.set_pos(text_drag["origin"])
+                    self.viewport().update()
+                    return
+                copying = bool(
+                    event.modifiers()
+                    & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+                )
+                self.drop_selection_at(target, copy_text=copying)
                 return
 
             self._is_dragging = False
@@ -1334,43 +1370,166 @@ class CanvasInputMixin:
         self.spell_engine.add_to_custom_dict(word)
         self.viewport().update()
 
+    def _pos_key(self, pos: DocPos) -> tuple[Any, int, int] | None:
+        from atboffice.modules.writer.models.document import info
+
+        inf = info(self.doc, pos.para_id)
+        if inf is None:
+            return None
+        return inf["story"], inf["p"]._o, pos.offset
+
+    def _pos_in_selection(self, pos: DocPos) -> bool:
+        ctl = self.controller
+        if ctl.selection.is_collapsed:
+            return False
+        start, end = ctl.selection.ordered_range(self.doc)
+        k, a, b = self._pos_key(pos), self._pos_key(start), self._pos_key(end)
+        if k is None or a is None or b is None or not (k[0] is a[0] is b[0]):
+            return False
+        return a[1:] < k[1:] < b[1:]
+
+    def drop_selection_at(self, target: DocPos, copy_text: bool = False) -> bool:
+        """Move (or copy) the selected text to ``target`` as one undo step (#573)."""
+        from atboffice.modules.writer.io import clipboard_fragment as frag
+
+        ctl = self.controller
+        if ctl.selection.is_collapsed:
+            return False
+        start, end = ctl.selection.ordered_range(self.doc)
+        k, a, b = self._pos_key(target), self._pos_key(start), self._pos_key(end)
+        if k is None or a is None or b is None or not (k[0] is a[0] is b[0]):
+            return False  # text moves within one story only
+        if a[1:] <= k[1:] <= b[1:]:
+            ctl.set_pos(target)  # dropped onto itself
+            self.viewport().update()
+            return False
+        blocks = frag.extract_fragment(self.doc, start, end)
+        before = k[1:] < a[1:]
+        caret: list[tuple[int, int]] = []
+
+        def mutate() -> bool:
+            para = ctl._paragraph_by_id(target.para_id)
+            if para is None:
+                return False
+            if copy_text:
+                caret.append(frag.insert_fragment(self.doc, para, target.offset, blocks))
+                return True
+            if before:  # the target is not shifted by removing text after it
+                ctl.delete_selection()
+                caret.append(frag.insert_fragment(self.doc, para, target.offset, blocks))
+                return True
+            pid, off = frag.insert_fragment(self.doc, para, target.offset, blocks)
+            ctl.selection = Selection(start, end)
+            ctl.delete_selection()
+            if pid == end.para_id:  # that paragraph lost the moved text (and may be merged)
+                if start.para_id == end.para_id:
+                    off -= end.offset - start.offset
+                else:
+                    pid, off = start.para_id, start.offset + off - end.offset
+            caret.append((pid, off))
+            return True
+
+        label = safe_tr("复制") if copy_text else safe_tr("移动")
+        if not self.run_undoable(mutate, label) or not caret:
+            return False
+        ctl.pos = DocPos(*caret[0])
+        ctl.selection = Selection(ctl.pos, ctl.pos)
+        self.viewport().update()
+        return True
+
+    def dragEnterEvent(self, event: Any) -> None:
+        """Accept dropped picture files (and documents, which the window opens)."""
+        from atboffice.ui.shell.file_drops import can_accept
+
+        if can_accept(event.mimeData(), images=True):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: Any) -> None:
+        self.dragEnterEvent(event)
+
+    def dropEvent(self, event: Any) -> None:
+        """Insert dropped picture files where they were dropped on the page (#573)."""
+        from atboffice.ui.shell.file_drops import classify_drop
+
+        found = classify_drop(event.mimeData(), images=True)
+        win = self.window()
+        handler = getattr(win, "handle_dropped_files", None)
+        if handler is None or not (found.documents or found.images or found.unsupported):
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        if found.images:
+            page_idx, pt_doc = self.viewport_to_doc_coords(event.position().toPoint())
+            self.controller.set_pos(self.controller.canvas_to_pos(page_idx, pt_doc))
+        handler(found.documents, found.images, found.unsupported)
+
     def copy_selection(self) -> None:
-        """Copy the selection as plain text and formatted HTML (Office Clipboard keeps both)."""
+        """Copy the selection: Quire fragment, HTML with pictures and tables, plain text."""
         from PySide6.QtCore import QMimeData
 
-        text = self.controller.get_selected_text()
-        if not text:
+        from atboffice.modules.writer.io import clipboard_fragment as frag
+        from atboffice.modules.writer.io.clipboard_html import blocks_html
+
+        ctl = self.controller
+        if ctl.selection.is_collapsed:
+            return
+        start, end = ctl.selection.ordered_range(self.doc)
+        blocks = frag.extract_fragment(self.doc, start, end)
+        if not blocks:
             return
         cb = QGuiApplication.clipboard()
         if not cb:
             return
         mime = QMimeData()
-        mime.setText(text)
-        html_text = self._selection_html()
-        if html_text:
-            mime.setHtml(html_text)
+        mime.setText(frag.fragment_text(blocks))
+        mime.setHtml(blocks_html(blocks, lambda item: frag.picture_data(self.doc, item)))
+        token = f"{id(self)}-{next(_FRAGMENT_TOKENS)}"
+        _FRAGMENTS.clear()  # only the latest copy can be pasted
+        _FRAGMENTS[token] = {"blocks": blocks, "doc": id(self.doc)}
+        mime.setData(FRAGMENT_MIME, token.encode("ascii"))
         cb.setMimeData(mime)
 
-    def _selection_html(self) -> str:
-        from atboffice.modules.writer.io.clipboard_html import selection_html
+    def _clipboard_fragment(self) -> dict[str, Any] | None:
+        """The Quire fragment on the clipboard, when this process put it there."""
+        cb = QGuiApplication.clipboard()
+        mime = cb.mimeData() if cb is not None else None
+        if mime is None or not mime.hasFormat(FRAGMENT_MIME):
+            return None
+        token = bytes(mime.data(FRAGMENT_MIME).data()).decode("ascii", "ignore")
+        return _FRAGMENTS.get(token)
 
-        ctl = self.controller
-        if ctl.selection.is_collapsed:
-            return ""
-        start, end = ctl.selection.ordered_range(self.doc)
-        p_start = ctl._paragraph_by_id(start.para_id)
-        p_end = ctl._paragraph_by_id(end.para_id)
-        if p_start is None or p_end is None:
-            return ""
-        if p_start is p_end:
-            return selection_html([(p_start, start.offset, end.offset)])
-        paras = paras_between(self.doc, p_start, p_end)
-        segments = []
-        for i, para in enumerate(paras):
-            a = start.offset if i == 0 else 0
-            b = end.offset if i == len(paras) - 1 else None
-            segments.append((para, a, b))
-        return selection_html(segments)
+    def paste_fragment(self, clip: dict[str, Any]) -> bool:
+        """Insert a copied Quire fragment at the caret as one undo step."""
+        from atboffice.modules.writer.io import clipboard_fragment as frag
+        from atboffice.modules.writer.views import picture_insert
+
+        blocks = clip["blocks"]
+        if clip.get("doc") != id(self.doc):
+            blocks = copy.deepcopy(blocks)
+            frag.adopt_pictures(
+                blocks, lambda name, ext: picture_insert.unique_media_part(self, name, ext)
+            )
+        ctrl = self.controller
+        caret: list[tuple[int, int]] = []
+
+        def mutate() -> bool:
+            if not ctrl.selection.is_collapsed:
+                ctrl.delete_selection()
+            para = ctrl._paragraph_by_id(ctrl.pos.para_id)
+            if para is None:
+                return False
+            caret.append(frag.insert_fragment(self.doc, para, ctrl.pos.offset, blocks))
+            return True
+
+        if not self.run_undoable(mutate, safe_tr("粘贴")) or not caret:
+            return False
+        ctrl.pos = DocPos(*caret[0])
+        ctrl.selection = Selection(ctrl.pos, ctrl.pos)
+        self.scroll_to_caret()
+        self.viewport().update()
+        return True
 
     def cut(self) -> None:
         """Cut the selected objects, else the text (BaseOfficeWindow command hook)."""
@@ -1395,11 +1554,12 @@ class CanvasInputMixin:
 
     def _paste_html_blocks(self, blocks: list[Any]) -> bool:
         """Insert parsed HTML blocks at the caret: paragraphs, pictures and tables (#521)."""
-        from atboffice.modules.writer.io.clipboard_html import HtmlImage, HtmlTable
+        from atboffice.modules.writer.io.clipboard_html import HtmlImage, HtmlParagraph, HtmlTable
 
         ctrl = self.controller
         if not ctrl.selection.is_collapsed:
             ctrl.delete_selection()
+        list_ids: dict[str, str] = {}  # one numbering definition per list kind and paste
         fresh = False  # the caret sits at the start of a paragraph made for the next block
         for idx, block in enumerate(blocks):
             if isinstance(block, HtmlTable):
@@ -1409,6 +1569,8 @@ class CanvasInputMixin:
             if idx > 0 and not fresh:
                 ctrl.insert_paragraph_break()
             fresh = False
+            if isinstance(block, HtmlParagraph) and block.props:
+                self._apply_html_paragraph_props(block.props, list_ids)
             for run_val, run_pr in block:
                 if isinstance(run_val, HtmlImage):
                     self._paste_html_image(run_val)
@@ -1419,6 +1581,39 @@ class CanvasInputMixin:
                     if piece:
                         ctrl.insert_text(piece, r_pr_override=run_pr)
         return True
+
+    def _apply_html_paragraph_props(self, props: dict[str, Any], list_ids: dict[str, str]) -> None:
+        """Alignment, indents, heading style and list of a pasted HTML paragraph."""
+        from atboffice.modules.writer.models.properties import NumberingRef
+        from atboffice.modules.writer.views import doc_actions
+
+        p = self.controller._paragraph_by_id(self.controller.pos.para_id)
+        if p is None:
+            return
+        if "align" in props:
+            p.p_pr.jc = props["align"]
+            p.p_pr.jc_explicit = True
+        for key, attr in (
+            ("ind_left", "left"),
+            ("ind_right", "right"),
+            ("ind_first", "first_line"),
+        ):
+            if key in props:
+                setattr(p.p_pr.ind, attr, float(props[key]))
+                setattr(p.p_pr.ind, f"{attr}_explicit", True)
+        heading = props.get("heading")
+        if heading:
+            style_id = f"Heading{heading}"
+            styles = getattr(self.doc, "styles", None)
+            if not styles or style_id in styles:
+                p.p_pr.style = style_id
+        listed = props.get("list")
+        if listed:
+            kind, level = listed
+            if kind not in list_ids:
+                levels = [("bullet", "•", "")] if kind == "bullet" else [("decimal", "%1.", "")]
+                list_ids[kind] = doc_actions._add_numbering(self.doc, levels)
+            p.p_pr.num = NumberingRef(id=list_ids[kind], lvl=int(level))
 
     def _paste_html_image(self, img: Any) -> None:
         from atboffice.modules.writer.views import doc_actions
@@ -1485,49 +1680,113 @@ class CanvasInputMixin:
             self.controller.delete_selection()
 
     def paste_from_clipboard(self) -> None:
-        """Paste image, formatted HTML, or multiline plain text from system clipboard."""
+        """Paste a Quire fragment, a picture, formatted HTML or plain text."""
+        clip = self._clipboard_fragment()
+        if clip is not None and self.paste_fragment(clip):
+            return
         cb = QGuiApplication.clipboard()
         if not cb:
             return
         mime = cb.mimeData()
-        if mime is not None and mime.hasImage():
-            from PySide6.QtCore import QBuffer, QIODevice
-            from PySide6.QtGui import QImage
+        if mime is not None and mime.hasImage() and self.paste_clipboard_image():
+            return
+        if mime is not None and mime.hasHtml() and self.paste_html(mime.html()):
+            return
+        self.paste_plain_text(cb.text())
 
-            img = cb.image()
-            if not img.isNull() and isinstance(img, QImage):
-                buf = QBuffer()
-                if buf.open(QIODevice.OpenModeFlag.WriteOnly):
-                    img.save(buf, "PNG")
-                    data = bytes(buf.data())
-                    if data:
-                        from atboffice.ui.shell.quire_commands import insert_picture_bytes
+    def paste_clipboard_image(self) -> bool:
+        cb = QGuiApplication.clipboard()
+        if not cb:
+            return False
+        from PySide6.QtCore import QBuffer, QIODevice
+        from PySide6.QtGui import QImage
 
-                        if insert_picture_bytes(self, data, "clipboard.png", "png"):
-                            return
+        img = cb.image()
+        if img.isNull() or not isinstance(img, QImage):
+            return False
+        buf = QBuffer()
+        if not buf.open(QIODevice.OpenModeFlag.WriteOnly):
+            return False
+        img.save(buf, "PNG")
+        data = bytes(buf.data())
+        if not data:
+            return False
+        from atboffice.ui.shell.quire_commands import insert_picture_bytes
 
-        if mime is not None and mime.hasHtml():
-            from atboffice.modules.writer.io.clipboard_html import HtmlTable, html_to_blocks
+        return bool(insert_picture_bytes(self, data, "clipboard.png", "png"))
 
-            blocks = html_to_blocks(mime.html())
-            if blocks:
-                structured = any(
-                    isinstance(b, HtmlTable) or any(not isinstance(r[0], str) for r in b)
-                    for b in blocks
-                )
-                if structured:
-                    # Tables and pictures change the block structure: one doc-level step.
-                    self.run_undoable(lambda: self._paste_html_blocks(blocks), safe_tr("粘贴"))
-                else:
-                    with self.controller.edit_scope("粘贴"):
-                        self._paste_html_blocks(blocks)
-                self.scroll_to_caret()
-                self.viewport().update()
-                return
+    def paste_html(self, html_text: str) -> bool:
+        """Paste formatted HTML: runs, paragraph formatting, lists, pictures and tables."""
+        from atboffice.modules.writer.io.clipboard_html import (
+            HtmlParagraph,
+            HtmlTable,
+            html_to_blocks,
+        )
 
-        text = cb.text()
-        if text:
+        blocks = html_to_blocks(html_text)
+        if not blocks:
+            return False
+        structured = any(
+            isinstance(b, HtmlTable)
+            or any(not isinstance(r[0], str) for r in b)
+            or (isinstance(b, HtmlParagraph) and b.props)
+            for b in blocks
+        )
+        if structured:
+            # Tables, pictures and paragraph formatting: one doc-level step.
+            self.run_undoable(lambda: self._paste_html_blocks(blocks), safe_tr("粘贴"))
+        else:
             with self.controller.edit_scope("粘贴"):
-                self.controller.insert_multiline_text(text)
-            self.scroll_to_caret()
-            self.viewport().update()
+                self._paste_html_blocks(blocks)
+        self.scroll_to_caret()
+        self.viewport().update()
+        return True
+
+    def paste_plain_text(self, text: str) -> bool:
+        """Paste text only, in the formatting at the caret (Paste Special > Unformatted)."""
+        text = (text or "").replace("\ufffc", "")
+        if not text:
+            return False
+        with self.controller.edit_scope("粘贴"):
+            self.controller.insert_multiline_text(text)
+        self.scroll_to_caret()
+        self.viewport().update()
+        return True
+
+    def paste_special(self, parent: Any = None) -> bool:
+        """Edit > Paste Special: choose the clipboard format to paste."""
+        from atboffice.modules.writer.dialogs.paste_special_dialog import (
+            PasteSpecialDialog,
+            available_formats,
+        )
+
+        cb = QGuiApplication.clipboard()
+        mime = cb.mimeData() if cb is not None else None
+        formats = available_formats(mime, self._clipboard_fragment() is not None)
+        if not formats:
+            win = self.window()
+            sb = win.statusBar() if hasattr(win, "statusBar") else None
+            if sb is not None:
+                sb.showMessage(safe_tr("剪贴板中没有可粘贴的内容"), 3000)
+            return False
+        dlg = PasteSpecialDialog(formats, parent=parent or self.window())
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        return self.paste_as(dlg.selected_format())
+
+    def paste_as(self, fmt: str) -> bool:
+        """Paste the clipboard in format ``fmt`` (see ``paste_special_dialog.FORMATS``)."""
+        cb = QGuiApplication.clipboard()
+        mime = cb.mimeData() if cb is not None else None
+        if mime is None:
+            return False
+        if fmt == "quire":
+            clip = self._clipboard_fragment()
+            return clip is not None and self.paste_fragment(clip)
+        if fmt == "html":
+            return mime.hasHtml() and self.paste_html(mime.html())
+        if fmt == "picture":
+            return mime.hasImage() and self.paste_clipboard_image()
+        if fmt == "text":
+            return self.paste_plain_text(mime.text())
+        return False

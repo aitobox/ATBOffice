@@ -311,6 +311,11 @@
       "src/atboffice/modules/presentation/slideshow/slide_hud.py:174"
     ]
   },
+  "&As:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
+    ]
+  },
   "&Ascending": {
     "where": [
       "ledger/js/dialogs2.js:65",
@@ -27952,6 +27957,11 @@
       "quire/js/dialogs2.js:800"
     ]
   },
+  "Paste the Clipboard contents in a format you choose": {
+    "where": [
+      "src/atboffice/ui/shell/mac_menu.py"
+    ]
+  },
   "Paste the clipboard contents": {
     "where": [
       "runtime:QuireWindow:spec.tip",
@@ -27962,6 +27972,26 @@
   "Pastel": {
     "where": [
       "lectern/js/diagram.js:32"
+    ]
+  },
+  "Pastes text only, in the formatting at the insertion point.": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
+    ]
+  },
+  "Pastes text with character and paragraph formatting, pictures and tables.": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
+    ]
+  },
+  "Pastes text, pictures, tables and paragraph formatting.": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
+    ]
+  },
+  "Pastes the picture on the Clipboard as a picture.": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
     ]
   },
   "Path & File": {
@@ -29411,6 +29441,11 @@
   "Quire &Help": {
     "where": [
       "quire/js/commands.js:459"
+    ]
+  },
+  "Quire Document Object": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paste_special_dialog.py"
     ]
   },
   "Quire Help": {
@@ -39410,6 +39445,11 @@
     "where": [
       "quire/js/fields.js:423",
       "quire/js/fields.js:427"
+    ]
+  },
+  "There is nothing on the Clipboard to paste": {
+    "where": [
+      "src/atboffice/modules/writer/views/canvas_input.py"
     ]
   },
   "There isn't enough space on the disk to save “{0}”. Your file hasn't changed.": {
