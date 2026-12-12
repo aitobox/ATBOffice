@@ -391,14 +391,28 @@ class ParagraphDialog(QDialog):
             first_line = -self.spin_indent_by.value()
         else:
             first_line = 0.0
-        res.ind = IndentProperties(left=left, right=right, first_line=first_line)
+        # Keep the paragraph's *_explicit flags; mark a value explicit once it is changed.
+        res.ind = copy.deepcopy(self.props.ind) if self.props.ind else IndentProperties()
+        for attr, val in (("left", left), ("right", right), ("first_line", first_line)):
+            if abs(getattr(res.ind, attr) - val) > 1e-6:
+                setattr(res.ind, attr, val)
+                setattr(res.ind, f"{attr}_explicit", True)
 
         # Spacing
         before = self.spin_space_before.value()
         after = self.spin_space_after.value()
         rule, _ = self.combo_line_spacing.currentData()
         line = self.spin_line_spacing_at.value()
-        res.sp = SpacingProperties(before=before, after=after, line=line, line_rule=rule)
+        res.sp = copy.deepcopy(self.props.sp) if self.props.sp else SpacingProperties()
+        for attr, val in (("before", before), ("after", after)):
+            if abs(getattr(res.sp, attr) - val) > 1e-6:
+                setattr(res.sp, attr, val)
+                setattr(res.sp, f"{attr}_explicit", True)
+                # A typed value replaces "Auto" spacing (w:beforeAutospacing).
+                setattr(res.sp, f"{attr}_auto", False)
+        if abs(res.sp.line - line) > 1e-6 or res.sp.line_rule != rule:
+            res.sp.line, res.sp.line_rule = line, rule
+            res.sp.line_explicit = res.sp.line_rule_explicit = True
 
         # Pagination
         res.widow_control = self.check_widow_control.isChecked()

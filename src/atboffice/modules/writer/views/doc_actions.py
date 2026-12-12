@@ -87,6 +87,116 @@ def _caret_r_pr(p: Paragraph, offset: int) -> RunProperties:
     return copy.deepcopy(p.runs[-1].r_pr if p.runs else p.r_pr)
 
 
+def selection_run_props(canvas: Any) -> list[RunProperties]:
+    """The formatting of every text run the selection covers (the caret run when collapsed)."""
+    ctrl = canvas.controller
+    if ctrl.selection.is_collapsed:
+        p = current_paragraph(canvas)
+        return [] if p is None else [_caret_r_pr(p, ctrl.pos.offset)]
+    start, end = ctrl.selection.ordered_range(canvas.doc)
+    out: list[RunProperties] = []
+    for p in canvas._get_selected_paragraphs():
+        s = start.offset if p.id == start.para_id else 0
+        e = end.offset if p.id == end.para_id else None
+        cur = 0
+        for it in p.runs:
+            n = ilen(it)
+            if it.t == "text" and n and cur + n > s and (e is None or cur < e):
+                out.append(it.r_pr or RunProperties())
+            cur += n
+    return out
+
+
+# Font dialog fields, grouped so a changed value carries its tri-state/explicit partner.
+_FONT_FIELD_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("font",),
+    ("font_ea",),
+    ("font_cs",),
+    ("sz",),
+    ("b", "b_off"),
+    ("i", "i_off"),
+    ("u",),
+    ("color",),
+    ("vert",),
+    ("strike", "strike_off"),
+    ("dstrike", "dstrike_off"),
+    ("caps", "caps_off"),
+    ("small_caps", "small_caps_off"),
+    ("spacing",),
+    ("highlight",),
+    ("kern",),
+    ("vanish", "vanish_off"),
+    ("w_scale", "w_scale_explicit"),
+    ("position",),
+)
+
+MIXED_FONT_FIELDS = ("font", "font_ea", "sz")
+
+
+def mixed_font_fields(props: list[RunProperties]) -> set[str]:
+    """The Font dialog fields whose value differs across ``props``."""
+    return {f for f in MIXED_FONT_FIELDS if len({getattr(r, f, None) for r in props}) > 1}
+
+
+def changed_font_fields(baseline: Any, new: Any) -> list[str]:
+    """Fields the person changed in the Font dialog (``baseline`` = the dialog untouched)."""
+    out: list[str] = []
+    for group in _FONT_FIELD_GROUPS:
+        if any(getattr(baseline, f, None) != getattr(new, f, None) for f in group):
+            out.extend(f for f in group if hasattr(new, f))
+    return out
+
+
+_PARA_SCALARS = (
+    "jc",
+    "outline_level",
+    "keep_next",
+    "keep_lines",
+    "page_break_before",
+    "widow_control",
+)
+
+
+def apply_paragraph_changes(paras: list[Paragraph], baseline: Any, new: Any) -> None:
+    """Write only what changed between the untouched Paragraph dialog and its result.
+
+    Each paragraph keeps its own tabs, indents, spacing and ``*_explicit`` / auto flags
+    except for the values the person edited (#578).
+    """
+    from atboffice.modules.writer.models.properties import IndentProperties, SpacingProperties
+
+    names = [n for n in _PARA_SCALARS if getattr(baseline, n) != getattr(new, n)]
+    b_ind, n_ind = baseline.ind or IndentProperties(), new.ind or IndentProperties()
+    ind = [a for a in ("left", "right", "first_line") if getattr(b_ind, a) != getattr(n_ind, a)]
+    b_sp, n_sp = baseline.sp or SpacingProperties(), new.sp or SpacingProperties()
+    sp = [a for a in ("before", "after") if getattr(b_sp, a) != getattr(n_sp, a)]
+    line = (b_sp.line, b_sp.line_rule) != (n_sp.line, n_sp.line_rule)
+    tabs = baseline.tabs != new.tabs
+    for p in paras:
+        for name in names:
+            setattr(p.p_pr, name, copy.deepcopy(getattr(new, name)))
+            if name == "jc":
+                p.p_pr.jc_explicit = True
+        if ind:
+            if p.p_pr.ind is None:
+                p.p_pr.ind = IndentProperties()
+            for a in ind:
+                setattr(p.p_pr.ind, a, getattr(n_ind, a))
+                setattr(p.p_pr.ind, f"{a}_explicit", True)
+        if sp or line:
+            if p.p_pr.sp is None:
+                p.p_pr.sp = SpacingProperties()
+            for a in sp:
+                setattr(p.p_pr.sp, a, getattr(n_sp, a))
+                setattr(p.p_pr.sp, f"{a}_explicit", True)
+                setattr(p.p_pr.sp, f"{a}_auto", False)
+            if line:
+                p.p_pr.sp.line, p.p_pr.sp.line_rule = n_sp.line, n_sp.line_rule
+                p.p_pr.sp.line_explicit = p.p_pr.sp.line_rule_explicit = True
+        if tabs:
+            p.p_pr.tabs = copy.deepcopy(new.tabs)
+
+
 def insert_items(canvas: Any, items: list[Any]) -> None:
     """Insert inline run items at the caret and move the caret after them."""
     ctrl = canvas.controller

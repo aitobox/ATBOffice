@@ -786,44 +786,19 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.dialogs.font_dialog import FontDialog
 
         canvas = self.writer_view.canvas_view
-        dlg = FontDialog(props=self._selection_run_props(), parent=self)
+        mixed = doc_actions.mixed_font_fields(doc_actions.selection_run_props(canvas))
+        dlg = FontDialog(props=self._selection_run_props(), parent=self, mixed=mixed)
+        baseline = dlg.get_properties()
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new = dlg.get_properties()
-            fields = (
-                "font",
-                "font_ea",
-                "font_cs",
-                "sz",
-                "b",
-                "i",
-                "u",
-                "color",
-                "vert",
-                "strike",
-                "dstrike",
-                "caps",
-                "small_caps",
-                "spacing",
-                "highlight",
-                "kern",
-                "vanish",
-                "w_scale",
-                "w_scale_explicit",
-                "position",
-                # Tri-state "turned off" flags, so clearing an inherited effect sticks.
-                "b_off",
-                "i_off",
-                "strike_off",
-                "dstrike_off",
-                "caps_off",
-                "small_caps_off",
-                "vanish_off",
-            )
+            # Only what the person changed, so mixed formatting in the selection survives.
+            fields = doc_actions.changed_font_fields(baseline, new)
+            if not fields:
+                return dlg
 
             def apply(r_pr: Any) -> None:
                 for name in fields:
-                    if hasattr(new, name):
-                        setattr(r_pr, name, getattr(new, name))
+                    setattr(r_pr, name, copy.deepcopy(getattr(new, name)))
 
             self._apply_dialog(lambda: canvas.format_range(apply))
         return dlg
@@ -834,25 +809,14 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         dlg = ParagraphDialog(props=p.p_pr if p is not None else None, parent=self)
+        baseline = dlg.get_properties()
         if dlg.exec() == QDialog.DialogCode.Accepted and p is not None:
             new = dlg.get_properties()
-
-            def apply() -> None:
-                for para in self._selected_paragraphs():
-                    for name in (
-                        "jc",
-                        "ind",
-                        "sp",
-                        "keep_next",
-                        "keep_lines",
-                        "page_break_before",
-                        "widow_control",
-                        "outline_level",
-                        "tabs",
-                    ):
-                        setattr(para.p_pr, name, copy.deepcopy(getattr(new, name)))
-
-            self._apply_dialog(apply)
+            self._apply_dialog(
+                lambda: doc_actions.apply_paragraph_changes(
+                    self._selected_paragraphs(), baseline, new
+                )
+            )
         return dlg
 
     def _selected_paragraphs(self) -> list[Any]:
