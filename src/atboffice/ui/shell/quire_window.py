@@ -512,12 +512,15 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler(
             "tbl_insert_row_below", lambda: canvas.insert_table_row(above=False)
         )
-        self.action_registry.set_handler("tableBorderBtn", lambda: self.apply_table_border("all"))
-        self.action_registry.set_handler("tbl_border_all", lambda: self.apply_table_border("all"))
+        # The Border split button repeats the preset last chosen from its menu (Q38).
+        self._last_table_border = "all"
         self.action_registry.set_handler(
-            "tbl_border_outside", lambda: self.apply_table_border("outside")
+            "tableBorderBtn", lambda: self.apply_table_border(self._last_table_border)
         )
-        self.action_registry.set_handler("tbl_border_none", lambda: self.apply_table_border("none"))
+        for preset in ("all", "outside", "inside", "top", "bottom", "left", "right", "none"):
+            self.action_registry.set_handler(
+                f"tbl_border_{preset}", lambda p=preset: self._choose_table_border(p)
+            )
         self.action_registry.set_handler("tbl_align_top", lambda: self.set_table_cell_valign("top"))
         self.action_registry.set_handler(
             "tbl_align_center", lambda: self.set_table_cell_valign("center")
@@ -2422,8 +2425,6 @@ class QuireWindow(BaseOfficeWindow):
             self.apply_table_border(preset)
             return
 
-        from atboffice.modules.writer.models.properties import BorderProperties
-
         sides = {
             "none": (),
             "all": ("top", "left", "bottom", "right", "between"),
@@ -2436,6 +2437,7 @@ class QuireWindow(BaseOfficeWindow):
         }.get(preset)
         if sides is None:
             return
+        pen = self._border_pen()
 
         def apply() -> None:
             for para in self._selected_paragraphs():
@@ -2444,15 +2446,22 @@ class QuireWindow(BaseOfficeWindow):
                     continue
                 borders = dict(para.p_pr.borders) if preset not in ("all", "outside") else {}
                 for side in sides:
-                    borders[side] = BorderProperties(val="single", sz=0.5, color="auto")
+                    borders[side] = copy.deepcopy(pen)
                 para.p_pr.borders = borders
 
         self._apply_dialog(apply)
         self.show_status_message(safe_tr("已应用边框"))
 
+    def _choose_table_border(self, preset: str) -> None:
+        self._last_table_border = preset
+        self.apply_table_border(preset)
+
+    def _border_pen(self) -> Any:
+        """The Tables and Borders toolbar's chosen line style, weight and colour."""
+        return self.toolbar_commands.border_pen()
+
     def apply_table_border(self, border_type: str) -> None:
         """Apply border styling to active table undoably."""
-        from atboffice.modules.writer.models.properties import BorderProperties
 
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
@@ -2470,6 +2479,7 @@ class QuireWindow(BaseOfficeWindow):
             "right": ("right",),
         }
         sides = sides_map.get(border_type, ("top", "left", "bottom", "right"))
+        pen = self._border_pen()
 
         def mutate() -> None:
             if not hasattr(tbl, "tbl_pr") or not tbl.tbl_pr:
@@ -2482,7 +2492,7 @@ class QuireWindow(BaseOfficeWindow):
                 )
                 bds = dict(tbl.tbl_pr.borders) if keep_existing else {}
                 for side in sides:
-                    bds[side] = BorderProperties(val="single", sz=0.5, color="auto")
+                    bds[side] = copy.deepcopy(pen)
                 tbl.tbl_pr.borders = bds
 
         self._apply_dialog(mutate)

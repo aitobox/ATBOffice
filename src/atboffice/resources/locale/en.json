@@ -5381,6 +5381,11 @@
       "quire/js/find.js:392"
     ]
   },
+  "0.25 pt": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
+    ]
+  },
   "0.5 pt": {
     "where": [
       "runtime:LecternWindow:spec.label"
@@ -5431,6 +5436,11 @@
   "1 picture with title": {
     "where": [
       "lectern/js/dialogs.js:989"
+    ]
+  },
+  "1 pt": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
     ]
   },
   "1 slide could not be recovered.": {
@@ -7777,6 +7787,11 @@
   "Arrow Style 2": {
     "where": [
       "runtime:LecternWindow:spec.label"
+    ]
+  },
+  "Arrow at Start": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
     ]
   },
   "Arrow keys": {

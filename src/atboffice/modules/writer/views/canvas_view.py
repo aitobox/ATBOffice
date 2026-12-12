@@ -42,6 +42,7 @@ from atboffice.modules.writer.models.document import (
     reindex,
 )
 from atboffice.modules.writer.models.properties import (
+    BorderProperties,
     RunProperties,
 )
 from atboffice.modules.writer.spell import SpellEngine
@@ -140,6 +141,8 @@ class WriterCanvasView(
         # Table divider interactive resizing & interactive Draw Table / Eraser tools
         self._resizing_table: bool = False
         self._table_tool: str | None = None
+        # Tables and Borders toolbar pen: line style, weight and colour for drawn lines.
+        self.table_pen = BorderProperties(val="single", sz=0.5, color="auto")
         self._table_draw_start: QPoint | None = None
         self._table_draw_current: QPoint | None = None
         self._table_draw_start_cell: dict[str, Any] | None = None

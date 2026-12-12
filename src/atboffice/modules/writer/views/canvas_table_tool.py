@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
@@ -279,10 +280,23 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
         span = start_cell["span"]
         rect_vp: QRectF = start_cell["rect_vp"]
 
+        pen = canvas.table_pen
         if dx_pt > dy_pt:
-            canvas.run_undoable(
-                lambda: split_cell_rows(tbl, cell, num_rows=2), safe_tr("绘制表格线")
-            )
+            # Split where the line was drawn, not always in half (Q37).
+            mid_y_vp = (start_vp.y() + end_vp.y()) / 2.0
+            frac_y = max(0.1, min(0.9, (mid_y_vp - rect_vp.top()) / max(1.0, rect_vp.height())))
+            cell_h = canvas.px_to_pt(rect_vp.height())
+
+            def _split_rows() -> None:
+                created = split_cell_rows(tbl, cell, num_rows=2)
+                if len(created) == 2 and row_idx + 1 < len(tbl.rows):
+                    for r, h in ((tbl.rows[row_idx], frac_y), (tbl.rows[row_idx + 1], 1 - frac_y)):
+                        r.tr_pr.h = round(cell_h * h, 2)
+                        r.tr_pr.h_rule = "atLeast"
+                    created[0].tc_pr.borders["bottom"] = copy.deepcopy(pen)
+                    created[1].tc_pr.borders["top"] = copy.deepcopy(pen)
+
+            canvas.run_undoable(_split_rows, safe_tr("绘制表格线"))
         else:
             mid_x_vp = (min(start_vp.x(), end_vp.x()) + max(start_vp.x(), end_vp.x())) / 2.0
             rel = (mid_x_vp - rect_vp.left()) / max(1.0, rect_vp.width())
@@ -293,10 +307,14 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
             x_left = xs[min(c0, len(xs) - 1)]
             x_right = xs[min(c0 + span, len(xs) - 1)]
             cut_pt = x_left + (x_right - x_left) * frac
-            canvas.run_undoable(
-                lambda: split_cell_at_x(tbl, row_idx, cell_idx, cut_pt),
-                safe_tr("绘制表格线"),
-            )
+
+            def _split_cols() -> None:
+                right = split_cell_at_x(tbl, row_idx, cell_idx, cut_pt)
+                if right is not cell:
+                    right.tc_pr.borders["left"] = copy.deepcopy(pen)
+                    cell.tc_pr.borders["right"] = copy.deepcopy(pen)
+
+            canvas.run_undoable(_split_cols, safe_tr("绘制表格线"))
         return True
 
     # Drag started outside any table: insert 1x1 table at start DocPos with drawn size.
@@ -313,6 +331,9 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
 
     def _insert_drawn_table() -> bool:
         tbl = create_simple_table(1, 1, width=target_w)
+        tbl.tbl_pr.borders = {
+            side: copy.deepcopy(canvas.table_pen) for side in ("top", "left", "bottom", "right")
+        }
         if dy_pt >= 14.0:
             tbl.rows[0].tr_pr.h = round(dy_pt, 2)
             tbl.rows[0].tr_pr.h_rule = "atLeast"

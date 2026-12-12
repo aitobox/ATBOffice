@@ -122,6 +122,73 @@ _TBL_COLORS = {
     "tbl_color_red": "FF0000",
     "tbl_color_blue": "0000FF",
 }
+# Tables toolbar shading palette (Q37): item id -> fill (None = no fill).
+TBL_SHADES: dict[str, str | None] = {
+    "tbl_shade_none": None,
+    "tbl_shade_gray": "D9D9D9",
+    "tbl_shade_gray25": "BFBFBF",
+    "tbl_shade_gray50": "808080",
+    "tbl_shade_yellow": "FFFF00",
+    "tbl_shade_lightyellow": "FFFF99",
+    "tbl_shade_blue": "99CCFF",
+    "tbl_shade_turquoise": "CCFFFF",
+    "tbl_shade_green": "CCFFCC",
+    "tbl_shade_tan": "FFCC99",
+    "tbl_shade_rose": "FF99CC",
+    "tbl_shade_lavender": "CC99FF",
+}
+# Drawing / Picture drop-down items (Q38): item id -> value for the command.
+DRAW_WEIGHTS: dict[str, float] = {
+    "draw_weight_025": 0.25,
+    "draw_weight_05": 0.5,
+    "draw_weight_075": 0.75,
+    "draw_weight_10": 1.0,
+    "draw_weight_15": 1.5,
+    "draw_weight_225": 2.25,
+    "draw_weight_30": 3.0,
+    "draw_weight_45": 4.5,
+    "draw_weight_60": 6.0,
+}
+DRAW_DASHES: dict[str, str] = {
+    "draw_dash_solid": "solid",
+    "draw_dash_dot": "dot",
+    "draw_dash_sysdot": "sysDot",
+    "draw_dash_dash": "dash",
+    "draw_dash_dashdot": "dashDot",
+    "draw_dash_lgdash": "lgDash",
+    "draw_dash_lgdashdot": "lgDashDot",
+    "draw_dash_lgdashdotdot": "lgDashDotDot",
+}
+DRAW_ARROWS: dict[str, str] = {
+    "draw_arrow_none": "none",
+    "draw_arrow_1": "style1",
+    "draw_arrow_head": "head",
+    "draw_arrow_both": "both",
+    "draw_arrow_oval": "oval",
+    "draw_arrow_stealth": "stealth",
+}
+DRAW_SHADOWS: dict[str, bool] = {"draw_shadow_none": False, "draw_shadow_1": True}
+FLOAT_SCOPED_COMMANDS += tuple(
+    a
+    for a in (
+        *DRAW_WEIGHTS,
+        *(a.replace("draw_", "pic_", 1) for a in DRAW_WEIGHTS),
+        *DRAW_DASHES,
+        *DRAW_ARROWS,
+        *DRAW_SHADOWS,
+    )
+    if a not in FLOAT_SCOPED_COMMANDS
+)
+# Drop-down main buttons repeat the last item chosen from their menu (Q38).
+DROP_DEFAULTS: dict[str, str] = {
+    "pic_color_mode": "pic_color_gray",
+    "pic_line_style": "pic_weight_075",
+    "pic_wrap_mode": "wrap_square",
+    "draw_line_style": "draw_weight_075",
+    "draw_dash_style": "draw_dash_dash",
+    "draw_arrow_style": "draw_arrow_1",
+    "draw_shadow_style": "draw_shadow_1",
+}
 
 
 class QuireToolbarCommands:
@@ -134,6 +201,7 @@ class QuireToolbarCommands:
         self.border_style = "single"
         self.border_weight = 0.5
         self.border_color = "auto"
+        self.last_drop_item: dict[str, str] = dict(DROP_DEFAULTS)
 
     @property
     def canvas(self) -> Any:
@@ -429,14 +497,26 @@ class QuireToolbarCommands:
         return bool(self._apply(lambda: _insert_picture_item(self.canvas, pic)))
 
     # --------------------------------------------------------- Tables and Borders
+    def border_pen(self) -> BorderProperties:
+        """The Tables and Borders pen: chosen line style, weight and colour."""
+        return BorderProperties(
+            val=self.border_style, sz=self.border_weight, color=self.border_color
+        )
+
+    def _sync_pen(self) -> None:
+        self.canvas.table_pen = self.border_pen()
+
     def set_border_style(self, aid: str) -> None:
         self.border_style = _TBL_STYLES[aid]
+        self._sync_pen()
 
     def set_border_weight(self, aid: str) -> None:
         self.border_weight = _TBL_WEIGHTS[aid]
+        self._sync_pen()
 
     def set_border_color(self, aid: str) -> None:
         self.border_color = _TBL_COLORS[aid]
+        self._sync_pen()
         self.apply_cell_borders()
 
     def apply_cell_borders(self) -> None:
@@ -444,9 +524,7 @@ class QuireToolbarCommands:
         if ctx is None:
             self._status(safe_tr("请先将光标置于表格中"))
             return
-        border = BorderProperties(
-            val=self.border_style, sz=self.border_weight, color=self.border_color
-        )
+        border = self.border_pen()
 
         def mutate() -> None:
             ctx["cell"].tc_pr.borders = {
@@ -628,8 +706,8 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         reg.set_handler(aid, lambda a=aid: cmds.set_border_weight(a))
     for aid in _TBL_COLORS:
         reg.set_handler(aid, lambda a=aid: cmds.set_border_color(a))
-    reg.set_handler("tbl_shade_none", lambda: cmds.set_cell_shading(None))
-    reg.set_handler("tbl_shade_gray", lambda: cmds.set_cell_shading("D9D9D9"))
+    for aid, fill in TBL_SHADES.items():
+        reg.set_handler(aid, lambda f=fill: cmds.set_cell_shading(f))
     reg.set_handler("drawTable", cmds.draw_table)
     reg.set_handler("eraser", cmds.eraser)
 
@@ -659,26 +737,6 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "picRotate": lambda: canvas_object_commands.pic_rotate(
             canvas, -90.0, status_cb=cmds._status
         ),
-        # Drop-down buttons of the Picture / Drawing toolbars apply their listed preset.
-        "pic_color_mode": lambda: canvas_object_commands.pic_set_color_mode(
-            canvas, "gray", status_cb=cmds._status
-        ),
-        "pic_line_style": lambda: canvas_object_commands.draw_line_weight(
-            canvas, 0.75, status_cb=cmds._status
-        ),
-        "pic_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
-        "draw_line_style": lambda: canvas_object_commands.draw_line_weight(
-            canvas, 0.75, status_cb=cmds._status
-        ),
-        "draw_dash_style": lambda: canvas_object_commands.draw_dash_style(
-            canvas, "dash", status_cb=cmds._status
-        ),
-        "draw_arrow_style": lambda: canvas_object_commands.draw_arrow_style(
-            canvas, "style1", status_cb=cmds._status
-        ),
-        "draw_shadow_style": lambda: canvas_object_commands.draw_shadow_style(
-            canvas, True, status_cb=cmds._status
-        ),
         "picCrop": lambda: canvas_object_commands.pic_crop(canvas, status_cb=cmds._status),
         "picReset": lambda: canvas_object_commands.pic_reset(canvas, status_cb=cmds._status),
         "picMoreBright": lambda: canvas_object_commands.pic_adjust_brightness(
@@ -705,18 +763,6 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "pic_color_wash": lambda: canvas_object_commands.pic_set_color_mode(
             canvas, "washout", status_cb=cmds._status
         ),
-        "draw_weight_075": lambda: canvas_object_commands.draw_line_weight(
-            canvas, 0.75, status_cb=cmds._status
-        ),
-        "draw_dash_dash": lambda: canvas_object_commands.draw_dash_style(
-            canvas, "dash", status_cb=cmds._status
-        ),
-        "draw_arrow_1": lambda: canvas_object_commands.draw_arrow_style(
-            canvas, "style1", status_cb=cmds._status
-        ),
-        "draw_shadow_1": lambda: canvas_object_commands.draw_shadow_style(
-            canvas, True, status_cb=cmds._status
-        ),
         "formatObject": lambda: canvas_object_commands.format_object(
             canvas, parent=window, status_cb=cmds._status
         ),
@@ -741,6 +787,48 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wa_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
     }
     has_float = canvas.selected_float() is not None
+    # Drawing / Picture drop-down items list every style (Q38).
+    for aid, width in DRAW_WEIGHTS.items():
+        for item in (aid, aid.replace("draw_", "pic_", 1)):
+            float_handlers[item] = lambda w=width: canvas_object_commands.draw_line_weight(
+                canvas, w, status_cb=cmds._status
+            )
+    for aid, dash in DRAW_DASHES.items():
+        float_handlers[aid] = lambda d=dash: canvas_object_commands.draw_dash_style(
+            canvas, d, status_cb=cmds._status
+        )
+    for aid, arrow in DRAW_ARROWS.items():
+        float_handlers[aid] = lambda a=arrow: canvas_object_commands.draw_arrow_style(
+            canvas, a, status_cb=cmds._status
+        )
+    for aid, shadow in DRAW_SHADOWS.items():
+        float_handlers[aid] = lambda on=shadow: canvas_object_commands.draw_shadow_style(
+            canvas, on, status_cb=cmds._status
+        )
+    # A drop-down's main button repeats the item last chosen from its menu.
+    item_drop = {
+        **{a: "pic_color_mode" for a in float_handlers if a.startswith("pic_color_")},
+        **{a: "pic_line_style" for a in float_handlers if a.startswith("pic_weight_")},
+        **{a: "pic_wrap_mode" for a in float_handlers if a.startswith("wrap_")},
+        **{a: "draw_line_style" for a in DRAW_WEIGHTS},
+        **{a: "draw_dash_style" for a in DRAW_DASHES},
+        **{a: "draw_arrow_style" for a in DRAW_ARROWS},
+        **{a: "draw_shadow_style" for a in DRAW_SHADOWS},
+    }
+
+    def _remember(aid: str, fn: Any) -> Any:
+        def run() -> Any:
+            cmds.last_drop_item[item_drop[aid]] = aid
+            return fn()
+
+        return run
+
+    item_fns = {aid: float_handlers[aid] for aid in item_drop}
+    for aid, fn in item_fns.items():
+        float_handlers[aid] = _remember(aid, fn)
+    for drop in {d for d in item_drop.values()}:
+        float_handlers[drop] = lambda d=drop: item_fns[cmds.last_drop_item[d]]()
+
     for aid, fn in float_handlers.items():
         reg.set_handler(aid, lambda f=fn: _run_float(f))
         spec = reg.get_spec(aid)

@@ -617,8 +617,23 @@ class QuireToolBarCluster:
         self._add_drop(tb, "线型", ["实线", "虚线", "点线", "双线"])
         self._add_drop(tb, "粗细", ["0.5 pt", "0.75 pt", "1.0 pt", "1.5 pt", "2.25 pt", "3.0 pt"])
         self._add_drop(tb, "边框颜色", ["自动", "黑色", "蓝色", "红色"])
-        self._add_split(tb, "tableBorderBtn", "边框(&B)", "应用边框", ["所有框线"])
-        self._add_drop(tb, "底纹颜色", ["无填充颜色", "浅灰色"])
+        self._add_split(
+            tb,
+            "tableBorderBtn",
+            "边框(&B)",
+            "应用边框",
+            [
+                "所有框线",
+                ("tbl_border_outside", "外侧框线"),
+                ("tbl_border_inside", "内部框线"),
+                ("tbl_border_top", "上框线"),
+                ("tbl_border_bottom", "下框线"),
+                ("tbl_border_left", "左框线"),
+                ("tbl_border_right", "右框线"),
+                ("tbl_border_none", "无框线"),
+            ],
+        )
+        self._add_drop(tb, "底纹颜色", [(aid, label) for aid, label in TBL_SHADE_ITEMS])
 
         tb.add_office_separator()
 
@@ -830,10 +845,10 @@ class QuireToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(tb, "线型", ["0.75 磅"], aid="draw_line_style")
-        self._add_drop(tb, "虚线线型", ["短划线"], aid="draw_dash_style")
-        self._add_drop(tb, "箭头样式", ["箭头样式 1"], aid="draw_arrow_style")
-        self._add_drop(tb, "阴影样式", ["阴影样式 1"], aid="draw_shadow_style")
+        self._add_drop(tb, "线型", list(DRAW_WEIGHT_ITEMS), aid="draw_line_style")
+        self._add_drop(tb, "虚线线型", list(DRAW_DASH_ITEMS), aid="draw_dash_style")
+        self._add_drop(tb, "箭头样式", list(DRAW_ARROW_ITEMS), aid="draw_arrow_style")
+        self._add_drop(tb, "阴影样式", list(DRAW_SHADOW_ITEMS), aid="draw_shadow_style")
 
         return tb
 
@@ -888,7 +903,12 @@ class QuireToolBarCluster:
 
         self._add(tb, "picCrop", "裁剪(&R)", "激活裁剪控制柄", checkable=True)
         self._add(tb, "picRotate", "向左旋转 90°(&T)", "向左旋转 90 度")
-        self._add_drop(tb, "线条样式", ["0.75 磅"], aid="pic_line_style")
+        self._add_drop(
+            tb,
+            "线条样式",
+            [(a.replace("draw_", "pic_", 1), label) for a, label in DRAW_WEIGHT_ITEMS],
+            aid="pic_line_style",
+        )
 
         tb.add_office_separator()
 
@@ -929,6 +949,56 @@ def build_quire_toolbars(
     cluster = QuireToolBarCluster(window, action_registry)
     return cluster.build_all()
 
+
+# Drop-down menu items (action id, zh-CN label) for the Tables, Drawing and Picture
+# toolbars (#581, Q37/Q38). Handlers live in quire_commands.
+TBL_SHADE_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("tbl_shade_none", "无填充颜色"),
+    ("tbl_shade_gray", "浅灰色"),
+    ("tbl_shade_gray25", "灰色-25%"),
+    ("tbl_shade_gray50", "灰色-50%"),
+    ("tbl_shade_yellow", "黄色"),
+    ("tbl_shade_lightyellow", "浅黄"),
+    ("tbl_shade_blue", "浅蓝色"),
+    ("tbl_shade_turquoise", "浅青绿"),
+    ("tbl_shade_green", "浅绿"),
+    ("tbl_shade_tan", "茶色"),
+    ("tbl_shade_rose", "玫瑰红"),
+    ("tbl_shade_lavender", "淡紫"),
+)
+DRAW_WEIGHT_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("draw_weight_025", "0.25 磅"),
+    ("draw_weight_05", "0.5 磅"),
+    ("draw_weight_075", "0.75 磅"),
+    ("draw_weight_10", "1 磅"),
+    ("draw_weight_15", "1.5 磅"),
+    ("draw_weight_225", "2.25 磅"),
+    ("draw_weight_30", "3 磅"),
+    ("draw_weight_45", "4.5 磅"),
+    ("draw_weight_60", "6 磅"),
+)
+DRAW_DASH_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("draw_dash_solid", "实线"),
+    ("draw_dash_dot", "圆点"),
+    ("draw_dash_sysdot", "方点"),
+    ("draw_dash_dash", "短划线"),
+    ("draw_dash_dashdot", "划线-点"),
+    ("draw_dash_lgdash", "长划线"),
+    ("draw_dash_lgdashdot", "长划线-点"),
+    ("draw_dash_lgdashdotdot", "长划线-点-点"),
+)
+DRAW_ARROW_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("draw_arrow_none", "无箭头"),
+    ("draw_arrow_1", "箭头样式 1"),
+    ("draw_arrow_head", "起点箭头"),
+    ("draw_arrow_both", "双向箭头"),
+    ("draw_arrow_oval", "圆形箭头"),
+    ("draw_arrow_stealth", "燕尾箭头"),
+)
+DRAW_SHADOW_ITEMS: Final[tuple[tuple[str, str], ...]] = (
+    ("draw_shadow_none", "无阴影"),
+    ("draw_shadow_1", "阴影样式 1"),
+)
 
 # Toolbar combo items: (data, zh-CN source). Handlers read the data, so they keep
 # working after a language switch retranslates the visible text (#580, Q54).
