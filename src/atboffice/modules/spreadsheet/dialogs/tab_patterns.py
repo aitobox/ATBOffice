@@ -197,6 +197,7 @@ class PatternsTab(QWidget):
     ) -> None:
         super().__init__(parent)
         self._bg_color = bg_color
+        self.fill_cleared = False  # "No Color" was chosen: clear fill and pattern
         self._pattern = pattern
         self._pattern_color = pattern_color or "#000000"
 
@@ -256,14 +257,19 @@ class PatternsTab(QWidget):
 
     def _on_no_color_clicked(self) -> None:
         self._bg_color = None
+        self._pattern = None
+        self.fill_cleared = True
         self.update_sample()
 
     def set_bg_color(self, color_hex: str | None) -> None:
         self._bg_color = color_hex
+        self.fill_cleared = color_hex is None
         self.update_sample()
 
     def set_pattern(self, pattern_name: str | None) -> None:
         self._pattern = pattern_name
+        if pattern_name:
+            self.fill_cleared = False
         self.update_sample()
 
     def set_pattern_color(self, color_hex: str | None) -> None:

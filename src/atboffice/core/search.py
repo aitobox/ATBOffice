@@ -49,6 +49,10 @@ class SearchOptions:
     whole_word: bool = False
     use_regex: bool = False
     direction: str = "down"  # "down" (forward) or "up" (backward)
+    # Spreadsheet-only (Excel's Find options); other adapters ignore them.
+    look_in: str = "formulas"  # "formulas", "values" or "comments"
+    whole_cell: bool = False  # Match entire cell contents
+    within: str = "sheet"  # "sheet" or "workbook"
 
     def compile_regex(self) -> re.Pattern:
         """Compile options into a compiled regular expression pattern."""
@@ -353,29 +357,92 @@ class SpreadsheetSearchAdapter(SearchAdapter):
             return self.edit_runner(mutate, action)
         return mutate()
 
+    def _sheets(self, options: SearchOptions) -> list[tuple[int | None, SheetDataModel]]:
+        """Sheets searched: the active one, or every sheet of the workbook."""
+        workbook = getattr(self.spreadsheet_view, "workbook", None)
+        if options.within == "workbook" and workbook is not None:
+            return list(enumerate(workbook.sheets))
+        return [(None, self.model)]
+
+    @staticmethod
+    def _cell_text(sheet: SheetDataModel, r: int, c: int, look_in: str) -> str | None:
+        """The text Find looks at in a cell: formula, displayed value or comment."""
+        if look_in == "comments":
+            comment = sheet.get_comment(r, c)
+            return comment.text if comment is not None else None
+        cell = sheet.get_cell(r, c)
+        if cell is None:
+            return None
+        if look_in == "values":
+            return sheet.get_formatted_text(r, c) or None
+        if cell.formula:
+            return "=" + cell.formula
+        val = cell.value
+        if val is None or val == "":
+            return None
+        if isinstance(val, bool):
+            return "TRUE" if val else "FALSE"
+        if isinstance(val, float) and val.is_integer():
+            return str(int(val))
+        return str(val)
+
+    @staticmethod
+    def _text_matches(pattern: re.Pattern, text: str, whole_cell: bool) -> list[re.Match[str]]:
+        if whole_cell:
+            m = pattern.fullmatch(text)
+            return [m] if m is not None else []
+        return list(pattern.finditer(text))
+
+    @staticmethod
+    def _is_protected(sheet: SheetDataModel, r: int, c: int) -> bool:
+        """True when worksheet protection forbids editing cell (r, c)."""
+        if getattr(sheet, "protected", False):
+            return True
+        protection = getattr(sheet, "protection", None)
+        if not protection or not protection.get("enabled", False):
+            return False
+        cell = sheet.get_cell(r, c)
+        return cell is None or bool(getattr(cell, "locked", True))
+
+    @staticmethod
+    def _store_text(sheet: SheetDataModel, r: int, c: int, text: str, look_in: str) -> None:
+        """Write replaced text back: comment, formula, or a typed constant."""
+        if look_in == "comments":
+            comment = sheet.get_comment(r, c)
+            if comment is not None:
+                comment.text = text
+            return
+        cell = sheet.ensure_cell(r, c)
+        cell.spill_origin = None
+        if text.startswith("=") and len(text) > 1:
+            cell.formula = text[1:]
+            return
+        cell.formula = None
+        cell.cached_value = None
+        cell.value = _typed_value(text)
+        sheet.dirty = True
+
     def find_all(self, options: SearchOptions) -> list[SearchMatch]:
         if not options.text:
             return []
         pattern = options.compile_regex()
         matches: list[SearchMatch] = []
-
-        # Sort coordinates in row-major order: (row, col)
-        model = self.model
-        coords = sorted(model.cells.keys())
-        for r, c in coords:
-            val = model.get_cell_value(r, c)
-            if val is None or val == "":
-                continue
-            text_val = str(val)
-            for m in pattern.finditer(text_val):
-                matches.append(
-                    SearchMatch(
-                        target_id=(r, c),
-                        start=m.start(),
-                        end=m.end(),
-                        matched_text=m.group(0),
+        for index, sheet in self._sheets(options):
+            keys = sheet.comments if options.look_in == "comments" else sheet.cells
+            for r, c in sorted(keys):  # row-major order
+                text_val = self._cell_text(sheet, r, c, options.look_in)
+                if not text_val:
+                    continue
+                target = (r, c) if index is None else (index, r, c)
+                for m in self._text_matches(pattern, text_val, options.whole_cell):
+                    matches.append(
+                        SearchMatch(
+                            target_id=target,
+                            start=m.start(),
+                            end=m.end(),
+                            matched_text=m.group(0),
+                        )
                     )
-                )
         return matches
 
     def find_next(
@@ -400,8 +467,21 @@ class SpreadsheetSearchAdapter(SearchAdapter):
                     return m
             return matches[-1]
 
+    def _activate_sheet(self, index: int) -> None:
+        view = self.spreadsheet_view
+        workbook = getattr(view, "workbook", None)
+        if workbook is not None and workbook.active_sheet_index != index:
+            view.set_active_sheet_index(index)
+
+    def _split_target(self, target: tuple[int, ...]) -> tuple[int, int]:
+        """(r, c) of a match target, activating its sheet for workbook matches."""
+        if len(target) == 3:
+            self._activate_sheet(target[0])
+            return target[1], target[2]
+        return target[0], target[1]
+
     def focus_match(self, match: SearchMatch) -> None:
-        r, c = match.target_id
+        r, c = self._split_target(match.target_id)
         if self.selection is not None:
             self.selection.select_cell(r, c)
 
@@ -411,21 +491,25 @@ class SpreadsheetSearchAdapter(SearchAdapter):
                 self.spreadsheet_view.grid.viewport().update()
 
     def replace_one(self, options: SearchOptions, match: SearchMatch) -> SearchMatch | None:
-        r, c = match.target_id
+        r, c = self._split_target(match.target_id)
         model = self.model
-        val = model.get_cell_value(r, c)
-        if val is None:
+        look_in = "comments" if options.look_in == "comments" else "formulas"
+        old = self._cell_text(model, r, c, look_in)
+        if old is None:
             return None
-
-        new_val, count = options.replace_in(str(val), start=match.start)
+        new_val, count = old, 0
+        if not self._is_protected(model, r, c):
+            pattern = options.compile_regex()
+            if options.whole_cell:
+                m = pattern.fullmatch(old)
+                if m is not None:
+                    new_val, count = options.expand(m), 1
+            else:
+                new_val, count = options.replace_in(old, start=match.start)
         if count > 0:
+            self._run_edit(lambda: self._store_text(model, r, c, new_val, look_in), "replace")
 
-            def mutate() -> None:
-                model.set_cell_value(r, c, new_val)
-
-            self._run_edit(mutate, "replace")
-
-        rep_len = len(new_val) - len(str(val)) + (match.end - match.start)
+        rep_len = len(new_val) - len(old) + (match.end - match.start)
         anchor = match.start + rep_len - 1 if options.direction == "down" else match.start
         moved = SearchMatch(match.target_id, anchor, match.start + rep_len, match.matched_text)
         nxt = self.find_next(options, start_from=moved if count else match)
@@ -434,31 +518,63 @@ class SpreadsheetSearchAdapter(SearchAdapter):
         return nxt
 
     def replace_all(self, options: SearchOptions) -> int:
-        model = self.model
-        updates: dict[tuple[int, int], str] = {}
+        """Replace every match; returns the number of replacements actually made.
+
+        Formula cells have their formula edited; protected cells are skipped.
+        Across a workbook each changed sheet is its own undo step.
+        """
+        look_in = "comments" if options.look_in == "comments" else "formulas"
+        pattern = options.compile_regex()
+        workbook = getattr(self.spreadsheet_view, "workbook", None)
+        start_index = workbook.active_sheet_index if workbook is not None else None
         total_count = 0
-        for r, c in sorted(model.cells.keys()):
-            val = model.get_cell_value(r, c)
-            if val is None or val == "":
+        for index, sheet in self._sheets(options):
+            keys = sheet.comments if look_in == "comments" else sheet.cells
+            updates: dict[tuple[int, int], str] = {}
+            for r, c in sorted(keys):
+                old = self._cell_text(sheet, r, c, look_in)
+                if not old or self._is_protected(sheet, r, c):
+                    continue
+                if options.whole_cell:
+                    m = pattern.fullmatch(old)
+                    new_val, n = (options.expand(m), 1) if m is not None else (old, 0)
+                else:
+                    new_val, n = pattern.subn(options.expand, old)
+                if n > 0:
+                    updates[(r, c)] = new_val
+                    total_count += n
+            if not updates:
                 continue
-            new_val, n = options.replace_in(str(val))
-            if n > 0:
-                updates[(r, c)] = new_val
-                total_count += n
+            if index is not None:
+                self._activate_sheet(index)
 
-        if updates:
-
-            def mutate() -> None:
+            def mutate(sheet: SheetDataModel = sheet, updates: dict = updates) -> None:
                 for (r, c), new_val in updates.items():
-                    model.set_cell_value(r, c, new_val)
+                    self._store_text(sheet, r, c, new_val, look_in)
 
             self._run_edit(mutate, "replace_all")
+        if start_index is not None and options.within == "workbook":
+            self._activate_sheet(start_index)
 
         if self.spreadsheet_view is not None:
             if hasattr(self.spreadsheet_view, "grid"):
                 self.spreadsheet_view.grid.viewport().update()
 
         return total_count
+
+
+def _typed_value(text: str) -> Any:
+    """Value of replacement text as if typed: numbers and TRUE/FALSE keep their type."""
+    stripped = text.strip()
+    if stripped.upper() in ("TRUE", "FALSE"):
+        return stripped.upper() == "TRUE"
+    if re.fullmatch(r"[+-]?\d+", stripped):
+        return int(stripped)
+    try:
+        number = float(stripped)
+    except ValueError:
+        return text
+    return number if stripped.lower() not in ("nan", "inf", "-inf", "infinity") else text
 
 
 class SearchController(QObject):

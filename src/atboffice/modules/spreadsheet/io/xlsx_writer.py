@@ -14,12 +14,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
     solver_params_to_defined_names,
 )
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
+from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
@@ -106,6 +108,43 @@ REL_PIVOT_CACHE = (
 
 RE_UNSAFE_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 BUILTIN_CODE_TO_ID: dict[str, int] = {v: k for k, v in BUILTIN_NUMFMTS.items()}
+
+
+# Error values Excel accepts in <c t="e">; anything else makes it repair the file.
+XLSX_ERROR_CODES = frozenset(
+    {
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#NUM!",
+        "#N/A",
+        "#GETTING_DATA",
+        "#SPILL!",
+        "#CALC!",
+    }
+)
+# Ledger-only errors and the standard code saved in their place. Excel reports
+# a circular reference that cannot converge as #NUM!.
+_ERROR_ON_SAVE = {"#CYCLE!": "#NUM!"}
+
+
+def _xlsx_error_code(value: Any, *, result: bool = True) -> str | None:
+    """The standard error code to save for ``value``, or None if it is not an error.
+
+    ``result`` is True for a formula result; typed text such as "#CYCLE!" is
+    an error only if it is already a standard code.
+    """
+    if isinstance(value, ExcelError):
+        code = value.code
+    elif isinstance(value, str):
+        code = value
+    else:
+        return None
+    if result or isinstance(value, ExcelError):
+        code = _ERROR_ON_SAVE.get(code, code)
+    return code if code in XLSX_ERROR_CODES else None
 
 
 def _xml_escape(s: str) -> str:
@@ -329,6 +368,7 @@ def _freeze(value: Any) -> Any:
 
 
 _SIGNATURE_FIELDS = (
+    "quote_prefix",
     "format_code",
     "bold",
     "italic",
@@ -749,7 +789,8 @@ class StyleManager:
             or (cell.text_direction and cell.text_direction != "context")
         )
 
-        if not (has_font or has_fill or has_border or has_num_fmt or has_align):
+        quote = bool(getattr(cell, "quote_prefix", False))
+        if not (has_font or has_fill or has_border or has_num_fmt or has_align or quote):
             return 0
 
         font_id = (
@@ -806,7 +847,7 @@ class StyleManager:
                 ro_val,
             )
 
-        xf_key = (font_id, fill_id, border_id, num_fmt_id, align_key)
+        xf_key = (font_id, fill_id, border_id, num_fmt_id, align_key, quote)
         if xf_key in self.cell_xf_map:
             return self.cell_xf_map[xf_key]
 
@@ -818,6 +859,7 @@ class StyleManager:
                 "fillId": fill_id,
                 "borderId": border_id,
                 "align": align_key,
+                "quotePrefix": quote,
             }
         )
         self.cell_xf_map[xf_key] = idx
@@ -861,6 +903,8 @@ class StyleManager:
             attrs.append('applyFill="1"')
         if xf["borderId"] != 0:
             attrs.append('applyBorder="1"')
+        if xf.get("quotePrefix"):
+            attrs.append('quotePrefix="1"')
 
         align_attrs = []
         if xf["align"]:
@@ -1055,13 +1099,12 @@ def _serialize_sheet_data(
                         v_xml = f"<v>{1 if cell.value else 0}</v>"
                     elif isinstance(cell.value, (int, float)):
                         v_xml = f"<v>{cell.value}</v>"
+                    elif (err := _xlsx_error_code(cell.value)) is not None:
+                        t_attr = ' t="e"'
+                        v_xml = f"<v>{_xml_escape(err)}</v>"
                     elif isinstance(cell.value, str):
-                        if cell.value.startswith("#"):
-                            t_attr = ' t="e"'
-                            v_xml = f"<v>{cell.value}</v>"
-                        else:
-                            t_attr = ' t="str"'
-                            v_xml = f"<v>{_xml_escape(cell.value)}</v>"
+                        t_attr = ' t="str"'
+                        v_xml = f"<v>{_xml_escape(cell.value)}</v>"
                 parts.append(f'<c r="{c_ref}"{s_attr}{t_attr}>{f_xml}{v_xml}</c>')
             else:
                 if cell.value is None:
@@ -1073,20 +1116,11 @@ def _serialize_sheet_data(
                     )
                 elif isinstance(cell.value, (int, float)):
                     parts.append(f'<c r="{c_ref}"{s_attr}><v>{cell.value}</v></c>')
+                elif (err := _xlsx_error_code(cell.value, result=False)) is not None:
+                    parts.append(f'<c r="{c_ref}"{s_attr} t="e"><v>{_xml_escape(err)}</v></c>')
                 elif isinstance(cell.value, str):
-                    if cell.value.startswith("#") and cell.value in (
-                        "#NULL!",
-                        "#DIV/0!",
-                        "#VALUE!",
-                        "#REF!",
-                        "#NAME?",
-                        "#NUM!",
-                        "#N/A",
-                    ):
-                        parts.append(f'<c r="{c_ref}"{s_attr} t="e"><v>{cell.value}</v></c>')
-                    else:
-                        sst_id = sst_manager.add(cell.value, cell.rich_runs)
-                        parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
+                    sst_id = sst_manager.add(cell.value, cell.rich_runs)
+                    parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
                 else:
                     sst_id = sst_manager.add(str(cell.value), cell.rich_runs)
                     parts.append(f'<c r="{c_ref}"{s_attr} t="s"><v>{sst_id}</v></c>')
@@ -1649,6 +1683,10 @@ def _tab_color_xml(sheet: Any) -> str:
 
 def _sheet_pr_xml(sheet: Any) -> str:
     inner = _tab_color_xml(sheet)
+    outline_pr = (getattr(sheet, "extra", {}) or {}).get("outline_pr")
+    if outline_pr:  # schema order: tabColor, outlinePr, pageSetUpPr
+        attrs = " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in outline_pr.items())
+        inner += f"<outlinePr {attrs}/>"
     if _page_setup(sheet).fit_to:
         inner += '<pageSetUpPr fitToPage="1"/>'
     return f"<sheetPr>{inner}</sheetPr>" if inner else ""
@@ -2401,11 +2439,11 @@ def _serialize_workbook(workbook: WorkbookModel, entries: list[_SheetEntry]) -> 
             )
             parts.append(dn_str)
 
+    parts.append(_calc_pr_xml(workbook))  # schema order: calcPr before pivotCaches
     pc_xml = _pivot_caches_xml(workbook)
     if pc_xml:
         parts.append(pc_xml)
 
-    parts.append('<calcPr calcId="124519" fullCalcOnLoad="1"/>')
     parts.append("</workbook>")
     return "".join(parts).encode("utf-8")
 
@@ -2443,6 +2481,16 @@ _WORKBOOK_ELEM_ORDER = [
     "webPublishObjects",
     "extLst",
 ]
+
+
+def _calc_pr_xml(workbook: WorkbookModel) -> str:
+    """``<calcPr>`` from the workbook's calculation settings (manual mode, iteration).
+
+    Values cached in the cells are current, so ``fullCalcOnLoad`` is written only
+    when the workbook asks for it.
+    """
+    attrs = dict(workbook.extra.get("calc_pr") or {"calcId": "191029"})
+    return "<calcPr " + " ".join(f'{k}="{_xml_escape(str(v))}"' for k, v in attrs.items()) + "/>"
 
 
 def _patch_workbook_xml(
@@ -2537,6 +2585,17 @@ def _patch_workbook_xml(
         dn_el = LET.Element(q("definedNames"))
         _merge_solver_into_defined_names_el(dn_el, solver_entries, ns)
         insert_in_order(root, dn_el, _WORKBOOK_ORDER)
+        changed = True
+
+    calc_pr = workbook.extra.get("calc_pr")
+    if calc_pr is not None and calc_pr != workbook.extra.get("calc_pr_loaded"):
+        old_calc = find_local(root, "calcPr")
+        if old_calc is not None:
+            root.remove(old_calc)
+        calc_el = LET.Element(q("calcPr"))
+        for k, v in calc_pr.items():
+            calc_el.set(k, str(v))
+        insert_in_order(root, calc_el, _WORKBOOK_ORDER)
         changed = True
 
     if workbook.extra.get("pivots"):
@@ -2910,6 +2969,7 @@ def write_xlsx(
     from atboffice.modules.spreadsheet.models.defined_names import sync_print_names
 
     sync_print_names(workbook)  # Page Setup print area / titles -> _xlnm.* names
+    sync_ledger_pivots(workbook)  # PivotTables built in Ledger get OOXML parts
     source_pkg: SourcePackage | None = None
     if source_opc is not None:
         if isinstance(source_opc, SourcePackage):

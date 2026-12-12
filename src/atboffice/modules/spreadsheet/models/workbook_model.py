@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal, SignalInstance
@@ -61,6 +61,10 @@ class WorkbookModel(QObject):
         self.theme_major_font: str = "Cambria"
         self.theme_minor_font: str = "Calibri"
         self.indexed_palette: list[str] | None = None
+        # Dependency graph of the last full recalculation and the sheets it saw,
+        # reused by recalculate_cells while the sheet list and names are unchanged.
+        self._graph: Any = None
+        self._graph_sheets: list[tuple[int, str]] = []
 
         if sheets:
             for s in sheets:
@@ -81,6 +85,9 @@ class WorkbookModel(QObject):
         for key, value in self.__dict__.items():
             if isinstance(value, SignalInstance):
                 continue  # PySide caches bound signals here; the clone has its own.
+            if key == "_graph":
+                clone._graph = None
+                continue
             clone.__dict__[key] = copy.deepcopy(value, memo)
         return clone
 
@@ -255,8 +262,29 @@ class WorkbookModel(QObject):
 
         graph = DependencyGraph()
         result = graph.recalculate(self)
+        self._graph = graph
+        self._graph_sheets = self._sheet_signature()
         # Charts drawn from cell ranges follow the new values.
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
 
         sync_range_charts(self)
         return result
+
+    def recalculate_cells(self, sheet_name: str, cells: Iterable[tuple[int, int]]) -> Any:
+        """Recalculate after editing ``cells`` of one sheet: only their dependents.
+
+        Falls back to a full recalculation when no graph has been built yet.
+        Structural changes (rows, columns, sheets) must call :meth:`recalculate`.
+        """
+        if self._graph is None or self._graph_sheets != self._sheet_signature():
+            return self.recalculate()
+        changes = [(sheet_name, r, c) for r, c in cells]
+        plan = self._graph.recalculate_cells(changes, self)
+        from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
+
+        sync_range_charts(self)
+        return plan
+
+    def _sheet_signature(self) -> list[tuple[int, str]]:
+        """Identity and name of every sheet: a change means the graph is stale."""
+        return [(id(sh), sh.name) for sh in self._sheets]

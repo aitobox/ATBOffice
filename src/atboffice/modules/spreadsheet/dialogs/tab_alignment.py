@@ -123,7 +123,7 @@ class AlignmentTab(QWidget):
         shrink_to_fit: bool = False,
         text_rotation: int = 0,
         text_direction: str = "context",
-        merged: bool = False,
+        merged: bool | None = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -172,7 +172,11 @@ class AlignmentTab(QWidget):
         self.check_shrink = QCheckBox(safe_tr("缩小字体填充(&K)"))
         self.check_shrink.setChecked(shrink_to_fit)
         self.check_merge = QCheckBox(safe_tr("合并单元格(&M)"))
-        self.check_merge.setChecked(merged)
+        if merged is None:  # some selected cells are merged, others are not
+            self.check_merge.setTristate(True)
+            self.check_merge.setCheckState(Qt.CheckState.PartiallyChecked)
+        else:
+            self.check_merge.setChecked(merged)
         ctrl_layout.addWidget(self.check_wrap)
         ctrl_layout.addWidget(self.check_shrink)
         ctrl_layout.addWidget(self.check_merge)

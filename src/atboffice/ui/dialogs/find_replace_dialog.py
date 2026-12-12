@@ -10,6 +10,7 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
+    QComboBox,
     QDialog,
     QGridLayout,
     QGroupBox,
@@ -59,9 +60,13 @@ class FindReplaceDialog(QDialog):
         main_layout.setContentsMargins(10, 10, 10, 10)
         main_layout.setSpacing(10)
 
-        # Left: Tab widget for Find and Replace
+        # Left: Tab widget for Find and Replace, then the spreadsheet options
+        left = QVBoxLayout()
         self.tab_widget = QTabWidget(self)
-        main_layout.addWidget(self.tab_widget, 1)
+        left.addWidget(self.tab_widget, 1)
+        self._build_sheet_options()
+        left.addWidget(self.group_sheet_options)
+        main_layout.addLayout(left, 1)
 
         # Tab 1: Find Tab
         self.find_tab = QWidget()
@@ -104,6 +109,30 @@ class FindReplaceDialog(QDialog):
 
         # Tab switch listener to enable/disable replace buttons
         self.tab_widget.currentChanged.connect(self._on_tab_changed)
+
+    def _build_sheet_options(self) -> None:
+        """Excel's Within / Look in / Match entire cell options (Ledger only)."""
+        self.group_sheet_options = QGroupBox(self)
+        grid = QGridLayout(self.group_sheet_options)
+        self.lbl_within = QLabel(self.group_sheet_options)
+        self.within_combo = QComboBox(self.group_sheet_options)
+        self.within_combo.addItems(["", ""])
+        self.lbl_within.setBuddy(self.within_combo)
+        self.lbl_look_in = QLabel(self.group_sheet_options)
+        self.look_in_combo = QComboBox(self.group_sheet_options)
+        self.look_in_combo.addItems(["", "", ""])
+        self.lbl_look_in.setBuddy(self.look_in_combo)
+        self.whole_cell_checkbox = QCheckBox(self.group_sheet_options)
+        grid.addWidget(self.lbl_within, 0, 0)
+        grid.addWidget(self.within_combo, 0, 1)
+        grid.addWidget(self.whole_cell_checkbox, 0, 2)
+        grid.addWidget(self.lbl_look_in, 1, 0)
+        grid.addWidget(self.look_in_combo, 1, 1)
+        self.group_sheet_options.setVisible(False)
+
+    def set_sheet_options_visible(self, visible: bool) -> None:
+        """Show the spreadsheet search options (Within, Look in, Match entire cell)."""
+        self.group_sheet_options.setVisible(visible)
 
     def _build_find_tab(self) -> None:
         layout = QVBoxLayout(self.find_tab)
@@ -219,6 +248,7 @@ class FindReplaceDialog(QDialog):
         whole_word = self.whole_word_checkbox.isChecked()
         use_regex = self.regex_checkbox.isChecked()
         direction = "up" if self.radio_up.isChecked() else "down"
+        sheet_opts = not self.group_sheet_options.isHidden()
 
         return SearchOptions(
             text=text,
@@ -227,6 +257,11 @@ class FindReplaceDialog(QDialog):
             whole_word=whole_word,
             use_regex=use_regex,
             direction=direction,
+            look_in=("formulas", "values", "comments")[max(0, self.look_in_combo.currentIndex())]
+            if sheet_opts
+            else "formulas",
+            whole_cell=sheet_opts and self.whole_cell_checkbox.isChecked(),
+            within="workbook" if sheet_opts and self.within_combo.currentIndex() == 1 else "sheet",
         )
 
     def _do_find_next(self) -> None:
@@ -316,6 +351,17 @@ class FindReplaceDialog(QDialog):
         self.repl_case_checkbox.setText(safe_tr("区分大小写(&C)"))
         self.repl_whole_word_checkbox.setText(safe_tr("全字匹配(&W)"))
         self.repl_regex_checkbox.setText(safe_tr("正则表达式(&X)"))
+
+        # Spreadsheet options
+        self.group_sheet_options.setTitle(safe_tr("选项"))
+        self.lbl_within.setText(safe_tr("范围(&h)："))
+        self.within_combo.setItemText(0, safe_tr("工作表"))
+        self.within_combo.setItemText(1, safe_tr("工作簿"))
+        self.lbl_look_in.setText(safe_tr("查找范围(&L)："))
+        self.look_in_combo.setItemText(0, safe_tr("公式"))
+        self.look_in_combo.setItemText(1, safe_tr("值"))
+        self.look_in_combo.setItemText(2, safe_tr("批注"))
+        self.whole_cell_checkbox.setText(safe_tr("单元格内容完全匹配(&o)"))
 
         # Buttons
         self.btn_find_next.setText(safe_tr("查找下一个(&F)"))

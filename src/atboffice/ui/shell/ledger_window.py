@@ -436,6 +436,7 @@ class LedgerWindow(
             self._find_replace_dialog = FindReplaceDialog(
                 controller=self.search_controller, parent=self
             )
+            self._find_replace_dialog.set_sheet_options_visible(True)
         return self._find_replace_dialog
 
     def open_find_dialog(self) -> None:
@@ -582,10 +583,14 @@ class LedgerWindow(
             write_xlsx(workbook, path)
             return True
         if ext in {".csv", ".tsv"}:
+            from atboffice.core.settings import get_app_settings
             from atboffice.modules.spreadsheet.io.csv_io import write_csv
 
             delimiter = "\t" if ext == ".tsv" else ","
-            write_csv(self.spreadsheet_view.model, path, delimiter=delimiter)
+            # UTF-8 with BOM keeps Chinese readable in Excel; default on Windows.
+            bom = get_app_settings().get_value("ledger/csv_utf8_bom", None)
+            bom = None if bom in (None, "") else str(bom).lower() in ("1", "true")
+            write_csv(self.spreadsheet_view.model, path, delimiter=delimiter, bom=bom)
             return True
         if ext in {".xml", ".xmlss"}:
             from atboffice.modules.spreadsheet.io.xmlss_io import write_xmlss
@@ -1078,7 +1083,9 @@ class LedgerWindow(
             return False
         if dlg.setup == before:
             return False
-        set_print_setup(sheet, dlg.setup)
+        self.spreadsheet_view.grid.structural_edit(
+            "page_setup", lambda _wb: set_print_setup(sheet, dlg.setup), cells=False
+        )
         self.set_modified(True)
         self.spreadsheet_view.grid.viewport().update()
         return True

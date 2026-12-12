@@ -50,6 +50,13 @@ _SHEET_ATTRS = (
     "invalid_circles",
 )
 _OUTLINE_KEYS = ("outline_rows", "outline_cols")
+# Attributes that hold cell content; a light capture (``cells=False``) skips them.
+_CELL_ATTRS = frozenset(
+    {"cells", "merges", "comments", "links", "conditional_formats", "data_validations", "tables"}
+)
+# Sheet-level settings that commands such as Page Setup or Freeze Panes change.
+_STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
+_STATE_EXTRA_KEYS = ("print_setup",)
 
 
 class StructureError(ValueError):
@@ -59,14 +66,27 @@ class StructureError(ValueError):
 # --------------------------------------------------------------------- snapshot
 
 
-def capture(workbook: Any, sheets: list[Any] | None = None) -> dict[str, Any]:
-    """Deep copy of everything a structural edit or sheet rename can change."""
+def capture(
+    workbook: Any, sheets: list[Any] | None = None, *, cells: bool = True
+) -> dict[str, Any]:
+    """Deep copy of everything a structural edit or sheet rename can change.
+
+    With ``cells=False`` cell content is left out: enough for commands that
+    change only sheet settings, outlines, filters, drawings or the sheet list.
+    """
     if sheets is None:
         sheets = list(getattr(workbook, "sheets", None) or [])
     snap: dict[str, Any] = {"sheets": []}
+    if workbook is not None and hasattr(workbook, "sheets"):
+        snap["sheet_list"] = list(workbook.sheets)
     for sh in sheets:
         geo = sh.geometry
-        state = {a: copy.deepcopy(getattr(sh, a)) for a in _SHEET_ATTRS if hasattr(sh, a)}
+        attrs = [a for a in _SHEET_ATTRS if cells or a not in _CELL_ATTRS]
+        attrs += list(_STATE_ATTRS)
+        state = {a: copy.deepcopy(getattr(sh, a)) for a in attrs if hasattr(sh, a)}
+        state["extra_state"] = {
+            k: copy.deepcopy(sh.extra[k]) for k in _STATE_EXTRA_KEYS if k in sh.extra
+        }
         state["name"] = sh.name
         state["geometry"] = (
             dict(geo.custom_row_heights),
@@ -84,10 +104,17 @@ def capture(workbook: Any, sheets: list[Any] | None = None) -> dict[str, Any]:
 
 def restore(workbook: Any, snap: dict[str, Any]) -> None:
     """Put the sheets back to a :func:`capture` (the snapshot stays reusable)."""
+    if workbook is not None and "sheet_list" in snap:
+        _restore_sheet_list(workbook, snap["sheet_list"])
     for sh, state in snap["sheets"]:
-        for a in _SHEET_ATTRS:
+        for a in (*_SHEET_ATTRS, *_STATE_ATTRS):
             if a in state:
                 setattr(sh, a, copy.deepcopy(state[a]))
+        for k in _STATE_EXTRA_KEYS:
+            if k in state.get("extra_state", {}):
+                sh.extra[k] = copy.deepcopy(state["extra_state"][k])
+            elif "extra_state" in state:
+                sh.extra.pop(k, None)
         if sh.name != state["name"]:
             old_name, sh.name = sh.name, state["name"]
             signal = getattr(workbook, "sheet_renamed", None)
@@ -110,6 +137,16 @@ def restore(workbook: Any, snap: dict[str, Any]) -> None:
             workbook.extra.pop("defined_names", None)
         else:
             workbook.extra["defined_names"] = snap["defined_names"]
+
+
+def _restore_sheet_list(workbook: Any, sheets: list[Any]) -> None:
+    """Remove sheets added since the capture and put back the ones removed."""
+    for sh in list(workbook.sheets):
+        if sh not in sheets and len(workbook.sheets) > 1:
+            workbook.remove_sheet(workbook.sheet_index(sh))
+    for index, sh in enumerate(sheets):
+        if sh not in workbook.sheets:
+            workbook.add_sheet(name=sh.name, index=index, sheet=sh)
 
 
 # ------------------------------------------------------------------ primitives

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -339,13 +340,15 @@ def export_csv(
     quote: str = '"',
     encoding: str = "utf-8",
 ) -> str:
-    """Export non-empty SheetDataModel cells to delimited CSV / TSV text."""
+    """Export the sheet from A1 to the last used cell as delimited CSV / TSV text.
+
+    Like Excel, leading empty rows and columns are kept, so data in C3 reopens in C3.
+    """
     if not model.cells:
         return ""
 
-    min_r = min(r for r, _ in model.cells.keys())
+    min_r = min_c = 0
     max_r = max(r for r, _ in model.cells.keys())
-    min_c = min(c for _, c in model.cells.keys())
     max_c = max(c for _, c in model.cells.keys())
 
     lines: list[str] = []
@@ -381,12 +384,22 @@ def write_csv(
     delimiter: str = ",",
     quote: str = '"',
     encoding: str = "utf-8",
+    bom: bool | None = None,
 ) -> None:
-    """Convenience helper to export SheetDataModel to a CSV/TSV file."""
+    """Export SheetDataModel to a CSV/TSV file.
+
+    ``bom`` writes a UTF-8 byte-order mark so Excel reads non-ASCII text (such as
+    Chinese) correctly; None means "on Windows only", where Excel needs it.
+    """
     content = export_csv(model, delimiter=delimiter, quote=quote, encoding=encoding)
+    if bom is None:
+        bom = sys.platform == "win32"
+    if bom and encoding.lower().replace("_", "-") in ("utf-8", "utf8"):
+        encoding = "utf-8-sig"
     p = Path(path).resolve()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content, encoding=encoding)
+    with open(p, "w", encoding=encoding, newline="") as fh:
+        fh.write(content)
 
 
 def read_csv(

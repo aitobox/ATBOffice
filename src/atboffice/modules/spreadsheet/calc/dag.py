@@ -175,6 +175,19 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
     return out
 
 
+def _keeps_cached(cell: Any, result: Any) -> bool:
+    """Whether an error ``result`` should keep showing the value cached from the file.
+
+    Only for what Ledger cannot evaluate itself: external workbook links and
+    functions it does not know (#NAME?). Any other error is real and shown.
+    """
+    from atboffice.modules.spreadsheet.calc.errors import NAME, to_error
+
+    if getattr(cell, "cached_value", None) is None:
+        return False
+    return "[" in (cell.formula or "") or to_error(result) == NAME
+
+
 class DependencyGraph:
     """Directed Acyclic Graph (DAG) maintaining formula cell dependencies.
 
@@ -614,28 +627,19 @@ class DependencyGraph:
                     ctx.current_col = addr.c
                     try:
                         res = evaluate(cell.formula, ctx)
-                        is_err = is_error(res) or (
-                            isinstance(res, str)
-                            and res.startswith("#")
-                            and (res.endswith("!") or res.endswith("?"))
-                        )
-                        if is_err and getattr(cell, "cached_value", None) is not None:
-                            cell.value = cell.cached_value
-                        else:
-                            cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
-                            spill_moved = spill_moved or moved
                     except Exception:
-                        logger.debug(
+                        logger.exception(
                             "Formula at %s!(%d,%d) raised; showing #VALUE!",
                             addr.sheet,
                             addr.r,
                             addr.c,
-                            exc_info=True,
                         )
-                        if getattr(cell, "cached_value", None) is not None:
-                            cell.value = cell.cached_value
-                        else:
-                            cell.value = VALUE
+                        res = VALUE
+                    if is_error(res) and _keeps_cached(cell, res):
+                        cell.value = cell.cached_value
+                    else:
+                        cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
+                        spill_moved = spill_moved or moved
 
         return spill_moved
 
@@ -648,71 +652,47 @@ class DependencyGraph:
         ctx: Any | None = None,
     ) -> RecalcPlan:
         """Invalidate and recalculate downstream dependents when cell (sheet, r, c) changes."""
+        return self.recalculate_cells([(sheet, r, c)], workbook, ctx)
+
+    def recalculate_cells(
+        self,
+        changes: list[tuple[str, int, int]],
+        workbook: Any,
+        ctx: Any | None = None,
+    ) -> RecalcPlan:
+        """Re-register the changed cells' formulas and recalculate only their dependents."""
         from atboffice.modules.spreadsheet.calc.context import EvalContext
-        from atboffice.modules.spreadsheet.calc.errors import CYCLE, VALUE, is_error
-        from atboffice.modules.spreadsheet.calc.evaluator import evaluate
+        from atboffice.modules.spreadsheet.calc.errors import CYCLE
+        from atboffice.modules.spreadsheet.calc.grid_spill import apply_spill
 
         if ctx is None:
             ctx = EvalContext(workbook=workbook)
         elif ctx.workbook is None:
             ctx.workbook = workbook
 
-        plan = self.get_recalc_plan([CellAddress(sheet, r, c)])
-
-        for addr in plan.cycle_report.circular_cells:
-            sh = (
-                workbook.get_sheet_by_name(addr.sheet)
-                if hasattr(workbook, "get_sheet_by_name")
-                else None
-            )
-            if sh is not None:
-                cell = sh.get_cell(addr.r, addr.c) if hasattr(sh, "get_cell") else None
-                if cell is not None:
-                    cell.value = CYCLE
-
-        from atboffice.modules.spreadsheet.calc.grid_spill import apply_spill
-
-        spill_moved = False
-        for addr in plan.eval_order:
-            if addr in plan.cycle_report.circular_cells:
+        for sheet, r, c in changes:
+            sh = workbook.get_sheet_by_name(sheet)
+            cell = sh.get_cell(r, c) if sh is not None else None
+            formula = getattr(cell, "formula", None)
+            if not formula:
+                self.remove_cell(sheet, r, c)
                 continue
-            sh = (
-                workbook.get_sheet_by_name(addr.sheet)
-                if hasattr(workbook, "get_sheet_by_name")
-                else None
-            )
-            if sh is not None:
-                cell = sh.get_cell(addr.r, addr.c) if hasattr(sh, "get_cell") else None
-                if cell is not None and getattr(cell, "formula", None):
-                    ctx.current_sheet = addr.sheet
-                    ctx.current_row = addr.r
-                    ctx.current_col = addr.c
-                    try:
-                        res = evaluate(cell.formula, ctx)
-                        is_err = is_error(res) or (
-                            isinstance(res, str)
-                            and res.startswith("#")
-                            and (res.endswith("!") or res.endswith("?"))
-                        )
-                        if is_err and getattr(cell, "cached_value", None) is not None:
-                            cell.value = cell.cached_value
-                        else:
-                            cell.value, moved = apply_spill(sh, addr.r, addr.c, res)
-                            spill_moved = spill_moved or moved
-                    except Exception:
-                        logger.debug(
-                            "Formula at %s!(%d,%d) raised; showing #VALUE!",
-                            addr.sheet,
-                            addr.r,
-                            addr.c,
-                            exc_info=True,
-                        )
-                        if getattr(cell, "cached_value", None) is not None:
-                            cell.value = cell.cached_value
-                        else:
-                            cell.value = VALUE
+            try:
+                self.set_cell_formula(sheet, r, c, formula)
+            except ParseError:
+                logger.warning("Unparseable formula at %s!(%d,%d): %r", sheet, r, c, formula)
+                self.remove_cell(sheet, r, c)
+                cell.value = "#VALUE!"
 
-        if spill_moved:
+        plan = self.get_recalc_plan(list(changes))
+        for addr in plan.cycle_report.circular_cells:
+            sh = workbook.get_sheet_by_name(addr.sheet)
+            cell = sh.get_cell(addr.r, addr.c) if sh is not None else None
+            if cell is not None:
+                cell.value = CYCLE
+
+        order = [a for a in plan.eval_order if a not in plan.cycle_report.circular_cells]
+        if self._evaluate_order(order, workbook, ctx, apply_spill):
             # Cells reading a spill area are not dependents of the anchor in the graph
             self.recalculate(workbook, ctx)
         return plan

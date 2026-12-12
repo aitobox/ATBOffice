@@ -176,13 +176,18 @@ class LedgerCommands:
         r, _c = self.view.selection.active_cell
         if r == 0:
             return
-        breaks = self.sheet.view_state.row_breaks
-        if r in breaks:
-            breaks.remove(r)
-        else:
-            breaks.append(r)
-            breaks.sort()
-        self.sheet.dirty = True
+        sheet = self.sheet
+
+        def mutate(_wb: object) -> None:
+            breaks = sheet.view_state.row_breaks
+            if r in breaks:
+                breaks.remove(r)
+            else:
+                breaks.append(r)
+                breaks.sort()
+            sheet.dirty = True
+
+        self.grid.structural_edit("page_break", mutate, cells=False)
         self.w._refresh_after_cell_edit()
         self.w.set_modified(True)
 
@@ -247,7 +252,10 @@ class LedgerCommands:
         header, footer = dlg.values()
         setup.header = with_centre_section(setup.header, header)
         setup.footer = with_centre_section(setup.footer, footer)
-        set_print_setup(self.sheet, setup)
+        sheet = self.sheet
+        self.grid.structural_edit(
+            "header_footer", lambda _wb: set_print_setup(sheet, setup), cells=False
+        )
         self.w.set_modified(True)
 
     def zoom_to_selection(self) -> None:
@@ -367,6 +375,7 @@ class LedgerCommands:
             freeze_rows=0,
             freeze_cols=0,
         )
+        before = self.grid.capture_structure(cells=False)
         drawings = self.sheet.drawings
         idx = drawings.index(obj) if obj in drawings else len(drawings)
         pieces = []
@@ -383,6 +392,7 @@ class LedgerCommands:
         for offset, piece in enumerate(pieces):
             piece.id = max((o.id for o in drawings), default=0) + 1
             drawings.insert(min(idx + offset, len(drawings)), piece)
+        self.grid.commit_structure("ungroup", before)
         layer.select_object(pieces[0] if pieces else None)
         layer.update()
         self.w.set_modified(True)
@@ -425,17 +435,21 @@ class LedgerCommands:
         from atboffice.modules.spreadsheet.models import outline
 
         axis, a, b = self._outline_axis_and_span()
+        before = self.grid.capture_structure(cells=False)
         if not outline.group(self.sheet, axis, a, b):
             QMessageBox.information(self.w, safe_tr("组合"), safe_tr("分组最多只能有 7 级。"))
             return
         self.grid.outline_changed()
+        self.grid.commit_structure("outline_group", before)
 
     def outline_ungroup(self) -> None:
         from atboffice.modules.spreadsheet.models import outline
 
         axis, a, b = self._outline_axis_and_span()
+        before = self.grid.capture_structure(cells=False)
         if outline.ungroup(self.sheet, axis, a, b):
             self.grid.outline_changed()
+            self.grid.commit_structure("outline_ungroup", before)
 
     def outline_detail(self, show: bool) -> None:
         from atboffice.modules.spreadsheet.models import outline
@@ -453,9 +467,11 @@ class LedgerCommands:
     def outline_clear(self) -> None:
         from atboffice.modules.spreadsheet.models import outline
 
+        before = self.grid.capture_structure(cells=False)
         outline.clear(self.sheet, "row")
         outline.clear(self.sheet, "col")
         self.grid.outline_changed()
+        self.grid.commit_structure("outline_clear", before)
 
     def import_html(self, path: str | None = None) -> bool:
         """Data > Import web table: the first table of an HTML file at the active cell."""
@@ -490,8 +506,13 @@ class LedgerCommands:
         grid = self.grid
         if grid is None or (grid.freeze_rows, grid.freeze_cols) == (rows, cols):
             return
-        grid.set_freeze_panes(rows, cols)
-        self.sheet.dirty = True
+        sheet = self.sheet
+
+        def mutate(_wb: object) -> None:
+            grid.set_freeze_panes(rows, cols)
+            sheet.dirty = True
+
+        grid.structural_edit("freeze_panes", mutate, cells=False)
         self.w.set_modified(True)
 
     def freeze_panes(self) -> None:

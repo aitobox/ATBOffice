@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from atboffice.modules.spreadsheet.calc.references import abs_range_name, cell_name, quote_sheet
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -224,6 +225,57 @@ def _extract_cell_data(
     return cell_data
 
 
+def _import_sheet_extras(sheet: Any, sheet_model: SheetDataModel) -> None:
+    """Comments, hyperlinks and freeze panes, where xlrd exposes them."""
+    for (r, c), note in (getattr(sheet, "cell_note_map", None) or {}).items():
+        text = getattr(note, "text", "") or ""
+        if text:
+            sheet_model.set_comment(r, c, text, author=getattr(note, "author", "") or "")
+    for (r, c), link in (getattr(sheet, "hyperlink_map", None) or {}).items():
+        target = getattr(link, "url_or_path", None) or ""
+        location = getattr(link, "textmark", None) or ""
+        if not (target or location):
+            continue
+        sheet_model.links.append(
+            {
+                "r": r,
+                "c": c,
+                "ref": cell_name(r, c),
+                "target": target,
+                "location": location,
+                "display": getattr(link, "desc", None) or "",
+                "tooltip": getattr(link, "quicktip", None) or "",
+            }
+        )
+    if getattr(sheet, "panes_are_frozen", 0):
+        sheet_model.freeze_rows = int(getattr(sheet, "horz_split_pos", 0) or 0)
+        sheet_model.freeze_cols = int(getattr(sheet, "vert_split_pos", 0) or 0)
+
+
+def _import_names(book: Any, wb: WorkbookModel) -> None:
+    """Defined names that refer to one cell range (built-in and hidden names are skipped)."""
+    from atboffice.modules.spreadsheet.models import defined_names
+
+    sheet_names = [s.name for s in wb.sheets]
+    for nobj in getattr(book, "name_obj_list", None) or []:
+        if getattr(nobj, "builtin", 0) or getattr(nobj, "hidden", 0):
+            continue
+        try:
+            refs = nobj.result.value if nobj.result is not None else None
+            ref3d = refs[0] if refs and len(refs) == 1 else None
+            if ref3d is None:
+                continue
+            sh_lo, sh_hi, r_lo, r_hi, c_lo, c_hi = ref3d.coords
+            if sh_hi - sh_lo != 1 or not 0 <= sh_lo < len(sheet_names):
+                continue
+            area = abs_range_name({"r1": r_lo, "c1": c_lo, "r2": r_hi - 1, "c2": c_hi - 1})
+            target = f"{quote_sheet(sheet_names[sh_lo])}!{area}"
+            scope = nobj.scope if getattr(nobj, "scope", -1) >= 0 else None
+            defined_names.set_name(wb, nobj.name, target, scope)
+        except (AttributeError, TypeError, ValueError, IndexError):
+            logger.warning("Skipping .xls name %r that is not a cell range", nobj.name)
+
+
 def read_xls(
     source: str | Path | bytes | BinaryIO,
     workbook: WorkbookModel | None = None,
@@ -425,7 +477,10 @@ def read_xls(
                     if cell_data is not None:
                         sheet_model.set_cell(r, c, cell_data)
 
+        _import_sheet_extras(sheet, sheet_model)
         wb.add_sheet(name=sheet_name, sheet=sheet_model)
+
+    _import_names(book, wb)
 
     if progress_callback:
         progress_callback(num_sheets, num_sheets)

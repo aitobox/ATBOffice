@@ -64,6 +64,16 @@ LABELS: dict[str, str] = {
     "merge": "合并单元格",
     "auto_sum": "自动求和",
     "edit_cell": "键入",
+    "page_setup": "页面设置",
+    "page_break": "分页符",
+    "header_footer": "页眉和页脚",
+    "ungroup": "取消组合",
+    "outline_group": "组合",
+    "outline_ungroup": "取消组合",
+    "outline_clear": "清除分级显示",
+    "freeze_panes": "冻结窗格",
+    "auto_filter": "自动筛选",
+    "pivot_table": "数据透视表",
 }
 
 
