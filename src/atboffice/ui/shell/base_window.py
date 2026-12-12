@@ -61,6 +61,9 @@ class BaseOfficeWindow(QMainWindow):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.current_file_path: Path | None = None
+        # Why the last open_file() call failed: "unsaved", "corpus", "missing",
+        # "already_open", "cancelled", "rejected" or "unreadable"; None after a success.
+        self.last_open_failure: str | None = None
         self.active_template: Any | None = None
         self._is_modified: bool = False
         self._in_close_event: bool = False
@@ -566,9 +569,33 @@ class BaseOfficeWindow(QMainWindow):
             ),
         )
 
+    def _window_already_showing(self, file_path: str | Path) -> BaseOfficeWindow | None:
+        """Return another open window that already edits ``file_path``, if any."""
+        try:
+            from atboffice.core.window_manager import WindowManager
+
+            other = WindowManager.get_instance().find_window_for_path(file_path)
+        except Exception:
+            logger.warning("Could not check whether %s is already open", file_path, exc_info=True)
+            return None
+        return other if other is not None and other is not self else None
+
     def open_file(self, file_path: str | Path) -> bool:
-        """Open a file from the specified path, prompting to save if dirty."""
+        """Open a file from the specified path, prompting to save if dirty.
+
+        On failure ``last_open_failure`` says why, so callers can tell a cancelled
+        prompt from a file that cannot be opened.
+        """
+        self.last_open_failure = None
+        other = self._window_already_showing(file_path)
+        if other is not None:
+            self.last_open_failure = "already_open"
+            other.raise_()
+            other.activateWindow()
+            return False
+
         if not self.maybe_save_prompt():
+            self.last_open_failure = "unsaved"
             return False
 
         raw_path = Path(file_path)
@@ -590,6 +617,7 @@ class BaseOfficeWindow(QMainWindow):
                         "目标路径：{target}"
                     ).format(path=file_path, target=target_str or safe_tr("未知")),
                 )
+                self.last_open_failure = "corpus"
                 return False
 
         path = raw_path.resolve()
@@ -599,6 +627,7 @@ class BaseOfficeWindow(QMainWindow):
                 safe_tr("打开失败"),
                 safe_tr("找不到指定的文件：{path}").format(path=path),
             )
+            self.last_open_failure = "missing"
             return False
 
         self._pending_package_password = None
@@ -606,17 +635,21 @@ class BaseOfficeWindow(QMainWindow):
             if not self.do_open(path):
                 logger.error("do_open returned False for %s", path)
                 self._show_unreadable_file_error(path)
+                self.last_open_failure = "unreadable"
                 return False
         except FileOpenCancelled:
             # User cleanly cancelled the operation (e.g. password dialog)
+            self.last_open_failure = "cancelled"
             return False
         except FileOpenWarningHandled:
             # Informative message or rejection guidance was already presented
+            self.last_open_failure = "rejected"
             return False
         except Exception:
             # Keep the raw parser diagnostic in the logs, out of the dialog.
             logger.exception("Failed to open %s", path)
             self._show_unreadable_file_error(path)
+            self.last_open_failure = "unreadable"
             return False
 
         self.current_file_path = path
