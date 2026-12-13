@@ -115,6 +115,9 @@ class LedgerWindow(
         self.spreadsheet_view.editor_controller.cell_committed.connect(
             lambda *_: self.set_modified(True)
         )
+        self.spreadsheet_view.editor_controller.cell_committed.connect(
+            lambda *_: self.check_circular_references()
+        )
 
         # 7. Load file or set initial document title
         if file_path is not None:

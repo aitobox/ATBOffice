@@ -265,6 +265,15 @@ class WorkbookModel(QObject):
     def manual_calc(self, value: bool) -> None:
         self._manual_calc = bool(value)
 
+    @property
+    def circular_cells(self) -> list[tuple[str, int, int]]:
+        """Cells in a circular reference found by the last recalculation (not iterated)."""
+        return list(getattr(self, "_circular_cells", []))
+
+    def _note_cycles(self, report: Any, *, iterating: bool) -> None:
+        cells = getattr(report, "circular_cells", None) or set()
+        self._circular_cells = [] if iterating else sorted((a.sheet, a.r, a.c) for a in cells)
+
     def iteration_settings(self) -> tuple[bool, int, float]:
         """(enabled, max iterations, max change) from the workbook's ``<calcPr>``."""
         calc = self.extra.get("calc_pr") or {}
@@ -291,6 +300,7 @@ class WorkbookModel(QObject):
         enabled, count, delta = self.iteration_settings()
         graph = DependencyGraph(iterative_enabled=enabled, max_iterations=count, tolerance=delta)
         result = graph.recalculate(self)
+        self._note_cycles(result, iterating=enabled)
         self._graph = graph
         self._graph_sheets = self._sheet_signature()
         # Charts drawn from cell ranges follow the new values.
@@ -311,6 +321,9 @@ class WorkbookModel(QObject):
             return self.recalculate()
         changes = [(sheet_name, r, c) for r, c in cells]
         plan = self._graph.recalculate_cells(changes, self)
+        self._note_cycles(
+            getattr(plan, "cycle_report", None), iterating=self._graph.iterative_enabled
+        )
         from atboffice.modules.spreadsheet.tools.chart_builder import sync_range_charts
 
         sync_range_charts(self)

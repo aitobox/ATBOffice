@@ -1652,6 +1652,11 @@
       "ledger/js/dialogs2.js:72"
     ]
   },
+  "&First key sort order:": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
+    ]
+  },
   "&Fit": {
     "where": [
       "lectern/js/commands.js:72"
@@ -11204,6 +11209,11 @@
       "common/geometry.js:322"
     ]
   },
+  "Circular Reference Warning": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_auditing.py"
+    ]
+  },
   "Circular reference detected in model; cannot solve.": {
     "where": [
       "src/atboffice/modules/spreadsheet/calc/solver.py:332",
@@ -11212,7 +11222,8 @@
   },
   "Circular: {0}": {
     "where": [
-      "ledger/js/app.js:668"
+      "ledger/js/app.js:668",
+      "src/atboffice/ui/components/status_bar.py"
     ]
   },
   "Cl&ear": {
@@ -26703,6 +26714,11 @@
       "quire/js/mailmerge.js:292"
     ]
   },
+  "One or more formulas contain a circular reference and may not calculate correctly. A circular reference is a formula that refers to its own value, directly or indirectly.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_auditing.py"
+    ]
+  },
   "One, Two, Three": {
     "where": [
       "quire/js/dialogs2.js:149"
@@ -36254,12 +36270,14 @@
   },
   "Sort &left to right": {
     "where": [
-      "ledger/js/dialogs2.js:73"
+      "ledger/js/dialogs2.js:73",
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
     ]
   },
   "Sort &top to bottom": {
     "where": [
-      "ledger/js/dialogs2.js:73"
+      "ledger/js/dialogs2.js:73",
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
     ]
   },
   "Sort Ascending": {

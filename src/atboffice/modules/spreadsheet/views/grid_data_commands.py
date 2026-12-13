@@ -580,18 +580,23 @@ class GridDataMixin:
         keys: list[tuple[int, bool]],
         has_header: bool = True,
         case_sensitive: bool = False,
+        *,
+        left_to_right: bool = False,
+        custom_order: list[str] | None = None,
     ) -> bool:
-        """Sort rows as one undo step: protection checked, formulas recalculated."""
+        """Sort rows (or columns) as one undo step: protection checked, formulas recalculated."""
         from atboffice.modules.spreadsheet.models.filter_model import (
             SortMergeError,
+            sort_sheet_columns,
             sort_sheet_range,
         )
 
         if self.guard_protect("sort"):
             return False
+        sort = sort_sheet_columns if left_to_right else sort_sheet_range
         try:
             with self.undoable_edit("sort"):
-                sort_sheet_range(self.model, r1, c1, r2, c2, keys, has_header, case_sensitive)
+                sort(self.model, r1, c1, r2, c2, keys, has_header, case_sensitive, custom_order)
                 self._recalculate_workbook()
         except SortMergeError:
             QMessageBox.warning(
@@ -623,4 +628,6 @@ class GridDataMixin:
                     keys,
                     has_header=dlg.has_header(),
                     case_sensitive=dlg.is_case_sensitive(),
+                    left_to_right=dlg.is_left_to_right(),
+                    custom_order=dlg.custom_order(),
                 )

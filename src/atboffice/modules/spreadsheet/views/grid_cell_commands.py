@@ -563,29 +563,39 @@ class GridCellCommandsMixin:
 
     @_undoable("comment")
     def insert_comment(self, r: int, c: int) -> None:
-        """Insert a comment on cell (r, c)."""
-        if self.guard_protect(cell_edit=True):
-            return
-        text, ok = QInputDialog.getMultiLineText(
-            self, safe_tr("插入批注"), safe_tr("批注内容:"), ""
-        )
-        if ok and text:
-            self.model.set_comment(r, c, text, visible=True)
-            self.viewport().update()
+        """Insert a comment on cell (r, c) (hidden until hovered, like Excel)."""
+        self._edit_comment_dialog(r, c, safe_tr("插入批注"))
 
     @_undoable("comment")
     def edit_comment(self, r: int, c: int) -> None:
-        """Edit existing comment on cell (r, c)."""
+        """Edit the comment on cell (r, c); clearing its text deletes it."""
+        self._edit_comment_dialog(r, c, safe_tr("编辑批注"))
+
+    def _edit_comment_dialog(self, r: int, c: int, title: str) -> None:
+        """Comment editor with the Options user name as author (issue 604, L41)."""
         if self.guard_protect(cell_edit=True):
             return
+        from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+
         cm = self.model.get_comment(r, c)
-        curr = cm.text if cm else ""
-        text, ok = QInputDialog.getMultiLineText(
-            self, safe_tr("编辑批注"), safe_tr("批注内容:"), curr
+        user = getattr(self.window(), "ledger_user_name", None)
+        author = cm.author if cm is not None and cm.author else (user() if user else "")
+        dlg = CommentDialog(
+            existing_text=cm.text if cm else "",
+            author=author,
+            cell_ref=cell_name(r, c),
+            parent=self,
         )
-        if ok:
-            self.model.set_comment(r, c, text, visible=True)
-            self.viewport().update()
+        dlg.setWindowTitle(title)
+        if not dlg.exec():
+            return
+        text = dlg.get_text()
+        if text.strip():
+            visible = cm.visible if cm is not None else False
+            self.model.set_comment(r, c, text, dlg.get_author(), visible)
+        elif cm is not None:
+            self.model.delete_comment(r, c)
+        self.viewport().update()
 
     @_undoable("comment")
     def delete_comment(self, r: int, c: int) -> None:

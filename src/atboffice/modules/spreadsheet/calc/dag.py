@@ -38,6 +38,10 @@ VOLATILE_FUNCTIONS: frozenset[str] = frozenset(
 )
 
 
+# Excel shows 0 in a circular reference it cannot iterate, and warns (issue 604, L39).
+CIRCULAR_VALUE = 0
+
+
 class Color(IntEnum):
     """Three-color marking states for DFS cycle detection."""
 
@@ -547,7 +551,6 @@ class DependencyGraph:
     ) -> CycleReport:
         """Scan all formula cells across all sheets in workbook, detect cycles, and recompute."""
         from atboffice.modules.spreadsheet.calc.context import EvalContext
-        from atboffice.modules.spreadsheet.calc.errors import CYCLE
 
         if ctx is None:
             ctx = EvalContext(workbook=workbook)
@@ -580,7 +583,7 @@ class DependencyGraph:
         cycle_report = self.detect_cycles()
 
         iterate = self.iterative_enabled and bool(cycle_report.circular_cells)
-        # 3. For any circular cells, mark them with CYCLE error immediately
+        # 3. Circular cells show 0, as in Excel (the window warns about them)
         #    (with iteration on they are solved by repeated evaluation below).
         for addr in [] if iterate else cycle_report.circular_cells:
             sh = (
@@ -591,7 +594,7 @@ class DependencyGraph:
             if sh is not None:
                 cell = sh.get_cell(addr.r, addr.c) if hasattr(sh, "get_cell") else None
                 if cell is not None:
-                    cell.value = CYCLE
+                    cell.value = CIRCULAR_VALUE
 
         # 4. Filter non-circular formula cells and topologically sort them
         non_circular_dirty = [
@@ -700,7 +703,6 @@ class DependencyGraph:
     ) -> RecalcPlan:
         """Re-register the changed cells' formulas and recalculate only their dependents."""
         from atboffice.modules.spreadsheet.calc.context import EvalContext
-        from atboffice.modules.spreadsheet.calc.errors import CYCLE
         from atboffice.modules.spreadsheet.calc.grid_spill import apply_spill
 
         if ctx is None:
@@ -730,7 +732,7 @@ class DependencyGraph:
             sh = workbook.get_sheet_by_name(addr.sheet)
             cell = sh.get_cell(addr.r, addr.c) if sh is not None else None
             if cell is not None:
-                cell.value = CYCLE
+                cell.value = CIRCULAR_VALUE
 
         order = [a for a in plan.eval_order if a not in plan.cycle_report.circular_cells]
         if self._evaluate_order(order, workbook, ctx, apply_spill):
