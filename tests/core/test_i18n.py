@@ -11,10 +11,14 @@ from pathlib import Path
 import pytest
 
 from atboffice.core.i18n import (
+    SYSTEM_LOCALE_OPTION,
     TranslationCatalog,
+    detect_system_locale,
     get_i18n_manager,
     load_locale,
+    match_supported_locale,
     normalize_locale_name,
+    resolve_locale,
     safe_tr,
     tr,
 )
@@ -265,3 +269,81 @@ def test_qt_translator_follows_locale(qapp):
     assert QCoreApplication.translate("QPlatformTheme", "Cancel") == "Annuler"
     load_locale("zh-CN")
     assert QCoreApplication.translate("QPlatformTheme", "Cancel") == "取消"
+
+
+def test_match_supported_locale():
+    """Verify strict locale tag matching without fallback."""
+    assert match_supported_locale("zh-CN") == "zh-CN"
+    assert match_supported_locale("zh_Hans_CN") == "zh-CN"
+    assert match_supported_locale("zh-SG") == "zh-CN"
+    assert match_supported_locale("zh-TW") == "zh-Hant"
+    assert match_supported_locale("zh_HK") == "zh-Hant"
+    assert match_supported_locale("zh-Hant-MO") == "zh-Hant"
+    assert match_supported_locale("en-US") == "en"
+    assert match_supported_locale("ja_JP") == "ja"
+    assert match_supported_locale("ko-KR") == "ko"
+    assert match_supported_locale("fr-FR") == "fr"
+    assert match_supported_locale("de-DE") == "de"
+    assert match_supported_locale("es-419") == "es"
+    assert match_supported_locale("ru-RU") == "ru"
+    assert match_supported_locale("it-IT") is None
+    assert match_supported_locale("pt-BR") is None
+    assert match_supported_locale("C") is None
+    assert match_supported_locale("POSIX") is None
+    assert match_supported_locale("") is None
+    assert match_supported_locale(None) is None
+
+
+def test_detect_system_locale_and_fallback(monkeypatch):
+    """Verify OS uiLanguages / name detection and 'en' fallback."""
+    from PySide6.QtCore import QLocale
+
+    class FakeLocale:
+        def __init__(self, ui_langs: list[str], name: str = "C") -> None:
+            self._ui_langs = ui_langs
+            self._name = name
+
+        def uiLanguages(self) -> list[str]:
+            return self._ui_langs
+
+        def name(self) -> str:
+            return self._name
+
+    monkeypatch.setattr(QLocale, "system", lambda: FakeLocale(["it-IT", "zh-Hant-TW", "en-US"]))
+    assert detect_system_locale() == "zh-Hant"
+
+    monkeypatch.setattr(QLocale, "system", lambda: FakeLocale(["zh-Hans-CN", "en-US"]))
+    assert detect_system_locale() == "zh-CN"
+
+    monkeypatch.setattr(QLocale, "system", lambda: FakeLocale(["pt-BR", "th-TH"], name="pt_BR"))
+    assert detect_system_locale() == "en"
+
+    monkeypatch.setattr(QLocale, "system", lambda: FakeLocale([], name="ja_JP"))
+    assert detect_system_locale() == "ja"
+
+    def raise_err():
+        raise RuntimeError("locale failure")
+
+    monkeypatch.setattr(QLocale, "system", raise_err)
+    assert detect_system_locale() == "en"
+
+
+def test_resolve_and_load_system_locale(monkeypatch, qapp):
+    """Verify 'system' resolves to concrete locale and never exposes 'system' as current_locale."""
+    from PySide6.QtCore import QLocale
+
+    class FakeLocale:
+        def uiLanguages(self) -> list[str]:
+            return ["fr-FR"]
+
+        def name(self) -> str:
+            return "fr_FR"
+
+    monkeypatch.setattr(QLocale, "system", lambda: FakeLocale())
+    assert resolve_locale(SYSTEM_LOCALE_OPTION) == "fr"
+
+    load_locale(SYSTEM_LOCALE_OPTION)
+    manager = get_i18n_manager()
+    assert manager.current_locale == "fr"
+    assert manager.current_locale != SYSTEM_LOCALE_OPTION
+    assert "Fichier" in safe_tr("&File")

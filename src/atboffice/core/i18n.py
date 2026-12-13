@@ -12,9 +12,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, QLibraryInfo, QObject, QTranslator, Signal
+from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QObject, QTranslator, Signal
 
 logger = logging.getLogger(__name__)
+
+SYSTEM_LOCALE_OPTION = "system"
 
 SUPPORTED_LOCALES = [
     "zh-CN",
@@ -48,12 +50,14 @@ RE_CONTEXT = re.compile(r"(\S)\|[A-Za-z][A-Za-z -]*$")
 RE_CJK = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf]")
 
 
-def normalize_locale_name(locale_name: str | None) -> str:
-    """Normalize input locale string to canonical ID (e.g. 'zh_CN' -> 'zh-CN')."""
+def match_supported_locale(locale_name: str | None) -> str | None:
+    """Match a locale tag to a supported canonical ID, or return None if unsupported."""
     if not locale_name:
-        return "zh-CN"
+        return None
 
     tag = locale_name.strip().replace("_", "-").lower()
+    if not tag or tag in ("c", "posix"):
+        return None
 
     # Traditional Chinese variants
     if tag in ("zh-tw", "zh-hk", "zh-mo", "zh-hant") or tag.startswith("zh-hant"):
@@ -73,8 +77,43 @@ def normalize_locale_name(locale_name: str | None) -> str:
     if base in ("ja", "ko", "fr", "de", "es", "ru", "en"):
         return base
 
+    return None
+
+
+def normalize_locale_name(locale_name: str | None) -> str:
+    """Normalize input locale string to canonical ID (e.g. 'zh_CN' -> 'zh-CN')."""
+    if not locale_name:
+        return "zh-CN"
+
+    matched = match_supported_locale(locale_name)
+    if matched is not None:
+        return matched
+
     # Fallback to English for other non-supported languages
     return "en"
+
+
+def detect_system_locale() -> str:
+    """Detect the best supported UI locale matching the OS preference, defaulting to 'en'."""
+    try:
+        sys_locale = QLocale.system()
+        for tag in sys_locale.uiLanguages():
+            matched = match_supported_locale(tag)
+            if matched is not None:
+                return matched
+        matched = match_supported_locale(sys_locale.name())
+        if matched is not None:
+            return matched
+    except Exception:
+        logger.debug("Failed to detect system locale; falling back to en", exc_info=True)
+    return "en"
+
+
+def resolve_locale(locale_name: str | None) -> str:
+    """Resolve a configured locale (including 'system') to a concrete supported locale ID."""
+    if isinstance(locale_name, str) and locale_name.strip().lower() == SYSTEM_LOCALE_OPTION:
+        return detect_system_locale()
+    return normalize_locale_name(locale_name)
 
 
 def plain_key(key: str) -> str:
@@ -601,7 +640,7 @@ class I18nManager(QObject):
 
     def set_locale(self, locale_name: str) -> None:
         """Switch active locale, reload catalog, and emit locale_changed."""
-        norm = normalize_locale_name(locale_name)
+        norm = resolve_locale(locale_name)
         self._install_qt_translator(norm)
         if norm != self._current_locale or self._catalog.locale != norm:
             self._current_locale = norm

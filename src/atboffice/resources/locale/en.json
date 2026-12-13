@@ -18615,6 +18615,11 @@
       "quire/js/dialogs.js:615"
     ]
   },
+  "Follow system language": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
   "Followed Hyperlink": {
     "where": [
       "ledger/js/dialogs2.js:558"
