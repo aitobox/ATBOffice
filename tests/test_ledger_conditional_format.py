@@ -41,19 +41,23 @@ def _cf(sqref_ranges: list[tuple[int, int, int, int]], rule: CFRule) -> Conditio
 # ------------------------------------------------------------- origin fixes
 
 
-def test_origin_fixture_no_cell_matches() -> None:
+def test_origin_fixture_matches_cells_holding_the_text() -> None:
+    # Excel fills B5 and G2 ("BAC") and leaves B4 and G1 ("ABC") plain (#637).
     wb = read_xlsx(XLSX_CORPUS / "libreoffice__conditional_fmt_origin.xlsx")
     sh = wb.sheets[0]
     assert sh.conditional_formats, "fixture rule must be read"
+    filled = set()
     for r1, c1, r2, c2 in [(2, 1, 5, 2), (0, 5, 1, 6)]:  # B3:C6, F1:G2
         for r in range(r1, r2 + 1):
             for c in range(c1, c2 + 1):
                 res = evaluate_cf_for_cell(sh, r, c)
-                assert res is None or res.bg_color is None, (r, c)
+                if res is not None and res.bg_color:
+                    filled.add((r, c))
+    assert filled == {(4, 1), (1, 6)}
 
 
-def test_contains_text_formula_shifts_from_anchor() -> None:
-    # Rule on B3:B4 written for B3, referring to B1 -> B3 checks B1, B4 checks B2.
+def test_contains_text_rule_uses_its_text_not_the_saved_formula() -> None:
+    # The saved formula points at B1 for the anchor B3; Excel still tests each cell.
     sh = _sheet({(0, 1): "xBACx", (2, 1): "nothing", (3, 1): "BAC"})
     rule = CFRule(
         type="containsText",
@@ -63,12 +67,12 @@ def test_contains_text_formula_shifts_from_anchor() -> None:
         bg_color="#00FF00",
     )
     sh.add_conditional_format(_cf([(2, 1, 3, 1)], rule))
-    assert evaluate_cf_for_cell(sh, 2, 1).bg_color == "#00FF00"
-    assert evaluate_cf_for_cell(sh, 3, 1) is None
+    assert evaluate_cf_for_cell(sh, 2, 1) is None
+    assert evaluate_cf_for_cell(sh, 3, 1).bg_color == "#00FF00"
 
 
-def test_reference_shifted_off_sheet_never_matches() -> None:
-    # Anchor A3, formula refers to A1: cell A1 would refer to row -1 -> #REF!.
+def test_text_rule_reference_off_sheet_still_matches_by_text() -> None:
+    # Anchor A3, formula refers to A1: the shifted formula would be #REF! for A1.
     sh = _sheet({(0, 0): "BAC", (1, 0): "BAC", (2, 0): "BAC"})
     rule = CFRule(
         type="containsText",
@@ -78,7 +82,7 @@ def test_reference_shifted_off_sheet_never_matches() -> None:
     )
     sh.add_conditional_format(_cf([(2, 0, 2, 0), (0, 0, 1, 0)], rule))
     assert evaluate_cf_for_cell(sh, 2, 0).bg_color == "#00FF00"
-    assert evaluate_cf_for_cell(sh, 0, 0) is None
+    assert evaluate_cf_for_cell(sh, 0, 0).bg_color == "#00FF00"
 
 
 def test_expression_rule_mixed_references() -> None:

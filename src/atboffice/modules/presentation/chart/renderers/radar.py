@@ -8,10 +8,11 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import (
+    chart_font,
     draw_marker,
     get_series_color,
 )
@@ -68,7 +69,7 @@ def draw_radar(
 
     # Draw radial spokes & category labels
     painter.setPen(QPen(QColor("#CCCCCC"), 1.0))
-    cat_font = QFont("sans-serif")
+    cat_font = chart_font()
     cat_font.setPointSizeF(max(7.0, chart.fsz * 0.9))
     painter.setFont(cat_font)
 

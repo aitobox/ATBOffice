@@ -34,6 +34,7 @@ from atboffice.modules.spreadsheet.models.conditional_format import (
     evaluate_cf_for_cell,
 )
 from atboffice.modules.spreadsheet.models.excel_units import excel_mdw
+from atboffice.modules.spreadsheet.models.pivot_view import pivot_style_at, pivot_text_inset
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -70,37 +71,60 @@ class GridPaintMixin:
             if painter.isActive():
                 painter.end()
 
-    def _paint_dv_input_message(
-        self, painter: QPainter, dv: Any, ax: int, ay: int, aw: int, ah: int
-    ) -> None:
-        """Data Validation Input Message: a note box under the active cell."""
-        pal = self.palette()
+    # Excel draws the input message as a pale yellow note that wraps its text.
+    _DV_MESSAGE_BG = QColor("#FFFFE1")
+    _DV_MESSAGE_MAX_TEXT_W = 200
+
+    def _dv_input_message_rect(
+        self, dv: Any, ax: int, ay: int, aw: int, ah: int
+    ) -> tuple[QRect, QRect, QRect]:
+        """The note box, its title rect and its body rect, below the active cell."""
         font = QFont(self.font())
         bold = QFont(font)
         bold.setBold(True)
         fm, bfm = QFontMetrics(font), QFontMetrics(bold)
-        lines = [ln for ln in str(dv.input_message or "").split("\n")]
-        width = max(
-            [bfm.horizontalAdvance(dv.input_title or "")]
-            + [fm.horizontalAdvance(ln) for ln in lines]
-            + [60]
+        title = str(dv.input_title or "")
+        body = str(dv.input_message or "")
+        flags = int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap)
+        limit = QRect(0, 0, self._DV_MESSAGE_MAX_TEXT_W, 10000)
+        title_rect = bfm.boundingRect(limit, flags, title) if title else QRect()
+        body_rect = fm.boundingRect(limit, flags, body) if body else QRect()
+        text_w = max(title_rect.width(), body_rect.width(), 60)
+        gap = 2 if title and body else 0
+        box = QRect(
+            ax + aw // 2,
+            ay + ah + 4,
+            text_w + 12,
+            title_rect.height() + gap + body_rect.height() + 10,
         )
-        width = min(width + 12, 320)
-        height = (bfm.height() if dv.input_title else 0) + fm.height() * len(lines) + 10
-        box = QRect(ax + aw // 2, ay + ah + 4, width, height)
+        view_w, _view_h = self._view_size()
+        if box.right() > view_w - 2:  # keep the note on screen, like Excel
+            box.moveLeft(max(self.row_header_width, view_w - 2 - box.width()))
+        title_out = QRect(box.left() + 6, box.top() + 5, text_w, title_rect.height())
+        body_out = QRect(box.left() + 6, title_out.bottom() + 1 + gap, text_w, body_rect.height())
+        return box, title_out, body_out
+
+    def _paint_dv_input_message(
+        self, painter: QPainter, dv: Any, ax: int, ay: int, aw: int, ah: int
+    ) -> None:
+        """Data Validation Input Message: a wrapped note box under the active cell."""
+        box, title_rect, body_rect = self._dv_input_message_rect(dv, ax, ay, aw, ah)
+        font = QFont(self.font())
+        bold = QFont(font)
+        bold.setBold(True)
+        flags = int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap)
         painter.save()
-        painter.setPen(QPen(pal.color(pal.ColorRole.ToolTipText), 1))
-        painter.setBrush(pal.color(pal.ColorRole.ToolTipBase))
-        painter.drawRect(box)
-        y = box.top() + 4
+        painter.fillRect(box.translated(2, 2), QColor(0, 0, 0, 45))
+        painter.fillRect(box, self._DV_MESSAGE_BG)
+        painter.setPen(QPen(QColor(0, 0, 0), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(box.adjusted(0, 0, -1, -1))
         if dv.input_title:
             painter.setFont(bold)
-            painter.drawText(QRect(box.left() + 6, y, width - 8, bfm.height()), 0, dv.input_title)
-            y += bfm.height()
-        painter.setFont(font)
-        for ln in lines:
-            painter.drawText(QRect(box.left() + 6, y, width - 8, fm.height()), 0, ln)
-            y += fm.height()
+            painter.drawText(title_rect, flags, str(dv.input_title))
+        if dv.input_message:
+            painter.setFont(font)
+            painter.drawText(body_rect, flags, str(dv.input_message))
         painter.restore()
 
     def _render_paint_event(self, painter: QPainter, event: QPaintEvent) -> None:
@@ -113,6 +137,9 @@ class GridPaintMixin:
         # (ledger/js/render.js multiplies the same geometry by the zoom).
         if self.zoom != 1.0:
             painter.scale(self.zoom, self.zoom)
+        consume = getattr(self, "consume_pending_reveal", None)
+        if consume is not None:
+            consume()
 
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
@@ -169,6 +196,13 @@ class GridPaintMixin:
             corner_clip = QRect(x0, y0, fz_c_w, fz_r_h)
             panes.append((0, fz_r - 1, 0, fz_c - 1, 0, 0, corner_clip))
 
+        self._paint_page_break_outside(painter, cell_clip, scroll_x, scroll_y)
+        self._paint_page_layout_sheets(painter, cell_clip, scroll_x, scroll_y)
+        if scroll_x < 0 or scroll_y < 0:
+            # Page Layout view scrolled into the margins before column A / row 1:
+            # gridlines and cells start at the first cell, not at the header edge.
+            first_cell = QRect(x0 - min(0, scroll_x), y0 - min(0, scroll_y), vw, vh)
+            panes = [(*pane[:6], pane[6].intersected(first_cell)) for pane in panes]
         for pr_start, pr_end, pc_start, pc_end, psx, psy, p_clip in panes:
             if p_clip.width() <= 0 or p_clip.height() <= 0:
                 continue
@@ -194,6 +228,7 @@ class GridPaintMixin:
 
         # 5.12 Draw Page Break Preview overlay & watermarks if active
         self._paint_page_break_preview(painter, cell_clip, scroll_x, scroll_y, vw, vh)
+        self._paint_page_layout_margins(painter, cell_clip, scroll_x, scroll_y)
         self._paint_page_breaks_normal(painter, cell_clip, scroll_x, scroll_y)
 
         # 6. Draw Fixed Headers (Column Headers, Row Headers, Corner)
@@ -430,7 +465,7 @@ class GridPaintMixin:
 
         # Pass 3: Borders
         for r, c, cell, merge, item_rect, _cf_res in items:
-            ts = table_style_at(self.model, r, c)
+            ts = self._table_style_at(r, c)
             if cell is None and merge is None and ts is None:
                 continue
             self._paint_cell_item_borders(
@@ -445,6 +480,7 @@ class GridPaintMixin:
         self._paint_spill_border(painter, psx, psy, pane_clip)
 
         # 5. Draw Active Cell 2px Border & AutoFill Handle
+        input_message: tuple[Any, int, int, int, int] | None = None
         painter.save()
         painter.setClipRect(pane_clip)
         ar, ac = self.selection.active_cell
@@ -492,7 +528,8 @@ class GridPaintMixin:
                 and (active_dv.input_title or active_dv.input_message)
                 and not (self.editor_controller is not None and self.editor_controller.is_active)
             ):
-                self._paint_dv_input_message(painter, active_dv, ax, ay, aw, ah)
+                # Painted last, over the filter buttons and comments of the pane.
+                input_message = (active_dv, ax, ay, aw, ah)
         painter.restore()
 
         # 5.5 Draw Reference Highlights (if in formula editing / point mode)
@@ -734,6 +771,10 @@ class GridPaintMixin:
                     )
             painter.restore()
 
+        # 5.10 The active cell's Data Validation input message stays on top.
+        if input_message is not None:
+            self._paint_dv_input_message(painter, *input_message)
+
     @staticmethod
     def _excel_mdw(font_family: str, font_size: int) -> int:
         """Maximum digit width (px) matching Excel/VibeOffice font sizing rules."""
@@ -954,7 +995,7 @@ class GridPaintMixin:
             cf_res = evaluate_cf_for_cell(self.model, mr1, mc1) if anchor_cell is not None else None
             cf_res = overlay_table_style(
                 cf_res,
-                table_style_at(self.model, mr1, mc1),
+                self._table_style_at(mr1, mc1),
                 anchor_cell,
                 self._default_font_color(),
             )
@@ -997,6 +1038,10 @@ class GridPaintMixin:
         lookup = getattr(self.model, "default_fill_at", None)
         return lookup(r, c) if lookup is not None else None
 
+    def _table_style_at(self, r: int, c: int) -> Any:
+        """Excel table style of (r, c), else the style of an imported PivotTable."""
+        return table_style_at(self.model, r, c) or pivot_style_at(self.model, r, c)
+
     def _default_font_color(self) -> str | None:
         extra = getattr(self.model, "extra", None)
         return extra.get("default_font_color") if isinstance(extra, dict) else None
@@ -1008,7 +1053,7 @@ class GridPaintMixin:
         cf_res = evaluate_cf_for_cell(self.model, r, c) if has_cf else None
         return overlay_table_style(
             cf_res,
-            table_style_at(self.model, r, c),
+            self._table_style_at(r, c),
             cell,
             self._default_font_color(),
         )
@@ -1205,7 +1250,7 @@ class GridPaintMixin:
 
         eff_h = cell.get_effective_align_h()
         eff_v = cell.get_effective_align_v()
-        indent_px = (cell.indent or 0) * 9
+        indent_px = (cell.indent or 0) * 9 + pivot_text_inset(self.model, r, c)
 
         if cell.rich_runs:
             text_w = int(math.ceil(self._measure_rich_runs_width(cell)))

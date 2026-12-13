@@ -10789,6 +10789,11 @@
       "src/atboffice/modules/spreadsheet/views/grid_menus.py:345"
     ]
   },
+  "Chart Title": {
+    "where": [
+      "src/atboffice/modules/presentation/chart/io.py"
+    ]
+  },
   "Chart Tools": {
     "where": [
       "ledger/js/ribbon.js:84"

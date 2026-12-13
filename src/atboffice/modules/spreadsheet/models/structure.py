@@ -47,6 +47,8 @@ _SHEET_ATTRS = (
     "auto_filter",
     "tables",
     "drawings",
+    "form_controls",
+    "pivot_views",
     "invalid_circles",
 )
 _OUTLINE_KEYS = ("outline_rows", "outline_cols")
@@ -383,6 +385,7 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
     if op.band is None:
         _shift_lines(sheet, op)
     _shift_drawings(sheet, op)
+    _shift_pivot_views(sheet, op)
     sheet.dirty = True
 
 
@@ -407,7 +410,7 @@ def _remap_dict(d: dict[int, Any], mv: Callable[[int], int | None]) -> dict[int,
 
 def _shift_drawings(sheet: Any, op: _Op) -> None:
     """Cell-anchored objects move with their cells; a deleted anchor snaps to ``at``."""
-    for obj in sheet.drawings:
+    for obj in [*sheet.drawings, *(getattr(sheet, "form_controls", None) or [])]:
         kind = getattr(getattr(obj, "anchor_type", None), "value", "absolute")
         if kind == "absolute":
             continue
@@ -421,6 +424,21 @@ def _shift_drawings(sheet: Any, op: _Op) -> None:
                     pt.col, pt.col_off = op.at, 0
             else:
                 pt.row, pt.col = pos
+
+
+def _shift_pivot_views(sheet: Any, op: _Op) -> None:
+    """An imported PivotTable's layout moves with its cells; cut through, it is dropped."""
+    kept = []
+    for view in getattr(sheet, "pivot_views", None) or []:
+        top, bottom = op.point(view.r1, view.c1), op.point(view.r2, view.c2)
+        if top is None or bottom is None:
+            continue
+        dr, dc = top[0] - view.r1, top[1] - view.c1
+        if (bottom[0] - view.r2, bottom[1] - view.c2) != (dr, dc):
+            continue  # rows or columns went in or out inside the table
+        kept.append(view.moved(dr, dc) if (dr or dc) else view)
+    if hasattr(sheet, "pivot_views"):
+        sheet.pivot_views = kept
 
 
 def _adjust_chart_sources(sheet: Any, fn: Callable[[str], str | None]) -> None:

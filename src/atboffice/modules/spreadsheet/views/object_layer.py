@@ -42,6 +42,7 @@ from atboffice.modules.spreadsheet.views.object_interaction import (
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
     fill_brush,
+    paint_form_control,
     paint_geometry,
     paint_image,
 )
@@ -167,6 +168,8 @@ class FloatingObject:
     text_bold: bool = False
     text_italic: bool = False
     text_align: str = "left"
+    # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
+    checked: int = 0
     # Group shapes: children are laid out in fractions of the parent frame.
     children: list[FloatingObject] = field(default_factory=list)
     group_frac: tuple[float, float, float, float] | None = None
@@ -901,6 +904,12 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     painter.restore()
                 else:
                     self._paint_object(painter, obj, rect)
+
+            # Form controls from the file sit above the drawings, as in Excel
+            for ctrl in getattr(self.model, "form_controls", None) or []:
+                rect = self.get_object_rect(ctrl)
+                if rect.intersects(visible):
+                    paint_form_control(painter, ctrl, rect)
 
             # Draw selection adornments if an object is selected
             for sel in self.selected_objects:
