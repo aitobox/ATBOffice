@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import (
+    QFont,
     QFontMetrics,
+    QFontMetricsF,
 )
 from PySide6.QtWidgets import (
     QDialog,
@@ -22,6 +25,12 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     cell_name,
+)
+from atboffice.modules.spreadsheet.models.excel_units import (
+    DEFAULT_MDW,
+    chars_to_px,
+    px_to_chars,
+    width_to_px,
 )
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
@@ -364,45 +373,51 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", False)
         return self.shift_selected_cells(choice)
 
+    def sheet_mdw(self) -> int:
+        """Maximum digit width of the workbook's Normal font: the unit of column widths.
+
+        The same value the file's ``<col width>`` values are read and written with.
+        """
+        return int(self.model.extra.get("excel_mdw") or DEFAULT_MDW)
+
     @_undoable("col_width")
     def set_col_width_dialog(self) -> None:
-        """Show dialog to set column width for selected columns."""
+        """Format > Column > Width, in characters like Excel (issue 605, L29)."""
         if self.guard_protect("formatColumns"):
             return
         pr = self.selection.primary_range
-        curr = self.geometry_mapper.col_size(pr.min_c)
-        val, ok = QInputDialog.getInt(
-            self,
-            safe_tr("列宽"),
-            safe_tr("列宽(&C):"),
-            curr,
-            0,
-            1000,
+        mdw = self.sheet_mdw()
+        curr = px_to_chars(self.geometry_mapper.col_size(pr.min_c), mdw)
+        val, ok = QInputDialog.getDouble(
+            self, safe_tr("列宽"), safe_tr("列宽(&C):"), round(curr, 2), 0, 255, 2
         )
         if ok:
-            for c in range(pr.min_c, pr.max_c + 1):
-                self.geometry_mapper.set_col_width(c, val)
+            px = chars_to_px(val, mdw)
+            for c in (
+                self.cols_for_resize(pr.min_c)
+                if pr.min_c == pr.max_c
+                else range(pr.min_c, pr.max_c + 1)
+            ):
+                self.geometry_mapper.set_col_width(c, px)
             self._update_scrollbars()
             self.viewport().update()
 
     @_undoable("row_height")
     def set_row_height_dialog(self) -> None:
-        """Show dialog to set row height for selected rows."""
+        """Format > Row > Height, in points like Excel (issue 605, L29)."""
         if self.guard_protect("formatRows"):
             return
         pr = self.selection.primary_range
-        curr = self.geometry_mapper.row_size(pr.min_r)
-        val, ok = QInputDialog.getInt(
-            self,
-            safe_tr("行高"),
-            safe_tr("行高(&R):"),
-            curr,
-            0,
-            409,
+        curr_pt = self.geometry_mapper.row_size(pr.min_r) * 0.75
+        val, ok = QInputDialog.getDouble(
+            self, safe_tr("行高"), safe_tr("行高(&R):"), round(curr_pt, 2), 0, 409, 2
         )
         if ok:
+            px = int(round(val / 0.75))
+            auto: set[int] = self.model.extra.setdefault("auto_height_rows", set())
             for r in range(pr.min_r, pr.max_r + 1):
-                self.geometry_mapper.set_row_height(r, val)
+                self.geometry_mapper.set_row_height(r, px)
+                auto.discard(r)
             self._update_scrollbars()
             self.viewport().update()
 
@@ -473,43 +488,65 @@ class GridCellCommandsMixin:
 
     @_undoable("col_width")
     def autofit_selected_cols(self) -> None:
-        """Autofit column widths for selected columns based on cell contents."""
+        """Format > Column > AutoFit Selection for the selected columns."""
         if self.guard_protect("formatColumns"):
             return
         pr = self.selection.primary_range
-        fm = QFontMetrics(self.font())
-        min_w = 40
-        for c in range(pr.min_c, pr.max_c + 1):
-            max_w = min_w
-            for r in range(min(500, self.selection.max_rows)):
-                cell = self.model.get_cell(r, c)
-                if cell is not None and cell.value is not None and str(cell.value) != "":
-                    val_str = str(getattr(cell, "formatted_value", None) or cell.value)
-                    w = fm.horizontalAdvance(val_str) + 16
-                    if w > max_w:
-                        max_w = min(w, 500)
-            self.geometry_mapper.set_col_width(c, max_w)
+        self.autofit_columns(range(pr.min_c, pr.max_c + 1))
+
+    def autofit_columns(self, cols: Any) -> None:
+        """Fit each column to its widest used cell, measured as displayed with its font.
+
+        Only stored cells are visited (one pass for all columns); there is no pixel
+        cap other than Excel's 255 characters (issue 605, L29).
+        """
+        wanted = set(cols)
+        if not wanted:
+            return
+        widest: dict[int, float] = {}
+        merged = {
+            (r, c)
+            for m in self.model.merges
+            for r in range(m[0], m[2] + 1)
+            for c in range(m[1], m[3] + 1)
+            if m[1] != m[3]
+        }
+        fonts: dict[tuple[str, float, bool, bool], QFontMetricsF] = {}
+        for (r, c), cell in self.model.cells.items():
+            if c not in wanted or (r, c) in merged:
+                continue
+            text = self.model.get_formatted_text(r, c)
+            if not text:
+                continue
+            key = (cell.font_family or "Arial", float(cell.font_size or 10), cell.bold, cell.italic)
+            fm = fonts.get(key)
+            if fm is None:
+                font = QFont(key[0])
+                font.setPointSizeF(key[1])
+                font.setBold(key[2])
+                font.setItalic(key[3])
+                fm = fonts[key] = QFontMetricsF(font)
+            w = max(fm.horizontalAdvance(line) for line in text.split("\n")) + 7
+            widest[c] = max(widest.get(c, 0.0), w)
+        cap = width_to_px(255, self.sheet_mdw())
+        for c, w in widest.items():
+            self.geometry_mapper.set_col_width(c, min(cap, int(math.ceil(w))))
         self._update_scrollbars()
         self.viewport().update()
 
     @_undoable("col_width")
     def set_standard_col_width_dialog(self) -> None:
-        """Show dialog to set standard column width."""
+        """Format > Column > Standard Width: the sheet's default column width (characters)."""
         if self.guard_protect("formatColumns"):
             return
-        curr = 72
-        val, ok = QInputDialog.getInt(
-            self,
-            safe_tr("标准列宽"),
-            safe_tr("标准列宽(&S):"),
-            curr,
-            0,
-            1000,
+        geo = self.geometry_mapper
+        mdw = self.sheet_mdw()
+        curr = px_to_chars(geo.default_col_width, mdw)
+        val, ok = QInputDialog.getDouble(
+            self, safe_tr("标准列宽"), safe_tr("标准列宽(&S):"), round(curr, 2), 0, 255, 2
         )
         if ok:
-            pr = self.selection.primary_range
-            for c in range(pr.min_c, pr.max_c + 1):
-                self.geometry_mapper.set_col_width(c, val)
+            geo.default_col_width = chars_to_px(val, mdw)
             self._update_scrollbars()
             self.viewport().update()
 

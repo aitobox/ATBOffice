@@ -1363,6 +1363,17 @@ def _serialize_conditional_formatting_blocks(
     return parts, x14_icon_formats
 
 
+def _sheet_format_pr_xml(sheet: SheetDataModel) -> str:
+    """``<sheetFormatPr>``; a changed Standard Width is written as ``defaultColWidth``."""
+    from atboffice.modules.spreadsheet.models.excel_units import default_col_px, px_to_width
+
+    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
+    px = sheet.geometry.default_col_width
+    if px == default_col_px(mdw, None, None):
+        return '<sheetFormatPr defaultRowHeight="20"/>'
+    return f'<sheetFormatPr defaultColWidth="{px_to_width(px, mdw):g}" defaultRowHeight="20"/>'
+
+
 def _cols_xml(sheet: SheetDataModel) -> str:
     """Serialize ``<cols>`` covering custom widths, hidden columns, and outline levels."""
     outline_cols = sheet.extra.get("outline_cols") or {}
@@ -1586,7 +1597,7 @@ def _serialize_worksheet(
         _sheet_pr_xml(sheet),
         f'<dimension ref="{dim_ref}"/>',
         _sheet_views_xml(sheet, is_active),
-        '<sheetFormatPr defaultRowHeight="20"/>',
+        _sheet_format_pr_xml(sheet),
     ]
 
     # Columns (<cols>)

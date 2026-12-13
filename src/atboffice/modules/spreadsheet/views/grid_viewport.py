@@ -868,32 +868,8 @@ class GridViewport(
         return max_line_w
 
     def auto_fit_column(self, col: int) -> None:
-        """Auto-fit column width to the widest content cell in the column."""
-        max_width = 30  # Minimum column width
-
-        # Measure width of cells in column
-        for (r, c), cell in self.model.cells.items():
-            disp_val = (
-                cell.get_display_value() if hasattr(cell, "get_display_value") else cell.value
-            )
-            if c == col and disp_val is not None:
-                if cell.rich_runs:
-                    w = self._measure_rich_runs_width(cell) + 12
-                else:
-                    text = self.model.get_formatted_text(r, c)
-                    cell_font = QFont(
-                        cell.font_family or self.font().family(),
-                        cell.font_size or 10,
-                    )
-                    cell_font.setBold(cell.bold)
-                    cell_font.setItalic(cell.italic)
-                    w = self._fm(cell_font).horizontalAdvance(text) + 12
-                if w > max_width:
-                    max_width = int(w)
-
-        self.geometry_mapper.set_col_width(col, min(500, max_width))
-        self._update_scrollbars()
-        self.viewport().update()
+        """Auto-fit one column to its widest used cell (see ``autofit_columns``)."""
+        self.autofit_columns([col])
 
     def calculate_overflow_span(self, r: int, c: int, text_width: int, col_width: int) -> int:
         """Calculate how many consecutive empty neighbor columns text can overflow right."""

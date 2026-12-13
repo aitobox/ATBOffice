@@ -1015,7 +1015,9 @@ class GridMouseMixin:
         hit = self.hit_test(x, y)
 
         if hit.zone == HitZone.COL_RESIZE and hit.col is not None:
-            self.auto_fit_column(hit.col)
+            # Double-clicking a column border fits it (or every selected column).
+            with self.undoable_edit("col_width"):
+                self.autofit_columns(self.cols_for_resize(hit.col))
         elif hit.zone == HitZone.FILL_HANDLE:
             self.fill_down_to_data()
         elif hit.zone == HitZone.BORDER and len(self.selection.ranges) == 1:
