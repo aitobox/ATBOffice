@@ -413,6 +413,62 @@ def _single_series_named(chart_elem: ET.Element, ns: dict[str, str]) -> bool:
     return chart_elem.find(".//c:ser/c:tx", ns) is not None
 
 
+def _chart_style_number(root: Any, ns: dict[str, str]) -> int | None:
+    """The chart's built-in style (``c:style``, or ``c14:style`` inside mc:AlternateContent)."""
+    node = root.find("c:style", ns)
+    if node is None:
+        for child in root:
+            if not str(child.tag).endswith("}AlternateContent"):
+                continue
+            for el in child.iter():
+                if str(el.tag).endswith("}style") and el.get("val"):
+                    node = el
+                    break
+            if node is not None:
+                break
+    if node is None:
+        return None
+    try:
+        return int(node.get("val") or "")
+    except ValueError:
+        return None
+
+
+def chart_style_palette(
+    style: int | None, n_series: int, theme_accents: Sequence[str] | None = None
+) -> list[str] | None:
+    """Automatic series colours of a built-in chart style, or None for the colourful default.
+
+    Styles come in rows of eight: the first of each row is greyscale, the second cycles
+    the accents (the default, style 2), and the other six are shades of one accent, so
+    style 13 colours every series in shades of accent 3.
+    """
+    if style is None or not 1 <= style <= 48:
+        return None
+    from atboffice.modules.presentation.chart.model import CH_PALETTE
+
+    accents = list(theme_accents) if theme_accents and len(theme_accents) >= 6 else CH_PALETTE
+    slot = (style - 1) % 8
+    if slot == 1:
+        return None
+    base = "#808080" if slot == 0 else accents[slot - 2]
+    n = max(1, n_series)
+    if n == 1:
+        return [base if slot else "#595959"]
+    from PySide6.QtGui import QColor
+
+    out: list[str] = []
+    for i in range(n):
+        # Darkest first, lightest last, the way Office spreads one accent over the series.
+        t = i / (n - 1)
+        c = QColor(base)
+        h, s_, l_, a = c.getHslF()
+        light = l_ * (0.55 + 0.45 * (t * 2)) if t <= 0.5 else l_ + (1.0 - l_) * (t - 0.5) * 1.1
+        c.setHslF(h, s_, max(0.0, min(0.95, light)), a)
+        out.append(c.name().upper())
+    return out
+
+
 def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
     """Read c:view3D with Office's defaults for column/bar charts."""
 
@@ -558,6 +614,9 @@ def parse_chart_xml(
             ser_elems = ser_elems + extra
             kind = "combo"
         shape_el = chart_type_elem.find("c:shape", ns)
+        style_palette = chart_style_palette(
+            _chart_style_number(root, ns), len(ser_elems), theme_accents
+        )
         for s_idx, ser in enumerate(ser_elems):
             # Name
             name_node = ser.find(".//c:tx//c:v", ns)
@@ -574,6 +633,8 @@ def parse_chart_xml(
             clr_node = ser.find(".//c:spPr//a:srgbClr", ns)
             if clr_node is not None and clr_node.get("val"):
                 col_hex = f"#{clr_node.get('val')}"
+            elif style_palette is not None and ser.find("c:spPr/a:solidFill", ns) is None:
+                col_hex = style_palette[s_idx % len(style_palette)]
             elif theme_accents:
                 scheme_node = ser.find("c:spPr/a:solidFill/a:schemeClr", ns)
                 slot = scheme_node.get("val", "") if scheme_node is not None else ""

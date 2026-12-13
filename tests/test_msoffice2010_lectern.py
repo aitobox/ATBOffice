@@ -192,3 +192,96 @@ def test_run_shadow_paints_offset_along_its_direction(qapp) -> None:
     # 315 degrees: up and to the right of the text, by about the shadow's distance.
     assert shadow[2] > text[2] + 3
     assert shadow[1] < text[1] - 3
+
+
+# -- Issue #640: 3-D value axis, paragraph spacing, crisp table rules ------------------
+
+
+def test_3d_column_axis_has_no_headroom_above_the_data(qapp) -> None:
+    import zipfile
+
+    from atboffice.modules.presentation.chart.io import parse_chart_xml
+    from atboffice.modules.presentation.chart.renderers.three_d import value_scale_opts
+    from atboffice.modules.presentation.chart.scale import scale
+
+    with zipfile.ZipFile(_fixture("openxml-sdk__Chart_3D (Column).pptx")) as zf:
+        chart = parse_chart_xml(zf.read("ppt/charts/chart1.xml"))
+    hi = max(v for s in chart.series for v in s.vals)
+    assert hi == 5.0
+    assert scale(0.0, hi, None, length=250.0, opts=value_scale_opts(chart))["max"] == 5.0
+
+    chart.view3d = None
+    assert value_scale_opts(chart) == {}
+    assert scale(0.0, hi, None, length=250.0, opts=value_scale_opts(chart))["max"] == 6.0
+
+
+def _first_ink_rows(img: QImage) -> list[int]:
+    tops: list[int] = []
+    inked = False
+    for y in range(img.height()):
+        row = any(img.pixelColor(x, y).lightness() < 128 for x in range(0, img.width(), 2))
+        if row and not inked:
+            tops.append(y)
+        inked = row
+    return tops
+
+
+def _render_paragraphs(paragraphs: list[Paragraph]) -> QImage:
+    body = TextBody(paragraphs=paragraphs)
+    body.wrap = True
+    img = QImage(400, 300, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    painter = QPainter(img)
+    ShapeTextEditorItem.render_static_text(painter, body, QRectF(10, 10, 380, 280))
+    painter.end()
+    return img
+
+
+def test_space_after_and_space_before_add_up(qapp) -> None:
+    def para(text: str, before: float, after: float) -> Paragraph:
+        p = Paragraph(level=0, runs=[TextRun(text=text, size=24.0, color="#000000")])
+        p.props.update({"spcBef": {"pts": before}, "spcAft": {"pts": after}})
+        return p
+
+    summed = _first_ink_rows(_render_paragraphs([para("HHH", 0, 12), para("HHH", 12, 0)]))
+    single = _first_ink_rows(_render_paragraphs([para("HHH", 0, 0), para("HHH", 24, 0)]))
+    collapsed = _first_ink_rows(_render_paragraphs([para("HHH", 0, 0), para("HHH", 12, 0)]))
+    assert len(summed) == len(single) == len(collapsed) == 2
+    assert abs((summed[1] - summed[0]) - (single[1] - single[0])) <= 1
+    assert (summed[1] - summed[0]) > (collapsed[1] - collapsed[0]) + 6
+
+
+def test_table_rule_lands_on_whole_pixels(qapp) -> None:
+    from PySide6.QtCore import QPointF
+
+    from atboffice.modules.presentation.views.shape_item import _draw_crisp_rule
+
+    img = QImage(120, 60, QImage.Format.Format_ARGB32)
+    img.fill(QColor(21, 96, 130))
+    painter = QPainter(img)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.translate(3.37, 2.61)
+    painter.scale(1.013, 1.013)
+    white = QColor("#FFFFFF")
+    assert _draw_crisp_rule(painter, white, 1.0, QPointF(40.4, 5.0), QPointF(40.4, 40.0))
+    assert _draw_crisp_rule(painter, white, 3.0, QPointF(50.0, 20.3), QPointF(100.0, 20.3))
+    painter.end()
+
+    row = [img.pixelColor(x, 30) for x in range(30, 60)]
+    assert sum(1 for c in row if c == white) == 1
+    assert all(c == white or c == QColor(21, 96, 130) for c in row)
+    col = [img.pixelColor(80, y) for y in range(10, 40)]
+    assert sum(1 for c in col if c == white) == 3
+    assert all(c == white or c == QColor(21, 96, 130) for c in col)
+
+
+def test_rotated_view_keeps_the_antialiased_rule(qapp) -> None:
+    from PySide6.QtCore import QPointF
+
+    from atboffice.modules.presentation.views.shape_item import _draw_crisp_rule
+
+    img = QImage(40, 40, QImage.Format.Format_ARGB32)
+    painter = QPainter(img)
+    painter.rotate(30.0)
+    assert not _draw_crisp_rule(painter, QColor("#FFFFFF"), 1.0, QPointF(5, 5), QPointF(5, 30))
+    painter.end()

@@ -230,3 +230,32 @@ def test_page_layout_view_shows_margins_and_header(qtbot) -> None:
     # the desk left of the page is grey, the margin inside it white
     desk = img.pixelColor(int((grid.row_header_width + 5) * z * dpr), int((a1.top() + 5) * z * dpr))
     assert desk.name() == grid.PAGE_LAYOUT_DESK.name()
+
+
+def test_chart_style_colours_series_and_keeps_the_3d_view(qapp) -> None:
+    from atboffice.modules.presentation.chart.model import ChartData
+    from atboffice.modules.presentation.chart.renderers.three_d import is_3d_bar
+
+    wb = read_xlsx(XLSX_DIR / "openxml-sdk__NoExtDataB1.xlsx")
+    charts = [d for sh in wb.sheets for d in sh.drawings if d.kind == "chart"]
+    assert charts
+    chart = ChartData.from_dict(charts[0].chart_data)
+    assert chart.kind == "bar"
+    # c:style 13 colours its series in shades of accent 3 (green in this theme).
+    assert [s.color for s in chart.series] == [wb.theme_colors[6]]
+    assert is_3d_bar(chart)
+
+
+def test_chart_style_palette_rows() -> None:
+    from atboffice.modules.presentation.chart.io import chart_style_palette
+
+    accents = ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"]
+    assert chart_style_palette(2, 3, accents) is None
+    assert chart_style_palette(None, 3, accents) is None
+    assert chart_style_palette(13, 1, accents) == ["#333333"]
+    assert chart_style_palette(3, 1, accents) == ["#111111"]
+    assert chart_style_palette(48, 1, accents) == ["#666666"]
+    shades = chart_style_palette(13, 4, ["#4F81BD", "#C0504D", "#9BBB59"] + accents[3:])
+    assert shades is not None and len(shades) == 4
+    lightness = [QColor(c).lightnessF() for c in shades]
+    assert lightness == sorted(lightness)

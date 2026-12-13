@@ -936,7 +936,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     curr_spc_aft = (float(spc_aft["pct"]) / 100.0) * first_run_sz
 
             if p_idx > 0:
-                block_fmt.setTopMargin(max(prev_spc_aft, curr_spc_bef))
+                block_fmt.setTopMargin(prev_spc_aft + curr_spc_bef)
             else:
                 block_fmt.setTopMargin(0.0)
             block_fmt.setBottomMargin(0.0)

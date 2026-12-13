@@ -1404,6 +1404,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                     else:
                         pen = QPen(color, lw)
                         pat = DASH_PATTERNS.get(dash)
+                        if pat is None and _draw_crisp_rule(painter, color, lw, p1, p2):
+                            continue
                         if pat is not None:
                             pen.setDashPattern(pat)
                         pen.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -2258,3 +2260,42 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
         self._position_handles()
         self.update()
+
+
+def _draw_crisp_rule(
+    painter: QPainter, color: QColor, width: float, p1: QPointF, p2: QPointF
+) -> bool:
+    """Draw a solid horizontal or vertical cell border snapped to whole device pixels.
+
+    PowerPoint draws a thin table rule (such as a style's 1 pt white grid) as a sharp
+    line; antialiased at a fractional position it smears into two faint pixels. Returns
+    False, drawing nothing, when the view is rotated or the line isn't axis-aligned.
+    """
+    tf = painter.deviceTransform()
+    if abs(tf.m12()) > 1e-9 or abs(tf.m21()) > 1e-9:
+        return False
+    a = tf.map(p1)
+    b = tf.map(p2)
+    vertical = abs(a.x() - b.x()) < 0.01
+    horizontal = abs(a.y() - b.y()) < 0.01
+    if not (vertical or horizontal):
+        return False
+    scale = abs(tf.m11()) if horizontal else abs(tf.m22())
+    px = max(1, int(round(width * scale)))
+    painter.save()
+    painter.resetTransform()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    if horizontal:
+        x1, x2 = sorted((a.x(), b.x()))
+        top = int(math.floor(a.y() - px / 2.0 + 0.5))
+        left = int(round(x1))
+        painter.drawRect(QRectF(left, top, max(1, int(round(x2)) - left), px))
+    else:
+        y1, y2 = sorted((a.y(), b.y()))
+        left = int(math.floor(a.x() - px / 2.0 + 0.5))
+        top = int(round(y1))
+        painter.drawRect(QRectF(left, top, px, max(1, int(round(y2)) - top)))
+    painter.restore()
+    return True

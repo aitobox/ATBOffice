@@ -42,6 +42,7 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     draw_walls,
     is_3d_bar,
     shrink_for_depth,
+    value_scale_opts,
 )
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
@@ -288,7 +289,14 @@ class ChartPainter:
 
         if is_bar:
             cats = [str(c) if c is not None else "" for c in (chart.cats or [])]
-            sc = scale(lo, hi, chart.ax.get("v"), length=area.width(), label_sz=chart.fsz)
+            sc = scale(
+                lo,
+                hi,
+                chart.ax.get("v"),
+                length=area.width(),
+                label_sz=chart.fsz,
+                opts=value_scale_opts(chart),
+            )
             # Left margin for category names
             max_cat_w = max([fm.horizontalAdvance(c) for c in cats] + [20.0])
             left_margin = min(max_cat_w + 8.0, area.width() * 0.35)
@@ -342,7 +350,14 @@ class ChartPainter:
             painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             return plot_rect, dep
         else:
-            sc = scale(lo, hi, chart.ax.get("v"), length=area.height(), label_sz=chart.fsz)
+            sc = scale(
+                lo,
+                hi,
+                chart.ax.get("v"),
+                length=area.height(),
+                label_sz=chart.fsz,
+                opts=value_scale_opts(chart),
+            )
             ticks = sc["ticks"]
             # Measure left value label width
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])

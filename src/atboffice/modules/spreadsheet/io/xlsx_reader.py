@@ -1780,8 +1780,15 @@ def _parse_worksheet_drawings(
                                     )
 
                                     chart_bytes = zip_file.read(chart_target)
+                                    accents = (
+                                        list(theme_colors[4:10])
+                                        if theme_colors and len(theme_colors) >= 10
+                                        else None
+                                    )
                                     parsed_chart = parse_chart_xml(
-                                        chart_bytes, worksheet_defaults=True
+                                        chart_bytes,
+                                        worksheet_defaults=True,
+                                        theme_accents=accents,
                                     )
                                     chart_dict = parsed_chart.to_dict()
                                     from atboffice.modules.spreadsheet.tools.chart_builder import (

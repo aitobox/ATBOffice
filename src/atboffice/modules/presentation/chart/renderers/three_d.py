@@ -31,6 +31,11 @@ def is_3d_bar(chart: ChartData) -> bool:
     return bool(float(v3.get("rotX", 0) or 0) or float(v3.get("rotY", 0) or 0))
 
 
+def value_scale_opts(chart: ChartData) -> dict[str, Any]:
+    """Options for the value-axis auto scale: Office adds no headroom above a 3-D chart."""
+    return {"noHead": True} if is_3d_bar(chart) else {}
+
+
 def is_deep(chart: ChartData) -> bool:
     """Series sit in separate depth rows (``grouping="standard"``), never when stacked."""
     return bool(chart.view3d and chart.view3d.get("deep") and chart.kind in ("col", "bar"))
