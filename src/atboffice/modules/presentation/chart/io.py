@@ -633,7 +633,10 @@ def parse_chart_xml(
             clr_node = ser.find(".//c:spPr//a:srgbClr", ns)
             if clr_node is not None and clr_node.get("val"):
                 col_hex = f"#{clr_node.get('val')}"
-            elif style_palette is not None and ser.find("c:spPr/a:solidFill", ns) is None:
+            elif style_palette is not None and not any(
+                ser.find(f"c:spPr/a:{fill}", ns) is not None
+                for fill in ("solidFill", "gradFill", "pattFill", "blipFill", "noFill")
+            ):
                 col_hex = style_palette[s_idx % len(style_palette)]
             elif theme_accents:
                 scheme_node = ser.find("c:spPr/a:solidFill/a:schemeClr", ns)
