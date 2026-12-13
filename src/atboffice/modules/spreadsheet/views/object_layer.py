@@ -1035,6 +1035,14 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             if hit_obj is not None:
                 if hit_obj not in self.selected_objects:
                     self.select_object(hit_obj)
+                elif hit_obj is not self.selected_object:
+                    # Dragging another member of a multi-selection: it leads the drag.
+                    extra = [o for o in self.extra_selected if o is not hit_obj]
+                    if self.selected_object is not None:
+                        extra.insert(0, self.selected_object)
+                    self.selected_object = hit_obj
+                    self.extra_selected = extra
+                    self.object_selected.emit(hit_obj)
                 self._drag_mode = handle
                 self._drag_start_pos = pos
                 self._drag_start_rect = self.get_object_rect(hit_obj)

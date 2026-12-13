@@ -263,3 +263,23 @@ def test_new_chart_kinds_round_trip_through_chart_xml(kind: str, shape: str) -> 
     back = parse_chart_xml(chart_to_xml(data))
     assert (back.kind, back.bar_shape) == (kind, shape)
     assert [s.secondary for s in back.series] == [s.secondary for s in data.series]
+
+
+def test_dragging_a_secondary_selected_object_leads_the_drag(win: LedgerWindow) -> None:
+    from PySide6.QtGui import QMouseEvent
+
+    a, b = _shape(1, (10, 10, 40, 40)), _shape(2, (200, 10, 40, 40))
+    layer = _layer_with(win, a, b)
+    layer.select_object(a)
+    layer.add_to_selection(b)
+    centre = layer.get_object_rect(b).center()
+    press = QMouseEvent(
+        QMouseEvent.Type.MouseButtonPress,
+        QPointF(centre),
+        QPointF(centre),
+        Qt.MouseButton.LeftButton,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    layer.mousePressEvent(press)
+    assert layer.selected_object is b and layer.selected_objects == [b, a]
