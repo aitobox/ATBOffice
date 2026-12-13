@@ -61,6 +61,7 @@ from atboffice.modules.spreadsheet.views.grid_clipboard import GridClipboardMixi
 from atboffice.modules.spreadsheet.views.grid_data_commands import GridDataMixin
 from atboffice.modules.spreadsheet.views.grid_menus import GridMenuMixin
 from atboffice.modules.spreadsheet.views.grid_mouse import GridMouseMixin
+from atboffice.modules.spreadsheet.views.grid_navigation import GridNavigationMixin
 from atboffice.modules.spreadsheet.views.grid_paint import GridPaintMixin
 from atboffice.modules.spreadsheet.views.grid_paint_overlays import GridOverlayPaintMixin
 from atboffice.modules.spreadsheet.views.grid_types import (  # noqa: F401  re-exported
@@ -84,6 +85,7 @@ class GridViewport(
     GridClipboardMixin,
     GridDataMixin,
     GridCellCommandsMixin,
+    GridNavigationMixin,
     QAbstractScrollArea,
 ):
     """High-performance virtualized 2D grid viewport for ATBOffice Ledger.
@@ -1144,6 +1146,14 @@ class GridViewport(
             event.accept()
             return
 
+        # Excel navigation keys: Ctrl+Arrow, Home, PageDown, Shift+Space, F5, ... (#597)
+        if self.editor_controller is None or not self.editor_controller.is_active:
+            nav = self.navigation_key_command(event)
+            if nav is not None:
+                nav()
+                event.accept()
+                return
+
         # Shift+F10 to trigger shortcut context menu
         if key == Qt.Key.Key_F10 and bool(modifiers & Qt.KeyboardModifier.ShiftModifier):
             self.open_context_menu(reason=QContextMenuEvent.Reason.Keyboard)
@@ -1226,28 +1236,24 @@ class GridViewport(
             self.viewport().update()
             return
 
-        # Arrow / Enter / Tab navigation (Shift+Enter moves up, Shift+Tab/Backtab moves left)
+        # Arrow navigation; Enter/Tab cycle inside a selection (Shift reverses)
         shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.advance_entry(-1 if shift else 1, 0)
+            return
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            self.advance_entry(0, -1 if shift or key == Qt.Key.Key_Backtab else 1)
+            return
         dr, dc = 0, 0
-        extend_sel = False
+        extend_sel = shift
         if key == Qt.Key.Key_Up:
             dr = -1
-            extend_sel = shift
         elif key == Qt.Key.Key_Down:
             dr = 1
-            extend_sel = shift
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            dr = -1 if shift else 1
         elif key == Qt.Key.Key_Left:
             dc = -1
-            extend_sel = shift
         elif key == Qt.Key.Key_Right:
             dc = 1
-            extend_sel = shift
-        elif key == Qt.Key.Key_Tab:
-            dc = -1 if shift else 1
-        elif key == Qt.Key.Key_Backtab:
-            dc = -1
 
         if dr != 0 or dc != 0:
             # Step off the far edge of a merged range, not into its hidden cells.

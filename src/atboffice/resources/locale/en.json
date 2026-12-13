@@ -1917,6 +1917,11 @@
       "lectern/js/slideshow.js:903"
     ]
   },
+  "&Go to:": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/goto_dialog.py"
+    ]
+  },
   "&Goal Seek...": {
     "where": [
       "ledger/js/commands.js:189"
@@ -19722,6 +19727,11 @@
   "Go to TOC": {
     "where": [
       "quire/js/commands.js:531"
+    ]
+  },
+  "Go to a cell or name": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
     ]
   },
   "Go to a page, section or bookmark": {

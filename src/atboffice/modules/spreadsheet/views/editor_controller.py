@@ -82,6 +82,7 @@ class InCellEditor(QPlainTextEdit):
     commit_requested = Signal()
     commit_and_move_requested = Signal(int, int)
     array_commit_requested = Signal()  # Ctrl+Shift+Enter
+    fill_commit_requested = Signal()  # Ctrl+Enter: fill the selection
     cancel_requested = Signal()
     f2_pressed = Signal()
     text_changed = Signal(str)
@@ -261,6 +262,10 @@ class InCellEditor(QPlainTextEdit):
                 self.array_commit_requested.emit()
                 event.accept()
                 return
+            if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
+                self.fill_commit_requested.emit()
+                event.accept()
+                return
             if modifiers & Qt.KeyboardModifier.ShiftModifier:
                 self.commit_and_move_requested.emit(-1, 0)
             else:
@@ -278,6 +283,18 @@ class InCellEditor(QPlainTextEdit):
 
         if key == Qt.Key.Key_Backtab:
             self.commit_and_move_requested.emit(0, -1)
+            event.accept()
+            return
+
+        ctrl = modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        if ctrl and key in (Qt.Key.Key_Semicolon, Qt.Key.Key_Colon):
+            from atboffice.modules.spreadsheet.views.grid_navigation import (
+                now_entry_text,
+                today_entry_text,
+            )
+
+            is_time = key == Qt.Key.Key_Colon or modifiers & Qt.KeyboardModifier.ShiftModifier
+            self.insertPlainText(now_entry_text() if is_time else today_entry_text())
             event.accept()
             return
 
@@ -334,6 +351,7 @@ class EditorController(QObject):
         self.in_cell_editor.text_changed.connect(self._on_in_cell_text_changed)
         self.in_cell_editor.commit_requested.connect(self.commit)
         self.in_cell_editor.array_commit_requested.connect(self.commit_array)
+        self.in_cell_editor.fill_commit_requested.connect(self.commit_fill)
         self.in_cell_editor.commit_and_move_requested.connect(self.commit_and_move)
         self.in_cell_editor.cancel_requested.connect(self.cancel)
         self.in_cell_editor.f2_pressed.connect(self.toggle_mode)
@@ -402,7 +420,9 @@ class EditorController(QObject):
 
         self.active_row = r
         self.active_col = c
-        self.selection.select_cell(r, c)
+        # Typing into the active cell of a selection keeps the selection (Enter cycles in it).
+        if self.selection.active_cell != (r, c) or not self.selection.is_selected(r, c):
+            self.selection.select_cell(r, c)
         self.viewport.reveal(r, c)
 
         cell = self.model.get_cell(r, c)
@@ -498,27 +518,49 @@ class EditorController(QObject):
         self.in_cell_editor.setGeometry(rect.x(), rect.y(), w, h)
 
     def commit_and_move(self, dr: int, dc: int) -> None:
-        """Commit current entry and navigate active cell by (dr, dc)."""
+        """Commit current entry and move like Enter/Tab, cycling inside a selection."""
         ok = self.commit()
         if ok and (dr != 0 or dc != 0):
-            target_r = max(
-                0,
-                min(
-                    self.viewport.geometry_mapper.max_rows - 1,
-                    self.active_row + dr,
-                ),
-            )
-            target_c = max(
-                0,
-                min(
-                    self.viewport.geometry_mapper.max_cols - 1,
-                    self.active_col + dc,
-                ),
-            )
+            advance = getattr(self.viewport, "advance_entry", None)
+            if advance is not None:
+                advance(dr, dc)
+                return
+            target_r = max(0, min(self.viewport.geometry_mapper.max_rows - 1, self.active_row + dr))
+            target_c = max(0, min(self.viewport.geometry_mapper.max_cols - 1, self.active_col + dc))
             self.selection.select_cell(target_r, target_c)
             self.viewport.reveal(target_r, target_c)
             self.viewport.cell_selected.emit(target_r, target_c)
             self.viewport.viewport().update()
+
+    def commit_fill(self) -> bool:
+        """Ctrl+Enter: enter the entry in every selected cell; the selection stays."""
+        r, c = self.active_row, self.active_col
+        rng = self.selection.ranges[-1] if len(self.selection.ranges) == 1 else None
+        undoable = getattr(self.viewport, "undoable_edit", None)
+        if rng is None or not rng.contains(r, c) or undoable is None:
+            return self.commit()
+        from atboffice.modules.spreadsheet.calc.references import translate
+
+        with undoable("edit", scope=[rng]):
+            if not self._commit():
+                return False
+            src = self.model.get_cell(r, c)
+            for rr in range(rng.min_r, rng.max_r + 1):
+                for cc in range(rng.min_c, rng.max_c + 1):
+                    if (rr, cc) == (r, c):
+                        continue
+                    if src is None:
+                        self.model.cells.pop((rr, cc), None)
+                        continue
+                    cell = src.clone()
+                    if cell.formula:
+                        cell.formula = translate(cell.formula, rr - r, cc - c)
+                    self.model.set_cell(rr, cc, cell)
+            wb = getattr(self.viewport, "workbook", None)
+            if wb is not None and hasattr(wb, "recalculate"):
+                wb.recalculate()
+        self.viewport.viewport().update()
+        return True
 
     def commit_array(self) -> bool:
         """Ctrl+Shift+Enter: enter the formula as an array formula over the selection.

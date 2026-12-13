@@ -385,6 +385,12 @@ class LedgerWindow(
             parent=self,
         )
 
+        if self.action_registry.get_spec("goTo") is None:
+            self.action_registry.register_action(
+                ActionSpec(id="goTo", label="定位(&G)...", tip="定位到单元格或名称"), parent=self
+            )
+        self.action_registry.set_handler("goTo", self.open_goto_dialog)
+
         self.action_registry.register_action(
             ActionSpec(
                 id="sheet_zoom",
@@ -438,6 +444,22 @@ class LedgerWindow(
             )
             self._find_replace_dialog.set_sheet_options_visible(True)
         return self._find_replace_dialog
+
+    def open_goto_dialog(self) -> bool:
+        """Edit > Go To (F5): select a typed reference or a defined name."""
+        from atboffice.modules.spreadsheet.dialogs import goto_dialog
+        from atboffice.modules.spreadsheet.models import defined_names
+
+        grid = self.spreadsheet_view.grid
+        wb = grid._resolve_workbook()
+        names = [dn.name for dn in defined_names.visible(wb)] if wb is not None else []
+        ref = goto_dialog.ask_goto_reference(names, self)
+        if not ref:
+            return False
+        if not grid.go_to_location(ref):
+            QMessageBox.warning(self, safe_tr("定位"), safe_tr("引用无效。"))
+            return False
+        return True
 
     def open_find_dialog(self) -> None:
         """Display the Find and Replace dialog on Find tab."""
