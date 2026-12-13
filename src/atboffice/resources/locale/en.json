@@ -34003,6 +34003,11 @@
       "src/atboffice/ui/shell/lectern_commands.py:531"
     ]
   },
+  "Select a picture or drawing object in the document first": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
   "Select a place in this d&ocument:": {
     "where": [
       "lectern/js/dialogs.js:715"

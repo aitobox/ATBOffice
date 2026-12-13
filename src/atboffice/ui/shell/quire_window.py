@@ -1936,8 +1936,8 @@ class QuireWindow(BaseOfficeWindow):
     def _reapply_zoom_fit(self) -> None:
         """Re-fit Page Width / Whole Page zoom to the current window size."""
         mode = self._zoom_fit
-        if mode is None:
-            return
+        if mode is None or self._fitting_zoom:
+            return  # no re-entry when the fit itself shows or hides a scroll bar
         canvas = self.writer_view.canvas_view
         pages = getattr(canvas.pagination, "pages", None) or []
         if not pages:
@@ -1949,6 +1949,8 @@ class QuireWindow(BaseOfficeWindow):
         if mode == "whole_page":
             fit_h = (vp.height() - 40) / max(1.0, page.height * ratio)
             fit_w = min(fit_w, fit_h)
+        if abs(fit_w - canvas.zoom) < 0.01:
+            return  # a scroll bar appearing must not make the fit oscillate
         self._fitting_zoom = True
         try:
             canvas.set_zoom(fit_w)
