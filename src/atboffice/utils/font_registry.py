@@ -205,3 +205,105 @@ def resolve_font_family(family: str) -> str:
 
     _FONT_FAMILY_MAP[family] = family
     return family
+
+
+# Per-script glyph fallbacks, tried in order for characters the requested face lacks.
+# Office swaps in a face that has the script (Arabic text in a Latin face, dingbats from a
+# mapped Wingdings bullet); Qt only does that when the platform font database offers
+# system fallback, which the offscreen and some embedded platforms do not.
+_SCRIPT_FALLBACK_PREFS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Arabic",
+        (
+            "Arial",
+            "Times New Roman",
+            "Tahoma",
+            "Segoe UI",
+            "Geeza Pro",
+            "Noto Naskh Arabic",
+            "Noto Sans Arabic",
+            "DejaVu Sans",
+        ),
+    ),
+    (
+        "Hebrew",
+        ("Arial", "Times New Roman", "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew", "DejaVu Sans"),
+    ),
+    (
+        "SimplifiedChinese",
+        (
+            "Microsoft YaHei",
+            "SimSun",
+            "PingFang SC",
+            "Songti SC",
+            "Noto Sans CJK SC",
+            "Noto Serif CJK SC",
+            "WenQuanYi Zen Hei",
+        ),
+    ),
+    ("Japanese", ("Yu Gothic", "MS Gothic", "Hiragino Sans", "Noto Sans CJK JP")),
+    ("Korean", ("Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR")),
+    ("Thai", ("Tahoma", "Leelawadee UI", "Thonburi", "Noto Sans Thai")),
+)
+# Faces with the dingbats and geometric shapes that Symbol/Wingdings bullets map to.
+_SYMBOL_FALLBACKS: tuple[str, ...] = (
+    "Segoe UI Symbol",
+    "Apple Symbols",
+    "Noto Sans Symbols2",
+    "Noto Sans Symbols",
+    "DejaVu Sans",
+    "Symbola",
+    "Arial Unicode MS",
+)
+# Symbol-encoded faces have the Symbol writing system but no real Unicode glyphs.
+_SYMBOL_ENCODED = ("symbol", "wingdings", "webdings", "marlett", "ms outlook", "bookshelf")
+
+_glyph_fallbacks: tuple[str, ...] | None = None
+
+
+def glyph_fallback_families() -> tuple[str, ...]:
+    """Installed families to fall back to, one per script plus symbol faces, in order.
+
+    Empty until a QGuiApplication exists. The result is cached for the process.
+    """
+    global _glyph_fallbacks
+    if _glyph_fallbacks is not None:
+        return _glyph_fallbacks
+    if QGuiApplication.instance() is None:
+        return ()
+    register_bundled_fonts()
+    try:
+        all_families = set(QFontDatabase.families())
+    except Exception:
+        logger.exception("Could not list font families for glyph fallback")
+        return ()
+    out: list[str] = []
+
+    def _usable(fam: str) -> bool:
+        low = fam.lower()
+        return not QFontDatabase.isPrivateFamily(fam) and not any(k in low for k in _SYMBOL_ENCODED)
+
+    for ws_name, prefs in _SCRIPT_FALLBACK_PREFS:
+        ws = getattr(QFontDatabase.WritingSystem, ws_name, None)
+        if ws is None:
+            continue
+        supporting = set(QFontDatabase.families(ws))
+        pick = next((f for f in prefs if f in supporting and _usable(f)), None)
+        if pick is None:
+            pick = next((f for f in sorted(supporting, key=str.casefold) if _usable(f)), None)
+        if pick and pick not in out:
+            out.append(pick)
+    for fam in _SYMBOL_FALLBACKS:
+        if fam in all_families and fam not in out:
+            out.append(fam)
+    _glyph_fallbacks = tuple(out)
+    return _glyph_fallbacks
+
+
+def with_glyph_fallbacks(font: QFont) -> QFont:
+    """Give ``font`` the per-script fallback faces after its own families (in place)."""
+    own = list(font.families()) or [font.family()]
+    extra = [f for f in glyph_fallback_families() if f not in own]
+    if extra:
+        font.setFamilies([*own, *extra])
+    return font

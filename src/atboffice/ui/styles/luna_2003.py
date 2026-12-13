@@ -1007,6 +1007,11 @@ def ui_font(point_size: float = UI_FONT_POINT_SIZE, *, bold: bool = False) -> QF
     scale = _current_ui_scale_factor()
     font = QFont()
     font.setFamilies(list(UI_FONT_FAMILIES))
+    # Reviewer names, comments and file names in other scripts (Arabic, CJK) need a face
+    # that has them even where the platform offers no system font fallback.
+    from atboffice.utils.font_registry import with_glyph_fallbacks
+
+    with_glyph_fallbacks(font)
     font.setPointSizeF(round(point_size * scale, 2))
     font.setBold(bold)
     return font

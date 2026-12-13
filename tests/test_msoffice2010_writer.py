@@ -96,3 +96,94 @@ def test_smartart_box_text_is_painted(qapp) -> None:
                 if c.blue() > c.red() + 40 and c.red() < 120:
                     dark += 1
         assert dark > 20, f"no dark-blue text inside box at {x0:.0f},{y0:.0f}"
+
+
+# --- #635 Arabic and symbol-font fallback, bullet markers ---------------------
+
+BULLETS = DOCX_DIR / "openxml-sdk__bullet-complex.docx"
+ARABIC = DOCX_DIR / "openxml-sdk__Comment066.docx"
+
+
+def _glyphs_missing(font, text: str) -> int:
+    """Glyphs Qt could not find in ``font`` or any of its fallbacks (glyph index 0)."""
+    from PySide6.QtGui import QTextLayout
+
+    layout = QTextLayout(text, font)
+    layout.beginLayout()
+    layout.createLine()
+    layout.endLayout()
+    return sum(1 for run in layout.glyphRuns() for g in run.glyphIndexes() if g == 0)
+
+
+def test_glyph_fallbacks_cover_arabic(qapp) -> None:
+    from PySide6.QtGui import QFontDatabase
+
+    from atboffice.utils.font_registry import glyph_fallback_families
+
+    arabic_faces = set(QFontDatabase.families(QFontDatabase.WritingSystem.Arabic))
+    fallbacks = glyph_fallback_families()
+    if arabic_faces:
+        assert any(f in arabic_faces for f in fallbacks)
+    assert not any("wingdings" in f.lower() or f.lower() == "symbol" for f in fallbacks)
+
+
+def test_quire_fonts_carry_glyph_fallbacks(qapp) -> None:
+    from atboffice.utils.font_registry import glyph_fallback_families
+
+    canvas = WriterCanvasView(doc=read_docx(ARABIC))
+    font, _fm = canvas._get_font_and_metrics("Times New Roman", 11.0)
+    families = font.families()
+    assert families[0] and all(f in families for f in glyph_fallback_families())
+    # Arabic body text and an Arabic reviewer name resolve to real glyphs, not boxes.
+    assert _glyphs_missing(font, "بغداد 02-01 (اف ب) ارمان") == 0
+    balloon, _ = canvas._get_font_and_metrics("Tahoma", 7.5, bold=True)
+    assert _glyphs_missing(balloon, "Comment [ارمان(ArmanAg)1]:") == 0
+
+
+def test_ui_font_carries_glyph_fallbacks(qapp) -> None:
+    from atboffice.ui.styles.luna_2003 import UI_FONT_FAMILIES, ui_font
+    from atboffice.utils.font_registry import glyph_fallback_families
+
+    families = ui_font().families()
+    assert families[: len(UI_FONT_FAMILIES)] == list(UI_FONT_FAMILIES)
+    assert all(f in families for f in glyph_fallback_families())
+
+
+def test_wingdings_and_webdings_bullets_map_to_unicode() -> None:
+    from atboffice.modules.writer.layout.portions import map_symbol_char
+
+    assert map_symbol_char("", "Wingdings") == "❖"
+    assert map_symbol_char("", "Wingdings") == "◉"
+    assert map_symbol_char("", "Wingdings") == "❍"
+    assert map_symbol_char("", "Wingdings") == "✓"
+    assert map_symbol_char("", "Wingdings") == "➢"
+    # Webdings has no Unicode glyphs of its own: never leave a private-use character
+    assert not 0xF000 <= ord(map_symbol_char("", "Webdings")) <= 0xF0FF
+
+
+def test_mapped_bullet_glyphs_have_a_face(qapp) -> None:
+    canvas = WriterCanvasView(doc=read_docx(BULLETS))
+    font, _fm = canvas._get_font_and_metrics("Arial", 10.0)
+    assert _glyphs_missing(font, "❖✓➢◆◉❍■●") == 0
+
+
+def test_empty_section_break_paragraph_shows_no_picture_bullet(qapp) -> None:
+    from atboffice.modules.writer.layout.portions import PortionType, layout_paragraph
+    from atboffice.modules.writer.models.document import plain_text
+
+    doc = read_docx(BULLETS)
+    blocks = doc.main.blocks
+    i = next(
+        k
+        for k, b in enumerate(blocks)
+        if isinstance(b, Paragraph) and plain_text(b).startswith("1Consumers")
+    )
+    sect_para, consumers = blocks[i - 1], blocks[i]
+    assert sect_para.sect is not None and plain_text(sect_para) == ""
+
+    def marker_kinds(p: Paragraph) -> list[PortionType]:
+        pl = layout_paragraph(p=p, container_width=400.0, doc=doc)
+        return [po.type for po in pl.lines[0].portions if po.type is PortionType.GRAPHIC]
+
+    assert marker_kinds(sect_para) == []
+    assert marker_kinds(consumers) == [PortionType.GRAPHIC]  # its own bullet stays

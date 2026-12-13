@@ -63,6 +63,7 @@ from atboffice.modules.writer.views.line_geometry import (
 from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
+from atboffice.utils.font_registry import with_glyph_fallbacks
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -427,7 +428,7 @@ class CanvasPaintMixin:
                 hit = pcache.get(key)
                 if hit is not None:
                     return hit
-            font = QFont(resolved_family)
+            font = with_glyph_fallbacks(QFont(resolved_family))
             font.setPointSizeF(pt_size)
             font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
             if bold:
@@ -447,7 +448,7 @@ class CanvasPaintMixin:
         hit = cache.get(key)
         if hit is not None:
             return hit
-        font = QFont(resolved_family)
+        font = with_glyph_fallbacks(QFont(resolved_family))
         font.setPointSizeF(pt_size)
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         if bold:

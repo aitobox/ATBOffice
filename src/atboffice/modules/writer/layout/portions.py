@@ -269,6 +269,14 @@ def map_symbol_char(ch: str, font: str = "") -> str:
             "ð": "⇨",
             "ª": "✦",
             "¨": "◻",
+            "m": "❍",
+            "r": "❒",
+            "s": "⬧",
+            "t": "⧫",
+            "x": "⌧",
+            "¡": "○",
+            "¤": "◉",
+            "«": "★",
             "\uf06e": "■",
             "\uf06c": "●",
             "\uf075": "◆",
@@ -285,6 +293,10 @@ def map_symbol_char(ch: str, font: str = "") -> str:
         if c_ascii in w_map:
             return w_map[c_ascii]
         return "•"
+
+    # Webdings: symbol-encoded like Wingdings, but with no Unicode glyphs of its own
+    if f.startswith("webdings"):
+        return {0x61: "✓", 0x3D: "≡"}.get(code, "•")
 
     # Symbol
     if "symbol" in f:
@@ -433,6 +445,8 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
         if getattr(p, "sect", None) is not None and plen(p) == 0:
             p.label = ""
             p._lists_checked = True
+            # Picture bullets have an empty label too, so mark the paragraph explicitly
+            p._list_suppressed = True
             return
 
         definition = num_def(doc, num.id)
@@ -520,6 +534,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
 
         p.label = text
         p._lists_checked = True
+        p._list_suppressed = False
         labels[p.id] = {
             "text": text,
             "lv": lv_def,
@@ -1075,7 +1090,7 @@ def decompose_paragraph_to_portions(
             p._lists_checked = True
 
         definition = num_def(d, num.id)
-        if definition:
+        if definition and not getattr(p, "_list_suppressed", False):
             lvl_idx = num.lvl if num.lvl is not None else 0
             lvl = num_level_def(d, num.id, lvl_idx)
             pic_bullet = lvl.get("pic_bullet")
