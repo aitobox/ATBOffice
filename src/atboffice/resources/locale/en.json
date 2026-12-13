@@ -19210,6 +19210,11 @@
       "ledger/index.html:23"
     ]
   },
+  "Formula Error": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/editor_controller.py"
+    ]
+  },
   "Formula Is": {
     "where": [
       "ledger/js/dialogs2.js:420"
@@ -39093,7 +39098,8 @@
   "The formula you typed contains an error.": {
     "where": [
       "ledger/js/dialogs3.js:176",
-      "ledger/js/editor.js:304"
+      "ledger/js/editor.js:304",
+      "src/atboffice/modules/spreadsheet/views/editor_controller.py"
     ]
   },
   "The formula you typed contains an error.\n\n• To get assistance in entering a function, click OK, and then click Function on the Insert menu.\n• If you are not trying to enter a formula, avoid using an equal sign (=) or minus sign (-), or precede it with a single quotation mark (').": {

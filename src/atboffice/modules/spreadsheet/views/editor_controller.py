@@ -19,7 +19,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
-from atboffice.modules.spreadsheet.calc.parser import parse, tokenize
+from atboffice.modules.spreadsheet.calc.parser import ParseError, parse, tokenize
 from atboffice.modules.spreadsheet.calc.references import cell_name, toggle_abs
 from atboffice.modules.spreadsheet.calc.tokens import TokenType
 from atboffice.modules.spreadsheet.models.selection_model import (
@@ -30,6 +30,8 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.modules.spreadsheet.models.typed_input import edit_text as cell_edit_text
+from atboffice.modules.spreadsheet.models.typed_input import parse_entry
 from atboffice.modules.spreadsheet.views import formula_assist
 from atboffice.ui.styles.luna_2003 import current_ui_colors
 
@@ -429,8 +431,7 @@ class EditorController(QObject):
         if cell is not None and cell.formula:
             self.original_text = "=" + cell.formula.lstrip("=")
         elif cell is not None and cell.value is not None:
-            prefix = "'" if cell.quote_prefix else ""
-            self.original_text = prefix + str(cell.value)
+            self.original_text = cell_edit_text(cell)
         else:
             self.original_text = ""
 
@@ -611,56 +612,35 @@ class EditorController(QObject):
             if arrays:
                 arrays.pop((r, c), None)  # a normal Enter replaces a legacy array formula
 
+        entry_format: str | None = None
         if text.startswith("="):
-            # Formula entry
+            # Formula entry: check the syntax here; the workbook recalculation evaluates it.
             formula_body = text[1:].strip()
             val = None
             try:
-                wb = getattr(self.viewport, "workbook", None)
-                if wb is None and hasattr(self.parent(), "workbook"):
-                    wb = getattr(self.parent(), "workbook")
-                sh_name = self.model.name if hasattr(self.model, "name") else "Sheet1"
-
-                def _cell_getter(s: str, r_idx: int, c_idx: int) -> Any:
-                    if not s or s.lower() == sh_name.lower():
-                        return self.model.get_cell_value(r_idx, c_idx)
-                    if wb is not None and hasattr(wb, "get_sheet_by_name"):
-                        target_sh = wb.get_sheet_by_name(s)
-                        if target_sh is not None:
-                            return target_sh.get_cell_value(r_idx, c_idx)
-                    return None
-
-                ctx = EvalContext(
-                    workbook=wb,
-                    current_sheet=sh_name,
-                    cell_getter=_cell_getter,
-                )
                 ast = parse(formula_body)
-                val = evaluate_ast(ast, ctx)
-                if isinstance(val, ExcelError):
-                    val = str(val)
-            except Exception:
-                val = "#VALUE!"
+            except ParseError:
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(
+                    self.viewport,
+                    safe_tr("公式错误"),
+                    safe_tr("您键入的公式有错误。"),
+                )
+                self.in_cell_editor.setFocus()
+                return False
+            wb = getattr(self.viewport, "workbook", None)
+            # Evaluate here only when nothing else will (no workbook) or a validation
+            # rule needs the result; otherwise the recalculation below evaluates it once.
+            needs_value = self.model.get_validation_at(r, c) is not None
+            if wb is None or not hasattr(wb, "recalculate_cells") or needs_value:
+                val = self._evaluate_standalone(ast, wb)
             # The cell is written only after data validation accepts the entry.
         else:
-            # Literal value (preserve intentional whitespace on strings)
-            parsed_val: Any = raw_text
-            if raw_text == "":
-                parsed_val = None
-            elif raw_text.startswith("'"):
-                parsed_val = raw_text[1:]  # a leading apostrophe keeps the entry as text
-            elif text.upper() == "TRUE":
-                parsed_val = True
-            elif text.upper() == "FALSE":
-                parsed_val = False
-            else:
-                try:
-                    if "." in text or "e" in text.lower():
-                        parsed_val = float(text)
-                    else:
-                        parsed_val = int(text)
-                except ValueError:
-                    parsed_val = raw_text
+            # Literal value: %, currency, thousands, dates, times, fractions (#598)
+            parsed_val, entry_format = parse_entry(raw_text)
+            if isinstance(parsed_val, str) and not raw_text.startswith("'"):
+                parsed_val = raw_text  # keep intentional whitespace on text
 
         # Validate candidate value against active data validation rule
         candidate_val = val if text.startswith("=") else parsed_val
@@ -720,13 +700,17 @@ class EditorController(QObject):
                 cell.value = parsed_val
                 cell.quote_prefix = raw_text.startswith("'")
                 self.model.set_cell(r, c, cell)
+                if entry_format and cell.format_code == "General":
+                    cell.format_code = entry_format
             else:
+                if entry_format and cell.format_code == "General":
+                    cell.format_code = entry_format
                 # If cell has rich_runs and user commits unchanged text, preserve rich_runs
                 if cell.rich_runs is not None:
                     runs_text = "".join(r.text for r in cell.rich_runs)
                     if (
                         raw_text != runs_text
-                        and raw_text != str(cell.value)
+                        and raw_text != cell_edit_text(cell)
                         and raw_text != self.original_text
                     ):
                         cell.rich_runs = None
@@ -754,6 +738,28 @@ class EditorController(QObject):
         self.cell_committed.emit(r, c, raw_text)
         self.viewport.viewport().update()
         return True
+
+    def _evaluate_standalone(self, ast: Any, wb: Any) -> Any:
+        """Evaluate a formula for a sheet that has no workbook to recalculate it."""
+        sh_name = self.model.name if hasattr(self.model, "name") else "Sheet1"
+
+        def _cell_getter(s: str, r_idx: int, c_idx: int) -> Any:
+            if not s or s.lower() == sh_name.lower():
+                return self.model.get_cell_value(r_idx, c_idx)
+            if wb is not None and hasattr(wb, "get_sheet_by_name"):
+                target_sh = wb.get_sheet_by_name(s)
+                if target_sh is not None:
+                    return target_sh.get_cell_value(r_idx, c_idx)
+            return None
+
+        try:
+            val = evaluate_ast(
+                ast, EvalContext(workbook=wb, current_sheet=sh_name, cell_getter=_cell_getter)
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("Formula evaluation failed")
+            return "#VALUE!"
+        return str(val) if isinstance(val, ExcelError) else val
 
     def cancel(self) -> None:
         """Cancel current edit and revert to original value."""
@@ -1010,6 +1016,6 @@ class EditorController(QObject):
         elif cell is not None and cell.formula:
             self.formula_bar.set_cell_text("=" + cell.formula.lstrip("="))
         elif cell is not None and cell.value is not None:
-            self.formula_bar.set_cell_text(str(cell.value))
+            self.formula_bar.set_cell_text(cell_edit_text(cell))
         else:
             self.formula_bar.set_cell_text("")
