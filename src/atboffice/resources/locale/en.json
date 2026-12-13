@@ -4773,7 +4773,8 @@
   },
   "&Unhide sheet:": {
     "where": [
-      "ledger/js/dialogs.js:468"
+      "ledger/js/dialogs.js:468",
+      "src/atboffice/modules/spreadsheet/views/sheet_tab_ops.py"
     ]
   },
   "&Unhide...": {
@@ -14221,6 +14222,11 @@
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": {
     "where": [
       "src/atboffice/modules/writer/dialogs/mailmerge_wizard.py:679"
+    ]
+  },
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/sheet_tab_bar.py"
     ]
   },
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": {

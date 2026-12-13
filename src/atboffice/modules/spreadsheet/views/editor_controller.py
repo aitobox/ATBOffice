@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Final
@@ -348,8 +349,10 @@ class EditorController(QObject):
         self._point_start: int = 0
         self._point_len: int = 0
         self.highlights: list[ReferenceHighlight] = []
-        # Another sheet shown while a formula on self.model is edited (#599, L24).
+        # Another sheet shown while a formula on self.model is edited (issue 599, L24).
         self.pointing_sheet: SheetDataModel | None = None
+        # The other sheets grouped on the tab bar (typing goes to all of them).
+        self.group_provider: Callable[[], list[Any]] | None = None
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
@@ -596,9 +599,44 @@ class EditorController(QObject):
             self._array_entry = False
 
     def commit(self) -> bool:
-        """Commit current edit text into the model (one undo step)."""
+        """Commit current edit text into the model (one undo step).
+
+        With sheets grouped on the tab bar the entry goes to the same cell of every
+        grouped sheet too, still as one undo step (issue 602, L32).
+        """
         if not self.is_active:
             return True
+        group = self.group_provider() if self.group_provider is not None else []
+        history = getattr(self.viewport, "history", None)
+        if group and history is not None and self.pointing_sheet is None:
+            r, c = self.active_row, self.active_col
+            with history.macro(safe_tr("编辑")):
+                ok = self._commit_active()
+                if ok:
+                    self._copy_to_group(r, c, group, history)
+            return ok
+        return self._commit_active()
+
+    def _copy_to_group(self, r: int, c: int, group: list[Any], history: Any) -> None:
+        src = self.model.get_cell(r, c)
+        before = {id(sh): (sh, sh.get_cell(r, c)) for sh in group}
+
+        def put(cells: dict[int, Any]) -> None:
+            for sh, cell in cells.values():
+                if cell is None:
+                    sh.cells.pop((r, c), None)
+                else:
+                    sh.set_cell(r, c, cell.clone())
+                sh.dirty = True
+
+        after = {id(sh): (sh, src) for sh in group}
+        put(after)
+        history.record(safe_tr("编辑"), lambda: put(before), lambda: put(after))
+        wb = getattr(self.viewport, "workbook", None)
+        if wb is not None and hasattr(wb, "recalculate"):
+            wb.recalculate()
+
+    def _commit_active(self) -> bool:
         undoable = getattr(self.viewport, "undoable_edit", None)
         if undoable is None:
             return self._commit()
@@ -643,7 +681,7 @@ class EditorController(QObject):
                 val = self._evaluate_standalone(ast, wb)
             # The cell is written only after data validation accepts the entry.
         else:
-            # Literal value: %, currency, thousands, dates, times, fractions (#598)
+            # Literal value: %, currency, thousands, dates, times, fractions (issue 598)
             parsed_val, entry_format = parse_entry(raw_text)
             if isinstance(parsed_val, str) and not raw_text.startswith("'"):
                 parsed_val = raw_text  # keep intentional whitespace on text

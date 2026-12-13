@@ -2507,6 +2507,7 @@
   "Data Tools": "資料工具",
   "Data Validation": "資料驗證",
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": "資料檔案 (*.csv *.txt *.tsv);;所有檔案 (*.*)",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "選定的工作表中可能存在資料。是否永久刪除這些資料？",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "選取要刪除的工作表可能包含資料。要永久刪除這些資料，請按「刪除」。",
   "Data preview:": "資料預覽：",
   "Data range": "資料範圍",

@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QColorDialog,
     QHBoxLayout,
     QLineEdit,
@@ -42,6 +43,7 @@ from atboffice.modules.spreadsheet.models.workbook_model import (
     WorkbookModel,
     is_valid_sheet_name,
 )
+from atboffice.modules.spreadsheet.views.sheet_tab_ops import SheetTabOpsMixin, is_hidden
 from atboffice.ui.styles.luna_2003 import (
     GRID_SCROLLBAR_HBORDER,
     SHEET_TAB_SPLITTER_BG,
@@ -208,6 +210,10 @@ class TabStripWidget(QWidget):
         self._scroll_offset: int = 0
         self._tab_rects: list[QRect] = []
         self._hover_index: int = -1
+        # Tab drag (issue 602): source index, press point, and the insertion position.
+        self._drag_src: int = -1
+        self._press_x: int = 0
+        self._drop_pos: int = -1
 
         self.setMouseTracking(True)
         self.setFixedHeight(18)
@@ -246,8 +252,26 @@ class TabStripWidget(QWidget):
             self.update()
             event.accept()
 
+    def drop_position_at(self, x: int) -> int:
+        """Insertion position (0..n) for a tab dropped at strip x."""
+        pos = 0
+        for idx, rect in enumerate(self._tab_rects):
+            if rect.isEmpty():
+                continue
+            if x >= rect.center().x():
+                pos = idx + 1
+        return pos
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.pos()
+        if self._drag_src >= 0 and event.buttons() & Qt.MouseButton.LeftButton:
+            if (
+                self._drop_pos >= 0
+                or abs(pos.x() - self._press_x) >= QApplication.startDragDistance()
+            ):
+                self._drop_pos = self.drop_position_at(pos.x())
+                self.update()
+            return
         new_hover = -1
         for idx, rect in enumerate(self._tab_rects):
             if rect.contains(pos):
@@ -272,11 +296,26 @@ class TabStripWidget(QWidget):
 
         if clicked_idx != -1:
             if event.button() == Qt.MouseButton.LeftButton:
-                self._tab_bar.set_active_index(clicked_idx)
+                self._tab_bar.click_tab(clicked_idx, event.modifiers())
+                self._drag_src = clicked_idx
+                self._press_x = event.pos().x()
+                self._drop_pos = -1
             elif event.button() == Qt.MouseButton.RightButton:
                 if clicked_idx != self._tab_bar.active_index:
                     self._tab_bar.set_active_index(clicked_idx)
                 self._tab_bar._show_tab_context_menu(clicked_idx, event.globalPos())
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        src, drop = self._drag_src, self._drop_pos
+        self._drag_src, self._drop_pos = -1, -1
+        if src >= 0 and drop >= 0 and event.button() == Qt.MouseButton.LeftButton:
+            copy = bool(
+                event.modifiers()
+                & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+            )
+            self._tab_bar.finish_tab_drag(src, drop, copy=copy)
+        self.update()
+        super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -311,10 +350,13 @@ class TabStripWidget(QWidget):
         self._tab_rects = []
         tab_widths = []
         for s in wb.sheets:
-            tw = max(56, fm.horizontalAdvance(s.name) + 20)
+            tw = 0 if is_hidden(s) else max(56, fm.horizontalAdvance(s.name) + 20)
             tab_widths.append(tw)
 
         for tw in tab_widths:
+            if tw == 0:  # a hidden sheet has no tab (issue 602)
+                self._tab_rects.append(QRect())
+                continue
             self._tab_rects.append(QRect(cur_x, 0, tw, h - 2))
             cur_x += tw - 3
 
@@ -322,14 +364,25 @@ class TabStripWidget(QWidget):
 
         # Pass 1: Draw inactive tabs
         for idx, rect in enumerate(self._tab_rects):
-            if idx == active_idx:
+            if idx == active_idx or rect.isEmpty():
                 continue
             self._draw_tab(painter, idx, rect, is_active=False)
 
         # Pass 2: Draw active tab on top
-        if 0 <= active_idx < len(self._tab_rects):
+        if 0 <= active_idx < len(self._tab_rects) and not self._tab_rects[active_idx].isEmpty():
             active_rect = self._tab_rects[active_idx]
             self._draw_tab(painter, active_idx, active_rect, is_active=True)
+
+        # Drop marker while a tab is dragged
+        if self._drop_pos >= 0:
+            visible = [r for r in self._tab_rects if not r.isEmpty()]
+            after = [
+                r for i, r in enumerate(self._tab_rects) if i >= self._drop_pos and not r.isEmpty()
+            ]
+            x = after[0].left() if after else (visible[-1].right() if visible else 4)
+            painter.setBrush(QBrush(QColor(0, 0, 0)))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawPolygon(QPolygon([QPoint(x - 4, 0), QPoint(x + 4, 0), QPoint(x, 5)]))
 
         # Subtle 6px right splitter matching .vibeoffice .tabsplit
         if w > 12:
@@ -405,7 +458,7 @@ class TabStripWidget(QWidget):
         )
 
 
-class SheetTabBar(QWidget):
+class SheetTabBar(SheetTabOpsMixin, QWidget):
     """Excel 2003 Classic bottom SheetTabBar widget for ATBOffice Ledger.
 
     Provides first/prev/next/last navigation buttons, horizontal scrollable
@@ -562,14 +615,15 @@ class SheetTabBar(QWidget):
             if color:
                 self.sheet_color_requested.emit(index, color)
 
-    def set_active_index(self, index: int) -> None:
-        """Activate worksheet by 0-based index."""
+    def set_active_index(self, index: int, keep_selection: bool = False) -> None:
+        """Activate worksheet by 0-based index (``keep_selection`` keeps the group)."""
         if 0 <= index < len(self._workbook.sheets):
             if self._is_renaming:
                 self.cancel_rename()
-            if index not in self._selected_sheet_indices or len(
-                self._selected_sheet_indices
-            ) == len(self._workbook.sheets):
+            if not keep_selection and (
+                index not in self._selected_sheet_indices
+                or len(self._selected_sheet_indices) == len(self._workbook.sheets)
+            ):
                 self._selected_sheet_indices = {index}
             self._workbook.set_active_sheet_index(index)
             self._strip.ensure_tab_visible(index)
@@ -603,23 +657,26 @@ class SheetTabBar(QWidget):
             pass  # Never connected, or the sender is already deleted.
 
     # Navigation Button Handlers
+    # Navigation buttons step over hidden sheets.
     def _on_nav_first(self) -> None:
-        if self.tab_count > 0:
-            self.set_active_index(0)
+        visible = self.visible_indices()
+        if visible:
+            self.set_active_index(visible[0])
 
     def _on_nav_prev(self) -> None:
-        if self.tab_count > 0:
-            new_idx = max(0, self.active_index - 1)
-            self.set_active_index(new_idx)
+        before = [i for i in self.visible_indices() if i < self.active_index]
+        if before:
+            self.set_active_index(before[-1])
 
     def _on_nav_next(self) -> None:
-        if self.tab_count > 0:
-            new_idx = min(self.tab_count - 1, self.active_index + 1)
-            self.set_active_index(new_idx)
+        after = [i for i in self.visible_indices() if i > self.active_index]
+        if after:
+            self.set_active_index(after[0])
 
     def _on_nav_last(self) -> None:
-        if self.tab_count > 0:
-            self.set_active_index(self.tab_count - 1)
+        visible = self.visible_indices()
+        if visible:
+            self.set_active_index(visible[-1])
 
     # Inline Renaming
     def start_rename(self, index: int) -> None:
@@ -736,9 +793,11 @@ class SheetTabBar(QWidget):
     def insert_sheet(
         self, name: str | None = None, index: int | None = None
     ) -> SheetDataModel | None:
-        """Insert new sheet into workbook, activate it, and return model."""
+        """Insert a new sheet (before the active one, like Excel), activate it, return it."""
         if self.structure_locked():
             return None
+        if index is None and name is None:
+            index = self.active_index
         new_sheet = self._workbook.add_sheet(name=name, index=index)
         new_idx = self._workbook.sheet_index(new_sheet)
         self.set_active_index(new_idx)
@@ -752,7 +811,7 @@ class SheetTabBar(QWidget):
         self.sheet_insert_requested.emit()
         return new_sheet
 
-    def delete_sheet(self, index: int) -> bool:
+    def delete_sheet(self, index: int, confirm: bool = True) -> bool:
         """Delete worksheet at index. Protects against removing only sheet."""
         if self.structure_locked():
             return False
@@ -760,6 +819,17 @@ class SheetTabBar(QWidget):
             return False
         if not (0 <= index < len(self._workbook.sheets)):
             return False
+        sheet = self._workbook.sheets[index]
+        if (sheet.cells or sheet.drawings) and confirm:
+            answer = QMessageBox.question(
+                self,
+                safe_tr("删除工作表"),
+                safe_tr("选定的工作表中可能存在数据。是否永久删除这些数据？"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
 
         removed = self._workbook.remove_sheet(index)
         self._tab_colors.pop(removed, None)
@@ -837,11 +907,12 @@ class SheetTabBar(QWidget):
         act_code = menu.addAction(safe_tr("查看代码(&V)"))
         act_code.setEnabled(False)
         act_protect = menu.addAction(safe_tr("保护工作表(&P)..."))
-        act_protect.setEnabled(False)
+        reg = getattr(self.window(), "action_registry", None)
+        act_protect.setEnabled(reg is not None and reg.has_command("protectSheet"))
         act_color = menu.addAction(safe_tr("工作表标签颜色(&T)..."))
         act_hide = menu.addAction(safe_tr("隐藏(&H)"))
         act_unhide = menu.addAction(safe_tr("取消隐藏(&U)..."))
-        act_unhide.setEnabled(False)
+        act_unhide.setEnabled(bool(self.hidden_sheet_names()))
         menu.addSeparator()
         act_select_all = menu.addAction(safe_tr("选定全部工作表(&S)"))
 
@@ -851,6 +922,7 @@ class SheetTabBar(QWidget):
 
         if len(self._workbook.sheets) <= 1:
             act_delete.setEnabled(False)
+        if len(self.visible_indices()) <= 1:
             act_hide.setEnabled(False)
 
         action = menu.exec(global_pos)
@@ -867,28 +939,18 @@ class SheetTabBar(QWidget):
                 if dlg.is_create_copy:
                     self.copy_sheet(index, target_idx)
                 else:
-                    if target_idx >= len(self._workbook.sheets):
-                        dest_idx = len(self._workbook.sheets) - 1
-                    elif target_idx > index:
-                        dest_idx = target_idx - 1
-                    else:
-                        dest_idx = target_idx
-                    if self.structure_locked():
-                        return
-                    self._workbook.move_sheet(index, dest_idx)
-                    self.set_active_index(dest_idx)
-                    wb = self._workbook
-                    self._record(
-                        safe_tr("移动工作表"),
-                        lambda a=index, b=dest_idx: wb.move_sheet(b, a),
-                        lambda a=index, b=dest_idx: wb.move_sheet(a, b),
-                    )
-                    self.mark_dirty()
+                    self.finish_tab_drag(index, target_idx)
         elif action == act_color:
             cur_color = self.tab_color(index) or QColor(255, 255, 255)
             color = QColorDialog.getColor(cur_color, self, safe_tr("选择标签颜色"))
             if color.isValid():
                 self.set_tab_color(index, color)
+        elif action == act_hide:
+            self.hide_sheet(index)
+        elif action == act_unhide:
+            self.unhide_sheet()
+        elif action == act_protect and reg is not None:
+            reg.trigger_action("protectSheet")
         elif action == act_select_all:
             self.select_all_sheets()
         elif act_ungroup is not None and action == act_ungroup:

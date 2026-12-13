@@ -2507,6 +2507,7 @@
   "Data Tools": "Datentools",
   "Data Validation": "Gültigkeitsprüfung",
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": "Datendateien (*.csv *.txt *.tsv);;Alle Dateien (*.*)",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "Das zum Löschen ausgewählte Blatt enthält möglicherweise Daten. Endgültig löschen?",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "Die zum Löschen ausgewählten Blätter können Daten enthalten. Klicken Sie auf „Löschen“, um die Daten endgültig zu löschen.",
   "Data preview:": "Datenvorschau:",
   "Data range": "Datenbereich",

@@ -2507,6 +2507,7 @@
   "Data Tools": "データ ツール",
   "Data Validation": "データの入力規則",
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": "データ ファイル (*.csv *.txt *.tsv);;すべてのファイル (*.*)",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "削除するシートにデータが含まれている可能性があります。完全に削除しますか?",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "削除するシートにデータが存在する可能性があります。データを完全に削除するには、[削除] をクリックしてください。",
   "Data preview:": "データのプレビュー:",
   "Data range": "データ範囲",

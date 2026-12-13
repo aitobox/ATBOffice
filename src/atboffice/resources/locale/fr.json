@@ -2507,6 +2507,7 @@
   "Data Tools": "Outils de données",
   "Data Validation": "Validation des données",
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": "Fichiers de données (*.csv *.txt *.tsv);;Tous les fichiers (*.*)",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "La feuille sélectionnée pour la suppression contient peut-être des données. Les supprimer définitivement ?",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "Les feuilles sélectionnées pour la suppression peuvent contenir des données. Pour supprimer définitivement les données, cliquez sur Supprimer.",
   "Data preview:": "Aperçu des données :",
   "Data range": "Plage de données",

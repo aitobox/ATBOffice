@@ -2055,6 +2055,7 @@
   "Data Labels": "Data Labels",
   "Data Tools": "Data Tools",
   "Data Validation": "Data Validation",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "Выбранный для удаления лист может содержать данные. Удалить его без возможности восстановления?",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.",
   "Data preview:": "Data preview:",
   "Data source: {0}. Click a column heading to sort; clear a check box to leave a recipient out.": "Data source: {0}. Click a column heading to sort; clear a check box to leave a recipient out.",

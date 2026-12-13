@@ -99,6 +99,7 @@ class SpreadsheetView(QWidget):
 
         # 5. Bottom SheetTabBar embedded in grid viewport scrollbar
         self.sheet_tab_bar = SheetTabBar(workbook=self._workbook, parent=self)
+        self.editor_controller.group_provider = self.sheet_tab_bar.grouped_sheets
         self.grid.addScrollBarWidget(self.sheet_tab_bar, Qt.AlignmentFlag.AlignLeft)
         # The tabs share the scroll bar's row, which is only as tall as the scroll
         # bar itself; keep the row at least as tall as the tab strip.
@@ -374,7 +375,7 @@ class SpreadsheetView(QWidget):
 
         A formula being typed keeps going on its own sheet while another sheet is
         shown, so clicking cells there inserts cross-sheet references; any other
-        entry is committed first (#599, L24).
+        entry is committed first (issue 599, L24).
         """
         if hasattr(self, "grid") and self.grid is not None:
             self.grid.cancel_drag(why="api")

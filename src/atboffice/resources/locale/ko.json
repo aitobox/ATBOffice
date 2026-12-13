@@ -2507,6 +2507,7 @@
   "Data Tools": "데이터 도구",
   "Data Validation": "데이터 유효성",
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": "데이터 파일 (*.csv *.txt *.tsv);;모든 파일 (*.*)",
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": "삭제하도록 선택한 시트에 데이터가 있을 수 있습니다. 영구히 삭제하시겠습니까?",
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": "삭제하려는 시트에 데이터가 있을 수 있습니다. 데이터를 영구적으로 삭제하려면 [삭제]를 누르십시오.",
   "Data preview:": "데이터 미리 보기:",
   "Data range": "데이터 범위",
