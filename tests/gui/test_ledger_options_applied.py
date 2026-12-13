@@ -188,3 +188,12 @@ def test_recalculate_before_save_in_manual_mode(make, tmp_path: Path) -> None:
     assert view.model.get_cell_value(0, 1) is None
     assert win.save_file(tmp_path / "m.xlsx", confirm_overwrite=False)
     assert view.model.get_cell_value(0, 1) == 8
+
+
+def test_manual_calculation_survives_opening_a_file(make, tmp_path: Path) -> None:
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+
+    _save({"calc_mode": "manual"})
+    win = make()
+    win.spreadsheet_view.workbook = WorkbookModel()
+    assert win.spreadsheet_view.workbook.manual_calc

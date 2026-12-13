@@ -115,7 +115,14 @@ class LedgerOptionsMixin:
         view.editor_controller.edit_in_cell = bool(opts.get("edit_in_cell", True))
         autofill.set_custom_lists(list(opts.get("custom_lists", [])))
         self._set_screentips(bool(opts.get("show_screentips", True)))
-        view.workbook.manual_calc = opts.get("calc_mode") == "manual"
+        self._manual_calc_option = opts.get("calc_mode") == "manual"
+        view.workbook.manual_calc = self._manual_calc_option
+        if not getattr(self, "_calc_mode_follows_workbook", False):
+            # Calculation mode is an application option: it applies to opened files too.
+            view.workbook_changed.connect(
+                lambda wb: setattr(wb, "manual_calc", getattr(self, "_manual_calc_option", False))
+            )
+            self._calc_mode_follows_workbook = True
         if not startup:
             self._apply_sheet_view_options(opts)
             self._apply_iteration(view.workbook, opts)
