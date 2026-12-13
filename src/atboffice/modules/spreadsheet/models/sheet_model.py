@@ -80,7 +80,7 @@ class CellData:
     underline_style: str = "none"
     strike: bool = False
     vert_align: str | None = None
-    font_size: int = 10
+    font_size: float = 10  # points; half points allowed (10.5)
     font_family: str = "Arial"
     fg_color: str | None = None
     bg_color: str | None = None

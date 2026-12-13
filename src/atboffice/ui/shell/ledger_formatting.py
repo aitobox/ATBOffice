@@ -21,6 +21,23 @@ from atboffice.ui.shell.ledger_common import (
 )
 
 
+def parse_font_size(text: str | None) -> float | int | None:
+    """A typed font size: 1-409 pt in half points (10.5 is valid, like Excel)."""
+    try:
+        pt = float(str(text).strip())
+    except (ValueError, TypeError):
+        return None
+    if not 1 <= pt <= 409:
+        return None
+    pt = round(pt * 2) / 2
+    return int(pt) if pt.is_integer() else pt
+
+
+def font_size_text(size: float | None) -> str:
+    """Font size as the size combo shows it (10, 10.5)."""
+    return f"{float(size or 10):g}"
+
+
 class LedgerFormattingMixin:
     """Formatting toolbar state and commands, number formats, borders and the Format Painter."""
 
@@ -79,16 +96,17 @@ class LedgerFormattingMixin:
 
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
+            # Refresh even for default/empty values so the combos never go stale.
             font_combo = fmt_tb.findChild(QComboBox, "Ledger_FontCombo")
-            if font_combo and cell.font_family:
+            if font_combo:
                 font_combo.blockSignals(True)
-                font_combo.setCurrentText(cell.font_family)
+                font_combo.setCurrentText(cell.font_family or "")
                 font_combo.blockSignals(False)
 
             size_combo = fmt_tb.findChild(QComboBox, "Ledger_SizeCombo")
-            if size_combo and cell.font_size:
+            if size_combo:
                 size_combo.blockSignals(True)
-                size_combo.setCurrentText(str(cell.font_size))
+                size_combo.setCurrentText(font_size_text(cell.font_size))
                 size_combo.blockSignals(False)
 
         act_total = self.action_registry.get_action("totalRow")
@@ -113,9 +131,8 @@ class LedgerFormattingMixin:
 
     @_cell_edit("format", scope="selection")
     def _apply_font_size(self, size_str: str) -> None:
-        try:
-            pt = int(size_str.strip())
-        except (ValueError, TypeError):
+        pt = parse_font_size(size_str)
+        if pt is None:
             return
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
@@ -171,7 +188,7 @@ class LedgerFormattingMixin:
         """Toggle bold formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.bold
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "bold", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -184,7 +201,7 @@ class LedgerFormattingMixin:
         """Toggle italic formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.italic
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "italic", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -197,7 +214,7 @@ class LedgerFormattingMixin:
         """Toggle underline formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.underline
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "underline", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -363,31 +380,9 @@ class LedgerFormattingMixin:
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
-    @_cell_edit("format", scope="selection")
     def apply_border_color(self, color: str | None) -> None:
-        """Apply border line color to existing borders of selected cells."""
+        """Line Color: the colour of borders drawn from now on (existing ones keep theirs)."""
         self.last_border_color = color
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        model = self.spreadsheet_view.model
-        for (r, c), cell in list(model.cells.items()):
-            if r1 <= r <= r2 and c1 <= c <= c2:
-                for side in ("border_top", "border_bottom", "border_left", "border_right"):
-                    b = getattr(cell, side, None)
-                    if b is not None:
-                        setattr(cell, side, BorderStyle(style=b.style, color=color))
-        geo = model.geometry
-        styles = []
-        if c1 <= 0 and c2 >= geo.max_cols - 1:
-            styles += [st for r, st in model.row_styles.items() if r1 <= r <= r2]
-        if r1 <= 0 and r2 >= geo.max_rows - 1:
-            styles += [st for c, st in model.col_styles.items() if c1 <= c <= c2]
-        for cell in styles:
-            for side in ("border_top", "border_bottom", "border_left", "border_right"):
-                b = getattr(cell, side, None)
-                if b is not None:
-                    setattr(cell, side, BorderStyle(style=b.style, color=color))
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
 
     @_cell_edit("format", scope="selection")
     def _apply_font_color(self, color: str) -> None:
