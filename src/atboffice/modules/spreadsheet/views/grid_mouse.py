@@ -997,6 +997,13 @@ class GridMouseMixin:
                 pr.min_r, pr.min_c, pr.max_r, pr.max_c
             )
 
+        # Borders toolbar pen / eraser (issue 606, L20): the dragged range gets an
+        # outline in the current line style and colour, or loses its borders.
+        pen = getattr(self, "border_pen", None)
+        win = self.window()
+        if pen and hasattr(win, "apply_border_preset"):
+            win.apply_border_preset("outline" if pen == "draw" else "none")
+
         self._drag_mode = HitZone.NONE
         self._drag_moved = False
         self._drag_start_pos = None
@@ -1004,6 +1011,8 @@ class GridMouseMixin:
         self._resize_index = -1
         self._header_drag_anchor = -1
         self._point_anchor = None
+        if self.editor_controller is not None:
+            self.editor_controller._update_name_box()  # back to the cell reference (L42)
         if getattr(self, "_format_painter_window", None) is not None:
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         else:
@@ -1015,7 +1024,9 @@ class GridMouseMixin:
         hit = self.hit_test(x, y)
 
         if hit.zone == HitZone.COL_RESIZE and hit.col is not None:
-            self.auto_fit_column(hit.col)
+            # Double-clicking a column border fits it (or every selected column).
+            with self.undoable_edit("col_width"):
+                self.autofit_columns(self.cols_for_resize(hit.col))
         elif hit.zone == HitZone.FILL_HANDLE:
             self.fill_down_to_data()
         elif hit.zone == HitZone.BORDER and len(self.selection.ranges) == 1:

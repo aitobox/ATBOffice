@@ -199,8 +199,9 @@ class TestCycleDetectionAndRecalculation:
         report = wb.recalculate()
         assert report.has_cycle is True
 
-        assert s1.get_cell_value(0, 0) == CYCLE
-        assert s2.get_cell_value(0, 0) == CYCLE
+        # Excel shows 0 in a circular reference and the window warns (issue 604).
+        assert s1.get_cell_value(0, 0) == 0
+        assert s2.get_cell_value(0, 0) == 0
         assert s3.get_cell_value(0, 0) == 100.0
 
     def test_incremental_recalculate_cell(self):

@@ -271,9 +271,11 @@ class TestHeaderAutofitAndStandardWidth:
 
     def test_set_standard_col_width_dialog(self, viewport: GridViewport) -> None:
         viewport.selection.select_cols(2, 2)
-        with patch.object(QInputDialog, "getInt", return_value=(88, True)):
+        # Standard Width is in characters and changes the sheet default (issue 605).
+        with patch.object(QInputDialog, "getDouble", return_value=(11.86, True)):
             viewport.set_standard_col_width_dialog()
             assert viewport.geometry_mapper.col_size(2) == 88
+            assert 2 not in viewport.geometry_mapper.custom_col_widths
 
 
 class TestLedgerWindowFullScreenAndView:

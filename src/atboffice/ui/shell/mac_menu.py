@@ -34,6 +34,7 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "view_page_break": frozenset({"ledger"}),
     "pageSetup": frozenset({"quire", "ledger", "lectern"}),
     "windowSplit": frozenset({"ledger"}),
+    "windowSplitVertical": frozenset({"ledger"}),
     "freezePanes": frozenset({"ledger"}),
     "freezeTopRow": frozenset({"ledger"}),
     "freezeFirstCol": frozenset({"ledger"}),
@@ -598,6 +599,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_window, "window_minimize", "window_minimize")
         self._reg_act(menu_window, "window_zoom", "window_zoom")
         self._reg_act(menu_window, "windowSplit", "window_split")
+        self._reg_act(menu_window, "windowSplitVertical")
         self._reg_act(menu_window, "freezePanes", "window_freeze_panes")
         self._reg_act(menu_window, "freezeTopRow", "window_freeze_top_row")
         self._reg_act(menu_window, "freezeFirstCol", "window_freeze_first_col")
@@ -1231,6 +1233,10 @@ class MacMenuBar(QMenuBar):
             "importHtml": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
             "window_split": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
             "windowSplit": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
+            "windowSplitVertical": (
+                _src("左右拆分(&V)"),
+                _src("将窗口拆分为左右两个可分别滚动的窗格"),
+            ),
             "freezePanes": (
                 _src("冻结窗格(&F)"),
                 _src("滚动时保持活动单元格上方的行和左侧的列可见"),

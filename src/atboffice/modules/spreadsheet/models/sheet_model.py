@@ -80,7 +80,7 @@ class CellData:
     underline_style: str = "none"
     strike: bool = False
     vert_align: str | None = None
-    font_size: int = 10
+    font_size: float = 10  # points; half points allowed (10.5)
     font_family: str = "Arial"
     fg_color: str | None = None
     bg_color: str | None = None
@@ -472,6 +472,9 @@ class SheetViewState:
     active_cell: str | None = None
     sqref: str | None = None
     show_grid_lines: bool = True
+    show_formulas: bool = False  # showFormulas
+    show_zeros: bool = True  # showZeros
+    show_headers: bool = True  # showRowColHeaders
     zoom_scale: int | None = None
     view: str = "normal"  # "normal" | "pageBreakPreview" | "pageLayout"
     top_left_cell: str | None = None

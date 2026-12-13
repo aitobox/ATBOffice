@@ -108,6 +108,16 @@ def px_to_width(px: float, mdw: int) -> float:
     return math.trunc((px / mdw) * 256) / 256
 
 
+def px_to_chars(px: float, mdw: int) -> float:
+    """Pixels to the width Excel's Column Width dialog shows (characters, no padding)."""
+    return max(0.0, math.trunc((px - 5) / mdw * 100 + 0.5) / 100) if px > 0 else 0.0
+
+
+def chars_to_px(chars: float, mdw: int) -> int:
+    """Column Width dialog characters to pixels (8.43 -> 64 at Arial 10)."""
+    return int(math.trunc(chars * mdw + 5 + 0.5)) if chars > 0 else 0
+
+
 def default_col_px(mdw: int, default_col_width: float | None, base_col_width: float | None) -> int:
     """Default column width in pixels from ``<sheetFormatPr>``."""
     if default_col_width is not None:

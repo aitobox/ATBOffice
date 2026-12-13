@@ -128,6 +128,23 @@ def excel_sort_key(val: Any, desc: bool = False, case_sensitive: bool = False) -
     return ExcelSortItem(val, desc=desc, case_sensitive=case_sensitive)
 
 
+def custom_order_key(
+    val: Any, desc: bool, case_sensitive: bool, order: list[str] | None
+) -> tuple[Any, ...]:
+    """Sort key with an optional custom list order (Sort Options > First key sort order).
+
+    Values in the list sort by their place in it; other values follow, sorted normally.
+    """
+    if not order:
+        return (excel_sort_key(val, desc=desc, case_sensitive=case_sensitive),)
+    lowered = [str(item).strip().lower() for item in order]
+    text = "" if val is None else str(val).strip().lower()
+    if text in lowered:
+        idx = lowered.index(text)
+        return (0, -idx if desc else idx, excel_sort_key(None))
+    return (1, 0, excel_sort_key(val, desc=desc, case_sensitive=case_sensitive))
+
+
 class SortMergeError(ValueError):
     """The rows to sort contain merged cells (Excel refuses this too)."""
 
@@ -141,6 +158,7 @@ def sort_sheet_range(
     keys: list[tuple[int, bool]],  # list of (col_index, desc_bool)
     has_header: bool = True,
     case_sensitive: bool = False,
+    custom_order: list[str] | None = None,
 ) -> None:
     """Sort rows within the range (r1, c1, r2, c2) by up to 3 keys.
 
@@ -164,12 +182,13 @@ def sort_sheet_range(
         orig_r = start_r + idx
         cells = {c: cell for c in range(c1, c2 + 1) if (cell := model.get_cell(orig_r, c))}
         key_items = tuple(
-            excel_sort_key(
+            custom_order_key(
                 model.get_cell_value(orig_r, col),
-                desc=desc,
-                case_sensitive=case_sensitive,
+                desc,
+                case_sensitive,
+                custom_order if i == 0 else None,
             )
-            for col, desc in keys
+            for i, (col, desc) in enumerate(keys)
         )
         row_records.append(
             {
@@ -212,6 +231,70 @@ def sort_sheet_range(
     for lk in model.links:
         if isinstance(lk, dict) and "r" in lk and c1 <= int(lk.get("c", -1)) <= c2:
             lk["r"] = new_row.get(int(lk["r"]), int(lk["r"]))
+
+
+def sort_sheet_columns(
+    model: SheetDataModel,
+    r1: int,
+    c1: int,
+    r2: int,
+    c2: int,
+    keys: list[tuple[int, bool]],  # list of (row_index, desc_bool)
+    has_header: bool = True,
+    case_sensitive: bool = False,
+    custom_order: list[str] | None = None,
+) -> None:
+    """Sort left to right: the columns of the range move by the values in key rows.
+
+    ``has_header`` means the first column holds labels and stays in place. Cells,
+    comments and relative column references move with their column.
+    """
+    from atboffice.modules.spreadsheet.calc.references import translate
+
+    start_c = c1 + 1 if has_header else c1
+    if start_c >= c2:
+        return
+    for m in model.merges:
+        if not (m[2] < r1 or m[0] > r2 or m[3] < start_c or m[1] > c2):
+            raise SortMergeError(m)
+    records = []
+    for orig_c in range(start_c, c2 + 1):
+        records.append(
+            {
+                "orig_c": orig_c,
+                "cells": {
+                    r: cell for r in range(r1, r2 + 1) if (cell := model.get_cell(r, orig_c))
+                },
+                "comments": {
+                    r: cm
+                    for (r, cc), cm in model.comments.items()
+                    if cc == orig_c and r1 <= r <= r2
+                },
+                "key": tuple(
+                    custom_order_key(
+                        model.get_cell_value(row, orig_c),
+                        desc,
+                        case_sensitive,
+                        custom_order if i == 0 else None,
+                    )
+                    for i, (row, desc) in enumerate(keys)
+                ),
+            }
+        )
+    records.sort(key=lambda rec: rec["key"])
+    for r in range(r1, r2 + 1):
+        for c in range(start_c, c2 + 1):
+            model.cells.pop((r, c), None)
+            model.comments.pop((r, c), None)
+    for idx, rec in enumerate(records):
+        dest_c = start_c + idx
+        dc = dest_c - rec["orig_c"]
+        for r, cell in rec["cells"].items():
+            if cell.formula and dc:
+                cell.formula = translate(cell.formula, 0, dc)
+            model.set_cell(r, dest_c, cell)
+        for r, cm in rec["comments"].items():
+            model.comments[(r, dest_c)] = cm
 
 
 # -----------------------------------------------------------------------------

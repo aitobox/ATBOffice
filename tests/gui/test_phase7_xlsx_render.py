@@ -355,15 +355,14 @@ def test_formula_recalculation_and_error_contract(qtbot):
     # Must NOT be None, empty string, or 0
     assert cell_a3.value in ("#NAME?", "#VALUE!", "#REF!")
 
-    # 3. Syntax error formula
+    # 3. Syntax error formula: Excel refuses it with a message and keeps editing
+    #    (issue 598) instead of storing #VALUE!.
     view.editor_controller.begin_edit(3, 0, initial_text="=+++**")
     ok = view.editor_controller.commit()
-    assert ok is True
-    cell_a4 = model.get_cell(3, 0)
-    assert cell_a4 is not None
-    assert cell_a4.formula == "+++**"
-    # Explicit error value, never empty
-    assert cell_a4.value in ("#VALUE!", "#ERROR!")
+    assert ok is False
+    assert view.editor_controller.is_active
+    assert model.get_cell(3, 0) is None
+    view.editor_controller.cancel()
 
 
 def test_freeze_panes_and_zoom_rendering(qtbot):

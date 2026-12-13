@@ -43,7 +43,24 @@ _KIND_MAP: dict[str, str] = {
     "radar": "radar",
     "radar/radar_markers": "radarMarkers",
     "radar/radar_filled": "radarFilled",
+    # Chart types added in issue 607 (L37)
+    "stock": "stock",
+    "stock/hlc": "stock",
+    "surface": "surface",
+    "surface/contour": "surface",
+    "bubble": "bubble",
+    "bubble/bubble": "bubble",
+    "cone": "col",
+    "cone/cone_col": "col",
+    "cylinder": "col",
+    "cylinder/cylinder_col": "col",
+    "pyramid": "col",
+    "pyramid/pyramid_col": "col",
+    "combo": "combo",
+    "combo/col_line_secondary": "combo",
 }
+# Column shape of the cone / cylinder / pyramid types.
+_BAR_SHAPES = {"cone": "cone", "cylinder": "cylinder", "pyramid": "pyramid"}
 
 # Subtypes that differ from their kind by a series style or a 3-D view.
 _EXPLODED = {"pie_exploded", "doughnut_exploded"}
@@ -334,6 +351,12 @@ def build_chart_data(
             data["dataTableKeys"] = True
     if sub in _VIEW_3D:
         data["view3D"] = dict(_VIEW_3D[sub])
+    shape = _BAR_SHAPES.get(str(spec.get("type", "")))
+    if shape:
+        data["barShape"] = shape
+        data["view3D"] = {"rotX": 15, "rotY": 20, "depth": 100, "deep": False}
+    if kind == "combo" and len(data["series"]) > 1:
+        data["series"][-1]["secondary"] = True  # the last series on the secondary axis
     for ser in data["series"]:
         if sub in _EXPLODED:
             ser["expl"] = 25

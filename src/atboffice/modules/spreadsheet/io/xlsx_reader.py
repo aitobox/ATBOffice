@@ -866,6 +866,9 @@ def _parse_sheet_view_state(sv_el: ET.Element, sheet: SheetDataModel) -> None:
     """Fill ``sheet.view_state`` from a ``<sheetView>`` element (ledger/js/xlsx-read.js:591)."""
     vs = sheet.view_state
     vs.show_grid_lines = _attr(sv_el, "showGridLines", "1") not in ("0", "false")
+    vs.show_formulas = _attr(sv_el, "showFormulas", "0") in ("1", "true")
+    vs.show_zeros = _attr(sv_el, "showZeros", "1") not in ("0", "false")
+    vs.show_headers = _attr(sv_el, "showRowColHeaders", "1") not in ("0", "false")
     view = _attr(sv_el, "view", "normal")
     vs.view = view if view in ("normal", "pageBreakPreview", "pageLayout") else "normal"
     zoom = _parse_int_attr(sv_el, "zoomScale")

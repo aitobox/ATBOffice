@@ -99,6 +99,7 @@ class SpreadsheetView(QWidget):
 
         # 5. Bottom SheetTabBar embedded in grid viewport scrollbar
         self.sheet_tab_bar = SheetTabBar(workbook=self._workbook, parent=self)
+        self.editor_controller.group_provider = self.sheet_tab_bar.grouped_sheets
         self.grid.addScrollBarWidget(self.sheet_tab_bar, Qt.AlignmentFlag.AlignLeft)
         # The tabs share the scroll bar's row, which is only as tall as the scroll
         # bar itself; keep the row at least as tall as the tab strip.
@@ -196,6 +197,8 @@ class SpreadsheetView(QWidget):
         self._workbook = value
         if hasattr(self, "grid") and self.grid is not None:
             self.grid.workbook = value
+        if getattr(self, "split_grid", None) is not None:
+            self.split_grid.workbook = value  # the split pane edits the new workbook too
         record_action("bind_workbook", "spreadsheet_view", {"sheet_count": len(value.sheets)})
         self._sheet_selections.clear()
         if hasattr(self, "sheet_tab_bar") and self.sheet_tab_bar is not None:
@@ -291,17 +294,18 @@ class SpreadsheetView(QWidget):
     def is_split(self) -> bool:
         return self.split_grid is not None
 
-    def toggle_split(self) -> bool:
-        """Window > Split: a second, independently scrolling pane above the grid.
+    def toggle_split(self, orientation: Qt.Orientation = Qt.Orientation.Vertical) -> bool:
+        """Window > Split: a second, independently scrolling pane beside the grid.
 
-        Both panes show the active sheet and share its selection; edits made in the
-        main pane repaint the other. Returns the new split state.
+        ``Vertical`` stacks the panes (one above the other), ``Horizontal`` puts them
+        side by side. Both panes show the active sheet and share its selection; edits
+        made in one repaint the other. Returns the new split state.
         """
         from PySide6.QtWidgets import QSplitter
 
         layout = self.layout()
         if self.split_grid is None:
-            splitter = QSplitter(Qt.Orientation.Vertical, self)
+            splitter = QSplitter(orientation, self)
             splitter.setObjectName("windowSplitter")
             idx = layout.indexOf(self.grid)
             layout.insertWidget(idx, splitter, 1)
@@ -367,23 +371,37 @@ class SpreadsheetView(QWidget):
             self.split_grid.viewport().update()
 
     def _on_active_sheet_changed(self, index: int) -> None:
-        """Synchronize viewport and editor with newly activated worksheet."""
+        """Synchronize viewport and editor with newly activated worksheet.
+
+        A formula being typed keeps going on its own sheet while another sheet is
+        shown, so clicking cells there inserts cross-sheet references; any other
+        entry is committed first (issue 599, L24).
+        """
         if hasattr(self, "grid") and self.grid is not None:
             self.grid.cancel_drag(why="api")
-        if hasattr(self, "editor_controller") and self.editor_controller is not None:
-            if hasattr(self.editor_controller, "cancel_editing"):
-                self.editor_controller.cancel_editing()
-            elif hasattr(self.editor_controller, "cancel"):
-                self.editor_controller.cancel()
+        ctl = getattr(self, "editor_controller", None)
+        crossing = ctl is not None and hasattr(ctl, "edits_formula") and ctl.edits_formula()
+        if ctl is not None and not crossing and ctl.is_active:
+            if not ctl.commit():
+                ctl.cancel()
 
         record_action("active_sheet_changed", "spreadsheet_view", {"index": index})
         active_sheet = self._workbook.active_sheet
         active_sel = self._get_selection_for_sheet(active_sheet)
 
         self.grid.set_model_and_selection(active_sheet, active_sel)
-        if getattr(self, "split_grid", None) is not None:
-            self.split_grid.set_model_and_selection(active_sheet, active_sel)
-        self.editor_controller.set_model_and_selection(active_sheet, active_sel)
+        pane = getattr(self, "split_grid", None)
+        if pane is not None:
+            pane.set_model_and_selection(active_sheet, active_sel)
+            if pane.editor_controller is not None:
+                pane.editor_controller.set_model_and_selection(active_sheet, active_sel)
+            if getattr(pane, "object_layer", None) is not None:
+                pane.object_layer.select_object(None)
+                pane.object_layer.set_model(active_sheet)
+        if crossing:
+            ctl.show_sheet_while_editing(active_sheet)
+        else:
+            self.editor_controller.set_model_and_selection(active_sheet, active_sel)
         if hasattr(self, "object_layer") and self.object_layer is not None:
             self.object_layer.select_object(None)
             self.object_layer.set_model(active_sheet)

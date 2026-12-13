@@ -257,6 +257,17 @@ def _restore_default_locale() -> Generator[None, None, None]:
 
 
 @pytest.fixture(autouse=True)
+def _reset_ledger_options() -> Generator[None, None, None]:
+    """Saved Tools > Options for Ledger do not leak into later tests on the worker."""
+    yield
+    from atboffice.core.settings import get_app_settings
+
+    settings = get_app_settings()
+    if settings.get_value("ledger/options", ""):
+        settings.set_value("ledger/options", "")
+
+
+@pytest.fixture(autouse=True)
 def _restore_default_theme() -> Generator[None, None, None]:
     """Every test starts and ends with the default theme and UI style.
 

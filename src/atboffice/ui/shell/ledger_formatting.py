@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QMessageBox
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.models.cell_format import copy_cell_format
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -18,6 +19,44 @@ from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 from atboffice.ui.shell.ledger_common import (
     _cell_edit,
 )
+
+# Currency style of the Formatting toolbar per UI language (issue 608, L42).
+_CURRENCY_FORMATS = {
+    "zh-CN": '"¥"#,##0.00',
+    "zh-Hant": '"NT$"#,##0.00',
+    "ja": '"¥"#,##0',
+    "ko": '"₩"#,##0',
+    "ru": '#,##0.00 "₽"',
+    "de": '#,##0.00 "€"',
+    "fr": '#,##0.00 "€"',
+    "es": '#,##0.00 "€"',
+}
+
+
+def locale_currency_format(locale: str | None = None) -> str:
+    """Number format of the Currency Style button for the UI language."""
+    if locale is None:
+        from atboffice.core.i18n import get_i18n_manager
+
+        locale = get_i18n_manager().current_locale
+    return _CURRENCY_FORMATS.get(str(locale), "$#,##0.00")
+
+
+def parse_font_size(text: str | None) -> float | int | None:
+    """A typed font size: 1-409 pt in half points (10.5 is valid, like Excel)."""
+    try:
+        pt = float(str(text).strip())
+    except (ValueError, TypeError):
+        return None
+    if not 1 <= pt <= 409:
+        return None
+    pt = round(pt * 2) / 2
+    return int(pt) if pt.is_integer() else pt
+
+
+def font_size_text(size: float | None) -> str:
+    """Font size as the size combo shows it (10, 10.5)."""
+    return f"{float(size or 10):g}"
 
 
 class LedgerFormattingMixin:
@@ -78,16 +117,17 @@ class LedgerFormattingMixin:
 
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
+            # Refresh even for default/empty values so the combos never go stale.
             font_combo = fmt_tb.findChild(QComboBox, "Ledger_FontCombo")
-            if font_combo and cell.font_family:
+            if font_combo:
                 font_combo.blockSignals(True)
-                font_combo.setCurrentText(cell.font_family)
+                font_combo.setCurrentText(cell.font_family or "")
                 font_combo.blockSignals(False)
 
             size_combo = fmt_tb.findChild(QComboBox, "Ledger_SizeCombo")
-            if size_combo and cell.font_size:
+            if size_combo:
                 size_combo.blockSignals(True)
-                size_combo.setCurrentText(str(cell.font_size))
+                size_combo.setCurrentText(font_size_text(cell.font_size))
                 size_combo.blockSignals(False)
 
         act_total = self.action_registry.get_action("totalRow")
@@ -112,9 +152,8 @@ class LedgerFormattingMixin:
 
     @_cell_edit("format", scope="selection")
     def _apply_font_size(self, size_str: str) -> None:
-        try:
-            pt = int(size_str.strip())
-        except (ValueError, TypeError):
+        pt = parse_font_size(size_str)
+        if pt is None:
             return
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
@@ -170,7 +209,7 @@ class LedgerFormattingMixin:
         """Toggle bold formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.bold
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "bold", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -183,7 +222,7 @@ class LedgerFormattingMixin:
         """Toggle italic formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.italic
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "italic", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -196,7 +235,7 @@ class LedgerFormattingMixin:
         """Toggle underline formatting on selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        active_cell = model.get_cell(r1, c1) or CellData()
+        active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.underline
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "underline", new_val))
         self.spreadsheet_view.grid.viewport().update()
@@ -243,6 +282,33 @@ class LedgerFormattingMixin:
                 act_merge.setChecked(False)
         else:
             if r1 != r2 or c1 != c2:
+                # Excel keeps only the top-left value of a merge: warn first (L42).
+                filled = [
+                    (r, c)
+                    for (r, c), cell in model.cells.items()
+                    if r1 <= r <= r2
+                    and c1 <= c <= c2
+                    and (r, c) != (r1, c1)
+                    and (cell.formula or cell.value not in (None, ""))
+                ]
+                if filled:
+                    answer = QMessageBox.warning(
+                        self,
+                        safe_tr("合并及居中"),
+                        safe_tr("选定区域包含多重数值。合并到一个单元格后只能保留最左上角的数据。"),
+                        QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                        QMessageBox.StandardButton.Ok,
+                    )
+                    if answer != QMessageBox.StandardButton.Ok:
+                        return False
+                    for key in filled:
+                        cell = model.cells[key]
+                        cell.value, cell.formula, cell.cached_value, cell.rich_runs = (
+                            None,
+                            None,
+                            None,
+                            None,
+                        )
                 model.add_merge(r1, c1, r2, c2)
                 model.format_range(
                     r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_h", "center")
@@ -306,7 +372,8 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
 
         color = getattr(self, "last_border_color", None)
-        thin = BorderStyle(style="thin", color=color)
+        # Borders toolbar Line Style (issue 606): the line drawn by the presets and pen.
+        thin = BorderStyle(style=getattr(self, "last_border_style", "thin"), color=color)
         thick = BorderStyle(style="medium", color=color)
         double = BorderStyle(style="double", color=color)
 
@@ -362,31 +429,29 @@ class LedgerFormattingMixin:
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 
-    @_cell_edit("format", scope="selection")
+    def set_border_pen(self, mode: str | None) -> None:
+        """Borders toolbar Draw Border ("draw") / Erase Border ("erase") mode; None ends it.
+
+        Clicking the active tool again or pressing Esc turns it off (issue 606, L20).
+        """
+        grid = self.spreadsheet_view.grid
+        if mode is not None and grid.border_pen == mode:
+            mode = None
+        grid.border_pen = mode
+        self.action_registry.set_checked("drawBorder", mode == "draw")
+        self.action_registry.set_checked("eraseBorder", mode == "erase")
+        if mode is None:
+            self.statusBar().clearMessage()
+        else:
+            self.statusBar().showMessage(
+                safe_tr("拖动选择要绘制边框的区域")
+                if mode == "draw"
+                else safe_tr("拖动选择要擦除边框的区域")
+            )
+
     def apply_border_color(self, color: str | None) -> None:
-        """Apply border line color to existing borders of selected cells."""
+        """Line Color: the colour of borders drawn from now on (existing ones keep theirs)."""
         self.last_border_color = color
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        model = self.spreadsheet_view.model
-        for (r, c), cell in list(model.cells.items()):
-            if r1 <= r <= r2 and c1 <= c <= c2:
-                for side in ("border_top", "border_bottom", "border_left", "border_right"):
-                    b = getattr(cell, side, None)
-                    if b is not None:
-                        setattr(cell, side, BorderStyle(style=b.style, color=color))
-        geo = model.geometry
-        styles = []
-        if c1 <= 0 and c2 >= geo.max_cols - 1:
-            styles += [st for r, st in model.row_styles.items() if r1 <= r <= r2]
-        if r1 <= 0 and r2 >= geo.max_rows - 1:
-            styles += [st for c, st in model.col_styles.items() if c1 <= c <= c2]
-        for cell in styles:
-            for side in ("border_top", "border_bottom", "border_left", "border_right"):
-                b = getattr(cell, side, None)
-                if b is not None:
-                    setattr(cell, side, BorderStyle(style=b.style, color=color))
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
 
     @_cell_edit("format", scope="selection")
     def _apply_font_color(self, color: str) -> None:
@@ -435,11 +500,17 @@ class LedgerFormattingMixin:
 
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        src_cell = model.get_cell(r1, c1) or CellData()
+        # The whole source block is captured and tiled over the target (L26).
+        h, w = min(r2 - r1 + 1, 1000), min(c2 - c1 + 1, 1000)
+        block = {
+            (i, j): (model.get_cell(r1 + i, c1 + j) or CellData()).clone()
+            for i in range(h)
+            for j in range(w)
+        }
 
         self._format_painter_active = True
         self._format_painter_sticky = bool(double_click)
-        self._format_painter_source = src_cell.clone()
+        self._format_painter_source = {"h": h, "w": w, "cells": block}
         self.action_registry.set_checked("formatPainter", True)
 
         grid.set_format_painter_armed(self)
@@ -464,49 +535,14 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         grid = getattr(self.spreadsheet_view, "grid", None)
         src = self._format_painter_source
-        before_cells = {k: v.clone() for k, v in model.cells.items()}
+        h, w, block = src["h"], src["w"], src["cells"]
+        if r1 == r2 and c1 == c2:
+            r2, c2 = r1 + h - 1, c1 + w - 1  # one click paints a block the source's size
 
-        def paint(cell: CellData, _r: int, _c: int) -> None:
-            cell.bold = src.bold
-            cell.italic = src.italic
-            cell.underline = src.underline
-            cell.underline_style = src.underline_style
-            cell.strike = src.strike
-            cell.vert_align = src.vert_align
-            cell.font_size = src.font_size
-            cell.font_family = src.font_family
-            cell.fg_color = src.fg_color
-            cell.bg_color = src.bg_color
-            cell.align_h = src.align_h
-            cell.align_v = src.align_v
-            cell.indent = src.indent
-            cell.wrap_text = src.wrap_text
-            cell.format_code = src.format_code
-            cell.border_top = src.border_top.clone() if src.border_top else None
-            cell.border_bottom = src.border_bottom.clone() if src.border_bottom else None
-            cell.border_left = src.border_left.clone() if src.border_left else None
-            cell.border_right = src.border_right.clone() if src.border_right else None
-            cell.border_diag_up = src.border_diag_up.clone() if src.border_diag_up else None
-            cell.border_diag_down = src.border_diag_down.clone() if src.border_diag_down else None
-            cell.pattern = src.pattern
-            cell.pattern_color = src.pattern_color
-            cell.locked = src.locked
-            cell.hidden = src.hidden
+        def paint(cell: CellData, r: int, c: int) -> None:
+            copy_cell_format(block.get(((r - r1) % h, (c - c1) % w)), cell)
 
         model.format_range(r1, c1, r2, c2, paint)
-
-        if grid and hasattr(grid, "_record_entry"):
-            grid._record_entry(
-                {
-                    "action": "format_painter",
-                    "before_cells": before_cells,
-                    "after_cells": {k: v.clone() for k, v in model.cells.items()},
-                    "before_merges": list(model.merges),
-                    "after_merges": list(model.merges),
-                    "before_sel": grid.selection.snapshot(),
-                    "after_sel": grid.selection.snapshot(),
-                }
-            )
 
         if grid:
             grid.viewport().update()

@@ -15,81 +15,81 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
 )
-from atboffice.ui.shell.ledger_common import (
-    _cell_edit,
-)
+from atboffice.modules.spreadsheet.views.editor_controller import EditorMode
 
 
 class LedgerDataMixin:
     """AutoSum, sort, rows and columns, filters, tables, PivotTables and the Data menu dialogs."""
 
-    @_cell_edit("auto_sum", recalc=True)
     def auto_sum(self, fn: str = "SUM") -> None:
-        """Intelligently sniff contiguous numeric cells and inject AutoSum formula."""
-        sel = self.spreadsheet_view.selection
-        r, c = sel.active_cell
+        """AutoSum (issue 604, L34).
+
+        One cell: the editor opens with the proposed formula (numbers above, else to the
+        left) for the person to confirm with Enter. A selection: a total goes below each
+        selected column (or right of a one-row selection) as one undo step.
+        """
+        view = self.spreadsheet_view
+        sel = view.selection
+        pr = sel.primary_range
+        if (pr.min_r, pr.min_c) == (pr.max_r, pr.max_c) or len(sel.ranges) != 1:
+            r, c = sel.active_cell
+            rng = self._auto_sum_range(r, c)
+            text = f"={fn}({rng})" if rng else f"={fn}()"
+            ctrl = view.editor_controller
+            ctrl.begin_edit(r, c, mode=EditorMode.ENTER, initial_text=text)
+            ed = ctrl.in_cell_editor
+            ed.setCursorPosition(len(text) if rng else len(text) - 1)
+            ctrl.update_highlights(text)
+            return
+        self.run_cell_edit(
+            lambda: self._auto_sum_block(fn, pr.min_r, pr.min_c, pr.max_r, pr.max_c), "auto_sum"
+        )
+
+    def _auto_sum_range(self, r: int, c: int) -> str:
         model = self.spreadsheet_view.model
 
-        # 1. Check numbers above: from r - 1 upwards
-        top_r = r - 1
-        while top_r >= 0:
-            val = model.get_cell_value(top_r, c)
-            if isinstance(val, (int, float)):
-                top_r -= 1
-            else:
-                break
-        top_r += 1
+        def is_num(rr: int, cc: int) -> bool:
+            v = model.get_cell_value(rr, cc)
+            return isinstance(v, (int, float)) and not isinstance(v, bool)
 
-        formula_range = ""
-        if top_r < r:
-            start_name = cell_name(top_r, c)
-            end_name = cell_name(r - 1, c)
-            formula_range = f"{start_name}:{end_name}"
-        else:
-            left_c = c - 1
-            while left_c >= 0:
-                val = model.get_cell_value(r, left_c)
-                if isinstance(val, (int, float)):
-                    left_c -= 1
-                else:
-                    break
-            left_c += 1
-            if left_c < c:
-                start_name = cell_name(r, left_c)
-                end_name = cell_name(r, c - 1)
-                formula_range = f"{start_name}:{end_name}"
+        top = r
+        while top > 0 and is_num(top - 1, c):
+            top -= 1
+        if top < r:
+            return f"{cell_name(top, c)}:{cell_name(r - 1, c)}"
+        left = c
+        while left > 0 and is_num(r, left - 1):
+            left -= 1
+        if left < c:
+            return f"{cell_name(r, left)}:{cell_name(r, c - 1)}"
+        return ""
 
-        if formula_range:
-            formula_str = f"{fn}({formula_range})"
-        else:
-            formula_str = f"{fn}()"
+    def _auto_sum_block(self, fn: str, r1: int, c1: int, r2: int, c2: int) -> bool:
+        model = self.spreadsheet_view.model
 
-        val = None
-        try:
-            from atboffice.modules.spreadsheet.calc.context import EvalContext
-            from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
-            from atboffice.modules.spreadsheet.calc.parser import parse
+        def empty(r: int, c: int) -> bool:
+            cell = model.get_cell(r, c)
+            return cell is None or (cell.value in (None, "") and not cell.formula)
 
-            ctx = EvalContext(cell_getter=lambda sheet, cr, cc: model.get_cell_value(cr, cc))
-            ast = parse(formula_str)
-            val = evaluate_ast(ast, ctx)
-        except Exception:
-            val = None
-
-        cell = model.get_cell(r, c)
-        if cell is None:
-            cell = CellData(value=val, formula=formula_str)
-            model.set_cell(r, c, cell)
-        else:
-            cell.formula = formula_str
-            if val is not None:
-                cell.value = val
-            model.set_cell(r, c, cell)
-
-        if hasattr(self, "formula_bar") and self.formula_bar:
-            self.formula_bar.set_cell_text(f"={formula_str}")
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
+        wrote = False
+        if r1 == r2:  # one row: totals to its right
+            target = c2 if empty(r1, c2) and c2 > c1 else c2 + 1
+            last = target - 1
+            if last >= c1:
+                cell = model.ensure_cell(r1, target)
+                cell.formula, cell.value = f"{fn}({cell_name(r1, c1)}:{cell_name(r1, last)})", None
+                wrote = True
+            return wrote
+        bottom_free = all(empty(r2, c) for c in range(c1, c2 + 1))
+        target_r = r2 if bottom_free else r2 + 1
+        for c in range(c1, c2 + 1):
+            last = target_r - 1
+            if last < r1:
+                continue
+            cell = model.ensure_cell(target_r, c)
+            cell.formula, cell.value = f"{fn}({cell_name(r1, c)}:{cell_name(last, c)})", None
+            wrote = True
+        return wrote
 
     def quick_sort(self, desc: bool = False) -> None:
         """Sort selection or surrounding contiguous data table by the active column."""
@@ -187,8 +187,28 @@ class LedgerDataMixin:
             self.set_modified(True)
 
     def convert_table_to_range(self) -> None:
-        """Convert list/table back to normal range, clearing auto filter and total row."""
+        """Table > Convert to Range: the table at the active cell becomes plain cells.
+
+        The table (and its AutoFilter and total row) is removed as one undo step; the
+        cell contents stay (issue 604, L34).
+        """
         model = self.spreadsheet_view.model
+        r, c = self.spreadsheet_view.selection.active_cell
+        table = model.table_at(r, c) if hasattr(model, "table_at") else None
+        if table is not None:
+            grid = self.spreadsheet_view.grid
+
+            def mutate(_wb: Any) -> None:
+                model.tables = [t for t in model.tables if t is not table]
+                model.dirty = True
+
+            grid.structural_edit("convert_to_range", mutate)
+            self._total_row_active = False
+            self.action_registry.set_checked("totalRow", False)
+            self.action_registry.set_checked("autoFilter", False)
+            self.set_modified(True)
+            self.spreadsheet_view.grid.viewport().update()
+            return
         if getattr(model, "auto_filter", None) is not None:
             self.toggle_auto_filter()
         if hasattr(self, "_total_row_active") and self._total_row_active:
@@ -237,6 +257,7 @@ class LedgerDataMixin:
     # Undoable cell edits shared by the Data / Tools dialogs
     # ------------------------------------------------------------------
     def _refresh_after_cell_edit(self) -> None:
+        self.check_circular_references()
         grid = getattr(self.spreadsheet_view, "grid", None)
         if grid is not None:
             if hasattr(grid, "_update_scrollbars"):

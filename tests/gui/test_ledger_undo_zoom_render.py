@@ -111,11 +111,11 @@ def test_size_hide_and_comment_commands_undo(win: LedgerWindow) -> None:
     sel = win.spreadsheet_view.selection
     geo = grid.geometry_mapper
     sel.select_cell(0, 2)
-    with patch.object(QInputDialog, "getInt", return_value=(150, True)):
+    with patch.object(QInputDialog, "getDouble", return_value=(20, True)):  # characters
         grid.set_col_width_dialog()
-    assert geo.col_size(2) == 150
+    assert geo.col_size(2) == 145
     grid.undo()
-    assert geo.col_size(2) != 150
+    assert geo.col_size(2) != 145
 
     sel.select_cell(4, 0)
     grid.hide_selected_rows()

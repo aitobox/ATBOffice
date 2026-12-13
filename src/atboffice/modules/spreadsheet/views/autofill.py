@@ -92,10 +92,19 @@ NUMBERED_TEXT_RE: Final[re.Pattern[str]] = re.compile(r"^(.*?)(\d+)(\D*)$")
 ISO_DATE_RE: Final[re.Pattern[str]] = re.compile(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$")
 
 
+# Tools > Options > Custom Lists added by the person (issue 603); searched first.
+USER_LISTS: list[list[str]] = []
+
+
+def set_custom_lists(lists: list[list[str]]) -> None:
+    """Use ``lists`` (from Tools > Options) for AutoFill series, before the built-in ones."""
+    USER_LISTS[:] = [list(lst) for lst in lists if len(lst) > 1]
+
+
 def _match_list(val_str: str) -> tuple[list[str], int] | None:
     """Find matching list and index for string (case-insensitive)."""
     s_lower = val_str.strip().lower()
-    for lst in DEFAULT_LISTS:
+    for lst in [*USER_LISTS, *DEFAULT_LISTS]:
         for idx, item in enumerate(lst):
             if item.lower() == s_lower:
                 return lst, idx

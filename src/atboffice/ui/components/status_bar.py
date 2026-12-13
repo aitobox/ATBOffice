@@ -64,6 +64,13 @@ class StatusBar(OfficeStatusBar):
         self.lbl_mode.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.insertWidget(0, self.lbl_mode, 0)
 
+        # 2. Circular reference indicator ("Circular: A1"), hidden when there is none
+        self.lbl_circular = QLabel(self)
+        self.lbl_circular.setProperty("statusField", True)
+        self.lbl_circular.hide()
+        self.addPermanentWidget(self.lbl_circular, 0)
+        self._circular_ref: str | None = None
+
         # 3. AutoCalculate indicator (Sum, Average, etc.)
         self.lbl_calc = AutoCalcLabel(self, self)
         self.lbl_calc.setProperty("statusField", True)
@@ -97,6 +104,13 @@ class StatusBar(OfficeStatusBar):
             "point": safe_tr("点选"),
         }
         self.lbl_mode.setText(mode_names.get(self._current_mode, safe_tr("就绪")))
+
+    def set_circular(self, ref: str | None) -> None:
+        """Show the first cell of a circular reference, or hide the indicator."""
+        self._circular_ref = ref
+        self.lbl_circular.setVisible(bool(ref))
+        if ref:
+            self.lbl_circular.setText(safe_tr("循环引用: {0}").format(ref))
 
     def set_calc_function(self, func_name: str) -> None:
         """Change the active AutoCalculate aggregation function."""
@@ -204,5 +218,6 @@ class StatusBar(OfficeStatusBar):
 
     def retranslate_ui(self) -> None:
         """Update localized UI strings."""
+        self.set_circular(self._circular_ref)
         self.set_mode(self._current_mode)
         self.lbl_calc.setToolTip(safe_tr("右键单击选择自动计算函数"))

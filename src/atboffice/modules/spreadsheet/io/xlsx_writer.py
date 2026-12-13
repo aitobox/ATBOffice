@@ -1198,8 +1198,14 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     """Serialize ``<sheetViews>`` from ``sheet.view_state`` (attributes in CT_SheetView order)."""
     vs = sheet.view_state
     attrs = []
+    if vs.show_formulas:
+        attrs.append('showFormulas="1"')
     if not vs.show_grid_lines:
         attrs.append('showGridLines="0"')
+    if not vs.show_headers:
+        attrs.append('showRowColHeaders="0"')
+    if not vs.show_zeros:
+        attrs.append('showZeros="0"')
     if is_active:
         attrs.append('tabSelected="1"')
     if vs.view in ("pageBreakPreview", "pageLayout"):
@@ -1355,6 +1361,17 @@ def _serialize_conditional_formatting_blocks(
                 parts.append("</cfRule>")
         parts.append("</conditionalFormatting>")
     return parts, x14_icon_formats
+
+
+def _sheet_format_pr_xml(sheet: SheetDataModel) -> str:
+    """``<sheetFormatPr>``; a changed Standard Width is written as ``defaultColWidth``."""
+    from atboffice.modules.spreadsheet.models.excel_units import default_col_px, px_to_width
+
+    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
+    px = sheet.geometry.default_col_width
+    if px == default_col_px(mdw, None, None):
+        return '<sheetFormatPr defaultRowHeight="20"/>'
+    return f'<sheetFormatPr defaultColWidth="{px_to_width(px, mdw):g}" defaultRowHeight="20"/>'
 
 
 def _cols_xml(sheet: SheetDataModel) -> str:
@@ -1580,7 +1597,7 @@ def _serialize_worksheet(
         _sheet_pr_xml(sheet),
         f'<dimension ref="{dim_ref}"/>',
         _sheet_views_xml(sheet, is_active),
-        '<sheetFormatPr defaultRowHeight="20"/>',
+        _sheet_format_pr_xml(sheet),
     ]
 
     # Columns (<cols>)

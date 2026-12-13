@@ -10,6 +10,7 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import get_series_color, label_text
+from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
 from atboffice.modules.presentation.chart.renderers.three_d import draw_box, is_deep
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
@@ -19,8 +20,14 @@ def _paint_bar(
     rect: QRectF,
     col: QColor,
     dep: tuple[float, float],
+    shape: str = "box",
 ) -> None:
-    """A flat bar, or a box when the chart is seen in 3-D."""
+    """A flat bar, a box when the chart is seen in 3-D, or a cone/cylinder/pyramid."""
+    if shape != "box":
+        painter.setPen(QPen(col.darker(110), 0.5))
+        painter.setBrush(QBrush(col))
+        painter.drawPath(shape_path(rect, shape))
+        return
     if dep == (0.0, 0.0):
         painter.setPen(QPen(col.darker(110), 0.5))
         painter.setBrush(QBrush(col))
@@ -127,7 +134,7 @@ def draw_columns(
                         bar_rect = QRectF(cat_left, cur_neg_y, avail_w, h_px)
                         cur_neg_y += h_px
 
-                _paint_bar(painter, bar_rect, col, dep)
+                _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
                 if chart.labels and bar_rect.height() > 12:
                     lbl_text = (
                         label_text(chart, s, ci, v)
@@ -158,7 +165,7 @@ def draw_columns(
             depth = 0.75 / n_series
             _paint_bar(painter, bar_rect, col, (dep[0] * depth, dep[1] * depth))
         else:
-            _paint_bar(painter, bar_rect, col, dep)
+            _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
 
         if chart.labels:
             painter.setPen(QPen(QColor("#333333")))
