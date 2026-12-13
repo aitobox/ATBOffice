@@ -11,10 +11,21 @@ import uuid
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QPointF, QRect, QRectF, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import (
+    QBuffer,
+    QIODevice,
+    QPointF,
+    QRect,
+    QRectF,
+    QSignalBlocker,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
+    QFont,
+    QFontMetricsF,
     QGuiApplication,
     QImage,
     QInputMethodEvent,
@@ -49,6 +60,7 @@ from atboffice.modules.presentation.models.placeholder_resolver import (
 from atboffice.modules.presentation.models.shape import Fill, Line, Shape
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.tools.pictures import picture_shape_from_bytes
 from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
 from atboffice.modules.presentation.views.comment_overlay import (
     CommentCardWidget,
@@ -59,11 +71,21 @@ from atboffice.modules.presentation.views.geometry_helper import (
     connector_local_endpoints,
     create_shape_path,
 )
+from atboffice.modules.presentation.views.shape_clipboard import (
+    paste_offset,
+    shapes_from_mime,
+    shapes_to_mime,
+)
 from atboffice.modules.presentation.views.shape_item import (
     ShapeGraphicsItem,
     is_text_editable_shape,
 )
 from atboffice.modules.presentation.views.smart_guides import SmartGuideController
+from atboffice.modules.presentation.views.text_editor import (
+    calculate_shape_autofit_size,
+    measure_text_body_height,
+    pt_to_scene_pt,
+)
 
 
 class SlideScene(QGraphicsScene):
@@ -1170,7 +1192,6 @@ class SlideCanvasView(QGraphicsView):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.show_rulers: bool = False
         self.view_color_mode: str = "color"
-        self._shape_clipboard: list[Shape] = []
         self.retranslate_ui()
 
     def _sync_ime_attribute(self, *_args: Any) -> None:
@@ -1438,36 +1459,39 @@ class SlideCanvasView(QGraphicsView):
         selected = self._scene.selected_shape_items() if self._scene is not None else []
         if not selected:
             return
-        self.copy()
+        self._copy_shapes(selected, cut=True)
         self._scene.delete_selected()
         self._scene.contentEdited.emit()
 
     def copy(self) -> None:
         """Copy active text selection or selected shapes to clipboard."""
         ed = self._active_text_editor()
-        cb = QGuiApplication.clipboard()
         if ed is not None:
             cursor = ed.textCursor()
             if cursor.hasSelection():
+                cb = QGuiApplication.clipboard()
                 if cb is not None:
                     cb.setText(cursor.selectedText().replace("\u2029", "\n"))
             return
         selected = self._scene.selected_shape_items() if self._scene is not None else []
-        if not selected:
+        if selected:
+            self._copy_shapes(selected, cut=False)
+
+    def _copy_shapes(self, selected: list[Any], *, cut: bool) -> None:
+        """Put the selected shapes on the system clipboard (any Lectern window can paste)."""
+        cb = QGuiApplication.clipboard()
+        if cb is None or self._scene is None:
             return
-        self._shape_clipboard = [copy.deepcopy(it.model) for it in selected]
-        texts = [
-            it.model.text.to_plain_text()
-            for it in selected
-            if getattr(it.model, "text", None) is not None
-        ]
-        joined = "\n".join(t for t in texts if t)
-        if cb is not None:
-            if joined:
-                cb.setText(joined)
-                self._shape_clip_text = joined
-            else:
-                self._shape_clip_text = cb.text()
+        shapes = [it.model for it in selected]
+        texts = [sh.text.to_plain_text() for sh in shapes if getattr(sh, "text", None) is not None]
+        mime = shapes_to_mime(
+            shapes,
+            self._scene.presentation,
+            self._scene.slide,
+            cut=cut,
+            text="\n".join(t for t in texts if t),
+        )
+        cb.setMimeData(mime)
 
     @staticmethod
     def _clone_shape_tree(src: Shape, dx: float = 12.0, dy: float = 12.0) -> Shape:
@@ -1498,7 +1522,7 @@ class SlideCanvasView(QGraphicsView):
         return cloned
 
     def paste(self) -> None:
-        """Paste text into active editor or clone copied shapes onto the current slide."""
+        """Paste text into the active editor, or shapes, a picture or text onto the slide."""
         ed = self._active_text_editor()
         cb = QGuiApplication.clipboard()
         if ed is not None:
@@ -1509,44 +1533,88 @@ class SlideCanvasView(QGraphicsView):
                     cursor.insertText(txt)
                     ed.setTextCursor(cursor)
             return
-        if self._scene is None or self._scene.slide is None:
+        if self._scene is None or self._scene.slide is None or cb is None:
             return
-        cb_text = cb.text() if cb is not None else ""
-        # Prefer newer system clipboard text over an older internal shape clipboard.
-        has_newer_text = bool(cb_text and cb_text != getattr(self, "_shape_clip_text", None))
-        if self._shape_clipboard and not has_newer_text:
-            new_ids: list[str] = []
-            for src in self._shape_clipboard:
-                cloned = self._clone_shape_tree(src, 12.0, 12.0)
-                self._scene.slide.add_shape(cloned)
-                new_ids.append(cloned.id)
-            self._scene.load_slide(self._scene.slide)
-            for nid in new_ids:
-                item = self._scene.get_shape_item(nid)
-                if item is not None:
-                    item.setSelected(True)
-            self._scene.contentEdited.emit()
+        mime = cb.mimeData()
+        clip = shapes_from_mime(mime, self._scene.presentation)
+        if clip is not None and clip.shapes:
+            offset = paste_offset(clip, self._scene.slide)
+            self._add_pasted([self._clone_shape_tree(s, offset, offset) for s in clip.shapes])
             return
-        if cb_text:
-            new_sh = Shape(
-                id=f"sh_{uuid.uuid4().hex[:8]}",
-                type="text",
-                geom="rect",
-                name="TextBox",
-                x=72.0,
-                y=72.0,
-                w=320.0,
-                h=60.0,
-                fill=Fill.none(),
-                line=Line.none(),
-                text=TextBody.from_text(cb_text),
-            )
-            self._scene.slide.add_shape(new_sh)
-            self._scene.load_slide(self._scene.slide)
-            item = self._scene.get_shape_item(new_sh.id)
+        text = cb.text()
+        if mime is not None and mime.hasImage() and not text.strip():
+            self._paste_image(cb.image())
+            return
+        if text:
+            self._add_pasted([self._text_box_for(text)])
+
+    def _add_pasted(self, shapes: list[Shape]) -> None:
+        """Add pasted shapes to the slide, select them and record one edit."""
+        scene = self._scene
+        if scene is None or not shapes:
+            return
+        for sh in shapes:
+            scene.slide.add_shape(sh)
+        scene.load_slide(scene.slide)
+        scene.clearSelection()
+        for sh in shapes:
+            item = scene.get_shape_item(sh.id)
             if item is not None:
                 item.setSelected(True)
-            self._scene.contentEdited.emit()
+        scene.contentEdited.emit()
+
+    def _slide_size(self) -> tuple[float, float]:
+        pres = self._scene.presentation if self._scene is not None else None
+        return (
+            float(getattr(pres, "w", 960.0) or 960.0),
+            float(getattr(pres, "h", 540.0) or 540.0),
+        )
+
+    def _paste_image(self, image: QImage) -> None:
+        """Paste an image from another application as a picture at its natural size."""
+        if self._scene is None or image.isNull() or self._scene.presentation is None:
+            return
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buf, "PNG")
+        data = bytes(buf.data().data())
+        try:
+            shape = picture_shape_from_bytes(
+                self._scene.presentation, self._scene.slide, data, ext="png"
+            )
+        except ValueError:
+            return
+        self._add_pasted([shape])
+
+    def _text_box_for(self, text: str) -> Shape:
+        """A text box that fits ``text``: its longest line wide (up to 80 % of the slide)."""
+        slide_w, slide_h = self._slide_size()
+        body = TextBody.from_text(text)
+        body.autofit = "shape"
+        left, top, right, bottom = body.insets
+        font = QFont()
+        font.setPointSizeF(pt_to_scene_pt(18.0))
+        metrics = QFontMetricsF(font)
+        longest = max((metrics.horizontalAdvance(line) for line in text.split("\n")), default=0.0)
+        max_w = slide_w * 0.8
+        content_w = min(longest + 2.0, max_w - left - right)
+        content_h = measure_text_body_height(body, content_w)
+        w, h = calculate_shape_autofit_size(content_w, content_h, body.insets)
+        w = min(w, max_w)
+        h = min(h, slide_h * 0.9)
+        return Shape(
+            id=f"sh_{uuid.uuid4().hex[:8]}",
+            type="text",
+            geom="rect",
+            name="TextBox",
+            x=round((slide_w - w) / 2.0, 2),
+            y=round((slide_h - h) / 2.0, 2),
+            w=w,
+            h=h,
+            fill=Fill.none(),
+            line=Line.none(),
+            text=body,
+        )
 
     # ------------------------------------------------------------------
     # Context Menu
