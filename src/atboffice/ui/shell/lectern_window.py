@@ -1793,23 +1793,13 @@ class LecternWindow(BaseOfficeWindow):
             self.show_status_message(safe_tr("艺术字对齐: {0}", alignment))
 
     def toggle_hide_slide(self) -> None:
+        """Slide Show > Hide Slide: hide the selected slides, or show them if all are hidden."""
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws is None:
+        if ws is None or not ws.presentation.slides:
             return
-        if getattr(ws, "view_mode", "normal") == "sorter" and hasattr(ws, "sorter_view"):
-            ws.sorter_view.toggle_hide_selected_slides()
-            hidden_now = bool(getattr(ws.current_slide, "hidden", False))
-            self.set_modified(True)
-            self.show_status_message(safe_tr("隐藏幻灯片" if hidden_now else "显示幻灯片"))
-            return
-        if ws.current_slide:
-            ws.current_slide.hidden = not getattr(ws.current_slide, "hidden", False)
-            ws._refresh_current_thumbnail()
-            ws.content_edited.emit("hide_slide")
-            self.show_status_message(
-                safe_tr("隐藏幻灯片" if ws.current_slide.hidden else "显示幻灯片")
-            )
-            self.set_modified(True)
+        hidden_now = ws.toggle_hide_selected_slides()
+        self.set_modified(True)
+        self.show_status_message(safe_tr("隐藏幻灯片" if hidden_now else "显示幻灯片"))
 
     def start_rehearse(self) -> Any:
         """Slide Show > Rehearse Timings: record each slide's time into its transition."""
