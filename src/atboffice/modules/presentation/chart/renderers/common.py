@@ -20,6 +20,15 @@ from PySide6.QtGui import (
 
 from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
 from atboffice.modules.presentation.chart.scale import format_val
+from atboffice.utils.font_registry import with_glyph_fallbacks
+
+
+def chart_font() -> QFont:
+    """The chart text face: sans-serif, with per-script fallbacks for CJK and other titles."""
+    font = QFont("sans-serif")
+    font.setStyleHint(QFont.StyleHint.SansSerif)
+    return with_glyph_fallbacks(font)
+
 
 THEME_COLOR_MAP = {
     "accent1": "#4F81BD",
@@ -182,7 +191,7 @@ def draw_legend(
     if legend_pos == "none" or not items:
         return chart_rect
 
-    font = QFont("sans-serif")
+    font = chart_font()
     font.setPointSizeF(font_size)
     painter.setFont(font)
     fm = QFontMetricsF(font)

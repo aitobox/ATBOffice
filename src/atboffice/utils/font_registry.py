@@ -32,6 +32,8 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Liberation Sans": ("Arial", "Arimo", "Helvetica"),
     "Liberation Serif": ("Times New Roman", "Tinos", "Times"),
     "Liberation Mono": ("Courier New", "Cousine", "Courier"),
+    "Courier New": ("Liberation Mono", "Cousine", "Courier"),
+    "Consolas": ("Liberation Mono", "Cousine", "DejaVu Sans Mono"),
 }
 
 _registered = False
@@ -55,6 +57,7 @@ def scan_system_fonts(force: bool = False) -> list[str]:
     if force or _should_scan_system_fonts():
         if force or _AVAILABLE_FONT_FAMILIES is None:
             _FONT_FAMILY_MAP.clear()
+            _TEXT_FAMILIES_CACHE.clear()
             fams = list(QFontDatabase.families())
             if fams:
                 _AVAILABLE_FONT_FAMILIES = set(fams)
@@ -307,3 +310,126 @@ def with_glyph_fallbacks(font: QFont) -> QFont:
     if extra:
         font.setFamilies([*own, *extra])
     return font
+
+
+# Words in a family name that tell its design apart when the face itself isn't installed.
+_MONO_NAME_HINTS = (
+    "mono",
+    "courier",
+    "consolas",
+    "menlo",
+    "monaco",
+    "typewriter",
+    "console",
+    "code",
+    "fixed",
+)
+_SERIF_NAME_HINTS = (
+    "times",
+    "cambria",
+    "georgia",
+    "garamond",
+    "antiqua",
+    "palatino",
+    "baskerville",
+    "bodoni",
+    "caslon",
+    "century",
+    "minion",
+    "constantia",
+    "rockwell",
+    "song",
+    "mincho",
+    "batang",
+    "宋",
+    "明",
+)
+# Installed stand-ins per design, metric-compatible Office clones first.
+_DESIGN_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "mono": (
+        "Courier New",
+        "Liberation Mono",
+        "Cousine",
+        "DejaVu Sans Mono",
+        "Menlo",
+        "Consolas",
+        "Courier",
+    ),
+    "serif": (
+        "Times New Roman",
+        "Tinos",
+        "Liberation Serif",
+        "Caladea",
+        "DejaVu Serif",
+        "Times",
+    ),
+    "sans": (
+        "Calibri",
+        "Carlito",
+        "Arial",
+        "Liberation Sans",
+        "Arimo",
+        "Helvetica",
+        "Segoe UI",
+        "DejaVu Sans",
+    ),
+}
+
+_TEXT_FAMILIES_CACHE: dict[str, tuple[str, ...]] = {}
+
+
+def font_design(family: str) -> str:
+    """Guess whether ``family`` is a "mono", "serif" or "sans" design from its name.
+
+    Office's theme and UI faces (Calibri, Segoe, Poppins, ...) are sans, so an unknown
+    name is taken as sans rather than the serif a bare platform fallback tends to give.
+    """
+    low = (family or "").casefold()
+    if "sans" in low:
+        return "mono" if "mono" in low else "sans"
+    if any(h in low for h in _MONO_NAME_HINTS):
+        return "mono"
+    if "serif" in low or any(h in low for h in _SERIF_NAME_HINTS):
+        return "serif"
+    return "sans"
+
+
+def text_font_families(family: str) -> list[str]:
+    """``family`` followed by installed stand-ins of the same design and script fallbacks.
+
+    Used as a text format's family list so a face that isn't installed falls back to a
+    face of the same kind (Courier New to a monospace face, Calibri to Carlito) instead of
+    the platform default, and characters it lacks still find a face with the script.
+    """
+    cached = _TEXT_FAMILIES_CACHE.get(family)
+    if cached is not None:
+        return list(cached)
+    out = [family] if family else []
+    has_app = QGuiApplication.instance() is not None
+    if has_app and family:
+        available = set(scan_system_fonts()) | _BUNDLED_FAMILIES
+        candidates = [*SUBSTITUTES.get(family, ()), *_DESIGN_FALLBACKS[font_design(family)]]
+        if family not in available:
+            lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.casefold())
+            if lower_match:
+                candidates.insert(0, lower_match)
+        for cand in candidates:
+            if cand in available and cand not in out:
+                out.append(cand)
+                break
+    for fam in glyph_fallback_families():
+        if fam not in out:
+            out.append(fam)
+    if has_app:
+        _TEXT_FAMILIES_CACHE[family] = tuple(out)
+    return out
+
+
+def font_style_hint(family: str) -> QFont.StyleHint:
+    """The QFont style hint matching ``family``'s design (see :func:`font_design`)."""
+    design = font_design(family)
+    if design == "mono":
+        return QFont.StyleHint.TypeWriter
+    if design == "serif":
+        return QFont.StyleHint.Serif
+    return QFont.StyleHint.SansSerif

@@ -11,7 +11,6 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
-    QFont,
     QFontMetricsF,
     QPainter,
     QPen,
@@ -31,6 +30,7 @@ from atboffice.modules.presentation.chart.renderers import (
     resolve_color,
     wrap_text,
 )
+from atboffice.modules.presentation.chart.renderers.common import chart_font
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
     draw_stock,
@@ -86,7 +86,7 @@ class ChartPainter:
         # 3. Title
         base_fsz = max(1.0, float(chart.fsz) if chart.fsz else 10.0)
         if chart.title:
-            title_font = QFont("sans-serif")
+            title_font = chart_font()
             raw_title_sz = chart.title_tx.get("sz", base_fsz * 1.2)
             try:
                 title_sz = max(1.0, float(raw_title_sz))
@@ -149,7 +149,7 @@ class ChartPainter:
         table_area: QRectF | None = None
         if chart.data_table and kind in cartesian_col_line and chart.series:
             # Data table under the plot: one row per series.
-            t_font = QFont("sans-serif")
+            t_font = chart_font()
             t_font.setPointSizeF(max(7.0, chart.fsz * 0.8))
             row_h = QFontMetricsF(t_font).height() + 4.0
             table_h = min(plot_area.height() * 0.45, row_h * len(chart.series))
@@ -213,7 +213,7 @@ class ChartPainter:
         cls, painter: QPainter, chart: ChartData, plot_rect: QRectF, area: QRectF
     ) -> None:
         """Chart Options > Data Table: series values under each category column."""
-        font = QFont("sans-serif")
+        font = chart_font()
         font.setPointSizeF(max(7.0, chart.fsz * 0.8))
         painter.setFont(font)
         n_cats = max(1, len(chart.cats or [""]))
@@ -261,7 +261,7 @@ class ChartPainter:
         Returns the front plot rectangle and the 3-D depth offset ``(dx, dy)``,
         which is ``(0, 0)`` for flat charts.
         """
-        font = QFont("sans-serif")
+        font = chart_font()
         font.setPointSizeF(max(7.0, chart.fsz * 0.85))
         painter.setFont(font)
         fm = QFontMetricsF(font)
@@ -444,7 +444,7 @@ class ChartPainter:
         area: QRectF,
     ) -> QRectF:
         """Draw Cartesian grid and numeric labels for X and Y axes."""
-        font = QFont("sans-serif")
+        font = chart_font()
         font.setPointSizeF(max(7.0, chart.fsz * 0.85))
         painter.setFont(font)
         fm = QFontMetricsF(font)

@@ -47,6 +47,7 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     TextRun,
 )
+from atboffice.utils.font_registry import font_style_hint, text_font_families
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,94 @@ def pt_to_scene_pt(size_pt: float) -> float:
 def scene_pt_to_pt(scene_pt: float) -> float:
     """Convert QTextDocument scene points back to logical PowerPoint points."""
     return round(float(scene_pt) / _PT_TO_SCENE_SCALE, 1)
+
+
+def _set_run_families(char_fmt: QTextCharFormat, family: str) -> None:
+    """Give a run's format its face plus same-design and per-script fallbacks.
+
+    The run's own face stays first, so it is what is saved back; when it isn't installed
+    a face of the same kind is used (a monospace face for Courier New, Carlito for
+    Calibri) rather than whatever the platform's default happens to be.
+    """
+    char_fmt.setFontFamilies(text_font_families(family))
+    char_fmt.setFontStyleHint(font_style_hint(family))
+
+
+def _run_shadow_key(run: Any) -> Any:
+    """A hashable identity for a run's text shadow (None: the default drop shadow)."""
+    fx = getattr(run, "shadow_fx", None)
+    if fx is None:
+        return None
+    return tuple(sorted((k, str(v)) for k, v in fx.to_dict().items()))
+
+
+def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:
+    """The colour a text shadow is drawn in, with the shadow's own alpha."""
+    if fx is None:
+        return QColor(0, 0, 0, 110)
+    try:
+        color = QColor(color_resolver(fx.color or "#000000"))
+    except Exception:
+        logger.debug("Unresolvable text shadow colour %r", fx.color, exc_info=True)
+        color = QColor(0, 0, 0)
+    if not color.isValid():
+        color = QColor(0, 0, 0)
+    color.setAlphaF(max(0.0, min(1.0, color.alphaF() * float(fx.alpha))))
+    return color
+
+
+# Offsets (as fractions of the blur radius) a blurred shadow is stamped at.
+_BLUR_TAPS: tuple[tuple[float, float], ...] = (
+    (0.0, 0.0),
+    (0.5, 0.0),
+    (-0.5, 0.0),
+    (0.0, 0.5),
+    (0.0, -0.5),
+    (0.35, 0.35),
+    (-0.35, 0.35),
+    (0.35, -0.35),
+    (-0.35, -0.35),
+)
+
+
+def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
+    """(dx, dy, opacity) stamps that paint an ``a:outerShdw`` offset by dist along dir.
+
+    A blurred shadow is approximated by spreading the stamps over the blur radius, so its
+    edges fade the way Office's Gaussian blur does instead of reading as a second copy.
+    Each stamp's opacity is chosen so that where all of them overlap the shadow reaches
+    its own alpha.
+    """
+    if fx is None:
+        return [(1.0, 1.0, 1.0)]
+    angle = math.radians(float(fx.angle))
+    dx = float(fx.dist) * math.cos(angle)
+    dy = float(fx.dist) * math.sin(angle)
+    blur = max(0.0, float(fx.blur))
+    if blur < 0.75:
+        return [(dx, dy, 1.0)]
+    alpha = max(0.01, min(1.0, float(fx.alpha)))
+    n = len(_BLUR_TAPS)
+    per_tap = (1.0 - (1.0 - alpha) ** (1.0 / n)) / alpha
+    return [(dx + ox * blur, dy + oy * blur, per_tap) for ox, oy in _BLUR_TAPS]
+
+
+def _shadow_anchor(rect: QRectF, algn: str | None) -> tuple[float, float]:
+    """The point an ``a:outerShdw``'s sx/sy scale is taken about (its ``algn``)."""
+    a = algn or "b"
+    if a in ("tl", "l", "bl"):
+        x = rect.left()
+    elif a in ("tr", "r", "br"):
+        x = rect.right()
+    else:
+        x = rect.center().x()
+    if a in ("tl", "t", "tr"):
+        y = rect.top()
+    elif a in ("bl", "b", "br"):
+        y = rect.bottom()
+    else:
+        y = rect.center().y()
+    return x, y
 
 
 def _int_to_roman(n: int, upper: bool = False) -> str:
@@ -406,10 +495,7 @@ def measure_text_body_height(
         for r_idx, run in enumerate(runs):
             char_fmt = QTextCharFormat()
             fam = run.font or "Tahoma"
-            if hasattr(char_fmt, "setFontFamilies"):
-                char_fmt.setFontFamilies([fam])
-            else:
-                char_fmt.setFontFamily(fam)
+            _set_run_families(char_fmt, fam)
 
             sz = (run.size if run.size is not None else BODY_SIZES[level]) * font_scale
             char_fmt.setFontPointSize(pt_to_scene_pt(sz))
@@ -714,25 +800,32 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
         prefixes = compute_paragraph_prefixes(paragraphs)
-        has_shadow = any(getattr(r, "shadow", False) for p in paragraphs for r in p.runs)
-        shadow_doc: QTextDocument | None = None
-        shadow_cursor: QTextCursor | None = None
-        if has_shadow:
-            shadow_doc = QTextDocument()
-            shadow_doc.setDocumentMargin(0.0)
-            shadow_doc.setDefaultTextOption(doc.defaultTextOption())
-            shadow_doc.setTextWidth(doc.textWidth())
-            if num_cols > 1:
-                shadow_doc.setPageSize(doc.pageSize())
-            shadow_cursor = QTextCursor(shadow_doc)
-            shadow_cursor.beginEditBlock()
+        # One layer per distinct a:outerShdw: each holds the whole text laid out the same way,
+        # with only that shadow's runs inked, and is painted offset (and blurred) under the text.
+        shadow_layers: dict[Any, tuple[Any, QTextDocument, QTextCursor]] = {}
+        for p in paragraphs:
+            for r in p.runs:
+                if not getattr(r, "shadow", False):
+                    continue
+                key = _run_shadow_key(r)
+                if key in shadow_layers:
+                    continue
+                layer_doc = QTextDocument()
+                layer_doc.setDocumentMargin(0.0)
+                layer_doc.setDefaultTextOption(doc.defaultTextOption())
+                layer_doc.setTextWidth(doc.textWidth())
+                if num_cols > 1:
+                    layer_doc.setPageSize(doc.pageSize())
+                layer_cursor = QTextCursor(layer_doc)
+                layer_cursor.beginEditBlock()
+                shadow_layers[key] = (getattr(r, "shadow_fx", None), layer_doc, layer_cursor)
 
         prev_spc_aft = 0.0
         for p_idx, para in enumerate(paragraphs):
             if p_idx > 0:
                 cursor.insertBlock()
-                if shadow_cursor is not None:
-                    shadow_cursor.insertBlock()
+                for _fx, _ldoc, layer_cursor in shadow_layers.values():
+                    layer_cursor.insertBlock()
 
             level = clamp_outline_level(para.level)
             block_fmt = QTextBlockFormat()
@@ -850,17 +943,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             prev_spc_aft = curr_spc_aft
 
             cursor.setBlockFormat(block_fmt)
-            if shadow_cursor is not None:
-                shadow_cursor.setBlockFormat(block_fmt)
+            for _fx, _ldoc, layer_cursor in shadow_layers.values():
+                layer_cursor.setBlockFormat(block_fmt)
 
             runs = para.runs if para.runs else [TextRun()]
             for r_idx, run in enumerate(runs):
                 char_fmt = QTextCharFormat()
                 fam = run.font or "Tahoma"
-                if hasattr(char_fmt, "setFontFamilies"):
-                    char_fmt.setFontFamilies([fam])
-                else:
-                    char_fmt.setFontFamily(fam)
+                _set_run_families(char_fmt, fam)
 
                 sz = (run.size if run.size is not None else fallback_sz) * font_scale
                 char_fmt.setFontPointSize(pt_to_scene_pt(sz))
@@ -889,17 +979,19 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
                 display_text = evaluate_field_text(run, slide_index, presentation)
                 cursor.insertText(prefix + display_text, char_fmt)
-                if shadow_cursor is not None:
+                run_key = _run_shadow_key(run) if getattr(run, "shadow", False) else None
+                for key, (fx, _ldoc, layer_cursor) in shadow_layers.items():
                     shd_fmt = QTextCharFormat(char_fmt)
-                    if getattr(run, "shadow", False):
-                        shd_fmt.setForeground(QColor(0, 0, 0, 110))
+                    if key == run_key:
+                        shd_fmt.setForeground(_shadow_ink(fx, color_resolver))
                     else:
                         shd_fmt.setForeground(QColor(0, 0, 0, 0))
-                    shadow_cursor.insertText(prefix + display_text, shd_fmt)
+                    shd_fmt.setFontUnderline(char_fmt.fontUnderline() and key == run_key)
+                    layer_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
-        if shadow_cursor is not None:
-            shadow_cursor.endEditBlock()
+        for _fx, _ldoc, layer_cursor in shadow_layers.values():
+            layer_cursor.endEditBlock()
 
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
@@ -957,8 +1049,51 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
             painter.restore()
 
-        if shadow_doc is not None:
-            _paint_doc_layout(shadow_doc, dx=1.0, dy_off=1.0)
+        def _paint_scaled_shadow_lines(
+            target_doc: QTextDocument, fx: Any, dx: float, dy: float
+        ) -> None:
+            # Office scales a text shadow (sx/sy, e.g. a shadow lying flat under the words)
+            # about each line's own box, at the corner or edge its algn names.
+            sx, sy = abs(float(fx.sx)), float(fx.sy)
+            doc_h = target_doc.size().height()
+            off_y = 0.0
+            if text_body.anchor == "ctr":
+                off_y = max(0.0, (avail_h - doc_h) / 2.0)
+            elif text_body.anchor == "b":
+                off_y = max(0.0, avail_h - doc_h)
+            painter.save()
+            if text_body.wrap:
+                painter.setClipRect(text_rect)
+            painter.translate(text_rect.x(), text_rect.y() + off_y)
+            block = target_doc.begin()
+            while block.isValid():
+                layout = block.layout()
+                origin = layout.position()
+                for i in range(layout.lineCount()):
+                    line = layout.lineAt(i)
+                    box = line.naturalTextRect().translated(origin)
+                    ax, ay = _shadow_anchor(box, fx.algn)
+                    painter.save()
+                    painter.translate(ax + dx, ay + dy)
+                    painter.scale(sx, sy)
+                    painter.translate(-ax, -ay)
+                    line.draw(painter, origin)
+                    painter.restore()
+                block = block.next()
+            painter.restore()
+
+        for fx, layer_doc, _lc in shadow_layers.values():
+            scaled = fx is not None and (
+                abs(abs(float(fx.sx)) - 1.0) > 1e-3 or abs(float(fx.sy) - 1.0) > 1e-3
+            )
+            for dx, dy_off, opacity in _shadow_taps(fx):
+                painter.save()
+                painter.setOpacity(painter.opacity() * opacity)
+                if scaled and not rotated_vert and num_cols <= 1:
+                    _paint_scaled_shadow_lines(layer_doc, fx, dx, dy_off)
+                else:
+                    _paint_doc_layout(layer_doc, dx=dx, dy_off=dy_off)
+                painter.restore()
         _paint_doc_layout(doc)
 
     @staticmethod
@@ -1000,6 +1135,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 fam = run.font_ea or run.font or "Tahoma"
                 sz = max(1.0, (run.size if run.size is not None else fallback_sz) * font_scale)
                 font = QFont(fam)
+                font.setFamilies(text_font_families(fam))
+                font.setStyleHint(font_style_hint(fam))
                 font.setPixelSize(max(1, int(round(sz))))
                 if run.bold:
                     font.setBold(True)
@@ -1224,10 +1361,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             for run in runs:
                 char_fmt = QTextCharFormat()
                 family = run.font or "Tahoma"
-                if hasattr(char_fmt, "setFontFamilies"):
-                    char_fmt.setFontFamilies([family])
-                else:
-                    char_fmt.setFontFamily(family)
+                _set_run_families(char_fmt, family)
 
                 logical_sz = run.size if run.size is not None else fallback_sz
                 sz = logical_sz * font_scale

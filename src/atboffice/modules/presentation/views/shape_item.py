@@ -803,7 +803,37 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _shows_placeholder_prompts(self) -> bool:
         """Prompts belong to the edit canvas only; scenes opt in explicitly."""
         scene = self.scene()
-        return bool(scene is not None and getattr(scene, "show_placeholder_prompts", False))
+        if not (scene is not None and getattr(scene, "show_placeholder_prompts", False)):
+            return False
+        return not self._is_covered_by_content()
+
+    def _is_covered_by_content(self) -> bool:
+        """True when an object stacked above (a chart, picture, table, ...) hides this one.
+
+        It counts once the object covers most of the placeholder: the prompt and dashed
+        frame would only show through a see-through chart as clutter over its content.
+        """
+        scene = self.scene()
+        if scene is None:
+            return False
+        mine = self.sceneBoundingRect()
+        if mine.isEmpty():
+            return False
+        area = mine.width() * mine.height()
+        for item in scene.items(mine, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
+            if item is self:
+                return False
+            if not item.isVisible() or getattr(item, "model", None) is None:
+                continue
+            if self.isAncestorOf(item) or item.isAncestorOf(self):
+                continue
+            is_empty = getattr(item, "_is_empty_placeholder", None)
+            if callable(is_empty) and is_empty():
+                continue
+            over = item.sceneBoundingRect().intersected(mine)
+            if over.width() * over.height() >= 0.5 * area:
+                return True
+        return False
 
     def _paint_placeholder_prompt(self, painter: QPainter, w: float, h: float) -> None:
         """Draw the empty placeholder's prompt in its inherited text style."""

@@ -15,6 +15,7 @@ from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
     escape_xml,
     pt_to_emu,
+    shadow_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.text import (
@@ -83,7 +84,10 @@ def run_props_to_xml(
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
     shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
-    if shadow:
+    shadow_fx = run.shadow_fx if isinstance(run, TextRun) else None
+    if shadow and shadow_fx is not None:
+        inner_xml += shadow_to_xml(shadow_fx, design)
+    elif shadow:
         inner_xml += (
             '<a:effectLst><a:outerShdw blurRad="38100" dist="38100" dir="2700000" algn="tl">'
             '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>'
