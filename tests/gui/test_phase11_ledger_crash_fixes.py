@@ -155,7 +155,8 @@ def test_merge_and_center_on_empty_cells(ledger: LedgerWindow) -> None:
 
 def test_format_painter_onto_empty_cells(ledger: LedgerWindow) -> None:
     ledger._format_painter_active = True
-    ledger._format_painter_source = CellData(bold=True, italic=True, bg_color="#FFFF00")
+    src = CellData(bold=True, italic=True, bg_color="#FFFF00")
+    ledger._format_painter_source = {"h": 1, "w": 1, "cells": {(0, 0): src}}
 
     ledger.apply_format_painter_to_range(10, 1, 11, 2)
 

@@ -10,6 +10,7 @@ import re
 from PySide6.QtWidgets import QComboBox
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.models.cell_format import copy_cell_format
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -435,11 +436,17 @@ class LedgerFormattingMixin:
 
         r1, c1, r2, c2 = self._get_selected_cell_range()
         model = self.spreadsheet_view.model
-        src_cell = model.get_cell(r1, c1) or CellData()
+        # The whole source block is captured and tiled over the target (L26).
+        h, w = min(r2 - r1 + 1, 1000), min(c2 - c1 + 1, 1000)
+        block = {
+            (i, j): (model.get_cell(r1 + i, c1 + j) or CellData()).clone()
+            for i in range(h)
+            for j in range(w)
+        }
 
         self._format_painter_active = True
         self._format_painter_sticky = bool(double_click)
-        self._format_painter_source = src_cell.clone()
+        self._format_painter_source = {"h": h, "w": w, "cells": block}
         self.action_registry.set_checked("formatPainter", True)
 
         grid.set_format_painter_armed(self)
@@ -464,49 +471,14 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         grid = getattr(self.spreadsheet_view, "grid", None)
         src = self._format_painter_source
-        before_cells = {k: v.clone() for k, v in model.cells.items()}
+        h, w, block = src["h"], src["w"], src["cells"]
+        if r1 == r2 and c1 == c2:
+            r2, c2 = r1 + h - 1, c1 + w - 1  # one click paints a block the source's size
 
-        def paint(cell: CellData, _r: int, _c: int) -> None:
-            cell.bold = src.bold
-            cell.italic = src.italic
-            cell.underline = src.underline
-            cell.underline_style = src.underline_style
-            cell.strike = src.strike
-            cell.vert_align = src.vert_align
-            cell.font_size = src.font_size
-            cell.font_family = src.font_family
-            cell.fg_color = src.fg_color
-            cell.bg_color = src.bg_color
-            cell.align_h = src.align_h
-            cell.align_v = src.align_v
-            cell.indent = src.indent
-            cell.wrap_text = src.wrap_text
-            cell.format_code = src.format_code
-            cell.border_top = src.border_top.clone() if src.border_top else None
-            cell.border_bottom = src.border_bottom.clone() if src.border_bottom else None
-            cell.border_left = src.border_left.clone() if src.border_left else None
-            cell.border_right = src.border_right.clone() if src.border_right else None
-            cell.border_diag_up = src.border_diag_up.clone() if src.border_diag_up else None
-            cell.border_diag_down = src.border_diag_down.clone() if src.border_diag_down else None
-            cell.pattern = src.pattern
-            cell.pattern_color = src.pattern_color
-            cell.locked = src.locked
-            cell.hidden = src.hidden
+        def paint(cell: CellData, r: int, c: int) -> None:
+            copy_cell_format(block.get(((r - r1) % h, (c - c1) % w)), cell)
 
         model.format_range(r1, c1, r2, c2, paint)
-
-        if grid and hasattr(grid, "_record_entry"):
-            grid._record_entry(
-                {
-                    "action": "format_painter",
-                    "before_cells": before_cells,
-                    "after_cells": {k: v.clone() for k, v in model.cells.items()},
-                    "before_merges": list(model.merges),
-                    "after_merges": list(model.merges),
-                    "before_sel": grid.selection.snapshot(),
-                    "after_sel": grid.selection.snapshot(),
-                }
-            )
 
         if grid:
             grid.viewport().update()
