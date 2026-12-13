@@ -100,9 +100,12 @@ class PageSetupDialog(QDialog):
         self,
         props: SectionProperties | None = None,
         parent: QWidget | None = None,
+        settings: dict | None = None,
     ) -> None:
         super().__init__(parent)
         self.props = copy.deepcopy(props) if props is not None else SectionProperties()
+        # Document-wide settings.xml toggles: odd/even headers, mirror margins, gutter at top.
+        self.settings = dict(settings or {})
         self.setMinimumWidth(500)
         self.setWindowTitle(safe_tr("页面设置"))
 
@@ -177,6 +180,16 @@ class PageSetupDialog(QDialog):
         orient_layout.addWidget(self.radio_landscape)
         orient_layout.addStretch()
         m_tab_layout.addWidget(self.group_orientation)
+
+        # Pages: multiple pages (normal / mirror margins)
+        self.group_pages = QGroupBox(self.tab_margins)
+        pages_layout = QFormLayout(self.group_pages)
+        self.lbl_multiple_pages = QLabel(self.group_pages)
+        self.combo_multiple_pages = QComboBox(self.group_pages)
+        self.combo_multiple_pages.addItem(safe_tr("普通"), "normal")
+        self.combo_multiple_pages.addItem(safe_tr("对称页边距"), "mirror")
+        pages_layout.addRow(self.lbl_multiple_pages, self.combo_multiple_pages)
+        m_tab_layout.addWidget(self.group_pages)
 
         self.tab_widget.addTab(self.tab_margins, safe_tr("页边距"))
 
@@ -266,6 +279,18 @@ class PageSetupDialog(QDialog):
         self.preview_widget = PagePreviewWidget(self.group_preview)
         prev_layout.addWidget(self.preview_widget)
         main_layout.addWidget(self.group_preview)
+
+        # Apply to: this section / whole document / this point forward
+        apply_row = QHBoxLayout()
+        self.lbl_apply = QLabel(self)
+        self.combo_apply = QComboBox(self)
+        self.combo_apply.addItem(safe_tr("本节"), "section")
+        self.combo_apply.addItem(safe_tr("整篇文档"), "all")
+        self.combo_apply.addItem(safe_tr("插入点之后"), "forward")
+        apply_row.addWidget(self.lbl_apply)
+        apply_row.addWidget(self.combo_apply)
+        apply_row.addStretch(1)
+        main_layout.addLayout(apply_row)
 
         # Dialog Buttons
         self.button_box = QDialogButtonBox(
@@ -411,6 +436,11 @@ class PageSetupDialog(QDialog):
             self.combo_section_start.setCurrentIndex(st_idx)
 
         self.check_first_page.setChecked(bool(self.props.title_pg))
+        self.check_odd_even.setChecked(bool(self.settings.get("evenAndOddHeaders")))
+        self.combo_gutter_pos.setCurrentIndex(1 if self.settings.get("gutterAtTop") else 0)
+        self.combo_multiple_pages.setCurrentIndex(
+            1 if self.settings.get("mirrorMargins") or self.settings.get("mirror") else 0
+        )
         self.spin_hdr_margin.setValue(float(self.props.hdr))
         self.spin_ftr_margin.setValue(float(self.props.ftr))
 
@@ -441,6 +471,18 @@ class PageSetupDialog(QDialog):
         res.v_align = self.combo_v_align.currentData() or "top"
 
         return res
+
+    def get_document_settings(self) -> dict[str, bool]:
+        """The document-wide toggles chosen in the dialog (settings.xml)."""
+        return {
+            "evenAndOddHeaders": self.check_odd_even.isChecked(),
+            "mirrorMargins": self.combo_multiple_pages.currentData() == "mirror",
+            "gutterAtTop": self.combo_gutter_pos.currentData() == "top",
+        }
+
+    def get_apply_to(self) -> str:
+        """``section``, ``all`` or ``forward`` (Word's "Apply to")."""
+        return str(self.combo_apply.currentData() or "section")
 
     def retranslate_ui(self) -> None:
         """Localize UI strings."""
@@ -478,3 +520,10 @@ class PageSetupDialog(QDialog):
         self.lbl_v_align.setText(safe_tr("垂直对齐方式(&V):"))
 
         self.group_preview.setTitle(safe_tr("预览"))
+        self.group_pages.setTitle(safe_tr("页码范围"))
+        self.lbl_multiple_pages.setText(safe_tr("多页(&M)："))
+        self.lbl_apply.setText(safe_tr("应用于(&y)："))
+        for i, text in enumerate((safe_tr("普通"), safe_tr("对称页边距"))):
+            self.combo_multiple_pages.setItemText(i, text)
+        for i, text in enumerate((safe_tr("本节"), safe_tr("整篇文档"), safe_tr("插入点之后"))):
+            self.combo_apply.setItemText(i, text)

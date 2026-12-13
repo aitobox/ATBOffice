@@ -35,6 +35,15 @@ from atboffice.modules.writer.models.drawing import (
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
 
 _DEFAULT_ARROW_TAIL: dict[str, str] = {"type": "triangle", "w": "med", "len": "med"}
+# Arrow Style presets: name -> (head end, tail end); None = no arrow at that end.
+_ARROW_STYLES: dict[str, tuple[dict[str, str] | None, dict[str, str] | None]] = {
+    "none": (None, None),
+    "style1": (None, _DEFAULT_ARROW_TAIL),
+    "head": (_DEFAULT_ARROW_TAIL, None),
+    "both": (_DEFAULT_ARROW_TAIL, _DEFAULT_ARROW_TAIL),
+    "oval": (None, {"type": "oval", "w": "med", "len": "med"}),
+    "stealth": (None, {"type": "stealth", "w": "med", "len": "med"}),
+}
 _DEFAULT_SHADOW: dict[str, Any] = {
     "blur": 2.0,
     "dist": 4.0,
@@ -525,8 +534,9 @@ def draw_arrow_style(
     def mutate() -> bool:
         line = _ensure_line(item)
         line.visible = True
-        line.head = None
-        line.tail = dict(_DEFAULT_ARROW_TAIL)
+        head, tail = _ARROW_STYLES.get(str(style), (None, _DEFAULT_ARROW_TAIL))
+        line.head = dict(head) if head else None
+        line.tail = dict(tail) if tail else None
         raw = getattr(item, "raw_data", None)
         if not isinstance(raw, dict):
             raw = {}

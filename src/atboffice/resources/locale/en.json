@@ -1,4 +1,9 @@
 {
+  " characters": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   " cm": {
     "where": [
       "src/atboffice/modules/writer/dialogs/page_formatting_dialogs.py:113",
@@ -4804,6 +4809,11 @@
       "ledger/js/dialogs.js:102"
     ]
   },
+  "&Use East Asian rules for first and last characters": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "&Use for new presentations": {
     "where": [
       "lectern/js/dialogs.js:566"
@@ -5381,6 +5391,11 @@
       "quire/js/find.js:392"
     ]
   },
+  "0.25 pt": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
+    ]
+  },
   "0.5 pt": {
     "where": [
       "runtime:LecternWindow:spec.label"
@@ -5431,6 +5446,11 @@
   "1 picture with title": {
     "where": [
       "lectern/js/dialogs.js:989"
+    ]
+  },
+  "1 pt": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
     ]
   },
   "1 slide could not be recovered.": {
@@ -5759,6 +5779,11 @@
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label"
+    ]
+  },
+  "5 ·······(&5)": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/tabs_dialog.py"
     ]
   },
   "5-Point Star": {
@@ -7184,6 +7209,11 @@
       "quire/js/dialogs3.js:71"
     ]
   },
+  "Allow Latin text to &wrap in the middle of a word": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "Allow Multiple Pages": {
     "where": [
       "quire/js/panes.js:711"
@@ -7213,6 +7243,16 @@
   "Allow only this type of editing in the document:": {
     "where": [
       "quire/js/panes.js:519"
+    ]
+  },
+  "Allow punctuation at the start of a line to &compress": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
+  "Allow punctuation to exte&nd into margin": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Allow row to brea&k across pages": {
@@ -7779,6 +7819,11 @@
       "runtime:LecternWindow:spec.label"
     ]
   },
+  "Arrow at Start": {
+    "where": [
+      "runtime:QuireWindow:spec.label"
+    ]
+  },
   "Arrow keys": {
     "where": [
       "lectern/js/panes.js:564",
@@ -7872,6 +7917,11 @@
   "Asian &text font:": {
     "where": [
       "src/atboffice/modules/writer/dialogs/font_dialog.py:553"
+    ]
+  },
+  "Asian Typography": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Assign Macro...": {
@@ -8263,6 +8313,16 @@
   "Automatically &update document styles": {
     "where": [
       "quire/js/dialogs3.js:518"
+    ]
+  },
+  "Automatically adjust space between Asian and Latin t&ext": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
+  "Automatically adjust space between Asian text and number&s": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Automatically after": {
@@ -11232,6 +11292,11 @@
       "quire/js/panes.js:199"
     ]
   },
+  "Clear Character Formatting": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
+    ]
+  },
   "Clear Co&ntents": {
     "where": [
       "ledger/js/app.js:853",
@@ -11268,6 +11333,11 @@
   "Clear Outline": {
     "where": [
       "ledger/js/app.js:1201"
+    ]
+  },
+  "Clear Paragraph Formatting": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
     ]
   },
   "Clear Print Area": {
@@ -12587,6 +12657,16 @@
   "Convert all &footnotes to endnotes": {
     "where": [
       "quire/js/dialogs2.js:238"
+    ]
+  },
+  "Convert the selected text to a table": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
+  "Convert the table to text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
     ]
   },
   "Convert to Number": {
@@ -15584,6 +15664,11 @@
       "common/geometry.js:547"
     ]
   },
+  "Don't add spa&ce between paragraphs of the same style": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
+    ]
+  },
   "Don't capitalize after:": {
     "where": [
       "quire/js/dialogs3.js:543"
@@ -17361,6 +17446,11 @@
   "Extend Selection": {
     "where": [
       "quire/js/commands.js:567"
+    ]
+  },
+  "Extend Selection Off": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
     ]
   },
   "Extend data range &formats and formulas": {
@@ -19632,6 +19722,11 @@
   "Go to TOC": {
     "where": [
       "quire/js/commands.js:531"
+    ]
+  },
+  "Go to a page, section or bookmark": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
     ]
   },
   "Go to slide {0}": {
@@ -24278,6 +24373,11 @@
   "Measure in:": {
     "where": [
       "quire/js/dialogs2.js:726"
+    ]
+  },
+  "Measurement &unit:": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Measurement units:": {
@@ -33908,6 +34008,11 @@
       "src/atboffice/ui/shell/lectern_commands.py:531"
     ]
   },
+  "Select a picture or drawing object in the document first": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
   "Select a place in this d&ocument:": {
     "where": [
       "lectern/js/dialogs.js:715"
@@ -35904,6 +36009,11 @@
   "Snap to": {
     "where": [
       "lectern/js/dialogs.js:932"
+    ]
+  },
+  "Snap to grid when document grid is defined": {
+    "where": [
+      "src/atboffice/modules/writer/dialogs/paragraph_dialog.py"
     ]
   },
   "Snip Diagonal Corner Rectangle": {
@@ -39249,6 +39359,11 @@
       "src/atboffice/modules/presentation/slideshow/rehearsal.py:141"
     ]
   },
+  "The specified location was not found": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
   "The speller and other proofing tools use the dictionaries of the selected language.": {
     "where": [
       "quire/js/dialogs.js:1006"
@@ -39819,6 +39934,11 @@
   "This is an older binary PowerPoint 97–2003 file (.ppt) with a .pptx name. Save it as .pptx in PowerPoint, Keynote, Google Slides or LibreOffice first.": {
     "where": [
       "lectern/js/pptx-read.js:748"
+    ]
+  },
+  "This is the first section; there is no previous section to link to.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_commands.py"
     ]
   },
   "This link goes to:": {

@@ -1457,7 +1457,7 @@ def _refresh_headers_footers_in_place(
                 pg.hf_wrap_boxes = _hf_wrap_boxes(pg.header, pg.footer)
             hdr_h = pg.header.height if pg.header else 0.0
             ftr_h = pg.footer.height if pg.footer else 0.0
-            top = sect.mt
+            top = sect.mt + (sect.gutter if doc.settings.get("gutterAtTop") else 0.0)
             bottom_gap = sect.mb
             if sect.mt >= 0 and hdr_h > 0 and (sect.hdr + hdr_h > top):
                 top = sect.hdr + hdr_h
@@ -1626,8 +1626,10 @@ class _PaginationContext:
         ) and (self.page_number % 2 == 0)
         ml = sect.mr if mirror else sect.ml
         mr = sect.ml if mirror else sect.mr
-        ml += 0.0 if mirror else sect.gutter
-        mr += sect.gutter if mirror else 0.0
+        gutter_top = bool(self.doc.settings.get("gutterAtTop", False))
+        side_gutter = 0.0 if gutter_top else sect.gutter
+        ml += 0.0 if mirror else side_gutter
+        mr += side_gutter if mirror else 0.0
 
         body_w = max(10.0, sect.pg_w - ml - mr)
         pg_fmt = (
@@ -1694,7 +1696,7 @@ class _PaginationContext:
                 section_pages=sec_pages,
             )
 
-            top = sect.mt
+            top = sect.mt + (sect.gutter if gutter_top else 0.0)
             bottom_gap = sect.mb
             if sect.mt >= 0 and hdr_layout.height > 0 and (sect.hdr + hdr_layout.height > top):
                 top = sect.hdr + hdr_layout.height

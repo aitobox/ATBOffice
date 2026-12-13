@@ -13,7 +13,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtPrintSupport import QPrinter
-from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QMenu, QMessageBox, QWidget
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
@@ -50,8 +50,12 @@ from atboffice.modules.writer.dialogs import (
     WatermarkDialog,
 )
 from atboffice.modules.writer.layout.pagination import paginate_document
-from atboffice.modules.writer.models.document import ilen
+from atboffice.modules.writer.models.document import ilen, sections
 from atboffice.modules.writer.models.revision import is_tracking
+from atboffice.modules.writer.models.styles import (
+    resolve_p_props_readonly,
+    resolve_r_props_readonly,
+)
 from atboffice.modules.writer.view import WriterView
 from atboffice.modules.writer.views import (
     CloseFullScreenBar,
@@ -114,6 +118,9 @@ class QuireWindow(BaseOfficeWindow):
         super().__init__(parent)
         self.resize(1360, 840)
         self._syncing_toolbars: bool = False
+        self._zoom_fit: str | None = None  # "page_width" / "whole_page" while a fit is active
+        self._print_canvas: Any = None  # canvas to print instead of the document's
+        self._fitting_zoom = False
 
         # 1. Embed WriterView first so canvas is ready for action registration
         self.writer_view = WriterView(parent=self)
@@ -151,6 +158,8 @@ class QuireWindow(BaseOfficeWindow):
         self.nav_dock.visibilityChanged.connect(self._on_nav_dock_visibility_changed)
         self.nav_dock.doc_map_pane.heading_selected.connect(self.writer_view.scroll_to_paragraph)
         self.nav_dock.thumbnails_pane.page_selected.connect(self.writer_view.scroll_to_page)
+        # Document Map and Thumbnails follow New, Open and any document replacement (Q44).
+        self.writer_view.canvas_view.document_replaced.connect(self._on_document_replaced)
 
         # Initialize Floating Full Screen Bar
         self.fullscreen_bar = CloseFullScreenBar(parent=self)
@@ -425,25 +434,16 @@ class QuireWindow(BaseOfficeWindow):
             )
 
         # Mail merge
-        self.action_registry.set_handler("mmMainDoc", self.writer_view.open_mail_merge_wizard)
-        self.action_registry.set_handler("mmOpenSource", self.writer_view.open_mail_merge_wizard)
-        self.action_registry.set_handler("mmRecipients", self.writer_view.open_mail_merge_wizard)
+        # Main document, data source and recipients each open their own step (Q45).
+        self.action_registry.set_handler("mmMainDoc", lambda: self._mail_merge_wizard(1))
+        self.action_registry.set_handler("mmOpenSource", lambda: self._mail_merge_wizard(3))
+        self.action_registry.set_handler("mmRecipients", self._mail_merge_recipients)
         self.action_registry.set_handler("mmAddress", self.writer_view.insert_address_block)
         self.action_registry.set_handler("mmGreeting", self.writer_view.insert_greeting_line)
         self.action_registry.set_handler("mmInsertField", self.writer_view.insert_merge_field)
-        self.action_registry.set_handler("mmViewData", self.writer_view.toggle_mail_merge_preview)
-        self.action_registry.set_handler(
-            "mmFirst", lambda: self.writer_view.step_mail_merge_record(-9999)
-        )
-        self.action_registry.set_handler(
-            "mmPrev", lambda: self.writer_view.step_mail_merge_record(-1)
-        )
-        self.action_registry.set_handler(
-            "mmNext", lambda: self.writer_view.step_mail_merge_record(1)
-        )
-        self.action_registry.set_handler(
-            "mmLast", lambda: self.writer_view.step_mail_merge_record(9999)
-        )
+        self.action_registry.set_handler("mmViewData", self._toggle_mail_merge_preview)
+        for aid, delta in (("mmFirst", -9999), ("mmPrev", -1), ("mmNext", 1), ("mmLast", 9999)):
+            self.action_registry.set_handler(aid, lambda d=delta: self._step_mail_merge(d))
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wa_insert", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
@@ -506,12 +506,15 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler(
             "tbl_insert_row_below", lambda: canvas.insert_table_row(above=False)
         )
-        self.action_registry.set_handler("tableBorderBtn", lambda: self.apply_table_border("all"))
-        self.action_registry.set_handler("tbl_border_all", lambda: self.apply_table_border("all"))
+        # The Border split button repeats the preset last chosen from its menu (Q38).
+        self._last_table_border = "all"
         self.action_registry.set_handler(
-            "tbl_border_outside", lambda: self.apply_table_border("outside")
+            "tableBorderBtn", lambda: self.apply_table_border(self._last_table_border)
         )
-        self.action_registry.set_handler("tbl_border_none", lambda: self.apply_table_border("none"))
+        for preset in ("all", "outside", "inside", "top", "bottom", "left", "right", "none"):
+            self.action_registry.set_handler(
+                f"tbl_border_{preset}", lambda p=preset: self._choose_table_border(p)
+            )
         self.action_registry.set_handler("tbl_align_top", lambda: self.set_table_cell_valign("top"))
         self.action_registry.set_handler(
             "tbl_align_center", lambda: self.set_table_cell_valign("center")
@@ -682,8 +685,10 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("tableFormula", self.open_table_formula_dialog)
         self._bind_menu_dialog_handlers()
         from atboffice.ui.shell.quire_commands import bind_quire_toolbar_commands
+        from atboffice.ui.shell.quire_shortcuts import bind_word_shortcuts
 
         self.toolbar_commands = bind_quire_toolbar_commands(self)
+        self.word_shortcuts = bind_word_shortcuts(self)
         self._install_quire_menu_entries()
 
     # Quire commands whose dialogs had no menu entry (#520): (menu, action, label, tip).
@@ -710,7 +715,27 @@ class QuireWindow(BaseOfficeWindow):
         ("table", "tableAutoFormat", "表格自动套用格式(&F)...", "表格自动套用格式"),
         ("table", "tableSort", "排序(&S)...", "排序"),
         ("table", "tableFormula", "公式(&o)...", "公式"),
+        ("table", "convertTextToTable", "文字转换成表格(&X)...", "将选定文字转换成表格"),
+        ("table", "convertTableToText", "表格转换成文本(&b)...", "将表格转换成文本"),
+        ("edit", "goTo", "定位(&G)...", "定位到页、节或书签"),
     )
+    # Right-click menu commands by context (#584, Q50).
+    _CONTEXT_MENU_ITEMS: dict[str, tuple[str, ...]] = {
+        "text": ("format_font", "format_paragraph", "bulletsNumbering", "hyperlink"),
+        "table": (
+            "tbl_insert_row_above",
+            "tbl_insert_row_below",
+            "tbl_insert_col_left",
+            "tbl_insert_col_right",
+            "table_delete",
+            "mergeCells",
+            "convertTableToText",
+            "table_properties",
+            "format_font",
+            "format_paragraph",
+        ),
+        "picture": ("formatObject", "wrap_inline", "wrap_square", "wrap_tight", "wrap_front"),
+    }
 
     def _install_quire_menu_entries(self) -> None:
         """Give every working Quire dialog a menu entry (#520)."""
@@ -733,6 +758,31 @@ class QuireWindow(BaseOfficeWindow):
             action.setText(safe_tr(spec.label if spec is not None and spec.label else label))
             if action not in menu.actions():
                 menu.addAction(action)
+        go_to = reg.get_action("goTo")
+        if go_to is not None and go_to.shortcut().isEmpty():
+            go_to.setShortcut("Ctrl+G")
+            self.addAction(go_to)
+
+    def _extend_context_menu(self, menu: QMenu, kind: str) -> None:
+        """Add the text, table or picture commands that Word's right-click menu offers."""
+        reg = self.action_registry
+        actions = [reg.get_action(aid) for aid in self._CONTEXT_MENU_ITEMS.get(kind, ())]
+        actions = [a for a in actions if a is not None and a.isVisible()]
+        if actions:
+            menu.addSeparator()
+            for action in actions:
+                menu.addAction(action)
+
+    def open_goto_dialog(self) -> Any:
+        """Edit > Go To (Ctrl+G): a page, section or bookmark."""
+        from atboffice.modules.writer.dialogs.goto_dialog import GoToDialog
+
+        canvas = self.writer_view.canvas_view
+        dlg = GoToDialog(bookmarks=doc_actions.document_bookmarks(canvas.doc), parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            if not doc_actions.go_to(canvas, dlg.target_kind(), dlg.target_value()):
+                self.show_status_message(safe_tr("找不到指定的位置"))
+        return dlg
 
     def _outline_dispatch(self, pane_cmd: Any, canvas_cmd: Any) -> None:
         if getattr(self.writer_view, "view_mode", None) == ViewMode.OUTLINE:
@@ -746,6 +796,21 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         reg = self.action_registry
         reg.set_handler("format_font", self.open_font_dialog)
+        reg.set_handler("goTo", self.open_goto_dialog)
+        reg.set_handler(
+            "convertTextToTable",
+            lambda: self._apply_dialog(lambda: doc_actions.convert_text_to_table(canvas)),
+        )
+        reg.set_handler(
+            "convertTableToText",
+            lambda: self._apply_dialog(lambda: doc_actions.convert_table_to_text(canvas)),
+        )
+        # Edit > Clear: Formats and Contents (Comments/All stay hidden, as in Word).
+        reg.set_handler("clearFormats", canvas.clear_formatting)
+        reg.set_handler(
+            "clearContents", lambda: self._apply_dialog(canvas.controller.delete_selection)
+        )
+        canvas.context_menu_extender = self._extend_context_menu
         reg.set_handler("format_paragraph", self.open_paragraph_dialog)
         reg.set_handler("format_borders", self.open_borders_dialog)
         reg.set_handler("format_tabs", self.writer_view._on_tabs_dialog_requested)
@@ -786,44 +851,19 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.dialogs.font_dialog import FontDialog
 
         canvas = self.writer_view.canvas_view
-        dlg = FontDialog(props=self._selection_run_props(), parent=self)
+        mixed = doc_actions.mixed_font_fields(doc_actions.selection_run_props(canvas))
+        dlg = FontDialog(props=self._selection_run_props(), parent=self, mixed=mixed)
+        baseline = dlg.initial_properties
         if dlg.exec() == QDialog.DialogCode.Accepted:
             new = dlg.get_properties()
-            fields = (
-                "font",
-                "font_ea",
-                "font_cs",
-                "sz",
-                "b",
-                "i",
-                "u",
-                "color",
-                "vert",
-                "strike",
-                "dstrike",
-                "caps",
-                "small_caps",
-                "spacing",
-                "highlight",
-                "kern",
-                "vanish",
-                "w_scale",
-                "w_scale_explicit",
-                "position",
-                # Tri-state "turned off" flags, so clearing an inherited effect sticks.
-                "b_off",
-                "i_off",
-                "strike_off",
-                "dstrike_off",
-                "caps_off",
-                "small_caps_off",
-                "vanish_off",
-            )
+            # Only what the person changed, so mixed formatting in the selection survives.
+            fields = doc_actions.changed_font_fields(baseline, new)
+            if not fields:
+                return dlg
 
             def apply(r_pr: Any) -> None:
                 for name in fields:
-                    if hasattr(new, name):
-                        setattr(r_pr, name, getattr(new, name))
+                    setattr(r_pr, name, copy.deepcopy(getattr(new, name)))
 
             self._apply_dialog(lambda: canvas.format_range(apply))
         return dlg
@@ -834,25 +874,14 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         dlg = ParagraphDialog(props=p.p_pr if p is not None else None, parent=self)
+        baseline = dlg.initial_properties
         if dlg.exec() == QDialog.DialogCode.Accepted and p is not None:
             new = dlg.get_properties()
-
-            def apply() -> None:
-                for para in self._selected_paragraphs():
-                    for name in (
-                        "jc",
-                        "ind",
-                        "sp",
-                        "keep_next",
-                        "keep_lines",
-                        "page_break_before",
-                        "widow_control",
-                        "outline_level",
-                        "tabs",
-                    ):
-                        setattr(para.p_pr, name, copy.deepcopy(getattr(new, name)))
-
-            self._apply_dialog(apply)
+            self._apply_dialog(
+                lambda: doc_actions.apply_paragraph_changes(
+                    self._selected_paragraphs(), baseline, new
+                )
+            )
         return dlg
 
     def _selected_paragraphs(self) -> list[Any]:
@@ -993,13 +1022,20 @@ class QuireWindow(BaseOfficeWindow):
         from atboffice.modules.writer.dialogs.columns_dialog import ColumnsDialog
 
         canvas = self.writer_view.canvas_view
-        sect = canvas.doc.sect
+        sect = doc_actions.caret_section(canvas)
         dlg = ColumnsDialog(
             parent=self, cols=sect.cols, page_width=sect.pg_w, margins=(sect.ml, sect.mr)
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
             cols = dlg.get_columns()
-            self._apply_dialog(lambda: setattr(canvas.doc.sect, "cols", copy.deepcopy(cols)))
+            apply_to = dlg.combo_apply.currentData() or doc_actions.APPLY_TO_SECTION
+
+            def apply() -> None:
+                # A new section for columns starts on the same page, as in Word.
+                for target in doc_actions.target_sections(canvas, apply_to, "continuous"):
+                    target.cols = copy.deepcopy(cols)
+
+            self._apply_dialog(apply)
         return dlg
 
     def open_insert_table_dialog(self) -> Any:
@@ -1631,7 +1667,7 @@ class QuireWindow(BaseOfficeWindow):
                 elif lead.startswith(b"{\\rtf"):
                     is_rtf_header = True
         except Exception:
-            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
+            logger.warning("Could not read %s to detect XML markup", path, exc_info=True)
 
         # 1. Check if legacy or disguised binary document
         self.check_legacy_or_disguised_file(path, "quire")
@@ -1704,9 +1740,7 @@ class QuireWindow(BaseOfficeWindow):
                 if hasattr(self, "nav_dock") and self.nav_dock is not None:
                     self.nav_dock.set_document(old_doc)
             except Exception:
-                logger.debug(
-                    "Could not restore the previous document after a failed load", exc_info=True
-                )
+                logger.exception("Could not restore the previous document after a failed load")
             raise bind_err
 
         return True
@@ -1815,6 +1849,8 @@ class QuireWindow(BaseOfficeWindow):
                 wire_toolbar_combo(
                     zoom_combo, self._on_zoom_combo_changed, refocus_cb=self.focus_document
                 )
+                canvas.zoom_changed.connect(self._on_canvas_zoom_changed)
+                canvas.resized.connect(self._reapply_zoom_fit)
 
         # Outline toolbar level combo
         ol_tb = self.toolbars.get("outlining")
@@ -1860,20 +1896,19 @@ class QuireWindow(BaseOfficeWindow):
                 return
         self.writer_view.canvas_view.set_font_size(val)
 
+    @staticmethod
+    def _combo_data_for(combo: QComboBox, text: str) -> Any:
+        """The item data for ``text`` (compared by data, so a language switch is safe)."""
+        idx = combo.findText(text)
+        if idx < 0 and combo.currentText() == text:
+            idx = combo.currentIndex()
+        return combo.itemData(idx) if idx >= 0 else None
+
     def _on_style_combo_changed(self, text: str) -> None:
         if self._syncing_toolbars or not text:
             return
-        style_ids = {
-            safe_tr("正文"): "Normal",
-            safe_tr("标题 1"): "Heading1",
-            safe_tr("标题 2"): "Heading2",
-            safe_tr("标题 3"): "Heading3",
-            safe_tr("副标题"): "Subtitle",
-            safe_tr("页眉"): "Header",
-            safe_tr("页脚"): "Footer",
-        }
-        style_id = style_ids.get(text)
-        if style_id is None:
+        style_id = self._combo_data_for(self.style_combo, text)
+        if not style_id:
             return
         canvas = self.writer_view.canvas_view
         self._apply_dialog(lambda: canvas.apply_style(style_id))
@@ -1881,27 +1916,59 @@ class QuireWindow(BaseOfficeWindow):
     def _on_zoom_combo_changed(self, text: str) -> None:
         if self._syncing_toolbars or not text:
             return
-        canvas = self.writer_view.canvas_view
-        if text in (safe_tr("页宽"), safe_tr("整页")):
-            pages = getattr(canvas.pagination, "pages", None) or []
-            if not pages:
-                return
-            page = pages[0]
-            vp = canvas.viewport()
-            ratio = canvas.pt_to_px_ratio
-            fit_w = (vp.width() - 48) / max(1.0, page.width * ratio)
-            if text == safe_tr("页宽"):
-                canvas.set_zoom(fit_w)
-            else:
-                fit_h = (vp.height() - 40) / max(1.0, page.height * ratio)
-                canvas.set_zoom(min(fit_w, fit_h))
+        data = self._combo_data_for(self.zoom_combo, text)
+        if data in ("page_width", "whole_page"):
+            # Fit modes stay active: the zoom follows window resizes until changed.
+            self._zoom_fit = data
+            self._reapply_zoom_fit()
+            return
+        self._zoom_fit = None
+        if isinstance(data, float):
+            self.writer_view.canvas_view.set_zoom(data)
             return
         clean = text.replace("%", "").strip()
         try:
             val = float(clean) / 100.0
-            canvas.set_zoom(val)
         except ValueError:
-            pass  # Not a percentage: the zoom stays as it is.
+            return  # Not a percentage: the zoom stays as it is.
+        self.writer_view.canvas_view.set_zoom(val)
+
+    def _reapply_zoom_fit(self) -> None:
+        """Re-fit Page Width / Whole Page zoom to the current window size."""
+        mode = self._zoom_fit
+        if mode is None or self._fitting_zoom:
+            return  # no re-entry when the fit itself shows or hides a scroll bar
+        canvas = self.writer_view.canvas_view
+        pages = getattr(canvas.pagination, "pages", None) or []
+        if not pages:
+            return
+        page = pages[0]
+        vp = canvas.viewport()
+        ratio = canvas.pt_to_px_ratio
+        fit_w = (vp.width() - 48) / max(1.0, page.width * ratio)
+        if mode == "whole_page":
+            fit_h = (vp.height() - 40) / max(1.0, page.height * ratio)
+            fit_w = min(fit_w, fit_h)
+        if abs(fit_w - canvas.zoom) < 0.01:
+            return  # a scroll bar appearing must not make the fit oscillate
+        self._fitting_zoom = True
+        try:
+            canvas.set_zoom(fit_w)
+        finally:
+            self._fitting_zoom = False
+
+    def _on_canvas_zoom_changed(self, zoom: float) -> None:
+        """Ctrl+wheel and Zoom In/Out: the zoom combo shows the new zoom."""
+        if not self._fitting_zoom:
+            self._zoom_fit = None
+        combo = getattr(self, "zoom_combo", None)
+        if combo is None or self._zoom_fit is not None:
+            return
+        was_syncing, self._syncing_toolbars = self._syncing_toolbars, True
+        try:
+            combo.setCurrentText(f"{round(zoom * 100)}%")
+        finally:
+            self._syncing_toolbars = was_syncing
 
     def _on_outline_combo_changed(self, index: int) -> None:
         if self._syncing_toolbars:
@@ -2345,6 +2412,53 @@ class QuireWindow(BaseOfficeWindow):
     def _on_view_mode_changed(self, mode: ViewMode) -> None:
         self._sync_toolbar_states()
 
+    def _on_document_replaced(self, doc: Any) -> None:
+        self.nav_dock.set_document(doc)
+        if hasattr(self, "search_adapter"):
+            self.search_adapter.doc = doc
+        self._refresh_mm_record_combo()
+
+    # ------------------------------------------------------------------ Mail merge
+    def _mail_merge_wizard(self, step: int) -> None:
+        self.writer_view.open_mail_merge_wizard(step)
+        self._refresh_mm_record_combo()
+
+    def _mail_merge_recipients(self) -> None:
+        """Mail Merge Recipients: the recipient list, or Select Recipients without a source."""
+        if self.writer_view.mailmerge_engine.data_source is None:
+            self._mail_merge_wizard(3)
+            return
+        from atboffice.modules.writer.dialogs.mailmerge_wizard import MailMergeRecipientsDialog
+
+        MailMergeRecipientsDialog(engine=self.writer_view.mailmerge_engine, parent=self).exec()
+        self._refresh_mm_record_combo()
+
+    def _toggle_mail_merge_preview(self) -> bool:
+        res = self.writer_view.toggle_mail_merge_preview()
+        self._refresh_mm_record_combo()
+        return res
+
+    def _step_mail_merge(self, delta: int) -> int:
+        rec = self.writer_view.step_mail_merge_record(delta)
+        self._refresh_mm_record_combo()
+        return rec
+
+    def _refresh_mm_record_combo(self) -> None:
+        """The Mail Merge toolbar's record box lists the records and shows the current one."""
+        tb = getattr(self, "toolbars", {}).get("mailMerge")
+        combo = tb.findChild(QComboBox, "Quire_MMRecordCombo") if tb is not None else None
+        if combo is None:
+            return
+        engine = self.writer_view.mailmerge_engine
+        count = max(1, engine.active_record_count())
+        current = str(min(engine.current_record, count - 1) + 1)
+        blocked = combo.blockSignals(True)
+        if combo.count() != count:
+            combo.clear()
+            combo.addItems([str(n) for n in range(1, count + 1)])
+        combo.setCurrentText(current)
+        combo.blockSignals(blocked)
+
     def _on_nav_dock_visibility_changed(self, visible: bool) -> None:
         self._sync_toolbar_states()
 
@@ -2358,26 +2472,62 @@ class QuireWindow(BaseOfficeWindow):
         if sb:
             sb.showMessage(message, timeout)
 
+    # Status-bar names for command arguments (zh-CN sources), never the raw ids (Q52).
+    _STATUS_NAMES: dict[str, str] = {
+        "front": "置于顶层",
+        "bring_to_front": "置于顶层",
+        "back": "置于底层",
+        "send_to_back": "置于底层",
+        "forward": "上移一层",
+        "bring_forward": "上移一层",
+        "backward": "下移一层",
+        "send_backward": "下移一层",
+        "left": "左对齐",
+        "center": "水平居中",
+        "right": "右对齐",
+        "top": "顶端对齐",
+        "middle": "垂直居中",
+        "bottom": "底端对齐",
+    }
+    _SHAPE_NAMES: dict[str, str] = {
+        "rect": "矩形",
+        "line": "直线",
+        "ellipse": "椭圆",
+        "oval": "椭圆",
+        "arrow": "箭头",
+    }
+    _BORDER_NAMES: dict[str, str] = {
+        "all": "所有框线",
+        "outside": "外侧框线",
+        "inside": "内部框线",
+        "none": "无框线",
+        "top": "上框线",
+        "bottom": "下框线",
+        "left": "左框线",
+        "right": "右框线",
+    }
+    _VALIGN_NAMES: dict[str, str] = {"top": "靠上", "center": "居中", "bottom": "靠下"}
+
+    def _object_status(self, done: bool, message: str) -> None:
+        """Report an object command, or that nothing was selected for it."""
+        self.show_status_message(message if done else safe_tr("请先在文档中选择图片或图形对象"))
+
     def reorder_selected_object(self, direction: str) -> None:
         """Reorder selected drawing object ('front' or 'back')."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "reorder_selected_object"):
-            canvas.reorder_selected_object(direction)
-        self.show_status_message(safe_tr("已调整对象叠放次序: {0}", direction))
+        done = bool(self.writer_view.canvas_view.reorder_selected_object(direction))
+        name = safe_tr(self._STATUS_NAMES.get(direction, "叠放次序"))
+        self._object_status(done, safe_tr("已调整对象叠放次序: {0}", name))
 
     def nudge_selected_object(self, dx: int, dy: int) -> None:
         """Nudge selected drawing object by (dx, dy) pixels."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "nudge_selected_object"):
-            canvas.nudge_selected_object(dx, dy)
-        self.show_status_message(safe_tr("微移对象"))
+        done = bool(self.writer_view.canvas_view.nudge_selected_object(dx, dy))
+        self._object_status(done, safe_tr("微移对象"))
 
     def align_selected_objects(self, alignment: str) -> None:
         """Align selected drawing objects ('left', 'center', 'right', 'top', etc.)."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "align_selected_objects"):
-            canvas.align_selected_objects(alignment)
-        self.show_status_message(safe_tr("对齐对象: {0}", alignment))
+        done = bool(self.writer_view.canvas_view.align_selected_objects(alignment))
+        name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
+        self._object_status(done, safe_tr("对齐对象: {0}", name))
 
     def distribute_selected_objects(self, axis: str) -> None:
         """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
@@ -2389,10 +2539,8 @@ class QuireWindow(BaseOfficeWindow):
 
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "rotate_selected_object"):
-            canvas.rotate_selected_object(angle)
-        self.show_status_message(safe_tr("旋转对象: {0}°", angle))
+        done = bool(self.writer_view.canvas_view.rotate_selected_object(angle))
+        self._object_status(done, safe_tr("旋转对象: {0}°", f"{angle:g}"))
 
     def draw_shape(self, shape_type: str) -> None:
         """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...)."""
@@ -2401,10 +2549,13 @@ class QuireWindow(BaseOfficeWindow):
 
     def insert_shape(self, shape_type: str) -> None:
         """Insert or activate shape drawing mode ('line', 'basic', 'arrow', etc.)."""
-        canvas = self.writer_view.canvas_view
-        if hasattr(canvas, "insert_shape"):
-            canvas.insert_shape(shape_type)
-        self.show_status_message(safe_tr("插入自选图形: {0}", shape_type))
+        shape = self.writer_view.canvas_view.insert_shape(shape_type)
+        if shape is None:
+            return
+        src = self._SHAPE_NAMES.get(shape_type)
+        self.show_status_message(
+            safe_tr("插入自选图形: {0}", safe_tr(src)) if src else safe_tr("插入自选图形")
+        )
 
     def apply_border_preset(self, preset: str) -> None:
         """Apply border preset ('none', 'all', 'outside', 'bottom', 'top', 'left', 'right')."""
@@ -2413,8 +2564,6 @@ class QuireWindow(BaseOfficeWindow):
         if ctx is not None:
             self.apply_table_border(preset)
             return
-
-        from atboffice.modules.writer.models.properties import BorderProperties
 
         sides = {
             "none": (),
@@ -2428,6 +2577,7 @@ class QuireWindow(BaseOfficeWindow):
         }.get(preset)
         if sides is None:
             return
+        pen = self._border_pen()
 
         def apply() -> None:
             for para in self._selected_paragraphs():
@@ -2436,15 +2586,22 @@ class QuireWindow(BaseOfficeWindow):
                     continue
                 borders = dict(para.p_pr.borders) if preset not in ("all", "outside") else {}
                 for side in sides:
-                    borders[side] = BorderProperties(val="single", sz=0.5, color="auto")
+                    borders[side] = copy.deepcopy(pen)
                 para.p_pr.borders = borders
 
         self._apply_dialog(apply)
         self.show_status_message(safe_tr("已应用边框"))
 
+    def _choose_table_border(self, preset: str) -> None:
+        self._last_table_border = preset
+        self.apply_table_border(preset)
+
+    def _border_pen(self) -> Any:
+        """The Tables and Borders toolbar's chosen line style, weight and colour."""
+        return self.toolbar_commands.border_pen()
+
     def apply_table_border(self, border_type: str) -> None:
         """Apply border styling to active table undoably."""
-        from atboffice.modules.writer.models.properties import BorderProperties
 
         canvas = self.writer_view.canvas_view
         ctx = canvas.get_current_table_context()
@@ -2462,6 +2619,7 @@ class QuireWindow(BaseOfficeWindow):
             "right": ("right",),
         }
         sides = sides_map.get(border_type, ("top", "left", "bottom", "right"))
+        pen = self._border_pen()
 
         def mutate() -> None:
             if not hasattr(tbl, "tbl_pr") or not tbl.tbl_pr:
@@ -2474,11 +2632,12 @@ class QuireWindow(BaseOfficeWindow):
                 )
                 bds = dict(tbl.tbl_pr.borders) if keep_existing else {}
                 for side in sides:
-                    bds[side] = BorderProperties(val="single", sz=0.5, color="auto")
+                    bds[side] = copy.deepcopy(pen)
                 tbl.tbl_pr.borders = bds
 
         self._apply_dialog(mutate)
-        self.show_status_message(safe_tr("应用表格边框: {0}", border_type))
+        name = safe_tr(self._BORDER_NAMES.get(border_type, "边框"))
+        self.show_status_message(safe_tr("应用表格边框: {0}", name))
 
     def document_statistics(self) -> dict[str, int]:
         """Page, word, character, paragraph and line counts for File > Properties."""
@@ -2527,7 +2686,8 @@ class QuireWindow(BaseOfficeWindow):
                 cell.tc_pr.v_align_explicit = True
 
         self._apply_dialog(mutate)
-        self.show_status_message(safe_tr("单元格对齐: {0}", align))
+        name = safe_tr(self._VALIGN_NAMES.get(align, "对齐"))
+        self.show_status_message(safe_tr("单元格对齐: {0}", name))
 
     def _on_table_tool_changed(self, kind: str | None) -> None:
         """Sync Draw Table / Eraser checkable states and expand Tables toolbar when active."""
@@ -2554,16 +2714,17 @@ class QuireWindow(BaseOfficeWindow):
 
             r_pr = getattr(canvas.controller, "pending_r_pr", None)
             if r_pr is None:
-                r_pr = p.r_pr
-                if p.runs:
-                    cur_off = 0
-                    for r in p.runs:
-                        r_len = ilen(r)
-                        if cur_off <= pos.offset <= cur_off + r_len:
-                            if r.r_pr:
-                                r_pr = r.r_pr
-                            break
-                        cur_off += r_len
+                # Effective formatting: styles included, so B is on inside a bold heading.
+                item = None
+                cur_off = 0
+                for r in p.runs:
+                    r_len = ilen(r)
+                    if cur_off <= pos.offset <= cur_off + r_len:
+                        item = r
+                        break
+                    cur_off += r_len
+                r_pr = resolve_r_props_readonly(canvas.doc, p, item)
+            eff_p = resolve_p_props_readonly(canvas.doc, p)
 
             # 1. Bold, Italic, Underline
             act_b = self.action_registry.get_action("bold")
@@ -2579,7 +2740,7 @@ class QuireWindow(BaseOfficeWindow):
                 act_u.setChecked(bool(r_pr and r_pr.u and r_pr.u != "none"))
 
             # 2. Paragraph alignment
-            jc = p.p_pr.jc if p.p_pr and p.p_pr.jc else "left"
+            jc = eff_p.jc or "left"
             for aid, target_jc in [
                 ("alignLeft", "left"),
                 ("alignCenter", "center"),
@@ -2591,15 +2752,14 @@ class QuireWindow(BaseOfficeWindow):
                     act.setChecked(jc == target_jc)
 
             # 3. Lists
-            has_num = p.p_pr and p.p_pr.num is not None
-            num_id = p.p_pr.num.id if has_num else None
+            kind = doc_actions.list_kind(canvas.doc, p.p_pr.num if p.p_pr else None)
             act_bullets = self.action_registry.get_action("bullets")
             if act_bullets:
-                act_bullets.setChecked(num_id == "1")
+                act_bullets.setChecked(kind == "bullet")
 
             act_numbering = self.action_registry.get_action("numbering")
             if act_numbering:
-                act_numbering.setChecked(num_id == "2")
+                act_numbering.setChecked(kind == "number")
 
             # 4. Track changes
             act_tc = self.action_registry.get_action("trackChanges")
@@ -2621,6 +2781,12 @@ class QuireWindow(BaseOfficeWindow):
                 else:
                     self.size_combo.setCurrentText(sz_str)
                 self.size_combo.blockSignals(False)
+
+            if getattr(self, "style_combo", None) is not None:
+                self._sync_style_combo(p.p_pr.style or "Normal")
+
+            # 5b. Checkable buttons follow the state they toggle (Q35)
+            self._sync_checkable_actions(canvas)
 
             # 6. Contextual enable/disable for Table actions
             table_actions = [
@@ -2693,6 +2859,59 @@ class QuireWindow(BaseOfficeWindow):
         finally:
             self._syncing_toolbars = False
 
+    def _sync_style_combo(self, style_id: str) -> None:
+        combo = self.style_combo
+        idx = combo.findData(style_id)
+        if idx < 0:
+            style = (getattr(self.writer_view.canvas_view.doc, "styles", None) or {}).get(style_id)
+            name = getattr(style, "name", "") or style_id
+            combo.addItem(safe_tr(name), style_id)
+            idx = combo.count() - 1
+        blocked = combo.blockSignals(True)
+        combo.setCurrentIndex(idx)
+        combo.blockSignals(blocked)
+
+    def _sync_checkable_actions(self, canvas: Any) -> None:
+        """Check state of toggle buttons from the canvas, document and panes."""
+        settings = canvas.doc.settings
+        states: dict[str, bool] = {
+            "showMarks": bool(canvas.show_formatting_marks),
+            "painter": canvas.format_painter_props is not None,
+            "picCrop": bool(getattr(canvas, "crop_mode", False)),
+            "hfShowText": bool(settings.get("hideBodyText", False)),
+            "reviewingPane": self.writer_view.review_pane.isVisible(),
+            "rev_show_comments": bool(canvas.show_comments),
+            "rev_show_ins_del": bool(canvas.show_ins_del),
+            "rev_show_formatting": bool(canvas.show_formatting_changes),
+            "mmViewData": bool(self.writer_view.mailmerge_engine.preview),
+        }
+        outline = getattr(self.writer_view, "outline_widget", None)
+        if outline is not None:
+            states["olFirstLine"] = bool(outline.first_line_only)
+            states["olFormatting"] = bool(outline.show_formatting)
+        linked = self._hf_linked_to_previous(canvas)
+        if linked is not None:
+            states["hfLinkPrev"] = linked
+        for aid, on in states.items():
+            act = self.action_registry.get_action(aid)
+            if act is not None and act.isCheckable():
+                act.setChecked(on)
+
+    def _hf_linked_to_previous(self, canvas: Any) -> bool | None:
+        """Whether the header/footer being edited follows the previous section's."""
+        kind = getattr(canvas, "hf_edit_kind", None)
+        if kind not in ("hdr", "ftr"):
+            return None
+        pages = getattr(canvas.pagination, "pages", None) or []
+        ctl = canvas.controller
+        idx = ctl.hf_page if ctl.hf_page is not None else ctl.pos_to_canvas(ctl.pos)[0]
+        if not pages:
+            return None
+        sect = getattr(pages[min(idx, len(pages) - 1)], "section", None)
+        if sect is None or sect is sections(canvas.doc)[0]["sect"]:
+            return False
+        return "default" not in (sect.refs.get(kind) or {})
+
     def _toggle_bold(self) -> None:
         """Toggle bold formatting on selection."""
         self.writer_view.canvas_view.toggle_character_format("bold")
@@ -2722,7 +2941,8 @@ class QuireWindow(BaseOfficeWindow):
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""
-        canvas = self.writer_view.canvas_view
+        # Merge to Printer prints a separate canvas, leaving the document untouched (Q42).
+        canvas = self._print_canvas or self.writer_view.canvas_view
         if not canvas.pagination or not canvas.pagination.pages:
             canvas.pagination = paginate_document(canvas.doc)
 

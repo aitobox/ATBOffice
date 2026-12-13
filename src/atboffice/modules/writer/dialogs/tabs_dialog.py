@@ -128,10 +128,17 @@ class TabsDialog(QDialog):
         self.radio_dot = QRadioButton(self.group_leader)
         self.radio_hyphen = QRadioButton(self.group_leader)
         self.radio_underscore = QRadioButton(self.group_leader)
+        self.radio_middle_dot = QRadioButton(self.group_leader)
         self.radio_none.setChecked(True)
 
         for i, rb in enumerate(
-            [self.radio_none, self.radio_dot, self.radio_hyphen, self.radio_underscore]
+            [
+                self.radio_none,
+                self.radio_dot,
+                self.radio_hyphen,
+                self.radio_underscore,
+                self.radio_middle_dot,
+            ]
         ):
             v_lead.addWidget(rb)
             self.btn_group_leader.addButton(rb, i)
@@ -207,6 +214,7 @@ class TabsDialog(QDialog):
                 "dot": self.radio_dot,
                 "hyphen": self.radio_hyphen,
                 "underscore": self.radio_underscore,
+                "middleDot": self.radio_middle_dot,
             }
             rl = lead_map.get(t.leader, self.radio_none)
             rl.setChecked(True)
@@ -229,6 +237,8 @@ class TabsDialog(QDialog):
             return "hyphen"
         if self.radio_underscore.isChecked():
             return "underscore"
+        if self.radio_middle_dot.isChecked():
+            return "middleDot"
         return "none"
 
     def _on_set_clicked(self) -> bool:
@@ -297,6 +307,7 @@ class TabsDialog(QDialog):
         self.radio_dot.setText(safe_tr("2 .......(&2)"))
         self.radio_hyphen.setText(safe_tr("3 -------(&3)"))
         self.radio_underscore.setText(safe_tr("4 ______(&4)"))
+        self.radio_middle_dot.setText(safe_tr("5 ·······(&5)"))
 
         self.btn_set.setText(safe_tr("设置(&S)"))
         self.btn_clear.setText(safe_tr("清除(&C)"))
