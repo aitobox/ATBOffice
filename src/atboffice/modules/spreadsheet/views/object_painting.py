@@ -195,3 +195,102 @@ def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     painter.setPen(QPen(QColor(166, 166, 166), 1, Qt.PenStyle.DashLine))
     painter.drawRect(rect)
     painter.restore()
+
+
+# Windows' classic control colours, which Excel uses for worksheet form controls.
+_CONTROL_FACE = QColor(240, 240, 240)
+_CONTROL_LIGHT = QColor(255, 255, 255)
+_CONTROL_SHADOW = QColor(160, 160, 160)
+_CONTROL_DARK = QColor(105, 105, 105)
+_CONTROL_TEXT = QColor(0, 0, 0)
+_CONTROL_BOX = 13  # px, the check box / option button glyph
+
+
+def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
+    """A worksheet form control (#637): push button, check box, option button,
+    label or group box, drawn as Excel draws them."""
+    from PySide6.QtGui import QFont
+
+    painter.save()
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        font = QFont(obj.font_family or "Calibri")
+        font.setPixelSize(max(8, round(obj.font_size * 4 / 3)))
+        painter.setFont(font)
+        kind = obj.kind
+        if kind == "formButton":
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            painter.fillRect(rect, _CONTROL_FACE)
+            r = rect
+            painter.setPen(QPen(_CONTROL_LIGHT, 1))
+            painter.drawLine(r.topLeft(), r.topRight())
+            painter.drawLine(r.topLeft(), r.bottomLeft())
+            painter.setPen(QPen(_CONTROL_DARK, 1))
+            painter.drawLine(r.bottomLeft(), r.bottomRight())
+            painter.drawLine(r.topRight(), r.bottomRight())
+            painter.setPen(QPen(_CONTROL_SHADOW, 1))
+            inner = r.adjusted(1, 1, -1, -1)
+            painter.drawLine(inner.bottomLeft(), inner.bottomRight())
+            painter.drawLine(inner.topRight(), inner.bottomRight())
+            painter.setPen(QPen(_CONTROL_TEXT))
+            painter.drawText(
+                rect.adjusted(3, 3, -3, -3),
+                int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
+                obj.text,
+            )
+            return
+        if kind == "formGroup":
+            painter.setPen(QPen(_CONTROL_SHADOW, 1))
+            fm_h = painter.fontMetrics().height()
+            painter.drawRect(rect.adjusted(0, fm_h // 2, -1, -1))
+            if obj.text:
+                w = painter.fontMetrics().horizontalAdvance(obj.text) + 4
+                title = QRect(rect.left() + 6, rect.top(), w, fm_h)
+                painter.fillRect(title, _CONTROL_LIGHT)
+                painter.setPen(QPen(_CONTROL_TEXT))
+                painter.drawText(title, int(Qt.AlignmentFlag.AlignCenter), obj.text)
+            return
+        text_rect = rect.adjusted(2, 0, 0, 0)
+        if kind in ("formCheckbox", "formRadio"):
+            box = QRectF(
+                rect.left() + 2.5,
+                rect.center().y() - _CONTROL_BOX / 2 + 0.5,
+                _CONTROL_BOX - 1,
+                _CONTROL_BOX - 1,
+            )
+            painter.setPen(QPen(_CONTROL_DARK, 1))
+            painter.setBrush(QBrush(_CONTROL_LIGHT))
+            if kind == "formCheckbox":
+                painter.drawRect(box)
+                if obj.checked:
+                    pen = QPen(_CONTROL_TEXT, 2)
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    painter.setPen(pen)
+                    if obj.checked == 2:  # mixed
+                        painter.fillRect(box.adjusted(3, 3, -3, -3), _CONTROL_SHADOW)
+                    else:
+                        x, y, w, h = box.x(), box.y(), box.width(), box.height()
+                        path = QPainterPath()
+                        path.moveTo(x + w * 0.22, y + h * 0.52)
+                        path.lineTo(x + w * 0.42, y + h * 0.72)
+                        path.lineTo(x + w * 0.78, y + h * 0.28)
+                        painter.setBrush(Qt.BrushStyle.NoBrush)
+                        painter.drawPath(path)
+            else:
+                painter.drawEllipse(box)
+                if obj.checked:
+                    painter.setBrush(QBrush(_CONTROL_TEXT))
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.drawEllipse(box.center(), 2.5, 2.5)
+            text_rect = rect.adjusted(_CONTROL_BOX + 6, 0, 0, 0)
+        if obj.text:
+            painter.setPen(QPen(_CONTROL_TEXT))
+            painter.drawText(
+                text_rect,
+                int(Qt.AlignmentFlag.AlignVCenter)
+                | int(Qt.AlignmentFlag.AlignLeft)
+                | int(Qt.TextFlag.TextWordWrap),
+                obj.text,
+            )
+    finally:
+        painter.restore()

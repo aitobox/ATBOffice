@@ -515,6 +515,8 @@ class SheetDataModel:
         self.tables: list[Table] = []
         self.pivot_reports: list[Any] = []
         self.drawings: list[Any] = []
+        # Form controls read from the file's VML / ActiveX parts, shown but not edited
+        self.form_controls: list[Any] = []
         self.conditional_formats: list[Any] = []
         self.data_validations: list[Any] = []
         self.comments: dict[tuple[int, int], CellComment] = {}

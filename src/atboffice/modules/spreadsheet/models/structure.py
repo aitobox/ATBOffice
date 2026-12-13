@@ -47,6 +47,7 @@ _SHEET_ATTRS = (
     "auto_filter",
     "tables",
     "drawings",
+    "form_controls",
     "invalid_circles",
 )
 _OUTLINE_KEYS = ("outline_rows", "outline_cols")
@@ -407,7 +408,7 @@ def _remap_dict(d: dict[int, Any], mv: Callable[[int], int | None]) -> dict[int,
 
 def _shift_drawings(sheet: Any, op: _Op) -> None:
     """Cell-anchored objects move with their cells; a deleted anchor snaps to ``at``."""
-    for obj in sheet.drawings:
+    for obj in [*sheet.drawings, *(getattr(sheet, "form_controls", None) or [])]:
         kind = getattr(getattr(obj, "anchor_type", None), "value", "absolute")
         if kind == "absolute":
             continue

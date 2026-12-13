@@ -1,0 +1,240 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Worksheet form controls (#637): Form Control buttons, check boxes and option
+buttons from the sheet's legacy VML drawing, and ActiveX check boxes, option buttons
+and command buttons whose VML shape is only a picture placeholder.
+
+Excel draws these from the VML ``x:ClientData`` (``ObjectType`` Button / Checkbox /
+Radio / Label / GBox) or from the ActiveX part's properties; the DrawingML copy in
+``xl/drawings`` is hidden. The controls are read for display only: the original VML,
+``ctrlProps`` and ``activeX`` parts stay in the package and are written back as read.
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+import posixpath
+import re
+import zipfile
+from typing import Any
+
+from atboffice.modules.spreadsheet.views.object_layer import (
+    AnchorType,
+    CellAnchorPoint,
+    FloatingObject,
+)
+from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
+
+# VML ClientData ObjectType -> FloatingObject kind
+_VML_KINDS = {
+    "Button": "formButton",
+    "Checkbox": "formCheckbox",
+    "Radio": "formRadio",
+    "Label": "formLabel",
+    "GBox": "formGroup",
+}
+# ActiveX (Microsoft Forms 2.0) class ids -> FloatingObject kind
+_ACTIVEX_KINDS = {
+    "{8BD21D40-EC42-11CE-9E0D-00AA006002F3}": "formCheckbox",
+    "{8BD21D50-EC42-11CE-9E0D-00AA006002F3}": "formRadio",
+    "{D7053240-CE69-11CD-A777-00DD01143C57}": "formButton",
+    "{978C9E23-D4B0-11CE-BF2D-00AA003F40D0}": "formLabel",
+}
+
+_SHAPE_RE = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _rels(zip_file: zipfile.ZipFile, part: str) -> dict[str, tuple[str, str]]:
+    """``rId -> (type suffix, resolved target)`` for a part."""
+    folder, name = posixpath.split(part)
+    rels_path = posixpath.join(folder, "_rels", name + ".rels")
+    if rels_path not in zip_file.namelist():
+        return {}
+    try:
+        root = ET.fromstring(zip_file.read(rels_path))
+    except ET.ParseError:
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for rel in root:
+        target = rel.get("Target") or ""
+        if rel.get("TargetMode") == "External" or not target:
+            continue
+        resolved = (
+            target.lstrip("/")
+            if target.startswith("/")
+            else posixpath.normpath(posixpath.join(folder, target))
+        )
+        out[rel.get("Id") or ""] = ((rel.get("Type") or "").rsplit("/", 1)[-1], resolved)
+    return out
+
+
+def _tag(body: str, name: str) -> str | None:
+    m = re.search(rf"<x:{name}\s*>([\s\S]*?)</x:{name}>", body, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    if re.search(rf"<x:{name}\s*/>", body, re.IGNORECASE):
+        return ""
+    return None
+
+
+def _anchor(raw: str | None) -> tuple[CellAnchorPoint, CellAnchorPoint] | None:
+    """``x:Anchor``: left column, offset, top row, offset, right column, offset, bottom
+    row, offset, with the offsets in pixels."""
+    if not raw:
+        return None
+    try:
+        nums = [int(v.strip()) for v in raw.split(",")]
+    except ValueError:
+        return None
+    if len(nums) != 8:
+        return None
+    lc, lo, tr, to, rc, ro, br, bo = nums
+    return (
+        CellAnchorPoint(col=lc, col_off=lo, row=tr, row_off=to),
+        CellAnchorPoint(col=rc, col_off=ro, row=br, row_off=bo),
+    )
+
+
+def _px(raw: str | None) -> float | None:
+    """A VML style length in pixels; unitless lengths are pixels."""
+    if not raw:
+        return None
+    raw = raw.strip()
+    scale = {"pt": 4 / 3, "in": 96.0, "px": 1.0, "cm": 96 / 2.54, "mm": 96 / 25.4}
+    for unit, factor in scale.items():
+        if raw.endswith(unit):
+            raw, mult = raw[: -len(unit)], factor
+            break
+    else:
+        mult = 1.0
+    try:
+        return float(raw) * mult
+    except ValueError:
+        return None
+
+
+def _style_rect(attrs: str) -> tuple[int, int, int, int] | None:
+    """Sheet pixel frame from a shape's CSS style, for shapes without ``x:Anchor``."""
+    m = re.search(r"style='([^']*)'|style=\"([^\"]*)\"", attrs)
+    if not m:
+        return None
+    css: dict[str, str] = {}
+    for decl in (m.group(1) or m.group(2) or "").split(";"):
+        key, _, value = decl.partition(":")
+        css[key.strip().lower()] = value.strip()
+    x = _px(css.get("left")) or 0.0
+    y = _px(css.get("top")) or 0.0
+    x += _px(css.get("margin-left")) or 0.0
+    y += _px(css.get("margin-top")) or 0.0
+    w, h = _px(css.get("width")), _px(css.get("height"))
+    if not w or not h:
+        return None
+    return (round(x), round(y), max(4, round(w)), max(4, round(h)))
+
+
+def _textbox_text(body: str) -> str:
+    m = re.search(r"<v:textbox\b[^>]*>([\s\S]*?)</v:textbox>", body, re.IGNORECASE)
+    if not m:
+        return ""
+    raw = re.sub(r"<br\s*/?>|</div>|</p>", "\n", m.group(1), flags=re.IGNORECASE)
+    return html.unescape(_TAG_RE.sub("", raw)).strip()
+
+
+def _activex_controls(
+    zip_file: zipfile.ZipFile, sheet_root: Any, sheet_rels: dict[str, tuple[str, str]]
+) -> dict[int, tuple[str, int, str]]:
+    """``shapeId -> (kind, value, caption)`` for the sheet's supported ActiveX controls."""
+    out: dict[int, tuple[str, int, str]] = {}
+    for el in sheet_root.iter():
+        if not isinstance(el.tag, str) or not el.tag.endswith("}control"):
+            continue
+        rid = next((v for k, v in el.attrib.items() if k.endswith("}id")), None)
+        shape_id = el.get("shapeId")
+        rel = sheet_rels.get(rid or "")
+        if rel is None or not shape_id or not shape_id.isdigit():
+            continue
+        if rel[1] not in zip_file.namelist():
+            continue
+        try:
+            ax = ET.fromstring(zip_file.read(rel[1]))
+        except ET.ParseError:
+            continue
+        class_id = next((v for k, v in ax.attrib.items() if k.endswith("classid")), "")
+        kind = _ACTIVEX_KINDS.get(class_id.upper())
+        if kind is None:
+            continue
+        props: dict[str, str] = {}
+        for pr in ax:
+            name = next((v for k, v in pr.attrib.items() if k.endswith("}name")), None)
+            value = next((v for k, v in pr.attrib.items() if k.endswith("}value")), "")
+            if name:
+                props[name] = value
+        try:
+            value = int(props.get("Value", "0") or "0")
+        except ValueError:
+            value = 1 if props.get("Value", "").lower() == "true" else 0
+        out[int(shape_id)] = (kind, value, props.get("Caption", ""))
+    return out
+
+
+def parse_form_controls(
+    zip_file: zipfile.ZipFile, sheet_path: str, sheet_root: Any
+) -> list[FloatingObject]:
+    """The form controls drawn on the worksheet at ``sheet_path``, in z order."""
+    sheet_rels = _rels(zip_file, sheet_path)
+    vml_path = next((t for kind, t in sheet_rels.values() if kind == "vmlDrawing"), None)
+    if not vml_path or vml_path not in zip_file.namelist():
+        return []
+    try:
+        vml = zip_file.read(vml_path).decode("utf-8", errors="replace")
+    except KeyError:
+        return []
+    activex = _activex_controls(zip_file, sheet_root, sheet_rels)
+
+    controls: list[FloatingObject] = []
+    for m in _SHAPE_RE.finditer(vml):
+        attrs, body = m.group(1), m.group(2)
+        type_m = re.search(r'ObjectType="(\w+)"', body)
+        object_type = type_m.group(1) if type_m else ""
+        kind = _VML_KINDS.get(object_type)
+        text = _textbox_text(body)
+        value = 0
+        if kind is not None:
+            checked = _tag(body, "Checked")
+            value = int(checked) if checked and checked.isdigit() else 0
+        elif object_type == "Pict":
+            spid = re.search(r'o:spid="_x0000_s(\d+)"', attrs) or re.search(
+                r'\bid="_x0000_s(\d+)"', attrs
+            )
+            info = activex.get(int(spid.group(1))) if spid else None
+            if info is None:
+                continue
+            kind, value, text = info
+        else:
+            continue
+        anchor = _anchor(_tag(body, "Anchor"))
+        abs_rect = _style_rect(attrs) if anchor is None else None
+        if anchor is None and abs_rect is None:
+            continue
+        name_m = re.search(r'\bid="([^"]+)"', attrs)
+        controls.append(
+            FloatingObject(
+                id=len(controls) + 1,
+                name=name_m.group(1) if name_m else object_type,
+                kind=kind,
+                anchor_type=AnchorType.TWO_CELL if anchor else AnchorType.ABSOLUTE,
+                from_point=anchor[0] if anchor else CellAnchorPoint(),
+                to_point=anchor[1] if anchor else CellAnchorPoint(),
+                abs_rect=abs_rect or (0, 0, 120, 80),
+                text=text,
+                z_index=len(controls),
+                checked=value,
+                text_align="center" if kind == "formButton" else "left",
+            )
+        )
+    return controls

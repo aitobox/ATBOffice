@@ -31,6 +31,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     first_shape_element,
     parse_shape_element,
 )
+from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -1598,6 +1599,10 @@ def _parse_worksheet(
     # 6. Floating drawings
     _parse_worksheet_drawings(zip_file, sheet_path, sheet, theme_colors, theme_fmt=theme_fmt)
     sheet.extra["xlsx_drawings_signature"] = drawings_signature(sheet.drawings)
+    try:
+        sheet.form_controls = parse_form_controls(zip_file, sheet_path, root)
+    except Exception:
+        logger.warning("Could not read the form controls of %s", sheet_path, exc_info=True)
 
     # 7. Worksheet comments
     _parse_worksheet_comments(zip_file, sheet_path, sheet)
