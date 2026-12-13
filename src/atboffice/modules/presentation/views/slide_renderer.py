@@ -116,6 +116,70 @@ def _apply_frame_state(
             item.setPos(0.0, 0.0)
 
 
+def _paragraph_states(slide: Slide, frame_states: dict[str, Any]) -> dict[str, dict[int, Any]]:
+    """Paragraph build states (keys ``"<shape id>_<paragraph>"``) grouped by shape id."""
+
+    def _ids(shapes: list[Shape]) -> set[str]:
+        found: set[str] = set()
+        for sh in shapes:
+            found.add(sh.id)
+            if getattr(sh, "kids", None):
+                found |= _ids(sh.kids)
+        return found
+
+    shape_ids = _ids(slide.shapes)
+    grouped: dict[str, dict[int, Any]] = {}
+    for key, state in frame_states.items():
+        if key in shape_ids:
+            continue
+        sid, sep, para = key.rpartition("_")
+        if sep and para.isdigit() and sid in shape_ids:
+            grouped.setdefault(sid, {})[int(para)] = state
+    return grouped
+
+
+def _slide_with_paragraph_states(
+    slide: Slide, presentation: Presentation, frame_states: dict[str, Any]
+) -> Slide:
+    """Copy of ``slide`` whose built paragraphs show their animation state.
+
+    A paragraph that has not appeared yet is drawn fully transparent (so the text keeps
+    its layout) and a dimmed one is drawn with its colour made partly transparent.
+    """
+    grouped = _paragraph_states(slide, frame_states)
+    if not grouped:
+        return slide
+    import copy
+
+    from atboffice.modules.presentation.models.designs import resolve_color
+
+    designs = getattr(presentation, "designs", None) or {}
+    design = designs.get(getattr(slide, "design_id", ""), None) or next(
+        iter(designs.values()), None
+    )
+    shown = copy.deepcopy(slide)
+    for sid, states in grouped.items():
+        sh = shown.find_shape(sid)
+        text = getattr(sh, "text", None) if sh is not None else None
+        if text is None:
+            continue
+        for idx, state in states.items():
+            if not 0 <= idx < len(text.paragraphs):
+                continue
+            visible = bool(getattr(state, "visible", True))
+            opacity = float(getattr(state, "opacity", 1.0))
+            if visible and opacity >= 0.999:
+                continue
+            alpha = 0 if not visible else max(0, min(255, round(opacity * 255)))
+            for run in text.paragraphs[idx].runs:
+                base = resolve_color(run.color or "tx1", design=design, fallback="#000000")
+                rgb = QColor(base)
+                run.color = f"#{alpha:02X}{rgb.red():02X}{rgb.green():02X}{rgb.blue():02X}"
+                if alpha == 0:
+                    run.shadow = False
+    return shown
+
+
 def render_slide_high_fidelity(
     slide: Slide,
     presentation: Presentation,
@@ -134,6 +198,8 @@ def render_slide_high_fidelity(
 
     img = QImage(out_w, out_h, QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(QColor("#FFFFFF"))
+    if frame_states:
+        slide = _slide_with_paragraph_states(slide, presentation, frame_states)
 
     scene = SlideScene(
         slide=slide,

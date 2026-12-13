@@ -2331,64 +2331,19 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _on_apply_animation_scheme(self, scheme_key: str, apply_to_all: bool) -> None:
-        import uuid
-
-        from atboffice.modules.presentation.models.slide import Animation
+        from atboffice.modules.presentation.animation_schemes import apply_animation_scheme
 
         ws = getattr(self.presentation_view, "workspace", None)
         pres = getattr(self.presentation_view, "presentation", None)
         if not pres:
             return
 
-        scheme_effects: dict[str, tuple[str, str, str | None, str, int]] = {
-            "appear": ("entr", "appear", None, "click", 0),
-            "appear_dim": ("entr", "appear", None, "click", 0),
-            "fade_all": ("entr", "fade", None, "with", 1000),
-            "fade_one": ("entr", "fade", None, "click", 500),
-            "faded_wipe": ("entr", "wipe", "b", "click", 1000),
-            "faded_zoom": ("entr", "zoom", None, "click", 1000),
-            "dissolve": ("entr", "dissolve", None, "click", 1000),
-            "random_bars": ("entr", "randomBars", "horz", "click", 1000),
-            "wipe": ("entr", "wipe", "b", "click", 500),
-            "blinds": ("entr", "blinds", "horz", "click", 1000),
-            "ascend": ("entr", "ascend", None, "click", 1000),
-            "descend": ("entr", "descend", None, "click", 1000),
-            "zoom": ("entr", "zoom", None, "click", 1000),
-            "expand": ("entr", "expand", None, "click", 1000),
-            "spinner": ("entr", "spinner", None, "click", 1000),
-            "peek_in": ("entr", "peekIn", "b", "click", 1000),
-            "fly_in": ("entr", "flyIn", "b", "click", 500),
-            "checkerboard": ("entr", "checkerboard", "across", "click", 1000),
-            "wheel": ("entr", "wheel", "4", "click", 1000),
-            "plus": ("entr", "plus", "out", "click", 1000),
-            "diamond": ("entr", "diamond", "out", "click", 1000),
-            "box_out": ("entr", "box", "out", "click", 1000),
-        }
-
-        curr = [ws.current_slide] if ws and getattr(ws, "current_slide", None) else pres.slides
-        target_slides = pres.slides if apply_to_all else curr
-        spec = scheme_effects.get(scheme_key)
+        if apply_to_all or ws is None:
+            target_slides = list(pres.slides)
+        else:
+            target_slides = [pres.slides[i] for i in ws._selected_slide_indices()]
         for s in target_slides:
-            s.animation_scheme = scheme_key
-            if scheme_key == "none" or spec is None:
-                s.animations = []
-            else:
-                cls_key, eff_key, eff_dir, trig, dur = spec
-                new_anims: list[Animation] = []
-                for idx, sh in enumerate(s.shapes):
-                    start = "with" if idx == 0 or trig == "with" else trig
-                    new_anims.append(
-                        Animation(
-                            id=f"sch_{uuid.uuid4().hex[:6]}",
-                            sid=sh.id,
-                            cls=cls_key,
-                            eff=eff_key,
-                            dir=eff_dir,
-                            start=start,
-                            dur=dur,
-                        )
-                    )
-                s.animations = new_anims
+            apply_animation_scheme(s, scheme_key)
 
         if ws is not None:
             if hasattr(ws, "animation_pane") and ws.presentation.slides:
@@ -2398,9 +2353,18 @@ class LecternWindow(BaseOfficeWindow):
                     if hasattr(it, "model") and it.model is not None
                 ]
                 ws.animation_pane.set_slide(ws.current_slide, selected)
+            if hasattr(ws, "transition_pane") and ws.presentation.slides:
+                ws.transition_pane.set_slide(ws.current_slide)
             ws._refresh_thumbnails()
             ws.content_edited.emit("animation")
-        self.show_status_message(safe_tr("已应用动画方案: {0}", scheme_key))
+        from atboffice.modules.presentation.panes.animation_schemes_pane import (
+            ANIMATION_SCHEMES_DATA,
+        )
+
+        names = {key: label for _group, items in ANIMATION_SCHEMES_DATA for key, label in items}
+        self.show_status_message(
+            safe_tr("已应用动画方案: {0}", safe_tr(names.get(scheme_key, scheme_key)))
+        )
         self.set_modified(True)
 
     def _open_custom_animation(self) -> None:

@@ -458,8 +458,10 @@ class SlideShowView(QWidget):
             self.update()
             return
 
+        # A press during a transition only completes it, as Next does.
         if self.in_transition:
             self.finish_transition_now()
+            return
 
         # Rewind animation step if any step has been played
         if self._anim_steps and self._anim_step_idx > 0:
@@ -499,15 +501,25 @@ class SlideShowView(QWidget):
             pos = self.order.index(slide_index)
             self._transition_to_pos(pos)
 
+    def _is_shown_pos(self, pos: int) -> bool:
+        s_idx = self.order[pos]
+        slides = self.presentation.slides
+        return 0 <= s_idx < len(slides) and not slides[s_idx].hidden
+
     def first_slide(self) -> None:
-        """Jump to the very first slide."""
-        if self.order:
-            self._transition_to_pos(0)
+        """Jump to the first slide that is not hidden (Home)."""
+        if not self.order:
+            return
+        pos = next((p for p in range(len(self.order)) if self._is_shown_pos(p)), 0)
+        self._transition_to_pos(pos)
 
     def last_slide(self) -> None:
-        """Jump to the very last slide."""
-        if self.order:
-            self._transition_to_pos(len(self.order) - 1)
+        """Jump to the last slide that is not hidden (End)."""
+        if not self.order:
+            return
+        last = len(self.order) - 1
+        pos = next((p for p in range(last, -1, -1) if self._is_shown_pos(p)), last)
+        self._transition_to_pos(pos)
 
     def _stop_slide_media(self, release_all: bool = False) -> None:
         """Stop or release active media players on slide exit / show end."""
