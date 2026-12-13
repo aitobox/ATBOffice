@@ -1087,10 +1087,15 @@ class EditorController(QObject):
         pr = self.selection.primary_range
         if pr.min_r == pr.max_r and pr.min_c == pr.max_c:
             self.formula_bar.set_address(cell_name(pr.min_r, pr.min_c))
-        else:
+        elif getattr(self.viewport, "_drag_mode", None) is not None and (
+            getattr(self.viewport._drag_mode, "name", "") == "CELL"
+        ):
+            # "3R x 2C" only while the range is dragged out (L42).
             dr = pr.max_r - pr.min_r + 1
             dc = pr.max_c - pr.min_c + 1
             self.formula_bar.set_address(f"{dr}R x {dc}C")
+        else:
+            self.formula_bar.set_address(cell_name(*self.selection.active_cell))
 
     def _update_formula_bar_from_model(self) -> None:
         if self.formula_bar is None:

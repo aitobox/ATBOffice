@@ -5651,6 +5651,7 @@
   "The speller and other proofing tools use the dictionaries of the selected language.": "The speller and other proofing tools use the dictionaries of the selected language.",
   "The spelling and grammar check is complete.": "The spelling and grammar check is complete.",
   "The spelling check is complete for the entire sheet.": "The spelling check is complete for the entire sheet.",
+  "The spelling check of the selection is complete.": "Проверка орфографии выделенного фрагмента завершена.",
   "The spelling dictionary could not be loaded ({0}).": "The spelling dictionary could not be loaded ({0}).",
   "The table or worksheet that owned this query was deleted.": "The table or worksheet that owned this query was deleted.",
   "The templates could not be loaded.": "The templates could not be loaded.",

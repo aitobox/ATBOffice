@@ -5688,9 +5688,39 @@
       "src/atboffice/modules/writer/dialogs/tabs_dialog.py:298"
     ]
   },
+  "3 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Arrows (Gray)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Flags": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Signs": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
   "3 Spokes": {
     "where": [
       "lectern/js/slideshow.js:15"
+    ]
+  },
+  "3 Symbols (Circled)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Traffic Lights": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "3 pt": {
@@ -5759,9 +5789,24 @@
       "ledger/js/dialogs2.js:502"
     ]
   },
+  "4 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "4 Ratings": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
   "4 Spokes": {
     "where": [
       "lectern/js/slideshow.js:15"
+    ]
+  },
+  "4 Traffic Lights": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "4 ______(&4)": {
@@ -5799,6 +5844,21 @@
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label"
+    ]
+  },
+  "5 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "5 Quarters": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "5 Ratings": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "5 ·······(&5)": {
@@ -24556,7 +24616,8 @@
   "Merge and Center": {
     "where": [
       "ledger/js/commands.js:155",
-      "ledger/js/ops.js:472"
+      "ledger/js/ops.js:472",
+      "src/atboffice/ui/shell/ledger_formatting.py"
     ]
   },
   "Merge complete": {
@@ -39461,7 +39522,8 @@
   },
   "The selection contains multiple data values. Merging into one cell will keep the upper-left most data only.": {
     "where": [
-      "ledger/js/app.js:1042"
+      "ledger/js/app.js:1042",
+      "src/atboffice/ui/shell/ledger_formatting.py"
     ]
   },
   "The selection is not part of any group.": {
@@ -39534,6 +39596,11 @@
   "The spelling check is complete.": {
     "where": [
       "src/atboffice/ui/shell/lectern_commands.py:789"
+    ]
+  },
+  "The spelling check of the selection is complete.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_commands.py"
     ]
   },
   "The spelling dictionary could not be loaded ({0}).": {

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QMessageBox
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.models.cell_format import copy_cell_format
@@ -19,6 +19,27 @@ from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 from atboffice.ui.shell.ledger_common import (
     _cell_edit,
 )
+
+# Currency style of the Formatting toolbar per UI language (issue 608, L42).
+_CURRENCY_FORMATS = {
+    "zh-CN": '"¥"#,##0.00',
+    "zh-Hant": '"NT$"#,##0.00',
+    "ja": '"¥"#,##0',
+    "ko": '"₩"#,##0',
+    "ru": '#,##0.00 "₽"',
+    "de": '#,##0.00 "€"',
+    "fr": '#,##0.00 "€"',
+    "es": '#,##0.00 "€"',
+}
+
+
+def locale_currency_format(locale: str | None = None) -> str:
+    """Number format of the Currency Style button for the UI language."""
+    if locale is None:
+        from atboffice.core.i18n import get_i18n_manager
+
+        locale = get_i18n_manager().current_locale
+    return _CURRENCY_FORMATS.get(str(locale), "$#,##0.00")
 
 
 def parse_font_size(text: str | None) -> float | int | None:
@@ -261,6 +282,33 @@ class LedgerFormattingMixin:
                 act_merge.setChecked(False)
         else:
             if r1 != r2 or c1 != c2:
+                # Excel keeps only the top-left value of a merge: warn first (L42).
+                filled = [
+                    (r, c)
+                    for (r, c), cell in model.cells.items()
+                    if r1 <= r <= r2
+                    and c1 <= c <= c2
+                    and (r, c) != (r1, c1)
+                    and (cell.formula or cell.value not in (None, ""))
+                ]
+                if filled:
+                    answer = QMessageBox.warning(
+                        self,
+                        safe_tr("合并及居中"),
+                        safe_tr("选定区域包含多重数值。合并到一个单元格后只能保留最左上角的数据。"),
+                        QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                        QMessageBox.StandardButton.Ok,
+                    )
+                    if answer != QMessageBox.StandardButton.Ok:
+                        return False
+                    for key in filled:
+                        cell = model.cells[key]
+                        cell.value, cell.formula, cell.cached_value, cell.rich_runs = (
+                            None,
+                            None,
+                            None,
+                            None,
+                        )
                 model.add_merge(r1, c1, r2, c2)
                 model.format_range(
                     r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_h", "center")

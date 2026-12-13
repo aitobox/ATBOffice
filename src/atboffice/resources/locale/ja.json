@@ -7052,6 +7052,7 @@
   "The spelling check is complete": "スペルチェックが完了しました",
   "The spelling check is complete for the entire sheet.": "シート全体のスペル チェックを完了しました。",
   "The spelling check is complete.": "スペルチェックが完了しました。",
+  "The spelling check of the selection is complete.": "選択範囲のスペル チェックが完了しました。",
   "The spelling dictionary could not be loaded ({0}).": "スペル チェック辞書を読み込めませんでした ({0})。",
   "The table or worksheet that owned this query was deleted.": "このクエリを所有していたテーブルまたはワークシートが削除されました。",
   "The templates could not be loaded.": "テンプレートを読み込めませんでした。",

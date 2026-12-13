@@ -1011,6 +1011,8 @@ class GridMouseMixin:
         self._resize_index = -1
         self._header_drag_anchor = -1
         self._point_anchor = None
+        if self.editor_controller is not None:
+            self.editor_controller._update_name_box()  # back to the cell reference (L42)
         if getattr(self, "_format_painter_window", None) is not None:
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         else:

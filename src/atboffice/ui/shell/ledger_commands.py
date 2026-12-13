@@ -529,9 +529,12 @@ class LedgerCommands:
         )
         dlg = SheetSpellingDialog(checker, parent=self.w)
         if not dlg.start():
-            QMessageBox.information(
-                self.w, safe_tr("拼写检查"), safe_tr("已完成对整个工作表的拼写检查。")
+            done = (
+                safe_tr("已完成对选定区域的拼写检查。")
+                if scope is not None
+                else safe_tr("已完成对整个工作表的拼写检查。")
             )
+            QMessageBox.information(self.w, safe_tr("拼写检查"), done)
             return
         self.w._exec_cell_dialog(dlg, "spelling")
 

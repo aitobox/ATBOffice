@@ -30,7 +30,7 @@ from atboffice.ui.shell.ledger_common import (  # noqa: F401  re-exported
     _cell_edit,
 )
 from atboffice.ui.shell.ledger_data import LedgerDataMixin
-from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin
+from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin, locale_currency_format
 from atboffice.ui.shell.ledger_objects import LedgerObjectsMixin
 from atboffice.ui.shell.ledger_options import LedgerOptionsMixin, saved_ledger_options
 from atboffice.ui.shell.ledger_toolbars import (
@@ -275,7 +275,7 @@ class LedgerWindow(
         )
         self.action_registry.set_handler("mergeCenter", self.toggle_merge_and_center)
         self.action_registry.set_handler(
-            "currencyStyle", lambda: self.apply_number_format("$#,##0.00")
+            "currencyStyle", lambda: self.apply_number_format(locale_currency_format())
         )
         self.action_registry.set_handler("percentStyle", lambda: self.apply_number_format("0%"))
         self.action_registry.set_handler("commaStyle", lambda: self.apply_number_format("#,##0.00"))
