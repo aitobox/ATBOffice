@@ -59,8 +59,10 @@ if TYPE_CHECKING:
 from atboffice.modules.spreadsheet.views.grid_cell_commands import GridCellCommandsMixin
 from atboffice.modules.spreadsheet.views.grid_clipboard import GridClipboardMixin
 from atboffice.modules.spreadsheet.views.grid_data_commands import GridDataMixin
+from atboffice.modules.spreadsheet.views.grid_drop import GridDropMixin
 from atboffice.modules.spreadsheet.views.grid_menus import GridMenuMixin
 from atboffice.modules.spreadsheet.views.grid_mouse import GridMouseMixin
+from atboffice.modules.spreadsheet.views.grid_navigation import GridNavigationMixin
 from atboffice.modules.spreadsheet.views.grid_paint import GridPaintMixin
 from atboffice.modules.spreadsheet.views.grid_paint_overlays import GridOverlayPaintMixin
 from atboffice.modules.spreadsheet.views.grid_types import (  # noqa: F401  re-exported
@@ -84,6 +86,8 @@ class GridViewport(
     GridClipboardMixin,
     GridDataMixin,
     GridCellCommandsMixin,
+    GridNavigationMixin,
+    GridDropMixin,
     QAbstractScrollArea,
 ):
     """High-performance virtualized 2D grid viewport for ATBOffice Ledger.
@@ -168,6 +172,9 @@ class GridViewport(
         self._move_ctrl_pressed: bool = False
         # Undo / redo history of the whole workbook; entries remember their sheet.
         self.history = UndoService(self)
+        # Files, text and images can be dropped on the grid (issue 607, L30).
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
         self._edit_depth = 0
         self._dv_dropdown_rect: QRect | None = None
         self._format_painter_window: Any | None = None
@@ -458,6 +465,34 @@ class GridViewport(
         self.mark_dirty()
         self.viewport().update()
 
+    # Tools > Options > Edit: cell drag-and-drop and the fill handle (issue 603).
+    allow_drag_drop: bool = True
+    # Borders toolbar Draw Border / Erase Border mode: "draw", "erase" or None.
+    border_pen: str | None = None
+    # Tools > Options > View: dashed page-break lines in Normal view.
+    show_page_breaks: bool = False
+    # Tools > Options > Error Checking: background error indicators.
+    error_checking: bool = True
+
+    def _view_flag(self, name: str, default: bool) -> bool:
+        vs = getattr(self.model, "view_state", None)
+        return bool(getattr(vs, name, default)) if vs is not None else default
+
+    @property
+    def show_formulas(self) -> bool:
+        """Formulas instead of their results (``showFormulas``, Ctrl+`)."""
+        return self._view_flag("show_formulas", False)
+
+    @property
+    def show_zero_values(self) -> bool:
+        """Whether zero values are shown (``showZeros``)."""
+        return self._view_flag("show_zeros", True)
+
+    @property
+    def show_headers(self) -> bool:
+        """Whether row and column headers are shown (``showRowColHeaders``)."""
+        return self._view_flag("show_headers", True)
+
     @property
     def show_grid_lines(self) -> bool:
         """Whether cell gridlines are painted for the current sheet (``showGridLines``)."""
@@ -675,11 +710,11 @@ class GridViewport(
             by2 = r_br.bottom() + 1
 
             # AutoFill Handle has priority (+/- 5px at bottom-right)
-            if abs(x - bx2) <= tol5 and abs(y - by2) <= tol5:
+            if self.allow_drag_drop and abs(x - bx2) <= tol5 and abs(y - by2) <= tol5:
                 return HitResult(HitZone.FILL_HANDLE, row=pr.max_r, col=pr.max_c)
 
             # Selection Border (+/- 2px along perimeter)
-            if not is_editing and not is_whole_rows and not is_whole_cols:
+            if self.allow_drag_drop and not is_editing and not is_whole_rows and not is_whole_cols:
                 on_v = (abs(x - bx1) <= tol2 or abs(x - bx2) <= tol2) and (
                     by1 - tol2 <= y <= by2 + tol2
                 )
@@ -840,32 +875,8 @@ class GridViewport(
         return max_line_w
 
     def auto_fit_column(self, col: int) -> None:
-        """Auto-fit column width to the widest content cell in the column."""
-        max_width = 30  # Minimum column width
-
-        # Measure width of cells in column
-        for (r, c), cell in self.model.cells.items():
-            disp_val = (
-                cell.get_display_value() if hasattr(cell, "get_display_value") else cell.value
-            )
-            if c == col and disp_val is not None:
-                if cell.rich_runs:
-                    w = self._measure_rich_runs_width(cell) + 12
-                else:
-                    text = self.model.get_formatted_text(r, c)
-                    cell_font = QFont(
-                        cell.font_family or self.font().family(),
-                        cell.font_size or 10,
-                    )
-                    cell_font.setBold(cell.bold)
-                    cell_font.setItalic(cell.italic)
-                    w = self._fm(cell_font).horizontalAdvance(text) + 12
-                if w > max_width:
-                    max_width = int(w)
-
-        self.geometry_mapper.set_col_width(col, min(500, max_width))
-        self._update_scrollbars()
-        self.viewport().update()
+        """Auto-fit one column to its widest used cell (see ``autofit_columns``)."""
+        self.autofit_columns([col])
 
     def calculate_overflow_span(self, r: int, c: int, text_width: int, col_width: int) -> int:
         """Calculate how many consecutive empty neighbor columns text can overflow right."""
@@ -1128,6 +1139,12 @@ class GridViewport(
 
         # Esc cancels active drag or armed format painter
         if key == Qt.Key.Key_Escape:
+            if self.border_pen is not None:
+                win = self.window()
+                if hasattr(win, "set_border_pen"):
+                    win.set_border_pen(None)
+                event.accept()
+                return
             if getattr(self, "_format_painter_window", None) is not None:
                 self._format_painter_window._cancel_format_painter()
                 event.accept()
@@ -1143,6 +1160,14 @@ class GridViewport(
             command()
             event.accept()
             return
+
+        # Excel navigation keys: Ctrl+Arrow, Home, PageDown, Shift+Space, F5, ... (#597)
+        if self.editor_controller is None or not self.editor_controller.is_active:
+            nav = self.navigation_key_command(event)
+            if nav is not None:
+                nav()
+                event.accept()
+                return
 
         # Shift+F10 to trigger shortcut context menu
         if key == Qt.Key.Key_F10 and bool(modifiers & Qt.KeyboardModifier.ShiftModifier):
@@ -1226,28 +1251,24 @@ class GridViewport(
             self.viewport().update()
             return
 
-        # Arrow / Enter / Tab navigation (Shift+Enter moves up, Shift+Tab/Backtab moves left)
+        # Arrow navigation; Enter/Tab cycle inside a selection (Shift reverses)
         shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.advance_entry(-1 if shift else 1, 0)
+            return
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            self.advance_entry(0, -1 if shift or key == Qt.Key.Key_Backtab else 1)
+            return
         dr, dc = 0, 0
-        extend_sel = False
+        extend_sel = shift
         if key == Qt.Key.Key_Up:
             dr = -1
-            extend_sel = shift
         elif key == Qt.Key.Key_Down:
             dr = 1
-            extend_sel = shift
-        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            dr = -1 if shift else 1
         elif key == Qt.Key.Key_Left:
             dc = -1
-            extend_sel = shift
         elif key == Qt.Key.Key_Right:
             dc = 1
-            extend_sel = shift
-        elif key == Qt.Key.Key_Tab:
-            dc = -1 if shift else 1
-        elif key == Qt.Key.Key_Backtab:
-            dc = -1
 
         if dr != 0 or dc != 0:
             # Step off the far edge of a merged range, not into its hidden cells.

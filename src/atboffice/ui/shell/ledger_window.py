@@ -30,8 +30,9 @@ from atboffice.ui.shell.ledger_common import (  # noqa: F401  re-exported
     _cell_edit,
 )
 from atboffice.ui.shell.ledger_data import LedgerDataMixin
-from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin
+from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin, locale_currency_format
 from atboffice.ui.shell.ledger_objects import LedgerObjectsMixin
+from atboffice.ui.shell.ledger_options import LedgerOptionsMixin, saved_ledger_options
 from atboffice.ui.shell.ledger_toolbars import (
     build_ledger_toolbars,
     retranslate_ledger_toolbars,
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 
 class LedgerWindow(
+    LedgerOptionsMixin,
     LedgerFormattingMixin,
     LedgerAuditingMixin,
     LedgerDataMixin,
@@ -113,6 +115,9 @@ class LedgerWindow(
         self.spreadsheet_view.editor_controller.cell_committed.connect(
             lambda *_: self.set_modified(True)
         )
+        self.spreadsheet_view.editor_controller.cell_committed.connect(
+            lambda *_: self.check_circular_references()
+        )
 
         # 7. Load file or set initial document title
         if file_path is not None:
@@ -134,6 +139,8 @@ class LedgerWindow(
                 sh.default_font_family = def_family
                 sh.default_font_size = def_size
                 sh.view_state.show_grid_lines = show_grid
+            if wb is not None:
+                self.apply_new_workbook_options(wb, saved_ledger_options())
             self.spreadsheet_view.grid.viewport().update()
             self.update_window_title()
 
@@ -141,6 +148,12 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_commands import bind_ledger_commands
 
         self.ledger_commands = bind_ledger_commands(self)
+        # Excel-shaped menus, Borders pen/eraser/line style and Chart toolbar (issue 606).
+        from atboffice.ui.shell.ledger_menus import install_ledger_menus
+
+        self.ledger_menus = install_ledger_menus(self)
+        # Tools > Options re-apply in every new window (issue 603).
+        self.apply_ledger_options(saved_ledger_options(), startup=True)
         self._setup_ledger_context_pane()
         self.attach_undo_history()
         self.bind_undo_service()
@@ -262,7 +275,7 @@ class LedgerWindow(
         )
         self.action_registry.set_handler("mergeCenter", self.toggle_merge_and_center)
         self.action_registry.set_handler(
-            "currencyStyle", lambda: self.apply_number_format("$#,##0.00")
+            "currencyStyle", lambda: self.apply_number_format(locale_currency_format())
         )
         self.action_registry.set_handler("percentStyle", lambda: self.apply_number_format("0%"))
         self.action_registry.set_handler("commaStyle", lambda: self.apply_number_format("#,##0.00"))
@@ -311,7 +324,6 @@ class LedgerWindow(
         self.action_registry.set_handler(
             "borderThickOutline", lambda: self.apply_border_preset("thickOutline")
         )
-        self.action_registry.set_handler("eraseBorder", lambda: self.apply_border_preset("none"))
         self.action_registry.set_handler("border_color_auto", lambda: self.apply_border_color(None))
         self.action_registry.set_handler(
             "border_color_black", lambda: self.apply_border_color("#000000")
@@ -385,6 +397,12 @@ class LedgerWindow(
             parent=self,
         )
 
+        if self.action_registry.get_spec("goTo") is None:
+            self.action_registry.register_action(
+                ActionSpec(id="goTo", label="定位(&G)...", tip="定位到单元格或名称"), parent=self
+            )
+        self.action_registry.set_handler("goTo", self.open_goto_dialog)
+
         self.action_registry.register_action(
             ActionSpec(
                 id="sheet_zoom",
@@ -399,8 +417,10 @@ class LedgerWindow(
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)
-        self.action_registry.set_handler("insertShape", lambda: self.insert_shape("rect"))
-        self.action_registry.set_handler("insertTextBox", self.insert_textbox)
+        self.action_registry.set_handler(
+            "insertShape", lambda: self.insert_shape("rect", draw=True)
+        )
+        self.action_registry.set_handler("insertTextBox", lambda: self.insert_textbox(draw=True))
         self.action_registry.set_handler("insertPicture", self.insert_picture)
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)
         self.action_registry.set_handler("wordartGallery", self.open_wordart_gallery)
@@ -438,6 +458,22 @@ class LedgerWindow(
             )
             self._find_replace_dialog.set_sheet_options_visible(True)
         return self._find_replace_dialog
+
+    def open_goto_dialog(self) -> bool:
+        """Edit > Go To (F5): select a typed reference or a defined name."""
+        from atboffice.modules.spreadsheet.dialogs import goto_dialog
+        from atboffice.modules.spreadsheet.models import defined_names
+
+        grid = self.spreadsheet_view.grid
+        wb = grid._resolve_workbook()
+        names = [dn.name for dn in defined_names.visible(wb)] if wb is not None else []
+        ref = goto_dialog.ask_goto_reference(names, self)
+        if not ref:
+            return False
+        if not grid.go_to_location(ref):
+            QMessageBox.warning(self, safe_tr("定位"), safe_tr("引用无效。"))
+            return False
+        return True
 
     def open_find_dialog(self) -> None:
         """Display the Find and Replace dialog on Find tab."""
@@ -523,7 +559,10 @@ class LedgerWindow(
         from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 
         self.is_read_only_import = False
-        self.spreadsheet_view.workbook = WorkbookModel()
+        wb = WorkbookModel()
+        self.apply_new_workbook_options(wb, saved_ledger_options())
+        self.spreadsheet_view.workbook = wb
+        self.apply_ledger_options(saved_ledger_options(), startup=True)
         return True
 
     def document_statistics(self) -> dict[str, int]:
@@ -552,6 +591,7 @@ class LedgerWindow(
             )
             return False
 
+        self.recalc_before_save()
         saved = super().save_file(file_path, confirm_overwrite=confirm_overwrite)
         if saved:
             self.is_read_only_import = False
@@ -898,58 +938,6 @@ class LedgerWindow(
             self.watch_pane.refresh_watches()
         if hasattr(self, "pivot_fields_pane") and self.pivot_fields_pane:
             self.pivot_fields_pane.bind_pivot_report(None, wb)
-
-    def open_options_dialog(self) -> None:
-        """Open Excel 2003 classic Ledger Options dialog."""
-        from atboffice.modules.spreadsheet.dialogs.options_dialog import LedgerOptionsDialog
-
-        dlg = LedgerOptionsDialog(initial_options=self.ledger_options(), parent=self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        opts = dlg.get_options()
-        import json
-
-        from atboffice.core.settings import get_app_settings
-
-        get_app_settings().set_value("ledger/options", json.dumps(opts))
-        self.apply_ledger_options(opts)
-
-    def ledger_options(self) -> dict[str, Any]:
-        """Tools > Options as last saved, with the window's current view state."""
-        import json
-
-        from atboffice.core.settings import get_app_settings
-
-        try:
-            saved = json.loads(get_app_settings().get_value("ledger/options", "") or "{}")
-        except (TypeError, ValueError):
-            logger.exception("Unreadable Ledger options; using defaults")
-            saved = {}
-        view = self.spreadsheet_view
-        saved.update(
-            {
-                "show_formula_bar": view.formula_bar.isVisibleTo(self) or not self.isVisible(),
-                "show_status_bar": self.statusBar().isVisibleTo(self) or not self.isVisible(),
-                "show_gridlines": bool(getattr(view.grid, "show_grid_lines", True)),
-                "show_tabs": not view.sheet_tab_bar.isHidden(),
-            }
-        )
-        return saved
-
-    def apply_ledger_options(self, opts: dict[str, Any]) -> None:
-        """Apply the View options of Tools > Options to this window."""
-        view = self.spreadsheet_view
-        view.formula_bar.setVisible(bool(opts.get("show_formula_bar", True)))
-        self.statusBar().setVisible(bool(opts.get("show_status_bar", True)))
-        view.sheet_tab_bar.setVisible(bool(opts.get("show_tabs", True)))
-        # Gridlines are a setting of the active sheet (saved as showGridLines).
-        vs = getattr(view.model, "view_state", None)
-        show = bool(opts.get("show_gridlines", True))
-        if vs is not None and vs.show_grid_lines != show:
-            vs.show_grid_lines = show
-            view.model.dirty = True
-            self.set_modified(True)
-        view.grid.viewport().update()
 
     def print_workbook(self) -> None:
         """File > Print > Entire workbook: every sheet, in tab order, as one job."""

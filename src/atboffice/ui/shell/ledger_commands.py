@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -33,7 +34,13 @@ if TYPE_CHECKING:
 
 
 # Toolbar buttons that only open a drop-down menu.
-CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_color")
+CONTAINER_COMMANDS = (
+    "list_menu",
+    "chart_type_menu",
+    "draw_menu",
+    "border_line_color",
+    "border_line_style",
+)
 # Disabled placeholder rows shown in empty undo/redo drop-downs.
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 
@@ -128,9 +135,32 @@ class LedgerCommands:
                 self.sheet.cells.pop(key, None)
             for key in [k for k in self.sheet.comments if self._inside(k, rect)]:
                 self.sheet.comments.pop(key, None)
+            self._drop_links_and_merges(rect)
             self.sheet.dirty = True
 
         self.w.run_cell_edit(mutate, "clear_all")
+
+    def _drop_links_and_merges(self, rect: tuple[int, int, int, int]) -> None:
+        """Clear All / Clear Formats: hyperlinks and merges inside the range go too."""
+        from atboffice.modules.spreadsheet.calc.references import parse_cell
+
+        def link_cell(link: Any) -> tuple[int, int] | None:
+            if not isinstance(link, dict):
+                return None
+            if link.get("r") is not None and link.get("c") is not None:
+                return int(link["r"]), int(link["c"])
+            ref = parse_cell(str(link.get("ref") or "").split(":")[0].replace("$", ""))
+            return (ref["r"], ref["c"]) if ref else None
+
+        self.sheet.links = [
+            lk
+            for lk in getattr(self.sheet, "links", [])
+            if (pos := link_cell(lk)) is None or not self._inside(pos, rect)
+        ]
+        r1, c1, r2, c2 = rect
+        self.sheet.merges = [
+            m for m in self.sheet.merges if m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2
+        ]
 
     def clear_formats(self) -> None:
         rect = self._range()
@@ -138,9 +168,20 @@ class LedgerCommands:
         def mutate() -> None:
             for key in self._cells_in(rect):
                 old = self.sheet.cells[key]
+                value = old.value
+                if old.rich_runs and value in (None, ""):
+                    value = "".join(run.text for run in old.rich_runs)  # rich text -> plain
                 self.sheet.cells[key] = CellData(
-                    value=old.value, formula=old.formula, cached_value=old.cached_value
+                    value=value,
+                    formula=old.formula,
+                    cached_value=old.cached_value,
+                    spill_origin=old.spill_origin,
+                    quote_prefix=old.quote_prefix,
                 )
+            r1, c1, r2, c2 = rect
+            self.sheet.merges = [
+                m for m in self.sheet.merges if m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2
+            ]
             self.sheet.dirty = True
 
         self.w.run_cell_edit(mutate, "clear_formats")
@@ -302,7 +343,20 @@ class LedgerCommands:
         rect = self._range()
         sqref = abs_range_name({"r1": rect[0], "c1": rect[1], "r2": rect[2], "c2": rect[3]})
         sqref = sqref.replace("$", "")
-        existing = next((cf for cf in sheet.conditional_formats if list(cf.ranges) == [rect]), None)
+
+        # The rule that covers the selection (or any part of it) is edited, not duplicated.
+        def overlaps(rg: tuple[int, int, int, int]) -> bool:
+            return not (rg[2] < rect[0] or rg[0] > rect[2] or rg[3] < rect[1] or rg[1] > rect[3])
+
+        existing = next(
+            (cf for cf in sheet.conditional_formats if list(cf.ranges) == [rect]),
+            next(
+                (cf for cf in sheet.conditional_formats if any(overlaps(rg) for rg in cf.ranges)),
+                None,
+            ),
+        )
+        if existing is not None and list(existing.ranges) != [rect]:
+            sqref = existing.sqref or sqref
         dlg = ConditionalFormatDialog(
             existing_cf=existing, sqref=sqref, ranges=[rect], parent=self.w
         )
@@ -349,9 +403,68 @@ class LedgerCommands:
         self.w.set_modified(True)
 
     # ---------------------------------------------------------------- Drawing
-    def draw_border(self) -> None:
-        """Borders toolbar pen: draw an outside border around the selection."""
-        self.w.apply_border_preset("outline")
+    def group(self) -> bool:
+        """Draw > Group: the selected shapes become one group shape (issue 606, L20)."""
+        from atboffice.modules.spreadsheet.models.sheet_model import SheetGeometry
+        from atboffice.modules.spreadsheet.views.object_layer import (
+            AnchorType,
+            FloatingObject,
+            object_to_rect,
+        )
+
+        layer = getattr(self.view, "object_layer", None)
+        objs = list(layer.selected_objects) if layer is not None else []
+        if len(objs) < 2:
+            QMessageBox.information(self.w, safe_tr("组合"), safe_tr("请至少选择两个图形。"))
+            return False
+        geom = self.sheet.geometry if self.sheet is not None else SheetGeometry()
+        rects = [
+            object_to_rect(
+                obj=o,
+                geometry=geom,
+                scroll_x=0,
+                scroll_y=0,
+                row_header_width=0,
+                col_header_height=0,
+                freeze_rows=0,
+                freeze_cols=0,
+            )
+            for o in objs
+        ]
+        frame = rects[0]
+        for rect in rects[1:]:
+            frame = frame.united(rect)
+        fw, fh = max(1, frame.width()), max(1, frame.height())
+        before = self.grid.capture_structure(cells=False)
+        drawings = self.sheet.drawings
+        children = []
+        for obj, rect in zip(objs, rects, strict=True):
+            child = obj.clone()
+            child.group_frac = (
+                (rect.x() - frame.x()) / fw,
+                (rect.y() - frame.y()) / fh,
+                rect.width() / fw,
+                rect.height() / fh,
+            )
+            children.append(child)
+            layer.remove_object(obj)
+        group = FloatingObject(
+            id=max((o.id for o in drawings), default=0) + 1,
+            name=safe_tr("组合 {0}").format(len(drawings) + 1),
+            kind="group",
+            fill_type="none",
+            anchor_type=AnchorType.ABSOLUTE,
+            abs_rect=(frame.x(), frame.y(), frame.width(), frame.height()),
+            z_index=max(o.z_index for o in objs),
+            children=children,
+        )
+        group.anchor_resolved = True
+        drawings.append(group)
+        self.grid.commit_structure("group", before)
+        layer.select_object(group)
+        layer.update()
+        self.w.set_modified(True)
+        return True
 
     def ungroup(self) -> bool:
         """Split the selected group shape into independent, absolutely placed shapes."""
@@ -416,9 +529,12 @@ class LedgerCommands:
         )
         dlg = SheetSpellingDialog(checker, parent=self.w)
         if not dlg.start():
-            QMessageBox.information(
-                self.w, safe_tr("拼写检查"), safe_tr("已完成对整个工作表的拼写检查。")
+            done = (
+                safe_tr("已完成对选定区域的拼写检查。")
+                if scope is not None
+                else safe_tr("已完成对整个工作表的拼写检查。")
             )
+            QMessageBox.information(self.w, safe_tr("拼写检查"), done)
             return
         self.w._exec_cell_dialog(dlg, "spelling")
 
@@ -522,14 +638,36 @@ class LedgerCommands:
             self.freeze(0, 0)
             return
         r, c = self.view.selection.active_cell
+        if grid is not None and (r, c) == self._top_left_visible(grid):
+            # Excel: at the top-left visible cell (A1) the panes freeze mid-window.
+            r, c = self._window_middle(grid)
         self.freeze(r, c)
 
-    def toggle_split(self) -> None:
-        split = self.w.spreadsheet_view.toggle_split()
-        act = self.w.action_registry.get_action("windowSplit")
-        if act is not None:
-            act.setCheckable(True)
-            act.setChecked(split)
+    @staticmethod
+    def _top_left_visible(grid: Any) -> tuple[int, int]:
+        gm = grid.geometry_mapper
+        return (
+            gm.find_row_at(grid.verticalScrollBar().value()),
+            gm.find_col_at(grid.horizontalScrollBar().value()),
+        )
+
+    @staticmethod
+    def _window_middle(grid: Any) -> tuple[int, int]:
+        gm = grid.geometry_mapper
+        view_w, view_h = grid._view_size()
+        y = grid.verticalScrollBar().value() + max(1, view_h - grid.col_header_height) // 2
+        x = grid.horizontalScrollBar().value() + max(1, view_w - grid.row_header_width) // 2
+        return max(1, gm.find_row_at(y)), max(1, gm.find_col_at(x))
+
+    def toggle_split(self, side_by_side: bool = False) -> None:
+        """Window > Split (panes stacked) or Split Side by Side (issue 599)."""
+        orientation = Qt.Orientation.Horizontal if side_by_side else Qt.Orientation.Vertical
+        split = self.w.spreadsheet_view.toggle_split(orientation)
+        for aid in ("windowSplit", "windowSplitVertical"):
+            act = self.w.action_registry.get_action(aid)
+            if act is not None:
+                act.setCheckable(True)
+                act.setChecked(split and (aid == "windowSplitVertical") == side_by_side)
 
     # ---------------------------------------------------------------- binding
     def bind(self) -> None:
@@ -566,13 +704,14 @@ class LedgerCommands:
             "outlineClear": self.outline_clear,
             "importHtml": self.import_html,
             "windowSplit": self.toggle_split,
+            "windowSplitVertical": lambda: self.toggle_split(side_by_side=True),
             "freezePanes": self.freeze_panes,
             "freezeTopRow": lambda: self.freeze(1, 0),
             "freezeFirstCol": lambda: self.freeze(0, 1),
             "unfreezePanes": lambda: self.freeze(0, 0),
             # Toolbar buttons
-            "drawBorder": self.draw_border,
             "draw_ungroup": self.ungroup,
+            "draw_group": self.group,
         }
         for aid, handler in handlers.items():
             reg.set_handler(aid, handler)

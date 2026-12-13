@@ -792,7 +792,8 @@
   },
   "&Clear Print Area": {
     "where": [
-      "ledger/js/commands.js:37"
+      "ledger/js/commands.js:37",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "&Clip Art...": {
@@ -1359,7 +1360,8 @@
     "where": [
       "lectern/js/commands.js:182",
       "ledger/js/commands.js:57",
-      "quire/js/commands.js:509"
+      "quire/js/commands.js:509",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "&Down, then over": {
@@ -1652,6 +1654,11 @@
       "ledger/js/dialogs2.js:72"
     ]
   },
+  "&First key sort order:": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
+    ]
+  },
   "&Fit": {
     "where": [
       "lectern/js/commands.js:72"
@@ -1915,6 +1922,11 @@
   "&Go to Slide": {
     "where": [
       "lectern/js/slideshow.js:903"
+    ]
+  },
+  "&Go to:": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/goto_dialog.py"
     ]
   },
   "&Goal Seek...": {
@@ -3787,7 +3799,8 @@
       "lectern/js/commands.js:184",
       "ledger/js/commands.js:58",
       "ledger/js/xchart.js:365",
-      "quire/js/commands.js:509"
+      "quire/js/commands.js:509",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "&Right Align": {
@@ -4333,7 +4346,8 @@
   },
   "&Step value:": {
     "where": [
-      "ledger/js/dialogs.js:632"
+      "ledger/js/dialogs.js:632",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "&Stop If True": {
@@ -4768,7 +4782,8 @@
   },
   "&Unhide sheet:": {
     "where": [
-      "ledger/js/dialogs.js:468"
+      "ledger/js/dialogs.js:468",
+      "src/atboffice/modules/spreadsheet/views/sheet_tab_ops.py"
     ]
   },
   "&Unhide...": {
@@ -4983,6 +4998,11 @@
   "&Widow/Orphan control": {
     "where": [
       "quire/js/dialogs.js:277"
+    ]
+  },
+  "&Width...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "&Width/Height": {
@@ -5668,9 +5688,39 @@
       "src/atboffice/modules/writer/dialogs/tabs_dialog.py:298"
     ]
   },
+  "3 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Arrows (Gray)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Flags": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Signs": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
   "3 Spokes": {
     "where": [
       "lectern/js/slideshow.js:15"
+    ]
+  },
+  "3 Symbols (Circled)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "3 Traffic Lights": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "3 pt": {
@@ -5739,9 +5789,24 @@
       "ledger/js/dialogs2.js:502"
     ]
   },
+  "4 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "4 Ratings": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
   "4 Spokes": {
     "where": [
       "lectern/js/slideshow.js:15"
+    ]
+  },
+  "4 Traffic Lights": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "4 ______(&4)": {
@@ -5779,6 +5844,21 @@
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label",
       "runtime:LecternWindow:spec.label"
+    ]
+  },
+  "5 Arrows (Colored)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "5 Quarters": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
+    ]
+  },
+  "5 Ratings": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs"
     ]
   },
   "5 ·······(&5)": {
@@ -8743,6 +8823,11 @@
       "src/atboffice/modules/presentation/slideshow/presenter_view.py:946"
     ]
   },
+  "Blan&ks": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Blank": {
     "where": [
       "lectern/js/model.js:422"
@@ -9536,7 +9621,8 @@
     "where": [
       "ledger/js/commands.js:126",
       "quire/js/commands.js:424",
-      "quire/js/commands.js:428"
+      "quire/js/commands.js:428",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "C&hange AutoShape": {
@@ -9597,7 +9683,8 @@
   },
   "C&onstants": {
     "where": [
-      "ledger/js/dialogs.js:564"
+      "ledger/js/dialogs.js:564",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "C&ontinue previous list": {
@@ -10671,6 +10758,11 @@
       "ledger/js/xchart.js:378"
     ]
   },
+  "Chart Object": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_toolbars.py"
+    ]
+  },
   "Chart Options": {
     "where": [
       "ledger/js/xchart.js:378",
@@ -11198,6 +11290,11 @@
       "common/geometry.js:322"
     ]
   },
+  "Circular Reference Warning": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_auditing.py"
+    ]
+  },
   "Circular reference detected in model; cannot solve.": {
     "where": [
       "src/atboffice/modules/spreadsheet/calc/solver.py:332",
@@ -11206,7 +11303,8 @@
   },
   "Circular: {0}": {
     "where": [
-      "ledger/js/app.js:668"
+      "ledger/js/app.js:668",
+      "src/atboffice/ui/components/status_bar.py"
     ]
   },
   "Cl&ear": {
@@ -12349,7 +12447,8 @@
   },
   "Condi&tional formats": {
     "where": [
-      "ledger/js/dialogs.js:565"
+      "ledger/js/dialogs.js:565",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Condition {0}": {
@@ -13708,7 +13807,8 @@
   },
   "Current &region": {
     "where": [
-      "ledger/js/dialogs.js:564"
+      "ledger/js/dialogs.js:564",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Current Selection": {
@@ -14177,7 +14277,8 @@
   },
   "Data &validation": {
     "where": [
-      "ledger/js/dialogs.js:565"
+      "ledger/js/dialogs.js:565",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Data Bar": {
@@ -14216,6 +14317,11 @@
   "Data files (*.csv *.txt *.tsv);;All Files (*.*)": {
     "where": [
       "src/atboffice/modules/writer/dialogs/mailmerge_wizard.py:679"
+    ]
+  },
+  "Data may exist in the sheet selected for deletion. Permanently delete it?": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/sheet_tab_bar.py"
     ]
   },
   "Data may exist in the sheet(s) selected for deletion. To permanently delete the data, press Delete.": {
@@ -14375,7 +14481,8 @@
   },
   "De&lete Sheet": {
     "where": [
-      "ledger/js/commands.js:70"
+      "ledger/js/commands.js:70",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Dear Mother and Father,": {
@@ -15910,6 +16017,21 @@
   "Drag on the page to draw the shape; press Esc to cancel": {
     "where": [
       "src/atboffice/ui/shell/quire_window.py:2390"
+    ]
+  },
+  "Drag on the sheet to draw the object": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_objects.py"
+    ]
+  },
+  "Drag over the cells to draw a border around": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
+  "Drag over the cells whose borders to erase": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Drag the fill handle (the square at the bottom-right of the selection) to copy cells or extend a series: 1, 2 → 3, 4…; Mon → Tue; Jan → Feb; Q1 → Q2; dates by day, weekday, month or year. Double-click the handle to fill down beside your data. Edit ▸ Fill ▸ Series gives full control; Ctrl+D and Ctrl+R fill down and right.": {
@@ -17491,7 +17613,8 @@
   },
   "F&ill": {
     "where": [
-      "ledger/js/app.js:535"
+      "ledger/js/app.js:535",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "F&ind All": {
@@ -19210,6 +19333,11 @@
       "ledger/index.html:23"
     ]
   },
+  "Formula Error": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/editor_controller.py"
+    ]
+  },
   "Formula Is": {
     "where": [
       "ledger/js/dialogs2.js:420"
@@ -19729,6 +19857,11 @@
       "quire/js/commands.js:531"
     ]
   },
+  "Go to a cell or name": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
+    ]
+  },
   "Go to a page, section or bookmark": {
     "where": [
       "src/atboffice/ui/shell/quire_window.py"
@@ -20048,6 +20181,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Group {0}": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Groups can be nested at most 7 levels deep.": {
     "where": [
       "src/atboffice/ui/shell/ledger_commands.py:428"
@@ -20102,7 +20240,8 @@
   },
   "H&eight...": {
     "where": [
-      "ledger/js/commands.js:127"
+      "ledger/js/commands.js:127",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "H&eight:": {
@@ -22519,7 +22658,8 @@
   },
   "La&st cell": {
     "where": [
-      "ledger/js/dialogs.js:565"
+      "ledger/js/dialogs.js:565",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Label &address:": {
@@ -24403,6 +24543,11 @@
       "ledger/js/dialogs.js:233"
     ]
   },
+  "Medium Line": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Medium dash dot": {
     "where": [
       "ledger/js/dialogs.js:233"
@@ -24476,7 +24621,8 @@
   "Merge and Center": {
     "where": [
       "ledger/js/commands.js:155",
-      "ledger/js/ops.js:472"
+      "ledger/js/ops.js:472",
+      "src/atboffice/ui/shell/ledger_formatting.py"
     ]
   },
   "Merge complete": {
@@ -26687,6 +26833,11 @@
       "quire/js/mailmerge.js:292"
     ]
   },
+  "One or more formulas contain a circular reference and may not calculate correctly. A circular reference is a formula that refers to its own value, directly or indirectly.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_auditing.py"
+    ]
+  },
   "One, Two, Three": {
     "where": [
       "quire/js/dialogs2.js:149"
@@ -26755,6 +26906,11 @@
   "Open File…": {
     "where": [
       "index.html:237"
+    ]
+  },
+  "Open Hyperlink": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_cell_commands.py"
     ]
   },
   "Open Source &Licenses and Acknowledgments...": {
@@ -28700,6 +28856,16 @@
       "quire/js/dialogs3.js:189"
     ]
   },
+  "Plot the data series by columns": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
+  "Plot the data series by rows": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Plum": {
     "where": [
       "common/ui.js:729"
@@ -29110,7 +29276,8 @@
   },
   "Prin&t Area": {
     "where": [
-      "ledger/js/app.js:532"
+      "ledger/js/app.js:532",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Print": {
@@ -33102,6 +33269,11 @@
       "quire/js/dialogs.js:162"
     ]
   },
+  "S&heet": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "S&mall caps": {
     "where": [
       "quire/js/dialogs.js:162"
@@ -33966,6 +34138,11 @@
       "ledger/js/dialogs2.js:55"
     ]
   },
+  "Select a chart first.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Select a data list with a header row, then apply Subtotals.": {
     "where": [
       "src/atboffice/ui/shell/ledger_data.py:352"
@@ -34092,6 +34269,11 @@
   "Select at least three floating objects": {
     "where": [
       "src/atboffice/ui/shell/quire_window.py:2378"
+    ]
+  },
+  "Select at least two shapes.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Select column / row": {
@@ -35203,6 +35385,16 @@
       "runtime:QuireWindow:spec.tip"
     ]
   },
+  "Show or hide the chart data table": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
+  "Show or hide the chart legend": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Show or hide the comment of the selected cell": {
     "where": [
       "runtime:LedgerWindow:spec.tip"
@@ -36238,12 +36430,14 @@
   },
   "Sort &left to right": {
     "where": [
-      "ledger/js/dialogs2.js:73"
+      "ledger/js/dialogs2.js:73",
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
     ]
   },
   "Sort &top to bottom": {
     "where": [
-      "ledger/js/dialogs2.js:73"
+      "ledger/js/dialogs2.js:73",
+      "src/atboffice/modules/spreadsheet/dialogs/sort_dialog.py"
     ]
   },
   "Sort Ascending": {
@@ -36670,6 +36864,11 @@
       "lectern/js/slideshow.js:118"
     ]
   },
+  "Split Side by Si&de": {
+    "where": [
+      "src/atboffice/ui/shell/mac_menu.py"
+    ]
+  },
   "Split Table": {
     "where": [
       "quire/js/tables.js:542"
@@ -36709,6 +36908,11 @@
       "runtime:QuireWindow:spec.tip",
       "runtime:LedgerWindow:spec.tip",
       "runtime:LecternWindow:spec.tip"
+    ]
+  },
+  "Split the window into two side-by-side panes that scroll separately": {
+    "where": [
+      "src/atboffice/ui/shell/mac_menu.py"
     ]
   },
   "Splits text into rows or columns using delimiters.": {
@@ -36772,7 +36976,8 @@
   },
   "St&op value:": {
     "where": [
-      "ledger/js/dialogs.js:632"
+      "ledger/js/dialogs.js:632",
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "St&yle:": {
@@ -39088,7 +39293,8 @@
   "The formula you typed contains an error.": {
     "where": [
       "ledger/js/dialogs3.js:176",
-      "ledger/js/editor.js:304"
+      "ledger/js/editor.js:304",
+      "src/atboffice/modules/spreadsheet/views/editor_controller.py"
     ]
   },
   "The formula you typed contains an error.\n\n• To get assistance in entering a function, click OK, and then click Function on the Insert menu.\n• If you are not trying to enter a formula, avoid using an equal sign (=) or minus sign (-), or precede it with a single quotation mark (').": {
@@ -39321,7 +39527,8 @@
   },
   "The selection contains multiple data values. Merging into one cell will keep the upper-left most data only.": {
     "where": [
-      "ledger/js/app.js:1042"
+      "ledger/js/app.js:1042",
+      "src/atboffice/ui/shell/ledger_formatting.py"
     ]
   },
   "The selection is not part of any group.": {
@@ -39394,6 +39601,11 @@
   "The spelling check is complete.": {
     "where": [
       "src/atboffice/ui/shell/lectern_commands.py:789"
+    ]
+  },
+  "The spelling check of the selection is complete.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_commands.py"
     ]
   },
   "The spelling dictionary could not be loaded ({0}).": {
@@ -39680,6 +39892,11 @@
       "ledger/js/dialogs.js:284"
     ]
   },
+  "Thick Line": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
+    ]
+  },
   "Thick Thin": {
     "where": [
       "lectern/js/dialogs.js:404"
@@ -39723,6 +39940,11 @@
   "Thin Horizontal Stripe": {
     "where": [
       "ledger/js/dialogs.js:285"
+    ]
+  },
+  "Thin Line": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_menus.py"
     ]
   },
   "Thin Reverse Diagonal Stripe": {
@@ -39949,6 +40171,11 @@
   "This link goes to:": {
     "where": [
       "common/ui.js:495"
+    ]
+  },
+  "This link points to a local file or an unusual address:\n{0}\n\nOpen it anyway?": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_cell_commands.py"
     ]
   },
   "This modification is not allowed because the selection is locked.": {

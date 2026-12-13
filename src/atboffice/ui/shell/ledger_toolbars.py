@@ -114,6 +114,7 @@ _KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     # Drawing toolbar
     "置于顶层(&F)": ("bringToFront", "&Bring to Front", True, False),
     "置于底层(&B)": ("sendToBack", "&Send to Back", True, False),
+    "组合(&G)": ("draw_group", "&Group", True, False),
     "取消组合(&U)": ("draw_ungroup", "&Ungroup", False, False),
 }
 
@@ -545,6 +546,19 @@ class LedgerToolBarCluster:
         self._add(tb, "drawBorder", "绘制边框线(&D)", "自由绘制边框线")
         self._add(tb, "eraseBorder", "擦除边框(&E)", "擦除单元格边框")
 
+        self._add_drop(
+            tb,
+            "线型",
+            [
+                ("border_style_thin", "细实线"),
+                ("border_style_medium", "中粗实线"),
+                ("border_style_thick", "粗实线"),
+                ("border_style_dashed", "虚线"),
+                ("border_style_dotted", "点线"),
+                ("border_style_double", "双线"),
+            ],
+            aid="border_line_style",
+        )
         self._add_drop(tb, "线条颜色", ["自动", "黑色", "红色", "蓝色", "灰色"])
 
         return tb
@@ -635,6 +649,16 @@ class LedgerToolBarCluster:
             ],
         )
         self._add(tb, "formatObject", "设置图表格式(&O)...", "打开所选图表对象的格式设置对话框")
+        tb.add_office_separator()
+        self._add(tb, "chart_legend", "图例", "显示或隐藏图表图例", checkable=True)
+        self._add(tb, "chart_data_table", "数据表", "显示或隐藏图表数据表", checkable=True)
+        self._add(tb, "chart_by_row", "按行", "按行绘制数据系列", checkable=True)
+        self._add(tb, "chart_by_col", "按列", "按列绘制数据系列", checkable=True)
+        objects = QComboBox(tb)
+        objects.setObjectName("Ledger_ChartObjects")
+        objects.setMinimumWidth(120)
+        objects.setToolTip(safe_tr("图表对象"))
+        tb.addWidget(objects)
 
         return tb
 

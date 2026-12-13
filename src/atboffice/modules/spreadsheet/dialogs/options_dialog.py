@@ -47,6 +47,10 @@ BUILTIN_CUSTOM_LISTS = [
 ]
 
 
+# Options > Edit "Move selection after Enter" directions, in combo order.
+ENTER_DIRECTIONS = ("down", "right", "up", "left")
+
+
 class LedgerOptionsDialog(QDialog):
     """Excel 2003 classic 8-tab Ledger Options Dialog."""
 
@@ -80,16 +84,21 @@ class LedgerOptionsDialog(QDialog):
             "edit_in_cell": self.chk_edit_in_cell,
             "drag_and_drop": self.chk_drag_drop,
             "bg_error_checking": self.chk_bg_error_check,
-            "read_only_recommended": self.chk_read_only_rec,
+            "rule_number_text": self.chk_rule_number_text,
+            "recalc_before_save": self.chk_recalc_before_save,
+            "move_on_enter": self.chk_move_on_enter,
             "show_screentips": self.chk_show_screentips,
         }
         for key, chk in checks.items():
             if key in opts:
                 chk.setChecked(bool(opts[key]))
         if "calc_mode" in opts:
-            manual = opts["calc_mode"] == "manual"
-            self.radio_calc_manual.setChecked(manual)
-            self.radio_calc_auto.setChecked(not manual)
+            mode = opts["calc_mode"]
+            self.radio_calc_manual.setChecked(mode == "manual")
+            self.radio_calc_table.setChecked(mode == "semiautomatic")
+            self.radio_calc_auto.setChecked(mode not in ("manual", "semiautomatic"))
+        if opts.get("enter_direction") in ENTER_DIRECTIONS:
+            self.combo_enter_dir.setCurrentIndex(ENTER_DIRECTIONS.index(opts["enter_direction"]))
         if "max_iterations" in opts:
             self.spin_max_iter.setValue(int(opts["max_iterations"]))
         if "max_change" in opts:
@@ -120,8 +129,6 @@ class LedgerOptionsDialog(QDialog):
         self.tabs.addTab(self._build_general_tab(), safe_tr("常规"))
         self.tabs.addTab(self._build_custom_lists_tab(), safe_tr("自定义序列"))
         self.tabs.addTab(self._build_error_checking_tab(), safe_tr("错误检查"))
-        self.tabs.addTab(self._build_spelling_tab(), safe_tr("拼写检查"))
-        self.tabs.addTab(self._build_security_tab(), safe_tr("安全性"))
         main_layout.addWidget(self.tabs, 1)
 
         # Bottom buttons
@@ -240,15 +247,9 @@ class LedgerOptionsDialog(QDialog):
         self.chk_edit_in_cell.setChecked(True)
         self.chk_drag_drop = QCheckBox(safe_tr("允许单元格拖放(&D)"), w)
         self.chk_drag_drop.setChecked(True)
-        self.chk_alert_overwrite = QCheckBox(safe_tr("覆盖单元格前发出警告(&W)"), w)
-        self.chk_alert_overwrite.setChecked(True)
-        self.chk_autocomplete = QCheckBox(safe_tr("记忆式键入(&A)"), w)
-        self.chk_autocomplete.setChecked(True)
 
         v.addWidget(self.chk_edit_in_cell)
         v.addWidget(self.chk_drag_drop)
-        v.addWidget(self.chk_alert_overwrite)
-        v.addWidget(self.chk_autocomplete)
 
         h_enter = QHBoxLayout()
         self.chk_move_on_enter = QCheckBox(safe_tr("按 Enter 键后移动所选单元格(&M)"), w)
@@ -290,15 +291,11 @@ class LedgerOptionsDialog(QDialog):
         self.combo_std_size.setCurrentText("11")
         grid.addWidget(self.combo_std_size, 2, 1)
 
-        grid.addWidget(QLabel(safe_tr("默认文件位置(&D):")), 3, 0)
-        self.edit_default_dir = QLineEdit("~/Documents", w)
-        grid.addWidget(self.edit_default_dir, 3, 1)
-
-        grid.addWidget(QLabel(safe_tr("用户名(&U):")), 4, 0)
+        grid.addWidget(QLabel(safe_tr("用户名(&U):")), 3, 0)
         self.edit_username = QLineEdit("User", w)
-        grid.addWidget(self.edit_username, 4, 1)
+        grid.addWidget(self.edit_username, 3, 1)
 
-        grid.setRowStretch(5, 1)
+        grid.setRowStretch(4, 1)
         return w
 
     # -------------------------------------------------------------
@@ -402,72 +399,10 @@ class LedgerOptionsDialog(QDialog):
 
         grp_rules = QGroupBox(safe_tr("错误检查规则"), w)
         v_r = QVBoxLayout(grp_rules)
-        self.chk_rule_eval = QCheckBox(safe_tr("求值出错的单元格(&V)"), grp_rules)
-        self.chk_rule_eval.setChecked(True)
         self.chk_rule_number_text = QCheckBox(safe_tr("以文本形式存储的数字(&N)"), grp_rules)
         self.chk_rule_number_text.setChecked(True)
-        self.chk_rule_inconsistent_formula = QCheckBox(
-            safe_tr("公式与区域中其他公式不一致(&F)"), grp_rules
-        )
-        self.chk_rule_inconsistent_formula.setChecked(True)
-        v_r.addWidget(self.chk_rule_eval)
         v_r.addWidget(self.chk_rule_number_text)
-        v_r.addWidget(self.chk_rule_inconsistent_formula)
         v.addWidget(grp_rules)
-
-        v.addStretch(1)
-        return w
-
-    # -------------------------------------------------------------
-    # Tab 7: Spelling
-    # -------------------------------------------------------------
-    def _build_spelling_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setSpacing(10)
-
-        grp_spell = QGroupBox(safe_tr("拼写检查选项"), w)
-        v_s = QVBoxLayout(grp_spell)
-        self.chk_ignore_upper = QCheckBox(safe_tr("忽略全部大写的单词(&U)"), grp_spell)
-        self.chk_ignore_upper.setChecked(True)
-        self.chk_ignore_numbers = QCheckBox(safe_tr("忽略包含数字的单词(&N)"), grp_spell)
-        self.chk_ignore_numbers.setChecked(True)
-        self.chk_ignore_urls = QCheckBox(safe_tr("忽略 Internet 和文件地址(&I)"), grp_spell)
-        self.chk_ignore_urls.setChecked(True)
-        v_s.addWidget(self.chk_ignore_upper)
-        v_s.addWidget(self.chk_ignore_numbers)
-        v_s.addWidget(self.chk_ignore_urls)
-        v.addWidget(grp_spell)
-
-        v.addStretch(1)
-        return w
-
-    # -------------------------------------------------------------
-    # Tab 8: Security
-    # -------------------------------------------------------------
-    def _build_security_tab(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setSpacing(10)
-
-        grp_enc = QGroupBox(safe_tr("此工作簿的文件加密选项"), w)
-        g_enc = QGridLayout(grp_enc)
-        g_enc.addWidget(QLabel(safe_tr("打开权限密码(&P):")), 0, 0)
-        self.edit_pwd_open = QLineEdit(grp_enc)
-        self.edit_pwd_open.setEchoMode(QLineEdit.EchoMode.Password)
-        g_enc.addWidget(self.edit_pwd_open, 0, 1)
-        v.addWidget(grp_enc)
-
-        grp_share = QGroupBox(safe_tr("此工作簿的文件共享选项"), w)
-        g_share = QGridLayout(grp_share)
-        g_share.addWidget(QLabel(safe_tr("修改权限密码(&M):")), 0, 0)
-        self.edit_pwd_modify = QLineEdit(grp_share)
-        self.edit_pwd_modify.setEchoMode(QLineEdit.EchoMode.Password)
-        g_share.addWidget(self.edit_pwd_modify, 0, 1)
-
-        self.chk_read_only_rec = QCheckBox(safe_tr("建议只读(&R)"), grp_share)
-        g_share.addWidget(self.chk_read_only_rec, 1, 0, 1, 2)
-        v.addWidget(grp_share)
 
         v.addStretch(1)
         return w
@@ -485,7 +420,17 @@ class LedgerOptionsDialog(QDialog):
             "show_headers": self.chk_row_col_headers.isChecked(),
             "show_zeros": self.chk_zero_values.isChecked(),
             "show_tabs": self.chk_sheet_tabs.isChecked(),
-            "calc_mode": "manual" if self.radio_calc_manual.isChecked() else "auto",
+            "calc_mode": (
+                "manual"
+                if self.radio_calc_manual.isChecked()
+                else "semiautomatic"
+                if self.radio_calc_table.isChecked()
+                else "auto"
+            ),
+            "recalc_before_save": self.chk_recalc_before_save.isChecked(),
+            "move_on_enter": self.chk_move_on_enter.isChecked(),
+            "enter_direction": ENTER_DIRECTIONS[max(0, self.combo_enter_dir.currentIndex())],
+            "rule_number_text": self.chk_rule_number_text.isChecked(),
             "iteration": self.chk_iteration.isChecked(),
             "max_iterations": self.spin_max_iter.value(),
             "max_change": self.spin_max_change.value(),
@@ -496,7 +441,6 @@ class LedgerOptionsDialog(QDialog):
             "default_size": self.combo_std_size.currentText(),
             "username": self.edit_username.text().strip(),
             "bg_error_checking": self.chk_bg_error_check.isChecked(),
-            "read_only_recommended": self.chk_read_only_rec.isChecked(),
             "show_screentips": self.chk_show_screentips.isChecked(),
             "custom_lists": [list(cl) for cl in self.custom_lists],
         }

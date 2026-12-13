@@ -19,6 +19,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     translate,
     transpose_formula,
 )
+from atboffice.modules.spreadsheet.models.cell_format import copy_cell_format
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
 )
@@ -26,6 +27,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellComment,
     CellData,
 )
+from atboffice.modules.spreadsheet.models.tsv import encode_tsv, parse_tsv, tsv_value
 
 if TYPE_CHECKING:
     pass
@@ -77,14 +79,16 @@ class GridClipboardMixin:
         eff_max_c = min(pr.max_c, max(pr.min_c, max_alloc_c))
         eff_range = SelectionRange(pr.min_r, pr.min_c, eff_max_r, eff_max_c)
 
-        lines: list[str] = []
-        for r in range(eff_range.min_r, eff_range.max_r + 1):
-            row_vals: list[str] = []
-            for c in range(eff_range.min_c, eff_range.max_c + 1):
-                val = self.model.get_cell_value(r, c)
-                row_vals.append("" if val is None else str(val))
-            lines.append("\t".join(row_vals))
-        tsv = "\n".join(lines)
+        # The OS clipboard gets the text as displayed (formatted numbers, dates).
+        tsv = encode_tsv(
+            [
+                [
+                    self.model.get_formatted_text(r, c)
+                    for c in range(eff_range.min_c, eff_range.max_c + 1)
+                ]
+                for r in range(eff_range.min_r, eff_range.max_r + 1)
+            ]
+        )
         QApplication.clipboard().setText(tsv)
 
         col_widths = {
@@ -137,7 +141,58 @@ class GridClipboardMixin:
                 for c in range(eff_range.min_c, eff_range.max_c + 1)
             },
             "is_cut": False,
+            "os_text": tsv,
         }
+
+    def _internal_clip_is_current(self) -> bool:
+        """False when something newer (text or an image) was copied in another program."""
+        clip = self._internal_clipboard
+        if not clip:
+            return False
+        os_text = clip.get("os_text")
+        if os_text is None:
+            return True
+        mime = QApplication.clipboard().mimeData()
+        if mime is not None and mime.hasImage() and not mime.hasText():
+            return False
+        current = QApplication.clipboard().text()
+        return current.replace("\r\n", "\n") == str(os_text).replace("\r\n", "\n")
+
+    def _paste_tiles(self, h: int, w: int) -> list[tuple[int, int]]:
+        """Top-left corners to paste an h x w block at: tiled over a selection that is a
+        whole multiple of the block, otherwise once at the active cell (Excel)."""
+        pr = self.selection.primary_range
+        sel_h = pr.max_r - pr.min_r + 1
+        sel_w = pr.max_c - pr.min_c + 1
+        if (
+            len(self.selection.ranges) == 1
+            and (sel_h > h or sel_w > w)
+            and sel_h % h == 0
+            and sel_w % w == 0
+            and sel_h * sel_w <= 1_000_000
+        ):
+            return [
+                (r0, c0)
+                for r0 in range(pr.min_r, pr.max_r + 1, h)
+                for c0 in range(pr.min_c, pr.max_c + 1, w)
+            ]
+        return [self.selection.active_cell]
+
+    def _paste_clipboard_image(self) -> bool:
+        """Paste an image from the OS clipboard as a floating picture."""
+        from PySide6.QtCore import QBuffer, QIODevice
+
+        mime = QApplication.clipboard().mimeData()
+        if mime is None or not mime.hasImage():
+            return False
+        image = QApplication.clipboard().image()
+        if image.isNull():
+            return False
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buf, "PNG")
+        insert = getattr(self.window(), "insert_image_bytes", None)
+        return bool(insert is not None and insert(bytes(buf.data()), "png", "Picture"))
 
     def _clone_cells(
         self, scope: list[SelectionRange] | None, model: Any = None
@@ -174,45 +229,68 @@ class GridClipboardMixin:
             self.object_layer.paste()
             return
 
+        if self._internal_clipboard and not self._internal_clip_is_current():
+            self._internal_clipboard = None  # newer content copied elsewhere wins
         clip = self._internal_clipboard
         if clip and clip.get("is_cut") and clip.get("range") is not None:
             self._paste_cut(clip)
             return
+        mime = QApplication.clipboard().mimeData()
+        text = "" if clip else QApplication.clipboard().text()
+        if not clip and not text and mime is not None and mime.hasImage():
+            self._paste_clipboard_image()
+            return
         before_state = self._snapshot_state()
-        ar, ac = self.selection.active_cell
         if clip:
             cells_data = clip.get("cells", {})
             src_range = clip.get("range")
-            for (dr, dc), cell_copy in cells_data.items():
-                target_r, target_c = ar + dr, ac + dc
-                if cell_copy is not None:
-                    cloned = cell_copy.clone()
-                    if cloned.formula and src_range is not None:
-                        shift_r = target_r - (src_range.min_r + dr)
-                        shift_c = target_c - (src_range.min_c + dc)
-                        cloned.formula = translate(cloned.formula, shift_r, shift_c)
-                    self.model.set_cell(target_r, target_c, cloned)
-                else:
-                    self.model.cells.pop((target_r, target_c), None)
-            self._paste_merges_and_comments(clip, ar, ac)
-        else:
-            text = QApplication.clipboard().text()
-            if text:
-                rows = text.splitlines()
-                for dr, row_str in enumerate(rows):
-                    cols = row_str.split("\t")
-                    for dc, cell_str in enumerate(cols):
-                        val: Any = cell_str
-                        try:
-                            if "." in cell_str:
-                                val = float(cell_str)
-                            else:
-                                val = int(cell_str)
-                        except ValueError:
-                            pass  # Not a number: the pasted text is kept as text.
-                        self.model.set_cell_value(ar + dr, ac + dc, val)
+            corners = self._paste_tiles(clip.get("h", 1), clip.get("w", 1))
+            for ar, ac in corners:
+                for (dr, dc), cell_copy in cells_data.items():
+                    target_r, target_c = ar + dr, ac + dc
+                    if cell_copy is not None:
+                        cloned = cell_copy.clone()
+                        if cloned.formula and src_range is not None:
+                            shift_r = target_r - (src_range.min_r + dr)
+                            shift_c = target_c - (src_range.min_c + dc)
+                            cloned.formula = translate(cloned.formula, shift_r, shift_c)
+                        self.model.set_cell(target_r, target_c, cloned)
+                    else:
+                        self.model.cells.pop((target_r, target_c), None)
+                self._paste_merges_and_comments(clip, ar, ac)
+            self._select_pasted(corners, clip.get("h", 1), clip.get("w", 1))
+        elif text:
+            rows = parse_tsv(text)
+            h = len(rows)
+            w = max((len(r) for r in rows), default=1)
+            corners = self._paste_tiles(h, w)
+            for ar, ac in corners:
+                for dr, fields in enumerate(rows):
+                    for dc, field in enumerate(fields):
+                        val, fmt = tsv_value(field)
+                        cell = self.model.ensure_cell(ar + dr, ac + dc)
+                        cell.value, cell.formula, cell.cached_value = val, None, None
+                        cell.rich_runs = None
+                        if fmt and cell.format_code == "General":
+                            cell.format_code = fmt
+                        if val is None and cell == CellData():
+                            self.model.cells.pop((ar + dr, ac + dc), None)
+            self._select_pasted(corners, h, w)
         self._recalculate_workbook()
         self._commit_undo(before_state, action="paste")
+
+    def _select_pasted(self, corners: list[tuple[int, int]], h: int, w: int) -> None:
+        """Select the pasted area (Excel selects what it pasted)."""
+        if not corners or (h == 1 and w == 1 and len(corners) == 1):
+            return
+        r0, c0 = corners[0]
+        r1 = max(r for r, _c in corners) + h - 1
+        c1 = max(c for _r, c in corners) + w - 1
+        active = self.selection.active_cell
+        self.selection.select_cell(r0, c0)
+        self.selection.extend_to(r1, c1)
+        if r0 <= active[0] <= r1 and c0 <= active[1] <= c1:
+            self.selection.set_active_cell(*active)
 
     def _paste_merges_and_comments(self, clip: dict[str, Any], ar: int, ac: int) -> None:
         """Copy-paste: the copied merges and comments land at the active cell."""
@@ -269,25 +347,20 @@ class GridClipboardMixin:
             options = dlg.options
 
         # Ensure internal clipboard or fallback to parsed clipboard text
+        if self._internal_clipboard and not self._internal_clip_is_current():
+            self._internal_clipboard = None  # newer content copied elsewhere wins
         if not self._internal_clipboard:
             text = QApplication.clipboard().text()
             if not text:
                 return
-            rows = text.splitlines()
+            rows = parse_tsv(text)
             cells = {}
-            for dr, row_str in enumerate(rows):
-                for dc, cell_str in enumerate(row_str.split("\t")):
-                    val: Any = cell_str
-                    try:
-                        if "." in cell_str:
-                            val = float(cell_str)
-                        else:
-                            val = int(cell_str)
-                    except ValueError:
-                        pass  # Not a number: the pasted text is kept as text.
-                    cells[(dr, dc)] = CellData(value=val)
+            for dr, fields in enumerate(rows):
+                for dc, field in enumerate(fields):
+                    val, fmt = tsv_value(field)
+                    cells[(dr, dc)] = CellData(value=val, format_code=fmt or "General")
             h = len(rows)
-            w = max((len(r.split("\t")) for r in rows), default=1)
+            w = max((len(r) for r in rows), default=1)
             self._internal_clipboard = {
                 "range": SelectionRange(0, 0, h - 1, w - 1),
                 "effective_range": SelectionRange(0, 0, h - 1, w - 1),
@@ -298,6 +371,7 @@ class GridClipboardMixin:
                 "comments": {},
                 "cells": cells,
                 "is_cut": False,
+                "os_text": text,
             }
 
         before_state = self._snapshot_state()
@@ -479,22 +553,12 @@ class GridClipboardMixin:
                     new_cell.value = src_v
                     new_cell.formula = src_f
 
-                if take_format and src_cell is not None:
-                    new_cell.font_family = src_cell.font_family
-                    new_cell.font_size = src_cell.font_size
-                    new_cell.bold = src_cell.bold
-                    new_cell.italic = src_cell.italic
-                    new_cell.underline = src_cell.underline
-                    new_cell.fg_color = src_cell.fg_color
-                    new_cell.bg_color = src_cell.bg_color
-                    new_cell.align_h = src_cell.align_h
-                    new_cell.align_v = src_cell.align_v
-                    new_cell.format_code = src_cell.format_code
-                    if what not in ("noBorders", "allExceptBorders"):
-                        new_cell.border_top = src_cell.border_top
-                        new_cell.border_bottom = src_cell.border_bottom
-                        new_cell.border_left = src_cell.border_left
-                        new_cell.border_right = src_cell.border_right
+                if take_format:
+                    # Every format attribute: wrap, indent, strike, rotation, pattern,
+                    # shrink, protection... (L26); borders unless excluded.
+                    copy_cell_format(
+                        src_cell, new_cell, borders=what not in ("noBorders", "allExceptBorders")
+                    )
 
                 if take_nf and src_cell is not None:
                     new_cell.format_code = src_cell.format_code

@@ -10,11 +10,39 @@ from typing import Any
 from PySide6.QtWidgets import QMessageBox
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.calc.errors import is_error
 from atboffice.modules.spreadsheet.calc.references import cell_name
 
 
 class LedgerAuditingMixin:
     """Formula auditing, comments, data validation, the Watch Window and task panes."""
+
+    def check_circular_references(self) -> None:
+        """Warn once about a new circular reference and show it in the status bar (L39)."""
+        from atboffice.modules.spreadsheet.calc.references import cell_name, quote_sheet
+
+        wb = self.spreadsheet_view.workbook
+        cells = wb.circular_cells
+        ref = None
+        if cells:
+            sheet, r, c = cells[0]
+            ref = cell_name(r, c)
+            if sheet != self.spreadsheet_view.model.name:
+                ref = f"{quote_sheet(sheet)}!{ref}"
+        status = getattr(self, "status_bar", None)
+        if status is not None and hasattr(status, "set_circular"):
+            status.set_circular(ref)
+        key = tuple(cells)
+        if cells and key != getattr(self, "_warned_cycles", ()):
+            QMessageBox.warning(
+                self,
+                safe_tr("循环引用警告"),
+                safe_tr(
+                    "一个或多个公式包含循环引用，可能无法正确计算。"
+                    "循环引用是指公式直接或间接引用了自身的值。"
+                ),
+            )
+        self._warned_cycles = key
 
     def trace_error(self) -> None:
         """Check worksheet for formula calculation errors and trace error source."""
@@ -22,11 +50,10 @@ class LedgerAuditingMixin:
         sel = self.spreadsheet_view.selection
         r, c = sel.active_cell
         cell = sheet.get_cell(r, c)
-        is_cell_err = False
-        if cell:
-            v = str(cell.value) if cell.value is not None else ""
-            if v.startswith("#"):
-                is_cell_err = True
+        # A real error value only: typed text such as "#hashtag" is not an error (L41).
+        is_cell_err = (
+            cell is not None and not cell.quote_prefix and is_error(cell.get_display_value())
+        )
 
         if not is_cell_err:
             QMessageBox.information(
@@ -48,7 +75,10 @@ class LedgerAuditingMixin:
             )
             return
 
-        existing = getattr(sheet, "audit_arrows", [])
+        # The new trace replaces earlier error arrows instead of piling up.
+        existing = [
+            a for a in getattr(sheet, "audit_arrows", []) if not getattr(a, "is_error", False)
+        ]
         sheet.audit_arrows = existing + arrows
         self.spreadsheet_view.grid.viewport().update()
         self.statusBar().showMessage(safe_tr("已追踪公式错误源。"), 3000)
@@ -158,7 +188,7 @@ class LedgerAuditingMixin:
         )
 
         existing_text = cm.text if cm else ""
-        author = cm.author if (cm and cm.author) else "Ledger User"
+        author = cm.author if (cm and cm.author) else self.ledger_user_name()
 
         dlg = CommentDialog(
             existing_text=existing_text,
@@ -266,19 +296,23 @@ class LedgerAuditingMixin:
 
         invalid_cells: list[tuple[int, int]] = []
         more = False
+        workbook = getattr(self.spreadsheet_view, "workbook", None)
 
-        checked_cells: set[tuple[int, int]] = set()
-        for dv in sheet.data_validations:
-            for r1, c1, r2, c2 in dv.ranges:
-                for r in range(r1, r2 + 1):
-                    for c in range(c1, c2 + 1):
-                        checked_cells.add((r, c))
+        # Only stored cells inside a rule are checked (a whole-column rule does not
+        # expand to a million cells), in row order, with the workbook for list rules
+        # that point at other sheets (L40).
+        rects = [rect for dv in sheet.data_validations for rect in dv.ranges]
+        checked_cells = sorted(
+            (r, c)
+            for (r, c) in sheet.cells
+            if any(r1 <= r <= r2 and c1 <= c <= c2 for r1, c1, r2, c2 in rects)
+        )
 
         for r, c in checked_cells:
             val = sheet.get_cell_value(r, c)
             if val is None or val == "":
                 continue
-            is_valid, _ = validate_cell_value(sheet, r, c, val)
+            is_valid, _ = validate_cell_value(sheet, r, c, val, workbook)
             if not is_valid:
                 if len(invalid_cells) < 255:
                     invalid_cells.append((r, c))

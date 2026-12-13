@@ -113,26 +113,60 @@ class LedgerObjectsMixin:
         max_z = max((getattr(o, "z_index", -1) for o in drawings), default=-1)
         return max_id + 1, max_z + 1
 
-    def insert_textbox(self) -> None:
-        """Insert floating text box at current selection."""
-        sel = self.spreadsheet_view.selection
-        r, c = sel.active_cell
+    def insert_textbox(self, draw: bool = False) -> None:
+        """Insert a text box at the active cell; ``draw``: drag on the sheet to draw it."""
+        if draw:
+            self._arm_insert("textbox", "")
+            return
+        r, c = self.spreadsheet_view.selection.active_cell
+        self._insert_drawing(
+            "textbox", "", CellAnchorPoint(col=c, row=r), CellAnchorPoint(col=c + 2, row=r + 3)
+        )
+
+    def _arm_insert(self, kind: str, geometry: str) -> None:
+        layer = self.spreadsheet_view.object_layer
+        if not getattr(self, "_insert_drawn_connected", False):
+            layer.insert_drawn.connect(self._on_insert_drawn)
+            self._insert_drawn_connected = True
+        layer.arm_insert(kind, geometry)
+        layer.setFocus()
+        self.statusBar().showMessage(safe_tr("在工作表上拖动以绘制对象"), 5000)
+
+    def _on_insert_drawn(self, kind: str, geometry: str, rect: Any) -> None:
+        """Create the drawn shape at ``rect`` (layer pixels), anchored to the cells under it."""
+        from atboffice.modules.spreadsheet.views.object_layer import rect_to_anchor
+
+        layer = self.spreadsheet_view.object_layer
+        sheet = self.spreadsheet_view.model
+        start, end = rect_to_anchor(
+            rect,
+            sheet.geometry,
+            layer.scroll_x,
+            layer.scroll_y,
+            layer.row_header_width,
+            layer.col_header_height,
+        )
+        self._insert_drawing(kind, geometry, start, end)
+
+    def _insert_drawing(self, kind: str, geometry: str, start: Any, end: Any) -> None:
+        layer = self.spreadsheet_view.object_layer
         obj_id, z_idx = self._next_object_id_and_z()
         obj = FloatingObject(
             id=obj_id,
-            kind="textbox",
-            text="TextBox",
+            kind=kind,
+            geometry=geometry,
+            text="TextBox" if kind == "textbox" else "",
             anchor_type=AnchorType.TWO_CELL,
-            from_point=CellAnchorPoint(col=c, row=r),
-            to_point=CellAnchorPoint(col=c + 2, row=r + 3),
+            from_point=start,
+            to_point=end,
             z_index=z_idx,
         )
 
         def _add() -> None:
-            self.spreadsheet_view.object_layer.add_object(obj)
-            self.spreadsheet_view.object_layer.select_object(obj)
+            layer.add_object(obj)
+            layer.select_object(obj)
 
-        self._record_drawing_edit("插入文本框", _add)
+        self._record_drawing_edit("插入文本框" if kind == "textbox" else "插入图形", _add)
         self.set_modified(True)
 
     # Insert > Picture > AutoShapes gallery: (label, object kind, DrawingML preset)
@@ -156,7 +190,7 @@ class LedgerObjectsMixin:
         for label, kind, preset in self.SHAPE_GALLERY:
             act = menu.addAction(safe_tr(label))
             act.triggered.connect(
-                lambda _=False, k=kind, p=preset: self.insert_shape(k, geometry=p)
+                lambda _=False, k=kind, p=preset: self.insert_shape(k, geometry=p, draw=True)
             )
         return menu
 
@@ -168,27 +202,18 @@ class LedgerObjectsMixin:
         self._shape_menu = self.shape_gallery_menu()
         self._shape_menu.popup(QCursor.pos())
 
-    def insert_shape(self, kind: str = "rect", geometry: str = "") -> None:
-        """Insert floating geometric shape at current selection."""
-        sel = self.spreadsheet_view.selection
-        r, c = sel.active_cell
-        obj_id, z_idx = self._next_object_id_and_z()
-        obj = FloatingObject(
-            id=obj_id,
-            kind=kind,
-            geometry=geometry,
-            anchor_type=AnchorType.TWO_CELL,
-            from_point=CellAnchorPoint(col=c, row=r),
-            to_point=CellAnchorPoint(col=c + 2, row=r + 3),
-            z_index=z_idx,
+    def insert_shape(self, kind: str = "rect", geometry: str = "", draw: bool = False) -> None:
+        """Insert an AutoShape at the active cell; ``draw``: drag on the sheet to draw it.
+
+        The toolbar, menu and gallery commands draw (issue 607, L35).
+        """
+        if draw:
+            self._arm_insert(kind, geometry)
+            return
+        r, c = self.spreadsheet_view.selection.active_cell
+        self._insert_drawing(
+            kind, geometry, CellAnchorPoint(col=c, row=r), CellAnchorPoint(col=c + 2, row=r + 3)
         )
-
-        def _add() -> None:
-            self.spreadsheet_view.object_layer.add_object(obj)
-            self.spreadsheet_view.object_layer.select_object(obj)
-
-        self._record_drawing_edit("插入图形", _add)
-        self.set_modified(True)
 
     def chart_wizard(self) -> None:
         """Standard toolbar Chart Wizard button: open the 4-step wizard."""
@@ -312,6 +337,10 @@ class LedgerObjectsMixin:
         act_ungroup = self.action_registry.get_action("draw_ungroup")
         if act_ungroup:
             act_ungroup.setEnabled(obj is not None and bool(getattr(obj, "children", None)))
+        act_group = self.action_registry.get_action("draw_group")
+        if act_group:
+            layer = self.spreadsheet_view.object_layer
+            act_group.setEnabled(len(getattr(layer, "selected_objects", [])) >= 2)
         if obj is None:
             ctx_kind = None
         elif is_chart:
@@ -568,62 +597,12 @@ class LedgerObjectsMixin:
             return
 
         data = dlg.get_data()
-        grid = getattr(self.spreadsheet_view, "grid", None)
-        before_cells = {k: v.clone() for k, v in model.cells.items()}
-        before_links = [dict(lk) if isinstance(lk, dict) else lk for lk in links]
-
+        grid = self.spreadsheet_view.grid
+        # The whole selection is linked or unlinked as one undo step (issue 607, L36).
         if data.get("is_removed"):
-            model.links = [
-                lk
-                for lk in links
-                if not (lk.get("ref") == cname or (lk.get("r") == r1 and lk.get("c") == c1))
-            ]
-            if cur_cell and cur_cell.underline and cur_cell.fg_color == "#0000FF":
-                cur_cell.underline = False
-                cur_cell.fg_color = None
-                model.set_cell(r1, c1, cur_cell)
+            grid.remove_hyperlink(r1, c1)
         else:
-            disp = data.get("display", "")
-            target = data.get("target", "")
-            loc = data.get("location", "")
-            tip = data.get("tooltip", "")
-            new_links = [
-                lk
-                for lk in links
-                if not (lk.get("ref") == cname or (lk.get("r") == r1 and lk.get("c") == c1))
-            ]
-            new_links.append(
-                {
-                    "r": r1,
-                    "c": c1,
-                    "ref": cname,
-                    "target": target,
-                    "location": loc,
-                    "display": disp,
-                    "tooltip": tip,
-                }
-            )
-            model.links = new_links
-            if disp:
-                cur_cell.value = disp
-            cur_cell.underline = True
-            cur_cell.fg_color = "#0000FF"
-            model.set_cell(r1, c1, cur_cell)
-
-        if grid and hasattr(grid, "_record_entry"):
-            grid._record_entry(
-                {
-                    "action": "hyperlink",
-                    "before_cells": before_cells,
-                    "after_cells": {k: v.clone() for k, v in model.cells.items()},
-                    "before_links": before_links,
-                    "after_links": [dict(lk) if isinstance(lk, dict) else lk for lk in model.links],
-                    "before_merges": list(model.merges),
-                    "after_merges": list(model.merges),
-                    "before_sel": grid.selection.snapshot(),
-                    "after_sel": grid.selection.snapshot(),
-                }
-            )
+            grid.apply_hyperlink(data)
 
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)

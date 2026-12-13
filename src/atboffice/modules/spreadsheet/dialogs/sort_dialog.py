@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QGroupBox,
     QHBoxLayout,
+    QLabel,
     QRadioButton,
     QVBoxLayout,
     QWidget,
@@ -119,9 +120,28 @@ class SortDialog(QDialog):
         h_layout.addWidget(self.radio_no_header)
         main_layout.addWidget(self.group_header)
 
-        # 5. Options (Case sensitive)
-        self.check_case_sensitive = QCheckBox(self)
-        main_layout.addWidget(self.check_case_sensitive)
+        # 5. Options: case sensitive, first key sort order, orientation (issue 604)
+        self.group_options = QGroupBox(self)
+        o_layout = QVBoxLayout(self.group_options)
+        self.check_case_sensitive = QCheckBox(self.group_options)
+        o_layout.addWidget(self.check_case_sensitive)
+        order_row = QHBoxLayout()
+        self.lbl_order = QLabel(self.group_options)
+        self.combo_order = QComboBox(self.group_options)
+        self.lbl_order.setBuddy(self.combo_order)
+        order_row.addWidget(self.lbl_order)
+        order_row.addWidget(self.combo_order, stretch=1)
+        o_layout.addLayout(order_row)
+        self.radio_top_bottom = QRadioButton(self.group_options)
+        self.radio_left_right = QRadioButton(self.group_options)
+        self.radio_top_bottom.setChecked(True)
+        orient_group = QButtonGroup(self.group_options)
+        orient_group.addButton(self.radio_top_bottom)
+        orient_group.addButton(self.radio_left_right)
+        o_layout.addWidget(self.radio_top_bottom)
+        o_layout.addWidget(self.radio_left_right)
+        main_layout.addWidget(self.group_options)
+        self._populate_order_combo()
 
         # 6. Dialog buttons (OK / Cancel)
         self.button_box = QDialogButtonBox(
@@ -134,6 +154,7 @@ class SortDialog(QDialog):
 
         # Connect signals
         self.radio_has_header.toggled.connect(self._update_column_combos)
+        self.radio_left_right.toggled.connect(self._update_column_combos)
 
         self._populate_column_combos()
         self.retranslate_ui()
@@ -141,6 +162,23 @@ class SortDialog(QDialog):
     def has_header(self) -> bool:
         """Return True if 'Header row' is checked."""
         return self.radio_has_header.isChecked()
+
+    def is_left_to_right(self) -> bool:
+        """Sort Options > Orientation: left to right (keys are rows)."""
+        return self.radio_left_right.isChecked()
+
+    def custom_order(self) -> list[str] | None:
+        """Sort Options > First key sort order: a custom list, or None for normal."""
+        data = self.combo_order.currentData()
+        return list(data) if data else None
+
+    def _populate_order_combo(self) -> None:
+        from atboffice.modules.spreadsheet.views.autofill import DEFAULT_LISTS, USER_LISTS
+
+        self.combo_order.clear()
+        self.combo_order.addItem(safe_tr("普通"), None)
+        for lst in [*USER_LISTS, *DEFAULT_LISTS]:
+            self.combo_order.addItem(", ".join(lst), list(lst))
 
     def is_case_sensitive(self) -> bool:
         """Return True if 'Case sensitive' is checked."""
@@ -204,6 +242,14 @@ class SortDialog(QDialog):
 
         use_headers = self.has_header()
 
+        if self.is_left_to_right():
+            for r in range(self.r1, self.r2 + 1):
+                txt = self.model.get_formatted_text(r, self.c1) if use_headers else ""
+                label = txt if txt.strip() else safe_tr("行 {0}").format(r + 1)
+                for combo in (self.combo_primary, self.combo_sec, self.combo_third):
+                    combo.addItem(label, r)
+            return
+
         for c in range(self.c1, self.c2 + 1):
             if use_headers:
                 txt = self.model.get_formatted_text(self.r1, c)
@@ -234,3 +280,8 @@ class SortDialog(QDialog):
         self.radio_no_header.setText(safe_tr("&No header row"))
 
         self.check_case_sensitive.setText(safe_tr("&Case sensitive"))
+        self.group_options.setTitle(safe_tr("选项"))
+        self.lbl_order.setText(safe_tr("自定义排序次序(&F):"))
+        self.combo_order.setItemText(0, safe_tr("普通"))
+        self.radio_top_bottom.setText(safe_tr("按列排序(&T)"))
+        self.radio_left_right.setText(safe_tr("按行排序(&L)"))

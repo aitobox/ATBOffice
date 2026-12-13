@@ -43,6 +43,7 @@ def test_autosum_above_single_cell(qtbot) -> None:
     # Trigger autoSum action
     assert win.action_registry.has_action("autoSum")
     win.action_registry.trigger_action("autoSum")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
 
     cell_a4 = model.get_cell(3, 0)
     assert cell_a4 is not None
@@ -64,6 +65,7 @@ def test_autosum_left_single_cell(qtbot) -> None:
 
     # Trigger autoSum action
     win.action_registry.trigger_action("autoSum")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
 
     cell_c1 = model.get_cell(0, 2)
     assert cell_c1 is not None
@@ -230,11 +232,13 @@ def test_drawing_toolbar_and_floating_objects(qtbot) -> None:
 
     # Insert textbox
     win.action_registry.trigger_action("insertTextBox")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert any(o.kind == "textbox" for o in objs)
 
     # Insert shape
     win.action_registry.trigger_action("insertShape")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert any(o.kind == "rect" for o in objs)
 
@@ -394,6 +398,7 @@ def test_autosum_dropdown_functions(qtbot) -> None:
     # 1. Average
     win.spreadsheet_view.selection.select_cell(3, 0)
     win.action_registry.trigger_action("autoSum_average")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
     c = model.get_cell(3, 0)
     assert c is not None
     assert c.formula == "AVERAGE(A1:A3)"
@@ -402,6 +407,7 @@ def test_autosum_dropdown_functions(qtbot) -> None:
     # 2. Count
     win.spreadsheet_view.selection.select_cell(3, 0)
     win.action_registry.trigger_action("autoSum_count")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
     c = model.get_cell(3, 0)
     assert c is not None
     assert c.formula == "COUNT(A1:A3)"
@@ -410,6 +416,7 @@ def test_autosum_dropdown_functions(qtbot) -> None:
     # 3. Max
     win.spreadsheet_view.selection.select_cell(3, 0)
     win.action_registry.trigger_action("autoSum_max")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
     c = model.get_cell(3, 0)
     assert c is not None
     assert c.formula == "MAX(A1:A3)"
@@ -418,6 +425,7 @@ def test_autosum_dropdown_functions(qtbot) -> None:
     # 4. Min
     win.spreadsheet_view.selection.select_cell(3, 0)
     win.action_registry.trigger_action("autoSum_min")
+    win.spreadsheet_view.editor_controller.commit()  # AutoSum proposes; Enter confirms
     c = model.get_cell(3, 0)
     assert c is not None
     assert c.formula == "MIN(A1:A3)"
@@ -463,17 +471,18 @@ def test_border_line_color_actions(qtbot) -> None:
     model.set_cell(0, 0, CellData(value="ColorBorder"))
     win.spreadsheet_view.selection.select_cell(0, 0)
 
-    # Apply all borders then change color to Red
-    win.action_registry.trigger_action("bordersApply")
+    # Line Color sets the colour of the borders drawn next (issue 601)
     win.action_registry.trigger_action("border_color_red")
+    win.action_registry.trigger_action("bordersApply")
     c = model.get_cell(0, 0)
     assert c.border_top is not None
     assert c.border_top.color == "#FF0000"
 
-    # Change to Blue
+    # Change to Blue: existing borders keep red until borders are drawn again
     win.action_registry.trigger_action("border_color_blue")
-    c = model.get_cell(0, 0)
-    assert c.border_top.color == "#0000FF"
+    assert model.get_cell(0, 0).border_top.color == "#FF0000"
+    win.action_registry.trigger_action("bordersApply")
+    assert model.get_cell(0, 0).border_top.color == "#0000FF"
 
 
 def test_list_toolbar_actions(qtbot) -> None:
@@ -528,7 +537,9 @@ def test_drawing_z_order_actions(qtbot) -> None:
 
     # Insert two shapes
     win.action_registry.trigger_action("insertTextBox")
+    _click_to_draw(win)
     win.action_registry.trigger_action("insertShape")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert len(objs) >= 2
 
@@ -547,7 +558,7 @@ def test_inapplicable_actions_disabled(qtbot) -> None:
     win = LedgerWindow()
     qtbot.addWidget(win)
 
-    # Inapplicable items must be disabled; unimplemented draw_group is hidden/absent
+    # Inapplicable items must be disabled (Group needs two selected shapes)
     act_undo_empty = win.action_registry.get_action("undo_empty")
     act_redo_empty = win.action_registry.get_action("redo_empty")
     act_draw_group = win.action_registry.get_action("draw_group")
@@ -555,7 +566,7 @@ def test_inapplicable_actions_disabled(qtbot) -> None:
 
     assert act_undo_empty is not None and not act_undo_empty.isEnabled()
     assert act_redo_empty is not None and not act_redo_empty.isEnabled()
-    assert act_draw_group is None or not act_draw_group.isVisible()
+    assert act_draw_group is not None and not act_draw_group.isEnabled()
     assert act_draw_ungroup is not None and not act_draw_ungroup.isEnabled()
 
 
@@ -1002,3 +1013,12 @@ def test_hyperlink_and_format_object_dialog_seven_languages(qtbot) -> None:
         assert dlg_fo.tab_widget.tabText(0) != ""
 
     load_locale("zh-CN")
+
+
+def _click_to_draw(win) -> None:
+    """Finish a drag-to-draw insertion with a click (default size)."""
+    from PySide6.QtCore import QPoint
+
+    layer = win.spreadsheet_view.object_layer
+    layer.begin_insert_drag(QPoint(120, 120))
+    layer.finish_insert_drag(QPoint(120, 120))

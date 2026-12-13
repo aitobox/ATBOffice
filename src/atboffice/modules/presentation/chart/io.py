@@ -119,7 +119,16 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             x_xml = val_xml(xs, tag="c:xVal")
             y_xml = val_xml(s.vals, tag="c:yVal")
             bubble_sz = val_xml(s.sizes or s.vals, tag="c:bubbleSize") if kind == "bubble" else ""
-            ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{bubble_sz}"
+            if kind == "scatter":
+                # Points only, straight lines or smoothed lines stay distinct (issue 607).
+                has_line = bool(s.line) and (s.line or {}).get("type") != "none"
+                ln = "" if has_line else "<a:ln><a:noFill/></a:ln>"
+                fill = sp_pr[len("<c:spPr>") : -len("</c:spPr>")] if sp_pr else ""
+                sp_pr = f"<c:spPr>{fill}{ln}</c:spPr>" if (fill or ln) else ""
+                smooth = f'<c:smooth val="{1 if s.smooth else 0}"/>'
+                ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{smooth}"
+            else:
+                ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{bubble_sz}"
         else:
             vals_xml = (
                 val_ref_xml(s.vals, s_ref["values"]) if s_ref.get("values") else val_xml(s.vals)
@@ -151,7 +160,8 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
 
     bar_kinds = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
     v3 = c.view3d if kind in bar_kinds else None
-    bar_tag = "bar3DChart" if v3 else "barChart"
+    shaped = c.bar_shape in ("cone", "cylinder", "pyramid")
+    bar_tag = "bar3DChart" if v3 or shaped else "barChart"
     deep = bool(v3 and v3.get("deep") and kind in ("col", "bar"))
     view3d_xml = ""
     if v3:
@@ -215,10 +225,41 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}</c:plotArea>"
     elif kind == "scatter":
+        style = "smoothMarker" if any(s.smooth for s in series) else "lineMarker"
         plot_type = (
-            f'<c:scatterChart><c:scatterStyle val="lineMarker"/>{all_ser}{ax_ids}</c:scatterChart>'
+            f'<c:scatterChart><c:scatterStyle val="{style}"/>{all_ser}{ax_ids}</c:scatterChart>'
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
+    elif kind == "stock":
+        plot_type = f"<c:stockChart>{all_ser}<c:hiLowLines/>{ax_ids}</c:stockChart>"
+        plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
+    elif kind == "surface":
+        ser_axis = (
+            '<c:serAx><c:axId val="50010003"/><c:scaling><c:orientation val="minMax"/>'
+            '</c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="50010002"/>'
+            "</c:serAx>"
+        )
+        plot_type = (
+            f'<c:surfaceChart><c:wireframe val="0"/>{all_ser}{ax_ids}'
+            f'<c:axId val="50010003"/></c:surfaceChart>'
+        )
+        plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_axis}</c:plotArea>"
+    elif kind == "combo":
+        prim = "".join(x for x, s in zip(ser_xmls, series, strict=False) if not s.secondary)
+        sec = "".join(x for x, s in zip(ser_xmls, series, strict=False) if s.secondary)
+        sec_axes = (
+            '<c:catAx><c:axId val="50010003"/><c:scaling><c:orientation val="minMax"/>'
+            '</c:scaling><c:delete val="1"/><c:axPos val="b"/><c:crossAx val="50010004"/>'
+            '</c:catAx><c:valAx><c:axId val="50010004"/><c:scaling>'
+            '<c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="r"/>'
+            '<c:crossAx val="50010003"/><c:crosses val="max"/></c:valAx>'
+        )
+        plot_type = (
+            f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{prim}{ax_ids}'
+            f'</c:barChart><c:lineChart><c:grouping val="standard"/>{sec}'
+            f'<c:axId val="50010003"/><c:axId val="50010004"/></c:lineChart>'
+        )
+        plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{sec_axes}</c:plotArea>"
     elif kind == "bubble":
         plot_type = f"<c:bubbleChart>{all_ser}{ax_ids}</c:bubbleChart>"
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
@@ -238,9 +279,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             if deep
             else "clustered"
         )
+        shape = (
+            f'<c:shape val="{c.bar_shape}"/>'
+            if c.bar_shape in ("cone", "cylinder", "pyramid") and bar_tag == "bar3DChart"
+            else ""
+        )
         plot_type = (
             f'<c:{bar_tag}><c:barDir val="col"/><c:grouping val="{grp}"/>'
-            f"{all_ser}{ax_ids}</c:{bar_tag}>"
+            f"{all_ser}{ax_ids}{shape}</c:{bar_tag}>"
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_ax}</c:plotArea>"
 
@@ -443,6 +489,10 @@ def parse_chart_xml(
                 kind = "scatter"
             elif tag_name == "bubbleChart":
                 kind = "bubble"
+            elif tag_name == "stockChart":
+                kind = "stock"
+            elif tag_name in ("surfaceChart", "surface3DChart"):
+                kind = "surface"
             elif tag_name == "radarChart":
                 radar_style = child.find("c:radarStyle", ns)
                 is_filled = radar_style is not None and radar_style.get("val") == "filled"
@@ -450,11 +500,22 @@ def parse_chart_xml(
             break
 
     # Parse categories and series
+    secondary_ids: set[int] = set()
+    shape_el = None
     cats: list[str] = []
     series_list: list[SeriesData] = []
 
     if chart_type_elem is not None:
         ser_elems = chart_type_elem.findall("c:ser", ns)
+        # Column + line chart in one plot area: a combo, the line series secondary.
+        line_part = plot_elem.find("c:lineChart", ns) if kind.startswith("col") else None
+        secondary_ids: set[int] = set()
+        if line_part is not None and chart_type_elem is not line_part:
+            extra = line_part.findall("c:ser", ns)
+            secondary_ids = {id(e) for e in extra}
+            ser_elems = ser_elems + extra
+            kind = "combo"
+        shape_el = chart_type_elem.find("c:shape", ns)
         for s_idx, ser in enumerate(ser_elems):
             # Name
             name_node = ser.find(".//c:tx//c:v", ns)
@@ -496,7 +557,11 @@ def parse_chart_xml(
                 except ValueError:
                     vals.append(0.0)
 
-            series_list.append(SeriesData(name=ser_name, vals=vals, color=col_hex))
+            series_list.append(
+                SeriesData(
+                    name=ser_name, vals=vals, color=col_hex, secondary=id(ser) in secondary_ids
+                )
+            )
 
     if not cats:
         max_vals = max((len(s.vals) for s in series_list), default=4)
@@ -515,6 +580,8 @@ def parse_chart_xml(
         series=series_list,
         view3d=view3d,
     )
+    if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
+        chart.bar_shape = str(shape_el.get("val"))
     if worksheet_defaults:
         _apply_worksheet_defaults(chart, root, chart_elem, ns)
     elif auto_title:

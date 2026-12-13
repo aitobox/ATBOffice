@@ -373,7 +373,7 @@ class TestLedgerOptionsDialog:
     def test_options_tabs_and_export(self, qapp: QApplication) -> None:
         dlg = LedgerOptionsDialog()
         assert dlg.windowTitle() == "选项"
-        assert dlg.tabs.count() == 8
+        assert dlg.tabs.count() == 6  # Spelling and Security had no working options
 
         # Tab 1: View
         dlg.chk_formulas.setChecked(True)

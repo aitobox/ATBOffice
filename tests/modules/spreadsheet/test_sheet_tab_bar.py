@@ -120,7 +120,7 @@ class TestSheetTabBar:
         assert tab_bar.tab_count == 2
         assert new_sheet.name == "Sheet2"
         assert wb.active_sheet is new_sheet
-        assert tab_bar.active_index == 1
+        assert tab_bar.active_index == 0  # inserted before the active sheet, like Excel
 
     def test_delete_sheet_action(self, qapp: QApplication) -> None:
         s1 = SheetDataModel(name="Sheet1")

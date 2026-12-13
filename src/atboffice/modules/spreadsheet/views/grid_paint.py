@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 from atboffice.modules.spreadsheet.views.grid_types import (
     HitZone,
 )
+from atboffice.ui.styles.luna_2003 import GRID_ERROR_INDICATOR
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +194,7 @@ class GridPaintMixin:
 
         # 5.12 Draw Page Break Preview overlay & watermarks if active
         self._paint_page_break_preview(painter, cell_clip, scroll_x, scroll_y, vw, vh)
+        self._paint_page_breaks_normal(painter, cell_clip, scroll_x, scroll_y)
 
         # 6. Draw Fixed Headers (Column Headers, Row Headers, Corner)
         self._paint_headers(
@@ -497,7 +499,7 @@ class GridPaintMixin:
         if self.editor_controller is not None and self.editor_controller.highlights:
             painter.save()
             painter.setClipRect(pane_clip)
-            for hl in self.editor_controller.highlights:
+            for hl in self.editor_controller.visible_highlights(self.model):
                 hx = self.row_header_width + self.geometry_mapper.col_pos(hl.c1) - psx
                 hy = self.col_header_height + self.geometry_mapper.row_pos(hl.r1) - psy
                 hw = sum(self.geometry_mapper.col_size(c) for c in range(hl.c1, hl.c2 + 1))
@@ -603,6 +605,12 @@ class GridPaintMixin:
                     continue
                 painter.drawEllipse(QRectF(cx - 3, cy - 2, cw + 6, ch + 4))
             painter.restore()
+
+        # 5.75 Background error checking: green marks on numbers stored as text
+        if getattr(self, "error_checking", False):
+            self._paint_error_indicators(
+                painter, pane_clip, pr_start, pr_end, pc_start, pc_end, psx, psy
+            )
 
         # 5.8 Draw Comment Red Triangle Indicators
         comments = getattr(self.model, "comments", {})
@@ -752,6 +760,38 @@ class GridPaintMixin:
                 total += cell_fm.horizontalAdvance(seg.value)
         return total
 
+    def _paint_error_indicators(
+        self,
+        painter: QPainter,
+        clip: Any,
+        r1: int,
+        r2: int,
+        c1: int,
+        c2: int,
+        psx: int,
+        psy: int,
+    ) -> None:
+        """Excel's green triangle on a number stored as text (issue 603)."""
+        from atboffice.modules.spreadsheet.models.typed_input import number_stored_as_text
+
+        marks = [
+            (r, c)
+            for (r, c), cell in self.model.cells.items()
+            if r1 <= r <= r2 and c1 <= c <= c2 and number_stored_as_text(cell)
+        ]
+        if not marks:
+            return
+        painter.save()
+        painter.setClipRect(clip)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor(GRID_ERROR_INDICATOR)))
+        s = 5
+        for r, c in marks:
+            x = self.row_header_width + self.geometry_mapper.col_pos(c) - psx
+            y = self.col_header_height + self.geometry_mapper.row_pos(r) - psy
+            painter.drawPolygon([QPoint(x + 1, y + 1), QPoint(x + s, y + 1), QPoint(x + 1, y + s)])
+        painter.restore()
+
     def _format_cell_for_paint(
         self,
         cell: CellData,
@@ -760,7 +800,11 @@ class GridPaintMixin:
         col_w: int,
     ) -> FormattedResult:
         """Format a cell value for painting, applying General width fitting and #### overflow."""
+        if cell.formula and getattr(self, "show_formulas", False):
+            return format_value("=" + cell.formula.lstrip("="), "General")
         is_num = isinstance(disp_val, (int, float)) and not isinstance(disp_val, bool)
+        if is_num and disp_val == 0 and not getattr(self, "show_zero_values", True):
+            return FormattedResult(text="", is_numeric=False)
         fit_to_width = (
             is_num
             and not cell.wrap_text

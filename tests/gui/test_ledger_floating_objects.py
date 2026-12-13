@@ -165,6 +165,7 @@ def test_shape_gallery_inserts_presets(win: LedgerWindow) -> None:
     assert len(labels) == len(win.SHAPE_GALLERY)
     star = next(a for a in menu.actions() if a.text() in ("星形", "Star"))
     star.trigger()
+    _click_to_draw(win)  # the gallery arms drag-to-draw (issue 607)
     assert win.spreadsheet_view.model.drawings[-1].geometry == "star5"
 
 
@@ -195,3 +196,12 @@ def test_object_details_survive_xlsx(qapp: object) -> None:
     assert a.flip_h and round(a.rotation) == 45 and abs(a.fill_alpha - 0.5) < 0.01
     assert b.geometry == "custom" and b.custom_path["paths"][0]["cmds"][1] == ["L", 100.0, 0.0]
     assert not b.line_visible and b.fill_type == "none"
+
+
+def _click_to_draw(win) -> None:
+    """Finish a drag-to-draw insertion with a click (default size)."""
+    from PySide6.QtCore import QPoint
+
+    layer = win.spreadsheet_view.object_layer
+    layer.begin_insert_drag(QPoint(120, 120))
+    layer.finish_insert_drag(QPoint(120, 120))

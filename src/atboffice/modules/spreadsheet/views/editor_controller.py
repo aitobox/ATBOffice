@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, Final
@@ -19,8 +20,8 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
-from atboffice.modules.spreadsheet.calc.parser import parse, tokenize
-from atboffice.modules.spreadsheet.calc.references import cell_name, toggle_abs
+from atboffice.modules.spreadsheet.calc.parser import ParseError, parse, tokenize
+from atboffice.modules.spreadsheet.calc.references import cell_name, quote_sheet, toggle_abs
 from atboffice.modules.spreadsheet.calc.tokens import TokenType
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionModel,
@@ -30,6 +31,8 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
     SheetDataModel,
 )
+from atboffice.modules.spreadsheet.models.typed_input import edit_text as cell_edit_text
+from atboffice.modules.spreadsheet.models.typed_input import parse_entry
 from atboffice.modules.spreadsheet.views import formula_assist
 from atboffice.ui.styles.luna_2003 import current_ui_colors
 
@@ -56,6 +59,7 @@ class ReferenceHighlight:
     r2: int
     c2: int
     color: QColor
+    sheet: str | None = None  # None: the sheet being edited
 
 
 # Excel 2003 reference highlight color palette
@@ -82,6 +86,7 @@ class InCellEditor(QPlainTextEdit):
     commit_requested = Signal()
     commit_and_move_requested = Signal(int, int)
     array_commit_requested = Signal()  # Ctrl+Shift+Enter
+    fill_commit_requested = Signal()  # Ctrl+Enter: fill the selection
     cancel_requested = Signal()
     f2_pressed = Signal()
     text_changed = Signal(str)
@@ -261,6 +266,10 @@ class InCellEditor(QPlainTextEdit):
                 self.array_commit_requested.emit()
                 event.accept()
                 return
+            if modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
+                self.fill_commit_requested.emit()
+                event.accept()
+                return
             if modifiers & Qt.KeyboardModifier.ShiftModifier:
                 self.commit_and_move_requested.emit(-1, 0)
             else:
@@ -278,6 +287,18 @@ class InCellEditor(QPlainTextEdit):
 
         if key == Qt.Key.Key_Backtab:
             self.commit_and_move_requested.emit(0, -1)
+            event.accept()
+            return
+
+        ctrl = modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier)
+        if ctrl and key in (Qt.Key.Key_Semicolon, Qt.Key.Key_Colon):
+            from atboffice.modules.spreadsheet.views.grid_navigation import (
+                now_entry_text,
+                today_entry_text,
+            )
+
+            is_time = key == Qt.Key.Key_Colon or modifiers & Qt.KeyboardModifier.ShiftModifier
+            self.insertPlainText(now_entry_text() if is_time else today_entry_text())
             event.accept()
             return
 
@@ -328,12 +349,18 @@ class EditorController(QObject):
         self._point_start: int = 0
         self._point_len: int = 0
         self.highlights: list[ReferenceHighlight] = []
+        # Another sheet shown while a formula on self.model is edited (issue 599, L24).
+        self.pointing_sheet: SheetDataModel | None = None
+        # The other sheets grouped on the tab bar (typing goes to all of them).
+        self.group_provider: Callable[[], list[Any]] | None = None
+        self.edit_in_cell: bool = True
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
         self.in_cell_editor.text_changed.connect(self._on_in_cell_text_changed)
         self.in_cell_editor.commit_requested.connect(self.commit)
         self.in_cell_editor.array_commit_requested.connect(self.commit_array)
+        self.in_cell_editor.fill_commit_requested.connect(self.commit_fill)
         self.in_cell_editor.commit_and_move_requested.connect(self.commit_and_move)
         self.in_cell_editor.cancel_requested.connect(self.cancel)
         self.in_cell_editor.f2_pressed.connect(self.toggle_mode)
@@ -402,15 +429,16 @@ class EditorController(QObject):
 
         self.active_row = r
         self.active_col = c
-        self.selection.select_cell(r, c)
+        # Typing into the active cell of a selection keeps the selection (Enter cycles in it).
+        if self.selection.active_cell != (r, c) or not self.selection.is_selected(r, c):
+            self.selection.select_cell(r, c)
         self.viewport.reveal(r, c)
 
         cell = self.model.get_cell(r, c)
         if cell is not None and cell.formula:
             self.original_text = "=" + cell.formula.lstrip("=")
         elif cell is not None and cell.value is not None:
-            prefix = "'" if cell.quote_prefix else ""
-            self.original_text = prefix + str(cell.value)
+            self.original_text = cell_edit_text(cell)
         else:
             self.original_text = ""
 
@@ -427,9 +455,15 @@ class EditorController(QObject):
         # Active before positioning: reposition_editor() is a no-op otherwise.
         self.mode = mode
         self.reposition_editor()
-        self.in_cell_editor.show()
-        if focus_in_cell:
-            self.in_cell_editor.setFocus()
+        # Options > Edit "Edit directly in cell" off: F2 / double-click edit in the
+        # formula bar (typing still starts in the cell).
+        if self.edit_in_cell or mode != EditorMode.EDIT or self.formula_bar is None:
+            self.in_cell_editor.show()
+            if focus_in_cell:
+                self.in_cell_editor.setFocus()
+        else:
+            self.in_cell_editor.hide()
+            self.formula_bar.formula_input.setFocus()
         self.in_cell_editor.setCursorPosition(len(edit_text))
 
         self.mode = mode
@@ -473,6 +507,9 @@ class EditorController(QObject):
         """
         if not self.is_active:
             return
+        if self.pointing_sheet is not None:
+            self.in_cell_editor.hide()  # its cell is on the sheet being edited
+            return
 
         vp = self.viewport
         zoom = float(getattr(vp, "zoom", 1.0) or 1.0)
@@ -498,27 +535,49 @@ class EditorController(QObject):
         self.in_cell_editor.setGeometry(rect.x(), rect.y(), w, h)
 
     def commit_and_move(self, dr: int, dc: int) -> None:
-        """Commit current entry and navigate active cell by (dr, dc)."""
+        """Commit current entry and move like Enter/Tab, cycling inside a selection."""
         ok = self.commit()
         if ok and (dr != 0 or dc != 0):
-            target_r = max(
-                0,
-                min(
-                    self.viewport.geometry_mapper.max_rows - 1,
-                    self.active_row + dr,
-                ),
-            )
-            target_c = max(
-                0,
-                min(
-                    self.viewport.geometry_mapper.max_cols - 1,
-                    self.active_col + dc,
-                ),
-            )
+            advance = getattr(self.viewport, "advance_entry", None)
+            if advance is not None:
+                advance(dr, dc)
+                return
+            target_r = max(0, min(self.viewport.geometry_mapper.max_rows - 1, self.active_row + dr))
+            target_c = max(0, min(self.viewport.geometry_mapper.max_cols - 1, self.active_col + dc))
             self.selection.select_cell(target_r, target_c)
             self.viewport.reveal(target_r, target_c)
             self.viewport.cell_selected.emit(target_r, target_c)
             self.viewport.viewport().update()
+
+    def commit_fill(self) -> bool:
+        """Ctrl+Enter: enter the entry in every selected cell; the selection stays."""
+        r, c = self.active_row, self.active_col
+        rng = self.selection.ranges[-1] if len(self.selection.ranges) == 1 else None
+        undoable = getattr(self.viewport, "undoable_edit", None)
+        if rng is None or not rng.contains(r, c) or undoable is None:
+            return self.commit()
+        from atboffice.modules.spreadsheet.calc.references import translate
+
+        with undoable("edit", scope=[rng]):
+            if not self._commit():
+                return False
+            src = self.model.get_cell(r, c)
+            for rr in range(rng.min_r, rng.max_r + 1):
+                for cc in range(rng.min_c, rng.max_c + 1):
+                    if (rr, cc) == (r, c):
+                        continue
+                    if src is None:
+                        self.model.cells.pop((rr, cc), None)
+                        continue
+                    cell = src.clone()
+                    if cell.formula:
+                        cell.formula = translate(cell.formula, rr - r, cc - c)
+                    self.model.set_cell(rr, cc, cell)
+            wb = getattr(self.viewport, "workbook", None)
+            if wb is not None and hasattr(wb, "recalculate"):
+                wb.recalculate()
+        self.viewport.viewport().update()
+        return True
 
     def commit_array(self) -> bool:
         """Ctrl+Shift+Enter: enter the formula as an array formula over the selection.
@@ -547,9 +606,44 @@ class EditorController(QObject):
             self._array_entry = False
 
     def commit(self) -> bool:
-        """Commit current edit text into the model (one undo step)."""
+        """Commit current edit text into the model (one undo step).
+
+        With sheets grouped on the tab bar the entry goes to the same cell of every
+        grouped sheet too, still as one undo step (issue 602, L32).
+        """
         if not self.is_active:
             return True
+        group = self.group_provider() if self.group_provider is not None else []
+        history = getattr(self.viewport, "history", None)
+        if group and history is not None and self.pointing_sheet is None:
+            r, c = self.active_row, self.active_col
+            with history.macro(safe_tr("编辑")):
+                ok = self._commit_active()
+                if ok:
+                    self._copy_to_group(r, c, group, history)
+            return ok
+        return self._commit_active()
+
+    def _copy_to_group(self, r: int, c: int, group: list[Any], history: Any) -> None:
+        src = self.model.get_cell(r, c)
+        before = {id(sh): (sh, sh.get_cell(r, c)) for sh in group}
+
+        def put(cells: dict[int, Any]) -> None:
+            for sh, cell in cells.values():
+                if cell is None:
+                    sh.cells.pop((r, c), None)
+                else:
+                    sh.set_cell(r, c, cell.clone())
+                sh.dirty = True
+
+        after = {id(sh): (sh, src) for sh in group}
+        put(after)
+        history.record(safe_tr("编辑"), lambda: put(before), lambda: put(after))
+        wb = getattr(self.viewport, "workbook", None)
+        if wb is not None and hasattr(wb, "recalculate"):
+            wb.recalculate()
+
+    def _commit_active(self) -> bool:
         undoable = getattr(self.viewport, "undoable_edit", None)
         if undoable is None:
             return self._commit()
@@ -569,56 +663,37 @@ class EditorController(QObject):
             if arrays:
                 arrays.pop((r, c), None)  # a normal Enter replaces a legacy array formula
 
+        entry_format: str | None = None
         if text.startswith("="):
-            # Formula entry
+            # Formula entry: check the syntax here; the workbook recalculation evaluates it.
             formula_body = text[1:].strip()
             val = None
             try:
-                wb = getattr(self.viewport, "workbook", None)
-                if wb is None and hasattr(self.parent(), "workbook"):
-                    wb = getattr(self.parent(), "workbook")
-                sh_name = self.model.name if hasattr(self.model, "name") else "Sheet1"
-
-                def _cell_getter(s: str, r_idx: int, c_idx: int) -> Any:
-                    if not s or s.lower() == sh_name.lower():
-                        return self.model.get_cell_value(r_idx, c_idx)
-                    if wb is not None and hasattr(wb, "get_sheet_by_name"):
-                        target_sh = wb.get_sheet_by_name(s)
-                        if target_sh is not None:
-                            return target_sh.get_cell_value(r_idx, c_idx)
-                    return None
-
-                ctx = EvalContext(
-                    workbook=wb,
-                    current_sheet=sh_name,
-                    cell_getter=_cell_getter,
-                )
                 ast = parse(formula_body)
-                val = evaluate_ast(ast, ctx)
-                if isinstance(val, ExcelError):
-                    val = str(val)
-            except Exception:
-                val = "#VALUE!"
+            except ParseError:
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(
+                    self.viewport,
+                    safe_tr("公式错误"),
+                    safe_tr("您键入的公式有错误。"),
+                )
+                self.in_cell_editor.setFocus()
+                return False
+            wb = getattr(self.viewport, "workbook", None)
+            # Evaluate here only when nothing else will (no workbook) or a validation
+            # rule needs the result; otherwise the recalculation below evaluates it once.
+            needs_value = self.model.get_validation_at(r, c) is not None or bool(
+                getattr(wb, "manual_calc", False)  # manual mode: only this cell is calculated
+            )
+            if wb is None or not hasattr(wb, "recalculate_cells") or needs_value:
+                val = self._evaluate_standalone(ast, wb)
             # The cell is written only after data validation accepts the entry.
         else:
-            # Literal value (preserve intentional whitespace on strings)
-            parsed_val: Any = raw_text
-            if raw_text == "":
-                parsed_val = None
-            elif raw_text.startswith("'"):
-                parsed_val = raw_text[1:]  # a leading apostrophe keeps the entry as text
-            elif text.upper() == "TRUE":
-                parsed_val = True
-            elif text.upper() == "FALSE":
-                parsed_val = False
-            else:
-                try:
-                    if "." in text or "e" in text.lower():
-                        parsed_val = float(text)
-                    else:
-                        parsed_val = int(text)
-                except ValueError:
-                    parsed_val = raw_text
+            # Literal value: %, currency, thousands, dates, times, fractions (issue 598)
+            parsed_val, entry_format = parse_entry(raw_text)
+            if isinstance(parsed_val, str) and not raw_text.startswith("'"):
+                parsed_val = raw_text  # keep intentional whitespace on text
 
         # Validate candidate value against active data validation rule
         candidate_val = val if text.startswith("=") else parsed_val
@@ -678,13 +753,17 @@ class EditorController(QObject):
                 cell.value = parsed_val
                 cell.quote_prefix = raw_text.startswith("'")
                 self.model.set_cell(r, c, cell)
+                if entry_format and cell.format_code == "General":
+                    cell.format_code = entry_format
             else:
+                if entry_format and cell.format_code == "General":
+                    cell.format_code = entry_format
                 # If cell has rich_runs and user commits unchanged text, preserve rich_runs
                 if cell.rich_runs is not None:
                     runs_text = "".join(r.text for r in cell.rich_runs)
                     if (
                         raw_text != runs_text
-                        and raw_text != str(cell.value)
+                        and raw_text != cell_edit_text(cell)
                         and raw_text != self.original_text
                     ):
                         cell.rich_runs = None
@@ -713,6 +792,28 @@ class EditorController(QObject):
         self.viewport.viewport().update()
         return True
 
+    def _evaluate_standalone(self, ast: Any, wb: Any) -> Any:
+        """Evaluate a formula for a sheet that has no workbook to recalculate it."""
+        sh_name = self.model.name if hasattr(self.model, "name") else "Sheet1"
+
+        def _cell_getter(s: str, r_idx: int, c_idx: int) -> Any:
+            if not s or s.lower() == sh_name.lower():
+                return self.model.get_cell_value(r_idx, c_idx)
+            if wb is not None and hasattr(wb, "get_sheet_by_name"):
+                target_sh = wb.get_sheet_by_name(s)
+                if target_sh is not None:
+                    return target_sh.get_cell_value(r_idx, c_idx)
+            return None
+
+        try:
+            val = evaluate_ast(
+                ast, EvalContext(workbook=wb, current_sheet=sh_name, cell_getter=_cell_getter)
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("Formula evaluation failed")
+            return "#VALUE!"
+        return str(val) if isinstance(val, ExcelError) else val
+
     def cancel(self) -> None:
         """Cancel current edit and revert to original value."""
         if not self.is_active:
@@ -724,8 +825,33 @@ class EditorController(QObject):
         """Alias for cancel() to unify cancel editing protocol across controllers."""
         self.cancel()
 
+    def edits_formula(self) -> bool:
+        """True while a formula is being typed (it may point at other sheets)."""
+        return self.is_active and self.in_cell_editor.text().lstrip().startswith("=")
+
+    def show_sheet_while_editing(self, sheet: SheetDataModel) -> None:
+        """Keep editing self.model's formula while ``sheet`` is shown for pointing."""
+        self.pointing_sheet = None if sheet is self.model else sheet
+        if self.pointing_sheet is not None:
+            self.in_cell_editor.hide()
+            if self.formula_bar is not None:
+                self.formula_bar.formula_input.setFocus()
+        else:
+            self.in_cell_editor.show()
+            self.reposition_editor()
+            self.in_cell_editor.setFocus()
+        self.update_highlights(self.in_cell_editor.text())
+
+    def visible_highlights(self, sheet: Any) -> list[ReferenceHighlight]:
+        """Reference highlights that belong on ``sheet``."""
+        home = (getattr(self.model, "name", "") or "").lower()
+        name = (getattr(sheet, "name", "") or "").lower()
+        return [h for h in self.highlights if (h.sheet or home).lower() == name]
+
     def _end_edit(self) -> None:
         """Reset editor state back to READY."""
+        foreign = self.pointing_sheet
+        self.pointing_sheet = None
         self.in_cell_editor.hide()
         self.mode = EditorMode.READY
         self.highlights.clear()
@@ -736,6 +862,12 @@ class EditorController(QObject):
             self.formula_bar.set_editing_state(False)
             self._update_formula_bar_from_model()
 
+        if foreign is not None:
+            # Enter or Esc on another sheet returns to the sheet that was edited.
+            wb = getattr(self.viewport, "workbook", None)
+            idx = wb.sheet_index(self.model) if wb is not None else -1
+            if idx >= 0:
+                wb.set_active_sheet_index(idx)
         self.viewport.setFocus()
 
     def toggle_mode(self) -> None:
@@ -756,6 +888,8 @@ class EditorController(QObject):
             if r1 == r2 and c1 == c2
             else f"{cell_name(r1, c1)}:{cell_name(r2, c2)}"
         )
+        if self.pointing_sheet is not None:
+            ref_str = f"{quote_sheet(self.pointing_sheet.name)}!{ref_str}"
 
         curr_text = self.in_cell_editor.text()
         pos = self.in_cell_editor.cursorPosition()
@@ -809,7 +943,7 @@ class EditorController(QObject):
             return
 
         color_idx = 0
-        seen_ranges: dict[tuple[int, int, int, int], QColor] = {}
+        seen_ranges: dict[tuple[int, int, int, int, str], QColor] = {}
 
         for tok in tokens:
             if tok.t == TokenType.REF:
@@ -823,7 +957,7 @@ class EditorController(QObject):
                 else:
                     continue
 
-                key = (r1, c1, r2, c2)
+                key = (r1, c1, r2, c2, (getattr(tok, "sheet", None) or "").lower())
                 if key not in seen_ranges:
                     color = HIGHLIGHT_PALETTE[color_idx % len(HIGHLIGHT_PALETTE)]
                     color_idx += 1
@@ -836,6 +970,7 @@ class EditorController(QObject):
                         r2=r2,
                         c2=c2,
                         color=seen_ranges[key],
+                        sheet=getattr(tok, "sheet", None),
                     )
                 )
 
@@ -952,10 +1087,15 @@ class EditorController(QObject):
         pr = self.selection.primary_range
         if pr.min_r == pr.max_r and pr.min_c == pr.max_c:
             self.formula_bar.set_address(cell_name(pr.min_r, pr.min_c))
-        else:
+        elif getattr(self.viewport, "_drag_mode", None) is not None and (
+            getattr(self.viewport._drag_mode, "name", "") == "CELL"
+        ):
+            # "3R x 2C" only while the range is dragged out (L42).
             dr = pr.max_r - pr.min_r + 1
             dc = pr.max_c - pr.min_c + 1
             self.formula_bar.set_address(f"{dr}R x {dc}C")
+        else:
+            self.formula_bar.set_address(cell_name(*self.selection.active_cell))
 
     def _update_formula_bar_from_model(self) -> None:
         if self.formula_bar is None:
@@ -968,6 +1108,6 @@ class EditorController(QObject):
         elif cell is not None and cell.formula:
             self.formula_bar.set_cell_text("=" + cell.formula.lstrip("="))
         elif cell is not None and cell.value is not None:
-            self.formula_bar.set_cell_text(str(cell.value))
+            self.formula_bar.set_cell_text(cell_edit_text(cell))
         else:
             self.formula_bar.set_cell_text("")

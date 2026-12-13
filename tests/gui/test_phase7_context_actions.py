@@ -359,7 +359,7 @@ class TestSparseBoundsCopyClearPerformance:
 
         # Copy should iterate only the sparse effective range (21 rows) and finish within CI budget
         with patch.object(
-            viewport.model, "get_cell_value", wraps=viewport.model.get_cell_value
+            viewport.model, "get_formatted_text", wraps=viewport.model.get_formatted_text
         ) as mock_get_val:
             t0 = time.perf_counter()
             viewport.copy()

@@ -54,7 +54,7 @@ EXPECTED_HIDDEN_STUBS: dict[str, tuple[str, ...]] = {
         "rev_show_ink",
         "customize",
     ),
-    "ledger": ("draw_group",),
+    "ledger": (),
     "lectern": ("slideshow_record",),
 }
 
