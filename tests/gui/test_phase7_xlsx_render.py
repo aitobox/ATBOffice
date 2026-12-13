@@ -178,10 +178,11 @@ def test_corpus_sample_conditional_formatting(qtbot):
     assert rule.text == "BAC"
     assert rule.bg_color == "#00B050"
 
-    # The rule formula SEARCH("BAC",B1) is written for the anchor B3, so B5 tests
-    # B3 (empty) and G2 tests a reference above row 1 (#REF!) -> neither is filled.
-    assert evaluate_cf_for_cell(sh1, 4, 1) is None  # B5 has "BAC"
-    assert evaluate_cf_for_cell(sh1, 1, 6) is None  # G2 has "BAC"
+    # Excel matches a "Text that contains" rule on each cell's own text, whatever cell
+    # the saved formula points at, so B5 and G2 ("BAC") are filled (#637).
+    assert evaluate_cf_for_cell(sh1, 4, 1).bg_color == "#00B050"  # B5 has "BAC"
+    assert evaluate_cf_for_cell(sh1, 1, 6).bg_color == "#00B050"  # G2 has "BAC"
+    assert evaluate_cf_for_cell(sh1, 3, 1) is None  # B4 has "ABC"
 
     view = SpreadsheetView(workbook=wb)
     qtbot.addWidget(view)

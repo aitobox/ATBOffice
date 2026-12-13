@@ -11,7 +11,11 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import get_series_color, label_text
 from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
-from atboffice.modules.presentation.chart.renderers.three_d import draw_box, is_deep
+from atboffice.modules.presentation.chart.renderers.three_d import (
+    draw_box,
+    is_deep,
+    value_scale_opts,
+)
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
 
@@ -84,7 +88,14 @@ def draw_columns(
         lo = min(0.0, min(all_vals) if all_vals else 0.0)
         hi = max(0.0, max(all_vals) if all_vals else 1.0)
 
-    sc = scale(lo, hi, chart.ax.get("v"), length=plot_rect.height(), label_sz=chart.fsz)
+    sc = scale(
+        lo,
+        hi,
+        chart.ax.get("v"),
+        length=plot_rect.height(),
+        label_sz=chart.fsz,
+        opts=value_scale_opts(chart),
+    )
     min_v, max_v = sc["min"], sc["max"]
     val_range = max_v - min_v if max_v != min_v else 1.0
 
@@ -217,7 +228,14 @@ def draw_bars(
         lo = min(0.0, min(all_vals) if all_vals else 0.0)
         hi = max(0.0, max(all_vals) if all_vals else 1.0)
 
-    sc = scale(lo, hi, chart.ax.get("v"), length=plot_rect.width(), label_sz=chart.fsz)
+    sc = scale(
+        lo,
+        hi,
+        chart.ax.get("v"),
+        length=plot_rect.width(),
+        label_sz=chart.fsz,
+        opts=value_scale_opts(chart),
+    )
     min_v, max_v = sc["min"], sc["max"]
     val_range = max_v - min_v if max_v != min_v else 1.0
 

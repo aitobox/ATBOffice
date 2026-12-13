@@ -803,7 +803,37 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _shows_placeholder_prompts(self) -> bool:
         """Prompts belong to the edit canvas only; scenes opt in explicitly."""
         scene = self.scene()
-        return bool(scene is not None and getattr(scene, "show_placeholder_prompts", False))
+        if not (scene is not None and getattr(scene, "show_placeholder_prompts", False)):
+            return False
+        return not self._is_covered_by_content()
+
+    def _is_covered_by_content(self) -> bool:
+        """True when an object stacked above (a chart, picture, table, ...) hides this one.
+
+        It counts once the object covers most of the placeholder: the prompt and dashed
+        frame would only show through a see-through chart as clutter over its content.
+        """
+        scene = self.scene()
+        if scene is None:
+            return False
+        mine = self.sceneBoundingRect()
+        if mine.isEmpty():
+            return False
+        area = mine.width() * mine.height()
+        for item in scene.items(mine, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
+            if item is self:
+                return False
+            if not item.isVisible() or getattr(item, "model", None) is None:
+                continue
+            if self.isAncestorOf(item) or item.isAncestorOf(self):
+                continue
+            is_empty = getattr(item, "_is_empty_placeholder", None)
+            if callable(is_empty) and is_empty():
+                continue
+            over = item.sceneBoundingRect().intersected(mine)
+            if over.width() * over.height() >= 0.5 * area:
+                return True
+        return False
 
     def _paint_placeholder_prompt(self, painter: QPainter, w: float, h: float) -> None:
         """Draw the empty placeholder's prompt in its inherited text style."""
@@ -1374,6 +1404,8 @@ class ShapeGraphicsItem(QGraphicsObject):
                     else:
                         pen = QPen(color, lw)
                         pat = DASH_PATTERNS.get(dash)
+                        if pat is None and _draw_crisp_rule(painter, color, lw, p1, p2):
+                            continue
                         if pat is not None:
                             pen.setDashPattern(pat)
                         pen.setCapStyle(Qt.PenCapStyle.FlatCap)
@@ -2228,3 +2260,42 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.setTransformOriginPoint(self.model.w / 2.0, self.model.h / 2.0)
         self._position_handles()
         self.update()
+
+
+def _draw_crisp_rule(
+    painter: QPainter, color: QColor, width: float, p1: QPointF, p2: QPointF
+) -> bool:
+    """Draw a solid horizontal or vertical cell border snapped to whole device pixels.
+
+    PowerPoint draws a thin table rule (such as a style's 1 pt white grid) as a sharp
+    line; antialiased at a fractional position it smears into two faint pixels. Returns
+    False, drawing nothing, when the view is rotated or the line isn't axis-aligned.
+    """
+    tf = painter.deviceTransform()
+    if abs(tf.m12()) > 1e-9 or abs(tf.m21()) > 1e-9:
+        return False
+    a = tf.map(p1)
+    b = tf.map(p2)
+    vertical = abs(a.x() - b.x()) < 0.01
+    horizontal = abs(a.y() - b.y()) < 0.01
+    if not (vertical or horizontal):
+        return False
+    scale = abs(tf.m11()) if horizontal else abs(tf.m22())
+    px = max(1, int(round(width * scale)))
+    painter.save()
+    painter.resetTransform()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    if horizontal:
+        x1, x2 = sorted((a.x(), b.x()))
+        top = int(math.floor(a.y() - px / 2.0 + 0.5))
+        left = int(round(x1))
+        painter.drawRect(QRectF(left, top, max(1, int(round(x2)) - left), px))
+    else:
+        y1, y2 = sorted((a.y(), b.y()))
+        left = int(math.floor(a.x() - px / 2.0 + 0.5))
+        top = int(round(y1))
+        painter.drawRect(QRectF(left, top, px, max(1, int(round(y2)) - top)))
+    painter.restore()
+    return True

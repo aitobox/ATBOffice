@@ -393,9 +393,17 @@ def shadow_to_xml(
         blur_emu = pt_to_emu(shadow.blur, default=25400)
         dir_val = int(round((((shadow.angle % 360) + 360) % 360) * 60000))
         clr_xml = color_to_xml(shadow.color, shadow.alpha, design)
+        # algn only places the sx/sy scale, so an unscaled shadow keeps the plain "tl".
+        sx = float(getattr(shadow, "sx", 1.0))
+        sy = float(getattr(shadow, "sy", 1.0))
+        scale = ""
+        algn = "tl"
+        if sx != 1.0 or sy != 1.0:
+            scale = f' sx="{int(round(sx * 100000))}" sy="{int(round(sy * 100000))}"'
+            algn = getattr(shadow, "algn", "b") or "b"
         parts.append(
             f'<a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" '
-            f'dir="{dir_val}" algn="tl" rotWithShape="0">'
+            f'dir="{dir_val}"{scale} algn="{algn}" rotWithShape="0">'
             f"{clr_xml}"
             "</a:outerShdw>"
         )

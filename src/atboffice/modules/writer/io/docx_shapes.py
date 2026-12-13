@@ -10,6 +10,7 @@ the shared Qt-free helpers in ``atboffice.drawing``.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -422,6 +423,23 @@ def _vml_opacity(raw: str | None) -> float:
         return 1.0
 
 
+def _vml_shadow(el: ET.Element, attr: Any) -> dict[str, Any] | None:
+    """A ``v:shadow`` as a drop-shadow spec (offset in points, angle in degrees)."""
+    if (attr(el, "on") or "f").lower() not in ("t", "true"):
+        return None
+    parts = [p.strip() for p in (attr(el, "offset") or "2pt,2pt").split(",")]
+    dx = _vml_length_pt(parts[0] or None, 2.0)
+    dy = _vml_length_pt(parts[1] if len(parts) > 1 and parts[1] else None, 2.0)
+    alpha = _vml_opacity(attr(el, "opacity")) if attr(el, "opacity") else 1.0
+    return {
+        "color": vml_color(attr(el, "color")) or "#808080",
+        "alpha": alpha,
+        "blur": 0.0,
+        "dist": math.hypot(dx, dy),
+        "angle": math.degrees(math.atan2(dy, dx)),
+    }
+
+
 def _parse_vml_css(style_str: str | None) -> dict[str, str]:
     out: dict[str, str] = {}
     if not style_str:
@@ -665,6 +683,7 @@ def parse_vml_shape(
     stroke_w = _vml_length_pt(attr(shape, "strokeweight"), 0.75)
     vml_path_str = attr(shape, "path") or ""
     textpath_el: ET.Element | None = None
+    vml_shadow: dict[str, Any] | None = None
     for c in shape:
         name = local_name(c.tag)
         if name == "fill":
@@ -686,6 +705,8 @@ def parse_vml_shape(
                 vml_path_str = v_attr
         elif name == "textpath":
             textpath_el = c
+        elif name == "shadow":
+            vml_shadow = _vml_shadow(c, attr)
 
     geometry = _VML_GEOMETRY.get(tag, "rect")
     custom_path: dict[str, Any] | None = None
@@ -735,7 +756,10 @@ def parse_vml_shape(
     else:
         v_anchor = "t"
 
-    return ShapeItem(
+    fit_to_text = textbox is not None and "mso-fit-shape-to-text:t" in (
+        (attr(textbox, "style") or "").replace(" ", "").lower()
+    )
+    item = ShapeItem(
         name=attr(shape, "id") or "",
         width=width,
         height=height,
@@ -754,4 +778,8 @@ def parse_vml_shape(
         insets=insets,
         v_anchor=v_anchor,
         text_dir=text_dir,
+        autofit="shape" if fit_to_text else "none",
     )
+    if vml_shadow is not None:
+        item.raw_data["shadow"] = vml_shadow
+    return item

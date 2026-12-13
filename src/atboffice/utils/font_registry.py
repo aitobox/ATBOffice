@@ -32,6 +32,8 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Liberation Sans": ("Arial", "Arimo", "Helvetica"),
     "Liberation Serif": ("Times New Roman", "Tinos", "Times"),
     "Liberation Mono": ("Courier New", "Cousine", "Courier"),
+    "Courier New": ("Liberation Mono", "Cousine", "Courier"),
+    "Consolas": ("Liberation Mono", "Cousine", "DejaVu Sans Mono"),
 }
 
 _registered = False
@@ -55,6 +57,7 @@ def scan_system_fonts(force: bool = False) -> list[str]:
     if force or _should_scan_system_fonts():
         if force or _AVAILABLE_FONT_FAMILIES is None:
             _FONT_FAMILY_MAP.clear()
+            _TEXT_FAMILIES_CACHE.clear()
             fams = list(QFontDatabase.families())
             if fams:
                 _AVAILABLE_FONT_FAMILIES = set(fams)
@@ -205,3 +208,228 @@ def resolve_font_family(family: str) -> str:
 
     _FONT_FAMILY_MAP[family] = family
     return family
+
+
+# Per-script glyph fallbacks, tried in order for characters the requested face lacks.
+# Office swaps in a face that has the script (Arabic text in a Latin face, dingbats from a
+# mapped Wingdings bullet); Qt only does that when the platform font database offers
+# system fallback, which the offscreen and some embedded platforms do not.
+_SCRIPT_FALLBACK_PREFS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "Arabic",
+        (
+            "Arial",
+            "Times New Roman",
+            "Tahoma",
+            "Segoe UI",
+            "Geeza Pro",
+            "Noto Naskh Arabic",
+            "Noto Sans Arabic",
+            "DejaVu Sans",
+        ),
+    ),
+    (
+        "Hebrew",
+        ("Arial", "Times New Roman", "Segoe UI", "Arial Hebrew", "Noto Sans Hebrew", "DejaVu Sans"),
+    ),
+    (
+        "SimplifiedChinese",
+        (
+            "Microsoft YaHei",
+            "SimSun",
+            "PingFang SC",
+            "Songti SC",
+            "Noto Sans CJK SC",
+            "Noto Serif CJK SC",
+            "WenQuanYi Zen Hei",
+        ),
+    ),
+    ("Japanese", ("Yu Gothic", "MS Gothic", "Hiragino Sans", "Noto Sans CJK JP")),
+    ("Korean", ("Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR")),
+    ("Thai", ("Tahoma", "Leelawadee UI", "Thonburi", "Noto Sans Thai")),
+)
+# Faces with the dingbats and geometric shapes that Symbol/Wingdings bullets map to.
+_SYMBOL_FALLBACKS: tuple[str, ...] = (
+    "Segoe UI Symbol",
+    "Apple Symbols",
+    "Noto Sans Symbols2",
+    "Noto Sans Symbols",
+    "DejaVu Sans",
+    "Symbola",
+    "Arial Unicode MS",
+)
+# Symbol-encoded faces have the Symbol writing system but no real Unicode glyphs.
+_SYMBOL_ENCODED = ("symbol", "wingdings", "webdings", "marlett", "ms outlook", "bookshelf")
+
+_glyph_fallbacks: tuple[str, ...] | None = None
+
+
+def glyph_fallback_families() -> tuple[str, ...]:
+    """Installed families to fall back to, one per script plus symbol faces, in order.
+
+    Empty until a QGuiApplication exists. The result is cached for the process.
+    """
+    global _glyph_fallbacks
+    if _glyph_fallbacks is not None:
+        return _glyph_fallbacks
+    if QGuiApplication.instance() is None:
+        return ()
+    register_bundled_fonts()
+    try:
+        all_families = set(QFontDatabase.families())
+    except Exception:
+        logger.exception("Could not list font families for glyph fallback")
+        return ()
+    out: list[str] = []
+
+    def _usable(fam: str) -> bool:
+        low = fam.lower()
+        return not QFontDatabase.isPrivateFamily(fam) and not any(k in low for k in _SYMBOL_ENCODED)
+
+    for ws_name, prefs in _SCRIPT_FALLBACK_PREFS:
+        ws = getattr(QFontDatabase.WritingSystem, ws_name, None)
+        if ws is None:
+            continue
+        supporting = set(QFontDatabase.families(ws))
+        pick = next((f for f in prefs if f in supporting and _usable(f)), None)
+        if pick is None:
+            pick = next((f for f in sorted(supporting, key=str.casefold) if _usable(f)), None)
+        if pick and pick not in out:
+            out.append(pick)
+    for fam in _SYMBOL_FALLBACKS:
+        if fam in all_families and fam not in out:
+            out.append(fam)
+    _glyph_fallbacks = tuple(out)
+    return _glyph_fallbacks
+
+
+def with_glyph_fallbacks(font: QFont) -> QFont:
+    """Give ``font`` the per-script fallback faces after its own families (in place)."""
+    own = list(font.families()) or [font.family()]
+    extra = [f for f in glyph_fallback_families() if f not in own]
+    if extra:
+        font.setFamilies([*own, *extra])
+    return font
+
+
+# Words in a family name that tell its design apart when the face itself isn't installed.
+_MONO_NAME_HINTS = (
+    "mono",
+    "courier",
+    "consolas",
+    "menlo",
+    "monaco",
+    "typewriter",
+    "console",
+    "code",
+    "fixed",
+)
+_SERIF_NAME_HINTS = (
+    "times",
+    "cambria",
+    "georgia",
+    "garamond",
+    "antiqua",
+    "palatino",
+    "baskerville",
+    "bodoni",
+    "caslon",
+    "century",
+    "minion",
+    "constantia",
+    "rockwell",
+    "song",
+    "mincho",
+    "batang",
+    "宋",
+    "明",
+)
+# Installed stand-ins per design, metric-compatible Office clones first.
+_DESIGN_FALLBACKS: dict[str, tuple[str, ...]] = {
+    "mono": (
+        "Courier New",
+        "Liberation Mono",
+        "Cousine",
+        "DejaVu Sans Mono",
+        "Menlo",
+        "Consolas",
+        "Courier",
+    ),
+    "serif": (
+        "Times New Roman",
+        "Tinos",
+        "Liberation Serif",
+        "Caladea",
+        "DejaVu Serif",
+        "Times",
+    ),
+    "sans": (
+        "Calibri",
+        "Carlito",
+        "Arial",
+        "Liberation Sans",
+        "Arimo",
+        "Helvetica",
+        "Segoe UI",
+        "DejaVu Sans",
+    ),
+}
+
+_TEXT_FAMILIES_CACHE: dict[str, tuple[str, ...]] = {}
+
+
+def font_design(family: str) -> str:
+    """Guess whether ``family`` is a "mono", "serif" or "sans" design from its name.
+
+    Office's theme and UI faces (Calibri, Segoe, Poppins, ...) are sans, so an unknown
+    name is taken as sans rather than the serif a bare platform fallback tends to give.
+    """
+    low = (family or "").casefold()
+    if "sans" in low:
+        return "mono" if "mono" in low else "sans"
+    if any(h in low for h in _MONO_NAME_HINTS):
+        return "mono"
+    if "serif" in low or any(h in low for h in _SERIF_NAME_HINTS):
+        return "serif"
+    return "sans"
+
+
+def text_font_families(family: str) -> list[str]:
+    """``family`` followed by installed stand-ins of the same design and script fallbacks.
+
+    Used as a text format's family list so a face that isn't installed falls back to a
+    face of the same kind (Courier New to a monospace face, Calibri to Carlito) instead of
+    the platform default, and characters it lacks still find a face with the script.
+    """
+    cached = _TEXT_FAMILIES_CACHE.get(family)
+    if cached is not None:
+        return list(cached)
+    out = [family] if family else []
+    has_app = QGuiApplication.instance() is not None
+    if has_app and family:
+        available = set(scan_system_fonts()) | _BUNDLED_FAMILIES
+        candidates = [*SUBSTITUTES.get(family, ()), *_DESIGN_FALLBACKS[font_design(family)]]
+        if family not in available:
+            lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.casefold())
+            if lower_match:
+                candidates.insert(0, lower_match)
+        for cand in candidates:
+            if cand in available and cand not in out:
+                out.append(cand)
+                break
+    for fam in glyph_fallback_families():
+        if fam not in out:
+            out.append(fam)
+    if has_app:
+        _TEXT_FAMILIES_CACHE[family] = tuple(out)
+    return out
+
+
+def font_style_hint(family: str) -> QFont.StyleHint:
+    """The QFont style hint matching ``family``'s design (see :func:`font_design`)."""
+    design = font_design(family)
+    if design == "mono":
+        return QFont.StyleHint.TypeWriter
+    if design == "serif":
+        return QFont.StyleHint.Serif
+    return QFont.StyleHint.SansSerif

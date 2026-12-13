@@ -170,6 +170,8 @@ class TextRun:
     link: str | None = None
     baseline: int = 0
     shadow: bool = False
+    # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
+    shadow_fx: Any = dataclasses.field(default=None, compare=False)
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
     math: Any = dataclasses.field(default=None, repr=False, compare=False)
 
@@ -199,6 +201,8 @@ class TextRun:
             d["base"] = self.baseline
         if self.shadow:
             d["shd"] = True
+            if self.shadow_fx is not None:
+                d["shdFx"] = self.shadow_fx.to_dict()
         return d
 
     @classmethod
@@ -219,7 +223,16 @@ class TextRun:
             link=data.get("link"),
             baseline=int(data.get("base", 0)),
             shadow=bool(data.get("shd", data.get("shadow", False))),
+            shadow_fx=_shadow_from_dict(data.get("shdFx")),
         )
+
+
+def _shadow_from_dict(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return None
+    from atboffice.modules.presentation.models.shape import Shadow
+
+    return Shadow.from_dict(data)
 
 
 Run = TextRun

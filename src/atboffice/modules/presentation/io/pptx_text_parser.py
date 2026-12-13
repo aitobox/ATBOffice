@@ -1027,6 +1027,7 @@ class PptxTextParserMixin:
         link: str | None = None
         baseline = 0
         shadow = False
+        shadow_fx = None
 
         if r_pr is not None:
             sz_val = _get_attr(r_pr, "sz")
@@ -1070,6 +1071,7 @@ class PptxTextParserMixin:
             eff_lst = _get_child(r_pr, "effectLst")
             if eff_lst is not None and _get_child(eff_lst, "outerShdw") is not None:
                 shadow = True
+                shadow_fx = self._parse_shadow(r_pr)  # type: ignore[attr-defined]
 
             hlink_elem = _get_child(r_pr, "hlinkClick")
             if hlink_elem is not None:
@@ -1105,4 +1107,5 @@ class PptxTextParserMixin:
             link=link,
             baseline=baseline,
             shadow=shadow,
+            shadow_fx=shadow_fx,
         )

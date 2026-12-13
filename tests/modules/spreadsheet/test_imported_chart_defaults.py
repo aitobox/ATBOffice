@@ -11,6 +11,7 @@ import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.chart.io import parse_chart_xml
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.painter import ChartPainter
@@ -117,7 +118,7 @@ class TestAutomaticTitle:
 
     def test_empty_title_with_several_series_uses_office_placeholder(self) -> None:
         xml = _xml("<c:title/>", series=ONE_SERIES * 2)
-        assert _worksheet_chart(xml).title == "Chart Title"
+        assert _worksheet_chart(xml).title == safe_tr("图表标题")
 
     def test_missing_title_uses_the_single_series_name(self) -> None:
         assert _worksheet_chart(_xml()).title == "Demo"

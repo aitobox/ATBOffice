@@ -514,7 +514,11 @@ class SheetDataModel:
         self.auto_filter: Any | None = None
         self.tables: list[Table] = []
         self.pivot_reports: list[Any] = []
+        # Layout of PivotTables read from a workbook (models.pivot_view.PivotView)
+        self.pivot_views: list[Any] = []
         self.drawings: list[Any] = []
+        # Form controls read from the file's VML / ActiveX parts, shown but not edited
+        self.form_controls: list[Any] = []
         self.conditional_formats: list[Any] = []
         self.data_validations: list[Any] = []
         self.comments: dict[tuple[int, int], CellComment] = {}

@@ -189,15 +189,26 @@ class Shadow:
     alpha: float = 0.28
     color: str = "#000000"
     angle: float = 90.0
+    # Horizontal/vertical scale (1.0 = 100%) and the point it is taken about (a:outerShdw algn).
+    sx: float = 1.0
+    sy: float = 1.0
+    algn: str = "b"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "blur": self.blur,
             "dist": self.dist,
             "a": self.alpha,
             "c": self.color,
             "ang": self.angle,
         }
+        if self.sx != 1.0:
+            d["sx"] = self.sx
+        if self.sy != 1.0:
+            d["sy"] = self.sy
+        if self.algn != "b":
+            d["algn"] = self.algn
+        return d
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> Shadow | None:
@@ -209,6 +220,9 @@ class Shadow:
             alpha=float(data.get("a", 0.28)),
             color=data.get("c", "#000000"),
             angle=float(data.get("ang", 90.0)),
+            sx=float(data.get("sx", 1.0)),
+            sy=float(data.get("sy", 1.0)),
+            algn=str(data.get("algn", "b")),
         )
 
 

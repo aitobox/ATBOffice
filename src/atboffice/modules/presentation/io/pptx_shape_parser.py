@@ -1636,7 +1636,18 @@ class PptxShapeParserMixin:
         clr, alpha = self._extract_color_detail(outer_shdw)
         if not clr:
             clr = self._extract_color(outer_shdw) or "#000000"
-        return Shadow(blur=blur, dist=dist, alpha=alpha if clr else 0.28, color=clr, angle=angle)
+        sx = safe_float(_get_attr(outer_shdw, "sx"), 100000.0) / 100000.0
+        sy = safe_float(_get_attr(outer_shdw, "sy"), 100000.0) / 100000.0
+        return Shadow(
+            blur=blur,
+            dist=dist,
+            alpha=alpha if clr else 0.28,
+            color=clr,
+            angle=angle,
+            sx=sx,
+            sy=sy,
+            algn=_get_attr(outer_shdw, "algn") or "b",
+        )
 
     def _parse_glow(self, sp_pr: ET.Element | None) -> dict[str, Any] | None:
         """Parse <a:effectLst>/<a:glow>."""

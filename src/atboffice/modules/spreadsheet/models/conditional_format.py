@@ -418,10 +418,12 @@ def _rule_matches(
         # Formula-based rules: the formula is written for the anchor cell and
         # its relative references move with the evaluated cell.
         formula = rule.formula[0] if rule.formula else None
-        if rule_type in _TEXT_RULE_TYPES and (formula is None or not can_parse(formula)):
-            if rule.text is None:
-                return False
+        if rule_type in _TEXT_RULE_TYPES and rule.text is not None:
+            # Excel matches a text rule on its own text against the cell, whatever
+            # cell the saved formula happens to point at.
             return _text_match(rule_type, rule.text, val)
+        if rule_type in _TEXT_RULE_TYPES and (formula is None or not can_parse(formula)):
+            return False
         if formula is None:
             return False
         return truthy(eval_at(sheet, formula, _anchor(ranges), r, c))

@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.layout.portions import (
     AUTO_SPACING_PT,
@@ -327,7 +328,7 @@ def test_chart_series_use_theme_accents_and_auto_title() -> None:
     accents = ["#5B9BD5", "#ED7D31", "#A5A5A5", "#FFC000", "#4472C4", "#70AD47"]
     chart = parse_chart_xml(xml, theme_accents=accents, auto_title=True)
     assert [s.color for s in chart.series] == accents[:3]
-    assert chart.title == "Chart Title"
+    assert chart.title == safe_tr("图表标题")
 
 
 def test_chart_without_theme_keeps_previous_behaviour() -> None:
