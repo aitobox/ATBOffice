@@ -15959,6 +15959,11 @@
       "src/atboffice/ui/shell/quire_window.py:2390"
     ]
   },
+  "Drag on the sheet to draw the object": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_objects.py"
+    ]
+  },
   "Drag over the cells to draw a border around": {
     "where": [
       "src/atboffice/ui/shell/ledger_menus.py"
@@ -26835,6 +26840,11 @@
   "Open File…": {
     "where": [
       "index.html:237"
+    ]
+  },
+  "Open Hyperlink": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_cell_commands.py"
     ]
   },
   "Open Source &Licenses and Acknowledgments...": {
@@ -40089,6 +40099,11 @@
   "This link goes to:": {
     "where": [
       "common/ui.js:495"
+    ]
+  },
+  "This link points to a local file or an unusual address:\n{0}\n\nOpen it anyway?": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_cell_commands.py"
     ]
   },
   "This modification is not allowed because the selection is locked.": {

@@ -701,10 +701,28 @@ class GridCellCommandsMixin:
         if target.startswith("#") and not location:
             target, location = "", target[1:]
         if target:
+            if not self._safe_link_target(target):
+                answer = QMessageBox.question(
+                    self,
+                    safe_tr("打开超链接"),
+                    safe_tr("此链接指向本机文件或不常见的地址：\n{0}\n\n确实要打开吗？").format(
+                        target
+                    ),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return False
             return open_url(target)
         if location:
             return self.go_to_location(location)
         return False
+
+    @staticmethod
+    def _safe_link_target(target: str) -> bool:
+        """Web and mail links open directly; local files and other schemes ask first (L36)."""
+        low = target.strip().lower()
+        return low.startswith(("http://", "https://", "mailto:"))
 
     def go_to_location(self, location: str) -> bool:
         """Select a ``Sheet!A1`` / ``'My Sheet'!B2:C4`` / defined-name location."""
@@ -736,23 +754,90 @@ class GridCellCommandsMixin:
         self.viewport().update()
         return True
 
+    def hyperlink_color(self) -> str:
+        """The theme's hyperlink colour (Hyperlink cell style)."""
+        wb = self._resolve_workbook()
+        colors = getattr(wb, "theme_colors", None) or []
+        return str(colors[10]) if len(colors) > 10 else "#0000FF"
+
+    @_undoable("hyperlink")
+    def apply_hyperlink(self, data: dict[str, Any]) -> int:
+        """Link every selected cell (one undo step) and give it the Hyperlink style.
+
+        ``data`` holds ``target`` / ``location`` / ``tooltip`` and an optional
+        ``display`` text for cells that are empty or for a single cell.
+        """
+        pr = self.selection.primary_range
+        if (pr.max_r - pr.min_r + 1) * (pr.max_c - pr.min_c + 1) > 10_000:
+            return 0
+        color = self.hyperlink_color()
+        single = (pr.min_r, pr.min_c) == (pr.max_r, pr.max_c)
+        keep = [
+            lk
+            for lk in getattr(self.model, "links", [])
+            if not (isinstance(lk, dict) and self._link_in(lk, pr))
+        ]
+        count = 0
+        for r in range(pr.min_r, pr.max_r + 1):
+            for c in range(pr.min_c, pr.max_c + 1):
+                cell = self.model.ensure_cell(r, c)
+                display = data.get("display")
+                if display and (single or cell.value in (None, "")):
+                    cell.value = display
+                styled = cell.fg_color in (None, color)
+                if styled:
+                    cell.fg_color = color
+                    cell.underline = True
+                keep.append(
+                    {
+                        "r": r,
+                        "c": c,
+                        "ref": cell_name(r, c),
+                        "target": data.get("target", ""),
+                        "location": data.get("location", ""),
+                        "display": display or "",
+                        "tooltip": data.get("tooltip", ""),
+                        "styled": styled,
+                    }
+                )
+                count += 1
+        self.model.links = keep
+        self.mark_dirty()
+        self.viewport().update()
+        return count
+
+    @staticmethod
+    def _link_in(link: dict[str, Any], rg: Any) -> bool:
+        from atboffice.modules.spreadsheet.calc.references import parse_cell
+
+        if link.get("r") is not None and link.get("c") is not None:
+            r, c = int(link["r"]), int(link["c"])
+        else:
+            ref = parse_cell(str(link.get("ref") or "").split(":")[0].replace("$", ""))
+            if ref is None:
+                return False
+            r, c = ref["r"], ref["c"]
+        return rg.min_r <= r <= rg.max_r and rg.min_c <= c <= rg.max_c
+
     @_undoable("hyperlink")
     def remove_hyperlink(self, r: int, c: int) -> None:
-        """Remove hyperlink from cell (r, c)."""
-        links = getattr(self.model, "links", [])
+        """Remove the hyperlink of (r, c), or of every selected cell when (r, c) is in it.
 
-        cname = cell_name(r, c)
+        The Hyperlink style goes too, unless the person recoloured the cell since.
+        """
+        pr = self.selection.primary_range
+        rg = pr if pr.contains(r, c) else SelectionRange(r, c, r, c)
+        color = self.hyperlink_color()
+        links = getattr(self.model, "links", [])
+        removed = [lk for lk in links if isinstance(lk, dict) and self._link_in(lk, rg)]
         self.model.links = [
-            link_item
-            for link_item in links
-            if not (
-                isinstance(link_item, dict)
-                and (
-                    link_item.get("ref") == cname
-                    or (link_item.get("r") == r and link_item.get("c") == c)
-                )
-            )
+            lk for lk in links if not (isinstance(lk, dict) and self._link_in(lk, rg))
         ]
+        for lk in removed:
+            cell = self.model.get_cell(int(lk.get("r", r)), int(lk.get("c", c)))
+            if cell is not None and cell.fg_color in (color, "#0000FF"):
+                cell.fg_color = None
+                cell.underline = False
         self.viewport().update()
 
     def open_format_object_dialog(self, obj: Any) -> None:

@@ -138,6 +138,25 @@ class LedgerMenus:
         self.grid.structural_edit("print_area", mutate, cells=False)
         self.w.set_modified(True)
 
+    # -- Text boxes (issue 607, L35) ---------------------------------------------
+    def _text_object(self) -> Any:
+        layer = self.w.spreadsheet_view.object_layer
+        obj = getattr(layer, "selected_object", None)
+        return obj if obj is not None and obj.kind in layer.TEXT_KINDS else None
+
+    def format_text_or_cells(self, attr: str, value: Any, cells: Callable[[], Any]) -> Any:
+        """B / I / alignment format the selected text box, else the selected cells."""
+        obj = self._text_object()
+        if obj is None:
+            return cells()
+        new = (not getattr(obj, attr)) if value is None else value
+
+        def mutate() -> None:
+            setattr(obj, attr, new)
+
+        self.w._record_drawing_edit("设置文字格式", mutate)
+        return True
+
     # -- Borders toolbar --------------------------------------------------------
     def set_border_style(self, style: str) -> None:
         self.w.last_border_style = style
@@ -281,6 +300,21 @@ def install_ledger_menus(window: LedgerWindow) -> LedgerMenus:
         "drawBorder": lambda: window.set_border_pen("draw"),
         "eraseBorder": lambda: window.set_border_pen("erase"),
     }
+    handlers.update(
+        {
+            "bold": lambda: lm.format_text_or_cells("text_bold", None, window._toggle_bold),
+            "italic": lambda: lm.format_text_or_cells("text_italic", None, window._toggle_italic),
+            "alignLeft": lambda: lm.format_text_or_cells(
+                "text_align", "left", lambda: window.set_horizontal_alignment("left")
+            ),
+            "alignCenter": lambda: lm.format_text_or_cells(
+                "text_align", "center", lambda: window.set_horizontal_alignment("center")
+            ),
+            "alignRight": lambda: lm.format_text_or_cells(
+                "text_align", "right", lambda: window.set_horizontal_alignment("right")
+            ),
+        }
+    )
     for aid, style in BORDER_STYLES.items():
         handlers[aid] = lambda s=style: lm.set_border_style(s)
 

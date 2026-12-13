@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
@@ -28,6 +30,11 @@ from atboffice.modules.presentation.chart.renderers import (
     get_series_color,
     resolve_color,
     wrap_text,
+)
+from atboffice.modules.presentation.chart.renderers.extra_kinds import (
+    draw_combo_lines,
+    draw_stock,
+    draw_surface,
 )
 from atboffice.modules.presentation.chart.renderers.three_d import (
     depth_grid_segments,
@@ -162,6 +169,15 @@ class ChartPainter:
             )
         elif kind in ("scatter", "bubble"):
             plot_rect = cls._draw_xy_axes_and_grid(painter, chart, plot_area)
+        elif kind in ("stock", "combo"):
+            # Combo: the axes and columns use the primary series; lines get their own scale.
+            primary = dataclasses.replace(
+                chart, kind="col", series=[s for s in chart.series if not s.secondary]
+            )
+            plot_area = plot_area.adjusted(0, 0, -40 if kind == "combo" else 0, 0)
+            plot_rect, dep = cls._draw_cartesian_axes_and_grid(
+                painter, primary if kind == "combo" else chart, plot_area, is_bar=False
+            )
         else:
             plot_rect = plot_area
 
@@ -180,6 +196,13 @@ class ChartPainter:
             draw_scatter_bubble(painter, chart, plot_rect)
         elif kind in ("radar", "radarFilled", "radarMarkers"):
             draw_radar(painter, chart, plot_rect)
+        elif kind == "stock":
+            draw_stock(painter, chart, plot_rect)
+        elif kind == "surface":
+            draw_surface(painter, chart, plot_rect)
+        elif kind == "combo":
+            draw_columns(painter, primary, plot_rect, dep)
+            draw_combo_lines(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
 

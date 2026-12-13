@@ -35,6 +35,10 @@ from PySide6.QtWidgets import QFrame, QMenu, QPlainTextEdit, QWidget
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.views.object_interaction import (
+    ObjectInteractionMixin,
+    rotated_contains,
+)
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
     fill_brush,
@@ -159,6 +163,10 @@ class FloatingObject:
     flip_v: bool = False
     lock_aspect: bool = False
     rotation: float = 0.0  # degrees clockwise about the centre
+    # Text box / shape text formatting (bold, italic, "left" | "center" | "right")
+    text_bold: bool = False
+    text_italic: bool = False
+    text_align: str = "left"
     # Group shapes: children are laid out in fractions of the parent frame.
     children: list[FloatingObject] = field(default_factory=list)
     group_frac: tuple[float, float, float, float] | None = None
@@ -242,6 +250,12 @@ class FloatingObject:
                 d[key] = True
         if self.rotation:
             d["rotation"] = self.rotation
+        if self.text_bold:
+            d["text_bold"] = True
+        if self.text_italic:
+            d["text_italic"] = True
+        if self.text_align != "left":
+            d["text_align"] = self.text_align
         if self.children:
             d["children"] = [c.to_dict() for c in self.children]
         if self.group_frac is not None:
@@ -313,6 +327,9 @@ class FloatingObject:
             glow=dict(data["glow"]) if data.get("glow") else None,
             flip_h=bool(data.get("flip_h", False)),
             rotation=float(data.get("rotation", 0.0) or 0.0),
+            text_bold=bool(data.get("text_bold", False)),
+            text_italic=bool(data.get("text_italic", False)),
+            text_align=str(data.get("text_align", "left")),
             flip_v=bool(data.get("flip_v", False)),
             lock_aspect=bool(data.get("lock_aspect", False)),
             children=[cls.from_dict(c) for c in data.get("children") or []],
@@ -491,11 +508,12 @@ class _ObjectTextEditor(QPlainTextEdit):
         self._finish(True)
 
 
-class SpreadsheetObjectLayer(QWidget):
+class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
     """Transparent interactive canvas overlay rendering and managing floating objects."""
 
     object_selected = Signal(object)
     object_modified = Signal(object)
+    insert_drawn = Signal(str, str, QRect)
 
     HANDLE_SIZE: int = 8
     HANDLE_HALF: int = 4
@@ -512,6 +530,8 @@ class SpreadsheetObjectLayer(QWidget):
             self.internal_objects = model.drawings
 
         self.selected_object: FloatingObject | None = None
+        self.extra_selected: list[FloatingObject] = []
+        self._insert_end: QPoint | None = None
         self._clipboard_object: FloatingObject | None = None
 
         # Coordinate mapper properties
@@ -697,7 +717,7 @@ class SpreadsheetObjectLayer(QWidget):
         # 2. Test object bodies in reverse Z-order (topmost painted object first)
         for obj in reversed(self.objects):
             rect = self.get_object_rect(obj)
-            if rect.contains(pt):
+            if rotated_contains(rect, obj.rotation, pt.x(), pt.y()):
                 return obj, HandleType.BODY
 
         return None, HandleType.NONE
@@ -841,15 +861,18 @@ class SpreadsheetObjectLayer(QWidget):
             win.set_modified(True)
 
     def delete_selected(self) -> bool:
-        """Delete currently selected object."""
-        if self.selected_object is not None:
-            before = copy.deepcopy(getattr(self.model, "drawings", []))
-            target = self.selected_object
+        """Delete every selected object (one undo step)."""
+        targets = self.selected_objects
+        if not targets:
+            return False
+        before = copy.deepcopy(getattr(self.model, "drawings", []))
+        for target in targets:
             self.remove_object(target)
-            self._record_layer_snapshot(before, "删除对象")
+        self.extra_selected = []
+        self._record_layer_snapshot(before, "删除对象")
+        for target in targets:
             self.object_modified.emit(target)
-            return True
-        return False
+        return True
 
     # Painting
     @guard_qt_event("spreadsheet_object_layer", "paint")
@@ -880,9 +903,12 @@ class SpreadsheetObjectLayer(QWidget):
                     self._paint_object(painter, obj, rect)
 
             # Draw selection adornments if an object is selected
-            if self.selected_object is not None:
-                sel_rect = self.get_object_rect(self.selected_object)
-                self._paint_selection(painter, sel_rect)
+            for sel in self.selected_objects:
+                self._paint_selection(painter, self.get_object_rect(sel))
+            if self._insert_start is not None and self._insert_end is not None:
+                painter.setPen(QPen(QColor(33, 115, 70), 1.0, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(QRect(self._insert_start, self._insert_end).normalized())
         finally:
             painter.end()
 
@@ -953,15 +979,17 @@ class SpreadsheetObjectLayer(QWidget):
             text_col = QColor(obj.text_color)
             painter.setPen(QPen(text_col))
             font = QFont(obj.font_family, max(6, obj.font_size))
+            font.setBold(obj.text_bold)
+            font.setItalic(obj.text_italic)
             painter.setFont(font)
 
             pad = 4
             text_rect = rect.adjusted(pad, pad, -pad, -pad)
-            flags = (
-                int(Qt.AlignmentFlag.AlignLeft)
-                | int(Qt.AlignmentFlag.AlignTop)
-                | int(Qt.TextFlag.TextWordWrap)
-            )
+            h_align = {
+                "center": Qt.AlignmentFlag.AlignHCenter,
+                "right": Qt.AlignmentFlag.AlignRight,
+            }.get(obj.text_align, Qt.AlignmentFlag.AlignLeft)
+            flags = int(h_align) | int(Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap)
             painter.drawText(text_rect, flags, obj.text)
 
     def _paint_selection(self, painter: QPainter, rect: QRect) -> None:
@@ -992,10 +1020,21 @@ class SpreadsheetObjectLayer(QWidget):
     @guard_qt_event("spreadsheet_object_layer", "mouse_press")
     def mousePressEvent(self, event: QMouseEvent) -> None:
         pos = self._grid_pos(event.pos())
+        if event.button() == Qt.MouseButton.LeftButton and self.pending_insert is not None:
+            self.begin_insert_drag(pos)
+            self._insert_end = QPoint(pos)
+            event.accept()
+            return
         if event.button() == Qt.MouseButton.LeftButton:
             hit_obj, handle = self.hit_test(pos.x(), pos.y())
+            multi = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier
+            if hit_obj is not None and event.modifiers() & multi:
+                self.add_to_selection(hit_obj)
+                event.accept()
+                return
             if hit_obj is not None:
-                self.select_object(hit_obj)
+                if hit_obj not in self.selected_objects:
+                    self.select_object(hit_obj)
                 self._drag_mode = handle
                 self._drag_start_pos = pos
                 self._drag_start_rect = self.get_object_rect(hit_obj)
@@ -1024,6 +1063,11 @@ class SpreadsheetObjectLayer(QWidget):
 
     @guard_qt_event("spreadsheet_object_layer", "mouse_move")
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._insert_start is not None:
+            self._insert_end = self._grid_pos(event.pos())
+            self.update()
+            event.accept()
+            return
         pos = self._grid_pos(event.pos())
 
         # If currently in a drag operation
@@ -1121,6 +1165,12 @@ class SpreadsheetObjectLayer(QWidget):
 
     @guard_qt_event("spreadsheet_object_layer", "mouse_release")
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._insert_start is not None:
+            self.finish_insert_drag(self._grid_pos(event.pos()))
+            self._insert_end = None
+            self.update()
+            event.accept()
+            return
         if self._drag_mode != HandleType.NONE:
             before = self._drag_start_snapshot
             self._drag_mode = HandleType.NONE
@@ -1154,6 +1204,20 @@ class SpreadsheetObjectLayer(QWidget):
 
     @guard_qt_event("spreadsheet_object_layer", "key_press")
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        arrows = {
+            Qt.Key.Key_Left: (-1, 0),
+            Qt.Key.Key_Right: (1, 0),
+            Qt.Key.Key_Up: (0, -1),
+            Qt.Key.Key_Down: (0, 1),
+        }
+        if self.selected_object is not None and event.key() in arrows:
+            self.nudge_selected(*arrows[event.key()])
+            event.accept()
+            return
+        if self.pending_insert is not None and event.key() == Qt.Key.Key_Escape:
+            self.pending_insert = None
+            event.accept()
+            return
         if self.selected_object is not None:
             if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
                 if self.delete_selected():
@@ -1251,8 +1315,7 @@ class SpreadsheetObjectLayer(QWidget):
             return
 
         if action == act_cut:
-            self.copy_selected()
-            self.delete_selected()
+            self.run_context_command("cut")
         elif action == act_copy:
             self.copy_selected()
         elif action == act_delete:

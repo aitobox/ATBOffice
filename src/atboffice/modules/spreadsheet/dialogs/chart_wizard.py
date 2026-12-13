@@ -128,6 +128,57 @@ CHART_TYPES = [
             ("radar_filled", "填充雷达图", "用颜色填充雷达图所覆盖的区域。"),
         ],
     },
+    {
+        "id": "surface",
+        "name": "曲面图",
+        "name_en": "Surface",
+        "desc": "曲面图在连续曲面上显示数值的变化趋势。",
+        "subtypes": [("contour", "曲面图(俯视框架)", "以颜色区域显示数值所在的范围。")],
+    },
+    {
+        "id": "bubble",
+        "name": "气泡图",
+        "name_en": "Bubble",
+        "desc": "气泡图比较成组的三个数值。",
+        "subtypes": [("bubble", "气泡图", "以气泡大小表示第三个数值。")],
+    },
+    {
+        "id": "stock",
+        "name": "股价图",
+        "name_en": "Stock",
+        "desc": "股价图显示股票的最高价、最低价和收盘价。",
+        "subtypes": [("hlc", "盘高-盘低-收盘图", "依次需要最高价、最低价和收盘价三个系列。")],
+    },
+    {
+        "id": "cylinder",
+        "name": "圆柱图",
+        "name_en": "Cylinder",
+        "desc": "用圆柱形的柱子显示数据。",
+        "subtypes": [("cylinder_col", "柱形圆柱图", "比较各项目的值。")],
+    },
+    {
+        "id": "cone",
+        "name": "圆锥图",
+        "name_en": "Cone",
+        "desc": "用圆锥形的柱子显示数据。",
+        "subtypes": [("cone_col", "柱形圆锥图", "比较各项目的值。")],
+    },
+    {
+        "id": "pyramid",
+        "name": "棱锥图",
+        "name_en": "Pyramid",
+        "desc": "用棱锥形的柱子显示数据。",
+        "subtypes": [("pyramid_col", "柱形棱锥图", "比较各项目的值。")],
+    },
+    {
+        "id": "combo",
+        "name": "组合图",
+        "name_en": "Combination",
+        "desc": "柱形图与折线图组合，最后一个系列绘制在次坐标轴上。",
+        "subtypes": [
+            ("col_line_secondary", "柱形-折线图(次坐标轴)", "最后一个系列使用次坐标轴的折线。")
+        ],
+    },
 ]
 
 

@@ -62,6 +62,7 @@ class SeriesData:
     smooth: bool = False
     overlay: bool = False
     expl: float = 0.0
+    secondary: bool = False  # drawn as a line on the secondary axis (combo charts)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -88,6 +89,8 @@ class SeriesData:
             d["overlay"] = True
         if self.expl:
             d["expl"] = self.expl
+        if self.secondary:
+            d["secondary"] = True
         return d
 
     @classmethod
@@ -105,6 +108,7 @@ class SeriesData:
             smooth=bool(data.get("smooth", False)),
             overlay=bool(data.get("overlay", False)),
             expl=float(data.get("expl", 0.0)),
+            secondary=bool(data.get("secondary", False)),
         )
 
 
@@ -134,6 +138,8 @@ class ChartData:
     # Data table under the plot area (Chart Options > Data Table)
     data_table: bool = False
     data_table_keys: bool = False  # colour keys before the series names
+    # Column shape of the cone / cylinder / pyramid chart types ("box" otherwise)
+    bar_shape: str = "box"
 
     @classmethod
     def create_sample(cls, kind: str = "col") -> ChartData:
@@ -191,6 +197,8 @@ class ChartData:
             d["dataTable"] = True
         if self.data_table_keys:
             d["dataTableKeys"] = True
+        if self.bar_shape != "box":
+            d["barShape"] = self.bar_shape
         return d
 
     @classmethod
@@ -219,4 +227,5 @@ class ChartData:
             lbl_kind=str(data.get("lblKind", "") or ""),
             data_table=bool(data.get("dataTable", False)),
             data_table_keys=bool(data.get("dataTableKeys", False)),
+            bar_shape=str(data.get("barShape", "box")),
         )

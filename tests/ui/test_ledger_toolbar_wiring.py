@@ -232,11 +232,13 @@ def test_drawing_toolbar_and_floating_objects(qtbot) -> None:
 
     # Insert textbox
     win.action_registry.trigger_action("insertTextBox")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert any(o.kind == "textbox" for o in objs)
 
     # Insert shape
     win.action_registry.trigger_action("insertShape")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert any(o.kind == "rect" for o in objs)
 
@@ -535,7 +537,9 @@ def test_drawing_z_order_actions(qtbot) -> None:
 
     # Insert two shapes
     win.action_registry.trigger_action("insertTextBox")
+    _click_to_draw(win)
     win.action_registry.trigger_action("insertShape")
+    _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert len(objs) >= 2
 
@@ -1009,3 +1013,12 @@ def test_hyperlink_and_format_object_dialog_seven_languages(qtbot) -> None:
         assert dlg_fo.tab_widget.tabText(0) != ""
 
     load_locale("zh-CN")
+
+
+def _click_to_draw(win) -> None:
+    """Finish a drag-to-draw insertion with a click (default size)."""
+    from PySide6.QtCore import QPoint
+
+    layer = win.spreadsheet_view.object_layer
+    layer.begin_insert_drag(QPoint(120, 120))
+    layer.finish_insert_drag(QPoint(120, 120))

@@ -59,6 +59,7 @@ if TYPE_CHECKING:
 from atboffice.modules.spreadsheet.views.grid_cell_commands import GridCellCommandsMixin
 from atboffice.modules.spreadsheet.views.grid_clipboard import GridClipboardMixin
 from atboffice.modules.spreadsheet.views.grid_data_commands import GridDataMixin
+from atboffice.modules.spreadsheet.views.grid_drop import GridDropMixin
 from atboffice.modules.spreadsheet.views.grid_menus import GridMenuMixin
 from atboffice.modules.spreadsheet.views.grid_mouse import GridMouseMixin
 from atboffice.modules.spreadsheet.views.grid_navigation import GridNavigationMixin
@@ -86,6 +87,7 @@ class GridViewport(
     GridDataMixin,
     GridCellCommandsMixin,
     GridNavigationMixin,
+    GridDropMixin,
     QAbstractScrollArea,
 ):
     """High-performance virtualized 2D grid viewport for ATBOffice Ledger.
@@ -170,6 +172,9 @@ class GridViewport(
         self._move_ctrl_pressed: bool = False
         # Undo / redo history of the whole workbook; entries remember their sheet.
         self.history = UndoService(self)
+        # Files, text and images can be dropped on the grid (issue 607, L30).
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
         self._edit_depth = 0
         self._dv_dropdown_rect: QRect | None = None
         self._format_painter_window: Any | None = None
