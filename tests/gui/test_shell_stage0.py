@@ -10,12 +10,15 @@ from typing import Any
 
 import pytest
 from PySide6.QtGui import QAction, QShortcut
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from atboffice.core.i18n import load_locale
+from atboffice.ui.dialogs.about_dialog import AboutDialog
+from atboffice.ui.shell.base_window import BaseOfficeWindow
 from atboffice.ui.shell.lectern_window import LecternWindow
 from atboffice.ui.shell.ledger_window import LedgerWindow
 from atboffice.ui.shell.quire_window import QuireWindow
+from atboffice.ui.shell.start_center import StartCenterWindow
 
 EDITORS = [QuireWindow, LedgerWindow, LecternWindow]
 
@@ -134,3 +137,35 @@ def test_quire_drawing_context_pane_commands_exist(qtbot) -> None:
         action = win.action_registry.get_action(aid)
         assert action is not None and win.action_registry.get_spec(aid).handler is not None
     win.set_modified(False)
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [BaseOfficeWindow, StartCenterWindow, QuireWindow, LedgerWindow, LecternWindow],
+)
+def test_help_about_opens_about_dialog(qtbot, monkeypatch, cls) -> None:
+    opened: list[AboutDialog] = []
+
+    def fake_exec(self: AboutDialog) -> int:
+        opened.append(self)
+        return 0
+
+    def fail_qmessagebox_about(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("QMessageBox.about should not be called")
+
+    monkeypatch.setattr(AboutDialog, "exec", fake_exec)
+    monkeypatch.setattr(QMessageBox, "about", fail_qmessagebox_about)
+
+    win = cls()
+    qtbot.addWidget(win)
+    assert type(win).show_about is BaseOfficeWindow.show_about
+
+    if hasattr(win, "menu_bar"):
+        win.menu_bar.action_map["help_about"].trigger()
+    else:
+        win.show_about()
+
+    assert len(opened) == 1
+    assert opened[0].parent() is win
+    if hasattr(win, "set_modified"):
+        win.set_modified(False)

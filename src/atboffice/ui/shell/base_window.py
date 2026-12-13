@@ -935,14 +935,11 @@ class BaseOfficeWindow(QMainWindow):
         dlg.activateWindow()
 
     def show_about(self) -> None:
-        """Display application about dialog."""
-        QMessageBox.about(
-            self,
-            safe_tr("关于 {app_name}").format(app_name=self.app_name),
-            safe_tr("<h3>{app_name}</h3><p>ATBOffice 原生办公套件。</p>").format(
-                app_name=self.app_name
-            ),
-        )
+        """Display application about dialog with license and update links."""
+        from atboffice.ui.dialogs.about_dialog import AboutDialog
+
+        dlg = AboutDialog(self)
+        dlg.exec()
 
     def open_wordart_gallery(self) -> None:
         """Open WordArt Gallery dialog and insert selected WordArt into document/canvas."""

@@ -948,13 +948,6 @@ class StartCenterWindow(BaseOfficeWindow):
 
         check_for_updates(parent=self, manual=True)
 
-    def show_about(self) -> None:
-        """Display application about dialog with license and update links."""
-        from atboffice.ui.dialogs.about_dialog import AboutDialog
-
-        dlg = AboutDialog(self)
-        dlg.exec()
-
     # -------------------------------------------------------------------------
     # Drag and Drop Implementation
     # -------------------------------------------------------------------------

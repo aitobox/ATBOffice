@@ -3976,17 +3976,6 @@ class LecternWindow(BaseOfficeWindow):
         for w in (what, color, frame, hidden):
             panel.add_extra_widget(w)
 
-    def show_about(self) -> None:
-        """Show about dialog for ATBOffice Lectern."""
-        QMessageBox.about(
-            self,
-            safe_tr("关于 ATBOffice Lectern"),
-            safe_tr(
-                "<h3>ATBOffice Lectern</h3>"
-                "<p>经典 PowerPoint 2003 风格跨平台原生演示文稿与幻灯片放映引擎。</p>"
-            ),
-        )
-
     def retranslate_ui(self) -> None:
         """Update localized UI strings when application language changes."""
         super().retranslate_ui()

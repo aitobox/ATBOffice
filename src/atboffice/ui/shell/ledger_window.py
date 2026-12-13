@@ -921,16 +921,6 @@ class LedgerWindow(
         if ribbon is not None:
             ribbon.refresh_context()
 
-    def show_about(self) -> None:
-        """Show about dialog for ATBOffice Ledger."""
-        QMessageBox.about(
-            self,
-            safe_tr("关于 ATBOffice Ledger"),
-            safe_tr(
-                "<h3>ATBOffice Ledger</h3><p>经典 Excel 2003 风格跨平台原生电子表格与计算引擎。</p>"
-            ),
-        )
-
     def _on_workbook_changed(self, wb: Any) -> None:
         """Reset or rebind Ledger task panes when workbook instance changes."""
         if hasattr(self, "watch_pane") and self.watch_pane:
