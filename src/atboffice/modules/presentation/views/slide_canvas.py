@@ -941,8 +941,28 @@ class SlideScene(QGraphicsScene):
     # ------------------------------------------------------------------
     # Alignment and Distribution
     # ------------------------------------------------------------------
+    @staticmethod
+    def _visual_rect(item: ShapeGraphicsItem) -> QRectF:
+        """Outline of a shape as drawn: its box turned by its rotation about the centre."""
+        m = item.model
+        rect = QRectF(item.pos().x(), item.pos().y(), m.w, m.h)
+        rot = float(getattr(m, "rot", 0.0) or 0.0) % 360.0
+        if abs(rot) < 1e-9:
+            return rect
+        c = rect.center()
+        t = QTransform().translate(c.x(), c.y()).rotate(rot).translate(-c.x(), -c.y())
+        return t.mapRect(rect)
+
+    @staticmethod
+    def _move_item_by(item: ShapeGraphicsItem, dx: float, dy: float) -> None:
+        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
+            return
+        item.setPos(item.pos().x() + dx, item.pos().y() + dy)
+        item.model.x = round(item.pos().x(), 2)
+        item.model.y = round(item.pos().y(), 2)
+
     def align_shapes(self, mode: str, align_to_slide: bool = False) -> None:
-        """Align selected shapes ('L', 'C', 'R', 'T', 'M', 'B')."""
+        """Align selected shapes ('L', 'C', 'R', 'T', 'M', 'B') by their drawn outlines."""
         selected = self.selected_shape_items()
         if not selected:
             return
@@ -951,17 +971,12 @@ class SlideScene(QGraphicsScene):
         if to_slide:
             ref = QRectF(0.0, 0.0, self.slide_width, self.slide_height)
         else:
-            ref = QRectF(
-                selected[0].pos().x(),
-                selected[0].pos().y(),
-                selected[0].model.w,
-                selected[0].model.h,
-            )
+            ref = self._visual_rect(selected[0])
             for it in selected[1:]:
-                ref = ref.united(QRectF(it.pos().x(), it.pos().y(), it.model.w, it.model.h))
+                ref = ref.united(self._visual_rect(it))
 
         for it in selected:
-            rect = QRectF(it.pos().x(), it.pos().y(), it.model.w, it.model.h)
+            rect = self._visual_rect(it)
             dx = 0.0
             dy = 0.0
             if mode == "L":
@@ -976,59 +991,62 @@ class SlideScene(QGraphicsScene):
                 dy = ref.center().y() - rect.center().y()
             elif mode == "B":
                 dy = ref.bottom() - rect.bottom()
-
-            it.setPos(it.pos().x() + dx, it.pos().y() + dy)
-            it.model.x = round(it.pos().x(), 2)
-            it.model.y = round(it.pos().y(), 2)
+            self._move_item_by(it, dx, dy)
         self.update()
 
     def distribute_shapes(self, axis: str = "h") -> None:
-        """Distribute selected shapes evenly along 'h' (horizontal) or 'v' (vertical) axis."""
+        """Space three or more selected shapes evenly between the outer two ('h' or 'v')."""
         selected = self.selected_shape_items()
-        if len(selected) < 2:
+        if len(selected) < 3:
             return
 
-        if axis == "h":
-            sorted_items = sorted(selected, key=lambda it: it.pos().x())
-            total_w = sum(it.model.w for it in sorted_items)
-            last_x = sorted_items[-1].pos().x() + sorted_items[-1].model.w
-            span_w = last_x - sorted_items[0].pos().x()
-            gap = max(0.0, (span_w - total_w) / max(1, len(sorted_items) - 1))
+        horizontal = axis == "h"
+        rects = {id(it): self._visual_rect(it) for it in selected}
 
-            cur_x = sorted_items[0].pos().x()
-            for it in sorted_items:
-                it.setPos(cur_x, it.pos().y())
-                it.model.x = round(cur_x, 2)
-                cur_x += it.model.w + gap
-        else:
-            sorted_items = sorted(selected, key=lambda it: it.pos().y())
-            total_h = sum(it.model.h for it in sorted_items)
-            last_y = sorted_items[-1].pos().y() + sorted_items[-1].model.h
-            span_h = last_y - sorted_items[0].pos().y()
-            gap = max(0.0, (span_h - total_h) / max(1, len(sorted_items) - 1))
+        def lead(it: ShapeGraphicsItem) -> float:
+            r = rects[id(it)]
+            return r.left() if horizontal else r.top()
 
-            cur_y = sorted_items[0].pos().y()
-            for it in sorted_items:
-                it.setPos(it.pos().x(), cur_y)
-                it.model.y = round(cur_y, 2)
-                cur_y += it.model.h + gap
+        def size(it: ShapeGraphicsItem) -> float:
+            r = rects[id(it)]
+            return r.width() if horizontal else r.height()
+
+        ordered = sorted(selected, key=lead)
+        first, last = ordered[0], ordered[-1]
+        span = lead(last) + size(last) - lead(first)
+        gap = (span - sum(size(it) for it in ordered)) / (len(ordered) - 1)
+        cursor = lead(first)
+        for it in ordered:
+            delta = cursor - lead(it)
+            self._move_item_by(it, delta if horizontal else 0.0, 0.0 if horizontal else delta)
+            cursor += size(it) + gap
         self.update()
 
     # ------------------------------------------------------------------
     # Group / Ungroup
     # ------------------------------------------------------------------
     def group_selected(self) -> ShapeGraphicsItem | None:
-        """Group multiple selected shapes into a single group shape."""
-        selected = self.selected_shape_items()
-        if len(selected) < 2:
+        """Group the selected top-level shapes in place (placeholders cannot be grouped).
+
+        The group takes the stacking position of its topmost member, its members keep
+        their order, and its box is the union of the members' unrotated boxes.
+        """
+        on_slide = {id(sh): i for i, sh in enumerate(self.slide.shapes)}
+        members = sorted(
+            (
+                it.model
+                for it in self.selected_shape_items()
+                if id(it.model) in on_slide and it.model.placeholder is None
+            ),
+            key=lambda sh: on_slide[id(sh)],
+        )
+        if len(members) < 2:
             return None
 
-        # Determine union bounds
-        union_rect = selected[0].sceneBoundingRect()
-        for it in selected[1:]:
-            union_rect = union_rect.united(it.sceneBoundingRect())
+        union_rect = QRectF(members[0].x, members[0].y, members[0].w, members[0].h)
+        for sh in members[1:]:
+            union_rect = union_rect.united(QRectF(sh.x, sh.y, sh.w, sh.h))
 
-        ordered_shapes = [it.model for it in selected]
         group_shape = Shape(
             id=f"grp_{uuid.uuid4().hex[:8]}",
             type="group",
@@ -1037,18 +1055,34 @@ class SlideScene(QGraphicsScene):
             y=round(union_rect.y(), 2),
             w=round(union_rect.width(), 2),
             h=round(union_rect.height(), 2),
-            kids=ordered_shapes,
+            kids=members,
         )
 
-        for it in selected:
-            self.slide.remove_shape(it.model.id)
-        self.slide.add_shape(group_shape)
+        top_index = on_slide[id(members[-1])]
+        member_ids = {id(sh) for sh in members}
+        insert_at = top_index - (len(members) - 1)
+        self.slide.shapes[:] = [sh for sh in self.slide.shapes if id(sh) not in member_ids]
+        self.slide.shapes.insert(insert_at, group_shape)
 
         self.load_slide(self.slide)
         new_item = self.get_shape_item(group_shape.id)
         if new_item:
             new_item.setSelected(True)
         return new_item
+
+    def select_all_shapes(self) -> None:
+        """Select every top-level shape of the slide (not group members or decorations)."""
+        on_slide = {sh.id for sh in self.slide.shapes}
+        for item in self.items():
+            if not hasattr(item, "setSelected"):
+                continue
+            model = getattr(item, "model", None)
+            item.setSelected(
+                isinstance(item, ShapeGraphicsItem)
+                and item.parentItem() is None
+                and model is not None
+                and model.id in on_slide
+            )
 
     def ungroup_selected(self) -> list[ShapeGraphicsItem]:
         """Ungroup any selected group shapes, baking parent transforms into kids."""
@@ -1521,67 +1555,138 @@ class SlideCanvasView(QGraphicsView):
         if self._scene is not None and self._scene.has_active_text_editing():
             super().contextMenuEvent(event)
             return
-        menu = QMenu(self)
+        menu = self.build_context_menu(self.mapToScene(event.pos()))
+        menu.exec(event.globalPos())
+        menu.deleteLater()
 
-        act_comment = menu.addAction(safe_tr("插入批注"))
-        scene_pos = self.mapToScene(event.pos())
-        act_comment.triggered.connect(lambda: self.insert_comment_at(scene_pos.x(), scene_pos.y()))
-        menu.addSeparator()
+    def _top_level_shape_at(self, scene_pos: QPointF) -> ShapeGraphicsItem | None:
+        """Topmost slide shape under ``scene_pos`` (a group, never one of its members)."""
+        if self._scene is None:
+            return None
+        on_slide = {sh.id for sh in self._scene.slide.shapes}
+        for item in self._scene.items(scene_pos):
+            top = item
+            while top.parentItem() is not None:
+                top = top.parentItem()
+            if isinstance(top, ShapeGraphicsItem) and top.model.id in on_slide:
+                return top
+        return None
+
+    def _run_command(self, action_id: str) -> None:
+        registry = getattr(self.window(), "action_registry", None)
+        if registry is not None:
+            registry.trigger_action(action_id)
+
+    def build_context_menu(self, scene_pos: QPointF) -> QMenu:
+        """Right-click menu for the target under ``scene_pos``.
+
+        Right-clicking a shape that is not selected selects it first (as PowerPoint
+        does), so every command acts on what was clicked; right-clicking empty slide
+        clears the selection and offers the slide commands.
+        """
+        menu = QMenu(self)
+        scene = self._scene
+        target = self._top_level_shape_at(scene_pos)
+        if scene is not None:
+            if target is None:
+                scene.clearSelection()
+            elif not target.isSelected():
+                scene.clearSelection()
+                target.setSelected(True)
+        has_registry = getattr(self.window(), "action_registry", None) is not None
 
         def _emit_edit(fn: Any, *args: Any) -> None:
             fn(*args)
             if self._scene is not None:
                 self._scene.contentEdited.emit()
 
-        # Z-Order submenu
+        def _command(label: str, action_id: str, enabled: bool = True) -> Any:
+            act = menu.addAction(label)
+            act.setEnabled(enabled and has_registry)
+            act.triggered.connect(lambda _=False, aid=action_id: self._run_command(aid))
+            return act
+
+        if target is None or scene is None:
+            _command(safe_tr("粘贴"), "paste")
+            menu.addSeparator()
+            _command(safe_tr("幻灯片版式(&L)..."), "slideLayout")
+            _command(safe_tr("幻灯片设计(&D)..."), "slideDesign")
+            act_bg = menu.addAction(safe_tr("背景(&K)..."))
+            act_bg.triggered.connect(self._open_background_dialog)
+            menu.addSeparator()
+            act_comment = menu.addAction(safe_tr("插入批注"))
+            act_comment.triggered.connect(
+                lambda: self.insert_comment_at(scene_pos.x(), scene_pos.y())
+            )
+            return menu
+
+        selected = scene.selected_shape_items()
+        groupable = [it for it in selected if it.model.placeholder is None]
+        has_group = any(it.model.type == "group" and it.model.kids for it in selected)
+
+        _command(safe_tr("剪切"), "cut")
+        _command(safe_tr("复制"), "copy")
+        _command(safe_tr("粘贴"), "paste")
+        menu.addSeparator()
+
+        act_edit = menu.addAction(safe_tr("编辑文本(&X)"))
+        act_edit.setEnabled(len(selected) == 1 and self._can_start_direct_text_edit(target))
+        act_edit.triggered.connect(lambda: self._edit_text_of(target))
+
+        group_menu = menu.addMenu(safe_tr("组合(&G)"))
+        act_grp = group_menu.addAction(safe_tr("组合"))
+        act_grp.setEnabled(len(groupable) >= 2)
+        act_grp.triggered.connect(lambda: _emit_edit(scene.group_selected))
+        act_ungrp = group_menu.addAction(safe_tr("取消组合"))
+        act_ungrp.setEnabled(has_group)
+        act_ungrp.triggered.connect(lambda: _emit_edit(scene.ungroup_selected))
+
         order_menu = menu.addMenu(safe_tr("叠放次序"))
-        act_front = order_menu.addAction(safe_tr("置于顶层"))
-        act_back = order_menu.addAction(safe_tr("置于底层"))
-        act_forward = order_menu.addAction(safe_tr("上移一层"))
-        act_backward = order_menu.addAction(safe_tr("下移一层"))
+        for label, fn in (
+            (safe_tr("置于顶层"), scene.bring_to_front),
+            (safe_tr("置于底层"), scene.send_to_back),
+            (safe_tr("上移一层"), scene.bring_forward),
+            (safe_tr("下移一层"), scene.send_backward),
+        ):
+            order_menu.addAction(label).triggered.connect(lambda _=False, f=fn: _emit_edit(f))
 
-        act_front.triggered.connect(lambda: _emit_edit(self._scene.bring_to_front))
-        act_back.triggered.connect(lambda: _emit_edit(self._scene.send_to_back))
-        act_forward.triggered.connect(lambda: _emit_edit(self._scene.bring_forward))
-        act_backward.triggered.connect(lambda: _emit_edit(self._scene.send_backward))
-
-        # Alignment submenu
         align_menu = menu.addMenu(safe_tr("对齐方式"))
-        act_al = align_menu.addAction(safe_tr("左对齐"))
-        act_ac = align_menu.addAction(safe_tr("水平居中"))
-        act_ar = align_menu.addAction(safe_tr("右对齐"))
+        for label, mode in (
+            (safe_tr("左对齐"), "L"),
+            (safe_tr("水平居中"), "C"),
+            (safe_tr("右对齐"), "R"),
+            (None, ""),
+            (safe_tr("顶端对齐"), "T"),
+            (safe_tr("垂直居中"), "M"),
+            (safe_tr("底端对齐"), "B"),
+        ):
+            if label is None:
+                align_menu.addSeparator()
+                continue
+            align_menu.addAction(label).triggered.connect(
+                lambda _=False, m=mode: _emit_edit(scene.align_shapes, m)
+            )
         align_menu.addSeparator()
-        act_at = align_menu.addAction(safe_tr("顶端对齐"))
-        act_am = align_menu.addAction(safe_tr("垂直居中"))
-        act_ab = align_menu.addAction(safe_tr("底端对齐"))
-        align_menu.addSeparator()
-        act_dh = align_menu.addAction(safe_tr("横向分布"))
-        act_dv = align_menu.addAction(safe_tr("纵向分布"))
-
-        act_al.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "L"))
-        act_ac.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "C"))
-        act_ar.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "R"))
-        act_at.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "T"))
-        act_am.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "M"))
-        act_ab.triggered.connect(lambda: _emit_edit(self._scene.align_shapes, "B"))
-        act_dh.triggered.connect(lambda: _emit_edit(self._scene.distribute_shapes, "h"))
-        act_dv.triggered.connect(lambda: _emit_edit(self._scene.distribute_shapes, "v"))
+        for label, axis in ((safe_tr("横向分布"), "h"), (safe_tr("纵向分布"), "v")):
+            act = align_menu.addAction(label)
+            act.setEnabled(len(selected) >= 3)
+            act.triggered.connect(lambda _=False, a=axis: _emit_edit(scene.distribute_shapes, a))
 
         menu.addSeparator()
-        act_grp = menu.addAction(safe_tr("组合"))
-        act_ungrp = menu.addAction(safe_tr("取消组合"))
-        act_grp.triggered.connect(lambda: _emit_edit(self._scene.group_selected))
-        act_ungrp.triggered.connect(lambda: _emit_edit(self._scene.ungroup_selected))
-
+        _command(safe_tr("设置自选图形格式(&O)…"), "formatObject")
+        _command(safe_tr("超链接(&H)..."), "hyperlink")
         menu.addSeparator()
         act_del = menu.addAction(safe_tr("删除"))
-        act_del.triggered.connect(lambda: _emit_edit(self._scene.delete_selected))
+        act_del.triggered.connect(lambda: _emit_edit(scene.delete_selected))
+        act_comment = menu.addAction(safe_tr("插入批注"))
+        act_comment.triggered.connect(lambda: self.insert_comment_at(scene_pos.x(), scene_pos.y()))
+        return menu
 
-        menu.addSeparator()
-        act_bg = menu.addAction(safe_tr("背景(&K)..."))
-        act_bg.triggered.connect(self._open_background_dialog)
-
-        menu.exec(event.globalPos())
+    def _edit_text_of(self, item: ShapeGraphicsItem) -> None:
+        editor = item.start_text_editing()
+        if editor is not None:
+            self.setFocus()
+            editor.setFocus()
 
     def _open_background_dialog(self) -> None:
         from atboffice.modules.presentation.dialogs.background_dlg import BackgroundDialog

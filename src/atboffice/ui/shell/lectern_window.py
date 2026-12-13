@@ -2767,9 +2767,7 @@ class LecternWindow(BaseOfficeWindow):
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.selectAll()
                     return
-            for item in ws.scene.items():
-                if hasattr(item, "setSelected"):
-                    item.setSelected(True)
+            ws.scene.select_all_shapes()
         self._sync_toolbar_states()
 
     def save_as_dialog(self) -> bool:

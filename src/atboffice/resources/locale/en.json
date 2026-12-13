@@ -20835,6 +20835,11 @@
       "lectern/js/panes.js:564"
     ]
   },
+  "Hyperlink...": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Hyperlinks": {
     "where": [
       "runtime:QuireWindow:ribbon.item.label",
@@ -35893,6 +35898,11 @@
   "Slide Design - Design Templates": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:1839"
+    ]
+  },
+  "Slide Design...": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Slide Finder": {

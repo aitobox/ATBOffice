@@ -1787,6 +1787,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if (abs(dx) > 1e-6 or abs(dy) > 1e-6) and self.model.kids:
                     for kid in self.model.kids:
                         kid.translate(dx, dy)
+        elif change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            # Connection sites are mapped through the item's position, so attached
+            # connectors are rerouted once the item has actually moved.
             sc = self.scene()
             if sc and hasattr(sc, "update_connected_connectors"):
                 sc.update_connected_connectors(self.model.id)
