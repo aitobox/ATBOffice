@@ -3054,14 +3054,6 @@ class QuireWindow(BaseOfficeWindow):
         self.writer_view._on_page_setup_requested()
         return True  # re-rendering the preview is cheap; always refresh
 
-    def show_about(self) -> None:
-        """Show about dialog for ATBOffice Quire."""
-        QMessageBox.about(
-            self,
-            safe_tr("关于 ATBOffice Quire"),
-            safe_tr("<h3>ATBOffice Quire</h3><p>经典 Word 2003 风格原生文字处理与排版引擎。</p>"),
-        )
-
     def retranslate_ui(self) -> None:
         """Update localized UI strings when application language changes."""
         super().retranslate_ui()
