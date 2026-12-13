@@ -232,6 +232,14 @@ class ParagraphProperties:
     contextual: bool | None = None
     # w:snapToGrid: False keeps the paragraph off the section's docGrid (None = unset)
     snap_to_grid: bool | None = None
+    # Asian typography (Paragraph > 中文版式), None = unset: w:kinsoku, w:wordWrap,
+    # w:overflowPunct, w:topLinePunct, w:autoSpaceDE, w:autoSpaceDN.
+    kinsoku: bool | None = None
+    word_wrap: bool | None = None
+    overflow_punct: bool | None = None
+    top_line_punct: bool | None = None
+    auto_space_de: bool | None = None
+    auto_space_dn: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
     chg: RevisionStamp | None = None
     sdts: list[dict[str, Any]] = field(default_factory=list)

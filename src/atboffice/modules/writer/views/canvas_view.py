@@ -42,6 +42,7 @@ from atboffice.modules.writer.models.document import (
     reindex,
 )
 from atboffice.modules.writer.models.properties import (
+    BorderProperties,
     RunProperties,
 )
 from atboffice.modules.writer.spell import SpellEngine
@@ -85,6 +86,7 @@ class WriterCanvasView(
     """Word 2003 styled physical paper canvas viewport."""
 
     zoom_changed = Signal(float)
+    resized = Signal()  # viewport size changed (fit-to-width/page zoom follows it)
     caret_moved = Signal(int, int)  # para_id, offset
     view_mode_changed = Signal(object)
     header_footer_requested = Signal(str)  # "hdr" / "ftr"
@@ -139,6 +141,8 @@ class WriterCanvasView(
         # Table divider interactive resizing & interactive Draw Table / Eraser tools
         self._resizing_table: bool = False
         self._table_tool: str | None = None
+        # Tables and Borders toolbar pen: line style, weight and colour for drawn lines.
+        self.table_pen = BorderProperties(val="single", sz=0.5, color="auto")
         self._table_draw_start: QPoint | None = None
         self._table_draw_current: QPoint | None = None
         self._table_draw_start_cell: dict[str, Any] | None = None
@@ -408,8 +412,13 @@ class WriterCanvasView(
         self._font_metrics_cache.clear()
         self._invalidate_page_geom_cache()
         self._update_scroll_ranges()
+        self._update_page_step()
         self.zoom_changed.emit(self._zoom)
         self.viewport().update()
+
+    def _update_page_step(self) -> None:
+        """PageUp/PageDown move the caret about one screen."""
+        self.controller.page_step_pt = max(72.0, self.px_to_pt(self.viewport().height()) * 0.9)
 
     def zoom_in(self) -> None:
         """Increase zoom by 10%."""
@@ -816,6 +825,8 @@ class WriterCanvasView(
         if self.view_mode == ViewMode.WEB:
             self._apply_web_width()
         self._update_scroll_ranges()
+        self._update_page_step()
+        self.resized.emit()
 
     # -----------------------------------------------------------------------
     # Paragraph & Character Formatting Operations

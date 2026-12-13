@@ -136,7 +136,8 @@ def test_quire_size_combo_uses_numeric_points_in_english(qapp) -> None:
             assert win.load_template("agenda")
             win.show()
             qapp.processEvents()
-            assert win.size_combo.currentText() == "12"
+            # Numeric points, and the caret's effective size (the 26 pt title) since #580.
+            assert win.size_combo.currentText() == "26"
         finally:
             win.set_modified(False)
             win.close()

@@ -186,6 +186,14 @@ class ParagraphDialog(QDialog):
         ind_grid.addWidget(self.spin_indent_right, 1, 1)
         ind_grid.addWidget(self.lbl_indent_by, 1, 2)
         ind_grid.addWidget(self.spin_indent_by, 1, 3)
+        # Indent unit: points or Chinese characters (1 character = 10.5 pt, #585 Q31)
+        self.lbl_indent_unit = QLabel(self.group_indent)
+        self.combo_indent_unit = QComboBox(self.group_indent)
+        self.combo_indent_unit.addItem("", "pt")
+        self.combo_indent_unit.addItem("", "char")
+        ind_grid.addWidget(self.lbl_indent_unit, 2, 0)
+        ind_grid.addWidget(self.combo_indent_unit, 2, 1)
+        self._indent_unit = "pt"
         ind_tab_layout.addWidget(self.group_indent)
 
         # 3. 间距 (Spacing)
@@ -227,6 +235,10 @@ class ParagraphDialog(QDialog):
         sp_grid.addWidget(self.spin_space_after, 1, 1)
         sp_grid.addWidget(self.lbl_line_spacing_at, 1, 2)
         sp_grid.addWidget(self.spin_line_spacing_at, 1, 3)
+        self.check_contextual = QCheckBox(self.group_spacing)
+        self.check_snap_to_grid = QCheckBox(self.group_spacing)
+        sp_grid.addWidget(self.check_contextual, sp_grid.rowCount(), 0, 1, 4)
+        sp_grid.addWidget(self.check_snap_to_grid, sp_grid.rowCount(), 0, 1, 4)
         ind_tab_layout.addWidget(self.group_spacing)
 
         self.tab_widget.addTab(self.tab_indents, safe_tr("缩进和间距"))
@@ -250,6 +262,28 @@ class ParagraphDialog(QDialog):
         breaks_layout.addStretch()
 
         self.tab_widget.addTab(self.tab_breaks, safe_tr("换行和分页"))
+
+        # --- Tab 3: 中文版式 (Asian Typography) ---
+        self.tab_asian = QWidget()
+        asian_layout = QVBoxLayout(self.tab_asian)
+        self.group_line_break = QGroupBox(self.tab_asian)
+        lb_layout = QVBoxLayout(self.group_line_break)
+        self.check_kinsoku = QCheckBox(self.group_line_break)
+        self.check_word_wrap = QCheckBox(self.group_line_break)
+        self.check_overflow_punct = QCheckBox(self.group_line_break)
+        for chk in (self.check_kinsoku, self.check_word_wrap, self.check_overflow_punct):
+            lb_layout.addWidget(chk)
+        asian_layout.addWidget(self.group_line_break)
+        self.group_char_spacing = QGroupBox(self.tab_asian)
+        cs_layout = QVBoxLayout(self.group_char_spacing)
+        self.check_top_line_punct = QCheckBox(self.group_char_spacing)
+        self.check_auto_space_de = QCheckBox(self.group_char_spacing)
+        self.check_auto_space_dn = QCheckBox(self.group_char_spacing)
+        for chk in (self.check_top_line_punct, self.check_auto_space_de, self.check_auto_space_dn):
+            cs_layout.addWidget(chk)
+        asian_layout.addWidget(self.group_char_spacing)
+        asian_layout.addStretch()
+        self.tab_widget.addTab(self.tab_asian, safe_tr("中文版式"))
         main_layout.addWidget(self.tab_widget)
 
         # Preview Group
@@ -279,8 +313,11 @@ class ParagraphDialog(QDialog):
         self._connect_triggers()
         self._load_from_props()
         self.retranslate_ui()
+        # What the dialog returns untouched: callers write only fields that differ (#578).
+        self.initial_properties = self._read_controls()
 
     def _connect_triggers(self) -> None:
+        self.combo_indent_unit.currentIndexChanged.connect(self._on_indent_unit_changed)
         self.combo_align.currentIndexChanged.connect(self._trigger_preview)
         self.combo_indent_special.currentIndexChanged.connect(self._on_special_indent_changed)
         self.combo_line_spacing.currentIndexChanged.connect(self._on_line_spacing_changed)
@@ -308,6 +345,38 @@ class ParagraphDialog(QDialog):
         else:
             self.spin_line_spacing_at.setSuffix("")
         self._trigger_preview()
+
+    # Asian typography check box -> ParagraphProperties field and Word's default.
+    _ASIAN_CHECKS: tuple[tuple[str, str, bool], ...] = (
+        ("check_kinsoku", "kinsoku", True),
+        ("check_word_wrap", "word_wrap", True),
+        ("check_overflow_punct", "overflow_punct", True),
+        ("check_top_line_punct", "top_line_punct", False),
+        ("check_auto_space_de", "auto_space_de", True),
+        ("check_auto_space_dn", "auto_space_dn", True),
+    )
+    _CHAR_PT = 10.5  # one Chinese character (five-hao) in points
+
+    def _indent_spins(self) -> tuple[QDoubleSpinBox, ...]:
+        return (self.spin_indent_left, self.spin_indent_right, self.spin_indent_by)
+
+    def _on_indent_unit_changed(self) -> None:
+        unit = self.combo_indent_unit.currentData() or "pt"
+        if unit == self._indent_unit:
+            return
+        factor = 1.0 / self._CHAR_PT if unit == "char" else self._CHAR_PT
+        for spin in self._indent_spins():
+            spin.setDecimals(2)
+            value = spin.value() * factor
+            spin.setSuffix(safe_tr(" 字符") if unit == "char" else " pt")
+            spin.setValue(value)
+        self._indent_unit = unit
+        self._trigger_preview()
+
+    def _indent_pt(self, spin: QDoubleSpinBox) -> float:
+        """A spin box's indent in points, whatever unit it shows."""
+        value = spin.value()
+        return value * self._CHAR_PT if self._indent_unit == "char" else value
 
     def _trigger_preview(self) -> None:
         props = self.get_properties()
@@ -363,6 +432,14 @@ class ParagraphDialog(QDialog):
         self.check_keep_next.setChecked(bool(self.props.keep_next))
         self.check_keep_lines.setChecked(bool(self.props.keep_lines))
         self.check_page_break_before.setChecked(bool(self.props.page_break_before))
+        self.check_contextual.setChecked(bool(self.props.contextual))
+        snap = self.props.snap_to_grid
+        self.check_snap_to_grid.setChecked(True if snap is None else bool(snap))
+        for name, attr, default in self._ASIAN_CHECKS:
+            val = getattr(self.props, attr, None)
+            checked = default if val is None else bool(val)
+            # "Allow Latin text to wrap in the middle of a word" is w:wordWrap off.
+            getattr(self, name).setChecked(not checked if attr == "word_wrap" else checked)
 
         self._trigger_preview()
 
@@ -376,35 +453,57 @@ class ParagraphDialog(QDialog):
             self._trigger_preview()
 
     def get_properties(self) -> ParagraphProperties:
-        """Construct updated ParagraphProperties from dialog controls."""
+        """The properties chosen in the dialog."""
+        return self._read_controls()
+
+    def _read_controls(self) -> ParagraphProperties:
         res = copy.deepcopy(self.props)
         res.jc = self.combo_align.currentData() or "left"
         res.outline_level = self.combo_outline.currentData()
 
         # Indent
-        left = self.spin_indent_left.value()
-        right = self.spin_indent_right.value()
+        left = self._indent_pt(self.spin_indent_left)
+        right = self._indent_pt(self.spin_indent_right)
         mode = self.combo_indent_special.currentData()
         if mode == "first":
-            first_line = self.spin_indent_by.value()
+            first_line = self._indent_pt(self.spin_indent_by)
         elif mode == "hanging":
-            first_line = -self.spin_indent_by.value()
+            first_line = -self._indent_pt(self.spin_indent_by)
         else:
             first_line = 0.0
-        res.ind = IndentProperties(left=left, right=right, first_line=first_line)
+        # Keep the paragraph's *_explicit flags; mark a value explicit once it is changed.
+        res.ind = copy.deepcopy(self.props.ind) if self.props.ind else IndentProperties()
+        for attr, val in (("left", left), ("right", right), ("first_line", first_line)):
+            if abs(getattr(res.ind, attr) - val) > 1e-6:
+                setattr(res.ind, attr, val)
+                setattr(res.ind, f"{attr}_explicit", True)
 
         # Spacing
         before = self.spin_space_before.value()
         after = self.spin_space_after.value()
         rule, _ = self.combo_line_spacing.currentData()
         line = self.spin_line_spacing_at.value()
-        res.sp = SpacingProperties(before=before, after=after, line=line, line_rule=rule)
+        res.sp = copy.deepcopy(self.props.sp) if self.props.sp else SpacingProperties()
+        for attr, val in (("before", before), ("after", after)):
+            if abs(getattr(res.sp, attr) - val) > 1e-6:
+                setattr(res.sp, attr, val)
+                setattr(res.sp, f"{attr}_explicit", True)
+                # A typed value replaces "Auto" spacing (w:beforeAutospacing).
+                setattr(res.sp, f"{attr}_auto", False)
+        if abs(res.sp.line - line) > 1e-6 or res.sp.line_rule != rule:
+            res.sp.line, res.sp.line_rule = line, rule
+            res.sp.line_explicit = res.sp.line_rule_explicit = True
 
         # Pagination
         res.widow_control = self.check_widow_control.isChecked()
         res.keep_next = self.check_keep_next.isChecked()
         res.keep_lines = self.check_keep_lines.isChecked()
         res.page_break_before = self.check_page_break_before.isChecked()
+        res.contextual = self.check_contextual.isChecked()
+        res.snap_to_grid = self.check_snap_to_grid.isChecked()
+        for name, attr, _default in self._ASIAN_CHECKS:
+            checked = getattr(self, name).isChecked()
+            setattr(res, attr, not checked if attr == "word_wrap" else checked)
 
         return res
 
@@ -438,3 +537,17 @@ class ParagraphDialog(QDialog):
 
         self.group_preview.setTitle(safe_tr("预览"))
         self.btn_tabs.setText(safe_tr("制表位(&T)..."))
+        self.tab_widget.setTabText(2, safe_tr("中文版式"))
+        self.lbl_indent_unit.setText(safe_tr("度量单位(&U):"))
+        self.combo_indent_unit.setItemText(0, safe_tr("磅"))
+        self.combo_indent_unit.setItemText(1, safe_tr("字符"))
+        self.check_contextual.setText(safe_tr("在相同样式的段落间不添加空格(&C)"))
+        self.check_snap_to_grid.setText(safe_tr("如果定义了文档网格，则对齐网格(&W)"))
+        self.group_line_break.setTitle(safe_tr("换行"))
+        self.check_kinsoku.setText(safe_tr("按中文习惯控制首尾字符(&U)"))
+        self.check_word_wrap.setText(safe_tr("允许西文在单词中间换行(&W)"))
+        self.check_overflow_punct.setText(safe_tr("允许标点溢出边界(&N)"))
+        self.group_char_spacing.setTitle(safe_tr("字符间距"))
+        self.check_top_line_punct.setText(safe_tr("允许行首标点压缩(&C)"))
+        self.check_auto_space_de.setText(safe_tr("自动调整中文与西文的间距(&E)"))
+        self.check_auto_space_dn.setText(safe_tr("自动调整中文与数字的间距(&S)"))

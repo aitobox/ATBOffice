@@ -485,6 +485,41 @@ class CanvasPaintMixin:
         font, _fm, color = self._get_portion_font_and_metrics(po)
         return font, color
 
+    def _paint_tab_leader(
+        self,
+        painter: QPainter,
+        leader: str,
+        x1: float,
+        x2: float,
+        baseline: float,
+        fm: QFontMetricsF,
+        color: QColor,
+    ) -> None:
+        """Tab leaders in the text colour at a line weight that prints (Q40).
+
+        ``dot`` and ``middleDot`` are round dots on the baseline / at mid x-height,
+        ``hyphen`` a dashed line, ``underscore`` a thin and ``heavy`` a thick rule.
+        """
+        weight = self.pt_to_px(1.5 if leader == "heavy" else 0.5)
+        pen = QPen(color, max(weight, 0.5))
+        y = baseline
+        if leader == "middleDot":
+            y = baseline - fm.xHeight() / 2.0
+        elif leader in ("underscore", "heavy"):
+            y = baseline + max(1.0, fm.underlinePos())
+        if leader in ("dot", "middleDot"):
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setWidthF(max(self.pt_to_px(1.0), 0.8))
+            pen.setStyle(Qt.PenStyle.CustomDashLine)
+            pen.setDashPattern([0.01, 2.5])  # one dot every 2.5 pen widths
+        elif leader == "hyphen":
+            pen.setStyle(Qt.PenStyle.CustomDashLine)
+            pen.setDashPattern([3.0, 2.0])
+        painter.save()
+        painter.setPen(pen)
+        painter.drawLine(QPointF(x1, y), QPointF(x2, y))
+        painter.restore()
+
     def _draw_text_decorations(
         self,
         painter: QPainter,
@@ -806,19 +841,10 @@ class CanvasPaintMixin:
             elif po.type == PortionType.TAB and adv_px > 0:
                 tab_data = getattr(po, "data", None)
                 leader = getattr(tab_data, "leader", "none") if tab_data else "none"
-                p1 = QPointF(cur_px, baseline_px)
-                p2 = QPointF(cur_px + adv_px, baseline_px)
-                if leader == "dot":
-                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DotLine))
-                    painter.drawLine(p1, p2)
-                elif leader == "hyphen":
-                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.DashLine))
-                    painter.drawLine(p1, p2)
-                elif leader == "underscore":
-                    painter.setPen(QPen(QColor(100, 100, 100), 1.0, Qt.PenStyle.SolidLine))
-                    painter.drawLine(
-                        QPointF(cur_px, baseline_px + 2),
-                        QPointF(cur_px + adv_px, baseline_px + 2),
+                if leader and leader != "none":
+                    _font, fm, pen_col = self._get_portion_font_and_metrics(po)
+                    self._paint_tab_leader(
+                        painter, leader, cur_px, cur_px + adv_px, baseline_px, fm, pen_col
                     )
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):

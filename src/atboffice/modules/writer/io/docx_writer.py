@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.modules.writer.io.docx_reader import (
+    ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
 )
@@ -188,6 +189,81 @@ def _clean_hex(color_val: str | None) -> str | None:
     if not color_val or color_val.lower() == "auto":
         return "auto" if color_val else None
     return color_val.lstrip("#").upper()
+
+
+# CT_Settings child order (ECMA-376 Part 1, 17.15.1.78), up to the elements written here.
+_SETTINGS_ORDER = (
+    "writeProtection",
+    "view",
+    "zoom",
+    "removePersonalInformation",
+    "removeDateAndTime",
+    "doNotDisplayPageBoundaries",
+    "displayBackgroundShape",
+    "printPostScriptOverText",
+    "printFractionalCharacterWidth",
+    "printFormsData",
+    "embedTrueTypeFonts",
+    "embedSystemFonts",
+    "saveSubsetFonts",
+    "saveFormsData",
+    "mirrorMargins",
+    "alignBordersAndEdges",
+    "bordersDoNotSurroundHeader",
+    "bordersDoNotSurroundFooter",
+    "gutterAtTop",
+    "hideSpellingErrors",
+    "hideGrammaticalErrors",
+    "activeWritingStyle",
+    "proofState",
+    "formsDesign",
+    "attachedTemplate",
+    "linkStyles",
+    "stylePaneFormatFilter",
+    "stylePaneSortMethod",
+    "documentType",
+    "mailMerge",
+    "revisionView",
+    "trackRevisions",
+    "doNotTrackMoves",
+    "doNotTrackFormatting",
+    "documentProtection",
+    "autoFormatOverride",
+    "styleLockTheme",
+    "styleLockQFSet",
+    "defaultTabStop",
+    "autoHyphenation",
+    "consecutiveHyphenLimit",
+    "hyphenationZone",
+    "doNotHyphenateCaps",
+    "showEnvelope",
+    "summaryLength",
+    "clickAndTypeStyle",
+    "defaultTableStyle",
+    "evenAndOddHeaders",
+)
+# Page Setup toggles kept in settings.xml (#579).
+_ON_OFF_SETTINGS = ("mirrorMargins", "gutterAtTop", "evenAndOddHeaders")
+
+
+def _set_on_off_setting(root: ET.Element, name: str, on: bool) -> None:
+    """Add or remove an ST_OnOff settings element, keeping CT_Settings order."""
+    existing = root.find(_w(name))
+    if not on:
+        if existing is not None:
+            root.remove(existing)
+        return
+    if existing is not None:
+        existing.attrib.pop(_w("val"), None)
+        return
+    rank = _SETTINGS_ORDER.index(name)
+    el = ET.Element(_w(name))
+    for i, child in enumerate(root):
+        local = ET.QName(child).localname if isinstance(child.tag, str) else ""
+        if local not in _SETTINGS_ORDER[: rank + 1]:
+            root.insert(i, el)
+            return
+    root.append(el)
 
 
 class DocxWriter:
@@ -658,6 +734,14 @@ class DocxWriter:
                 tab.set(_w("pos"), str(pt_to_dxa(t.pos)))
                 if t.leader and t.leader != "none":
                     tab.set(_w("leader"), t.leader)
+
+        # Asian typography, in CT_PPrBase order between w:tabs and w:snapToGrid.
+        for tag, attr in ASIAN_TYPOGRAPHY_TAGS.items():
+            val = getattr(p_pr, attr, None)
+            if val is not None:
+                el = ET.SubElement(p_pr_elem, _w(tag))
+                if not val:
+                    el.set(_w("val"), "0")
 
         if p_pr.snap_to_grid is not None:
             snap_elem = ET.SubElement(p_pr_elem, _w("snapToGrid"))
@@ -1827,6 +1911,9 @@ class DocxWriter:
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
+        for name in _ON_OFF_SETTINGS:
+            if name in settings:
+                _set_on_off_setting(root, name, bool(settings[name]))
         if settings.get("autoHyphenation"):
             if root.find(_w("autoHyphenation")) is None:
                 ET.SubElement(root, _w("autoHyphenation"))

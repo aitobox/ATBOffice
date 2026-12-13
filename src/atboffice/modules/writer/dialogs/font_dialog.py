@@ -131,9 +131,12 @@ class FontDialog(QDialog):
         self,
         props: RunProperties | None = None,
         parent: QWidget | None = None,
+        mixed: set[str] | None = None,
     ) -> None:
         super().__init__(parent)
         self.props = copy.copy(props) if props is not None else RunProperties()
+        # Fields that differ across the selection: shown blank, kept unless edited.
+        self.mixed = set(mixed or ())
         self.setMinimumWidth(480)
         self.setWindowTitle(safe_tr("字体"))
 
@@ -351,6 +354,8 @@ class FontDialog(QDialog):
         # Load initial values
         self._load_from_props()
         self.retranslate_ui()
+        # What the dialog returns untouched: callers write only fields that differ (#578).
+        self.initial_properties = self._read_controls()
 
     def _choose_color(self) -> None:
         init_col = (
@@ -466,13 +471,27 @@ class FontDialog(QDialog):
             self.check_kerning.setChecked(True)
             self.spin_kerning_min.setValue(self.props.kern)
 
+        for name, combo in (
+            ("font", self.combo_latin_font),
+            ("font_ea", self.combo_ea_font),
+            ("sz", self.combo_size),
+        ):
+            if name in self.mixed:
+                combo.setCurrentIndex(-1)
+                combo.setEditText("")
+
         self._trigger_preview()
 
     def get_properties(self) -> RunProperties:
-        """Construct updated RunProperties from dialog controls."""
+        """The properties chosen in the dialog."""
+        return self._read_controls()
+
+    def _read_controls(self) -> RunProperties:
         res = copy.copy(self.props)
-        res.font = self.combo_latin_font.currentText().strip() or "Times New Roman"
-        res.font_ea = self.combo_ea_font.currentText().strip() or "SimSun"
+        res.font = (
+            self.combo_latin_font.currentText().strip() or self.props.font or "Times New Roman"
+        )
+        res.font_ea = self.combo_ea_font.currentText().strip() or self.props.font_ea or "SimSun"
 
         # Style
         st_idx = self.combo_style.currentIndex()
@@ -490,7 +509,7 @@ class FontDialog(QDialog):
             try:
                 res.sz = max(1.0, float(txt))
             except ValueError:
-                res.sz = 12.0
+                res.sz = float(self.props.sz or 12.0)
 
         # Color & Underline
         res.color = self._current_color

@@ -27,6 +27,7 @@ from atboffice.modules.writer.models.document import (
     NoteRefItem,
     Paragraph,
     Story,
+    TabItem,
     Table,
     TextItem,
     ilen,
@@ -85,6 +86,124 @@ def _caret_r_pr(p: Paragraph, offset: int) -> RunProperties:
             return copy.deepcopy(it.r_pr)
         cur += n
     return copy.deepcopy(p.runs[-1].r_pr if p.runs else p.r_pr)
+
+
+def selection_run_props(canvas: Any) -> list[RunProperties]:
+    """The formatting of every text run the selection covers (the caret run when collapsed)."""
+    ctrl = canvas.controller
+    if ctrl.selection.is_collapsed:
+        p = current_paragraph(canvas)
+        return [] if p is None else [_caret_r_pr(p, ctrl.pos.offset)]
+    start, end = ctrl.selection.ordered_range(canvas.doc)
+    out: list[RunProperties] = []
+    for p in canvas._get_selected_paragraphs():
+        s = start.offset if p.id == start.para_id else 0
+        e = end.offset if p.id == end.para_id else None
+        cur = 0
+        for it in p.runs:
+            n = ilen(it)
+            if it.t == "text" and n and cur + n > s and (e is None or cur < e):
+                out.append(it.r_pr or RunProperties())
+            cur += n
+    return out
+
+
+# Font dialog fields, grouped so a changed value carries its tri-state/explicit partner.
+_FONT_FIELD_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("font",),
+    ("font_ea",),
+    ("font_cs",),
+    ("sz",),
+    ("b", "b_off"),
+    ("i", "i_off"),
+    ("u",),
+    ("color",),
+    ("vert",),
+    ("strike", "strike_off"),
+    ("dstrike", "dstrike_off"),
+    ("caps", "caps_off"),
+    ("small_caps", "small_caps_off"),
+    ("spacing",),
+    ("highlight",),
+    ("kern",),
+    ("vanish", "vanish_off"),
+    ("w_scale", "w_scale_explicit"),
+    ("position",),
+)
+
+MIXED_FONT_FIELDS = ("font", "font_ea", "sz")
+
+
+def mixed_font_fields(props: list[RunProperties]) -> set[str]:
+    """The Font dialog fields whose value differs across ``props``."""
+    return {f for f in MIXED_FONT_FIELDS if len({getattr(r, f, None) for r in props}) > 1}
+
+
+def changed_font_fields(baseline: Any, new: Any) -> list[str]:
+    """Fields the person changed in the Font dialog (``baseline`` = the dialog untouched)."""
+    out: list[str] = []
+    for group in _FONT_FIELD_GROUPS:
+        if any(getattr(baseline, f, None) != getattr(new, f, None) for f in group):
+            out.extend(f for f in group if hasattr(new, f))
+    return out
+
+
+_PARA_SCALARS = (
+    "jc",
+    "outline_level",
+    "keep_next",
+    "keep_lines",
+    "page_break_before",
+    "widow_control",
+    "contextual",
+    "snap_to_grid",
+    "kinsoku",
+    "word_wrap",
+    "overflow_punct",
+    "top_line_punct",
+    "auto_space_de",
+    "auto_space_dn",
+)
+
+
+def apply_paragraph_changes(paras: list[Paragraph], baseline: Any, new: Any) -> None:
+    """Write only what changed between the untouched Paragraph dialog and its result.
+
+    Each paragraph keeps its own tabs, indents, spacing and ``*_explicit`` / auto flags
+    except for the values the person edited (#578).
+    """
+    from atboffice.modules.writer.models.properties import IndentProperties, SpacingProperties
+
+    names = [n for n in _PARA_SCALARS if getattr(baseline, n) != getattr(new, n)]
+    b_ind, n_ind = baseline.ind or IndentProperties(), new.ind or IndentProperties()
+    ind = [a for a in ("left", "right", "first_line") if getattr(b_ind, a) != getattr(n_ind, a)]
+    b_sp, n_sp = baseline.sp or SpacingProperties(), new.sp or SpacingProperties()
+    sp = [a for a in ("before", "after") if getattr(b_sp, a) != getattr(n_sp, a)]
+    line = (b_sp.line, b_sp.line_rule) != (n_sp.line, n_sp.line_rule)
+    tabs = baseline.tabs != new.tabs
+    for p in paras:
+        for name in names:
+            setattr(p.p_pr, name, copy.deepcopy(getattr(new, name)))
+            if name == "jc":
+                p.p_pr.jc_explicit = True
+        if ind:
+            if p.p_pr.ind is None:
+                p.p_pr.ind = IndentProperties()
+            for a in ind:
+                setattr(p.p_pr.ind, a, getattr(n_ind, a))
+                setattr(p.p_pr.ind, f"{a}_explicit", True)
+        if sp or line:
+            if p.p_pr.sp is None:
+                p.p_pr.sp = SpacingProperties()
+            for a in sp:
+                setattr(p.p_pr.sp, a, getattr(n_sp, a))
+                setattr(p.p_pr.sp, f"{a}_explicit", True)
+                setattr(p.p_pr.sp, f"{a}_auto", False)
+            if line:
+                p.p_pr.sp.line, p.p_pr.sp.line_rule = n_sp.line, n_sp.line_rule
+                p.p_pr.sp.line_explicit = p.p_pr.sp.line_rule_explicit = True
+        if tabs:
+            p.p_pr.tabs = copy.deepcopy(new.tabs)
 
 
 def insert_items(canvas: Any, items: list[Any]) -> None:
@@ -210,6 +329,22 @@ def _format_date(fmt: str, when: _dt.datetime | None = None) -> str:
     return re.sub(pattern, lambda m: mapping[m.group(0)], fmt)
 
 
+def locale_date_picture(kind: str = "date") -> str:
+    """A Word date/time picture in the UI language's short format (``yyyy/M/d``, ``M/d/yyyy``)."""
+    from PySide6.QtCore import QLocale
+
+    from atboffice.core.i18n import get_i18n_manager
+
+    loc = QLocale(get_i18n_manager().current_locale.replace("-", "_"))
+    if kind == "time":
+        fmt = loc.timeFormat(QLocale.FormatType.ShortFormat).replace(" t", "")
+        # Qt writes AM/PM as "AP"/"A" (or lower case); Word pictures use "AM/PM".
+        return re.sub(r"[Aa][Pp]?", lambda m: "AM/PM" if m[0][0].isupper() else "am/pm", fmt)
+    fmt = loc.dateFormat(QLocale.FormatType.ShortFormat)
+    # Show the full year, as Word's default date fields do.
+    return fmt if "yyyy" in fmt else fmt.replace("yy", "yyyy")
+
+
 def insert_date_time(canvas: Any, fmt_text: str, update_automatically: bool) -> None:
     """Insert → Date and Time. ``fmt_text`` is the chosen sample shown in the dialog."""
     if update_automatically:
@@ -224,8 +359,8 @@ def insert_field_from_dialog(canvas: Any, data: dict[str, str]) -> None:
         return
     name = (data.get("name") or code.split()[0]).upper()
     results = {
-        "DATE": _format_date("M/d/yyyy"),
-        "TIME": _format_date("h:mm am/pm"),
+        "DATE": _format_date(locale_date_picture("date")),
+        "TIME": _format_date(locale_date_picture("time")),
         "PAGE": "1",
         "NUMPAGES": "1",
         "AUTHOR": str(canvas.doc.props.get("creator", "")),
@@ -757,6 +892,20 @@ def _add_numbering(doc: Any, levels: list[tuple[str, str, str]]) -> str:
         nid += 1
     nums[str(nid)] = {"abs": str(aid), "ov": {}}
     return str(nid)
+
+
+def list_kind(doc: Any, num: Any) -> str | None:
+    """``"bullet"`` or ``"number"`` for a paragraph's numbering reference, from its definition."""
+    from atboffice.modules.writer.layout.portions import num_level_def
+
+    num_id = getattr(num, "id", None)
+    if num_id is None or str(num_id) in ("", "0"):
+        return None
+    lvl = int(getattr(num, "lvl", 0) or 0)
+    level = num_level_def(doc, num_id, lvl) or num_level_def(doc, num_id, 0)
+    if not level:
+        return None
+    return "bullet" if level.get("fmt") == "bullet" else "number"
 
 
 def apply_bullets_numbering(canvas: Any, result: dict[str, Any]) -> None:
@@ -1417,9 +1566,71 @@ def _neighbour_numbers(ctx: dict[str, Any], direction: str) -> list[float]:
 # ---------------------------------------------------------------------------
 
 
+APPLY_TO_SECTION, APPLY_TO_WHOLE, APPLY_TO_FORWARD = "section", "all", "forward"
+
+
+def _caret_block_index(canvas: Any) -> int | None:
+    """Index in the body of the top-level block holding the caret (None outside the body)."""
+    from atboffice.modules.writer.models.document import info
+
+    doc = canvas.doc
+    p = current_paragraph(canvas)
+    inf = info(doc, p.id) if p is not None else None
+    if not inf or inf["story"] is not doc.main:
+        return None
+    parents = inf.get("parents") or []
+    top = parents[0]["tbl"] if parents else p
+    return next((i for i, b in enumerate(doc.main.blocks) if b is top), None)
+
+
+def caret_section(canvas: Any) -> Any:
+    """The SectionProperties governing the caret (the final section outside the body)."""
+    from atboffice.modules.writer.models.document import sections
+
+    i = _caret_block_index(canvas)
+    if i is None:
+        return canvas.doc.sect
+    return next(s["sect"] for s in sections(canvas.doc) if i < s["to"] or s["end_para"] is None)
+
+
+def target_sections(canvas: Any, apply_to: str, new_start: str = "nextPage") -> list[Any]:
+    """The sections a Page Setup / Columns change applies to (Word's "Apply to").
+
+    ``forward`` starts a new section at the caret's paragraph (``new_start`` is how it
+    begins) unless the caret is already at the start of its section.
+    """
+    from atboffice.modules.writer.models.document import sections
+
+    doc = canvas.doc
+    secs = sections(doc)
+    if apply_to == APPLY_TO_WHOLE:
+        return [s["sect"] for s in secs]
+    i = _caret_block_index(canvas)
+    if i is None:
+        return [doc.sect] if apply_to == APPLY_TO_SECTION else [secs[-1]["sect"]]
+    idx = next(k for k, s in enumerate(secs) if i < s["to"] or s["end_para"] is None)
+    if apply_to == APPLY_TO_SECTION:
+        return [secs[idx]["sect"]]
+    cur = secs[idx]["sect"]
+    if i > secs[idx]["from"]:
+        prev = doc.main.blocks[i - 1]
+        if not isinstance(prev, Paragraph) or prev.sect is not None:
+            prev = Paragraph()
+            doc.main.blocks.insert(i, prev)
+            doc._idx_dirty = True
+        # The part before the caret keeps the old settings and start; the caret's part
+        # becomes a new section beginning at the caret.
+        prev.sect = copy.deepcopy(cur)
+        cur.sect_type = new_start
+    return [s["sect"] for s in secs[idx:]]
+
+
 def set_columns(canvas: Any, preset: int | str) -> None:
-    """Format → Columns presets: 1, 2 or 3 equal columns, or two unequal ``left``/``right``."""
-    sect = canvas.doc.sect
+    """Format → Columns presets: 1, 2 or 3 equal columns, or two unequal ``left``/``right``.
+
+    Applies to the caret's section, as Word's toolbar button does.
+    """
+    sect = caret_section(canvas)
     cols = sect.cols
     cols.space = cols.space or 36.0
     if preset in ("left", "right"):
@@ -1479,3 +1690,122 @@ def set_language(canvas: Any, lang: str) -> None:
             r_pr.lang = lang
 
     canvas.format_range(apply)
+
+
+# ---------------------------------------------------------------------------
+# Table menu: Convert Text to Table / Table to Text (#584, Q51)
+# ---------------------------------------------------------------------------
+
+
+def _text_separator(lines: list[str]) -> str | None:
+    """Word's guess for the column separator: tabs, else commas, else one column."""
+    if any("\t" in line for line in lines):
+        return "\t"
+    if any("," in line for line in lines):
+        return ","
+    return None
+
+
+def convert_text_to_table(canvas: Any) -> bool:
+    """Table > Convert > Text to Table: the selected paragraphs become table rows."""
+    from atboffice.modules.writer.models.table import create_simple_table
+
+    paras = canvas._get_selected_paragraphs()
+    if not paras:
+        return False
+    blocks = _story_blocks_of(canvas, paras[0])
+    if any(p not in blocks for p in paras):
+        return False
+    lines = [ptext(p) for p in paras]
+    sep = _text_separator(lines)
+    rows = [line.split(sep) if sep else [line] for line in lines]
+    cols = max(len(r) for r in rows)
+    page_w = canvas.pagination.pages[0].body_width if canvas.pagination.pages else 468.0
+    tbl = create_simple_table(len(rows), cols, width=page_w)
+    for r_idx, cells in enumerate(rows):
+        r_pr = copy.deepcopy(paras[r_idx].runs[0].r_pr) if paras[r_idx].runs else None
+        for c_idx, text in enumerate(cells):
+            cell_p = tbl.rows[r_idx].cells[c_idx].blocks[0]
+            cell_p.p_pr = copy.deepcopy(paras[r_idx].p_pr)
+            cell_p.runs = [TextItem(text.strip() if sep == "," else text, r_pr=r_pr)]
+    start = blocks.index(paras[0])
+    blocks[start : start + len(paras)] = [tbl]
+    if start + 1 >= len(blocks):
+        blocks.append(Paragraph())  # a paragraph must follow a table
+    reindex(canvas.doc)
+    first = tbl.rows[0].cells[0].blocks[0]
+    canvas.controller.pos = DocPos(first.id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
+    return True
+
+
+def convert_table_to_text(canvas: Any) -> bool:
+    """Table > Convert > Table to Text: each row becomes a tab-separated paragraph."""
+    ctx = canvas.get_current_table_context()
+    if ctx is None:
+        return False
+    tbl = ctx["tbl"]
+    holder = _story_blocks_of(canvas, current_paragraph(canvas))
+    blocks = next(
+        (b for b in (holder, canvas.doc.main.blocks) if any(x is tbl for x in b)),
+        None,
+    )
+    if blocks is None:
+        return False
+    new_paras: list[Paragraph] = []
+    for row in tbl.rows:
+        p = Paragraph()
+        for c_idx, cell in enumerate(row.cells):
+            if c_idx:
+                p.runs.append(TabItem())
+            cell_paras = [b for b in cell.blocks if isinstance(b, Paragraph)]
+            if cell_paras and c_idx == 0:
+                p.p_pr = copy.deepcopy(cell_paras[0].p_pr)
+            for k, cp in enumerate(cell_paras):
+                if k:
+                    p.runs.append(TextItem(" "))
+                p.runs.extend(copy.deepcopy(cp.runs))
+        new_paras.append(p)
+    i = next(k for k, b in enumerate(blocks) if b is tbl)
+    blocks[i : i + 1] = new_paras
+    reindex(canvas.doc)
+    canvas.controller.pos = DocPos(new_paras[0].id, 0)
+    canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
+    return True
+
+
+def go_to(canvas: Any, kind: str, value: str) -> bool:
+    """Edit > Go To: put the caret at the start of a page or section, or at a bookmark."""
+    from PySide6.QtCore import QPointF
+
+    from atboffice.modules.writer.models.document import sections
+
+    if kind == "bookmark":
+        return bool(value) and bool(canvas.jump_to_bookmark(value))
+    try:
+        n = int(value)
+    except ValueError:
+        return False
+    ctl = canvas.controller
+    if kind == "page":
+        pages = canvas.pagination.pages
+        if not 1 <= n <= len(pages):
+            return False
+        page = pages[n - 1]
+        pos = ctl.canvas_to_pos(n - 1, QPointF(page.body_left + 1.0, page.body_top + 1.0))
+    elif kind == "section":
+        secs = sections(canvas.doc)
+        if not 1 <= n <= len(secs):
+            return False
+        blocks = canvas.doc.main.blocks[secs[n - 1]["from"] :]
+        first = next(iter(blocks), None)
+        while isinstance(first, Table):
+            first = first.rows[0].cells[0].blocks[0] if first.rows else None
+        if not isinstance(first, Paragraph):
+            return False
+        pos = DocPos(first.id, 0)
+    else:
+        return False
+    ctl.set_pos(pos)
+    canvas.viewport().update()
+    return True

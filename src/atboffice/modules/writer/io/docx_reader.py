@@ -1001,8 +1001,18 @@ def _emu_to_pt(val: str | int | float | None, default: float = 0.0) -> float:
         return default
 
 
+# Paragraph Asian typography elements -> ParagraphProperties field (#585).
+ASIAN_TYPOGRAPHY_TAGS: dict[str, str] = {
+    "kinsoku": "kinsoku",
+    "wordWrap": "word_wrap",
+    "overflowPunct": "overflow_punct",
+    "topLinePunct": "top_line_punct",
+    "autoSpaceDE": "auto_space_de",
+    "autoSpaceDN": "auto_space_dn",
+}
+
 # settings.xml elements whose w:val is an ST_OnOff toggle.
-_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins"})
+_ON_OFF_SETTINGS = frozenset({"evenAndOddHeaders", "mirrorMargins", "gutterAtTop"})
 
 
 def _parse_hyper_instr(instr: str) -> dict[str, Any] | None:
@@ -2341,6 +2351,7 @@ class DocxReader:
         keep_next = False
         contextual: bool | None = None
         snap_to_grid: bool | None = None
+        asian: dict[str, bool] = {}
         p_borders: dict[str, BorderProperties] = {}
         p_shd: ShadingProperties | None = None
         keep_lines = False
@@ -2527,6 +2538,8 @@ class DocxReader:
                 contextual = _bool_val(child, True)
             elif tag == "snapToGrid":
                 snap_to_grid = _bool_val(child, True)
+            elif tag in ASIAN_TYPOGRAPHY_TAGS:
+                asian[ASIAN_TYPOGRAPHY_TAGS[tag]] = _bool_val(child, True)
             elif tag == "pBdr":
                 p_borders = _parse_border_set(child, _PARA_BORDER_SIDES)
             elif tag == "shd":
@@ -2562,6 +2575,7 @@ class DocxReader:
             bidi=bidi,
             contextual=contextual,
             snap_to_grid=snap_to_grid,
+            **asian,
             borders=p_borders,
             shd=p_shd,
             jc_explicit=jc_explicit,
