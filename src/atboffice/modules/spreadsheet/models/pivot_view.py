@@ -1,0 +1,265 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""How Excel dresses a PivotTable read from a workbook (#638).
+
+The cells of an imported PivotTable already hold its values; what Excel adds on
+screen comes from the ``pivotTableDefinition``: the ``PivotStyle…`` theme shading
+(header rows, row subheadings, subtotal and grand total rows, stripes), the [-]
+outline buttons beside the items of every outer row field, and the filter arrows on
+the field header cells. ``PivotView`` keeps that layout per sheet and answers the
+per-cell questions the grid painter asks.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+
+from atboffice.modules.spreadsheet.models.color_utils import DEFAULT_THEME_COLORS, apply_tint
+from atboffice.modules.spreadsheet.models.sheet_model import BorderStyle
+from atboffice.modules.spreadsheet.models.table_style import TableCellStyle, TableStylePart
+
+_WHITE = "#FFFFFF"
+_PIVOT_STYLE_RE = re.compile(r"^PivotStyle(Light|Medium|Dark)(\d+)$")
+# Width of the [-] outline button plus the gap before the item text.
+OUTLINE_BUTTON_INSET = 13
+
+
+@dataclass
+class PivotStyleSpec:
+    """The ``PivotStyle`` elements the grid paints (one optional part each)."""
+
+    whole: TableStylePart | None = None
+    header: TableStylePart | None = None
+    total: TableStylePart | None = None
+    band1: TableStylePart | None = None
+    band2: TableStylePart | None = None
+    subheadings: tuple[TableStylePart | None, ...] = (None, None, None)
+    subtotals: tuple[TableStylePart | None, ...] = (None, None, None)
+
+
+def _line(color: str, style: str = "thin") -> BorderStyle:
+    return BorderStyle(style=style, color=color)
+
+
+def _part(
+    fill: str | None = None,
+    font_color: str | None = None,
+    bold: bool | None = None,
+    **borders: BorderStyle,
+) -> TableStylePart:
+    return TableStylePart(fill=fill, font_color=font_color, bold=bold, borders=dict(borders))
+
+
+def builtin_pivot_style(
+    name: str | None, theme_colors: Sequence[str] | None = None
+) -> PivotStyleSpec | None:
+    """Spec of a built-in ``PivotStyle{Light,Medium,Dark}N`` (N = 1..28), else None.
+
+    Each family has four groups of seven: the first style of a group is grey, the
+    next six use Accent 1..6, like the matching table styles.
+    """
+    m = _PIVOT_STYLE_RE.match(name or "")
+    if not m:
+        return None
+    kind, n = m.group(1), int(m.group(2))
+    if not 1 <= n <= 28:
+        return None
+    theme = list(theme_colors) if theme_colors else list(DEFAULT_THEME_COLORS)
+    group, k = divmod(n - 1, 7)
+    if k == 0:
+        a = theme[1] if len(theme) > 1 and theme[1] else "#000000"
+        pale, pale2 = "#D9D9D9", "#BFBFBF"
+    else:
+        a = theme[3 + k] if 3 + k < len(theme) and theme[3 + k] else DEFAULT_THEME_COLORS[3 + k]
+        pale, pale2 = apply_tint(a, 0.8), apply_tint(a, 0.6)
+    bold = _part(bold=True)
+
+    if kind == "Light":
+        if group == 0:
+            return PivotStyleSpec(
+                whole=_part(t=_line(a), b=_line(a)),
+                header=_part(bold=True, b=_line(a)),
+                total=_part(bold=True, t=_line(a, "double")),
+                band1=_part(fill=pale),
+                subheadings=(bold, None, None),
+                subtotals=(bold, None, None),
+            )
+        if group == 1:
+            return PivotStyleSpec(
+                whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
+                header=_part(fill=a, font_color=_WHITE, bold=True),
+                total=_part(bold=True, t=_line(a, "double")),
+                band1=_part(t=_line(a), b=_line(a)),
+                subheadings=(_part(bold=True, b=_line(a)), bold, None),
+                subtotals=(_part(bold=True, t=_line(a)), None, None),
+            )
+        if group == 2:
+            return PivotStyleSpec(
+                whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
+                header=_part(fill=pale, bold=True, b=_line(a)),
+                total=_part(fill=pale, bold=True, t=_line(a)),
+                band1=_part(fill=pale),
+                subheadings=(bold, bold, None),
+                subtotals=(bold, None, None),
+            )
+        return PivotStyleSpec(
+            whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
+            header=_part(bold=True, b=_line(a, "medium")),
+            total=_part(fill=pale2, bold=True, t=_line(a, "double")),
+            band1=_part(fill=pale),
+            subheadings=(_part(fill=pale, bold=True), bold, None),
+            subtotals=(_part(fill=pale, bold=True), None, None),
+        )
+
+    if kind == "Medium":
+        if group in (0, 2):
+            return PivotStyleSpec(
+                whole=_part(t=_line(a), b=_line(a)),
+                header=_part(fill=a, font_color=_WHITE, bold=True),
+                total=_part(fill=pale, bold=True, t=_line(a, "double")),
+                band1=_part(fill=pale),
+                subheadings=(_part(fill=pale, bold=True), bold, None),
+                subtotals=(_part(fill=pale, bold=True), None, None),
+            )
+        return PivotStyleSpec(
+            whole=_part(fill=pale),
+            header=_part(fill=apply_tint(a, -0.25), font_color=_WHITE, bold=True),
+            total=_part(fill=pale2, bold=True, t=_line(a, "double")),
+            band1=_part(fill=pale2),
+            subheadings=(_part(fill=pale2, bold=True), bold, None),
+            subtotals=(_part(fill=pale2, bold=True), None, None),
+        )
+
+    dark = apply_tint(a, -0.5)
+    return PivotStyleSpec(
+        whole=_part(fill=apply_tint(a, -0.25), font_color=_WHITE),
+        header=_part(fill=dark, font_color=_WHITE, bold=True, b=_line(_WHITE, "medium")),
+        total=_part(fill=dark, font_color=_WHITE, bold=True, t=_line(_WHITE, "double")),
+        band1=_part(fill=a),
+        subheadings=(_part(fill=dark, bold=True), bold, None),
+        subtotals=(_part(bold=True, t=_line(_WHITE)), None, None),
+    )
+
+
+@dataclass
+class PivotView:
+    """The on-screen layout of one PivotTable read from the workbook."""
+
+    name: str
+    r1: int
+    c1: int
+    r2: int
+    c2: int
+    first_data_row: int  # absolute row of the first data row
+    style: PivotStyleSpec | None = None
+    show_row_headers: bool = True
+    show_col_headers: bool = True
+    show_row_stripes: bool = False
+    show_col_stripes: bool = False
+    # data row -> "grand" | ("subtotal", level) | ("heading", level)
+    row_roles: dict[int, tuple[str, int]] = field(default_factory=dict)
+    # cells that hold an outer item in tabular form: (r, c) -> level
+    heading_cells: dict[tuple[int, int], int] = field(default_factory=dict)
+    grand_col: int | None = None
+    buttons: list[tuple[int, int]] = field(default_factory=list)
+    filter_cells: list[tuple[int, int]] = field(default_factory=list)
+
+    def moved(self, dr: int, dc: int) -> PivotView:
+        """A copy shifted by ``dr`` rows and ``dc`` columns."""
+        return replace(
+            self,
+            r1=self.r1 + dr,
+            c1=self.c1 + dc,
+            r2=self.r2 + dr,
+            c2=self.c2 + dc,
+            first_data_row=self.first_data_row + dr,
+            row_roles={r + dr: v for r, v in self.row_roles.items()},
+            heading_cells={(r + dr, c + dc): v for (r, c), v in self.heading_cells.items()},
+            grand_col=None if self.grand_col is None else self.grand_col + dc,
+            buttons=[(r + dr, c + dc) for r, c in self.buttons],
+            filter_cells=[(r + dr, c + dc) for r, c in self.filter_cells],
+        )
+
+    def contains(self, r: int, c: int) -> bool:
+        return self.r1 <= r <= self.r2 and self.c1 <= c <= self.c2
+
+    def cell_style(self, r: int, c: int) -> TableCellStyle | None:
+        """The PivotStyle formatting of cell (r, c) (None outside or with no style)."""
+        spec = self.style
+        if spec is None or not self.contains(r, c):
+            return None
+        out = TableStylePart()
+        whole = spec.whole
+        if whole is not None:
+            out.fill, out.font_color, out.bold = whole.fill, whole.font_color, whole.bold
+            edges = {"t": r == self.r1, "b": r == self.r2, "l": c == self.c1, "r": c == self.c2}
+            for side, line in whole.borders.items():
+                if edges.get(side):
+                    out.borders[side] = line
+
+        if r < self.first_data_row:
+            if self.show_col_headers:
+                _merge(out, spec.header)
+            return None if out.is_empty() else out
+
+        role = self.row_roles.get(r)
+        if role is None or role[0] != "grand":
+            data_idx = r - self.first_data_row
+            if self.show_row_stripes and role is None:
+                _merge(out, spec.band1 if data_idx % 2 == 0 else spec.band2)
+            if role is not None:
+                kind, level = role
+                parts = spec.subtotals if kind == "subtotal" else spec.subheadings
+                if self.show_row_headers or kind == "subtotal":
+                    _merge(out, parts[level] if level < len(parts) else None)
+            level_here = self.heading_cells.get((r, c))
+            if level_here is not None and self.show_row_headers:
+                subs = spec.subheadings
+                _merge(out, subs[level_here] if level_here < len(subs) else None)
+            if c == self.grand_col:
+                _merge(out, _bold_only(spec.total))
+        else:
+            _merge(out, spec.total)
+        return None if out.is_empty() else out
+
+
+def _bold_only(part: TableStylePart | None) -> TableStylePart | None:
+    if part is None or not part.bold:
+        return None
+    return TableStylePart(bold=True)
+
+
+def _merge(out: TableStylePart, part: TableStylePart | None) -> None:
+    if part is None:
+        return
+    if part.fill is not None:
+        out.fill = part.fill
+    if part.font_color is not None:
+        out.font_color = part.font_color
+    if part.bold is not None:
+        out.bold = part.bold
+    out.borders.update(part.borders)
+
+
+def pivot_view_at(sheet: object, r: int, c: int) -> PivotView | None:
+    for view in getattr(sheet, "pivot_views", None) or ():
+        if view.contains(r, c):
+            return view
+    return None
+
+
+def pivot_style_at(sheet: object, r: int, c: int) -> TableCellStyle | None:
+    """PivotStyle formatting of cell (r, c) of ``sheet`` (None outside any PivotTable)."""
+    view = pivot_view_at(sheet, r, c)
+    return view.cell_style(r, c) if view is not None else None
+
+
+def pivot_text_inset(sheet: object, r: int, c: int) -> int:
+    """Pixels the item text of (r, c) moves right to make room for its [-] button."""
+    view = pivot_view_at(sheet, r, c)
+    if view is not None and (r, c) in view.buttons:
+        return OUTLINE_BUTTON_INSET
+    return 0

@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QFontMetrics, QImage, QPainter
 
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.models.conditional_format import evaluate_cf_for_cell
@@ -92,3 +92,141 @@ def test_worksheet_view_paints_form_controls(qapp) -> None:
     layer.render(img)
     rect = layer.get_object_rect(sheet.form_controls[0])
     assert QColor(img.pixel(rect.left() + 6, rect.top() + 6)).name() == "#f0f0f0"
+
+
+# --- #638: PivotTables, input messages, Page Break Preview, Page Layout view ---------
+
+
+def _show(qtbot, name: str, size: tuple[int, int] = (1000, 600), sheet: int = 0):
+    from atboffice.modules.spreadsheet.view import SpreadsheetView
+
+    wb = read_xlsx(XLSX_DIR / name)
+    view = SpreadsheetView(workbook=wb)
+    qtbot.addWidget(view)
+    if sheet:
+        view.set_active_sheet_index(sheet)
+    view.resize(*size)
+    view.show()
+    qtbot.waitExposed(view)
+    return view
+
+
+def _grid_image(view) -> tuple[QImage, float]:
+    img = view.grid.grab().toImage()
+    return img, img.devicePixelRatio() or 1.0
+
+
+def test_pivot_layout_is_read_from_the_definition() -> None:
+    sheet = read_xlsx(XLSX_DIR / "libreoffice__Pivot2_Row.xlsx").sheets[1]
+    (view,) = sheet.pivot_views
+    assert (view.r1, view.c1, view.r2, view.c2, view.first_data_row) == (2, 0, 7, 2, 3)
+    # tabular form: the outer "Type" items (A4, A6, A8) get [-] buttons and their
+    # subheading style; both row field headers get filter arrows
+    assert view.buttons == [(3, 0), (5, 0), (7, 0)]
+    assert view.filter_cells == [(2, 0), (2, 1)]
+    header = view.cell_style(2, 1)
+    assert header is not None and header.bold
+    item = view.cell_style(3, 0)
+    assert item is not None and item.bold and item.fill
+    assert view.cell_style(3, 1) is None or not view.cell_style(3, 1).bold
+    assert view.cell_style(9, 0) is None  # outside the table
+
+
+def test_pivot_outline_rows_get_headings_and_grand_total() -> None:
+    sheet = read_xlsx(XLSX_DIR / "openxml-sdk__RelationalPivotA4.xlsx").sheets[0]
+    (view,) = sheet.pivot_views
+    assert view.row_roles[2] == ("heading", 0)  # "Albuquerque", subtotal at top
+    assert view.row_roles[244] == ("grand", 0)
+    assert view.buttons[:3] == [(2, 0), (3, 1), (4, 2)]
+    assert view.cell_style(2, 7).bold  # the heading row's values are bold too
+    assert view.cell_style(244, 0).bold
+    assert view.cell_style(7, 6) is None or not view.cell_style(7, 6).bold  # leaf row
+
+
+def test_pivot_style_paints_fill_buttons_and_arrows(qtbot) -> None:
+    view = _show(qtbot, "libreoffice__Pivot2_Row.xlsx", sheet=1)
+    img, dpr = _grid_image(view)
+    grid = view.grid
+    a4 = grid.device_cell_rect(3, 0)
+    # [-] button: grey frame and black minus sign at the left of A4
+    bx = a4.left() + 2
+    by = a4.top() + (a4.height() - 9) // 2
+    assert img.pixelColor(int((bx + 4) * dpr), int((by + 4) * dpr)).name() == "#000000"
+    assert img.pixelColor(int((bx + 4) * dpr), int((by + 2) * dpr)).name() == "#ffffff"
+    # the subheading fill shows on the item cell, right of the text
+    fill = img.pixelColor(int((a4.right() - 3) * dpr), int((a4.top() + 3) * dpr))
+    assert fill.name() != "#ffffff"
+    # filter arrow button on the "Type" header cell A3
+    a3 = grid.device_cell_rect(2, 0)
+    btn = img.pixelColor(int((a3.right() - 4) * dpr), int((a3.bottom() - 3) * dpr))
+    assert btn.name() == "#ece9d8"
+
+
+def test_input_message_wraps_below_the_active_cell(qtbot) -> None:
+    view = _show(qtbot, "libreoffice__totalsRowFunction.xlsx")
+    grid = view.grid
+    sheet = grid.model
+    dv = sheet.get_validation_at(0, 0)
+    assert dv is not None and dv.show_input_message
+    a1 = grid.cell_rect(0, 0)
+    box, _title, body = grid._dv_input_message_rect(dv, a1.x(), a1.y(), a1.width(), a1.height())
+    line_h = QFontMetrics(grid.font()).height()
+    assert body.height() >= 2 * line_h  # wrapped onto several lines
+    assert box.width() <= grid._DV_MESSAGE_MAX_TEXT_W + 12
+    assert box.top() > a1.bottom()
+    # painted last, over the table's filter buttons
+    img, dpr = _grid_image(view)
+    z = grid.zoom
+    px = img.pixelColor(int((box.right() - 4) * z * dpr), int((box.top() + 3) * z * dpr))
+    assert px.name() == "#ffffe1"
+
+
+def test_page_break_preview_shows_cjk_watermark_and_active_cell(qtbot) -> None:
+    from atboffice.utils.font_registry import glyph_fallback_families
+
+    view = _show(qtbot, "poi__49156.xlsx", size=(1500, 500))
+    grid = view.grid
+    assert grid.view_mode == "page_break"
+    qtbot.waitUntil(lambda: grid.verticalScrollBar().value() > 0)
+    # no saved topLeftCell: the active cell C32 is scrolled into view
+    rect = grid.cell_rect(31, 2)
+    _w, vh = grid._view_size()
+    assert grid.col_header_height <= rect.top() and rect.bottom() <= vh
+    # cells outside the print area (A1:J78) are greyed under their content
+    img, dpr = _grid_image(view)
+    k = grid.device_cell_rect(31, 10)
+    outside = img.pixelColor(int((k.left() + 3) * dpr), int((k.top() + 3) * dpr))
+    assert outside.name() == grid.PAGE_BREAK_OUTSIDE.name()
+    # the watermark font falls back to a face that has 第 and 页
+    if glyph_fallback_families():
+        from PySide6.QtGui import QFont
+
+        from atboffice.utils.font_registry import with_glyph_fallbacks
+
+        font = with_glyph_fallbacks(QFont(grid.font().family(), 46))
+        assert len(font.families()) > 1
+
+
+def test_page_layout_view_shows_margins_and_header(qtbot) -> None:
+    view = _show(qtbot, "poi__45540_form_Header.xlsx", size=(1100, 500))
+    grid = view.grid
+    assert grid.view_mode == "page_layout"
+    inset_x, inset_y = grid.page_layout_inset()
+    assert inset_y == grid.PAGE_LAYOUT_GAP + round(0.75 * 72 * 4 / 3)
+    assert grid.verticalScrollBar().value() == -inset_y
+    assert grid.horizontalScrollBar().value() == -inset_x
+    a1 = grid.cell_rect(0, 0)
+    assert a1.top() == grid.col_header_height + inset_y
+    # "testdoc test phrase" is drawn in the header band of the first page
+    img, dpr = _grid_image(view)
+    z = grid.zoom
+    band_top = grid.col_header_height + grid.PAGE_LAYOUT_GAP + round(0.5 * 72 * 4 / 3)
+    dark = 0
+    for y in range(band_top, band_top + 20):
+        for x in range(grid.row_header_width + 100, grid.row_header_width + 800, 2):
+            if img.pixelColor(int(x * z * dpr), int(y * z * dpr)).lightness() < 100:
+                dark += 1
+    assert dark > 20
+    # the desk left of the page is grey, the margin inside it white
+    desk = img.pixelColor(int((grid.row_header_width + 5) * z * dpr), int((a1.top() + 5) * z * dpr))
+    assert desk.name() == grid.PAGE_LAYOUT_DESK.name()

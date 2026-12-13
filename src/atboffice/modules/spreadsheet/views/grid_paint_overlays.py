@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QPainter,
     QPen,
     QPolygonF,
+    QRegion,
 )
 
 from atboffice.core.i18n import safe_tr
@@ -31,6 +32,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER
+from atboffice.utils.font_registry import with_glyph_fallbacks
 
 if TYPE_CHECKING:
     pass
@@ -109,6 +111,128 @@ class GridOverlayPaintMixin:
             painter.drawLine(x, cell_clip.top(), x, cell_clip.bottom())
         painter.restore()
 
+    # Page Layout view: white pages on a grey desk, header and footer in the margins.
+    PAGE_LAYOUT_DESK = QColor(214, 219, 229)
+
+    def _page_layout_pages(self, scroll_x: int, scroll_y: int) -> list[tuple[QRect, int, int, int]]:
+        """(page rect in viewport pixels, page number, page row, page column) per page."""
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        m = get_print_setup(self.model).margins
+        pt = 4 / 3  # points -> grid pixels
+        row_bounds, col_bounds = self.page_break_bounds()
+        geo = self.geometry_mapper
+        pages = []
+        number = 1
+        for py in range(len(row_bounds) - 1):
+            for px in range(len(col_bounds) - 1):
+                x1 = self.row_header_width + geo.col_pos(col_bounds[px]) - scroll_x
+                y1 = self.col_header_height + geo.row_pos(row_bounds[py]) - scroll_y
+                x2 = self.row_header_width + geo.col_pos(col_bounds[px + 1]) - scroll_x
+                y2 = self.col_header_height + geo.row_pos(row_bounds[py + 1]) - scroll_y
+                rect = QRect(
+                    x1 - round(m["left"] * pt),
+                    y1 - round(m["top"] * pt),
+                    x2 - x1 + round((m["left"] + m["right"]) * pt),
+                    y2 - y1 + round((m["top"] + m["bottom"]) * pt),
+                )
+                pages.append((rect, number, py, px))
+                number += 1
+        return pages
+
+    def _paint_page_layout_sheets(
+        self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> None:
+        """Page Layout view background: the desk and the white paper of each page."""
+        if self._view_mode != "page_layout":
+            return
+        painter.save()
+        painter.setClipRect(cell_clip)
+        painter.fillRect(cell_clip, self.PAGE_LAYOUT_DESK)
+        painter.setPen(QPen(QColor(160, 160, 160), 1))
+        for rect, _number, _py, _px in self._page_layout_pages(scroll_x, scroll_y):
+            if rect.intersects(cell_clip):
+                painter.fillRect(rect, Qt.GlobalColor.white)
+                painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        painter.restore()
+
+    def _paint_page_layout_margins(
+        self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> None:
+        """Page Layout view: header text in the top margin, footer text in the bottom one.
+
+        The pages are laid edge to edge, so the header shows on the top row of pages
+        and the footer on the bottom row, where their margins are not under cells.
+        """
+        if self._view_mode != "page_layout":
+            return
+        from atboffice.modules.spreadsheet.printing import header_footer
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        setup = get_print_setup(self.model)
+        if not setup.header and not setup.footer:
+            return
+        pages = self._page_layout_pages(scroll_x, scroll_y)
+        last_row = max(py for _r, _n, py, _px in pages)
+        m = setup.margins
+        pt = 4 / 3
+        font = with_glyph_fallbacks(QFont("Calibri"))
+        font.setPointSizeF(11.0)
+        line_h = QFontMetrics(font).height()
+        aligns = (
+            Qt.AlignmentFlag.AlignLeft,
+            Qt.AlignmentFlag.AlignHCenter,
+            Qt.AlignmentFlag.AlignRight,
+        )
+        sheet_name = str(getattr(self.model, "name", "") or "")
+        painter.save()
+        painter.setClipRect(cell_clip)
+        painter.setFont(font)
+        painter.setPen(QColor(0, 0, 0))
+        for rect, number, py, _px in pages:
+            if not rect.intersects(cell_clip):
+                continue
+            inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
+            bands = []
+            if setup.header and py == 0:
+                top = rect.top() + round(m["header"] * pt)
+                bands.append((setup.header, QRect(inner.left(), top, inner.width(), line_h)))
+            if setup.footer and py == last_row:
+                bottom = rect.bottom() - round(m["footer"] * pt)
+                bands.append(
+                    (setup.footer, QRect(inner.left(), bottom - line_h, inner.width(), line_h))
+                )
+            for text, band in bands:
+                for section, align in zip(header_footer.split_sections(text), aligns):
+                    if section:
+                        painter.drawText(
+                            band,
+                            int(align | Qt.AlignmentFlag.AlignVCenter),
+                            header_footer.expand(section, number, len(pages), sheet_name),
+                        )
+        painter.restore()
+
+    # Excel greys the cells outside the print area; their content still shows on top.
+    PAGE_BREAK_OUTSIDE = QColor(217, 217, 217)
+
+    def _paint_page_break_outside(
+        self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> None:
+        """Page Break Preview: grey background for the cells outside the print area."""
+        if self._view_mode != "page_break":
+            return
+        row_bounds, col_bounds = self.page_break_bounds()
+        geo = self.geometry_mapper
+        x1 = self.row_header_width + geo.col_pos(col_bounds[0]) - scroll_x
+        y1 = self.col_header_height + geo.row_pos(row_bounds[0]) - scroll_y
+        x2 = self.row_header_width + geo.col_pos(col_bounds[-1]) - scroll_x
+        y2 = self.col_header_height + geo.row_pos(row_bounds[-1]) - scroll_y
+        outside = QRegion(cell_clip).subtracted(QRegion(QRect(x1, y1, x2 - x1, y2 - y1)))
+        painter.save()
+        painter.setClipRegion(outside)
+        painter.fillRect(cell_clip, self.PAGE_BREAK_OUTSIDE)
+        painter.restore()
+
     def _paint_page_break_preview(
         self,
         painter: QPainter,
@@ -135,38 +259,11 @@ class GridOverlayPaintMixin:
         painter.save()
         painter.setClipRect(cell_clip)
 
-        # 1. Dim outside background with gray overlay
-        gray_color = QColor(160, 160, 160, 150)
-        if total_print_rect.intersects(cell_clip):
-            if total_print_rect.left() > cell_clip.left():
-                w = total_print_rect.left() - cell_clip.left()
-                painter.fillRect(
-                    QRect(cell_clip.left(), cell_clip.top(), w, cell_clip.height()),
-                    gray_color,
-                )
-            if total_print_rect.right() < cell_clip.right():
-                w = cell_clip.right() - total_print_rect.right()
-                painter.fillRect(
-                    QRect(total_print_rect.right() + 1, cell_clip.top(), w, cell_clip.height()),
-                    gray_color,
-                )
-            if total_print_rect.top() > cell_clip.top():
-                x = max(cell_clip.left(), total_print_rect.left())
-                w = min(cell_clip.width(), total_print_rect.width())
-                h = total_print_rect.top() - cell_clip.top()
-                painter.fillRect(QRect(x, cell_clip.top(), w, h), gray_color)
-            if total_print_rect.bottom() < cell_clip.bottom():
-                x = max(cell_clip.left(), total_print_rect.left())
-                w = min(cell_clip.width(), total_print_rect.width())
-                h = cell_clip.bottom() - total_print_rect.bottom()
-                painter.fillRect(QRect(x, total_print_rect.bottom() + 1, w, h), gray_color)
-        else:
-            painter.fillRect(cell_clip, gray_color)
-
         # 2. Draw Page Watermarks and internal dashed lines
         page_num = 1
 
-        watermark_font = QFont("Arial", 46, QFont.Weight.Bold)
+        # The UI font with per-script fallbacks, so "第 1 页" never shows as tofu.
+        watermark_font = with_glyph_fallbacks(QFont(self.font().family(), 46, QFont.Weight.Bold))
         watermark_color = QColor(160, 160, 160, 130)
 
         for py in range(len(row_bounds) - 1):
@@ -713,6 +810,9 @@ class GridOverlayPaintMixin:
         pane_clip: QRect,
     ) -> None:
         """Draw dropdown buttons on PivotTable filter/header cells and active pivot outline."""
+        self._paint_imported_pivot_chrome(
+            painter, pr_start, pr_end, pc_start, pc_end, psx, psy, pane_clip
+        )
         reports = getattr(self.model, "pivot_reports", [])
         if not reports:
             return
@@ -780,3 +880,70 @@ class GridOverlayPaintMixin:
                 painter.drawRect(QRect(ox1, oy1, ox2 - ox1 - 1, oy2 - oy1 - 1))
 
         painter.restore()
+
+    def _paint_imported_pivot_chrome(
+        self,
+        painter: QPainter,
+        pr_start: int,
+        pr_end: int,
+        pc_start: int,
+        pc_end: int,
+        psx: int,
+        psy: int,
+        pane_clip: QRect,
+    ) -> None:
+        """[-] outline buttons and field filter arrows of PivotTables read from a file."""
+        views = getattr(self.model, "pivot_views", None)
+        if not views:
+            return
+        geo = self.geometry_mapper
+        painter.save()
+        painter.setClipRect(pane_clip)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        for view in views:
+            for r, c in view.buttons:
+                if not (pr_start <= r <= pr_end and pc_start <= c <= pc_end):
+                    continue
+                row_h, col_w = geo.row_size(r), geo.col_size(c)
+                if row_h < 9 or col_w < 12:
+                    continue
+                x = self.row_header_width + geo.col_pos(c) - psx + 2
+                y = self.col_header_height + geo.row_pos(r) - psy + (row_h - 9) // 2
+                paint_outline_button(painter, x, y)
+            for r, c in view.filter_cells:
+                if not (pr_start <= r <= pr_end and pc_start <= c <= pc_end):
+                    continue
+                row_h, col_w = geo.row_size(r), geo.col_size(c)
+                btn = min(16, max(12, row_h - 2))
+                if col_w <= btn or row_h <= 0:
+                    continue
+                bx = self.row_header_width + geo.col_pos(c + 1) - psx - btn - 1
+                by = self.col_header_height + geo.row_pos(r) - psy + row_h - btn - 1
+                paint_filter_button(painter, bx, by, btn)
+        painter.restore()
+
+
+def paint_outline_button(painter: QPainter, x: int, y: int) -> None:
+    """Excel's 9 x 9 px [-] button that collapses a PivotTable item."""
+    painter.fillRect(x, y, 9, 9, QColor(255, 255, 255))
+    painter.setPen(QPen(QColor(128, 128, 128), 1))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRect(x, y, 8, 8)
+    painter.setPen(QPen(QColor(0, 0, 0), 1))
+    painter.drawLine(x + 2, y + 4, x + 6, y + 4)
+
+
+def paint_filter_button(painter: QPainter, bx: int, by: int, size: int) -> None:
+    """A field header's filter drop-down button (Office 2003 bevel, black arrow)."""
+    painter.fillRect(bx, by, size, size, QColor(236, 233, 216))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(128, 128, 128), 1))
+    painter.drawRect(bx, by, size - 1, size - 1)
+    painter.setPen(QPen(Qt.GlobalColor.white, 1))
+    painter.drawLine(bx + 1, by + 1, bx + size - 2, by + 1)
+    painter.drawLine(bx + 1, by + 1, bx + 1, by + size - 2)
+    painter.setBrush(QBrush(QColor(0, 0, 0)))
+    painter.setPen(QPen(QColor(0, 0, 0), 1))
+    cx, cy = bx + size // 2, by + size // 2
+    painter.drawPolygon([QPoint(cx - 3, cy - 1), QPoint(cx + 3, cy - 1), QPoint(cx, cy + 2)])
+    painter.setBrush(Qt.BrushStyle.NoBrush)

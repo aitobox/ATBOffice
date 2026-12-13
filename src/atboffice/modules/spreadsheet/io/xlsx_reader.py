@@ -32,6 +32,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     parse_shape_element,
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
+from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -1595,6 +1596,9 @@ def _parse_worksheet(
         custom_styles=getattr(style_deltas, "table_styles", None),
         dxfs=getattr(style_deltas, "dxfs", None),
     )
+    pivot_parts = [t for typ, t in ws_rels.values() if typ == "pivotTable"]
+    if pivot_parts:
+        sheet.pivot_views = parse_pivot_views(zip_file, pivot_parts, theme_colors)
 
     # 6. Floating drawings
     _parse_worksheet_drawings(zip_file, sheet_path, sheet, theme_colors, theme_fmt=theme_fmt)

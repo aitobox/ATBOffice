@@ -1,0 +1,178 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Read the on-screen layout of a sheet's PivotTables (#638).
+
+From each ``pivotTableDefinition`` this takes the location, the ``PivotStyle`` and
+its show flags, the row item kinds (item, subtotal, grand total) and the row field
+layout (compact, outline or tabular columns), which together say where Excel draws
+the style's shading, the [-] outline buttons and the field filter arrows. The pivot
+parts themselves are preserved untouched by ``pivot_model``.
+"""
+
+from __future__ import annotations
+
+import logging
+import zipfile
+from collections.abc import Sequence
+
+from atboffice.modules.spreadsheet.calc.references import parse_range
+from atboffice.modules.spreadsheet.models.pivot_view import PivotView, builtin_pivot_style
+from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
+
+_DATA_FIELD = -2  # the "Values" pseudo field in rowFields / colFields
+
+
+def _local(tag: object) -> str:
+    return str(tag).rsplit("}", 1)[-1]
+
+
+def _child(el: ET.Element | None, name: str) -> ET.Element | None:
+    if el is None:
+        return None
+    for ch in el:
+        if _local(ch.tag) == name:
+            return ch
+    return None
+
+
+def _children(el: ET.Element | None, name: str) -> list[ET.Element]:
+    if el is None:
+        return []
+    return [ch for ch in el if _local(ch.tag) == name]
+
+
+def _flag(el: ET.Element | None, name: str, default: bool) -> bool:
+    if el is None:
+        return default
+    raw = el.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true")
+
+
+def _int(el: ET.Element | None, name: str, default: int = 0) -> int:
+    try:
+        return int((el.get(name) if el is not None else None) or default)
+    except ValueError:
+        return default
+
+
+def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> PivotView | None:
+    """The ``PivotView`` of one ``pivotTableDefinition`` part (None without a location)."""
+    root = ET.fromstring(xml)
+    loc = _child(root, "location")
+    ref = parse_range(loc.get("ref") or "") if loc is not None else None
+    if loc is None or ref is None:
+        return None
+    r1, c1, r2, c2 = ref["r1"], ref["c1"], ref["r2"], ref["c2"]
+    first_data_row = r1 + _int(loc, "firstDataRow")
+    first_data_col = c1 + _int(loc, "firstDataCol")
+
+    style_el = _child(root, "pivotTableStyleInfo")
+    view = PivotView(
+        name=root.get("name") or "",
+        r1=r1,
+        c1=c1,
+        r2=r2,
+        c2=c2,
+        first_data_row=first_data_row,
+        style=builtin_pivot_style(
+            style_el.get("name") if style_el is not None else None, theme_colors
+        ),
+        show_row_headers=_flag(style_el, "showRowHeaders", True),
+        show_col_headers=_flag(style_el, "showColHeaders", True),
+        show_row_stripes=_flag(style_el, "showRowStripes", False),
+        show_col_stripes=_flag(style_el, "showColStripes", False),
+    )
+
+    show_drill = _flag(root, "showDrill", True)
+    show_headers = _flag(root, "showHeaders", True)
+    fields = _children(_child(root, "pivotFields"), "pivotField")
+    row_fields = [_int(f, "x") for f in _children(_child(root, "rowFields"), "field")]
+    col_fields = [_int(f, "x") for f in _children(_child(root, "colFields"), "field")]
+
+    def field_el(idx: int) -> ET.Element | None:
+        return fields[idx] if 0 <= idx < len(fields) else None
+
+    # Column of each row field: a compact field shares its column with the next one.
+    cols: list[int] = []
+    for level, fidx in enumerate(row_fields):
+        if level == 0:
+            cols.append(c1)
+            continue
+        prev = field_el(row_fields[level - 1])
+        prev_compact = _flag(prev, "compact", True) and _flag(prev, "outline", True)
+        cols.append(cols[-1] if prev_compact else cols[-1] + 1)
+    tabular = [not _flag(field_el(f), "outline", True) for f in row_fields]
+    last_level = len(row_fields) - 1
+
+    for i, item in enumerate(_children(_child(root, "rowItems"), "i")):
+        r = first_data_row + i
+        if r > r2:
+            break
+        kind = item.get("t") or "data"
+        repeat = _int(item, "r")
+        xs = _children(item, "x")
+        if kind == "grand":
+            view.row_roles[r] = ("grand", 0)
+            continue
+        if kind == "blank":
+            continue
+        if kind != "data":
+            view.row_roles[r] = ("subtotal", min(repeat, 2))
+            continue
+        deepest = repeat + len(xs) - 1
+        for level in range(repeat, deepest + 1):
+            if level >= last_level or level >= len(cols):
+                break
+            fidx = row_fields[level]
+            if fidx == _DATA_FIELD:
+                continue
+            if show_drill:
+                view.buttons.append((r, cols[level]))
+            if tabular[level]:
+                view.heading_cells[(r, cols[level])] = min(level, 2)
+            elif level == deepest:
+                # outline / compact: the row is this item's heading (subtotal at top)
+                view.row_roles[r] = ("heading", min(level, 2))
+
+    col_items = _children(_child(root, "colItems"), "i")
+    if any(ci.get("t") == "grand" for ci in col_items) and col_fields != [_DATA_FIELD]:
+        view.grand_col = c2
+
+    if show_headers:
+        label_row = first_data_row - 1
+        if label_row >= r1:
+            for level, fidx in enumerate(row_fields):
+                if fidx == _DATA_FIELD or level >= len(cols):
+                    continue
+                cell = (label_row, cols[level])
+                if cell not in view.filter_cells:
+                    view.filter_cells.append(cell)
+        header_row = r1 + _int(loc, "firstHeaderRow") - 1
+        if header_row >= r1:
+            for j, fidx in enumerate(col_fields):
+                if fidx != _DATA_FIELD:
+                    view.filter_cells.append((header_row, first_data_col + j))
+    return view
+
+
+def parse_pivot_views(
+    zip_file: zipfile.ZipFile,
+    pivot_parts: Sequence[str],
+    theme_colors: Sequence[str] | None = None,
+) -> list[PivotView]:
+    """``PivotView``s of a sheet's ``pivotTable`` parts (unreadable parts are skipped)."""
+    views: list[PivotView] = []
+    for part in pivot_parts:
+        try:
+            view = parse_pivot_view(zip_file.read(part), theme_colors)
+        except (KeyError, ET.ParseError, ValueError):
+            logger.warning("Could not read the PivotTable layout %s", part, exc_info=True)
+            continue
+        if view is not None:
+            views.append(view)
+    return views

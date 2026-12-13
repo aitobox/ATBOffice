@@ -183,6 +183,8 @@ class GridViewport(
         self._zoom: float = 1.0
         self._page_break_drag: dict[str, Any] | None = None
         self._view_state_applied: weakref.WeakSet[SheetDataModel] = weakref.WeakSet()
+        # (sheet, active cell) to scroll into view at the next paint (see _apply_sheet_view_state)
+        self._reveal_on_paint: tuple[Any, tuple[int, int]] | None = None
         self._hover_comment_cell: tuple[int, int] | None = None
         self.last_status_message: str = ""
         self._updating_scrollbars: bool = False
@@ -223,19 +225,39 @@ class GridViewport(
 
     @property
     def view_mode(self) -> str:
-        """Current view mode ('normal' or 'page_break')."""
+        """Current view mode ('normal', 'page_break' or 'page_layout')."""
         return self._view_mode
 
     def set_view_mode(self, mode: str, prompt_welcome: bool = True) -> None:
-        """Switch view mode between 'normal' and 'page_break'."""
-        if mode not in ("normal", "page_break"):
+        """Switch view mode between 'normal', 'page_break' and 'page_layout'."""
+        if mode not in ("normal", "page_break", "page_layout"):
             mode = "normal"
         if self._view_mode != mode:
             self._view_mode = mode
             if mode == "page_break" and prompt_welcome and not self._page_break_welcome_shown:
                 self.show_page_break_welcome_dialog()
+            self._update_scrollbars()
+            if mode == "page_layout":
+                # Open on the first page with its top and left margins in view.
+                self.horizontalScrollBar().setValue(self.horizontalScrollBar().minimum())
+                self.verticalScrollBar().setValue(self.verticalScrollBar().minimum())
             self.view_mode_changed.emit(self._view_mode)
             self.viewport().update()
+
+    # Page Layout view: the desk gap and page margins shown before column A / row 1.
+    PAGE_LAYOUT_GAP: Final = 18
+
+    def page_layout_inset(self) -> tuple[int, int]:
+        """(left, top) grid pixels before the first cell in Page Layout view, else (0, 0)."""
+        if self._view_mode != "page_layout":
+            return 0, 0
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        m = get_print_setup(self.model).margins
+        return (
+            self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
+            self.PAGE_LAYOUT_GAP + round(m["top"] * 4 / 3),
+        )
 
     def show_page_break_welcome_dialog(self) -> None:
         """Show classic Excel 2003 'Welcome to Page Break Preview' dialog."""
@@ -517,10 +539,18 @@ class GridViewport(
         if vs is None or model in self._view_state_applied:
             return
         self._view_state_applied.add(model)
-        mode = "page_break" if vs.view == "pageBreakPreview" else "normal"
+        mode = {"pageBreakPreview": "page_break", "pageLayout": "page_layout"}.get(
+            vs.view, "normal"
+        )
         self.set_view_mode(mode, prompt_welcome=False)
         top_left = vs.top_left_rc()
         if top_left is None:
+            # Without a saved scroll origin Excel opens with the active cell in view
+            # (Page Layout view opens on the first page instead); done at the first
+            # paint, when the viewport has its real size.
+            active = vs.active_cell_rc()
+            if active is not None and active != (0, 0) and mode != "page_layout":
+                self._reveal_on_paint = (weakref.ref(model), active)
             return
         r, c = top_left
         fz_r, fz_c = self.freeze_rows, self.freeze_cols
@@ -636,9 +666,10 @@ class GridViewport(
 
         self._updating_scrollbars = True
         try:
-            self.horizontalScrollBar().setRange(0, max(0, total_w - vw))
+            inset_x, inset_y = self.page_layout_inset()
+            self.horizontalScrollBar().setRange(-inset_x, max(0, total_w - vw))
             self.horizontalScrollBar().setPageStep(vw)
-            self.verticalScrollBar().setRange(0, max(0, total_h - vh))
+            self.verticalScrollBar().setRange(-inset_y, max(0, total_h - vh))
             self.verticalScrollBar().setPageStep(vh)
         finally:
             self._updating_scrollbars = False
@@ -968,6 +999,15 @@ class GridViewport(
                 steps += 1
 
         return (left_c, right_c)
+
+    def consume_pending_reveal(self) -> None:
+        """Scroll the opened sheet's active cell into view once (first paint after load)."""
+        pending, self._reveal_on_paint = self._reveal_on_paint, None
+        if pending is None:
+            return
+        model_ref, (r, c) = pending
+        if model_ref() is self.model:
+            self.reveal(r, c)
 
     def reveal(self, r: int, c: int) -> None:
         """Ensure cell (r, c) is visible in the viewport by scrolling if needed."""
