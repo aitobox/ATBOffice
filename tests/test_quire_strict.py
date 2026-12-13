@@ -13,6 +13,7 @@ import pytest
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.io.docx_graphics import (
     dml_text_story,
     normalize_percentages,
@@ -137,7 +138,8 @@ def test_chart_frame_becomes_chart_item() -> None:
     assert chart.width == pytest.approx(360.0) and chart.height == pytest.approx(216.0)
     assert chart.chart.cats == ["1", "2", "3"]
     assert chart.chart.series[0].vals == [1.0, 2.0, 3.0]
-    assert chart.chart.title == "Series 1"  # auto title from the only series
+    # the only series has no name, so Word shows its placeholder title, not "Series 1"
+    assert chart.chart.title == safe_tr("图表标题")
     assert chart.raw_xml and "chart" in chart.raw_xml  # round-trips verbatim
 
 

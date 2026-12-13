@@ -19,6 +19,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import (
     COLOR_TAGS,
     DmlFill,
@@ -80,7 +81,9 @@ def read_chart(xml_text: str) -> Any | None:
     if chart_el is None:
         return None
     try:
-        data = parse_chart_xml(xml_text)
+        # Word draws an embedded chart like a worksheet chart: an implicit white area
+        # with a thin grey border, and the automatic title.
+        data = parse_chart_xml(xml_text, worksheet_defaults=True)
     except Exception:
         return None
     # Office auto title: a title element without text on a one-series chart shows the
@@ -90,10 +93,16 @@ def read_chart(xml_text: str) -> Any | None:
     if (
         title_el is not None
         and not data.title
-        and len(data.series) == 1
         and (deleted is None or deleted.get("val") in ("0", "false"))
     ):
-        data.title = data.series[0].name or ""
+        named = any(
+            local_name(c.tag) == "ser" and child(c, "tx") is not None for c in chart_el.iter()
+        )
+        if len(data.series) == 1 and named and data.series[0].name:
+            data.title = data.series[0].name
+        else:
+            # An unnamed series or several of them: Word's placeholder title
+            data.title = safe_tr("图表标题")
     return data
 
 

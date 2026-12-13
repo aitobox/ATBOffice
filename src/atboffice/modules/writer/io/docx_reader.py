@@ -1133,6 +1133,8 @@ class DocxReader:
         self.cur_rels: dict[str, Relationship] = {}
         self._sdt_controls_map: dict[str, dict[str, Any]] = {}
         self._fstack: list[dict[str, Any]] = []
+        # VML shapes with mso-fit-shape-to-text, resized to their text once styles exist
+        self._fit_text_shapes: list[ShapeItem] = []
         self._fid_seq: int = 0
         self.theme_colors: dict[str, str] = load_theme_colors(None)
         self.theme_fmt: dict[str, list[ET.Element]] = load_theme_fmt(None)
@@ -1238,9 +1240,25 @@ class DocxReader:
         from atboffice.modules.writer.layout.portions import compute_lists
 
         compute_lists(self.doc)
+        self._fit_shapes_to_text()
         self.doc.hide_spelling_errors = True
         self.doc._doc_format = self.doc_format  # type: ignore[attr-defined]
         return self.doc
+
+    def _fit_shapes_to_text(self) -> None:
+        """Give each ``mso-fit-shape-to-text`` VML shape the height of its text, as Word
+        does when it lays the document out; the stored height is only a starting size."""
+        from atboffice.modules.writer.views.shape_painter import (
+            fitted_height,
+            invalidate_shape_text,
+        )
+
+        for shape in self._fit_text_shapes:
+            try:
+                shape.height = fitted_height(shape, self.doc)
+                invalidate_shape_text(shape)
+            except Exception:
+                logger.exception("Could not fit VML shape %s to its text", shape.name)
 
     def _discover_main_part(self) -> None:
         """Locate main document part from root _rels/.rels and detect format."""
@@ -2181,12 +2199,21 @@ class DocxReader:
                 elif c_tag == "ruby":
                     if not self._in_field_instr():
                         runs.append(self._parse_ruby(child, r_pr))
-                elif c_tag == "footnoteReference":
+                elif c_tag in ("footnoteReference", "endnoteReference"):
                     n_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
-                    runs.append(NoteRefItem(kind="fn", note_id=n_id, r_pr=r_pr))
-                elif c_tag == "endnoteReference":
-                    n_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
-                    runs.append(NoteRefItem(kind="en", note_id=n_id, r_pr=r_pr))
+                    mark = ""
+                    if _local_attrs(child).get("customMarkFollows", "") in ("1", "true", "on"):
+                        # The run's next element (w:t or w:sym) is the mark shown instead
+                        # of the note number.
+                        mark = _custom_note_mark(next(it, None)) or " "
+                    runs.append(
+                        NoteRefItem(
+                            kind="fn" if c_tag == "footnoteReference" else "en",
+                            note_id=n_id,
+                            custom_mark=mark,
+                            r_pr=r_pr,
+                        )
+                    )
                 elif c_tag == "commentReference":
                     c_id = _get_w_attr(child, "id", _W_ID, "0") or "0"
                     runs.append(CommentRefItem(comment_id=str(c_id), r_pr=r_pr))
@@ -3999,6 +4026,8 @@ class DocxReader:
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
                     vml_shape.raw_xml = raw_xml
+                    if vml_shape.autofit == "shape":
+                        self._fit_text_shapes.append(vml_shape)
                     runs.append(vml_shape)
                     nested.update(id(d) for d in shape.iter() if d is not shape)
                     continue
@@ -4053,6 +4082,25 @@ class DocxReader:
             except ValueError:
                 res[k] = v
         return res
+
+
+def _custom_note_mark(el: ET.Element | None) -> str:
+    """Text of the custom footnote mark element that follows a note reference."""
+    if el is None:
+        return ""
+    tag = _local_tag_str(el.tag)
+    if tag == "t":
+        return el.text or ""
+    if tag == "sym":
+        attrs = _local_attrs(el)
+        try:
+            code = int(attrs.get("char", ""), 16)
+        except ValueError:
+            return ""
+        from atboffice.modules.writer.layout.portions import map_symbol_char
+
+        return map_symbol_char(chr(code), attrs.get("font", "Symbol"))
+    return ""
 
 
 def read_docx(source: str | Path | bytes | io.BytesIO) -> Document:

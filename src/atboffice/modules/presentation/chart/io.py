@@ -12,6 +12,8 @@ import zipfile
 from collections.abc import Sequence
 from typing import Any
 
+from atboffice.core.i18n import safe_tr
+from atboffice.drawing.dml import resolve_color, theme_map
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
@@ -300,6 +302,9 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     )
 
 
+_TEXT_BG_SLOTS = frozenset({"tx1", "bg1", "dk1", "lt1"})
+
+
 def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
     """Read the colour of an <a:solidFill> as a chart colour spec."""
     node = next(iter(fill), None)
@@ -313,6 +318,12 @@ def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
     if not value:
         return None
     spec: dict[str, Any] = {"c": value if tag == "schemeClr" else f"#{value}"}
+    if tag == "schemeClr" and value in _TEXT_BG_SLOTS and len(node):
+        # Text / background slots are black and white in every Office theme, so their
+        # luminance tints (e.g. tx1 at 15% for a light grey border) resolve here.
+        resolved = resolve_color(node, theme_map(None))
+        if resolved is not None:
+            spec["c"] = resolved[0]
     alpha = node.find("a:alpha", ns)
     if alpha is not None:
         try:
@@ -320,6 +331,29 @@ def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
         except ValueError:
             logger.debug("Ignoring malformed chart colour alpha", exc_info=True)
     return spec
+
+
+def _title_text_props(title_elem: ET.Element, ns: dict[str, str]) -> dict[str, Any]:
+    """Size (pt), bold and colour of the chart title's text: its first run's
+    properties, else the default run properties of its rich text or ``c:txPr``."""
+    rpr = title_elem.find(".//a:r/a:rPr", ns)
+    if rpr is None:
+        rpr = title_elem.find(".//a:defRPr", ns)
+    props: dict[str, Any] = {}
+    if rpr is None:
+        return props
+    try:
+        if rpr.get("sz"):
+            props["sz"] = int(rpr.get("sz", "0")) / 100.0
+    except ValueError:
+        logger.debug("Ignoring malformed chart title size", exc_info=True)
+    if rpr.get("b") is not None:
+        props["b"] = rpr.get("b") in ("1", "true")
+    solid = rpr.find("a:solidFill", ns)
+    spec = _color_of(solid, ns) if solid is not None else None
+    if spec is not None:
+        props["color"] = spec["c"]
+    return props
 
 
 def _apply_worksheet_defaults(
@@ -360,15 +394,23 @@ def _resolve_auto_title(chart: ChartData, chart_elem: ET.Element, ns: dict[str, 
         linked = title_elem.find("c:tx//c:v", ns)
         if linked is not None and linked.text:
             chart.title = linked.text
-        elif len(chart.series) == 1:
+        elif len(chart.series) == 1 and _single_series_named(chart_elem, ns):
             chart.title = chart.series[0].name
         else:
-            chart.title = "Chart Title"
+            # Office's placeholder, in the language of the application
+            chart.title = safe_tr("图表标题")
         return
     deleted = chart_elem.find("c:autoTitleDeleted", ns)
     is_deleted = deleted is not None and deleted.get("val", "1") in ("1", "true")
     if not is_deleted and len(chart.series) == 1:
         chart.title = chart.series[0].name
+
+
+def _single_series_named(chart_elem: ET.Element, ns: dict[str, str]) -> bool:
+    """True when the chart's series carries its own name (``c:ser/c:tx``); an unnamed
+    series only has the "Series 1" label made up for it, which Office never shows as
+    the automatic title."""
+    return chart_elem.find(".//c:ser/c:tx", ns) is not None
 
 
 def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
@@ -582,6 +624,8 @@ def parse_chart_xml(
     )
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
+    if title_elem is not None:
+        chart.title_tx = _title_text_props(title_elem, ns)
     if worksheet_defaults:
         _apply_worksheet_defaults(chart, root, chart_elem, ns)
     elif auto_title:

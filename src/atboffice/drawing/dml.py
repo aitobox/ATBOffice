@@ -243,9 +243,15 @@ def theme_map(theme_colors: Sequence[str] | None) -> dict[str, str]:
 
 
 def _pct(el: ET.Element, attr: str = "val", default: float = 0.0) -> float:
+    """A DrawingML percentage as a fraction: thousandths of a percent ("15000"), or
+    the "15%" form that Strict Open XML files use."""
     raw = el.get(attr)
+    if raw is None:
+        return default
     try:
-        return float(raw) / 100000.0 if raw is not None else default
+        if raw.endswith("%"):
+            return float(raw[:-1]) / 100.0
+        return float(raw) / 100000.0
     except ValueError:
         return default
 
@@ -324,10 +330,13 @@ def resolve_color(
         elif name == "alphaOff":
             alpha += _pct(m)
         else:
+            raw = m.get("val", "0") or "0"
             try:
-                mods.append({"name": name, "val": float(m.get("val", "0"))})
+                # Strict files write percentages as "15%"; the modifiers take thousandths.
+                val = float(raw[:-1]) * 1000.0 if raw.endswith("%") else float(raw)
             except ValueError:
                 continue
+            mods.append({"name": name, "val": val})
     return apply_color_mods(base, mods), max(0.0, min(1.0, alpha))
 
 

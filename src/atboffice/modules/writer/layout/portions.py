@@ -216,12 +216,39 @@ def get_space_em(font_family: str) -> float:
     return calibrated_space_em(font_family)
 
 
+# Adobe Symbol encoding for the codes whose glyph differs from ASCII / Latin-1
+_SYMBOL_ENCODING: dict[int, str] = {
+    **dict(zip(range(0x41, 0x5B), "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ", strict=True)),
+    **dict(zip(range(0x61, 0x7B), "αβχδεφγηιϕκλμνοπθρστυϖωξψζ", strict=True)),
+    0x22: "∀",
+    0x24: "∃",
+    0x27: "∋",
+    0x2A: "∗",
+    0x2D: "−",
+    0x40: "≅",
+    0x5E: "⊥",
+    0xA3: "≤",
+    0xA5: "∞",
+    0xB0: "°",
+    0xB1: "±",
+    0xB3: "≥",
+    0xB4: "×",
+    0xB8: "÷",
+    0xB9: "≠",
+    0xBB: "≈",
+    0xD6: "√",
+    0xE5: "∑",
+}
+
+
 def map_symbol_char(ch: str, font: str = "") -> str:
     """Map Symbol, Wingdings, and private-use bullet glyphs to standard Unicode characters."""
     if not ch:
         return ""
     f = str(font or "").lower()
     code = ord(ch[0]) & 0xFF
+    if ord(ch[0]) in (0x20, 0xF020):
+        return " "  # every symbol font keeps the space at 0x20
 
     # Wingdings 2
     if "wingdings" in f and "2" in f:
@@ -307,7 +334,7 @@ def map_symbol_char(ch: str, font: str = "") -> str:
         if c_ascii in sym_map:
             return sym_map[c_ascii]
         if 0xF000 <= ord(ch[0]) <= 0xF0FF:
-            return "•"
+            return _SYMBOL_ENCODING.get(code) or (chr(code) if 0x21 <= code <= 0x7E else "•")
         return ch
 
     # General private-use area characters often used for bullets
@@ -1551,6 +1578,11 @@ def decompose_paragraph_to_portions(
         elif isinstance(item, SymbolItem):
             char = getattr(item, "char", "") or ""
             sym_font = getattr(item, "font", "") or font_family
+            if char and 0xF000 <= ord(char[0]) <= 0xF0FF:
+                # w:sym codes sit in the private-use area of the symbol font; show the
+                # Unicode equivalent in the run's own face so it never paints as a box.
+                char = map_symbol_char(char, sym_font)
+                sym_font = font_family
             w = measure_char_width(char, font_sz, sym_font)
             ascent, descent = compute_font_metrics(font_sz, sym_font)
             portions.append(

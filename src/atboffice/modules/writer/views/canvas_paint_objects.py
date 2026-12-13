@@ -555,49 +555,23 @@ class CanvasObjectPaintMixin:
                             order_idx += 1
 
         painter.save()
-        balloon_w_px = 200.0 * self._zoom
-        balloon_h_px = 42.0 * self._zoom
+        # Word 2010 markup area: compact balloons sized to their text, each next to its
+        # anchor line, pushed down past the one above and back up off the page bottom.
         balloon_x_px = page_rect.right() + 12.0 * self._zoom
-        prev_bottom_px = page_rect.top()
+        balloon_w_px = max(60.0, self._comment_gutter_px() - 24.0 * self._zoom) or (
+            200.0 * self._zoom
+        )
+        pad_px = 3.0 * self._zoom
+        header_font, header_fm = self._get_font_and_metrics("Tahoma", 7.5, bold=True)
+        body_font, body_fm = self._get_font_and_metrics("Tahoma", 7.5)
+        text_w_px = balloon_w_px - 2 * pad_px
+        wrap_flags = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop) | int(
+            Qt.TextFlag.TextWordWrap
+        )
 
+        entries: list[tuple[str, str, str, float, float]] = []
         for cid_str, anchor_y_pt in placed_balloons:
             story = comments_dict[cid_str]
-            anchor_y_px = page_rect.top() + self.pt_to_px(anchor_y_pt)
-            balloon_y_px = max(anchor_y_px - 2.0, prev_bottom_px + 4.0)
-            prev_bottom_px = balloon_y_px + balloon_h_px
-
-            border_col = self._author_comment_color(getattr(story, "author", ""))
-            bg_col = QColor(
-                int(border_col.red() * 0.15 + 255 * 0.85),
-                int(border_col.green() * 0.15 + 255 * 0.85),
-                int(border_col.blue() * 0.15 + 255 * 0.85),
-            )
-
-            # Orthogonal dashed connector from right margin to balloon
-            connector_pen = QPen(border_col, 1.0, Qt.PenStyle.DashLine)
-            painter.setPen(connector_pen)
-            line_start_x = page_rect.right() - self.pt_to_px(10.0)
-            line_y = anchor_y_px + 10.0
-            mid_y = balloon_y_px + 8.0
-            if abs(line_y - mid_y) > 2.0:
-                elbow_x = page_rect.right() + 2.0
-                painter.drawLine(QPointF(line_start_x, line_y), QPointF(elbow_x, line_y))
-                painter.drawLine(QPointF(elbow_x, line_y), QPointF(elbow_x, mid_y))
-                painter.drawLine(QPointF(elbow_x, mid_y), QPointF(balloon_x_px, mid_y))
-            else:
-                painter.drawLine(QPointF(line_start_x, mid_y), QPointF(balloon_x_px, mid_y))
-
-            # Balloon box
-            balloon_rect = QRectF(balloon_x_px, balloon_y_px, balloon_w_px, balloon_h_px)
-            painter.setBrush(bg_col)
-            painter.setPen(QPen(border_col, 1.0))
-            painter.drawRoundedRect(balloon_rect, 4.0, 4.0)
-
-            # Balloon text: Header (initials + 1-based number + reply tag)
-            header_font, _ = self._get_font_and_metrics("Tahoma", 7.5, bold=True)
-            painter.setFont(header_font)
-            painter.setPen(QPen(QColor(0, 0, 0)))
-
             num_val = comment_order.get(cid_str)
             if num_val is None:
                 try:
@@ -606,43 +580,84 @@ class CanvasObjectPaintMixin:
                     num_val = 1
             initials = story.initials or story.author or ""
             is_reply = bool(getattr(story, "parent_id", ""))
-            suffix = " (reply):" if is_reply else ":"
-            head_text = f"Comment [{initials}{num_val}]{suffix}"
-            painter.drawText(
-                QRectF(
-                    balloon_rect.left() + 5.0,
-                    balloon_rect.top() + 3.0,
-                    balloon_w_px - 10.0,
-                    14.0,
-                ),
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                head_text,
+            head_text = f"Comment [{initials}{num_val}]{' (reply):' if is_reply else ':'}"
+            body_text = " ".join(
+                t
+                for b in getattr(story, "blocks", [])
+                if isinstance(b, Paragraph)
+                and (t := "".join(r.text for r in b.runs if hasattr(r, "text")).strip())
+            )
+            body_text = body_text[:400]
+            head_h = header_fm.boundingRect(
+                QRectF(0.0, 0.0, text_w_px, 1e6), wrap_flags, head_text
+            ).height()
+            body_h = (
+                body_fm.boundingRect(
+                    QRectF(0.0, 0.0, text_w_px, 1e6), wrap_flags, body_text
+                ).height()
+                if body_text
+                else 0.0
+            )
+            height = max(head_h, header_fm.height()) + body_h + 2 * pad_px
+            anchor_px = page_rect.top() + self.pt_to_px(anchor_y_pt)
+            entries.append((cid_str, head_text, body_text, anchor_px, height))
+
+        tops = stack_balloons(
+            [e[3] for e in entries],
+            [e[4] for e in entries],
+            page_rect.top(),
+            page_rect.bottom(),
+            2.0 * self._zoom,
+        )
+
+        for (cid_str, head_text, body_text, anchor_y_px, height), top_px in zip(
+            entries, tops, strict=True
+        ):
+            story = comments_dict[cid_str]
+            border_col = self._author_comment_color(getattr(story, "author", ""))
+            bg_col = QColor(
+                int(border_col.red() * 0.15 + 255 * 0.85),
+                int(border_col.green() * 0.15 + 255 * 0.85),
+                int(border_col.blue() * 0.15 + 255 * 0.85),
             )
 
-            # Balloon body text
-            body_text = ""
-            for b in getattr(story, "blocks", []):
-                if isinstance(b, Paragraph):
-                    body_text = "".join(r.text for r in b.runs if hasattr(r, "text"))
-                    if body_text:
-                        break
+            # Dashed connector from the anchor line in the right margin to the balloon
+            connector_pen = QPen(border_col, 1.0, Qt.PenStyle.DashLine)
+            painter.setPen(connector_pen)
+            line_start_x = page_rect.right() - self.pt_to_px(10.0)
+            line_y = anchor_y_px + 10.0 * self._zoom
+            mid_y = top_px + min(height / 2.0, 8.0 * self._zoom)
+            if abs(line_y - mid_y) > 2.0:
+                elbow_x = page_rect.right() + 2.0
+                painter.drawLine(QPointF(line_start_x, line_y), QPointF(elbow_x, line_y))
+                painter.drawLine(QPointF(elbow_x, line_y), QPointF(elbow_x, mid_y))
+                painter.drawLine(QPointF(elbow_x, mid_y), QPointF(balloon_x_px, mid_y))
+            else:
+                painter.drawLine(QPointF(line_start_x, mid_y), QPointF(balloon_x_px, mid_y))
+
+            balloon_rect = QRectF(balloon_x_px, top_px, balloon_w_px, height)
+            painter.setBrush(bg_col)
+            painter.setPen(QPen(border_col, 1.0))
+            painter.drawRoundedRect(balloon_rect, 4.0, 4.0)
+
+            painter.setPen(QPen(QColor(0, 0, 0)))
+            painter.setFont(header_font)
+            head_rect = QRectF(
+                balloon_rect.left() + pad_px, balloon_rect.top() + pad_px, text_w_px, 1e6
+            )
+            used = painter.boundingRect(head_rect, wrap_flags, head_text)
+            painter.drawText(head_rect, wrap_flags, head_text)
             if body_text:
-                body_font, _ = self._get_font_and_metrics("Tahoma", 7.5)
                 painter.setFont(body_font)
-                painter.setPen(QPen(QColor(0, 0, 0)))
                 painter.drawText(
                     QRectF(
-                        balloon_rect.left() + 5.0,
-                        balloon_rect.top() + 17.0,
-                        balloon_w_px - 10.0,
-                        balloon_h_px - 19.0,
+                        balloon_rect.left() + pad_px,
+                        used.bottom(),
+                        text_w_px,
+                        max(0.0, balloon_rect.bottom() - pad_px - used.bottom()),
                     ),
-                    (
-                        Qt.AlignmentFlag.AlignLeft
-                        | Qt.AlignmentFlag.AlignTop
-                        | Qt.TextFlag.TextWordWrap
-                    ),
-                    body_text[:80],
+                    wrap_flags,
+                    body_text,
                 )
 
         painter.restore()
@@ -905,3 +920,33 @@ class CanvasObjectPaintMixin:
                 end.offset,
                 inf_s.get("story"),
             )
+
+
+def stack_balloons(
+    anchors: list[float], heights: list[float], top: float, bottom: float, gap: float
+) -> list[float]:
+    """Top edge of each comment balloon, kept in order, apart and inside ``top..bottom``.
+
+    Each balloon starts at its anchor and is pushed below the one above (Word's markup
+    area); the column is then pushed back up so the last one ends at ``bottom``. When the
+    balloons are taller than the page together they start at ``top`` and run past
+    ``bottom`` rather than overlap.
+    """
+    out: list[float] = []
+    prev_bottom = top - gap
+    for anchor, h in zip(anchors, heights, strict=True):
+        y = max(anchor, prev_bottom + gap, top)
+        out.append(y)
+        prev_bottom = y + h
+    limit = bottom
+    for i in range(len(out) - 1, -1, -1):
+        if out[i] + heights[i] > limit:
+            out[i] = limit - heights[i]
+        limit = out[i] - gap
+    # Too many to fit: restore order from the top instead of running above the page
+    prev_bottom = top - gap
+    for i, h in enumerate(heights):
+        if out[i] < prev_bottom + gap:
+            out[i] = prev_bottom + gap
+        prev_bottom = out[i] + h
+    return out

@@ -247,8 +247,33 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
             for po in tb.layout.portions:
                 if getattr(po, "color", None) in (None, "", "auto"):
                     po.color = shape.text_color
+    shape._text_content_height = y  # type: ignore[attr-defined]
     shape._text_layout_cache = (key, blocks)  # type: ignore[attr-defined]
     return blocks
+
+
+def fits_text(shape: ShapeItem) -> bool:
+    """True when the shape is resized to fit its text (``a:spAutoFit`` /
+    ``mso-fit-shape-to-text``) and has horizontal text to measure."""
+    return (
+        getattr(shape, "autofit", "none") == "shape"
+        and not shape.children
+        and (getattr(shape, "text_dir", "horz") or "horz") not in ("vert", "eaVert", "vert270")
+        and shape.story is not None
+        and bool(shape.story.blocks)
+    )
+
+
+def fitted_height(shape: ShapeItem, doc: Any = None) -> float:
+    """Height in points of a shape that fits its text: the text plus the top and
+    bottom insets. Shapes that do not fit their text keep their own height."""
+    if not fits_text(shape):
+        return shape.height
+    blocks = layout_shape_text(shape, doc)
+    if not blocks:
+        return shape.height
+    _left, top, _right, bottom = shape.insets
+    return max(1.0, float(getattr(shape, "_text_content_height", 0.0)) + top + bottom)
 
 
 def paint_shape(

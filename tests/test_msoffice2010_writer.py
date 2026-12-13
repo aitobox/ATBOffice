@@ -187,3 +187,115 @@ def test_empty_section_break_paragraph_shows_no_picture_bullet(qapp) -> None:
 
     assert marker_kinds(sect_para) == []
     assert marker_kinds(consumers) == [PortionType.GRAPHIC]  # its own bullet stays
+
+
+# --- #636: comment balloons, text frames, run-in marks, Strict chart ------------------
+
+
+def test_balloons_keep_their_anchors_when_there_is_room() -> None:
+    from atboffice.modules.writer.views.canvas_paint_objects import stack_balloons
+
+    assert stack_balloons([100.0, 300.0], [40.0, 40.0], 0.0, 800.0, 4.0) == [100.0, 300.0]
+
+
+def test_balloons_stack_in_order_without_overlap_inside_the_page() -> None:
+    from atboffice.modules.writer.views.canvas_paint_objects import stack_balloons
+
+    anchors = [700.0, 700.0, 710.0, 720.0, 730.0]
+    heights = [30.0] * 5
+    tops = stack_balloons(anchors, heights, 50.0, 800.0, 4.0)
+    assert tops == sorted(tops)
+    for a, b in zip(tops, tops[1:], strict=False):
+        assert b >= a + 30.0 + 4.0 - 1e-6
+    assert tops[0] >= 50.0 and tops[-1] + 30.0 <= 800.0 + 1e-6
+
+
+def test_too_many_balloons_start_at_the_top_and_never_overlap() -> None:
+    from atboffice.modules.writer.views.canvas_paint_objects import stack_balloons
+
+    tops = stack_balloons([10.0] * 10, [100.0] * 10, 0.0, 500.0, 2.0)
+    assert tops[0] == 0.0
+    assert all(b - a >= 102.0 - 1e-6 for a, b in zip(tops, tops[1:], strict=False))
+
+
+def _textframe() -> tuple[WriterCanvasView, ShapeItem]:
+    doc = read_docx(DOCX_DIR / "libreoffice__textframe-borders.docx")
+    canvas = WriterCanvasView(doc=doc)
+    page = canvas.pagination.pages[0]
+    (fb,) = [fb for fb in page.float_boxes if isinstance(fb.item, ShapeItem)]
+    return canvas, fb.item
+
+
+def test_vml_fit_shape_to_text_frame_takes_its_text_height(qapp) -> None:
+    canvas, shape = _textframe()
+    assert shape.autofit == "shape"
+    # stored as 1in tall; one line of 11pt text plus the insets is far less
+    assert 15.0 < shape.height < 40.0
+    page = canvas.pagination.pages[0]
+    (fb,) = [fb for fb in page.float_boxes if fb.item is shape]
+    assert abs(fb.h - shape.height) < 0.5
+
+
+def test_vml_shadow_becomes_a_dark_drop_shadow(qapp) -> None:
+    _canvas, shape = _textframe()
+    shadow = shape.raw_data["shadow"]
+    assert shadow["color"].upper() == "#622423"
+    assert shadow["dist"] > 1.0 and 0.0 < shadow["angle"] < 90.0
+
+
+def test_vml_frame_paints_its_border_and_shadow(qapp) -> None:
+    canvas, shape = _textframe()
+    img = _render(canvas)
+    page = canvas.pagination.pages[0]
+    (fb,) = [fb for fb in page.float_boxes if fb.item is shape]
+    inside = QColor(img.pixel(int(fb.x + fb.w - 20), int(fb.y + fb.h / 2)))
+    assert inside.name().upper() == "#D99594"
+    # the dark red shadow shows just below the frame's bottom edge
+    below = [QColor(img.pixel(int(fb.x + fb.w / 2), int(fb.y + fb.h) + d)) for d in (1, 2, 3)]
+    assert any(c.red() < 150 and c.green() < 80 for c in below)
+
+
+def test_custom_footnote_mark_replaces_the_number() -> None:
+    from atboffice.modules.writer.models.document import NoteRefItem, SymbolItem
+
+    doc = read_docx(DOCX_DIR / "libreoffice__tdf105035_framePrB.docx")
+    first = doc.main.blocks[0]
+    refs = [r for r in first.runs if isinstance(r, NoteRefItem)]
+    assert len(refs) == 1 and refs[0].custom_mark == " "
+    assert not any(isinstance(r, SymbolItem) for r in first.runs)
+
+
+def test_symbol_font_codes_map_to_unicode() -> None:
+    from atboffice.modules.writer.layout.portions import map_symbol_char
+
+    assert map_symbol_char("", "Symbol") == " "
+    assert map_symbol_char("", "Symbol") == "α"
+    assert map_symbol_char("", "Symbol") == "Ω"
+    assert map_symbol_char("", "Symbol") == "±"
+
+
+def test_strict_percent_colour_modifiers_resolve() -> None:
+    from atboffice.drawing.dml import resolve_color, theme_map
+
+    el = ET.fromstring(
+        f'<a:schemeClr xmlns:a="{A}" val="tx1"><a:lumMod val="15%"/>'
+        '<a:lumOff val="85%"/><a:alpha val="50%"/></a:schemeClr>'
+    )
+    assert resolve_color(el, theme_map(None)) == ("#D9D9D9", 0.5)
+
+
+def test_strict_chart_area_border_and_title_style() -> None:
+    from atboffice.core.i18n import safe_tr
+    from atboffice.modules.writer.models.drawing import ChartItem
+
+    doc = read_docx(DOCX_DIR / "libreoffice__strict.docx")
+    (chart,) = [
+        r.chart
+        for b in doc.main.blocks
+        if isinstance(b, Paragraph)
+        for r in b.runs
+        if isinstance(r, ChartItem)
+    ]
+    assert chart.title == safe_tr("图表标题")
+    assert chart.border == {"c": "#D9D9D9"}
+    assert chart.title_tx == {"sz": 14.0, "b": False, "color": "#595959"}
