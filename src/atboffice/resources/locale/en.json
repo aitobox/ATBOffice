@@ -11335,6 +11335,11 @@
       "ledger/js/app.js:1201"
     ]
   },
+  "Clear Paragraph Formatting": {
+    "where": [
+      "src/atboffice/ui/shell/quire_shortcuts.py"
+    ]
+  },
   "Clear Print Area": {
     "where": [
       "ledger/js/app.js:1260"
