@@ -20,7 +20,7 @@ from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
 from atboffice.modules.spreadsheet.calc.parser import ParseError, parse, tokenize
-from atboffice.modules.spreadsheet.calc.references import cell_name, toggle_abs
+from atboffice.modules.spreadsheet.calc.references import cell_name, quote_sheet, toggle_abs
 from atboffice.modules.spreadsheet.calc.tokens import TokenType
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionModel,
@@ -58,6 +58,7 @@ class ReferenceHighlight:
     r2: int
     c2: int
     color: QColor
+    sheet: str | None = None  # None: the sheet being edited
 
 
 # Excel 2003 reference highlight color palette
@@ -347,6 +348,8 @@ class EditorController(QObject):
         self._point_start: int = 0
         self._point_len: int = 0
         self.highlights: list[ReferenceHighlight] = []
+        # Another sheet shown while a formula on self.model is edited (#599, L24).
+        self.pointing_sheet: SheetDataModel | None = None
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
@@ -493,6 +496,9 @@ class EditorController(QObject):
         with the zoom like the painted cell text (ledger/js/editor.js).
         """
         if not self.is_active:
+            return
+        if self.pointing_sheet is not None:
+            self.in_cell_editor.hide()  # its cell is on the sheet being edited
             return
 
         vp = self.viewport
@@ -772,8 +778,33 @@ class EditorController(QObject):
         """Alias for cancel() to unify cancel editing protocol across controllers."""
         self.cancel()
 
+    def edits_formula(self) -> bool:
+        """True while a formula is being typed (it may point at other sheets)."""
+        return self.is_active and self.in_cell_editor.text().lstrip().startswith("=")
+
+    def show_sheet_while_editing(self, sheet: SheetDataModel) -> None:
+        """Keep editing self.model's formula while ``sheet`` is shown for pointing."""
+        self.pointing_sheet = None if sheet is self.model else sheet
+        if self.pointing_sheet is not None:
+            self.in_cell_editor.hide()
+            if self.formula_bar is not None:
+                self.formula_bar.formula_input.setFocus()
+        else:
+            self.in_cell_editor.show()
+            self.reposition_editor()
+            self.in_cell_editor.setFocus()
+        self.update_highlights(self.in_cell_editor.text())
+
+    def visible_highlights(self, sheet: Any) -> list[ReferenceHighlight]:
+        """Reference highlights that belong on ``sheet``."""
+        home = (getattr(self.model, "name", "") or "").lower()
+        name = (getattr(sheet, "name", "") or "").lower()
+        return [h for h in self.highlights if (h.sheet or home).lower() == name]
+
     def _end_edit(self) -> None:
         """Reset editor state back to READY."""
+        foreign = self.pointing_sheet
+        self.pointing_sheet = None
         self.in_cell_editor.hide()
         self.mode = EditorMode.READY
         self.highlights.clear()
@@ -784,6 +815,12 @@ class EditorController(QObject):
             self.formula_bar.set_editing_state(False)
             self._update_formula_bar_from_model()
 
+        if foreign is not None:
+            # Enter or Esc on another sheet returns to the sheet that was edited.
+            wb = getattr(self.viewport, "workbook", None)
+            idx = wb.sheet_index(self.model) if wb is not None else -1
+            if idx >= 0:
+                wb.set_active_sheet_index(idx)
         self.viewport.setFocus()
 
     def toggle_mode(self) -> None:
@@ -804,6 +841,8 @@ class EditorController(QObject):
             if r1 == r2 and c1 == c2
             else f"{cell_name(r1, c1)}:{cell_name(r2, c2)}"
         )
+        if self.pointing_sheet is not None:
+            ref_str = f"{quote_sheet(self.pointing_sheet.name)}!{ref_str}"
 
         curr_text = self.in_cell_editor.text()
         pos = self.in_cell_editor.cursorPosition()
@@ -857,7 +896,7 @@ class EditorController(QObject):
             return
 
         color_idx = 0
-        seen_ranges: dict[tuple[int, int, int, int], QColor] = {}
+        seen_ranges: dict[tuple[int, int, int, int, str], QColor] = {}
 
         for tok in tokens:
             if tok.t == TokenType.REF:
@@ -871,7 +910,7 @@ class EditorController(QObject):
                 else:
                     continue
 
-                key = (r1, c1, r2, c2)
+                key = (r1, c1, r2, c2, (getattr(tok, "sheet", None) or "").lower())
                 if key not in seen_ranges:
                     color = HIGHLIGHT_PALETTE[color_idx % len(HIGHLIGHT_PALETTE)]
                     color_idx += 1
@@ -884,6 +923,7 @@ class EditorController(QObject):
                         r2=r2,
                         c2=c2,
                         color=seen_ranges[key],
+                        sheet=getattr(tok, "sheet", None),
                     )
                 )
 

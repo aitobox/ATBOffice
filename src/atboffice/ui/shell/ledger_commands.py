@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -524,12 +525,15 @@ class LedgerCommands:
         r, c = self.view.selection.active_cell
         self.freeze(r, c)
 
-    def toggle_split(self) -> None:
-        split = self.w.spreadsheet_view.toggle_split()
-        act = self.w.action_registry.get_action("windowSplit")
-        if act is not None:
-            act.setCheckable(True)
-            act.setChecked(split)
+    def toggle_split(self, side_by_side: bool = False) -> None:
+        """Window > Split (panes stacked) or Split Side by Side (#599)."""
+        orientation = Qt.Orientation.Horizontal if side_by_side else Qt.Orientation.Vertical
+        split = self.w.spreadsheet_view.toggle_split(orientation)
+        for aid in ("windowSplit", "windowSplitVertical"):
+            act = self.w.action_registry.get_action(aid)
+            if act is not None:
+                act.setCheckable(True)
+                act.setChecked(split and (aid == "windowSplitVertical") == side_by_side)
 
     # ---------------------------------------------------------------- binding
     def bind(self) -> None:
@@ -566,6 +570,7 @@ class LedgerCommands:
             "outlineClear": self.outline_clear,
             "importHtml": self.import_html,
             "windowSplit": self.toggle_split,
+            "windowSplitVertical": lambda: self.toggle_split(side_by_side=True),
             "freezePanes": self.freeze_panes,
             "freezeTopRow": lambda: self.freeze(1, 0),
             "freezeFirstCol": lambda: self.freeze(0, 1),

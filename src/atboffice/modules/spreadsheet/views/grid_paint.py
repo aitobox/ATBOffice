@@ -497,7 +497,7 @@ class GridPaintMixin:
         if self.editor_controller is not None and self.editor_controller.highlights:
             painter.save()
             painter.setClipRect(pane_clip)
-            for hl in self.editor_controller.highlights:
+            for hl in self.editor_controller.visible_highlights(self.model):
                 hx = self.row_header_width + self.geometry_mapper.col_pos(hl.c1) - psx
                 hy = self.col_header_height + self.geometry_mapper.row_pos(hl.r1) - psy
                 hw = sum(self.geometry_mapper.col_size(c) for c in range(hl.c1, hl.c2 + 1))
