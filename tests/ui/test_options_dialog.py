@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from PySide6.QtCore import QSettings
 
-from atboffice.core.i18n import get_i18n_manager, load_locale
+from atboffice.core.i18n import SYSTEM_LOCALE_OPTION, get_i18n_manager, load_locale
 from atboffice.core.settings import DEFAULT_SETTINGS, AppSettings, get_app_settings
 from atboffice.core.window_manager import WindowManager
 from atboffice.ui.dialogs.options_dialog import OptionsDialog
@@ -60,6 +60,7 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     assert settings.get_value("theme/active_theme") == "apple"
     assert settings.get_value("theme/ui_style") == "classic"
     assert settings.get_value("edit/show_gridlines") is True
+    assert settings.get_value("locale/language") == SYSTEM_LOCALE_OPTION
 
     # Mutate values
     settings.set_value("general/recent_files_limit", 35)
@@ -67,6 +68,7 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     settings.set_value("edit/default_font_size", 18)
     settings.set_value("theme/active_theme", "silver")
     settings.set_value("edit/show_gridlines", False)
+    settings.set_value("locale/language", "en")
 
     assert settings.get_value("general/recent_files_limit") == 35
     assert settings.get_value("save/auto_save_interval") == 25
@@ -74,6 +76,7 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     assert settings.get_default_font() == ("Tahoma", 18)
     assert settings.get_value("theme/active_theme") == "silver"
     assert settings.get_value("edit/show_gridlines") is False
+    assert settings.get_value("locale/language") == "en"
 
     # Reset
     settings.reset_defaults()
@@ -85,6 +88,7 @@ def test_app_settings_get_set_defaults_and_reset(clean_settings_and_locale):
     assert settings.get_value("theme/active_theme") == "apple"
     assert settings.get_value("theme/ui_style") == "classic"
     assert settings.get_value("edit/show_gridlines") is True
+    assert settings.get_value("locale/language") == SYSTEM_LOCALE_OPTION
 
 
 def test_options_dialog_init_and_tabs(qapp):
@@ -103,6 +107,8 @@ def test_options_dialog_init_and_tabs(qapp):
     assert dialog.spin_font_size.value() == 14
     assert dialog.rb_start_center.isChecked()
     assert dialog.chk_show_gridlines.isChecked()
+    assert dialog.combo_language.itemData(0) == SYSTEM_LOCALE_OPTION
+    assert dialog.combo_language.currentData() == SYSTEM_LOCALE_OPTION
 
 
 def test_options_dialog_modify_and_save_persistence(qapp):
@@ -136,12 +142,16 @@ def test_options_dialog_restore_defaults(qapp):
     dialog.spin_recent_limit.setValue(99)
     dialog.spin_auto_save.setValue(59)
     dialog.rb_start_new_doc.setChecked(True)
+    idx_en = dialog.combo_language.findData("en")
+    assert idx_en >= 0
+    dialog.combo_language.setCurrentIndex(idx_en)
 
     dialog._on_restore_defaults()
 
     assert dialog.spin_recent_limit.value() == DEFAULT_SETTINGS["general/recent_files_limit"]
     assert dialog.spin_auto_save.value() == DEFAULT_SETTINGS["save/auto_save_interval"]
     assert dialog.rb_start_center.isChecked()
+    assert dialog.combo_language.currentData() == SYSTEM_LOCALE_OPTION
 
 
 def test_options_dialog_language_change_triggers_retranslate(qapp):
@@ -174,6 +184,50 @@ def test_options_dialog_language_change_triggers_retranslate(qapp):
 
     assert get_i18n_manager().current_locale == "zh-CN"
     assert dialog.tab_widget.tabText(0) == "常规"
+
+
+def test_options_dialog_follow_system_language_switch_and_retranslate(qapp, monkeypatch):
+    """Verify choosing 'Follow system language' resolves OS locale and retranslates item 0."""
+    import atboffice.core.i18n as i18n_mod
+
+    monkeypatch.setattr(i18n_mod, "detect_system_locale", lambda: "ja")
+
+    settings = get_app_settings()
+    settings.set_value("locale/language", "zh-CN")
+    dialog = OptionsDialog()
+
+    idx_sys = dialog.combo_language.findData(SYSTEM_LOCALE_OPTION)
+    assert idx_sys == 0
+    dialog.combo_language.setCurrentIndex(idx_sys)
+    dialog.save_to_settings()
+
+    assert settings.get_value("locale/language") == SYSTEM_LOCALE_OPTION
+    assert get_i18n_manager().current_locale == "ja"
+    assert dialog.combo_language.itemText(0) == "システムの言語設定に従う"
+
+    idx_en = dialog.combo_language.findData("en")
+    assert idx_en >= 0
+    dialog.combo_language.setCurrentIndex(idx_en)
+    dialog.save_to_settings()
+
+    assert get_i18n_manager().current_locale == "en"
+    assert dialog.combo_language.itemText(0) == "Follow system language"
+
+
+def test_apply_startup_settings_follows_system_locale_by_default(qapp, monkeypatch):
+    """Verify startup settings follow system locale by default and honor explicit locales."""
+    import atboffice.core.i18n as i18n_mod
+
+    monkeypatch.setattr(i18n_mod, "detect_system_locale", lambda: "de")
+    settings = get_app_settings()
+    settings.reset_defaults()
+
+    settings.apply_startup_settings()
+    assert get_i18n_manager().current_locale == "de"
+
+    settings.set_value("locale/language", "fr")
+    settings.apply_startup_settings()
+    assert get_i18n_manager().current_locale == "fr"
 
 
 def test_theme_dialog_cards_and_selection(qtbot):

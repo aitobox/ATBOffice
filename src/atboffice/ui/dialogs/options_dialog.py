@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import (
     LOCALE_DISPLAY_NAMES,
     SUPPORTED_LOCALES,
+    SYSTEM_LOCALE_OPTION,
     load_locale,
     safe_tr,
 )
@@ -319,6 +320,7 @@ class OptionsDialog(QDialog):
         form.setSpacing(10)
 
         self.combo_language = QComboBox(self.tab_language)
+        self.combo_language.addItem(safe_tr("跟随系统语言设置"), userData=SYSTEM_LOCALE_OPTION)
         for loc in SUPPORTED_LOCALES:
             disp = LOCALE_DISPLAY_NAMES.get(loc, loc)
             self.combo_language.addItem(disp, userData=loc)
@@ -397,7 +399,7 @@ class OptionsDialog(QDialog):
                 combo.setCurrentIndex(fmt_idx)
 
         # Language
-        current_loc = str(self.settings.get_value("locale/language", "zh-CN"))
+        current_loc = str(self.settings.get_value("locale/language", SYSTEM_LOCALE_OPTION))
         for i in range(self.combo_language.count()):
             if self.combo_language.itemData(i) == current_loc:
                 self.combo_language.setCurrentIndex(i)
@@ -448,7 +450,7 @@ class OptionsDialog(QDialog):
         # Language
         new_loc = self.combo_language.currentData()
         if new_loc:
-            old_loc = self.settings.get_value("locale/language", "zh-CN")
+            old_loc = self.settings.get_value("locale/language", SYSTEM_LOCALE_OPTION)
             self.settings.set_value("locale/language", new_loc)
             if new_loc != old_loc:
                 load_locale(new_loc)
@@ -583,6 +585,10 @@ class OptionsDialog(QDialog):
 
         # Language
         self.lbl_language.setText(safe_tr("界面显示语言："))
+        for i in range(self.combo_language.count()):
+            if self.combo_language.itemData(i) == SYSTEM_LOCALE_OPTION:
+                self.combo_language.setItemText(i, safe_tr("跟随系统语言设置"))
+                break
         self.lbl_lang_hint.setText(
             safe_tr("更改语言并点击应用或确定后，所有窗口将立即动态重绘并刷新语言。")
         )

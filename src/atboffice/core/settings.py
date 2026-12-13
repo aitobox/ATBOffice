@@ -12,6 +12,7 @@ from typing import Any
 from PySide6.QtCore import QSettings
 
 from atboffice.core.distribution import is_mas_build
+from atboffice.core.i18n import SYSTEM_LOCALE_OPTION
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "save/default_format_ledger": "xlsx",
     "save/default_format_lectern": "pptx",
     # Language
-    "locale/language": "zh-CN",
+    "locale/language": SYSTEM_LOCALE_OPTION,
     # Theme
     "theme/active_theme": "apple",  # "apple", "blue", "silver", "olive", "classic", "paper"
     "theme/ui_style": "classic",  # "classic", "paper", "ribbon"
@@ -219,7 +220,7 @@ class AppSettings:
         try:
             from atboffice.core.i18n import load_locale
 
-            lang = self.get_value("locale/language", "zh-CN")
+            lang = self.get_value("locale/language", SYSTEM_LOCALE_OPTION)
             load_locale(lang)
         except Exception as exc:
             logger.warning("Error applying startup locale: %s", exc)
