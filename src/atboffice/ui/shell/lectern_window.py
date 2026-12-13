@@ -371,6 +371,8 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("fill_effects", self.open_fill_effects_dialog)
         self.action_registry.set_handler("newSlide", self.add_new_slide)
         self.action_registry.set_handler("new_slide", self.add_new_slide)
+        self.action_registry.set_handler("duplicateSlide", self.duplicate_slide)
+        self.action_registry.set_handler("deleteSlide", self.delete_slide)
 
         # 4. Standard Extras
         self.action_registry.set_handler("insertChart", self.insert_chart)
@@ -421,6 +423,8 @@ class LecternWindow(BaseOfficeWindow):
 
         # 6. View mode switching
         self.action_registry.set_handler("viewNormal", lambda: self.set_view_mode("normal"))
+        self.action_registry.set_handler("view_normal", lambda: self.set_view_mode("normal"))
+        self.action_registry.set_handler("view_slideshow", self.start_slideshow)
         self.action_registry.set_handler("viewSorter", lambda: self.set_view_mode("sorter"))
         self.action_registry.set_handler("viewNotes", lambda: self.set_view_mode("notes"))
         self.action_registry.set_handler("viewNotesPage", lambda: self.set_view_mode("notes"))
@@ -2098,18 +2102,10 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("已重新应用母版样式"))
 
     def _on_insert_slide_with_layout(self, layout_key: str) -> None:
-        pres = getattr(self.presentation_view, "presentation", None)
         ws = getattr(self.presentation_view, "workspace", None)
-        if pres is None:
+        if ws is None:
             return
-        new_slide = pres.add_slide(layout=layout_key)
-        self.presentation_view.load_slide(new_slide)
-        if ws is not None:
-            ws._refresh_thumbnails()
-            if hasattr(ws, "outline_editor"):
-                ws.outline_editor.reload(pres)
-            ws.content_edited.emit("slide")
-        self.set_modified(True)
+        ws.new_slide_after_current(layout=layout_key)
         self.show_status_message(safe_tr("已插入新幻灯片"))
 
     def _refresh_after_design_change(self, kind: str = "design") -> None:
@@ -3768,20 +3764,21 @@ class LecternWindow(BaseOfficeWindow):
         return False
 
     def add_new_slide(self) -> None:
-        """Create and append a blank slide to the active presentation."""
-        pres = self.presentation_view.presentation
-        new_slide = pres.add_slide()
-        self.presentation_view.load_slide(new_slide)
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws._refresh_thumbnails()
-            if hasattr(ws, "outline_editor"):
-                ws.outline_editor.reload(pres)
-        self.set_modified(True)
+        """Insert a slide after the current one, with its layout and design (Ctrl+M)."""
+        self.presentation_view.workspace.new_slide_after_current()
         from atboffice.modules.presentation.options import lectern_option
 
         if bool(lectern_option("layout_pane_on_new")):
             self.open_slide_layout_pane()
+
+    def duplicate_slide(self) -> None:
+        """Insert > Duplicate Slide: copy the selected slides after the last of them."""
+        self.presentation_view.workspace.duplicate_selected_slides()
+
+    def delete_slide(self) -> None:
+        """Edit > Delete Slide: delete the selected slides (one always remains)."""
+        if not self.presentation_view.workspace.delete_selected_slides():
+            self.show_status_message(safe_tr("演示文稿至少要保留一张幻灯片"))
 
     def start_slideshow(self) -> None:
         """Start presentation slideshow from the beginning."""
@@ -3842,6 +3839,7 @@ class LecternWindow(BaseOfficeWindow):
         """Keep menu checks, status bar buttons, toolbars and ribbon synced to view mode."""
         for aid, target in (
             ("viewNormal", "normal"),
+            ("view_normal", "normal"),
             ("viewSorter", "sorter"),
             ("viewNotesPage", "notes"),
             ("viewMaster", "master"),

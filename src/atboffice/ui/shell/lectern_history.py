@@ -42,6 +42,7 @@ _KIND_LABELS = {
     "notes": "键入备注",
     "outline": "编辑大纲",
     "move_slide": "移动幻灯片",
+    "new_slide": "新幻灯片",
     "duplicate_slide": "复制幻灯片",
     "delete_slide": "删除幻灯片",
     "hide_slide": "隐藏幻灯片",

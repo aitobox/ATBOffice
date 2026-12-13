@@ -6095,6 +6095,11 @@
       "lectern/js/dialogs.js:1084"
     ]
   },
+  "A presentation must keep at least one slide": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "A reference to an IntelliArt drawing cache missing from the original file was removed; its data and layout are retained.": {
     "where": [
       "lectern/js/frames.js:278"
@@ -14945,6 +14950,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Delete the selected slides": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Delete...": {
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/conditional_format_dialog.py:550",
@@ -21851,6 +21861,11 @@
       "src/atboffice/modules/writer/views/review_pane.py:331"
     ]
   },
+  "Insert a copy of the current slide after it": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Insert a new item after the current one (Enter)": {
     "where": [
       "src/atboffice/modules/presentation/smartart/text_pane.py:222"
@@ -27015,6 +27030,11 @@
   "Open the Slide Layout pane": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:2110"
+    ]
+  },
+  "Open the Slide Layout task pane": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Open the Slide Transition task pane": {

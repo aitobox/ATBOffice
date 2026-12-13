@@ -63,6 +63,15 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "viewMaster": frozenset({"lectern"}),
     "view_handout_master": frozenset({"lectern"}),
     "view_notes_master": frozenset({"lectern"}),
+    # PowerPoint 2003 slide commands
+    "newSlide": frozenset({"lectern"}),
+    "duplicateSlide": frozenset({"lectern"}),
+    "deleteSlide": frozenset({"lectern"}),
+    "viewSorter": frozenset({"lectern"}),
+    "viewNotesPage": frozenset({"lectern"}),
+    "view_slideshow": frozenset({"lectern"}),
+    "slideDesign": frozenset({"lectern"}),
+    "slideLayout": frozenset({"lectern"}),
 }
 
 # Submenus that only exist inside specific editors (menu_map key -> app types).
@@ -299,6 +308,7 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_clear, "clearFormats", "edit_clear_formats")
         self._reg_act(menu_clear, "clearContents", "edit_clear_contents")
         self._reg_act(menu_clear, "clearComments", "edit_clear_comments")
+        self._reg_act(menu_edit, "deleteSlide", "edit_delete_slide")
 
         self.sep_format_cells = menu_edit.addSeparator()
         self._reg_act(
@@ -351,6 +361,9 @@ class MacMenuBar(QMenuBar):
             checkable=True,
             checked=False,
         )
+        self._reg_act(menu_view, "viewSorter", "view_slide_sorter", checkable=True)
+        self._reg_act(menu_view, "viewNotesPage", "view_notes_page", checkable=True)
+        self._reg_act(menu_view, "view_slideshow")
         menu_view_master = menu_view.addMenu("")
         self.menu_map["view_master"] = menu_view_master
         self._reg_act(menu_view_master, "viewMaster", checkable=True, checked=False)
@@ -439,6 +452,9 @@ class MacMenuBar(QMenuBar):
         menu_insert = self.addMenu("")
         self.menu_map["insert"] = menu_insert
 
+        self._reg_act(menu_insert, "newSlide", "insert_new_slide", shortcut=QKeySequence("Ctrl+M"))
+        self._reg_act(menu_insert, "duplicateSlide", "insert_duplicate_slide")
+        menu_insert.addSeparator()
         self._reg_act(
             menu_insert,
             "insert_page_break",
@@ -499,6 +515,8 @@ class MacMenuBar(QMenuBar):
         self._reg_act(menu_format, "format_tabs", "format_tabs")
         self._reg_act(menu_format, "stylesPane", "format_styles")
         menu_format.addSeparator()
+        self._reg_act(menu_format, "slideDesign", "format_slide_design")
+        self._reg_act(menu_format, "slideLayout", "format_slide_layout")
         self._reg_act(menu_format, "background", "format_background")
         self._reg_act(menu_format, "autoFormat", "format_autoformat")
         self._reg_act(menu_format, "condFormat", "format_conditional")
@@ -903,6 +921,15 @@ class MacMenuBar(QMenuBar):
                 _src("备注母版(&N)"),
                 _src("切换为备注母版视图"),
             ),
+            # PowerPoint slide commands (Lectern)
+            "newSlide": (_src("新幻灯片(&M)"), _src("插入新幻灯片 (Ctrl+M)")),
+            "duplicateSlide": (_src("幻灯片副本(&D)"), _src("在当前幻灯片之后插入它的副本")),
+            "deleteSlide": (_src("删除幻灯片(&D)"), _src("删除选定的幻灯片")),
+            "viewSorter": (_src("幻灯片浏览(&D)"), _src("切换为幻灯片浏览视图")),
+            "viewNotesPage": (_src("备注页(&P)"), _src("切换为备注页视图")),
+            "view_slideshow": (_src("幻灯片放映(&W)"), _src("从第 1 张幻灯片开始全屏播放 (F5)")),
+            "slideDesign": (_src("幻灯片设计(&D)"), _src("打开幻灯片设计任务窗格")),
+            "slideLayout": (_src("幻灯片版式(&L)"), _src("打开幻灯片版式任务窗格")),
             "view_task_pane": (
                 _src("任务窗格(&K)"),
                 _src("显示或隐藏侧边任务窗格 (Ctrl+F1)"),

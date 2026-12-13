@@ -63,7 +63,7 @@ from atboffice.modules.presentation.models.layouts import (
 )
 from atboffice.modules.presentation.models.presentation import LoadWarning, Presentation
 from atboffice.modules.presentation.models.shape import Shape
-from atboffice.modules.presentation.models.slide import Slide, create_slide
+from atboffice.modules.presentation.models.slide import Slide, create_slide, dup_slide
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
@@ -1699,6 +1699,76 @@ class LecternWorkspace(QWidget):
         self.outline_editor.reload(self.presentation)
         self.set_current_slide_index(to_idx)
         self.content_edited.emit("move_slide")
+
+    # -- Slide commands (Insert > New Slide / Duplicate Slide, Edit > Delete Slide) ----
+
+    def _selected_slide_indices(self) -> list[int]:
+        """Slides the slide commands act on: the sorter selection, else the current slide."""
+        count = len(self.presentation.slides)
+        if self._view_mode == "sorter":
+            picked = sorted(i for i in self.sorter_view.get_selected_indices() if 0 <= i < count)
+            if picked:
+                return picked
+        if count and 0 <= self.current_slide_index < count:
+            return [self.current_slide_index]
+        return []
+
+    def _after_slide_list_change(self, index: int, kind: str, selected: list[int]) -> None:
+        """Refresh every pane after slides were inserted or removed, then report the edit."""
+        self._refresh_thumbnails()
+        self.outline_editor.reload(self.presentation)
+        if self.presentation.slides:
+            self.set_current_slide_index(index)
+        else:
+            self.current_slide_index = 0
+            self._refresh_active_slide()
+        if self._view_mode == "sorter":
+            self.sorter_view.load_presentation(self.presentation)
+            self.sorter_view.set_selected_indices(selected)
+        self.content_edited.emit(kind)
+
+    def new_slide_after_current(self, layout: str | None = None) -> Slide:
+        """Insert a slide after the current one, with its design and layout (PowerPoint rules).
+
+        A slide after a title slide gets the Title and Text layout; any other slide is
+        followed by one with the same layout. An explicit ``layout`` wins.
+        """
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        cur = pres.slides[picked[-1]] if picked else None
+        if layout is None:
+            layout = "text" if cur is None or cur.layout == "title" else cur.layout
+        slide = create_slide(layout=layout, design=pres.get_design_for_slide(cur))
+        index = picked[-1] + 1 if picked else len(pres.slides)
+        pres.insert_slide(index, slide)
+        self._after_slide_list_change(index, "new_slide", [index])
+        return slide
+
+    def duplicate_selected_slides(self) -> list[Slide]:
+        """Insert copies of the selected slides right after the last of them."""
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        if not picked:
+            return []
+        copies = [dup_slide(pres.slides[i]) for i in picked]
+        start = picked[-1] + 1
+        for offset, clone in enumerate(copies):
+            pres.insert_slide(start + offset, clone)
+        new_indices = list(range(start, start + len(copies)))
+        self._after_slide_list_change(new_indices[-1], "duplicate_slide", new_indices)
+        return copies
+
+    def delete_selected_slides(self) -> bool:
+        """Delete the selected slides; the deck always keeps at least one slide."""
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        if not picked or len(picked) >= len(pres.slides):
+            return False
+        for i in reversed(picked):
+            del pres.slides[i]
+        index = min(picked[0], len(pres.slides) - 1)
+        self._after_slide_list_change(index, "delete_slide", [index])
+        return True
 
     def apply_layout(self, layout_key: str) -> None:
         """Apply layout to the currently active slide."""

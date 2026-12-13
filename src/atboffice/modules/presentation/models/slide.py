@@ -345,4 +345,9 @@ def dup_slide(slide: Slide) -> Slide:
         animations=new_anims,
         comments=new_comments,
         hidden=slide.hidden,
+        bg=copy.deepcopy(slide.bg),
+        hide_master=slide.hide_master,
+        clr_map_ovr=dict(slide.clr_map_ovr),
+        hf=copy.deepcopy(slide.hf),
+        is_imported=slide.is_imported,
     )
