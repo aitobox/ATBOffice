@@ -170,8 +170,11 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
 
             _enter_cell(h, win, "A6", "Grand Total")
             _select_range(win, 5, 4)  # E6
+            # AutoSum proposes its formula in the editor; Enter confirms it.
             h.trigger(win, "autoSum")
+            win.spreadsheet_view.editor_controller.commit()
             h.trigger(win, "autoSum_sum")
+            win.spreadsheet_view.editor_controller.commit()
 
             _enter_cell(h, win, "C7", "=AVERAGE(C2:C5)")
             _enter_cell(h, win, "D7", '=COUNTIF(A2:A5,"Alpha")')
@@ -182,6 +185,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             _select_range(win, 2, 5)
             for aid in ("autoSum_average", "autoSum_count", "autoSum_max", "autoSum_min"):
                 h.trigger(win, aid)
+                win.spreadsheet_view.editor_controller.commit()
 
             # Function wizard & Evaluate formula
             _select_range(win, 7, 4)  # E8
