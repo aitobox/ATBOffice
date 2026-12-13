@@ -19,7 +19,14 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from atboffice.drawing.dml import DmlFill, child, first_color, local_name
+from atboffice.drawing.dml import (
+    COLOR_TAGS,
+    DmlFill,
+    child,
+    first_color,
+    local_name,
+    resolve_color,
+)
 from atboffice.drawing.shape_style import (
     DmlLine,
     font_ref_color,
@@ -183,7 +190,73 @@ def _run_props(r_pr: ET.Element | None, theme: Mapping[str, str]) -> RunProperti
 # ---------------------------------------------------------------------------
 
 
-def _sp_to_shape(sp: ET.Element, theme: Mapping[str, str]) -> ShapeChild | None:
+def _pick_list_color(lst: ET.Element, idx: int, count: int, theme: Mapping[str, str]) -> str | None:
+    """Pick the color a ``dgm:*ClrLst`` gives the ``idx``-th of ``count`` shapes.
+
+    ``repeat`` keeps the last color for later shapes, ``cycle`` wraps around and ``span``
+    spreads the list over all shapes (the nearest stop is used, without blending).
+    """
+    colors = [
+        res[0]
+        for c in lst
+        if local_name(c.tag) in COLOR_TAGS and (res := resolve_color(c, theme)) is not None
+    ]
+    if not colors:
+        return None
+    n = len(colors)
+    meth = lst.get("meth", "repeat") or "repeat"
+    if meth == "cycle":
+        return colors[idx % n]
+    if meth == "span" and n > 1 and count > 1:
+        return colors[min(n - 1, round(idx * (n - 1) / (count - 1)))]
+    return colors[min(max(idx, 0), n - 1)]
+
+
+def smartart_text_colors(
+    data: ET.Element | None, colors: ET.Element | None, theme: Mapping[str, str]
+) -> dict[str, str]:
+    """Map each presentation point's ``modelId`` to its text color from the colors part.
+
+    The text fill of a diagram shape comes from the colors definition
+    (``dgm:styleLbl/dgm:txFillClrLst``) for the point's ``presStyleLbl``. Word paints with
+    it even when the cached drawing's ``fontRef`` names another color (tdf#54095, where the
+    drawing says ``lt1`` on a white box and Word shows ``dk2`` text).
+    """
+    if data is None or colors is None:
+        return {}
+    tx_fill: dict[str, ET.Element] = {}
+    for lbl in colors.iter():
+        if local_name(lbl.tag) != "styleLbl":
+            continue
+        lst = child(lbl, "txFillClrLst")
+        if lst is not None and len(lst):
+            tx_fill[lbl.get("name", "")] = lst
+    if not tx_fill:
+        return {}
+    out: dict[str, str] = {}
+    for pt in data.iter():
+        if local_name(pt.tag) != "pt" or pt.get("type") != "pres":
+            continue
+        pr_set = child(pt, "prSet")
+        if pr_set is None:
+            continue
+        lst = tx_fill.get(pr_set.get("presStyleLbl", "") or "")
+        if lst is None:
+            continue
+        try:
+            idx = int(pr_set.get("presStyleIdx", "0") or "0")
+            cnt = int(pr_set.get("presStyleCnt", "1") or "1")
+        except ValueError:
+            idx, cnt = 0, 1
+        color = _pick_list_color(lst, idx, cnt, theme)
+        if color:
+            out[pt.get("modelId", "")] = color
+    return out
+
+
+def _sp_to_shape(
+    sp: ET.Element, theme: Mapping[str, str], text_colors: Mapping[str, str] | None = None
+) -> ShapeChild | None:
     sp_pr = child(sp, "spPr")
     xf = parse_xfrm(sp_pr)
     if xf is None or xf.w <= 0 or xf.h <= 0:
@@ -225,7 +298,7 @@ def _sp_to_shape(sp: ET.Element, theme: Mapping[str, str]) -> ShapeChild | None:
         story=story,
         insets=(insets[0], insets[1], insets[2], insets[3]),
         v_anchor=(body_pr.get("anchor", "ctr") if body_pr is not None else "ctr") or "ctr",
-        text_color=font_ref_color(style, theme),
+        text_color=(text_colors or {}).get(sp.get("modelId", "")) or font_ref_color(style, theme),
     )
     return ShapeChild(item=shape, x=xf.x, y=xf.y)
 
@@ -240,9 +313,17 @@ def _as_sp_pr(txxfrm: ET.Element) -> ET.Element:
 
 
 def smartart_from_drawing(
-    drawing: ET.Element, width: float, height: float, theme: Mapping[str, str]
+    drawing: ET.Element,
+    width: float,
+    height: float,
+    theme: Mapping[str, str],
+    text_colors: Mapping[str, str] | None = None,
 ) -> ShapeItem | None:
-    """Build a group :class:`ShapeItem` from a ``dsp:drawing`` part; ``None`` if empty."""
+    """Build a group :class:`ShapeItem` from a ``dsp:drawing`` part; ``None`` if empty.
+
+    ``text_colors`` (from :func:`smartart_text_colors`) overrides each shape's ``fontRef``
+    text color by the shape's ``modelId``.
+    """
     normalize_percentages(drawing)
     tree = next((e for e in drawing.iter() if local_name(e.tag) == "spTree"), None)
     if tree is None:
@@ -251,7 +332,7 @@ def smartart_from_drawing(
     for sp in tree.iter():
         if local_name(sp.tag) != "sp":
             continue
-        ch = _sp_to_shape(sp, theme)
+        ch = _sp_to_shape(sp, theme, text_colors)
         if ch is not None:
             group.children.append(ch)
     return group if group.children else None

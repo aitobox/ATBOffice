@@ -17,6 +17,7 @@ from atboffice.modules.writer.io.docx_graphics import (
     read_chart,
     smartart_from_data,
     smartart_from_drawing,
+    smartart_text_colors,
 )
 from atboffice.modules.writer.io.docx_shapes import (
     is_vml_shape,
@@ -3685,8 +3686,19 @@ class DocxReader:
         drawing_text = self._read_xml_part(self._rel_part(drawing_rid))
         try:
             if drawing_text:
+                colors_root = None
+                colors_text = self._read_xml_part(self._rel_part(_get_attr(content, "cs")))
+                if colors_text:
+                    try:
+                        colors_root = ET.fromstring(colors_text)
+                    except ET.ParseError:
+                        logger.debug("Ignoring malformed SmartArt colors part", exc_info=True)
                 group = smartart_from_drawing(
-                    ET.fromstring(drawing_text), width_pt, height_pt, self.theme_colors
+                    ET.fromstring(drawing_text),
+                    width_pt,
+                    height_pt,
+                    self.theme_colors,
+                    smartart_text_colors(data_root, colors_root, self.theme_colors),
                 )
                 if group is not None:
                     return group

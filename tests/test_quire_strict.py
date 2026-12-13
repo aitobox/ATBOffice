@@ -334,8 +334,9 @@ def test_smartart_boxes_paint_outlines_not_placeholder(qapp, monkeypatch) -> Non
         x0, y0 = fb.x + ch.x, fb.y + ch.y
         w, h = ch.item.width, ch.item.height
         edge = QColor(img.pixel(int(x0 + w / 2), int(y0 + 1)))
-        center = QColor(img.pixel(int(x0 + w / 2), int(y0 + h / 2)))
-        if edge.name().upper() != "#FFFFFF" and center.name().upper() == "#FFFFFF":
+        # inside the box, left of the centred text: the white fill, not a placeholder
+        inside = QColor(img.pixel(int(x0 + 5), int(y0 + h / 2)))
+        if edge.name().upper() != "#FFFFFF" and inside.name().upper() == "#FFFFFF":
             outlined += 1
     assert outlined == 3
 
