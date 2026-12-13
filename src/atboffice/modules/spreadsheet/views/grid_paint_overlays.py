@@ -30,6 +30,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
+from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER
 
 if TYPE_CHECKING:
     pass
@@ -84,6 +85,29 @@ class GridOverlayPaintMixin:
         if by + bh > view_h:
             by = max(top_min, view_h - bh - 1)
         return QRect(bx, by, bw, bh)
+
+    def _paint_page_breaks_normal(
+        self, painter: QPainter, cell_clip: QRect, sx: int, sy: int
+    ) -> None:
+        """Options > View "Page breaks": dashed lines where pages break in Normal view."""
+        if not getattr(self, "show_page_breaks", False) or self._view_mode == "page_break":
+            return
+        try:
+            row_bounds, col_bounds = self.page_break_bounds()
+        except (ValueError, ZeroDivisionError):
+            return  # nothing printable on the sheet
+        painter.save()
+        painter.setClipRect(cell_clip)
+        pen = QPen(QColor(GRID_SCROLLBAR_HBORDER))
+        pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        for r in row_bounds[1:]:
+            y = self.col_header_height + self.geometry_mapper.row_pos(r) - sy
+            painter.drawLine(cell_clip.left(), y, cell_clip.right(), y)
+        for c in col_bounds[1:]:
+            x = self.row_header_width + self.geometry_mapper.col_pos(c) - sx
+            painter.drawLine(x, cell_clip.top(), x, cell_clip.bottom())
+        painter.restore()
 
     def _paint_page_break_preview(
         self,
@@ -349,6 +373,8 @@ class GridOverlayPaintMixin:
         label_w = metrics.horizontalAdvance(str(last_row))
         width = max(self.MIN_ROW_HEADER_WIDTH, math.ceil(label_w + 10))
         height = max(self.MIN_COL_HEADER_HEIGHT, int(round(geo.default_row_height)))
+        if not getattr(self, "show_headers", True):
+            width = height = 0  # Tools > Options > View: Row & column headers off
         changed = (width, height) != (self.row_header_width, self.col_header_height)
         self.row_header_width = width
         self.col_header_height = height

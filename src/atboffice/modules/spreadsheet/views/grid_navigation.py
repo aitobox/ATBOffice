@@ -46,6 +46,9 @@ class GridNavigationMixin:
 
     # The cell a Tab chain started in and the cell the last Tab moved to (L18).
     _tab_chain: tuple[int, tuple[int, int]] | None = None
+    # Tools > Options > Edit: "Move selection after Enter" and its direction (issue 603).
+    enter_moves: bool = True
+    enter_direction: str = "down"
 
     # -- key dispatch ---------------------------------------------------------
 
@@ -204,7 +207,7 @@ class GridNavigationMixin:
         """F9: recalculate the workbook."""
         wb = self._resolve_workbook()  # type: ignore[attr-defined]
         if wb is not None and hasattr(wb, "recalculate"):
-            wb.recalculate()
+            wb.recalculate(force=True)
         self.viewport().update()  # type: ignore[attr-defined]
 
     def _begin_entry(self, text: str) -> None:
@@ -268,6 +271,23 @@ class GridNavigationMixin:
 
     def advance_entry(self, dr: int, dc: int) -> None:
         """Move after Enter/Tab, cycling inside a selection (L18)."""
+        if dr and not dc and self._cycle_range() is None:
+            if not self.enter_moves:
+                self._after_move()
+                return
+            step = {"down": (1, 0), "up": (-1, 0), "right": (0, 1), "left": (0, -1)}.get(
+                self.enter_direction, (1, 0)
+            )
+            if step != (1, 0):  # Enter goes another way: no Tab-chain return
+                self._tab_chain = None
+                gm = self.geometry_mapper  # type: ignore[attr-defined]
+                r, c = self.selection.active_cell  # type: ignore[attr-defined]
+                self.select_at(  # type: ignore[attr-defined]
+                    max(0, min(gm.max_rows - 1, r + step[0] * dr)),
+                    max(0, min(gm.max_cols - 1, c + step[1] * dr)),
+                )
+                self._after_move()
+                return
         tr, tc, keep = self.entry_move_target(dr, dc)
         chain = self._tab_chain
         if keep:

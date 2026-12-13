@@ -164,7 +164,7 @@ def test_function_keys_route_to_window_commands(
 def test_f9_recalculates(win: LedgerWindow, monkeypatch: pytest.MonkeyPatch) -> None:
     wb = win.spreadsheet_view.grid._resolve_workbook()
     calls: list[int] = []
-    monkeypatch.setattr(wb, "recalculate", lambda: calls.append(1))
+    monkeypatch.setattr(wb, "recalculate", lambda **_k: calls.append(1))
     _press(win.spreadsheet_view.grid, K.Key_F9)
     assert calls
 

@@ -579,8 +579,10 @@ class DependencyGraph:
         # 2. Cycle detection across all registered formula cells
         cycle_report = self.detect_cycles()
 
+        iterate = self.iterative_enabled and bool(cycle_report.circular_cells)
         # 3. For any circular cells, mark them with CYCLE error immediately
-        for addr in cycle_report.circular_cells:
+        #    (with iteration on they are solved by repeated evaluation below).
+        for addr in [] if iterate else cycle_report.circular_cells:
             sh = (
                 workbook.get_sheet_by_name(addr.sheet)
                 if hasattr(workbook, "get_sheet_by_name")
@@ -601,9 +603,45 @@ class DependencyGraph:
         # spill moves, formulas reading the spill area are evaluated once more.
         from atboffice.modules.spreadsheet.calc.grid_spill import apply_spill
 
+        if iterate:
+            self._iterate_cycles(cycle_report, eval_order, workbook, ctx, apply_spill)
+            return cycle_report
         if self._evaluate_order(eval_order, workbook, ctx, apply_spill):
             self._evaluate_order(eval_order, workbook, ctx, apply_spill)
         return cycle_report
+
+    def _iterate_cycles(
+        self,
+        cycle_report: CycleReport,
+        eval_order: list[CellAddress],
+        workbook: Any,
+        ctx: Any,
+        apply_spill: Any,
+    ) -> None:
+        """Iterative calculation: repeat until values change less than the tolerance."""
+        circ = sorted(cycle_report.circular_cells, key=lambda a: (a.sheet, a.r, a.c))
+
+        def cell_of(addr: CellAddress) -> Any:
+            sh = workbook.get_sheet_by_name(addr.sheet)
+            return sh.get_cell(addr.r, addr.c) if sh is not None else None
+
+        for addr in circ:
+            cell = cell_of(addr)
+            if cell is not None and not isinstance(cell.value, (int, float)):
+                cell.value = 0  # circular cells start from zero, like Excel
+        for _ in range(max(1, self.max_iterations)):
+            before = {a: getattr(cell_of(a), "value", None) for a in circ}
+            self._evaluate_order(circ, workbook, ctx, apply_spill)
+            self._evaluate_order(eval_order, workbook, ctx, apply_spill)
+            change = 0.0
+            for a, old in before.items():
+                new = getattr(cell_of(a), "value", None)
+                if isinstance(old, (int, float)) and isinstance(new, (int, float)):
+                    change = max(change, abs(float(new) - float(old)))
+                elif old != new:
+                    change = float("inf")
+            if change < self.tolerance:
+                break
 
     def _evaluate_order(
         self, eval_order: list[CellAddress], workbook: Any, ctx: Any, apply_spill: Any
@@ -685,6 +723,9 @@ class DependencyGraph:
                 cell.value = "#VALUE!"
 
         plan = self.get_recalc_plan(list(changes))
+        if plan.cycle_report.circular_cells and self.iterative_enabled:
+            plan.cycle_report = self.recalculate(workbook, ctx)  # iterate the cycle
+            return plan
         for addr in plan.cycle_report.circular_cells:
             sh = workbook.get_sheet_by_name(addr.sheet)
             cell = sh.get_cell(addr.r, addr.c) if sh is not None else None

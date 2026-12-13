@@ -32,6 +32,7 @@ from atboffice.ui.shell.ledger_common import (  # noqa: F401  re-exported
 from atboffice.ui.shell.ledger_data import LedgerDataMixin
 from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin
 from atboffice.ui.shell.ledger_objects import LedgerObjectsMixin
+from atboffice.ui.shell.ledger_options import LedgerOptionsMixin, saved_ledger_options
 from atboffice.ui.shell.ledger_toolbars import (
     build_ledger_toolbars,
     retranslate_ledger_toolbars,
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 
 class LedgerWindow(
+    LedgerOptionsMixin,
     LedgerFormattingMixin,
     LedgerAuditingMixin,
     LedgerDataMixin,
@@ -134,6 +136,8 @@ class LedgerWindow(
                 sh.default_font_family = def_family
                 sh.default_font_size = def_size
                 sh.view_state.show_grid_lines = show_grid
+            if wb is not None:
+                self.apply_new_workbook_options(wb, saved_ledger_options())
             self.spreadsheet_view.grid.viewport().update()
             self.update_window_title()
 
@@ -141,6 +145,8 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_commands import bind_ledger_commands
 
         self.ledger_commands = bind_ledger_commands(self)
+        # Tools > Options re-apply in every new window (issue 603).
+        self.apply_ledger_options(saved_ledger_options(), startup=True)
         self._setup_ledger_context_pane()
         self.attach_undo_history()
         self.bind_undo_service()
@@ -545,7 +551,10 @@ class LedgerWindow(
         from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 
         self.is_read_only_import = False
-        self.spreadsheet_view.workbook = WorkbookModel()
+        wb = WorkbookModel()
+        self.apply_new_workbook_options(wb, saved_ledger_options())
+        self.spreadsheet_view.workbook = wb
+        self.apply_ledger_options(saved_ledger_options(), startup=True)
         return True
 
     def document_statistics(self) -> dict[str, int]:
@@ -574,6 +583,7 @@ class LedgerWindow(
             )
             return False
 
+        self.recalc_before_save()
         saved = super().save_file(file_path, confirm_overwrite=confirm_overwrite)
         if saved:
             self.is_read_only_import = False
@@ -920,58 +930,6 @@ class LedgerWindow(
             self.watch_pane.refresh_watches()
         if hasattr(self, "pivot_fields_pane") and self.pivot_fields_pane:
             self.pivot_fields_pane.bind_pivot_report(None, wb)
-
-    def open_options_dialog(self) -> None:
-        """Open Excel 2003 classic Ledger Options dialog."""
-        from atboffice.modules.spreadsheet.dialogs.options_dialog import LedgerOptionsDialog
-
-        dlg = LedgerOptionsDialog(initial_options=self.ledger_options(), parent=self)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-        opts = dlg.get_options()
-        import json
-
-        from atboffice.core.settings import get_app_settings
-
-        get_app_settings().set_value("ledger/options", json.dumps(opts))
-        self.apply_ledger_options(opts)
-
-    def ledger_options(self) -> dict[str, Any]:
-        """Tools > Options as last saved, with the window's current view state."""
-        import json
-
-        from atboffice.core.settings import get_app_settings
-
-        try:
-            saved = json.loads(get_app_settings().get_value("ledger/options", "") or "{}")
-        except (TypeError, ValueError):
-            logger.exception("Unreadable Ledger options; using defaults")
-            saved = {}
-        view = self.spreadsheet_view
-        saved.update(
-            {
-                "show_formula_bar": view.formula_bar.isVisibleTo(self) or not self.isVisible(),
-                "show_status_bar": self.statusBar().isVisibleTo(self) or not self.isVisible(),
-                "show_gridlines": bool(getattr(view.grid, "show_grid_lines", True)),
-                "show_tabs": not view.sheet_tab_bar.isHidden(),
-            }
-        )
-        return saved
-
-    def apply_ledger_options(self, opts: dict[str, Any]) -> None:
-        """Apply the View options of Tools > Options to this window."""
-        view = self.spreadsheet_view
-        view.formula_bar.setVisible(bool(opts.get("show_formula_bar", True)))
-        self.statusBar().setVisible(bool(opts.get("show_status_bar", True)))
-        view.sheet_tab_bar.setVisible(bool(opts.get("show_tabs", True)))
-        # Gridlines are a setting of the active sheet (saved as showGridLines).
-        vs = getattr(view.model, "view_state", None)
-        show = bool(opts.get("show_gridlines", True))
-        if vs is not None and vs.show_grid_lines != show:
-            vs.show_grid_lines = show
-            view.model.dirty = True
-            self.set_modified(True)
-        view.grid.viewport().update()
 
     def print_workbook(self) -> None:
         """File > Print > Entire workbook: every sheet, in tab order, as one job."""

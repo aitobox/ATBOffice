@@ -186,6 +186,16 @@ def parse_entry(text: str, today: datetime.date | None = None) -> tuple[Any, str
     return text, None
 
 
+def number_stored_as_text(cell: Any) -> bool:
+    """A text value that would be a number if typed (Excel's error-check rule)."""
+    value = getattr(cell, "value", None)
+    if not isinstance(value, str) or cell.quote_prefix or cell.formula or not value.strip():
+        return False
+    if (cell.format_code or "General") == "@":
+        return False
+    return _number(value) is not None
+
+
 def _general(v: float) -> str:
     if isinstance(v, int) or (isinstance(v, float) and v.is_integer() and abs(v) < 1e15):
         return str(int(v))

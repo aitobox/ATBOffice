@@ -1198,8 +1198,14 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
     """Serialize ``<sheetViews>`` from ``sheet.view_state`` (attributes in CT_SheetView order)."""
     vs = sheet.view_state
     attrs = []
+    if vs.show_formulas:
+        attrs.append('showFormulas="1"')
     if not vs.show_grid_lines:
         attrs.append('showGridLines="0"')
+    if not vs.show_headers:
+        attrs.append('showRowColHeaders="0"')
+    if not vs.show_zeros:
+        attrs.append('showZeros="0"')
     if is_active:
         attrs.append('tabSelected="1"')
     if vs.view in ("pageBreakPreview", "pageLayout"):

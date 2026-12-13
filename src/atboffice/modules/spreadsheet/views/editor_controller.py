@@ -353,6 +353,7 @@ class EditorController(QObject):
         self.pointing_sheet: SheetDataModel | None = None
         # The other sheets grouped on the tab bar (typing goes to all of them).
         self.group_provider: Callable[[], list[Any]] | None = None
+        self.edit_in_cell: bool = True
 
         # Create the in-cell editor widget inside the viewport's drawing area
         self.in_cell_editor = InCellEditor(self.viewport.viewport())
@@ -454,9 +455,15 @@ class EditorController(QObject):
         # Active before positioning: reposition_editor() is a no-op otherwise.
         self.mode = mode
         self.reposition_editor()
-        self.in_cell_editor.show()
-        if focus_in_cell:
-            self.in_cell_editor.setFocus()
+        # Options > Edit "Edit directly in cell" off: F2 / double-click edit in the
+        # formula bar (typing still starts in the cell).
+        if self.edit_in_cell or mode != EditorMode.EDIT or self.formula_bar is None:
+            self.in_cell_editor.show()
+            if focus_in_cell:
+                self.in_cell_editor.setFocus()
+        else:
+            self.in_cell_editor.hide()
+            self.formula_bar.formula_input.setFocus()
         self.in_cell_editor.setCursorPosition(len(edit_text))
 
         self.mode = mode
@@ -676,7 +683,9 @@ class EditorController(QObject):
             wb = getattr(self.viewport, "workbook", None)
             # Evaluate here only when nothing else will (no workbook) or a validation
             # rule needs the result; otherwise the recalculation below evaluates it once.
-            needs_value = self.model.get_validation_at(r, c) is not None
+            needs_value = self.model.get_validation_at(r, c) is not None or bool(
+                getattr(wb, "manual_calc", False)  # manual mode: only this cell is calculated
+            )
             if wb is None or not hasattr(wb, "recalculate_cells") or needs_value:
                 val = self._evaluate_standalone(ast, wb)
             # The cell is written only after data validation accepts the entry.

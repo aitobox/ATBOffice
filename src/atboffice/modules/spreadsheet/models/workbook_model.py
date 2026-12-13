@@ -256,11 +256,40 @@ class WorkbookModel(QObject):
 
         self.sheet_moved.emit(from_index, to_index)
 
-    def recalculate(self) -> Any:
-        """Recalculate all formulas across all worksheets using dependency DAG."""
+    @property
+    def manual_calc(self) -> bool:
+        """Tools > Options > Calculation: Manual (formulas wait for F9)."""
+        return bool(getattr(self, "_manual_calc", False))
+
+    @manual_calc.setter
+    def manual_calc(self, value: bool) -> None:
+        self._manual_calc = bool(value)
+
+    def iteration_settings(self) -> tuple[bool, int, float]:
+        """(enabled, max iterations, max change) from the workbook's ``<calcPr>``."""
+        calc = self.extra.get("calc_pr") or {}
+        enabled = str(calc.get("iterate", "0")).lower() in ("1", "true")
+        try:
+            count = max(1, int(calc.get("iterateCount", 100)))
+        except (TypeError, ValueError):
+            count = 100
+        try:
+            delta = float(calc.get("iterateDelta", 0.001))
+        except (TypeError, ValueError):
+            delta = 0.001
+        return enabled, count, delta
+
+    def recalculate(self, force: bool = False) -> Any:
+        """Recalculate all formulas across all worksheets using dependency DAG.
+
+        In manual calculation mode nothing is recalculated unless ``force`` (F9).
+        """
         from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
 
-        graph = DependencyGraph()
+        if self.manual_calc and not force:
+            return None
+        enabled, count, delta = self.iteration_settings()
+        graph = DependencyGraph(iterative_enabled=enabled, max_iterations=count, tolerance=delta)
         result = graph.recalculate(self)
         self._graph = graph
         self._graph_sheets = self._sheet_signature()
@@ -276,6 +305,8 @@ class WorkbookModel(QObject):
         Falls back to a full recalculation when no graph has been built yet.
         Structural changes (rows, columns, sheets) must call :meth:`recalculate`.
         """
+        if self.manual_calc:
+            return None
         if self._graph is None or self._graph_sheets != self._sheet_signature():
             return self.recalculate()
         changes = [(sheet_name, r, c) for r, c in cells]

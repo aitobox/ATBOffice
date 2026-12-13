@@ -460,6 +460,32 @@ class GridViewport(
         self.mark_dirty()
         self.viewport().update()
 
+    # Tools > Options > Edit: cell drag-and-drop and the fill handle (issue 603).
+    allow_drag_drop: bool = True
+    # Tools > Options > View: dashed page-break lines in Normal view.
+    show_page_breaks: bool = False
+    # Tools > Options > Error Checking: background error indicators.
+    error_checking: bool = True
+
+    def _view_flag(self, name: str, default: bool) -> bool:
+        vs = getattr(self.model, "view_state", None)
+        return bool(getattr(vs, name, default)) if vs is not None else default
+
+    @property
+    def show_formulas(self) -> bool:
+        """Formulas instead of their results (``showFormulas``, Ctrl+`)."""
+        return self._view_flag("show_formulas", False)
+
+    @property
+    def show_zero_values(self) -> bool:
+        """Whether zero values are shown (``showZeros``)."""
+        return self._view_flag("show_zeros", True)
+
+    @property
+    def show_headers(self) -> bool:
+        """Whether row and column headers are shown (``showRowColHeaders``)."""
+        return self._view_flag("show_headers", True)
+
     @property
     def show_grid_lines(self) -> bool:
         """Whether cell gridlines are painted for the current sheet (``showGridLines``)."""
@@ -677,11 +703,11 @@ class GridViewport(
             by2 = r_br.bottom() + 1
 
             # AutoFill Handle has priority (+/- 5px at bottom-right)
-            if abs(x - bx2) <= tol5 and abs(y - by2) <= tol5:
+            if self.allow_drag_drop and abs(x - bx2) <= tol5 and abs(y - by2) <= tol5:
                 return HitResult(HitZone.FILL_HANDLE, row=pr.max_r, col=pr.max_c)
 
             # Selection Border (+/- 2px along perimeter)
-            if not is_editing and not is_whole_rows and not is_whole_cols:
+            if self.allow_drag_drop and not is_editing and not is_whole_rows and not is_whole_cols:
                 on_v = (abs(x - bx1) <= tol2 or abs(x - bx2) <= tol2) and (
                     by1 - tol2 <= y <= by2 + tol2
                 )

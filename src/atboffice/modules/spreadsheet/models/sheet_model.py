@@ -472,6 +472,9 @@ class SheetViewState:
     active_cell: str | None = None
     sqref: str | None = None
     show_grid_lines: bool = True
+    show_formulas: bool = False  # showFormulas
+    show_zeros: bool = True  # showZeros
+    show_headers: bool = True  # showRowColHeaders
     zoom_scale: int | None = None
     view: str = "normal"  # "normal" | "pageBreakPreview" | "pageLayout"
     top_left_cell: str | None = None
