@@ -609,8 +609,31 @@ class SpreadsheetObjectLayer(QWidget):
             self.internal_objects.remove(obj)
         self.update()
 
+    @property
+    def selected_objects(self) -> list[FloatingObject]:
+        """Every selected object: the primary one first, then those added with Shift/Ctrl."""
+        extra = [o for o in getattr(self, "extra_selected", []) if o is not self.selected_object]
+        return ([self.selected_object] if self.selected_object is not None else []) + extra
+
+    def add_to_selection(self, obj: FloatingObject) -> None:
+        """Shift/Ctrl+click: add ``obj`` to the selection (or remove it again)."""
+        extra: list[FloatingObject] = getattr(self, "extra_selected", [])
+        if self.selected_object is None:
+            self.select_object(obj)
+            return
+        if obj is self.selected_object:
+            return
+        if obj in extra:
+            extra.remove(obj)
+        else:
+            extra.append(obj)
+        self.extra_selected = extra
+        self.object_selected.emit(self.selected_object)  # selection-dependent commands
+        self.update()
+
     def select_object(self, obj: FloatingObject | None) -> None:
-        """Set the currently selected floating object."""
+        """Set the currently selected floating object (a single selection)."""
+        self.extra_selected = []
         if self.selected_object is not obj:
             self.selected_object = obj
             self.object_selected.emit(obj)

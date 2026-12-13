@@ -997,6 +997,13 @@ class GridMouseMixin:
                 pr.min_r, pr.min_c, pr.max_r, pr.max_c
             )
 
+        # Borders toolbar pen / eraser (issue 606, L20): the dragged range gets an
+        # outline in the current line style and colour, or loses its borders.
+        pen = getattr(self, "border_pen", None)
+        win = self.window()
+        if pen and hasattr(win, "apply_border_preset"):
+            win.apply_border_preset("outline" if pen == "draw" else "none")
+
         self._drag_mode = HitZone.NONE
         self._drag_moved = False
         self._drag_start_pos = None

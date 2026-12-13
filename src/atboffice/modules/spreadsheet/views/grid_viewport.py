@@ -462,6 +462,8 @@ class GridViewport(
 
     # Tools > Options > Edit: cell drag-and-drop and the fill handle (issue 603).
     allow_drag_drop: bool = True
+    # Borders toolbar Draw Border / Erase Border mode: "draw", "erase" or None.
+    border_pen: str | None = None
     # Tools > Options > View: dashed page-break lines in Normal view.
     show_page_breaks: bool = False
     # Tools > Options > Error Checking: background error indicators.
@@ -1132,6 +1134,12 @@ class GridViewport(
 
         # Esc cancels active drag or armed format painter
         if key == Qt.Key.Key_Escape:
+            if self.border_pen is not None:
+                win = self.window()
+                if hasattr(win, "set_border_pen"):
+                    win.set_border_pen(None)
+                event.accept()
+                return
             if getattr(self, "_format_painter_window", None) is not None:
                 self._format_painter_window._cancel_format_painter()
                 event.accept()

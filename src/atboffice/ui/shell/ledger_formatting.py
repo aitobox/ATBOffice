@@ -324,7 +324,8 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
 
         color = getattr(self, "last_border_color", None)
-        thin = BorderStyle(style="thin", color=color)
+        # Borders toolbar Line Style (issue 606): the line drawn by the presets and pen.
+        thin = BorderStyle(style=getattr(self, "last_border_style", "thin"), color=color)
         thick = BorderStyle(style="medium", color=color)
         double = BorderStyle(style="double", color=color)
 
@@ -379,6 +380,26 @@ class LedgerFormattingMixin:
         model.format_range(r1, c1, r2, c2, border)
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
+
+    def set_border_pen(self, mode: str | None) -> None:
+        """Borders toolbar Draw Border ("draw") / Erase Border ("erase") mode; None ends it.
+
+        Clicking the active tool again or pressing Esc turns it off (issue 606, L20).
+        """
+        grid = self.spreadsheet_view.grid
+        if mode is not None and grid.border_pen == mode:
+            mode = None
+        grid.border_pen = mode
+        self.action_registry.set_checked("drawBorder", mode == "draw")
+        self.action_registry.set_checked("eraseBorder", mode == "erase")
+        if mode is None:
+            self.statusBar().clearMessage()
+        else:
+            self.statusBar().showMessage(
+                safe_tr("拖动选择要绘制边框的区域")
+                if mode == "draw"
+                else safe_tr("拖动选择要擦除边框的区域")
+            )
 
     def apply_border_color(self, color: str | None) -> None:
         """Line Color: the colour of borders drawn from now on (existing ones keep theirs)."""

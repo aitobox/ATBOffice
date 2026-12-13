@@ -895,6 +895,16 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         self.mark_dirty()
         return new_sheet
 
+    def open_move_copy_dialog(self, index: int) -> bool:
+        """Edit > Move or Copy Sheet for the sheet at ``index``."""
+        dlg = MoveCopySheetDialog(self._workbook, active_index=index, parent=self)
+        if not dlg.exec():
+            return False
+        target_idx = dlg.selected_target_index
+        if dlg.is_create_copy:
+            return self.copy_sheet(index, target_idx) is not None
+        return self.finish_tab_drag(index, target_idx)
+
     def _show_tab_context_menu(self, index: int, global_pos: QPoint) -> None:
         """Display Excel 2003 context menu for tab at index."""
         menu = QMenu(self)
@@ -933,13 +943,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         elif action == act_rename:
             self.start_rename(index)
         elif action == act_copy:
-            dlg = MoveCopySheetDialog(self._workbook, active_index=index, parent=self)
-            if dlg.exec():
-                target_idx = dlg.selected_target_index
-                if dlg.is_create_copy:
-                    self.copy_sheet(index, target_idx)
-                else:
-                    self.finish_tab_drag(index, target_idx)
+            self.open_move_copy_dialog(index)
         elif action == act_color:
             cur_color = self.tab_color(index) or QColor(255, 255, 255)
             color = QColorDialog.getColor(cur_color, self, safe_tr("选择标签颜色"))

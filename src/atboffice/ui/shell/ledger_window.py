@@ -148,6 +148,10 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_commands import bind_ledger_commands
 
         self.ledger_commands = bind_ledger_commands(self)
+        # Excel-shaped menus, Borders pen/eraser/line style and Chart toolbar (issue 606).
+        from atboffice.ui.shell.ledger_menus import install_ledger_menus
+
+        self.ledger_menus = install_ledger_menus(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
         self._setup_ledger_context_pane()
@@ -320,7 +324,6 @@ class LedgerWindow(
         self.action_registry.set_handler(
             "borderThickOutline", lambda: self.apply_border_preset("thickOutline")
         )
-        self.action_registry.set_handler("eraseBorder", lambda: self.apply_border_preset("none"))
         self.action_registry.set_handler("border_color_auto", lambda: self.apply_border_color(None))
         self.action_registry.set_handler(
             "border_color_black", lambda: self.apply_border_color("#000000")

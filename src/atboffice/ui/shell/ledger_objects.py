@@ -312,6 +312,10 @@ class LedgerObjectsMixin:
         act_ungroup = self.action_registry.get_action("draw_ungroup")
         if act_ungroup:
             act_ungroup.setEnabled(obj is not None and bool(getattr(obj, "children", None)))
+        act_group = self.action_registry.get_action("draw_group")
+        if act_group:
+            layer = self.spreadsheet_view.object_layer
+            act_group.setEnabled(len(getattr(layer, "selected_objects", [])) >= 2)
         if obj is None:
             ctx_kind = None
         elif is_chart:

@@ -34,7 +34,13 @@ if TYPE_CHECKING:
 
 
 # Toolbar buttons that only open a drop-down menu.
-CONTAINER_COMMANDS = ("list_menu", "chart_type_menu", "draw_menu", "border_line_color")
+CONTAINER_COMMANDS = (
+    "list_menu",
+    "chart_type_menu",
+    "draw_menu",
+    "border_line_color",
+    "border_line_style",
+)
 # Disabled placeholder rows shown in empty undo/redo drop-downs.
 PLACEHOLDER_COMMANDS = ("undo_empty", "redo_empty")
 
@@ -397,9 +403,68 @@ class LedgerCommands:
         self.w.set_modified(True)
 
     # ---------------------------------------------------------------- Drawing
-    def draw_border(self) -> None:
-        """Borders toolbar pen: draw an outside border around the selection."""
-        self.w.apply_border_preset("outline")
+    def group(self) -> bool:
+        """Draw > Group: the selected shapes become one group shape (issue 606, L20)."""
+        from atboffice.modules.spreadsheet.models.sheet_model import SheetGeometry
+        from atboffice.modules.spreadsheet.views.object_layer import (
+            AnchorType,
+            FloatingObject,
+            object_to_rect,
+        )
+
+        layer = getattr(self.view, "object_layer", None)
+        objs = list(layer.selected_objects) if layer is not None else []
+        if len(objs) < 2:
+            QMessageBox.information(self.w, safe_tr("组合"), safe_tr("请至少选择两个图形。"))
+            return False
+        geom = self.sheet.geometry if self.sheet is not None else SheetGeometry()
+        rects = [
+            object_to_rect(
+                obj=o,
+                geometry=geom,
+                scroll_x=0,
+                scroll_y=0,
+                row_header_width=0,
+                col_header_height=0,
+                freeze_rows=0,
+                freeze_cols=0,
+            )
+            for o in objs
+        ]
+        frame = rects[0]
+        for rect in rects[1:]:
+            frame = frame.united(rect)
+        fw, fh = max(1, frame.width()), max(1, frame.height())
+        before = self.grid.capture_structure(cells=False)
+        drawings = self.sheet.drawings
+        children = []
+        for obj, rect in zip(objs, rects, strict=True):
+            child = obj.clone()
+            child.group_frac = (
+                (rect.x() - frame.x()) / fw,
+                (rect.y() - frame.y()) / fh,
+                rect.width() / fw,
+                rect.height() / fh,
+            )
+            children.append(child)
+            layer.remove_object(obj)
+        group = FloatingObject(
+            id=max((o.id for o in drawings), default=0) + 1,
+            name=safe_tr("组合 {0}").format(len(drawings) + 1),
+            kind="group",
+            fill_type="none",
+            anchor_type=AnchorType.ABSOLUTE,
+            abs_rect=(frame.x(), frame.y(), frame.width(), frame.height()),
+            z_index=max(o.z_index for o in objs),
+            children=children,
+        )
+        group.anchor_resolved = True
+        drawings.append(group)
+        self.grid.commit_structure("group", before)
+        layer.select_object(group)
+        layer.update()
+        self.w.set_modified(True)
+        return True
 
     def ungroup(self) -> bool:
         """Split the selected group shape into independent, absolutely placed shapes."""
@@ -642,8 +707,8 @@ class LedgerCommands:
             "freezeFirstCol": lambda: self.freeze(0, 1),
             "unfreezePanes": lambda: self.freeze(0, 0),
             # Toolbar buttons
-            "drawBorder": self.draw_border,
             "draw_ungroup": self.ungroup,
+            "draw_group": self.group,
         }
         for aid, handler in handlers.items():
             reg.set_handler(aid, handler)
