@@ -592,7 +592,7 @@ class LedgerCommands:
         return max(1, gm.find_row_at(y)), max(1, gm.find_col_at(x))
 
     def toggle_split(self, side_by_side: bool = False) -> None:
-        """Window > Split (panes stacked) or Split Side by Side (#599)."""
+        """Window > Split (panes stacked) or Split Side by Side (issue 599)."""
         orientation = Qt.Orientation.Horizontal if side_by_side else Qt.Orientation.Vertical
         split = self.w.spreadsheet_view.toggle_split(orientation)
         for aid in ("windowSplit", "windowSplitVertical"):

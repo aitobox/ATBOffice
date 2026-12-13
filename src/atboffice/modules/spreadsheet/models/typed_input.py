@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Excel-style parsing of typed cell entries and their edit text (#598, L21/L23).
+"""Excel-style parsing of typed cell entries and their edit text (issue 598, L21/L23).
 
 :func:`parse_entry` turns what a person types into a value and, when the entry
 implies one, a number format (``12%`` -> 0.12 with ``0%``). :func:`edit_text`

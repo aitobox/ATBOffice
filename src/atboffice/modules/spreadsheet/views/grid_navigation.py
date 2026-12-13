@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Excel grid keyboard navigation for the Ledger grid (#597, L16/L18).
+"""Excel grid keyboard navigation for the Ledger grid (issue 597, L16/L18).
 
 Ctrl+Arrow, Home, Ctrl+Home/End, PageUp/PageDown, Ctrl+PageUp/PageDown, Shift/Ctrl+Space,
 Ctrl+; and Ctrl+Shift+:, F4/F5/F9/F11 and Alt+=, plus Enter/Tab cycling inside a

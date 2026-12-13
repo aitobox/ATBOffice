@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Excel clipboard text: tab-separated rows with quoted fields (#600, L25)."""
+"""Excel clipboard text: tab-separated rows with quoted fields (issue 600, L25)."""
 
 from __future__ import annotations
 

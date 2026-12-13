@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Ledger Edit > Go To (F5 / Ctrl+G): jump to a reference or defined name (#597)."""
+"""Ledger Edit > Go To (F5 / Ctrl+G): jump to a reference or defined name (issue 597)."""
 
 from __future__ import annotations
 
