@@ -1028,8 +1028,10 @@ class PptxTextParserMixin:
         baseline = 0
         shadow = False
         shadow_fx = None
+        lang: str | None = None
 
         if r_pr is not None:
+            lang = _get_attr(r_pr, "lang") or None
             sz_val = _get_attr(r_pr, "sz")
             if sz_val:
                 try:
@@ -1108,4 +1110,5 @@ class PptxTextParserMixin:
             baseline=baseline,
             shadow=shadow,
             shadow_fx=shadow_fx,
+            lang=lang,
         )

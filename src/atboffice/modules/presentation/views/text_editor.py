@@ -12,18 +12,20 @@ import math
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QRectF, QSizeF, Qt, Signal
+from PySide6.QtCore import QMimeData, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
     QFontMetricsF,
+    QGuiApplication,
     QKeyEvent,
     QPainter,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextDocumentFragment,
     QTextFormat,
     QTextOption,
 )
@@ -72,6 +74,7 @@ PROP_BULLET_COLOR = QTextFormat.Property.UserProperty + 13
 PROP_PARA_EXTRA = QTextFormat.Property.UserProperty + 14
 PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
 PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
+PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
 
@@ -1384,6 +1387,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_FIELD, str(run.field))
                 if run.link:
                     char_fmt.setProperty(PROP_TEXT_LINK, str(run.link))
+                if run.lang:
+                    char_fmt.setProperty(PROP_TEXT_LANG, str(run.lang))
                 if run.baseline:
                     char_fmt.setProperty(PROP_TEXT_BASELINE, int(run.baseline))
                     if run.baseline > 0:
@@ -1561,6 +1566,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     link_val = (
                         str(cf.property(PROP_TEXT_LINK)) if cf.hasProperty(PROP_TEXT_LINK) else None
                     )
+                    lang_val = (
+                        str(cf.property(PROP_TEXT_LANG)) or None
+                        if cf.hasProperty(PROP_TEXT_LANG)
+                        else None
+                    )
                     base_val = (
                         int(cf.property(PROP_TEXT_BASELINE))
                         if cf.hasProperty(PROP_TEXT_BASELINE)
@@ -1591,6 +1601,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             link=link_val,
                             baseline=base_val,
                             shadow=shd_val,
+                            lang=lang_val,
                             math=math_obj,
                         )
                     )
@@ -1711,29 +1722,89 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         self.setTextCursor(cursor)
 
     def cut(self) -> None:
-        """Cut selected text to system clipboard."""
+        """Cut selected text (plain and formatted) to the system clipboard."""
         cursor = self.textCursor()
         if cursor.hasSelection():
-            app = QApplication.instance()
-            if app:
-                app.clipboard().setText(cursor.selectedText())
+            self.copy()
             cursor.removeSelectedText()
+            self.setTextCursor(cursor)
 
     def copy(self) -> None:
-        """Copy selected text to system clipboard."""
+        """Copy selected text to the system clipboard: plain text with newlines, plus HTML."""
         cursor = self.textCursor()
-        if cursor.hasSelection():
-            app = QApplication.instance()
-            if app:
-                app.clipboard().setText(cursor.selectedText())
+        if not cursor.hasSelection():
+            return
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is None:
+            return
+        fragment = cursor.selection()
+        mime = QMimeData()
+        mime.setText(fragment.toPlainText().replace("\u2029", "\n").replace("\u2028", "\n"))
+        mime.setHtml(fragment.toHtml())
+        clipboard.setMimeData(mime)
 
     def paste(self) -> None:
-        """Paste text from system clipboard."""
-        app = QApplication.instance()
-        if app:
-            clip_text = app.clipboard().text()
-            if clip_text:
-                self.textCursor().insertText(clip_text)
+        """Paste from the system clipboard, keeping character formatting of rich text.
+
+        Pasted paragraphs take the outline level and bullets of the paragraph they land
+        in (as PowerPoint does); bold, italics, colours and fonts of the source are kept.
+        """
+        clipboard = QGuiApplication.clipboard()
+        mime = clipboard.mimeData() if clipboard is not None else None
+        if mime is None:
+            return
+        cursor = self.textCursor()
+        if mime.hasHtml() and mime.html().strip():
+            self._paste_html(cursor, mime.html())
+        elif mime.hasText() and mime.text():
+            cursor.insertText(mime.text().replace("\r\n", "\n"))
+        else:
+            return
+        self.setTextCursor(cursor)
+        self.formatChanged.emit()
+
+    def _paste_html(self, cursor: QTextCursor, html: str) -> None:
+        source = QTextDocument()
+        source.setHtml(html)
+        # Pictures and tables from other applications have no place in slide text.
+        found = source.find("\ufffc", 0)
+        while not found.isNull():
+            found.removeSelectedText()
+            found = source.find("\ufffc", found)
+        block_fmt = cursor.blockFormat()
+        user_state = cursor.block().userState()
+        dest_fmt = cursor.charFormat()
+        font_scale = self.model.text.font_scale if self.model.text else 1.0
+        cursor.beginEditBlock()
+        if cursor.hasSelection():
+            cursor.removeSelectedText()
+        start = cursor.position()
+        cursor.insertFragment(QTextDocumentFragment(source))
+        end = cursor.position()
+        doc = self.document()
+        block = doc.findBlock(start)
+        last = doc.findBlock(end)
+        while block.isValid():
+            fix = QTextCursor(block)
+            fix.setBlockFormat(block_fmt)
+            block.setUserState(user_state)
+            it = block.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                lo = max(frag.position(), start)
+                hi = min(frag.position() + frag.length(), end)
+                if frag.isValid() and hi > lo:
+                    extra = self._pasted_char_defaults(frag.charFormat(), dest_fmt, font_scale)
+                    if not extra.isEmpty():
+                        rng = QTextCursor(doc)
+                        rng.setPosition(lo)
+                        rng.setPosition(hi, QTextCursor.MoveMode.KeepAnchor)
+                        rng.mergeCharFormat(extra)
+                it += 1
+            if block == last:
+                break
+            block = block.next()
+        cursor.endEditBlock()
 
     def set_font_family(self, family: str) -> None:
         """Set font family for selected text."""
@@ -1787,8 +1858,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         level = clamp_outline_level(block.userState())
         font_scale = self.model.text.font_scale if self.model.text else 1.0
 
+        family, color = self._theme_text_defaults()
         new_fmt = QTextCharFormat()
-        new_fmt.setFontFamily("Tahoma")
+        _set_run_families(new_fmt, family)
         new_fmt.setFontPointSize(pt_to_scene_pt(BODY_SIZES[level] * font_scale))
         new_fmt.setProperty(PROP_LOGICAL_FONT_SIZE, BODY_SIZES[level])
         new_fmt.setFontWeight(QFont.Weight.Normal)
@@ -1797,10 +1869,67 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         new_fmt.setFontStrikeOut(False)
         new_fmt.setProperty(PROP_TEXT_SHADOW, False)
         new_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, "")
-        new_fmt.setForeground(QColor("#000000"))
+        new_fmt.setForeground(QColor(color))
         cursor.setCharFormat(new_fmt)
         self.setTextCursor(cursor)
         self.formatChanged.emit()
+
+    @staticmethod
+    def _pasted_char_defaults(
+        cf: QTextCharFormat, dest: QTextCharFormat, font_scale: float
+    ) -> QTextCharFormat:
+        """Fill what pasted rich text leaves unset (size, font, colour) from the text it
+        lands in, and give every size the logical point value the model stores."""
+        extra = QTextCharFormat()
+        if cf.fontPointSize() > 0:
+            if not cf.hasProperty(PROP_LOGICAL_FONT_SIZE):
+                logical = round(scene_pt_to_pt(cf.fontPointSize()) / font_scale, 1)
+                extra.setProperty(PROP_LOGICAL_FONT_SIZE, logical)
+        elif dest.fontPointSize() > 0:
+            extra.setFontPointSize(dest.fontPointSize())
+            if dest.hasProperty(PROP_LOGICAL_FONT_SIZE):
+                extra.setProperty(PROP_LOGICAL_FONT_SIZE, dest.property(PROP_LOGICAL_FONT_SIZE))
+            else:
+                extra.setProperty(
+                    PROP_LOGICAL_FONT_SIZE,
+                    round(scene_pt_to_pt(dest.fontPointSize()) / font_scale, 1),
+                )
+        if not cf.hasProperty(QTextFormat.Property.FontFamilies) and dest.hasProperty(
+            QTextFormat.Property.FontFamilies
+        ):
+            extra.setProperty(
+                QTextFormat.Property.FontFamilies,
+                dest.property(QTextFormat.Property.FontFamilies),
+            )
+        if not cf.hasProperty(QTextFormat.Property.ForegroundBrush) and dest.hasProperty(
+            QTextFormat.Property.ForegroundBrush
+        ):
+            extra.setForeground(dest.foreground())
+            if dest.hasProperty(PROP_TEXT_COLOR_TOKEN):
+                extra.setProperty(PROP_TEXT_COLOR_TOKEN, dest.property(PROP_TEXT_COLOR_TOKEN))
+        return extra
+
+    def _theme_text_defaults(self) -> tuple[str, str]:
+        """(font, colour) the slide's design gives this shape's text.
+
+        Titles use the heading font and title colour; everything else the body font
+        and dark text colour.
+        """
+        family, color = "Arial", "#000000"
+        sc = self.scene()
+        pres = getattr(sc, "presentation", None)
+        slide = getattr(sc, "slide", None)
+        design = pres.get_design_for_slide(slide) if pres is not None else None
+        if design is None:
+            return family, color
+        ph = getattr(self.model, "placeholder", None)
+        is_title = getattr(ph, "type", None) in ("title", "ctrTitle")
+        fonts = getattr(design, "fonts", {}) or {}
+        family = fonts.get("major" if is_title else "minor") or fonts.get("minor") or family
+        colors = getattr(design, "colors", None)
+        dk1 = getattr(colors, "dk1", None) or color
+        color = (getattr(colors, "dk2", None) or dk1) if is_title else dk1
+        return family, color
 
     # ------------------------------------------------------------------
     # Outline & List Indent (Demote / Promote)
@@ -1967,9 +2096,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 insets,
                 wrap=self.model.text.wrap if self.model.text else True,
             )
-            self.model.w = new_w
-            self.model.h = new_h
-            self.shape_item.update()
+            if abs(new_w - self.model.w) > 0.01 or abs(new_h - self.model.h) > 0.01:
+                self.model.w = new_w
+                self.model.h = new_h
+                # Tell the scene the item's bounds change so handles and hit-testing follow.
+                self.shape_item.update_from_model()
 
     def _rescale_document(self, ratio: float) -> None:
         """Multiply all font sizes and margins in the document by ratio."""
@@ -2160,16 +2291,21 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             return
 
         # 2. Tab & Shift+Tab (or Backtab): Demote / Promote
-        if key == Qt.Key.Key_Backtab:
+        #    Only bulleted (list) paragraphs change level; elsewhere, such as a title or
+        #    a plain text box, Tab types a tab character as in PowerPoint.
+        if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
             event.accept()
-            self.promote()
-            return
-        if key == Qt.Key.Key_Tab:
-            event.accept()
-            if modifiers & Qt.KeyboardModifier.ShiftModifier:
-                self.promote()
-            else:
-                self.demote()
+            backwards = key == Qt.Key.Key_Backtab or bool(
+                modifiers & Qt.KeyboardModifier.ShiftModifier
+            )
+            bu_type = self.textCursor().blockFormat().property(PROP_BULLET_TYPE)
+            if bu_type in ("char", "num", "auto"):
+                if backwards:
+                    self.promote()
+                else:
+                    self.demote()
+            elif not backwards:
+                self.textCursor().insertText("\t")
             return
 
         # 3. Backspace: If at start of paragraph and level > 0, promote
@@ -2353,3 +2489,31 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         act_reset = menu.addAction(safe_tr("重置格式"))
         act_reset.triggered.connect(self.reset_formatting)
+        menu.addSeparator()
+
+        registry = self._action_registry()
+        bu_type = self.textCursor().blockFormat().property(PROP_BULLET_TYPE)
+        entries = (
+            ("字体(&F)...", "format_font", None),
+            ("段落(&P)...", "format_paragraph", None),
+            ("项目符号(&B)", "format_bullets", bu_type == "char"),
+            ("超链接(&H)...", "hyperlink", None),
+        )
+        for label, action_id, checked in entries:
+            act = menu.addAction(safe_tr(label))
+            act.setObjectName(action_id)
+            if checked is not None:
+                act.setCheckable(True)
+                act.setChecked(checked)
+            act.setEnabled(registry is not None)
+            if registry is not None:
+                act.triggered.connect(lambda _=False, a=action_id: registry.trigger_action(a))
+
+    def _action_registry(self) -> Any:
+        """The window's command registry, so menu entries run the same commands."""
+        sc = self.scene()
+        for view in sc.views() if sc is not None else []:
+            registry = getattr(view.window(), "action_registry", None)
+            if registry is not None:
+                return registry
+        return None

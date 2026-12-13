@@ -52,9 +52,23 @@ def test_lectern_set_language_handles_raw_and_translated(
     qapp, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from atboffice.core.i18n import get_i18n_manager
+    from atboffice.modules.presentation.models.shape import Shape
+    from atboffice.modules.presentation.models.text import TextBody
 
     win = LecternWindow()
     mgr = get_i18n_manager()
+    ws = win.presentation_view.workspace
+    ws.current_slide.shapes[:] = [
+        Shape(id="t", type="text", x=10, y=10, w=200, h=50, text=TextBody.from_text("Hi"))
+    ]
+    ws.scene.load_slide(ws.current_slide)
+
+    def _langs() -> set[str | None]:
+        ws.scene.get_shape_item("t").setSelected(True)
+        win.lectern_commands.set_language()
+        body = ws.current_slide.shapes[0].text
+        return {r.lang for p in body.paragraphs for r in p.runs}
+
     try:
         for label, expected in (
             ("中文(中国)", "zh-CN"),
@@ -66,8 +80,7 @@ def test_lectern_set_language_handles_raw_and_translated(
                 "getItem",
                 staticmethod(lambda *a, _lbl=label, **kw: (_lbl, True)),
             )
-            win.lectern_commands.set_language()
-            assert win.presentation.props.get("proofing_lang") == expected
+            assert _langs() == {expected}
 
         mgr.set_locale("en")
         monkeypatch.setattr(
@@ -75,8 +88,7 @@ def test_lectern_set_language_handles_raw_and_translated(
             "getItem",
             staticmethod(lambda *a, **kw: ("English (United States)", True)),
         )
-        win.lectern_commands.set_language()
-        assert win.presentation.props.get("proofing_lang") == "en-US"
+        assert _langs() == {"en-US"}
     finally:
         if mgr.current_locale != "zh-CN":
             mgr.set_locale("zh-CN")

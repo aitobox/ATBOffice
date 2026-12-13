@@ -111,25 +111,8 @@ class LecternWindow(BaseOfficeWindow):
         else:
             from atboffice.core.settings import get_app_settings
 
-            def_family, def_size = get_app_settings().get_default_font()
-            pres = self.presentation_view.presentation
-            pres.default_font_family = def_family
-            pres.default_font_size = def_size
-            for sld in getattr(pres, "slides", ()):
-                for shp in getattr(sld, "shapes", ()):
-                    tf = getattr(shp, "text_frame", None)
-                    for para in getattr(tf, "paragraphs", ()) if tf is not None else ():
-                        if (
-                            hasattr(para, "default_run_props")
-                            and para.default_run_props is not None
-                        ):
-                            para.default_run_props.font_family = def_family
-                            para.default_run_props.font_size = float(def_size)
-                        for run in getattr(para, "runs", ()):
-                            if getattr(run, "font_family", None) is None:
-                                run.font_family = def_family
-                            if getattr(run, "font_size", None) is None:
-                                run.font_size = float(def_size)
+            def_family, _def_size = get_app_settings().get_default_font()
+            self._apply_default_font(def_family)
             self.update_window_title()
 
         # 7. Real handlers for formerly stubbed / unbound commands (after menus & toolbars)
@@ -1127,35 +1110,65 @@ class LecternWindow(BaseOfficeWindow):
                     touched = True
         self._finish_text_format(touched)
 
+    def _apply_default_font(self, family: str) -> None:
+        """Tools > Options default font: body text of a new deck uses it.
+
+        Body placeholders take the design's minor (body) theme font, so a new deck's
+        designs get that face; titles keep the design's heading font.
+        """
+        if not family:
+            return
+        pres = self.presentation_view.presentation
+        for design in pres.designs.values():
+            design.fonts["minor"] = family
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and ws.current_slide is not None:
+            ws.scene.load_slide(ws.current_slide)
+
     def promote_indent(self) -> None:
         """Promote text outline level / decrease indent."""
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            outline_ed = getattr(ws, "outline_editor", None)
-            if outline_ed is not None and outline_ed.editor.hasFocus():
-                if outline_ed.promote_demote_current(-1):
-                    self.set_modified(True)
-                return
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.promote()
-        self.set_modified(True)
+        self._change_outline_level(-1)
 
     def demote_indent(self) -> None:
         """Demote text outline level / increase indent."""
+        self._change_outline_level(1)
+
+    def _change_outline_level(self, delta: int) -> None:
+        """Promote (-1) or demote (+1) the edited paragraphs, or every paragraph of the
+        selected text shapes. Only a real change marks the document modified."""
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            outline_ed = getattr(ws, "outline_editor", None)
-            if outline_ed is not None and outline_ed.editor.hasFocus():
-                if outline_ed.promote_demote_current(1):
-                    self.set_modified(True)
-                return
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.demote()
-        self.set_modified(True)
+        if ws is None:
+            return
+        outline_ed = getattr(ws, "outline_editor", None)
+        if outline_ed is not None and outline_ed.editor.hasFocus():
+            if outline_ed.promote_demote_current(delta):
+                self.set_modified(True)
+            return
+        if not ws.scene:
+            return
+        touched = False
+        for item in ws.scene.selectedItems():
+            editor = getattr(item, "_text_editor", None)
+            if getattr(item, "is_editing_text", False) and editor is not None:
+                before = editor.to_text_body()
+                editor.indent(delta)
+                touched = touched or editor.to_text_body() != before
+                continue
+            for body in self._selected_text_bodies(item):
+                changed = False
+                for para in body.paragraphs:
+                    new_level = max(0, min(8, para.level + delta))
+                    if new_level != para.level:
+                        para.level = new_level
+                        # Explicit indents belong to the old level; the new level's apply.
+                        para.props.pop("marL", None)
+                        para.props.pop("indent", None)
+                        changed = True
+                if changed:
+                    item.update()
+                    touched = True
+        if touched:
+            self._finish_text_format(True)
 
     def set_paragraph_align(self, align_str: str) -> None:
         """Set paragraph alignment on active text or selected table cells."""

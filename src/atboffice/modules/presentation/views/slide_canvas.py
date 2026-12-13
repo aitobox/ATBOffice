@@ -1448,13 +1448,7 @@ class SlideCanvasView(QGraphicsView):
         """Cut active text selection or selected shapes to clipboard."""
         ed = self._active_text_editor()
         if ed is not None:
-            cursor = ed.textCursor()
-            if cursor.hasSelection():
-                cb = QGuiApplication.clipboard()
-                if cb is not None:
-                    cb.setText(cursor.selectedText().replace("\u2029", "\n"))
-                cursor.removeSelectedText()
-                ed.setTextCursor(cursor)
+            ed.cut()
             return
         selected = self._scene.selected_shape_items() if self._scene is not None else []
         if not selected:
@@ -1467,11 +1461,7 @@ class SlideCanvasView(QGraphicsView):
         """Copy active text selection or selected shapes to clipboard."""
         ed = self._active_text_editor()
         if ed is not None:
-            cursor = ed.textCursor()
-            if cursor.hasSelection():
-                cb = QGuiApplication.clipboard()
-                if cb is not None:
-                    cb.setText(cursor.selectedText().replace("\u2029", "\n"))
+            ed.copy()
             return
         selected = self._scene.selected_shape_items() if self._scene is not None else []
         if selected:
@@ -1524,15 +1514,10 @@ class SlideCanvasView(QGraphicsView):
     def paste(self) -> None:
         """Paste text into the active editor, or shapes, a picture or text onto the slide."""
         ed = self._active_text_editor()
-        cb = QGuiApplication.clipboard()
         if ed is not None:
-            if cb is not None:
-                txt = cb.text()
-                if txt:
-                    cursor = ed.textCursor()
-                    cursor.insertText(txt)
-                    ed.setTextCursor(cursor)
+            ed.paste()
             return
+        cb = QGuiApplication.clipboard()
         if self._scene is None or self._scene.slide is None or cb is None:
             return
         mime = cb.mimeData()

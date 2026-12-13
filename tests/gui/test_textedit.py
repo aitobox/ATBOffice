@@ -119,6 +119,8 @@ class TestOutlineIndents:
         # Initial level is 0
         cursor = editor.textCursor()
         assert cursor.block().userState() == 0
+        # Tab changes the level of list (bulleted) paragraphs only.
+        editor.set_bullet_type("char")
 
         # Press Tab -> Demote to level 1
         ev_tab = QKeyEvent(

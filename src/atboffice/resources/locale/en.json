@@ -8697,6 +8697,11 @@
       "common/smartart.js:278"
     ]
   },
+  "Befo&re text:": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Before paragraph": {
     "where": [
       "lectern/js/dialogs.js:186"
@@ -28065,6 +28070,11 @@
   "Paragraph formatting": {
     "where": [
       "quire/js/review.js:42"
+    ]
+  },
+  "Paragraph formatting applied": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Paragraph number": {
