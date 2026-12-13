@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2] / "src" / "atboffice"
 LOCALE_DIR = ROOT / "resources" / "locale"
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 PH_RE = re.compile(r"\{([0-9]+|[A-Za-z_][A-Za-z0-9_]*)\}")
-PRIMARY = ["zh-CN", "zh-Hant", "ja", "ko", "fr", "de"]
+PRIMARY = ["zh-CN", "zh-Hant", "ja", "ko", "fr", "de", "es", "ru"]
 
 #: Source strings whose "translation" is intentionally the same text.
 CJK_SELF_MAPPED = {"日本語 (Japanese)"}
