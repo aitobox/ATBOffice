@@ -259,9 +259,20 @@ _LECTERN_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "draw_shadow_style3": ("draw_shadow_style3", "阴影样式 3", True, False),
 }
 
-_LECTERN_LABEL_TO_AID: Final[dict[str, tuple[str, str, bool, bool]]] = {
-    v[1]: v for v in _LECTERN_KNOWN_ITEM_AIDS.values()
-}
+
+def _unique_label_map() -> dict[str, tuple[str, str, bool, bool]]:
+    """Label -> item spec, for labels that name exactly one command.
+
+    A label shared by several commands (e.g. "灰度(&G)" for the view and the picture
+    colour) is left out, so a drop-down must name its item by id instead.
+    """
+    by_label: dict[str, list[tuple[str, str, bool, bool]]] = {}
+    for spec in _LECTERN_KNOWN_ITEM_AIDS.values():
+        by_label.setdefault(spec[1], []).append(spec)
+    return {label: specs[0] for label, specs in by_label.items() if len(specs) == 1}
+
+
+_LECTERN_LABEL_TO_AID: Final[dict[str, tuple[str, str, bool, bool]]] = _unique_label_map()
 
 
 class LecternToolBarCluster:
@@ -663,8 +674,8 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add(tb, "growFont", "增大字号(&G)", "增大文本字号")
-        self._add(tb, "shrinkFont", "减小字号(&K)", "减小文本字号")
+        self._add(tb, "growFont", "增大字号(&G)", "增大文本字号", "Ctrl+Shift+>")
+        self._add(tb, "shrinkFont", "减小字号(&K)", "减小文本字号", "Ctrl+Shift+<")
 
         tb.add_office_separator()
 
@@ -936,7 +947,11 @@ class LecternToolBarCluster:
 
         self._add(tb, "pic_insert", "插入图片(&I)...", "从磁盘文件插入图片")
         self._mark_context(
-            self._add_drop(tb, "颜色(&C)", ["自动(&A)", "灰度(&G)", "黑白(&B)", "冲蚀(&W)"]),
+            self._add_drop(
+                tb,
+                "颜色(&C)",
+                ["pic_color_auto", "pic_color_gray", "pic_color_bw", "pic_color_washout"],
+            ),
             "picture",
         )
 

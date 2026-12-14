@@ -790,8 +790,28 @@ class MacMenuBar(QMenuBar):
         if "help" in self.menu_map:
             self.menu_map["help"].setTitle(safe_tr("帮助"))
 
-        # Source (zh-CN) labels; translated when applied below. Action specs keep the
-        # source text so every later language switch translates from it again.
+        # Apply the source labels, translated.
+        for key, (src_text, src_tip) in self._label_table().items():
+            if key in self.action_map:
+                action = self.action_map[key]
+                text, tooltip = safe_tr(src_text), safe_tr(src_tip)
+                action.setText(text)
+                action.setToolTip(tooltip)
+                action.setStatusTip(tooltip)
+                if hasattr(self, "action_registry") and self.action_registry is not None:
+                    spec = self.action_registry._specs.get(key)
+                    if spec is not None:
+                        spec.label = src_text
+                        spec.tip = src_tip
+
+    def _label_table(self) -> dict[str, tuple[str, str]]:
+        """Source (zh-CN) label and tooltip for each menu action, one entry per action.
+
+        Keys are action ids (an alias is not listed again). The texts are translated
+        when applied, and action specs keep the source text so every later language
+        switch translates from it again.
+        """
+
         def _src(text: str) -> str:
             return text
 
@@ -815,89 +835,51 @@ class MacMenuBar(QMenuBar):
 
         translations: dict[str, tuple[str, str]] = {
             # File
-            "file_new": (new_text, new_tip),
             "new": (new_text, new_tip),
-            "file_open": (_src("打开…"), _src("打开现有文档或文件")),
             "open": (_src("打开…"), _src("打开现有文档或文件")),
-            "file_save": (save_text, save_tip),
             "save": (save_text, save_tip),
-            "file_save_as": (_src("另存为…"), _src("将当前文件保存到新路径")),
             "save_as": (_src("另存为…"), _src("将当前文件保存到新路径")),
-            "file_print": (_src("打印…"), _src("调用打印机配置打印文档")),
             "print": (_src("打印…"), _src("调用打印机配置打印文档")),
-            "file_page_setup": (
-                _src("页面设置(&U)…"),
-                _src("设置纸张大小、方向、页边距和页眉页脚"),
-            ),
             "pageSetup": (
                 _src("页面设置(&U)…"),
                 _src("设置纸张大小、方向、页边距和页眉页脚"),
-            ),
-            "file_print_preview": (
-                _src("打印预览"),
-                _src("打开全功能交互式打印预览视口"),
             ),
             "printPreview": (
                 _src("打印预览"),
                 _src("打开全功能交互式打印预览视口"),
             ),
-            "file_export_pdf": (
-                _src("导出为 PDF(&D)..."),
-                _src("将当前文档导出为 PDF 文件"),
-            ),
             "export_pdf": (
                 _src("导出为 PDF(&D)..."),
                 _src("将当前文档导出为 PDF 文件"),
-            ),
-            "file_security_options": (
-                _src("安全选项(&Y)..."),
-                _src("设置、更改或删除打开此文档所需的密码"),
             ),
             "security_options": (
                 _src("安全选项(&Y)..."),
                 _src("设置、更改或删除打开此文档所需的密码"),
             ),
-            "file_properties": (
-                _src("属性(&I)"),
-                _src("查看或编辑文档摘要及统计属性"),
-            ),
             "properties": (
                 _src("属性(&I)"),
                 _src("查看或编辑文档摘要及统计属性"),
             ),
-            "file_close": (close_text, close_tip),
             "close": (close_text, close_tip),
             # Edit
-            "edit_office_clipboard": (
-                _src("Office 剪贴板(&B)…"),
-                _src("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
-            ),
             "officeClipboard": (
                 _src("Office 剪贴板(&B)…"),
                 _src("显示 Office 剪贴板任务窗格（最多保存 24 项）"),
             ),
-            "edit_undo": (_src("撤销"), _src("撤销上一步操作")),
             "undo": (_src("撤销"), _src("撤销上一步操作")),
-            "edit_redo": (_src("重做"), _src("恢复撤销的操作")),
             "redo": (_src("重做"), _src("恢复撤销的操作")),
-            "edit_cut": (_src("剪切"), _src("剪切选中内容")),
             "cut": (_src("剪切"), _src("剪切选中内容")),
-            "edit_copy": (_src("复制"), _src("复制选中内容")),
             "copy": (_src("复制"), _src("复制选中内容")),
-            "edit_paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
             "paste": (_src("粘贴"), _src("粘贴剪贴板内容")),
-            "edit_paste_special": (_src("选择性粘贴(&S)…"), _src("以选定的格式粘贴剪贴板内容")),
             "pasteSpecial": (_src("选择性粘贴(&S)…"), _src("以选定的格式粘贴剪贴板内容")),
-            "edit_select_all": (_src("全选"), _src("选定当前文档全部内容")),
             "selectAll": (_src("全选"), _src("选定当前文档全部内容")),
-            "edit_find": (_src("查找…"), _src("在当前文档或工作表中查找文本")),
-            "find": (_src("查找…"), _src("在当前文档或工作表中查找文本")),
-            "edit_replace": (_src("替换…"), _src("查找并替换指定文本")),
-            "replace": (_src("替换…"), _src("查找并替换指定文本")),
-            "edit_format_cells": (
-                _src("设置单元格格式…"),
-                _src("打开单元格格式设置对话框"),
+            "find": (
+                _src("查找…"),
+                _src("在演示文稿中查找文本")
+                if self.app_type == "lectern"
+                else _src("在当前文档或工作表中查找文本"),
             ),
+            "replace": (_src("替换…"), _src("查找并替换指定文本")),
             "format_cells": (
                 _src("设置单元格格式…"),
                 _src("打开单元格格式设置对话框"),
@@ -930,10 +912,6 @@ class MacMenuBar(QMenuBar):
             "view_slideshow": (_src("幻灯片放映(&W)"), _src("从第 1 张幻灯片开始全屏播放 (F5)")),
             "slideDesign": (_src("幻灯片设计(&D)"), _src("打开幻灯片设计任务窗格")),
             "slideLayout": (_src("幻灯片版式(&L)"), _src("打开幻灯片版式任务窗格")),
-            "view_task_pane": (
-                _src("任务窗格(&K)"),
-                _src("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
-            ),
             "taskPane": (
                 _src("任务窗格(&K)"),
                 _src("显示或隐藏侧边任务窗格 (Ctrl+F1)"),
@@ -942,11 +920,8 @@ class MacMenuBar(QMenuBar):
             "view_thumbnails": (_src("缩略图(&T)"), _src("显示或隐藏左侧页面缩略图导航")),
             "view_ruler": (_src("标尺(&R)"), _src("显示或隐藏标尺")),
             "view_fullscreen": (_src("全屏(&F)"), _src("进入或退出全屏模式")),
-            "view_zoom_in": (_src("放大"), _src("放大视图")),
             "zoom_in": (_src("放大"), _src("放大视图")),
-            "view_zoom_out": (_src("缩小"), _src("缩小视图")),
             "zoom_out": (_src("缩小"), _src("缩小视图")),
-            "view_zoom_reset": (_src("实际大小"), _src("重置视图比例")),
             "zoom_reset": (_src("实际大小"), _src("重置视图比例")),
             "theme_apple": (
                 _src("Apple 现代"),
@@ -1022,10 +997,6 @@ class MacMenuBar(QMenuBar):
                 _src("自选图形"),
                 _src("插入矩形、线条、箭头等几何矢量图形"),
             ),
-            "insert_hyperlink": (
-                _src("超链接…"),
-                _src("插入或编辑网页、书签跳转超链接"),
-            ),
             "hyperlink": (
                 _src("超链接…"),
                 _src("插入或编辑网页、书签跳转超链接"),
@@ -1036,15 +1007,7 @@ class MacMenuBar(QMenuBar):
                 _src("段落…"),
                 _src("设置行距、段前段后间距与缩进对齐"),
             ),
-            "format_bullets": (
-                _src("项目符号"),
-                _src("开启或关闭段落项目符号列表"),
-            ),
             "bullets": (_src("项目符号"), _src("开启或关闭段落项目符号列表")),
-            "format_numbering": (
-                _src("项目编号"),
-                _src("开启或关闭段落顺序编号列表"),
-            ),
             "numbering": (
                 _src("项目编号"),
                 _src("开启或关闭段落顺序编号列表"),
@@ -1057,10 +1020,6 @@ class MacMenuBar(QMenuBar):
                 _src("制表位…"),
                 _src("设置水平标尺上的制表位对齐与前导符"),
             ),
-            "format_styles": (
-                _src("样式和格式…"),
-                _src("打开样式面板应用正文或标题层级样式"),
-            ),
             "stylesPane": (
                 _src("样式和格式…"),
                 _src("打开样式面板应用正文或标题层级样式"),
@@ -1069,15 +1028,7 @@ class MacMenuBar(QMenuBar):
                 _src("背景(&K)..."),
                 _src("设置幻灯片背景格式与填充效果"),
             ),
-            "format_background": (
-                _src("背景(&K)..."),
-                _src("设置幻灯片背景格式与填充效果"),
-            ),
             # Tools
-            "tools_spelling": (
-                _src("拼写和语法检查…"),
-                _src("运行词典校对并审查拼写错误 (F7)"),
-            ),
             "spelling": (
                 _src("拼写和语法检查…"),
                 _src("运行词典校对并审查拼写错误 (F7)"),
@@ -1086,19 +1037,11 @@ class MacMenuBar(QMenuBar):
                 _src("信息检索(&R)..."),
                 _src("信息检索与翻译 (Alt+Click)"),
             ),
-            "tools_research": (
-                _src("信息检索(&R)..."),
-                _src("信息检索与翻译 (Alt+Click)"),
-            ),
             "thesaurus": (
                 _src("同义词库(&T)..."),
                 _src("在离线同义词库中查阅同义词与反义词 (Shift+F7)"),
             ),
             "tools_word_count": (
-                _src("字数统计(&W)..."),
-                _src("统计文档页数、字数、段落数及字符数"),
-            ),
-            "wordCount": (
                 _src("字数统计(&W)..."),
                 _src("统计文档页数、字数、段落数及字符数"),
             ),
@@ -1122,12 +1065,7 @@ class MacMenuBar(QMenuBar):
                 _src("规划求解(&V)..."),
                 _src("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
             ),
-            "solver": (
-                _src("规划求解(&V)..."),
-                _src("通过调整多个可变单元格并应用约束条件来求解最优目标值"),
-            ),
             # Table (Quire)
-            "table_draw": (_src("绘制表格"), _src("使用画笔自由绘制表格线网格")),
             "drawTable": (_src("绘制表格"), _src("使用画笔自由绘制表格线网格")),
             "table_insert": (
                 _src("插入表格…"),
@@ -1141,17 +1079,9 @@ class MacMenuBar(QMenuBar):
                 _src("选定单元格"),
                 _src("选定光标所在的行、列或单元格"),
             ),
-            "table_merge": (
-                _src("合并单元格"),
-                _src("将选中的多个连续单元格合并为单个单元格"),
-            ),
             "mergeCells": (
                 _src("合并单元格"),
                 _src("将选中的多个连续单元格合并为单个单元格"),
-            ),
-            "table_split": (
-                _src("拆分单元格…"),
-                _src("将单元格按行列数重新拆分为多个小单元格"),
             ),
             "splitCells": (
                 _src("拆分单元格…"),
@@ -1162,17 +1092,9 @@ class MacMenuBar(QMenuBar):
                 _src("配置表格尺寸、对齐方式、文本环绕及边距"),
             ),
             # Data (Ledger)
-            "data_sort_asc": (
-                _src("升序排序"),
-                _src("按选中列的值进行递增从小到大排序"),
-            ),
             "sortAsc": (
                 _src("升序排序"),
                 _src("按选中列的值进行递增从小到大排序"),
-            ),
-            "data_sort_desc": (
-                _src("降序排序"),
-                _src("按选中列的值进行递减从大到小排序"),
             ),
             "sortDesc": (
                 _src("降序排序"),
@@ -1200,9 +1122,17 @@ class MacMenuBar(QMenuBar):
             ),
             "insertComment": (
                 _src("批注(&M)"),
-                _src("插入新批注") if self.app_type == "quire" else _src("为活动单元格添加批注"),
+                {
+                    "quire": _src("插入新批注"),
+                    "lectern": _src("在当前幻灯片上插入批注"),
+                }.get(self.app_type, _src("为活动单元格添加批注")),
             ),
-            "insertChart": (_src("图表(&H)..."), _src("启动图表向导，根据选定数据创建图表")),
+            "insertChart": (
+                _src("图表(&H)..."),
+                _src("插入统计图表")
+                if self.app_type == "lectern"
+                else _src("启动图表向导，根据选定数据创建图表"),
+            ),
             "autoFormat": (
                 _src("自动套用格式(&A)..."),
                 _src("为选定的数据列表套用一组预设表格格式"),
@@ -1246,19 +1176,12 @@ class MacMenuBar(QMenuBar):
                 _src("分类汇总…"),
                 _src("自动对分组行计算求和或平均值汇总"),
             ),
-            "data_hide_detail": (_src("隐藏明细数据(&H)"), _src("折叠所选分组")),
             "outlineHideDetail": (_src("隐藏明细数据(&H)"), _src("折叠所选分组")),
-            "data_show_detail": (_src("显示明细数据(&S)"), _src("展开所选分组")),
             "outlineShowDetail": (_src("显示明细数据(&S)"), _src("展开所选分组")),
-            "data_group": (_src("组合(&G)…"), _src("将所选行或列组合为一个分组")),
             "outlineGroup": (_src("组合(&G)…"), _src("将所选行或列组合为一个分组")),
-            "data_ungroup": (_src("取消组合(&U)…"), _src("取消所选行或列的分组")),
             "outlineUngroup": (_src("取消组合(&U)…"), _src("取消所选行或列的分组")),
-            "data_clear_outline": (_src("清除分级显示(&C)"), _src("删除工作表上的全部分组")),
             "outlineClear": (_src("清除分级显示(&C)"), _src("删除工作表上的全部分组")),
-            "data_import_html": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
             "importHtml": (_src("导入网页表格(&W)…"), _src("从 HTML 文件导入表格数据")),
-            "window_split": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
             "windowSplit": (_src("拆分(&S)"), _src("将窗口拆分为可分别滚动的两个窗格")),
             "windowSplitVertical": (
                 _src("左右拆分(&V)"),
@@ -1276,17 +1199,9 @@ class MacMenuBar(QMenuBar):
                 _src("从现有工作表数据创建多维交互汇总视图"),
             ),
             # Slide Show (Lectern)
-            "slideshow_start": (
-                _src("观看放映"),
-                _src("从第 1 张幻灯片开始全屏播放 (F5)"),
-            ),
             "start_slideshow": (
                 _src("观看放映"),
                 _src("从第 1 张幻灯片开始全屏播放 (F5)"),
-            ),
-            "slideshow_current": (
-                _src("从当前幻灯片放映"),
-                _src("从当前选中页开始全屏放映 (Shift+F5)"),
             ),
             "start_slideshow_current": (
                 _src("从当前幻灯片放映"),
@@ -1312,7 +1227,6 @@ class MacMenuBar(QMenuBar):
                 _src("将应用程序所有窗口移到最前面"),
             ),
             # Help
-            "help_contents": (_src("ATBOffice 帮助"), _src("打开用户帮助文档")),
             "help": (_src("ATBOffice 帮助"), _src("打开用户帮助文档")),
             "help_assistant": (
                 _src("Office 伴侣助手(&O)..."),
@@ -1322,22 +1236,9 @@ class MacMenuBar(QMenuBar):
                 _src("检查软件更新(&U)..."),
                 _src("检查 ATBOffice 最新版本与更新日志"),
             ),
-            "help_about": (_src("关于 ATBOffice"), _src("查看应用程序版本信息")),
             "about": (_src("关于 ATBOffice"), _src("查看应用程序版本信息")),
         }
-
-        for key, (src_text, src_tip) in translations.items():
-            if key in self.action_map:
-                action = self.action_map[key]
-                text, tooltip = safe_tr(src_text), safe_tr(src_tip)
-                action.setText(text)
-                action.setToolTip(tooltip)
-                action.setStatusTip(tooltip)
-                if hasattr(self, "action_registry") and self.action_registry is not None:
-                    spec = self.action_registry._specs.get(key)
-                    if spec is not None:
-                        spec.label = src_text
-                        spec.tip = src_tip
+        return translations
 
 
 def setup_mac_menu(window: QMainWindow, app_type: str = "generic") -> MacMenuBar:

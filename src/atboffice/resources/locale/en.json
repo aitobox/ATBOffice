@@ -18343,6 +18343,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Find text in the presentation": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Find whole words onl&y": {
     "where": [
       "quire/js/find.js:310"
@@ -21869,6 +21874,11 @@
   "Insert a comment at selection": {
     "where": [
       "src/atboffice/modules/writer/views/review_pane.py:331"
+    ]
+  },
+  "Insert a comment on the current slide": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Insert a copy of the current slide after it": {
