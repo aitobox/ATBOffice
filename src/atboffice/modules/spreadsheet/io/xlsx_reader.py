@@ -1615,6 +1615,7 @@ def _parse_worksheet(
                     logger.debug("Ignoring malformed row style index", exc_info=True)
 
             curr_c = -1
+            skipped_ref: str | None = None
             c_iter = row_el.iterchildren(c_tag) if use_iterchildren else row_el
             for c_el in c_iter:
                 if (
@@ -1628,27 +1629,30 @@ def _parse_worksheet(
                 has_children = len(c_el) > 0
                 style_idx_str = c_el.get("s")
 
-                if not has_children:
-                    if not style_idx_str:
-                        if c_el.get("r") is None:
-                            curr_c = 0 if curr_c == -2 else curr_c + 1
-                        else:
-                            curr_c = -2
-                        continue
-                    if skip_undecorated_empty and (
-                        style_idx_str in undecorated_s_strs
-                        or (style_idx_str not in style_idx_by_str and not row_has_decor)
-                    ):
-                        if c_el.get("r") is None:
-                            curr_c = 0 if curr_c == -2 else curr_c + 1
-                        else:
-                            curr_c = -2
-                        continue
+                if not has_children and (
+                    not style_idx_str
+                    or (
+                        skip_undecorated_empty
+                        and (
+                            style_idx_str in undecorated_s_strs
+                            or (style_idx_str not in style_idx_by_str and not row_has_decor)
+                        )
+                    )
+                ):
+                    skip_r = c_el.get("r")
+                    if skip_r is not None:
+                        skipped_ref = skip_r
+                    elif skipped_ref is not None:
+                        rc = _parse_cell_fast(skipped_ref)
+                        curr_c = (rc[1] + 1) if rc is not None else (curr_c + 1)
+                        skipped_ref = None
+                    else:
+                        curr_c += 1
+                    continue
 
                 ref = c_el.get("r")
                 if ref:
-                    if curr_c == -2:
-                        curr_c = -1
+                    skipped_ref = None
                     rc = _parse_cell_fast(ref)
                     if rc is not None:
                         r, c = rc
@@ -1657,8 +1661,10 @@ def _parse_worksheet(
                         curr_c += 1
                         c = curr_c
                 else:
-                    if curr_c == -2:
-                        curr_c = 0
+                    if skipped_ref is not None:
+                        rc = _parse_cell_fast(skipped_ref)
+                        curr_c = (rc[1] + 1) if rc is not None else (curr_c + 1)
+                        skipped_ref = None
                     else:
                         curr_c += 1
                     r = curr_r

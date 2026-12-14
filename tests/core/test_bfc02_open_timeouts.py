@@ -229,6 +229,25 @@ def test_read_xlsx_strips_massive_empty_undecorated_cells_preserving_decor() -> 
     assert sheet.get_cell(0, 10) is None
 
 
+def test_read_xlsx_skipped_empty_cell_preserves_implicit_next_column() -> None:
+    """An omitted-r cell after a skipped empty <c r="D1"/> must land in column E (index 4)."""
+    ws_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        '<row r="1">'
+        '<c r="D1"/>'
+        "<c><v>99</v></c>"
+        "</row>"
+        "</sheetData>"
+        "</worksheet>"
+    )
+    wb = read_xlsx(_build_xlsx_bytes([{"name": "S1", "xml": ws_xml}]))
+    sheet = wb[0]
+    assert sheet.get_cell_value(0, 4) == 99
+    assert sheet.get_cell(0, 0) is None
+
+
 def test_ledger_auto_decrypts_excel_default_password_without_prompt(qapp, tmp_path: Path) -> None:
     """Workbooks encrypted with VelvetSweatshop open in Ledger without a password prompt."""
     plain = _build_xlsx_bytes(
