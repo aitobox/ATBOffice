@@ -18,6 +18,7 @@ from atboffice.utils.font_registry import (
     _BUNDLED_FAMILIES,
     _ensure_system_cjk_fonts,
     _install_substitutions,
+    _platform_cjk_font_paths,
     glyph_fallback_families,
     register_bundled_fonts,
     resolve_font_family,
@@ -47,11 +48,23 @@ def _missing_glyph_count(font: QFont, text: str) -> int:
     return sum(1 for run in runs for glyph_idx in run.glyphIndexes() if glyph_idx == 0)
 
 
+def _require_system_cjk_fonts() -> set[str]:
+    """Ensure Simplified Chinese system fonts are available, skipping on bare Linux hosts."""
+    register_bundled_fonts()
+    cjk_families = set(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
+    if not cjk_families and sys.platform.startswith("linux") and not _platform_cjk_font_paths():
+        pytest.skip(
+            "No Simplified Chinese system fonts installed on Linux "
+            "(install fonts-noto-cjk or fonts-wqy-zenhei)"
+        )
+    assert cjk_families, "Expected Simplified Chinese families to be registered"
+    return cjk_families
+
+
 def test_cjk_families_registered_for_offscreen_rendering(qapp) -> None:
     assert register_bundled_fonts() is True
     assert register_bundled_fonts() is True  # idempotent
-    cjk_families = set(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
-    assert cjk_families, "Expected Simplified Chinese families to be registered"
+    cjk_families = _require_system_cjk_fonts()
     fallbacks = glyph_fallback_families()
     assert any(f in cjk_families for f in fallbacks)
     assert any(f in cjk_families for f in ui_font().families())
@@ -59,10 +72,8 @@ def test_cjk_families_registered_for_offscreen_rendering(qapp) -> None:
 
 @pytest.mark.parametrize(("cn_name", "en_name"), CJK_PAIRS)
 def test_cjk_substitutions_and_glyphs_render_without_tofu(qapp, cn_name: str, en_name: str) -> None:
-    register_bundled_fonts()
+    cjk_installed = _require_system_cjk_fonts()
     installed = set(QFontDatabase.families())
-    cjk_installed = set(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
-    assert cjk_installed
 
     sample = "中文测试帝景湖畔社保计算中秋节"
     for requested in (cn_name, en_name):
@@ -83,7 +94,7 @@ def test_cjk_substitutions_and_glyphs_render_without_tofu(qapp, cn_name: str, en
 
 
 def test_latin_and_theme_fonts_fallback_to_cjk_glyphs(qapp) -> None:
-    register_bundled_fonts()
+    _require_system_cjk_fonts()
     sample = "帝景湖畔25平米FASHION设计"
 
     calibri_with_fallback = with_glyph_fallbacks(QFont("Calibri"))
@@ -295,3 +306,70 @@ def test_ensure_system_fallback_fonts_loads_windows_mono_and_arabic(
     registered = font_registry._ensure_system_fallback_fonts(force=True)
     assert set(loaded_paths) == {"cour.ttf", "consola.ttf", "tahoma.ttf", "arial.ttf"}
     assert {"Courier New", "Consolas", "Tahoma", "Arial"} <= set(registered)
+
+
+def test_ensure_system_cjk_fonts_loads_linux_wqy_and_maps_all_cjk_pairs(
+    qapp, monkeypatch, tmp_path: Path
+) -> None:
+    wqy_font = tmp_path / "wqy-zenhei.ttc"
+    wqy_font.write_bytes(b"dummy")
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(font_registry, "_system_cjk_scanned", False)
+    monkeypatch.setattr(font_registry, "_SYSTEM_CJK_FAMILIES", set())
+    monkeypatch.setattr(font_registry, "_platform_cjk_font_paths", lambda: [wqy_font])
+    _isolate_font_caches(monkeypatch)
+
+    loaded_paths: list[str] = []
+
+    class _FakeDB:
+        WritingSystem = QFontDatabase.WritingSystem
+
+        @staticmethod
+        def families(*args):
+            if args == (QFontDatabase.WritingSystem.SimplifiedChinese,):
+                return ["WenQuanYi Zen Hei"] if loaded_paths else []
+            if args:
+                return []
+            base = ["Carlito", "Caladea", "Tinos"]
+            return [*base, "WenQuanYi Zen Hei"] if loaded_paths else base
+
+        @staticmethod
+        def addApplicationFont(path: str) -> int:
+            loaded_paths.append(Path(path).name)
+            return 30
+
+        @staticmethod
+        def applicationFontFamilies(fid: int) -> list[str]:
+            return ["WenQuanYi Zen Hei"] if fid == 30 else []
+
+        @staticmethod
+        def isPrivateFamily(_fam: str) -> bool:
+            return False
+
+    monkeypatch.setattr(font_registry, "QFontDatabase", _FakeDB)
+
+    registered = _ensure_system_cjk_fonts(force=True)
+    assert loaded_paths == ["wqy-zenhei.ttc"]
+    assert registered == ["WenQuanYi Zen Hei"]
+
+    recorded_subs: dict[str, list[str]] = {}
+
+    class _FakeQFont:
+        @staticmethod
+        def removeSubstitutions(_fam: str) -> None:
+            return None
+
+        @staticmethod
+        def insertSubstitutions(fam: str, cands) -> None:
+            recorded_subs[fam] = list(cands)
+
+    monkeypatch.setattr(font_registry, "QFont", _FakeQFont)
+    available = set(_FakeDB.families())
+    _install_substitutions(available)
+
+    for cn_name, en_name in CJK_PAIRS:
+        assert recorded_subs[cn_name][0] == "WenQuanYi Zen Hei"
+        assert recorded_subs[en_name][0] == "WenQuanYi Zen Hei"
+        assert resolve_font_family(cn_name) == "WenQuanYi Zen Hei"
+        assert resolve_font_family(en_name) == "WenQuanYi Zen Hei"

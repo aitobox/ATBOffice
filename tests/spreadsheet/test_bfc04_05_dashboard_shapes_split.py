@@ -281,8 +281,8 @@ def test_split_panes_render_divider_both_panes_and_hit_test(qtbot) -> None:
     assert sp_c_w > 0 and sp_r_h == 0 and bar_w == grid.SPLIT_BAR_SIZE
 
     img = grid.grab().toImage()
-    # Left pane shows A1 (#FFEEEE)
-    a1_px = img.pixelColor(grid.row_header_width + 10, grid.col_header_height + 10)
+    # Left pane shows A1 (#FFEEEE) — sample the corner away from "LEFT_A1" glyphs.
+    a1_px = img.pixelColor(grid.row_header_width + 2, grid.col_header_height + 2)
     assert (a1_px.red(), a1_px.green(), a1_px.blue()) == (255, 238, 238)
 
     # Split bar sits at x0 + sp_c_w

@@ -36,6 +36,7 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Liberation Mono": ("Courier New", "Cousine", "Courier"),
     "Courier New": ("Liberation Mono", "Cousine", "Courier"),
     "Consolas": ("Liberation Mono", "Cousine", "DejaVu Sans Mono"),
+    "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
 }
 
 _registered = False
@@ -96,6 +97,7 @@ _MACOS_CJK_FONT_FILES: tuple[str, ...] = (
 
 _LINUX_CJK_GLOBS: tuple[str, ...] = (
     "*CJK*",
+    "*cjk*",
     "*NotoSansSC*",
     "*NotoSerifSC*",
     "*SourceHan*",
@@ -287,13 +289,34 @@ def _ensure_system_fallback_fonts(*, force: bool = False) -> list[str]:
     return sorted(_SYSTEM_FALLBACK_FAMILIES)
 
 
+def _installed_cjk_fallbacks(available: set[str]) -> list[str]:
+    """Return installed Simplified Chinese fallback faces in preference order."""
+    out = [f for f in _GENERIC_CJK_FALLBACKS if f in available]
+    if QGuiApplication.instance() is None:
+        return out
+    try:
+        cjk_faces = QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese)
+    except Exception:
+        cjk_faces = []
+    is_private = getattr(QFontDatabase, "isPrivateFamily", None)
+    seen = set(out)
+    for fam in cjk_faces:
+        if fam in available and fam not in seen and not (callable(is_private) and is_private(fam)):
+            seen.add(fam)
+            out.append(fam)
+    return out
+
+
 def _install_substitutions(available: set[str]) -> None:
     """Install QFont substitutions for missing Office and CJK font names."""
+    cjk_fallback = _installed_cjk_fallbacks(available) if available else []
     for table in (SUBSTITUTES, _CJK_FONT_FALLBACKS):
         for office, candidates in table.items():
             if office in available:
                 continue
             found = [c for c in candidates if c in available] if available else list(candidates)
+            if not found and table is _CJK_FONT_FALLBACKS and cjk_fallback:
+                found = list(cjk_fallback)
             if found:
                 QFont.removeSubstitutions(office)
                 QFont.insertSubstitutions(office, found)
@@ -540,7 +563,6 @@ _CJK_FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
     "ＭＳ ゴシック": ("MS Gothic", "Microsoft YaHei"),
     "游ゴシック": ("Yu Gothic", "MS Gothic", "Microsoft YaHei"),
     "游ゴシック Light": ("Yu Gothic", "MS Gothic", "Microsoft YaHei"),
-    "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
 }
 
 _GENERIC_CJK_FALLBACKS: tuple[str, ...] = (
@@ -553,6 +575,13 @@ _GENERIC_CJK_FALLBACKS: tuple[str, ...] = (
     "Noto Serif CJK SC",
     "Noto Sans CJK SC",
     "Heiti SC",
+    "WenQuanYi Zen Hei",
+    "WenQuanYi Micro Hei",
+    "Source Han Serif SC",
+    "Source Han Sans SC",
+    "AR PL UMing CN",
+    "AR PL UKai CN",
+    "Droid Sans Fallback",
 )
 _GENERIC_LATIN_FALLBACKS: tuple[str, ...] = (
     "Times New Roman",
@@ -625,8 +654,8 @@ def resolve_font_family(family: str) -> str:
         _FONT_FAMILY_MAP[family] = lower_match
         return lower_match
 
-    is_cjk = _is_cjk_family_name(family)
-    fallback_list = _GENERIC_CJK_FALLBACKS if is_cjk else _GENERIC_LATIN_FALLBACKS
+    is_cjk = _is_cjk_family_name(family) or family in _CJK_FONT_FALLBACKS
+    fallback_list = _installed_cjk_fallbacks(available) if is_cjk else _GENERIC_LATIN_FALLBACKS
     for cand in fallback_list:
         if cand in available:
             _FONT_FAMILY_MAP[family] = cand
