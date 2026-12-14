@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import dataclasses
+import math
+from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -16,6 +18,7 @@ from PySide6.QtGui import (
     QPen,
 )
 
+from atboffice.drawing.dml_painter import build_gradient_brush
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers import (
     draw_areas,
@@ -47,6 +50,49 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
 
+def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
+    """Build a QBrush from a solid or gradient chart background spec."""
+    if not spec:
+        return QBrush(Qt.BrushStyle.NoBrush)
+    if spec.get("t") == "grad" and spec.get("stops"):
+        stops = [
+            (float(s[0]), str(s[1]), float(s[2]) if len(s) > 2 else 1.0)
+            for s in spec["stops"]
+            if isinstance(s, (list, tuple)) and len(s) >= 2
+        ]
+        ftr = spec.get("fill_to_rect")
+        fill_to_rect = (
+            (float(ftr[0]), float(ftr[1]), float(ftr[2]), float(ftr[3]))
+            if isinstance(ftr, (list, tuple)) and len(ftr) == 4
+            else None
+        )
+        return build_gradient_brush(
+            stops,
+            rect,
+            angle=float(spec.get("ang", 90.0)),
+            grad_type=str(spec.get("path", "lin") or "lin"),
+            fill_to_rect=fill_to_rect,
+        )
+    return QBrush(resolve_color(spec, "#FFFFFF"))
+
+
+def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
+    """Return True when the chart background fill is dark enough to need light text."""
+    if not spec:
+        return False
+    col: QColor | None = None
+    if spec.get("t") == "grad" and spec.get("stops"):
+        first = spec["stops"][0]
+        if isinstance(first, (list, tuple)) and len(first) >= 2:
+            col = resolve_color(str(first[1]), "#FFFFFF")
+    else:
+        col = resolve_color(spec, "#FFFFFF")
+    if col is None or not col.isValid() or col.alphaF() < 0.25:
+        return False
+    lum = (0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()) / 255.0
+    return lum < 0.45
+
+
 class ChartPainter:
     """Renders 17 DrawingML chart types into any QPainter device."""
 
@@ -66,11 +112,7 @@ class ChartPainter:
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
         # 1. Background & Border
-        if chart.bg:
-            bg_col = resolve_color(chart.bg, "#FFFFFF")
-            painter.setBrush(QBrush(bg_col))
-        else:
-            painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setBrush(_fill_brush_for_spec(chart.bg, bounds))
 
         if chart.border and chart.border.get("t") != "none":
             border_col = resolve_color(chart.border.get("c"), "#D9D9D9")
@@ -79,6 +121,9 @@ class ChartPainter:
             painter.setPen(Qt.PenStyle.NoPen)
 
         painter.drawRect(bounds)
+
+        dark_bg = _is_dark_bg(chart.bg)
+        default_text_hex = "#E5E5E5" if dark_bg else "#333333"
 
         # 2. Inset padding
         pad = max(6.0, min(bounds.width(), bounds.height()) * 0.04)
@@ -101,7 +146,7 @@ class ChartPainter:
             lines = wrap_text(str(chart.title), title_font, rem_rect.width() * 0.9)
             th = len(lines) * fm.lineSpacing()
 
-            title_color = resolve_color(chart.title_tx.get("color"), "#333333")
+            title_color = resolve_color(chart.title_tx.get("color"), default_text_hex)
             painter.setPen(QPen(title_color))
 
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
@@ -125,12 +170,14 @@ class ChartPainter:
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"
                 legend_items.append((s_name, get_series_color(s, si)))
 
+        leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)
         plot_area = draw_legend(
             painter,
             legend_items,
             chart.legend,
             rem_rect,
             font_size=max(8.0, base_fsz * 0.9),
+            text_color=leg_text_col,
         )
 
         # 5. Gridlines & Axes for Cartesian types
@@ -268,6 +315,22 @@ class ChartPainter:
         fm = QFontMetricsF(font)
         hide_cat = bool((chart.ax.get("c") or {}).get("delete"))
         hide_val = bool((chart.ax.get("v") or {}).get("delete"))
+        dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+        c_ax = chart.ax.get("c") or {}
+        v_ax = chart.ax.get("v") or {}
+        cat_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#333333")
+        val_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#555555")
+        grid_spec = v_ax.get("grid")
+        if grid_spec:
+            grid_col = resolve_color(grid_spec, "#E5E5E5")
+        elif dark_bg:
+            grid_col = QColor(255, 255, 255, 38)
+        else:
+            grid_col = QColor("#E5E5E5")
+        axis_line_col = resolve_color(
+            c_ax.get("line") or v_ax.get("line"),
+            "#6E6E6E" if dark_bg else "#868686",
+        )
 
         # Determine value range
         series = chart.series or []
@@ -309,6 +372,8 @@ class ChartPainter:
                 area.height() - bottom_margin,
             )
             plot_rect, dep = cls._fit_depth(chart, plot_rect, horizontal=True)
+            if chart.plot_bg:
+                painter.fillRect(plot_rect, _fill_brush_for_spec(chart.plot_bg, plot_rect))
 
             # Draw value gridlines & ticks on bottom
             ticks = sc["ticks"]
@@ -322,10 +387,10 @@ class ChartPainter:
                 ratio = (tick - min_v) / v_range
                 x = plot_rect.left() + ratio * plot_rect.width()
                 if chart.grid_y and dep == (0.0, 0.0):
-                    painter.setPen(QPen(QColor("#E5E5E5"), 0.75))
+                    painter.setPen(QPen(grid_col, 0.75))
                     painter.drawLine(QPointF(x, plot_rect.top()), QPointF(x, plot_rect.bottom()))
 
-                painter.setPen(QPen(QColor("#555555")))
+                painter.setPen(QPen(val_lbl_col))
                 tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
                 painter.drawText(
                     QRectF(x - 20, plot_rect.bottom() + 2, 40, bottom_margin),
@@ -337,7 +402,7 @@ class ChartPainter:
             slot_h = plot_rect.height() / max(1, len(cats))
             for ci, cat in enumerate(cats):
                 cy = plot_rect.top() + ci * slot_h
-                painter.setPen(QPen(QColor("#333333")))
+                painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
                     QRectF(area.left(), cy, left_margin - 4, slot_h),
                     int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
@@ -345,7 +410,7 @@ class ChartPainter:
                 )
 
             # Axis lines
-            painter.setPen(QPen(QColor("#868686"), 1.0))
+            painter.setPen(QPen(axis_line_col, 1.0))
             painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
             painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             return plot_rect, dep
@@ -371,6 +436,8 @@ class ChartPainter:
                 area.height() - bottom_margin,
             )
             plot_rect, dep = cls._fit_depth(chart, plot_rect, horizontal=False)
+            if chart.plot_bg:
+                painter.fillRect(plot_rect, _fill_brush_for_spec(chart.plot_bg, plot_rect))
 
             # Draw horizontal gridlines & value labels
             min_v, max_v = sc["min"], sc["max"]
@@ -385,10 +452,10 @@ class ChartPainter:
                 ratio = (tick - min_v) / v_range
                 y = plot_rect.bottom() - ratio * plot_rect.height()
                 if chart.grid_y and dep == (0.0, 0.0):
-                    painter.setPen(QPen(QColor("#E5E5E5"), 0.75))
+                    painter.setPen(QPen(grid_col, 0.75))
                     painter.drawLine(QPointF(plot_rect.left(), y), QPointF(plot_rect.right(), y))
 
-                painter.setPen(QPen(QColor("#555555")))
+                painter.setPen(QPen(val_lbl_col))
                 tick_str = "" if hide_val else (f"{tick:.0f}%" if is_pct else format_val(tick))
                 painter.drawText(
                     QRectF(area.left(), y - fm.height() / 2.0, left_margin - 4, fm.height()),
@@ -399,17 +466,23 @@ class ChartPainter:
             # Draw category labels along bottom
             n_cats = len(chart.cats or [""])
             slot_w = plot_rect.width() / max(1, n_cats)
+            step = max(1, math.ceil(26.0 / max(1.0, slot_w))) if n_cats > 16 else 1
+            lbl_w = max(slot_w, 26.0)
             for ci, cat in enumerate(chart.cats):
+                if ci % step != 0:
+                    continue
                 cx = plot_rect.left() + ci * slot_w
-                painter.setPen(QPen(QColor("#333333")))
+                painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
-                    QRectF(cx, plot_rect.bottom() + 3, slot_w, bottom_margin),
+                    QRectF(
+                        cx + (slot_w - lbl_w) * 0.5, plot_rect.bottom() + 3, lbl_w, bottom_margin
+                    ),
                     int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
                     "" if hide_cat else cat,
                 )
 
             # Axis lines
-            painter.setPen(QPen(QColor("#868686"), 1.0))
+            painter.setPen(QPen(axis_line_col, 1.0))
             painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
             return plot_rect, dep

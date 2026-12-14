@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.dml import resolve_color, theme_map
+from atboffice.drawing.dml import parse_fill_element, resolve_color, theme_map
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
@@ -305,7 +305,21 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
 _TEXT_BG_SLOTS = frozenset({"tx1", "bg1", "dk1", "lt1"})
 
 
-def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
+def _build_dml_theme(theme_accents: Sequence[str] | None) -> dict[str, str]:
+    """Build a DrawingML theme slot map with ``accent1``..``accent6`` overrides."""
+    theme = theme_map(None)
+    if theme_accents:
+        for idx, col in enumerate(theme_accents[:6], start=1):
+            if col:
+                theme[f"accent{idx}"] = str(col)
+    return theme
+
+
+def _color_of(
+    fill: ET.Element,
+    ns: dict[str, str],
+    theme: dict[str, str] | None = None,
+) -> dict[str, Any] | None:
     """Read the colour of an <a:solidFill> as a chart colour spec."""
     node = next(iter(fill), None)
     if node is None:
@@ -318,10 +332,9 @@ def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
     if not value:
         return None
     spec: dict[str, Any] = {"c": value if tag == "schemeClr" else f"#{value}"}
-    if tag == "schemeClr" and value in _TEXT_BG_SLOTS and len(node):
-        # Text / background slots are black and white in every Office theme, so their
-        # luminance tints (e.g. tx1 at 15% for a light grey border) resolve here.
-        resolved = resolve_color(node, theme_map(None))
+    if tag == "schemeClr" and len(node):
+        # Resolve scheme colors carrying luminance/tint/shade modifiers against the theme.
+        resolved = resolve_color(node, theme or theme_map(None))
         if resolved is not None:
             spec["c"] = resolved[0]
     alpha = node.find("a:alpha", ns)
@@ -333,26 +346,59 @@ def _color_of(fill: ET.Element, ns: dict[str, str]) -> dict[str, Any] | None:
     return spec
 
 
-def _title_text_props(title_elem: ET.Element, ns: dict[str, str]) -> dict[str, Any]:
-    """Size (pt), bold and colour of the chart title's text: its first run's
-    properties, else the default run properties of its rich text or ``c:txPr``."""
-    rpr = title_elem.find(".//a:r/a:rPr", ns)
-    if rpr is None:
-        rpr = title_elem.find(".//a:defRPr", ns)
+def _parse_sp_fill_spec(
+    sp_pr: ET.Element | None,
+    ns: dict[str, str],
+    theme: dict[str, str],
+) -> dict[str, Any] | None:
+    """Parse solidFill or gradFill on a chart ``<c:spPr>`` element."""
+    if sp_pr is None:
+        return None
+    solid = sp_pr.find("a:solidFill", ns)
+    if solid is not None:
+        return _color_of(solid, ns, theme)
+    grad = sp_pr.find("a:gradFill", ns)
+    if grad is not None:
+        dml_fill = parse_fill_element(grad, theme)
+        if dml_fill is not None and dml_fill.stops:
+            spec: dict[str, Any] = {
+                "t": "grad",
+                "c": dml_fill.color,
+                "stops": [[p, c, a] for p, c, a in dml_fill.stops],
+                "ang": dml_fill.angle,
+                "path": dml_fill.grad_type,
+            }
+            if dml_fill.fill_to_rect is not None:
+                spec["fill_to_rect"] = list(dml_fill.fill_to_rect)
+            return spec
+    return None
+
+
+def _title_text_props(
+    title_elem: ET.Element,
+    ns: dict[str, str],
+    theme: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Size (pt), bold and colour of the chart title's text: run properties fall back to defRPr."""
+    run_rpr = title_elem.find(".//a:r/a:rPr", ns)
+    def_rpr = title_elem.find(".//a:defRPr", ns)
+    rprs = [el for el in (run_rpr, def_rpr) if el is not None]
     props: dict[str, Any] = {}
-    if rpr is None:
+    if not rprs:
         return props
-    try:
-        if rpr.get("sz"):
-            props["sz"] = int(rpr.get("sz", "0")) / 100.0
-    except ValueError:
-        logger.debug("Ignoring malformed chart title size", exc_info=True)
-    if rpr.get("b") is not None:
-        props["b"] = rpr.get("b") in ("1", "true")
-    solid = rpr.find("a:solidFill", ns)
-    spec = _color_of(solid, ns) if solid is not None else None
-    if spec is not None:
-        props["color"] = spec["c"]
+    for rpr in rprs:
+        if "sz" not in props and rpr.get("sz"):
+            try:
+                props["sz"] = int(rpr.get("sz", "0")) / 100.0
+            except ValueError:
+                logger.debug("Ignoring malformed chart title size", exc_info=True)
+        if "b" not in props and rpr.get("b") is not None:
+            props["b"] = rpr.get("b") in ("1", "true")
+        if "color" not in props:
+            solid = rpr.find("a:solidFill", ns)
+            spec = _color_of(solid, ns, theme) if solid is not None else None
+            if spec is not None:
+                props["color"] = spec["c"]
     return props
 
 
@@ -361,17 +407,20 @@ def _apply_worksheet_defaults(
     root: ET.Element,
     chart_elem: ET.Element,
     ns: dict[str, str],
+    theme: dict[str, str] | None = None,
 ) -> None:
     """Fill in what Excel draws for a worksheet chart when the file leaves it implicit."""
     sp_pr = root.find("c:spPr", ns)
+    dml_theme = theme or theme_map(None)
 
     chart.bg = {"c": WORKSHEET_CHART_FILL}
     if sp_pr is not None:
-        solid = sp_pr.find("a:solidFill", ns)
         if sp_pr.find("a:noFill", ns) is not None:
             chart.bg = None
-        elif solid is not None:
-            chart.bg = _color_of(solid, ns) or chart.bg
+        else:
+            parsed_bg = _parse_sp_fill_spec(sp_pr, ns, dml_theme)
+            if parsed_bg is not None:
+                chart.bg = parsed_bg
 
     chart.border = {"c": WORKSHEET_CHART_BORDER}
     line = sp_pr.find("a:ln", ns) if sp_pr is not None else None
@@ -486,6 +535,51 @@ def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def _extract_sp_pr_color(
+    sp_pr: ET.Element | None,
+    ns: dict[str, str],
+    theme: dict[str, str],
+) -> str:
+    """Extract the primary fill or line color from ``<c:spPr>``, ignoring ``a:effectLst``."""
+    if sp_pr is None:
+        return ""
+
+    def _from_fill_parent(parent: ET.Element | None) -> str:
+        if parent is None:
+            return ""
+        solid = parent.find("a:solidFill", ns)
+        if solid is not None:
+            node = next(iter(solid), None)
+            res = resolve_color(node, theme) if node is not None else None
+            if res is not None:
+                return res[0]
+        grad = parent.find("a:gradFill", ns)
+        if grad is not None:
+            gs_list = grad.findall("a:gsLst/a:gs", ns)
+            if gs_list:
+                # Prefer middle stop (pos ~50%) so 3-stop bevel gradients yield the true accent.
+                mid_gs = min(
+                    gs_list,
+                    key=lambda g: abs(int(g.get("pos", "0") or "0") - 50000),
+                )
+                node = next(iter(mid_gs), None)
+                res = resolve_color(node, theme) if node is not None else None
+                if res is not None:
+                    return res[0]
+        fg = parent.find("a:pattFill/a:fgClr", ns)
+        if fg is not None:
+            node = next(iter(fg), None)
+            res = resolve_color(node, theme) if node is not None else None
+            if res is not None:
+                return res[0]
+        return ""
+
+    col = _from_fill_parent(sp_pr)
+    if col:
+        return col
+    return _from_fill_parent(sp_pr.find("a:ln", ns))
+
+
 def parse_chart_xml(
     xml_content: str | bytes,
     *,
@@ -508,6 +602,7 @@ def parse_chart_xml(
 
     # Namespaces
     ns = {"c": NS_C, "a": NS_A}
+    dml_theme = _build_dml_theme(theme_accents)
 
     chart_elem = root.find("c:chart", ns)
     if chart_elem is None:
@@ -531,7 +626,7 @@ def parse_chart_xml(
     if plot_elem is None:
         empty_chart = ChartData(title=title, legend=legend)
         if worksheet_defaults:
-            _apply_worksheet_defaults(empty_chart, root, chart_elem, ns)
+            _apply_worksheet_defaults(empty_chart, root, chart_elem, ns, dml_theme)
         return empty_chart
 
     # Determine kind from plot children
@@ -628,30 +723,45 @@ def parse_chart_xml(
                 else f"Series {s_idx + 1}"
             )
 
-            # Color
-            col_hex = ""
-            clr_node = ser.find(".//c:spPr//a:srgbClr", ns)
-            if clr_node is not None and clr_node.get("val"):
-                col_hex = f"#{clr_node.get('val')}"
-            elif style_palette is not None and not any(
-                ser.find(f"c:spPr/a:{fill}", ns) is not None
+            # Color (inspect direct spPr fill/line and marker, never effectLst shadows)
+            ser_sp = ser.find("c:spPr", ns)
+            col_hex = _extract_sp_pr_color(ser_sp, ns, dml_theme)
+            if not col_hex:
+                col_hex = _extract_sp_pr_color(ser.find("c:marker/c:spPr", ns), ns, dml_theme)
+            has_explicit_fill = ser_sp is not None and any(
+                ser_sp.find(f"a:{fill}", ns) is not None
                 for fill in ("solidFill", "gradFill", "pattFill", "blipFill", "noFill")
-            ):
-                col_hex = style_palette[s_idx % len(style_palette)]
-            elif theme_accents:
-                scheme_node = ser.find("c:spPr/a:solidFill/a:schemeClr", ns)
-                slot = scheme_node.get("val", "") if scheme_node is not None else ""
-                if slot.startswith("accent") and slot[6:].isdigit():
-                    a_idx = int(slot[6:]) - 1
-                    if 0 <= a_idx < len(theme_accents):
-                        col_hex = theme_accents[a_idx]
-                elif scheme_node is None:
+            )
+            if not col_hex:
+                if style_palette is not None and not has_explicit_fill:
+                    col_hex = style_palette[s_idx % len(style_palette)]
+                elif theme_accents:
                     # Office's automatic series colours cycle through the theme accents
                     col_hex = theme_accents[s_idx % len(theme_accents)]
 
-            # Categories (from first series if available)
+            # Marker
+            marker_dict: dict[str, Any] | None = None
+            m_el = ser.find("c:marker", ns)
+            if m_el is not None:
+                sym_el = m_el.find("c:symbol", ns)
+                sym_val = sym_el.get("val", "") if sym_el is not None else ""
+                if sym_val:
+                    marker_dict = {"sym": sym_val}
+                    sz_el = m_el.find("c:size", ns)
+                    if sz_el is not None and sz_el.get("val"):
+                        try:
+                            marker_dict["size"] = float(sz_el.get("val", "6"))
+                        except ValueError:
+                            pass
+
+            # Categories (from first series if available; for multi-level, take leaf level)
             if not cats:
-                cat_nodes = ser.findall(".//c:cat//c:pt//c:v", ns)
+                leaf_lvl = ser.find(".//c:cat//c:multiLvlStrCache/c:lvl", ns)
+                cat_nodes = (
+                    leaf_lvl.findall("c:pt/c:v", ns)
+                    if leaf_lvl is not None
+                    else ser.findall(".//c:cat//c:pt//c:v", ns)
+                )
                 cats = [c.text or "" for c in cat_nodes]
 
             # Values
@@ -665,7 +775,11 @@ def parse_chart_xml(
 
             series_list.append(
                 SeriesData(
-                    name=ser_name, vals=vals, color=col_hex, secondary=id(ser) in secondary_ids
+                    name=ser_name,
+                    vals=vals,
+                    color=col_hex,
+                    marker=marker_dict,
+                    secondary=id(ser) in secondary_ids,
                 )
             )
 
@@ -673,8 +787,40 @@ def parse_chart_xml(
         max_vals = max((len(s.vals) for s in series_list), default=4)
         cats = [str(i + 1) for i in range(max_vals)]
 
-    # Major gridlines
+    # Major gridlines & axis/legend styling
     grid_y = bool(plot_elem.find(".//c:valAx//c:majorGridlines", ns) is not None)
+    ax_styles: dict[str, Any] = {}
+    cat_ax_el = plot_elem.find("c:catAx", ns)
+    if cat_ax_el is not None:
+        cat_tx = cat_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
+        cat_spec = _color_of(cat_tx, ns, dml_theme) if cat_tx is not None else None
+        if cat_spec is not None:
+            ax_styles.setdefault("c", {})["color"] = cat_spec["c"]
+        cat_ln = cat_ax_el.find("c:spPr/a:ln/a:solidFill", ns)
+        cat_ln_spec = _color_of(cat_ln, ns, dml_theme) if cat_ln is not None else None
+        if cat_ln_spec is not None:
+            ax_styles.setdefault("c", {})["line"] = cat_ln_spec
+    val_ax_el = plot_elem.find("c:valAx", ns)
+    if val_ax_el is not None:
+        val_tx = val_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
+        val_spec = _color_of(val_tx, ns, dml_theme) if val_tx is not None else None
+        if val_spec is not None:
+            ax_styles.setdefault("v", {})["color"] = val_spec["c"]
+        val_grid = val_ax_el.find("c:majorGridlines/c:spPr/a:ln/a:solidFill", ns)
+        grid_spec = _color_of(val_grid, ns, dml_theme) if val_grid is not None else None
+        if grid_spec is not None:
+            ax_styles.setdefault("v", {})["grid"] = grid_spec
+        val_ln = val_ax_el.find("c:spPr/a:ln/a:solidFill", ns)
+        val_ln_spec = _color_of(val_ln, ns, dml_theme) if val_ln is not None else None
+        if val_ln_spec is not None:
+            ax_styles.setdefault("v", {})["line"] = val_ln_spec
+    if legend_elem is not None:
+        leg_tx = legend_elem.find(".//a:defRPr/a:solidFill", ns)
+        leg_spec = _color_of(leg_tx, ns, dml_theme) if leg_tx is not None else None
+        if leg_spec is not None:
+            ax_styles["legendColor"] = leg_spec["c"]
+
+    plot_bg = _parse_sp_fill_spec(plot_elem.find("c:spPr", ns), ns, dml_theme)
 
     chart = ChartData(
         v=2,
@@ -684,16 +830,22 @@ def parse_chart_xml(
         grid_y=grid_y,
         cats=cats,
         series=series_list,
+        ax=ax_styles,
+        plot_bg=plot_bg,
         view3d=view3d,
     )
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
     if title_elem is not None:
-        chart.title_tx = _title_text_props(title_elem, ns)
+        chart.title_tx = _title_text_props(title_elem, ns, dml_theme)
     if worksheet_defaults:
-        _apply_worksheet_defaults(chart, root, chart_elem, ns)
+        _apply_worksheet_defaults(chart, root, chart_elem, ns, dml_theme)
     elif auto_title:
         _resolve_auto_title(chart, chart_elem, ns)
+    if not worksheet_defaults and chart.bg is None:
+        parsed_space_bg = _parse_sp_fill_spec(root.find("c:spPr", ns), ns, dml_theme)
+        if parsed_space_bg is not None:
+            chart.bg = parsed_space_bg
     return chart
 
 

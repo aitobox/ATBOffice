@@ -306,66 +306,47 @@ def paint_dml_arrow_heads(
 
 
 def blur_qimage(img: QImage, radius_px: float) -> QImage:
-    """Apply a fast separable multi-pass box blur (headless-safe Gaussian approximation)."""
+    """Apply a fast Qt-native blur (headless-safe C++ implementation)."""
     rad = max(0, int(round(radius_px)))
     if rad <= 0 or img.isNull():
         return img
-    # Downsample slightly for very large blurs to keep rendering fast and smooth
-    scale = 1
-    work = img.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
-    if rad > 4 and work.width() >= 16 and work.height() >= 16:
-        scale = 2
-        work = work.scaled(
-            max(1, work.width() // 2),
-            max(1, work.height() // 2),
-            Qt.AspectRatioMode.IgnoreAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        rad = max(1, rad // 2)
 
-    w, h = work.width(), work.height()
-    bpl = work.bytesPerLine()
-    raw = bytearray(bytes(work.constBits()))
-    k = rad * 2 + 1
+    from PySide6.QtWidgets import (
+        QApplication,
+        QGraphicsBlurEffect,
+        QGraphicsPixmapItem,
+        QGraphicsScene,
+    )
 
-    for _ in range(2):
-        # Horizontal pass
-        tmp = bytearray(len(raw))
-        for y in range(h):
-            row_off = y * bpl
-            for c in range(4):
-                acc = 0
-                for dx in range(-rad, rad + 1):
-                    sx = max(0, min(w - 1, dx))
-                    acc += raw[row_off + sx * 4 + c]
-                for x in range(w):
-                    tmp[row_off + x * 4 + c] = acc // k
-                    x_out = max(0, x - rad)
-                    x_in = min(w - 1, x + rad + 1)
-                    acc += raw[row_off + x_in * 4 + c] - raw[row_off + x_out * 4 + c]
-        # Vertical pass
-        for x in range(w):
-            x_off = x * 4
-            for c in range(4):
-                acc = 0
-                for dy in range(-rad, rad + 1):
-                    sy = max(0, min(h - 1, dy))
-                    acc += tmp[sy * bpl + x_off + c]
-                for y in range(h):
-                    raw[y * bpl + x_off + c] = acc // k
-                    y_out = max(0, y - rad)
-                    y_in = min(h - 1, y + rad + 1)
-                    acc += tmp[y_in * bpl + x_off + c] - tmp[y_out * bpl + x_off + c]
+    if QApplication.instance() is not None:
+        scene = QGraphicsScene()
+        item = QGraphicsPixmapItem(QPixmap.fromImage(img))
+        eff = QGraphicsBlurEffect()
+        eff.setBlurRadius(max(1.0, float(radius_px) * 1.5))
+        eff.setBlurHints(QGraphicsBlurEffect.BlurHint.PerformanceHint)
+        item.setGraphicsEffect(eff)
+        scene.addItem(item)
+        out = QImage(img.size(), QImage.Format.Format_ARGB32_Premultiplied)
+        out.fill(Qt.GlobalColor.transparent)
+        op = QPainter(out)
+        rect = QRectF(0.0, 0.0, float(img.width()), float(img.height()))
+        scene.render(op, rect, rect)
+        op.end()
+        return out
 
-    out = QImage(bytes(raw), w, h, bpl, QImage.Format.Format_ARGB32_Premultiplied).copy()
-    if scale > 1:
-        out = out.scaled(
-            img.width(),
-            img.height(),
-            Qt.AspectRatioMode.IgnoreAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-    return out
+    # Fallback without QApplication: fast C++ smooth downscale-upscale approximation.
+    factor = max(2, min(16, int(round(max(1.0, radius_px) * 0.75))))
+    sw = max(1, img.width() // factor)
+    sh = max(1, img.height() // factor)
+    small = img.scaled(
+        sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+    )
+    return small.scaled(
+        img.width(),
+        img.height(),
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 
 
 def paint_blurred_path_effect(

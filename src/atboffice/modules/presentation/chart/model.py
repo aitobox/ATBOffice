@@ -128,6 +128,7 @@ class ChartData:
     ax: dict[str, Any] = field(default_factory=dict)
     fsz: float = 10.0
     bg: dict[str, Any] | None = None
+    plot_bg: dict[str, Any] | None = None
     border: dict[str, Any] | None = None
     pie_colors: list[str] = field(default_factory=list)
     embedded_workbook: bytes | None = None
@@ -183,6 +184,8 @@ class ChartData:
             d["ax"] = copy.deepcopy(self.ax)
         if self.bg:
             d["bg"] = copy.deepcopy(self.bg)
+        if self.plot_bg:
+            d["plotBg"] = copy.deepcopy(self.plot_bg)
         if self.border:
             d["border"] = copy.deepcopy(self.border)
         if self.pie_colors:
@@ -220,6 +223,7 @@ class ChartData:
             ax=dict(data.get("ax", {})),
             fsz=float(data.get("fsz", 10.0)),
             bg=copy.deepcopy(data.get("bg")),
+            plot_bg=copy.deepcopy(data.get("plotBg")),
             border=copy.deepcopy(data.get("border")),
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),

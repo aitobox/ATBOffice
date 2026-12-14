@@ -180,6 +180,7 @@ def draw_legend(
     legend_pos: str,
     chart_rect: QRectF,
     font_size: float = 9.0,
+    text_color: QColor | None = None,
 ) -> QRectF:
     """Draw chart legend and return the remaining area for the plot.
 
@@ -240,7 +241,7 @@ def draw_legend(
             painter.setBrush(QBrush(col))
             painter.drawRect(QRectF(x0, cur_y, sw_size, sw_size))
 
-            painter.setPen(QPen(QColor("#333333")))
+            painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(
                 x0 + sw_size + gap,
                 cur_y - 1,
@@ -278,7 +279,7 @@ def draw_legend(
             painter.setBrush(QBrush(col))
             painter.drawRect(QRectF(cur_x, cur_y, sw_size, sw_size))
 
-            painter.setPen(QPen(QColor("#333333")))
+            painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(
                 cur_x + sw_size + gap,
                 cur_y - 2,

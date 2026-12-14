@@ -205,7 +205,11 @@ def build_basic_path(geom: str, w: float, h: float, adj: dict[str, Any]) -> QPai
 
     if geom in ("arc", "chord", "pie", "pieWedge", "blockArc"):
         st = _adj(adj, "adj1", 0.0 if geom != "arc" else 16200000.0) / 60000.0
-        sw = _adj(adj, "adj2", 5400000.0 if geom != "pie" else 16200000.0) / 60000.0
+        en_default = 0.0 if geom == "arc" else (16200000.0 if geom == "pie" else 5400000.0)
+        en = _adj(adj, "adj2", en_default) / 60000.0
+        sw = (en - st) % 360.0
+        if sw == 0.0 and abs(en - st) > 1e-6:
+            sw = 360.0
         if geom == "pieWedge":
             path.moveTo(0.0, h)
             path.lineTo(0.0, 0.0)

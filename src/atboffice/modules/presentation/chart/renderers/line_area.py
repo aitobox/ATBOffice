@@ -87,10 +87,16 @@ def draw_lines(
         # Draw markers if lineMarkers or custom marker
         show_marker = chart.kind == "lineMarkers" or (s.marker and s.marker.get("sym") != "none")
         sym = (s.marker.get("sym") if s.marker else None) or ("circle" if show_marker else "none")
+        m_size = (
+            max(3.0, min(10.0, float(s.marker.get("size", 6.0) or 6.0)))
+            if isinstance(s.marker, dict)
+            else 6.0
+        )
 
         if show_marker:
+            stroke = None if isinstance(s.marker, dict) else QColor("#FFFFFF")
             for pt in pts:
-                draw_marker(painter, sym, pt.x(), pt.y(), 6.0, col, stroke_col=QColor("#FFFFFF"))
+                draw_marker(painter, sym, pt.x(), pt.y(), m_size, col, stroke_col=stroke)
 
         if chart.labels:
             painter.setPen(QPen(QColor("#333333")))

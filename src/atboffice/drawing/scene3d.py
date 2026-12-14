@@ -1,0 +1,207 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""DrawingML 3D scene (``a:scene3d``) and shape extrusion (``a:sp3d``) renderer."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+
+_OBLIQUE_DIRS: dict[str, tuple[float, float]] = {
+    "legacyObliqueTopLeft": (-0.7071, -0.7071),
+    "legacyObliqueTop": (0.0, -1.0),
+    "legacyObliqueTopRight": (0.7071, -0.7071),
+    "legacyObliqueLeft": (-1.0, 0.0),
+    "legacyObliqueFront": (0.0, 0.0),
+    "legacyObliqueRight": (1.0, 0.0),
+    "legacyObliqueBottomLeft": (-0.7071, 0.7071),
+    "legacyObliqueBottom": (0.0, 1.0),
+    "legacyObliqueBottomRight": (0.7071, 0.7071),
+    "legacyPerspectiveTopLeft": (-0.7071, -0.7071),
+    "legacyPerspectiveTop": (0.0, -1.0),
+    "legacyPerspectiveTopRight": (0.7071, -0.7071),
+    "legacyPerspectiveLeft": (-1.0, 0.0),
+    "legacyPerspectiveFront": (0.0, 0.0),
+    "legacyPerspectiveRight": (1.0, 0.0),
+    "legacyPerspectiveBottomLeft": (-0.7071, 0.7071),
+    "legacyPerspectiveBottom": (0.0, 1.0),
+    "legacyPerspectiveBottomRight": (0.7071, 0.7071),
+}
+
+_LIGHT_DIRS: dict[str, tuple[float, float]] = {
+    "t": (-0.25, -0.97),
+    "tl": (-0.7071, -0.7071),
+    "tr": (0.7071, -0.7071),
+    "l": (-1.0, 0.0),
+    "r": (1.0, 0.0),
+    "b": (0.0, 1.0),
+    "bl": (-0.7071, 0.7071),
+    "br": (0.7071, 0.7071),
+}
+
+
+def scene3d_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTransform:
+    """Build the 2D projected QTransform for a shape's ``a:scene3d`` camera rotation."""
+    if not scene3d:
+        return QTransform()
+    lat = float(scene3d.get("lat", 0.0) or 0.0)
+    lon = float(scene3d.get("lon", 0.0) or 0.0)
+    rev = float(scene3d.get("rev", 0.0) or 0.0)
+    if abs(lat) < 1e-3 and abs(lon) < 1e-3 and abs(rev) < 1e-3:
+        return QTransform()
+
+    cx, cy = w * 0.5, h * 0.5
+    sx = max(0.2, abs(math.cos(math.radians(lon))))
+    sy = max(0.2, abs(math.cos(math.radians(lat))))
+
+    xf = QTransform()
+    xf.translate(cx, cy)
+    if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
+        xf.scale(sx, sy)
+    if abs(rev) > 1e-3:
+        # DrawingML positive revolution rotates counter-clockwise in screen space.
+        xf.rotate(-rev)
+    xf.translate(-cx, -cy)
+    return xf
+
+
+def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
+    """Compute the 2D screen extrusion offset ``(ex, ey)`` in points."""
+    if not scene3d:
+        return 0.0, 0.0
+    ext_h = float(scene3d.get("extrusion_h", 0.0) or 0.0)
+    if ext_h <= 0.1:
+        return 0.0, 0.0
+
+    camera = str(scene3d.get("camera", "orthographicFront") or "orthographicFront")
+    lat = float(scene3d.get("lat", 0.0) or 0.0)
+    lon = float(scene3d.get("lon", 0.0) or 0.0)
+
+    if camera in _OBLIQUE_DIRS:
+        ux, uy = _OBLIQUE_DIRS[camera]
+        if ux == 0.0 and uy == 0.0 and (abs(lat) > 0.5 or abs(lon) > 0.5):
+            ux = -math.sin(math.radians(lon))
+            uy = math.sin(math.radians(lat))
+        scale = ext_h * 0.75
+        return ux * scale, uy * scale
+
+    if camera.startswith("isometric"):
+        low = camera.lower()
+        ux = -0.6 if "left" in low else (0.6 if "right" in low else 0.0)
+        uy = -0.45 if "top" in low or "up" in low else 0.45
+        if ux == 0.0 and uy == 0.0:
+            ux, uy = 0.5, 0.5
+        return ux * ext_h, uy * ext_h
+
+    if abs(lat) > 0.5 or abs(lon) > 0.5:
+        ux = -math.sin(math.radians(lon))
+        uy = math.sin(math.radians(lat))
+        return ux * ext_h, uy * ext_h
+
+    return 0.0, 0.0
+
+
+def _polygon_signed_area(poly: QPolygonF) -> float:
+    n = poly.count()
+    if n < 3:
+        return 0.0
+    area = 0.0
+    for i in range(n):
+        p0 = poly.at(i)
+        p1 = poly.at((i + 1) % n)
+        area += p0.x() * p1.y() - p1.x() * p0.y()
+    return area * 0.5
+
+
+def _shade_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade an extruded side wall using surface-normal lighting intensity ``ndotl``."""
+    r, g, b, a = base.red(), base.green(), base.blue(), base.alpha()
+    if ndotl >= 0.0:
+        # Highlight facing the light source
+        t = min(0.55, ndotl * 0.50)
+        nr = round(r + (255 - r) * t)
+        ng = round(g + (255 - g) * t)
+        nb = round(b + (255 - b) * t)
+    else:
+        # Shadow facing away from the light source
+        factor = max(0.08, 1.0 + ndotl * 0.90)
+        nr = round(r * factor)
+        ng = round(g * factor)
+        nb = round(b * factor)
+    return QColor(max(0, min(255, nr)), max(0, min(255, ng)), max(0, min(255, nb)), a)
+
+
+def paint_extrusion_walls(
+    painter: QPainter,
+    front_path: QPainterPath,
+    scene3d: dict[str, Any],
+    base_color: QColor,
+) -> bool:
+    """Paint shaded 3D extruded side walls behind ``front_path``.
+
+    Returns ``True`` if extrusion walls were painted.
+    """
+    ex, ey = extrusion_vector(scene3d)
+    if math.hypot(ex, ey) < 0.5 or front_path.isEmpty():
+        return False
+
+    light_dir = str(scene3d.get("light_dir", "t") or "t")
+    lx, ly = _LIGHT_DIRS.get(light_dir, (-0.25, -0.97))
+
+    # Paint the back face first in a dark extrusion tone so no gaps appear.
+    dark_back = _shade_wall_color(base_color, -0.85)
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(dark_back))
+    painter.drawPath(front_path.translated(ex, ey))
+
+    quads: list[tuple[float, QPolygonF, QColor]] = []
+    fine_xf = QTransform.fromScale(4.0, 4.0)
+    for scaled_poly in front_path.toSubpathPolygons(fine_xf):
+        poly = QPolygonF([QPointF(pt.x() * 0.25, pt.y() * 0.25) for pt in scaled_poly])
+        n = poly.count()
+        if n < 2:
+            continue
+        area = _polygon_signed_area(poly)
+        # In Y-down screen coordinates, positive area means clockwise winding
+        # (interior is to the right of p0->p1, so outward normal is (dy, -dx)).
+        sign = 1.0 if area >= 0.0 else -1.0
+        for i in range(n):
+            p0 = poly.at(i)
+            p1 = poly.at((i + 1) % n)
+            dx = p1.x() - p0.x()
+            dy = p1.y() - p0.y()
+            elen = math.hypot(dx, dy)
+            if elen < 1e-4:
+                continue
+            nx = (dy / elen) * sign
+            ny = (-dx / elen) * sign
+            ndotl = nx * lx + ny * ly
+            wall_col = _shade_wall_color(base_color, ndotl)
+            mx = (p0.x() + p1.x()) * 0.5
+            my = (p0.y() + p1.y()) * 0.5
+            depth = mx * ex + my * ey
+            quad = QPolygonF(
+                [
+                    p0,
+                    p1,
+                    QPointF(p1.x() + ex, p1.y() + ey),
+                    QPointF(p0.x() + ex, p0.y() + ey),
+                ]
+            )
+            quads.append((depth, quad, wall_col))
+
+    # Painter's algorithm: farthest from camera (largest dot with extrusion vector) first.
+    quads.sort(key=lambda item: item[0], reverse=True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    for _depth, quad, wall_col in quads:
+        painter.setPen(QPen(wall_col, 1.0))
+        painter.setBrush(QBrush(wall_col))
+        painter.drawPolygon(quad)
+
+    painter.restore()
+    return True

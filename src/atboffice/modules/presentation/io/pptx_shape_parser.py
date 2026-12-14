@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from typing import Any
 
 from atboffice.modules.presentation.io import alternate_content as mce
@@ -60,6 +61,86 @@ from atboffice.modules.presentation.models.text import (
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+_OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
+    "chevron1": "chevron",
+    "chevron2": "chevron",
+    "bprocess": "process",
+    "hprocess": "process",
+    "process1": "process",
+    "process2": "process",
+    "process3": "process",
+    "process4": "process",
+    "vprocess1": "vProcess",
+    "vprocess2": "vProcess",
+    "vprocess3": "vProcess",
+    "stepupprocess": "stepUp",
+    "arrow1": "continuousArrow",
+    "arrow2": "continuousArrow",
+    "arrow3": "continuousArrow",
+    "arrow4": "continuousArrow",
+    "timeline1": "timeline",
+    "timeline2": "timeline",
+    "hlist1": "blockList",
+    "hlist2": "blockList",
+    "blist1": "blockList",
+    "blist2": "blockList",
+    "vlist1": "verticalBullet",
+    "vlist2": "verticalBullet",
+    "vlist3": "verticalBullet",
+    "vlist5": "verticalBullet",
+    "vlist6": "verticalBullet",
+    "cycle1": "cycle",
+    "cycle2": "cycle",
+    "cycle3": "cycle",
+    "cycle4": "cycle",
+    "cycle5": "cycle",
+    "cycle6": "cycle",
+    "cycle7": "cycle",
+    "cycle8": "cycle",
+    "radial1": "radial",
+    "radial2": "radial",
+    "radial3": "radial",
+    "radial4": "radial",
+    "radial5": "radial",
+    "radial6": "radial",
+    "orgchart1": "orgChart",
+    "orgchart2": "orgChart",
+    "hierarchy1": "hierarchy",
+    "hierarchy2": "hierarchy",
+    "hierarchy3": "hierarchy",
+    "hierarchy4": "hierarchy",
+    "hierarchy5": "hierarchy",
+    "venn1": "venn",
+    "venn2": "venn",
+    "venn3": "venn",
+    "target1": "target",
+    "target2": "target",
+    "target3": "target",
+    "funnel1": "funnel",
+    "matrix1": "matrix",
+    "matrix2": "matrix",
+    "matrix3": "matrix",
+    "pyramid1": "pyramid",
+    "pyramid2": "pyramid",
+    "pyramid3": "pyramid",
+    "pyramid4": "pyramid",
+}
+
+
+def _normalize_smartart_layout(raw_id: str, get_layout_fn: Any) -> str:
+    """Map an Office SmartArt layout uniqueId suffix to a supported engine layout ID."""
+    if not raw_id:
+        return "process"
+    if get_layout_fn(raw_id) is not None:
+        return raw_id
+    low = raw_id.lower()
+    if low in _OFFICE_SMARTART_LAYOUT_ALIASES:
+        return _OFFICE_SMARTART_LAYOUT_ALIASES[low]
+    stripped = re.sub(r"\d+$", "", raw_id)
+    if stripped and get_layout_fn(stripped) is not None:
+        return stripped
+    return raw_id
 
 
 class PptxShapeParserMixin:
@@ -355,6 +436,12 @@ class PptxShapeParserMixin:
 
         shadow = self._parse_shadow(sp_pr)
         glow = self._parse_glow(sp_pr)
+        scene3d = self._parse_scene3d(
+            sp_pr,
+            theme_colors=theme_colors,
+            clr_map=clr_map,
+            clr_map_ovr=clr_map_ovr,
+        )
 
         # Resolve default font from style_font (+mj / +mn)
         resolved_font = None
@@ -468,7 +555,7 @@ class PptxShapeParserMixin:
         ):
             shape_type = "line"
 
-        return Shape(
+        sh = Shape(
             id=shape_id or "sp_1",
             type=shape_type,
             name=shape_name or "Shape",
@@ -493,6 +580,9 @@ class PptxShapeParserMixin:
             cxn_start=cxn_start,
             cxn_end=cxn_end,
         )
+        if scene3d is not None:
+            setattr(sh, "scene3d", scene3d)
+        return sh
 
     def _parse_pic_element(
         self,
@@ -818,6 +908,7 @@ class PptxShapeParserMixin:
             diag_layout = "process"
             diag_colors: str | None = None
             diag_style: str | None = None
+            drawing_rid = ""
             if rel_ids_elem is not None and rel_map is not None:
                 dm_rid = ""
                 lo_rid = ""
@@ -835,6 +926,12 @@ class PptxShapeParserMixin:
                         try:
                             dm_xml = ET.fromstring(self.package.read_part(dm_path))
                             diag_colors, diag_style = _diagram_color_style(dm_xml)
+                            for ext_el in dm_xml.iter():
+                                if _local_tag(ext_el.tag) == "dataModelExt":
+                                    rid_attr = ext_el.attrib.get("relId", "")
+                                    if rid_attr:
+                                        drawing_rid = rid_attr
+                                        break
                             for pt in dm_xml.iter():
                                 if pt.tag.endswith("pt"):
                                     pt_type = pt.attrib.get("type", "node")
@@ -872,11 +969,51 @@ class PptxShapeParserMixin:
                                 LoadWarning(scope="smartart", location=lo_path, message=str(exc))
                             )
 
+            from atboffice.modules.presentation.smartart.engine import relayout
+            from atboffice.modules.presentation.smartart.layouts import get_layout
+
+            diag_layout = _normalize_smartart_layout(diag_layout, get_layout)
+
+            dsp_kids: list[Shape] = []
+            if rel_map is not None:
+                if not drawing_rid:
+                    drawing_rels = [
+                        (rid, rel)
+                        for rid, rel in rel_map.items()
+                        if str(getattr(rel, "type", "")).endswith("diagramDrawing")
+                    ]
+                    if len(drawing_rels) == 1:
+                        drawing_rid = drawing_rels[0][0]
+                if drawing_rid and drawing_rid in rel_map:
+                    drw_rel = rel_map[drawing_rid]
+                    drw_target = drw_rel.target if hasattr(drw_rel, "target") else str(drw_rel)
+                    drw_path = _resolve_path(slide_path, drw_target)
+                    if self.package.has_part(drw_path):
+                        try:
+                            dsp_kids = self._parse_diagram_drawing(
+                                drw_path,
+                                frame_id=frame_id or "diag_1",
+                                x=x,
+                                y=y,
+                                w=w,
+                                h=h,
+                                rel_map=rel_map,
+                                layout_info=layout_info,
+                                slide_clr_map_ovr=slide_clr_map_ovr,
+                            )
+                        except Exception as exc:
+                            self._warnings.append(
+                                LoadWarning(scope="smartart", location=drw_path, message=str(exc))
+                            )
+                            dsp_kids = []
+
             sa_items = [{"text": t} for t in diag_texts] if diag_texts else [{"text": "SmartArt"}]
             sa_obj: dict[str, Any] = {
                 "layout": diag_layout,
                 "items": sa_items,
             }
+            if dsp_kids:
+                sa_obj["from_drawing"] = True
             if diag_colors:
                 # Colour the diagram from this file's theme, as PowerPoint does.
                 sa_obj["colors"] = diag_colors
@@ -903,7 +1040,7 @@ class PptxShapeParserMixin:
             combined_txt = "\n".join(diag_texts) if diag_texts else "SmartArt"
             diagram = Shape(
                 id=frame_id or "diag_1",
-                type="group" if diag_texts else "shape",
+                type="group" if (dsp_kids or diag_texts) else "shape",
                 name=frame_name or "Diagram",
                 geom="roundRect",
                 x=x,
@@ -914,13 +1051,12 @@ class PptxShapeParserMixin:
                 sa=sa_obj,
                 text=TextBody.from_text(combined_txt),
             )
-            if diag_texts:
+            if dsp_kids:
+                diagram.kids = dsp_kids
+            elif diag_texts:
                 # Lay out diagrams whose Office layout the engine draws, so they are painted
                 # from their own shapes; any other layout keeps the placeholder.
                 try:
-                    from atboffice.modules.presentation.smartart.engine import relayout
-                    from atboffice.modules.presentation.smartart.layouts import get_layout
-
                     if get_layout(diag_layout) is not None:
                         relayout(diagram)
                 except Exception as exc:
@@ -948,6 +1084,89 @@ class PptxShapeParserMixin:
             rot=rot,
             tbl=tbl_dict,
         )
+
+    def _parse_diagram_drawing(
+        self,
+        drw_path: str,
+        *,
+        frame_id: str,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        rel_map: dict[str, Any],
+        layout_info: LayoutInfo | None,
+        slide_clr_map_ovr: dict[str, str] | None,
+    ) -> list[Shape]:
+        """Parse SmartArt fallback shapes from ``ppt/diagrams/drawing*.xml``."""
+        drawing_xml = ET.fromstring(self.package.read_part(drw_path))
+        sp_tree = _get_child(drawing_xml, "spTree")
+        if sp_tree is None:
+            return []
+
+        drw_rel_map = dict(rel_map)
+        for rel in self.package.get_relationships(drw_path):
+            drw_rel_map[rel.id] = rel
+
+        chx, chy, sx, sy = 0.0, 0.0, 1.0, 1.0
+        grp_sp_pr = _get_child(sp_tree, "grpSpPr")
+        xfrm = _get_child(grp_sp_pr, "xfrm") if grp_sp_pr is not None else None
+        if xfrm is not None:
+            ch_off = _get_child(xfrm, "chOff")
+            ch_ext = _get_child(xfrm, "chExt")
+            if ch_off is not None:
+                chx = emu_to_pt(_get_attr(ch_off, "x"), default=0.0)
+                chy = emu_to_pt(_get_attr(ch_off, "y"), default=0.0)
+            if ch_ext is not None:
+                chw = emu_to_pt(_get_attr(ch_ext, "cx"), default=w)
+                chh = emu_to_pt(_get_attr(ch_ext, "cy"), default=h)
+                if chw > 0:
+                    sx = w / chw
+                if chh > 0:
+                    sy = h / chh
+
+        dsp_kids: list[Shape] = []
+        seen_ids: set[str] = set()
+        for child in sp_tree:
+            tag = _local_tag(child.tag)
+            if tag not in ("sp", "cxnSp", "pic", "grpSp", "AlternateContent"):
+                continue
+            kid = self._parse_shape(
+                child,
+                drw_path,
+                drw_rel_map,
+                layout_info=layout_info,
+                slide_clr_map_ovr=slide_clr_map_ovr,
+            )
+            if kid is None:
+                continue
+
+            if tag == "sp":
+                tx_xfrm = _get_child(child, "txXfrm")
+                if tx_xfrm is not None and kid.text is not None:
+                    tx, ty, tw, th, _trot = self._parse_xfrm_element(tx_xfrm)
+                    l_ins, t_ins, r_ins, b_ins = kid.text.insets
+                    kid.text.insets = (
+                        max(0.0, (tx - kid.x) + l_ins),
+                        max(0.0, (ty - kid.y) + t_ins),
+                        max(0.0, (kid.x + kid.w) - (tx + tw) + r_ins),
+                        max(0.0, (kid.y + kid.h) - (ty + th) + b_ins),
+                    )
+
+            if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4:
+                new_kx = round(x + (kid.x - chx) * sx, 2)
+                new_ky = round(y + (kid.y - chy) * sy, 2)
+                kid.scale(sx, sy)
+                kid.translate(new_kx - kid.x, new_ky - kid.y)
+            else:
+                kid.translate(x - chx, y - chy)
+
+            if not kid.id or kid.id == "0" or kid.id in seen_ids:
+                kid.id = f"{frame_id}_dsp_{len(dsp_kids)}"
+            seen_ids.add(kid.id)
+            dsp_kids.append(kid)
+
+        return dsp_kids
 
     def _parse_table(
         self,
@@ -1664,3 +1883,90 @@ class PptxShapeParserMixin:
         if not clr:
             clr = self._extract_color(glow_el) or "#FFC000"
         return {"rad": rad, "color": clr, "alpha": alpha}
+
+    def _parse_scene3d(
+        self,
+        sp_pr: ET.Element | None,
+        *,
+        theme_colors: ColorScheme | None = None,
+        clr_map: dict[str, str] | None = None,
+        clr_map_ovr: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Parse ``<a:scene3d>`` camera/lighting and ``<a:sp3d>`` extrusion properties."""
+        if sp_pr is None:
+            return None
+        s3d_el = _get_child(sp_pr, "scene3d")
+        sp3d_el = _get_child(sp_pr, "sp3d")
+        if s3d_el is None and sp3d_el is None:
+            return None
+
+        camera = "orthographicFront"
+        lat = 0.0
+        lon = 0.0
+        rev = 0.0
+        light_dir = "t"
+        rig = "threePt"
+
+        if s3d_el is not None:
+            cam_el = _get_child(s3d_el, "camera")
+            if cam_el is not None:
+                camera = _get_attr(cam_el, "prst", "orthographicFront") or "orthographicFront"
+                rot_el = _get_child(cam_el, "rot")
+                if rot_el is not None:
+                    lat = safe_float(_get_attr(rot_el, "lat"), 0.0) / 60000.0
+                    lon = safe_float(_get_attr(rot_el, "lon"), 0.0) / 60000.0
+                    rev = safe_float(_get_attr(rot_el, "rev"), 0.0) / 60000.0
+            lr_el = _get_child(s3d_el, "lightRig")
+            if lr_el is not None:
+                rig = _get_attr(lr_el, "rig", "threePt") or "threePt"
+                light_dir = _get_attr(lr_el, "dir", "t") or "t"
+
+        extrusion_h = 0.0
+        z_pt = 0.0
+        extrusion_color: str | None = None
+        bevel_t: dict[str, Any] | None = None
+        if sp3d_el is not None:
+            extrusion_h = emu_to_pt(_get_attr(sp3d_el, "extrusionH"), default=0.0)
+            z_pt = emu_to_pt(_get_attr(sp3d_el, "z"), default=0.0)
+            ext_clr_el = _get_child(sp3d_el, "extrusionClr")
+            if ext_clr_el is not None:
+                clr, _ = self._extract_color_detail(
+                    ext_clr_el,
+                    theme_colors=theme_colors,
+                    clr_map=clr_map,
+                    clr_map_ovr=clr_map_ovr,
+                )
+                extrusion_color = clr
+            bt_el = _get_child(sp3d_el, "bevelT")
+            if bt_el is not None:
+                bevel_t = {
+                    "w": emu_to_pt(_get_attr(bt_el, "w"), default=6.0),
+                    "h": emu_to_pt(_get_attr(bt_el, "h"), default=6.0),
+                    "prst": _get_attr(bt_el, "prst", "circle") or "circle",
+                }
+
+        if (
+            extrusion_h <= 0.0
+            and abs(lat) < 1e-3
+            and abs(lon) < 1e-3
+            and abs(rev) < 1e-3
+            and camera == "orthographicFront"
+            and bevel_t is None
+        ):
+            return None
+
+        out: dict[str, Any] = {
+            "camera": camera,
+            "lat": lat,
+            "lon": lon,
+            "rev": rev,
+            "rig": rig,
+            "light_dir": light_dir,
+            "extrusion_h": extrusion_h,
+            "z": z_pt,
+        }
+        if extrusion_color:
+            out["extrusion_color"] = extrusion_color
+        if bevel_t is not None:
+            out["bevel_t"] = bevel_t
+        return out

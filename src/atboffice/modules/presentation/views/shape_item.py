@@ -37,6 +37,11 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.scene3d import (
+    extrusion_vector,
+    paint_extrusion_walls,
+    scene3d_transform,
+)
 from atboffice.modules.presentation.models.layouts import PROMPTS
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
@@ -453,12 +458,13 @@ class ShapeGraphicsItem(QGraphicsObject):
     def boundingRect(self) -> QRectF:
         pad = HANDLE_SIZE + 2.0
         extra_top = ROT_HANDLE_OFFSET + pad if self.isSelected() else pad
-        return QRectF(
-            -pad,
-            -extra_top,
-            self.model.w + pad * 2.0,
-            self.model.h + extra_top + pad,
-        )
+        s3d = getattr(self.model, "scene3d", None)
+        ex, ey = extrusion_vector(s3d)
+        left = min(0.0, ex) - pad
+        top = min(0.0, ey) - extra_top
+        right = max(self.model.w, self.model.w + ex) + pad
+        bottom = max(self.model.h, self.model.h + ey) + pad
+        return QRectF(left, top, right - left, bottom - top)
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()
@@ -552,13 +558,19 @@ class ShapeGraphicsItem(QGraphicsObject):
             return
 
         # Flips mirror the geometry (and its shadow) inside the box; text stays upright.
+        s3d = getattr(self.model, "scene3d", None)
         flip_xf = flip_transform(w, h, self.model.flip_h, self.model.flip_v)
+        geom_xf = flip_xf * scene3d_transform(w, h, s3d) if s3d else flip_xf
 
-        # 1. Shadow & glow effects
+        # 1. Shadow & glow effects (skip for invisible/unfilled shapes such as text-only boxes)
         local_poly = self._local_poly(self.model)
         is_open = self.model.is_connector or self.model.geom in OPEN_GEOMETRIES
-        if self.model.shadow or getattr(self.model, "glow", None):
-            sh_path = flip_xf.map(
+        has_visible_body = (
+            getattr(getattr(self.model, "fill", None), "type", "none") != "none"
+            or getattr(getattr(self.model, "line", None), "type", "none") != "none"
+        )
+        if has_visible_body and (self.model.shadow or getattr(self.model, "glow", None)):
+            sh_path = geom_xf.map(
                 create_shape_path(
                     self.model.geom,
                     w,
@@ -600,7 +612,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
 
         # 2. Main shape path
-        path = flip_xf.map(
+        path = geom_xf.map(
             create_shape_path(
                 self.model.geom,
                 w,
@@ -617,6 +629,8 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         if not empty_ph or show_prompts:
             fill_obj = getattr(self.model, "fill", None)
+            if s3d and not is_open:
+                self._paint_3d_extrusion(painter, path, s3d, fill_obj)
             line_obj = getattr(self.model, "line", None)
             line_pen = self._build_line_pen(line_obj)
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
@@ -702,6 +716,25 @@ class ShapeGraphicsItem(QGraphicsObject):
             join=getattr(line_obj, "join", "miter") or "miter",
         )
 
+    def _paint_3d_extrusion(
+        self,
+        painter: QPainter,
+        path: QPainterPath,
+        scene3d: dict[str, Any],
+        fill_obj: Any,
+    ) -> None:
+        """Render shaded 3D extruded side walls behind ``path``."""
+        ext_clr = scene3d.get("extrusion_color")
+        if ext_clr:
+            base_col = self._resolve_color(str(ext_clr))
+        elif fill_obj is not None and getattr(fill_obj, "type", "none") == "solid":
+            base_col = self._resolve_color(fill_obj.color).darker(130)
+        elif fill_obj is not None and getattr(fill_obj, "stops", None):
+            base_col = self._resolve_color(str(fill_obj.stops[0].get("c", "#808080"))).darker(130)
+        else:
+            base_col = QColor("#808080")
+        paint_extrusion_walls(painter, path, scene3d, base_col)
+
     def _paint_fill_and_line(
         self,
         painter: QPainter,
@@ -710,11 +743,13 @@ class ShapeGraphicsItem(QGraphicsObject):
         h: float,
         fill_obj: Any,
         line_pen: QPen,
+        shape_model: Shape | None = None,
     ) -> None:
         """Fill and stroke ``path`` uniformly across solid, gradient, pattern, and image fills."""
+        mdl = shape_model or self.model
         fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
-        cmpd = getattr(getattr(self.model, "line", None), "cmpd", "sng") or "sng"
-        is_open = self.model.is_connector or self.model.geom in OPEN_GEOMETRIES
+        cmpd = getattr(getattr(mdl, "line", None), "cmpd", "sng") or "sng"
+        is_open = mdl.is_connector or mdl.geom in OPEN_GEOMETRIES
         if fill_type in ("grad", "patt", "img", "bg") and not is_open:
             from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
 
@@ -1574,32 +1609,47 @@ class ShapeGraphicsItem(QGraphicsObject):
                     inset = pic_line.width / 2.0
                     painter.drawRect(QRectF(inset, inset, kw - 2 * inset, kh - 2 * inset))
             else:
+                kid_s3d = getattr(kid, "scene3d", None)
                 flip_xf = flip_transform(kw, kh, kid.flip_h, kid.flip_v)
+                kid_xf = flip_xf * scene3d_transform(kw, kh, kid_s3d) if kid_s3d else flip_xf
                 kid_poly = self._local_poly(kid)
-                if getattr(kid, "shadow", None):
-                    sh_path = flip_xf.map(
+                kid_open = kid.is_connector or kid.geom in OPEN_GEOMETRIES
+                kid_has_body = (
+                    getattr(getattr(kid, "fill", None), "type", "none") != "none"
+                    or getattr(getattr(kid, "line", None), "type", "none") != "none"
+                )
+                if kid_has_body and getattr(kid, "shadow", None):
+                    sh_path = kid_xf.map(
                         create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
                     )
-                    painter.save()
+                    sh_dist = kid.shadow.dist
                     sh_ang = math.radians(kid.shadow.angle)
-                    painter.translate(
-                        math.cos(sh_ang) * kid.shadow.dist,
-                        math.sin(sh_ang) * kid.shadow.dist,
+                    sh_col = self._resolve_color(kid.shadow.color)
+                    sh_col.setAlphaF(max(0.0, min(1.0, float(kid.shadow.alpha))))
+                    eff_lw = max(
+                        1.0, float(getattr(getattr(kid, "line", None), "width", 1.0) or 1.0)
                     )
-                    sh_col = QColor(kid.shadow.color)
-                    sh_col.setAlphaF(kid.shadow.alpha)
-                    painter.setPen(Qt.PenStyle.NoPen)
-                    painter.setBrush(QBrush(sh_col))
-                    painter.drawPath(sh_path)
-                    painter.restore()
+                    paint_blurred_path_effect(
+                        painter,
+                        sh_path,
+                        sh_col,
+                        float(getattr(kid.shadow, "blur", 0.0) or 0.0),
+                        offset_x=math.cos(sh_ang) * sh_dist,
+                        offset_y=math.sin(sh_ang) * sh_dist,
+                        is_open=kid_open,
+                        pen_width_px=eff_lw,
+                    )
 
-                path = flip_xf.map(
+                path = kid_xf.map(
                     create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
                 )
+                kid_fill = getattr(kid, "fill", None)
+                if kid_s3d and not kid_open:
+                    self._paint_3d_extrusion(painter, path, kid_s3d, kid_fill)
                 line_obj = getattr(kid, "line", None)
                 line_pen = self._build_line_pen(line_obj)
                 self._paint_fill_and_line(
-                    painter, path, kw, kh, getattr(kid, "fill", None), line_pen
+                    painter, path, kw, kh, kid_fill, line_pen, shape_model=kid
                 )
                 if (
                     line_obj is not None
@@ -2215,7 +2265,10 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.model.x = round(new_top_left_scene.x(), 2)
         self.model.y = round(new_top_left_scene.y(), 2)
 
-        if self.model.is_diagram or bool(self.model.sa):
+        is_from_drawing = isinstance(self.model.sa, dict) and bool(
+            self.model.sa.get("from_drawing")
+        )
+        if (self.model.is_diagram or bool(self.model.sa)) and not is_from_drawing:
             from atboffice.modules.presentation.smartart.engine import relayout
 
             relayout(self.model, self._current_design())
