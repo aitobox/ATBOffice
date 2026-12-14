@@ -366,6 +366,7 @@ class PaginationResult:
     _sect_ranges: list[tuple[int, int]] = field(default_factory=list, repr=False, compare=False)
     _sect_list: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
     _has_hf_styleref: bool = field(default=False, repr=False, compare=False)
+    _has_body_fields: bool = field(default=True, repr=False, compare=False)
     linked_textbox_flows: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -1151,6 +1152,26 @@ def _doc_style_sig(doc: Document) -> Any:
     )
 
 
+_UNSET = object()
+
+
+def _clone_paragraph_layout(pl: ParagraphLayout, effective_space_before: float) -> ParagraphLayout:
+    """Fast shallow copy of ``ParagraphLayout`` with updated ``effective_space_before``."""
+    return ParagraphLayout(
+        lines=pl.lines,
+        width=pl.width,
+        height=pl.height,
+        space_before=pl.space_before,
+        space_after=pl.space_after,
+        effective_space_before=effective_space_before,
+        effective_space_after=pl.effective_space_after,
+        before_auto=pl.before_auto,
+        after_auto=pl.after_auto,
+        contextual=pl.contextual,
+        style_id=pl.style_id,
+    )
+
+
 class _BlockLayoutCache:
     """Per-document cache for ``ParagraphLayout`` and ``TableLayout`` objects."""
 
@@ -1158,12 +1179,29 @@ class _BlockLayoutCache:
 
     def __init__(self, style_sig: Any) -> None:
         self.style_sig = style_sig
-        # para.id -> (geom_key, para_fp, ParagraphLayout)
-        self.paras: dict[int, tuple[Any, Any, ParagraphLayout]] = {}
+        # para.id -> (geom_key, para_fp, ParagraphLayout, resolved_p_pr)
+        self.paras: dict[int, tuple[Any, Any, ParagraphLayout, ParagraphProperties]] = {}
         # table.id -> (geom_key, table_fp, TableLayout)
         self.tables: dict[int, tuple[Any, Any, TableLayout]] = {}
         # para.id -> (num.id, num.lvl) | None recorded on full pagination
         self.para_nums: dict[int, tuple[str, int] | None] = {}
+
+    def resolve_cached_p_pr(
+        self,
+        p: Paragraph,
+        *,
+        trust_cached_content: bool = False,
+    ) -> tuple[ParagraphProperties | None, Any]:
+        """Return ``(cached_p_pr, precomputed_pfp)`` for an untouched body paragraph."""
+        entry = self.paras.get(p.id)
+        if entry is None or entry[0][3] is not None:
+            return None, _UNSET
+        if trust_cached_content:
+            return entry[3], _UNSET
+        pfp = _para_fp(p)
+        if pfp is not None and entry[1] == pfp:
+            return entry[3], pfp
+        return None, pfp
 
     def get_paragraph(
         self,
@@ -1179,6 +1217,8 @@ class _BlockLayoutCache:
         table_context: dict[str, Any] | None = None,
         p_pr: Any = None,
         trust_cached_content: bool = False,
+        readonly_layout: bool = False,
+        _pfp: Any = _UNSET,
     ) -> ParagraphLayout:
         if float_boxes or (p_pr is not None and p_pr.frame_pr is not None):
             return layout_paragraph(
@@ -1210,11 +1250,13 @@ class _BlockLayoutCache:
 
         entry = self.paras.get(p.id)
         if trust_cached_content and entry is not None and entry[0] == geom_key:
-            cached = copy.copy(entry[2])
-            cached.effective_space_before = 0.0 if is_page_top else cached.space_before
-            return cached
+            pl_cached = entry[2]
+            eff = 0.0 if is_page_top else pl_cached.space_before
+            if readonly_layout and pl_cached.effective_space_before == eff:
+                return pl_cached
+            return _clone_paragraph_layout(pl_cached, eff)
 
-        pfp = _para_fp(p)
+        pfp = _para_fp(p) if _pfp is _UNSET else _pfp
         if pfp is None:
             return layout_paragraph(
                 p=p,
@@ -1227,9 +1269,11 @@ class _BlockLayoutCache:
             )
 
         if entry is not None and entry[0] == geom_key and entry[1] == pfp:
-            cached = copy.copy(entry[2])
-            cached.effective_space_before = 0.0 if is_page_top else cached.space_before
-            return cached
+            pl_cached = entry[2]
+            eff = 0.0 if is_page_top else pl_cached.space_before
+            if readonly_layout and pl_cached.effective_space_before == eff:
+                return pl_cached
+            return _clone_paragraph_layout(pl_cached, eff)
 
         resolved_p = (
             p_pr if p_pr is not None else resolve_p_props_readonly(doc, p, context=table_context)
@@ -1246,8 +1290,10 @@ class _BlockLayoutCache:
             table_context=table_context,
             _p_pr=resolved_p,
         )
-        self.paras[p.id] = (geom_key, pfp, copy.copy(pl))
-        return pl
+        self.paras[p.id] = (geom_key, pfp, pl, resolved_p)
+        if readonly_layout:
+            return pl
+        return _clone_paragraph_layout(pl, pl.effective_space_before)
 
     def get_table(
         self,
@@ -1881,6 +1927,13 @@ def _split_paragraph_by_hard_breaks(p: Paragraph) -> list[tuple[Paragraph, str |
     return sub_paras
 
 
+def _grid_slack(ln: LayoutLine) -> float:
+    """Bottom-margin slack for a line snapped to an East Asian document grid."""
+    text_bottom = (ln.baseline - ln.top) + ln.descent
+    slack = ln.height - text_bottom
+    return slack if slack > 0.0 else 0.0
+
+
 def _make_line_slack_fn(
     p_pr: ParagraphProperties,
     sect: SectionProperties,
@@ -1905,11 +1958,6 @@ def _make_line_slack_fn(
         and sect.doc_grid.line_pitch > 0
     )
     if on_grid:
-
-        def _grid_slack(ln: LayoutLine) -> float:
-            text_bottom = (ln.baseline - ln.top) + ln.descent
-            return max(0.0, ln.height - text_bottom)
-
         return _grid_slack
 
     mult = float(getattr(sp, "line", 1.0) or 1.0)
@@ -1936,15 +1984,36 @@ def _apply_widow_orphan_rules(
 ) -> int:
     """Calculate line cutoff k respecting widow/orphan rules and bottom-margin slack."""
     nl = len(lines)
+    limit = space_left + 0.5
     accum_h = 0.0
     k = 0
-    while k < nl:
-        lh = lines[k].height
-        slack = line_slack_fn(lines[k]) if line_slack_fn is not None else 0.0
-        if accum_h + lh - slack > space_left + 0.5:
-            break
-        accum_h += lh
-        k += 1
+    if line_slack_fn is None:
+        while k < nl:
+            lh = lines[k].height
+            if accum_h + lh > limit:
+                break
+            accum_h += lh
+            k += 1
+    elif line_slack_fn is _grid_slack:
+        while k < nl:
+            ln = lines[k]
+            lh = ln.height
+            slack = lh - ((ln.baseline - ln.top) + ln.descent)
+            if slack < 0.0:
+                slack = 0.0
+            if accum_h + lh - slack > limit:
+                break
+            accum_h += lh
+            k += 1
+    else:
+        while k < nl:
+            ln = lines[k]
+            lh = ln.height
+            slack = line_slack_fn(ln)
+            if accum_h + lh - slack > limit:
+                break
+            accum_h += lh
+            k += 1
 
     if widow_control and nl > 1:
         if k == 1 and column_has_fragments:
@@ -2048,9 +2117,6 @@ def _balance_multicolumn_region(region: PageRegion | None) -> None:
         cur_p_lines.append(l_copy)
 
     flush_frag()
-
-
-_UNSET = object()
 
 
 def _reset_page_start_state_for_col(ctx: _PaginationContext, kcol: ColumnFrame) -> None:
@@ -2312,17 +2378,32 @@ def _flow_section_blocks(
             b_idx += 1
             continue
 
-        segments = _split_paragraph_by_hard_breaks(block)
+        block_runs = block.runs
+        all_plain_text = (len(block_runs) == 1 and type(block_runs[0]) is TextItem) or all(
+            type(r) is TextItem for r in block_runs
+        )
+        segments: Any = (
+            ((block, None),) if all_plain_text else _split_paragraph_by_hard_breaks(block)
+        )
         restarted_b_idx = False
         is_empty_sect_para = bool(block.sect is not None and plen(block) == 0)
 
         for seg_idx, (p_seg, hard_break) in enumerate(segments):
-            p_pr = resolve_p_props_readonly(doc, p_seg)
+            pre_pfp: Any = _UNSET
             if block_cache is not None and p_seg is block:
-                num = p_pr.num
-                block_cache.para_nums[block.id] = (
-                    (str(num.id), num.lvl) if num is not None else None
+                cached_p_pr, pre_pfp = block_cache.resolve_cached_p_pr(
+                    block, trust_cached_content=trust_untouched_cache
                 )
+                if cached_p_pr is not None:
+                    p_pr = cached_p_pr
+                else:
+                    p_pr = resolve_p_props_readonly(doc, p_seg)
+                    num = p_pr.num
+                    block_cache.para_nums[block.id] = (
+                        (str(num.id), num.lvl) if num is not None else None
+                    )
+            else:
+                p_pr = resolve_p_props_readonly(doc, p_seg)
 
             col = ctx.current_column()
             # Word ignores pageBreakBefore on an empty paragraph that only carries a section break.
@@ -2387,34 +2468,36 @@ def _flow_section_blocks(
             anchored_boxes: list[FloatBox] = []
             anchor_page = ctx.current_page
             # Accumulate floating drawings anchored to this paragraph
-            for run_item in getattr(p_seg, "runs", []):
-                float_pr = getattr(run_item, "float_pr", None)
-                if float_pr is not None and getattr(float_pr, "wrap", None) not in (
-                    WrapMode.INLINE,
-                    "inline",
-                    None,
-                ):
-                    if sync_fn is not None:
-                        return True, None
-                    # Page coordinates: the column origin includes the left margin.
-                    cl = (col.left if col else 0.0) + sect.ml
-                    cw = col.width if col else ctx.current_page.body_width
-                    para_top_y = _para_origin_y(col)
-                    fb = resolve_float_box(
-                        item=run_item,
-                        page_dims=(sect.pg_w, sect.pg_h),
-                        margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
-                        col_dims=(cl, cw),
-                        para_top=para_top_y,
-                        odd_page=ctx.current_page.page_number % 2 == 1,
-                    )
-                    if not any(
-                        existing.item is run_item for existing in ctx.current_page.float_boxes
+            if not all_plain_text:
+                for run_item in getattr(p_seg, "runs", []):
+                    float_pr = getattr(run_item, "float_pr", None)
+                    if float_pr is not None and getattr(float_pr, "wrap", None) not in (
+                        WrapMode.INLINE,
+                        "inline",
+                        None,
                     ):
-                        ctx.current_page.float_boxes.append(fb)
-                        ctx.invalidate_current_page_boundary()
-                        anchored_boxes.append(fb)
+                        if sync_fn is not None:
+                            return True, None
+                        # Page coordinates: the column origin includes the left margin.
+                        cl = (col.left if col else 0.0) + sect.ml
+                        cw = col.width if col else ctx.current_page.body_width
+                        para_top_y = _para_origin_y(col)
+                        fb = resolve_float_box(
+                            item=run_item,
+                            page_dims=(sect.pg_w, sect.pg_h),
+                            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+                            col_dims=(cl, cw),
+                            para_top=para_top_y,
+                            odd_page=ctx.current_page.page_number % 2 == 1,
+                        )
+                        if not any(
+                            existing.item is run_item for existing in ctx.current_page.float_boxes
+                        ):
+                            ctx.current_page.float_boxes.append(fb)
+                            ctx.invalidate_current_page_boundary()
+                            anchored_boxes.append(fb)
 
+            wrap_obs = ctx.current_page.wrap_obstacles()
             if block_cache is not None and p_seg is block:
                 p_layout = block_cache.get_paragraph(
                     p=p_seg,
@@ -2422,11 +2505,13 @@ def _flow_section_blocks(
                     sect=sect,
                     doc=doc,
                     is_page_top=is_top,
-                    float_boxes=ctx.current_page.wrap_obstacles(),
-                    y_offset=_para_origin_y(col),
+                    float_boxes=wrap_obs,
+                    y_offset=_para_origin_y(col) if wrap_obs else 0.0,
                     col_left=(col.left if col else 0.0) + sect.ml,
                     p_pr=p_pr,
                     trust_cached_content=trust_untouched_cache,
+                    readonly_layout=True,
+                    _pfp=pre_pfp,
                 )
             else:
                 p_layout = layout_paragraph(
@@ -2435,18 +2520,21 @@ def _flow_section_blocks(
                     section_props=sect,
                     doc=doc,
                     is_page_top=is_top,
-                    float_boxes=ctx.current_page.wrap_obstacles(),
+                    float_boxes=wrap_obs,
                     y_offset=_para_origin_y(col),
                     col_left=(col.left if col else 0.0) + sect.ml,
                     _p_pr=p_pr,
                 )
 
             # Check if paragraph has footnote references and calculate needed space
-            fn_refs_in_p = [
-                r
-                for r in getattr(p_seg, "runs", [])
-                if isinstance(r, NoteRefItem) and r.kind == "fn"
-            ]
+            if all_plain_text:
+                fn_refs_in_p: list[Any] = []
+            else:
+                fn_refs_in_p = [
+                    r
+                    for r in getattr(p_seg, "runs", [])
+                    if isinstance(r, NoteRefItem) and r.kind == "fn"
+                ]
             if fn_refs_in_p and sync_fn is not None:
                 return True, None
             if fn_refs_in_p and col and col.fragments:
@@ -2509,9 +2597,10 @@ def _flow_section_blocks(
                             _p_pr=p_pr,
                         )
 
-            lines_to_place = list(p_layout.lines)
+            lines_to_place = p_layout.lines
             line_offset = 0
             layout_width = col.width if col else col_w
+            line_slack_fn = _make_line_slack_fn(p_pr, sect)
 
             while lines_to_place:
                 col = ctx.current_column()
@@ -2541,7 +2630,7 @@ def _flow_section_blocks(
                         start_char_offset=start_char,
                         _p_pr=p_pr,
                     )
-                    lines_to_place = list(p_layout.lines)
+                    lines_to_place = p_layout.lines
                     layout_width = col.width
                 space_left = col.height - col.used_height
 
@@ -2563,7 +2652,6 @@ def _flow_section_blocks(
                         sp_before = max(sp_before, prev_frag.space_after)
 
                 avail_h = space_left - sp_before
-                line_slack_fn = _make_line_slack_fn(p_pr, sect)
 
                 # keep_lines rule
                 if p_pr.keep_lines and col.fragments:
@@ -2632,7 +2720,9 @@ def _flow_section_blocks(
                                 return False, synced
                         continue
 
-                placed_lines = lines_to_place[:k]
+                placed_lines = (
+                    list(lines_to_place) if k == len(lines_to_place) else lines_to_place[:k]
+                )
                 # Continuation chunks restart at the column top. The first chunk keeps
                 # a float-induced offset (lines pushed below a top-and-bottom drawing).
                 if placed_lines and line_offset > 0 and placed_lines[0].top != 0.0:
@@ -2645,15 +2735,26 @@ def _flow_section_blocks(
                         ln_copy.baseline -= first_top
                         rebased_lines.append(ln_copy)
                     placed_lines = rebased_lines
-                frag_h = sum(ln.height for ln in placed_lines)
                 if placed_lines:
-                    bottom = max(ln.top + ln.height for ln in placed_lines)
-                    shares_rows = any(
-                        b.top < a.top + a.height - 0.01
-                        for a, b in zip(placed_lines, placed_lines[1:], strict=False)
-                    )
+                    ln0 = placed_lines[0]
+                    frag_h = ln0.height
+                    prev_end = ln0.top + ln0.height
+                    bottom = prev_end
+                    shares_rows = False
+                    for ln in placed_lines[1:]:
+                        lh = ln.height
+                        frag_h += lh
+                        end = ln.top + lh
+                        if end > bottom:
+                            bottom = end
+                        if ln.top < prev_end - 0.01:
+                            shares_rows = True
+                        prev_end = end
                     # Lines side by side around a float share a row: height is the extent.
-                    frag_h = bottom if shares_rows else max(frag_h, bottom)
+                    if shares_rows or bottom > frag_h:
+                        frag_h = bottom
+                else:
+                    frag_h = 0.0
 
                 if not col.fragments:
                     ctx.mark_page_first_block(b_idx, is_clean=(seg_idx == 0 and line_offset == 0))
@@ -2759,7 +2860,10 @@ def _flow_section_blocks(
                     ctx.keep_chain.clear()
 
                 line_offset += k
-                lines_to_place = lines_to_place[k:]
+                if k == len(lines_to_place):
+                    lines_to_place = []
+                else:
+                    lines_to_place = lines_to_place[k:]
 
                 if lines_to_place:
                     ctx.advance_column_or_page(si, sect)
@@ -3231,6 +3335,16 @@ def _try_incremental_pagination(
         prev_last_pag = getattr(doc, "_last_pagination", None)
         doc._last_pagination = prev_result  # type: ignore[attr-defined]
         max_new_pages = (last_pg_idx - start_pg_idx + 1) + 4
+        # When editing the final section with no headers/footers, body fields, or linked
+        # textboxes, pages before start_pg_idx are invariant even if the edit ripples to
+        # section end or changes total page count.
+        can_tail_splice = (
+            si == len(sect_list) - 1
+            and sec_end_pg_idx == len(prev_result.pages)
+            and not doc.hf
+            and not prev_result._has_body_fields
+            and not prev_result.linked_textbox_flows
+        )
 
         ctx = _PaginationContext(
             doc,
@@ -3244,14 +3358,14 @@ def _try_incremental_pagination(
 
         def _sync_fn(next_b_idx: int) -> int | None:
             completed = len(ctx.pages) - 1
-            if completed > max_new_pages:
+            if not can_tail_splice and completed > max_new_pages:
                 return -1
             sync_idx = start_pg_idx + completed
             if sync_idx <= last_pg_idx:
                 return None
             if sync_idx >= sec_end_pg_idx:
-                # Overflowed past the previous section page count -> fall back
-                return -1
+                # Overflowed past the previous section page count
+                return None if can_tail_splice else -1
             target_st = prev_result._page_start_states[sync_idx]
             if (
                 target_st.is_clean_block_boundary
@@ -3280,9 +3394,12 @@ def _try_incremental_pagination(
             # Pop the trailing empty page that triggered sync
             new_pages = ctx.pages[:-1]
             new_states = ctx.page_start_states[:-1]
+            if len(new_pages) != (synced_pg_idx - start_pg_idx):
+                doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]
+                return None
         else:
-            # Reached end of section si; verify exact section-end page count parity
-            if start_pg_idx + len(ctx.pages) != sec_end_pg_idx:
+            # Reached end of section si; verify section-end page count parity unless tail-splicing
+            if not can_tail_splice and start_pg_idx + len(ctx.pages) != sec_end_pg_idx:
                 doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]
                 return None
             synced_pg_idx = sec_end_pg_idx
@@ -3299,10 +3416,6 @@ def _try_incremental_pagination(
             ):
                 doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]
                 return None
-
-        if len(new_pages) != (synced_pg_idx - start_pg_idx):
-            doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]
-            return None
 
         # Splice pages and metadata cleanly without mutating prev_result
         spliced_pages = (
@@ -3322,11 +3435,16 @@ def _try_incremental_pagination(
                 start_pg_idx,
             )
 
+        page_delta = len(new_pages) - (synced_pg_idx - start_pg_idx)
+        new_section_pages = list(prev_result.section_pages)
+        if page_delta != 0 and 0 <= si < len(new_section_pages):
+            new_section_pages[si] += page_delta
+
         dur = (time.perf_counter() - t0) * 1000.0
         result = PaginationResult(
             pages=spliced_pages,
-            total_pages=prev_result.total_pages,
-            section_pages=list(prev_result.section_pages),
+            total_pages=len(spliced_pages),
+            section_pages=new_section_pages,
             duration_ms=dur,
             _para_page_map=spliced_para_map,
             _page_start_states=spliced_states,
@@ -3336,6 +3454,8 @@ def _try_incremental_pagination(
             _sect_ranges=list(prev_result._sect_ranges),
             _sect_list=prev_result._sect_list,
             _has_hf_styleref=prev_result._has_hf_styleref,
+            _has_body_fields=prev_result._has_body_fields,
+            linked_textbox_flows=prev_result.linked_textbox_flows,
         )
         doc._last_pagination = result  # type: ignore[attr-defined]
         return result
@@ -3442,10 +3562,15 @@ def paginate_document(
         while current_pass < max_passes:
             # Evaluate dynamic fields with current pagination geometry
             body_snap_before = _snapshot_body_field_runs(doc)
-            changed = update_fields(doc, res, types=LAYOUT_FIELD_TYPES)
-            body_changed = changed and (_snapshot_body_field_runs(doc) != body_snap_before)
-
+            has_body_fields = bool(body_snap_before)
+            res._has_body_fields = has_body_fields
             has_hf = bool(doc.hf)
+            if has_body_fields or has_hf:
+                changed = update_fields(doc, res, types=LAYOUT_FIELD_TYPES)
+                body_changed = changed and (_snapshot_body_field_runs(doc) != body_snap_before)
+            else:
+                body_changed = False
+
             has_styleref_hf = any(fl[2] for fl in hf_flags.values())
             needs_hf_stabilization = (
                 has_hf and (res.total_pages > 1 or has_styleref_hf) and current_pass == 1
@@ -3475,6 +3600,7 @@ def paginate_document(
                 static_hf_cache=static_hf_cache,
                 sect_list=sect_list,
             )
+            res_next._has_body_fields = has_body_fields
             doc._last_pagination = res_next  # type: ignore[attr-defined]
             current_pass += 1
 
@@ -3484,6 +3610,7 @@ def paginate_document(
                 and res_next.section_pages == res.section_pages
             ):
                 body_snap_final = _snapshot_body_field_runs(doc)
+                res_next._has_body_fields = bool(body_snap_final)
                 changed_final = update_fields(doc, res_next, types=LAYOUT_FIELD_TYPES)
                 body_changed_final = changed_final and (
                     _snapshot_body_field_runs(doc) != body_snap_final

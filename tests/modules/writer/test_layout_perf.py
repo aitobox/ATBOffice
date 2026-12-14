@@ -488,6 +488,98 @@ def test_incremental_edit_inside_table_cell() -> None:
     _assert_pagination_parity(res1, paginate_document(doc))
 
 
+def test_incremental_tail_splice_reuses_prefix_on_ripple_and_page_count_change() -> None:
+    """Mid-doc ripples and page-count changes in the final section reuse untouched prefix pages."""
+    doc = _make_multipage_doc(num_paras=120, text_repeat=10)
+    res0 = paginate_document(doc)
+    assert res0.total_pages >= 10
+    _ = res0.para_page_map
+    prev_map_snapshot = copy.deepcopy(res0.para_page_map)
+
+    mid_idx = res0.total_pages // 2
+    frags = res0.pages[mid_idx].regions[0].columns[0].fragments
+    target = frags[len(frags) // 2].paragraph
+    assert target is not None
+    prev_page_0 = res0.pages[0]
+
+    # 1. Grow enough to force a multi-page ripple and add pages
+    target.runs[0].text += "扩展文本触发跨页重排与页数变化 " * 80
+    res1 = paginate_document(doc, prev_result=res0, dirty_para_ids={target.id})
+    assert res1.total_pages > res0.total_pages
+    assert res1.pages[0] is prev_page_0
+    assert res0.para_page_map == prev_map_snapshot
+    assert res1.find_para_pages(target.id)[0] == mid_idx
+    _assert_pagination_parity(res1, paginate_document(doc))
+
+    # 2. Shrink back so total page count decreases
+    target.runs[0].text = "短文本"
+    res2 = paginate_document(doc, prev_result=res1, dirty_para_ids={target.id})
+    assert res2.total_pages <= res0.total_pages
+    assert res2.pages[0] is prev_page_0
+    _assert_pagination_parity(res2, paginate_document(doc))
+
+
+def test_incremental_tail_splice_skipped_with_hf_or_body_fields() -> None:
+    """When H&F or body fields exist, a page-count change still refreshes page 0 fields."""
+    # 1. Footer with NUMPAGES
+    doc_hf = _make_multipage_doc(num_paras=60, text_repeat=6)
+    ftr_p = Paragraph(
+        runs=[
+            TextItem(text="Total: "),
+            FieldBeginItem(field_type="NUMPAGES", instr="NUMPAGES"),
+            FieldSeparateItem(),
+            TextItem(text="1"),
+            FieldEndItem(),
+        ]
+    )
+    doc_hf.hf["f1"] = Story(kind="footer", blocks=[ftr_p], id="f1")
+    doc_hf.sect.refs["ftr"]["default"] = "f1"
+    reindex(doc_hf)
+
+    r0 = paginate_document(doc_hf)
+    _ = r0.para_page_map
+    mid_p = doc_hf.main.blocks[35]
+    assert isinstance(mid_p, Paragraph)
+    mid_p.runs[0].text += "新增文本增加总页数 " * 120
+    r1 = paginate_document(doc_hf, prev_result=r0, dirty_para_ids={mid_p.id})
+    assert r1.total_pages > r0.total_pages
+    assert r1.pages[0].footer is not None
+    p0_ftr = "".join(
+        po.text for fr in r1.pages[0].footer.fragments for ln in fr.lines for po in ln.portions
+    )
+    assert p0_ftr == f"Total: {r1.total_pages}"
+    _assert_pagination_parity(r1, paginate_document(doc_hf))
+
+    # 2. Body field with NUMPAGES on page 0
+    doc_fld = _make_multipage_doc(num_paras=60, text_repeat=6)
+    fld_p = Paragraph(
+        runs=[
+            TextItem(text="Pages: "),
+            FieldBeginItem(field_type="NUMPAGES", instr="NUMPAGES"),
+            FieldSeparateItem(),
+            TextItem(text="1"),
+            FieldEndItem(),
+        ]
+    )
+    doc_fld.main.blocks.insert(0, fld_p)
+    reindex(doc_fld)
+
+    rf0 = paginate_document(doc_fld)
+    _ = rf0.para_page_map
+    mid_fp = doc_fld.main.blocks[35]
+    assert isinstance(mid_fp, Paragraph)
+    mid_fp.runs[0].text += "新增文本增加正文总页数 " * 120
+    rf1 = paginate_document(doc_fld, prev_result=rf0, dirty_para_ids={mid_fp.id})
+    assert rf1.total_pages > rf0.total_pages
+    p0_text = "".join(
+        po.text
+        for ln in rf1.pages[0].regions[0].columns[0].fragments[0].lines
+        for po in ln.portions
+    )
+    assert p0_text == f"Pages: {rf1.total_pages}"
+    _assert_pagination_parity(rf1, paginate_document(doc_fld))
+
+
 def test_synthetic_200_page_incremental_typing_fast() -> None:
     """Verify O(1)-page incremental typing stays well under 15ms on a 200+ page doc."""
     doc = _make_multipage_doc(num_paras=1600, text_repeat=10)
@@ -509,7 +601,9 @@ def test_synthetic_200_page_incremental_typing_fast() -> None:
         timings_ms.append((time.process_time() - ta) * 1000.0)
 
     avg_ms = sum(timings_ms) / len(timings_ms)
-    assert avg_ms < 50.0, f"Synthetic incremental typing avg too slow: {avg_ms:.2f}ms CPU"
+    assert avg_ms < 50.0, (
+        f"Synthetic incremental typing avg too slow: {avg_ms:.2f}ms CPU ({timings_ms})"
+    )
     _assert_pagination_parity(cur, paginate_document(doc))
 
 
