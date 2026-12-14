@@ -452,8 +452,9 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["u"] = over.u
     if over.color != "auto":
         res_d["color"] = over.color
-    if over.vert != "baseline":
+    if over.vert != "baseline" or getattr(over, "vert_explicit", False):
         res_d["vert"] = over.vert
+        res_d["vert_explicit"] = True
     if over.highlight is not None:
         res_d["highlight"] = over.highlight
     if over.shd is not None:
@@ -489,8 +490,9 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
     if getattr(over, "w_scale", 100) != 100 or getattr(over, "w_scale_explicit", False):
         res_d["w_scale"] = over.w_scale
         res_d["w_scale_explicit"] = True
-    if getattr(over, "position", 0.0) != 0.0:
+    if getattr(over, "position", 0.0) != 0.0 or getattr(over, "position_explicit", False):
         res_d["position"] = over.position
+        res_d["position_explicit"] = True
     if getattr(over, "vanish", False):
         res_d["vanish"] = True
         res_d["vanish_off"] = False
@@ -701,6 +703,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.u != "none"
         or over.color != "auto"
         or over.vert != "baseline"
+        or getattr(over, "vert_explicit", False)
         or over.highlight is not None
         or over.shd is not None
         or over.strike
@@ -716,6 +719,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or getattr(over, "w_scale", 100) != 100
         or getattr(over, "w_scale_explicit", False)
         or getattr(over, "position", 0.0) != 0.0
+        or getattr(over, "position_explicit", False)
         or getattr(over, "vanish", False)
         or getattr(over, "vanish_off", False)
         or over.rtl

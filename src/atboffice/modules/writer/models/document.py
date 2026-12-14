@@ -443,6 +443,7 @@ class Document:
     # Theme slot -> "#RRGGBB" of the document's theme (empty: Office defaults); new
     # shapes take their default colours from it (#569).
     theme_colors: dict[str, str] = field(default_factory=dict)
+    background: Any = None
 
     def __post_init__(self) -> None:
         if not self.styles:

@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 
 from atboffice.core.fault_guard import guard_qt_event
+from atboffice.drawing.dml_painter import paint_dml_fill
 from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
@@ -62,8 +63,11 @@ from atboffice.modules.writer.views.line_geometry import (
 )
 from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 from atboffice.modules.writer.views.view_modes import ViewMode
+from atboffice.utils.font_registry import (
+    font_style_hint,
+    text_font_families,
+)
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
-from atboffice.utils.font_registry import with_glyph_fallbacks
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -125,8 +129,8 @@ class CanvasPaintMixin:
 
             paper_view = self.view_mode in (ViewMode.PRINT, ViewMode.READING)
             if not paper_view:
-                # Normal / Web layout: one continuous white sheet, no paper
-                painter.fillRect(visible_rect, COLOR_PAGE_PAPER)
+                # Normal / Web layout: one continuous sheet, no paper
+                self._paint_page_background(painter, QRectF(visible_rect))
 
             # O(log N) lookup of pages overlapping the vertical viewport (including drop shadow)
             vis_top = float(scroll_y) - 8.0
@@ -170,7 +174,7 @@ class CanvasPaintMixin:
                     self._paint_page_shadow(painter, rect_vp)
 
                     # 3. Paint Page Sheet Background & Border
-                    painter.fillRect(rect_vp, COLOR_PAGE_PAPER)
+                    self._paint_page_background(painter, rect_vp)
                     painter.setPen(QPen(COLOR_PAGE_BORDER, 1.0))
                     painter.drawRect(rect_vp)
 
@@ -410,6 +414,25 @@ class CanvasPaintMixin:
         """QFont point size for ``font_size_pt`` under zoom and screen DPI normalization."""
         return round(font_size_pt * self._zoom * self._font_dpi_scale(), 3)
 
+    def _build_qfont(
+        self,
+        font_family: str,
+        pt_size: float,
+        bold: bool,
+        italic: bool,
+    ) -> QFont:
+        families = text_font_families(font_family) or [_resolve_font_family(font_family)]
+        font = QFont()
+        font.setFamilies(families)
+        font.setStyleHint(font_style_hint(font_family))
+        font.setPointSizeF(pt_size)
+        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        if bold:
+            font.setBold(True)
+        if italic:
+            font.setItalic(True)
+        return font
+
     def _get_font_and_metrics(
         self,
         font_family: str,
@@ -418,23 +441,16 @@ class CanvasPaintMixin:
         italic: bool = False,
     ) -> tuple[QFont, QFontMetricsF]:
         """Return cached (QFont, QFontMetricsF) for the resolved family, size, style and device."""
-        resolved_family = _resolve_font_family(font_family)
         pt_size = self._font_point_size(font_size_pt)
         device = getattr(self, "_print_device", None)
+        key = (font_family, pt_size, bold, italic)
         if device is not None:
             pcache = getattr(self, "_print_font_metrics_cache", None)
-            key = (resolved_family, pt_size, bold, italic)
             if pcache is not None:
                 hit = pcache.get(key)
                 if hit is not None:
                     return hit
-            font = with_glyph_fallbacks(QFont(resolved_family))
-            font.setPointSizeF(pt_size)
-            font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-            if bold:
-                font.setBold(True)
-            if italic:
-                font.setItalic(True)
+            font = self._build_qfont(font_family, pt_size, bold, italic)
             entry = (font, QFontMetricsF(font, device))
             if pcache is not None:
                 pcache[key] = entry
@@ -444,17 +460,10 @@ class CanvasPaintMixin:
         if cache is None:
             cache = {}
             self._font_metrics_cache = cache
-        key = (resolved_family, pt_size, bold, italic)
         hit = cache.get(key)
         if hit is not None:
             return hit
-        font = with_glyph_fallbacks(QFont(resolved_family))
-        font.setPointSizeF(pt_size)
-        font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-        if bold:
-            font.setBold(True)
-        if italic:
-            font.setItalic(True)
+        font = self._build_qfont(font_family, pt_size, bold, italic)
         vp = self._screen_paint_device()
         entry = (font, QFontMetricsF(font, vp) if vp is not None else QFontMetricsF(font))
         if len(cache) >= 512:
@@ -898,6 +907,22 @@ class CanvasPaintMixin:
 
         return LineVisualGeometry(line, measure, self.pt_to_px(1.0), rtl_layout)
 
+    def _paint_page_background(self, painter: QPainter, rect: QRectF) -> None:
+        """Fill ``rect`` with paper white and the document's ``w:background`` fill if active."""
+        painter.fillRect(rect, COLOR_PAGE_PAPER)
+        doc = getattr(self, "doc", None)
+        if doc is None:
+            return
+        bg = getattr(doc, "background", None)
+        if bg is None or getattr(bg, "kind", "none") == "none":
+            return
+        settings = getattr(doc, "settings", None)
+        if isinstance(settings, dict) and settings.get("displayBackgroundShape") is False:
+            return
+        path = QPainterPath()
+        path.addRect(rect)
+        paint_dml_fill(painter, path, rect, bg)
+
     def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Format > Borders and Shading > Page Border: a box around the text area (#520)."""
         borders = getattr(getattr(page, "section", None), "pg_borders", None) or {}
@@ -1061,7 +1086,7 @@ class CanvasPaintMixin:
         try:
             painter.translate(origin_x, origin_y)
             page_rect = QRectF(0.0, 0.0, float(page.width), float(page.height))
-            painter.fillRect(page_rect, COLOR_PAGE_PAPER)
+            self._paint_page_background(painter, page_rect)
             self._paint_page_content(painter, page_rect, page)
         finally:
             painter.restore()

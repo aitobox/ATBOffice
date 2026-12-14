@@ -12,6 +12,7 @@ no text paint nothing.
 from __future__ import annotations
 
 import copy
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -42,6 +43,11 @@ from atboffice.modules.presentation.views.geometry_helper import (
 )
 from atboffice.modules.writer.models.document import Paragraph
 from atboffice.modules.writer.models.drawing import ShapeItem
+from atboffice.modules.writer.models.properties import DocGridProperties, SectionProperties
+
+logger = logging.getLogger(__name__)
+# Shape text boxes never snap to the page's East Asian docGrid line pitch.
+_TEXTBOX_SECTION = SectionProperties(doc_grid=DocGridProperties(type="default", line_pitch=0.0))
 
 # (painter, origin in device units, line or table layout, x_pt, y_pt) -> None
 LinePainter = Callable[[QPainter, QPointF, Any, float, float], None]
@@ -197,6 +203,7 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
     avail_w = max(1.0, box_w - left - right)
     blocks: list[TextBlock] = []
     y = 0.0
+    pending_after = 0.0
     prev: Paragraph | None = None
     for i, block in enumerate(active_story.blocks):
         try:
@@ -205,32 +212,44 @@ def layout_shape_text(shape: ShapeItem, doc: Any = None) -> list[TextBlock]:
                 if shape.text_wrap == "none":
                     # bodyPr wrap="none": lines never break; measure their natural width first.
                     probe = layout_paragraph(
-                        p=_left_aligned(block), container_width=_NO_WRAP_WIDTH, doc=doc
+                        p=_left_aligned(block),
+                        container_width=_NO_WRAP_WIDTH,
+                        section_props=_TEXTBOX_SECTION,
+                        doc=doc,
                     )
                     natural = max((ln.width for ln in probe.lines), default=0.0)
                     para_w = max(avail_w, natural + 0.01)
                 pl = layout_paragraph(
                     p=block,
                     container_width=para_w,
+                    section_props=_TEXTBOX_SECTION,
                     doc=doc,
                     prev_paragraph=prev,
                     is_page_top=i == 0,
                 )
-                y += pl.effective_space_before if i else 0.0
+                if prev is not None:
+                    # effective_space_before already collapses max(prev.space_after, space_before)
+                    y += pl.effective_space_before
+                elif i > 0:
+                    y += pending_after + pl.space_before
                 overflow = para_w - avail_w
                 for line in pl.lines:
                     # Overflowing unwrapped text grows from the alignment point, as in Word.
                     shift = {"center": overflow / 2.0, "right": overflow}.get(line.jc, 0.0)
                     x = left + line.indent_left - shift
                     blocks.append(TextBlock("line", line, x, y + line.top, block))
-                y += pl.height + pl.space_after
+                y += pl.height
+                pending_after = pl.space_after
                 prev = block
             elif getattr(block, "rows", None) is not None:
+                y += pending_after
+                pending_after = 0.0
                 tl = layout_table(block, container_width=avail_w, doc=doc)
                 blocks.append(TextBlock("table", tl, left + getattr(tl, "x", 0.0), y))
                 y += getattr(tl, "height", 0.0)
                 prev = None
         except Exception:
+            logger.debug("Skipping unlayoutable block inside shape %s", shape.name, exc_info=True)
             continue
 
     avail_h = box_h - top - bottom

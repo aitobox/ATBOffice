@@ -227,18 +227,83 @@ _SYMBOL_ENCODING: dict[int, str] = {
     0x2D: "−",
     0x40: "≅",
     0x5E: "⊥",
+    0xA0: "€",
+    0xA1: "ϒ",
+    0xA2: "′",
     0xA3: "≤",
+    0xA4: "⁄",
     0xA5: "∞",
+    0xA6: "ƒ",
+    0xA7: "♣",
+    0xA8: "♦",
+    0xA9: "♥",
+    0xAA: "♠",
+    0xAB: "↔",
+    0xAC: "←",
+    0xAD: "↑",
+    0xAE: "→",
+    0xAF: "↓",
     0xB0: "°",
     0xB1: "±",
+    0xB2: "″",
     0xB3: "≥",
     0xB4: "×",
+    0xB5: "∝",
+    0xB6: "∂",
+    0xB7: "•",
     0xB8: "÷",
     0xB9: "≠",
+    0xBA: "≡",
     0xBB: "≈",
+    0xBC: "…",
+    0xBE: "—",
+    0xBF: "↵",
+    0xC0: "ℵ",
+    0xC1: "ℑ",
+    0xC2: "ℜ",
+    0xC3: "℘",
+    0xC4: "⊗",
+    0xC5: "⊕",
+    0xC6: "∅",
+    0xC7: "∩",
+    0xC8: "∪",
+    0xC9: "⊃",
+    0xCA: "⊇",
+    0xCB: "⊄",
+    0xCC: "⊂",
+    0xCD: "⊆",
+    0xCE: "∈",
+    0xCF: "∉",
+    0xD0: "∠",
+    0xD1: "∇",
+    0xD2: "®",
+    0xD3: "©",
+    0xD4: "™",
+    0xD5: "∏",
     0xD6: "√",
+    0xD7: "⋅",
+    0xD8: "¬",
+    0xD9: "∧",
+    0xDA: "∨",
+    0xDB: "⇔",
+    0xDC: "⇐",
+    0xDD: "⇑",
+    0xDE: "⇒",
+    0xDF: "⇓",
+    0xE0: "◊",
+    0xE1: "⟨",
+    0xE2: "®",
+    0xE3: "©",
+    0xE4: "™",
     0xE5: "∑",
+    0xF1: "⟩",
+    0xF2: "∫",
 }
+
+
+def _is_symbol_font(font: str) -> bool:
+    low = (font or "").lower()
+    return any(k in low for k in ("symbol", "wingdings", "webdings"))
 
 
 def map_symbol_char(ch: str, font: str = "") -> str:
@@ -801,8 +866,18 @@ def _measured_family(font_family: str) -> str | None:
     _QFont, _QFontDatabase, _QFontMetricsF, QGuiApplication, register_bundled_fonts = qt
     if QGuiApplication.instance() is None or not register_bundled_fonts():
         return None
-    from atboffice.utils.font_registry import resolve_font_family
+    from atboffice.utils.font_registry import (
+        resolve_font_family,
+        scan_system_fonts,
+        text_font_families,
+    )
 
+    available = set(scan_system_fonts())
+    if available:
+        for cand in text_font_families(font_family):
+            if cand in available:
+                _measured_family_cache[font_family] = cand
+                return cand
     resolved = resolve_font_family(font_family)
     _measured_family_cache[font_family] = resolved
     return resolved
@@ -1578,11 +1653,16 @@ def decompose_paragraph_to_portions(
         elif isinstance(item, SymbolItem):
             char = getattr(item, "char", "") or ""
             sym_font = getattr(item, "font", "") or font_family
-            if char and 0xF000 <= ord(char[0]) <= 0xF0FF:
-                # w:sym codes sit in the private-use area of the symbol font; show the
-                # Unicode equivalent in the run's own face so it never paints as a box.
+            is_sym_face = _is_symbol_font(sym_font)
+            if char and (
+                0xF000 <= ord(char[0]) <= 0xF0FF or (is_sym_face and ord(char[0]) <= 0xFF)
+            ):
+                # w:sym codes sit in the private-use area (or 0x20..0xFF) of the symbol font;
+                # map to the Unicode equivalent in a text face so it never paints as a box.
                 char = map_symbol_char(char, sym_font)
-                sym_font = font_family
+                sym_font = font_family if not _is_symbol_font(font_family) else "Times New Roman"
+            elif is_sym_face:
+                sym_font = font_family if not _is_symbol_font(font_family) else "Times New Roman"
             w = measure_char_width(char, font_sz, sym_font)
             ascent, descent = compute_font_metrics(font_sz, sym_font)
             portions.append(
@@ -1594,6 +1674,12 @@ def decompose_paragraph_to_portions(
                     descent=descent,
                     font_size=font_sz,
                     font_family=sym_font,
+                    bold=bool(r_pr.b),
+                    italic=bool(r_pr.i),
+                    color=r_pr.color,
+                    underline=_norm_underline(r_pr),
+                    strikethrough=bool(r_pr.strike),
+                    dstrike=bool(r_pr.dstrike),
                     counts_for_height=True,
                     char_offset=char_offset,
                     length=len(char),

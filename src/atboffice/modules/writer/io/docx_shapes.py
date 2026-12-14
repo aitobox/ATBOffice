@@ -783,3 +783,165 @@ def parse_vml_shape(
     if vml_shadow is not None:
         item.raw_data["shadow"] = vml_shadow
     return item
+
+
+def _vml_color_expr(raw: str | None, fill_base: str | None = None) -> str | None:
+    """Resolve a VML color or modifier expression such as ``fill darken(118)``."""
+    if not raw:
+        return None
+    s = raw.strip()
+    m = re.match(r"^(fill|line|[#a-zA-Z0-9]+)\s+(darken|lighten)\((\d+)\)", s, re.IGNORECASE)
+    if m:
+        target, op, amt_str = m.group(1).lower(), m.group(2).lower(), int(m.group(3))
+        base = fill_base if target in ("fill", "line") else vml_color(target)
+        if not base:
+            return None
+        hx = base.lstrip("#")
+        if len(hx) != 6:
+            return base
+        r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+        fac = max(0, min(255, amt_str)) / 255.0
+        if op == "darken":
+            r, g, b = round(r * fac), round(g * fac), round(b * fac)
+        else:
+            r = round(255 - (255 - r) * fac)
+            g = round(255 - (255 - g) * fac)
+            b = round(255 - (255 - b) * fac)
+        return f"#{max(0, min(255, r)):02X}{max(0, min(255, g)):02X}{max(0, min(255, b)):02X}"
+    return vml_color(s)
+
+
+def _vml_stop_pos(raw: str) -> float:
+    s = raw.strip().lower()
+    try:
+        if s.endswith("%"):
+            return max(0.0, min(1.0, float(s[:-1]) / 100.0))
+        if s.endswith("f"):
+            return max(0.0, min(1.0, float(s[:-1]) / 65536.0))
+        return max(0.0, min(1.0, float(s)))
+    except ValueError:
+        return 0.0
+
+
+def _vml_focus(raw: str | None) -> float:
+    if not raw:
+        return 0.0
+    s = raw.strip().lower()
+    try:
+        if s.endswith("%"):
+            return max(-1.0, min(1.0, float(s[:-1]) / 100.0))
+        if s.endswith("f"):
+            return max(-1.0, min(1.0, float(s[:-1]) / 65536.0))
+        val = float(s)
+        return max(-1.0, min(1.0, val / 100.0 if abs(val) > 1.0 else val))
+    except ValueError:
+        return 0.0
+
+
+def _vml_fill_attr(el: ET.Element, name: str) -> str | None:
+    if name in el.attrib:
+        return el.attrib[name]
+    for k, v in el.attrib.items():
+        if local_name(k) == name:
+            return v
+    return None
+
+
+def parse_document_background(
+    bg_elem: ET.Element | None,
+    solid_color: str | None = None,
+    media_resolver: MediaResolver | None = None,
+) -> DmlFill | None:
+    """Parse ``w:background`` (solid or nested ``v:background`` / ``v:fill``) into ``DmlFill``."""
+    if bg_elem is None:
+        return None
+    vbg = next((c for c in bg_elem if local_name(c.tag) == "background"), None)
+    if vbg is not None:
+        filled = (_vml_fill_attr(vbg, "filled") or "t").lower() not in ("f", "false")
+        base_col = _vml_color_expr(_vml_fill_attr(vbg, "fillcolor")) or solid_color or "#FFFFFF"
+        vfill = next((c for c in vbg if local_name(c.tag) == "fill"), None)
+        if vfill is not None:
+            if (_vml_fill_attr(vfill, "on") or "t").lower() in ("f", "false"):
+                filled = False
+            if not filled:
+                return None
+            c1 = _vml_color_expr(_vml_fill_attr(vfill, "color"), base_col) or base_col
+            a1 = _vml_opacity(_vml_fill_attr(vfill, "opacity"))
+            ftype = (_vml_fill_attr(vfill, "type") or "solid").lower()
+            if ftype in ("tile", "frame", "pattern"):
+                rid = _vml_fill_attr(vfill, "id") or _vml_fill_attr(vfill, "relid") or ""
+                if rid and media_resolver is not None:
+                    img = media_resolver(rid)
+                    if img:
+                        return DmlFill(
+                            kind="blip",
+                            color=c1,
+                            alpha=a1,
+                            blip_rid=rid,
+                            image_bytes=img,
+                            blip_tile=(ftype == "tile"),
+                        )
+            if ftype in ("gradient", "gradientradial"):
+                c2 = _vml_color_expr(_vml_fill_attr(vfill, "color2"), c1) or c1
+                a2_raw = _vml_fill_attr(vfill, "opacity2")
+                a2 = _vml_opacity(a2_raw) if a2_raw else a1
+                focus = _vml_focus(_vml_fill_attr(vfill, "focus"))
+                colors_raw = _vml_fill_attr(vfill, "colors")
+                stops: list[tuple[float, str, float]] = []
+                if colors_raw:
+                    for part in colors_raw.split(";"):
+                        tokens = part.strip().split(None, 1)
+                        if len(tokens) == 2:
+                            scol = _vml_color_expr(tokens[1], c1)
+                            if scol:
+                                stops.append((_vml_stop_pos(tokens[0]), scol, a1))
+                if not stops:
+                    if ftype == "gradientradial":
+                        if focus >= 0.999:
+                            stops = [(0.0, c1, a1), (1.0, c2, a2)]
+                        elif focus <= -0.999:
+                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
+                        elif abs(focus) < 1e-6:
+                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
+                        elif focus > 0:
+                            stops = [(0.0, c2, a2), (focus, c1, a1), (1.0, c2, a2)]
+                        else:
+                            stops = [(0.0, c1, a1), (1.0 + focus, c2, a2), (1.0, c1, a1)]
+                    else:
+                        if focus >= 0.999:
+                            stops = [(0.0, c2, a2), (1.0, c1, a1)]
+                        elif focus <= -0.999 or abs(focus) < 1e-6:
+                            stops = [(0.0, c1, a1), (1.0, c2, a2)]
+                        elif focus > 0:
+                            stops = [(0.0, c1, a1), (focus, c2, a2), (1.0, c1, a1)]
+                        else:
+                            stops = [(0.0, c2, a2), (1.0 + focus, c1, a1), (1.0, c2, a2)]
+                if ftype == "gradientradial":
+                    fx, fy = _parse_vml_pair(_vml_fill_attr(vfill, "focusposition"), (0.5, 0.5))
+                    fx = max(0.0, min(1.0, fx))
+                    fy = max(0.0, min(1.0, fy))
+                    return DmlFill(
+                        kind="gradient",
+                        color=c1,
+                        alpha=a1,
+                        stops=stops,
+                        grad_type="circle",
+                        fill_to_rect=(fx, fy, 1.0 - fx, 1.0 - fy),
+                    )
+                vml_angle = _safe_float(_vml_fill_attr(vfill, "angle"), 0.0)
+                dml_angle = (270.0 - vml_angle) % 360.0
+                return DmlFill(
+                    kind="gradient",
+                    color=c1,
+                    alpha=a1,
+                    stops=stops,
+                    angle=dml_angle,
+                    grad_type="lin",
+                )
+            return DmlFill(kind="solid", color=c1, alpha=a1)
+        if filled and base_col:
+            return DmlFill(kind="solid", color=base_col, alpha=1.0)
+        return None
+    if solid_color:
+        return DmlFill(kind="solid", color=solid_color, alpha=1.0)
+    return None

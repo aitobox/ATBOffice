@@ -23,6 +23,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     is_vml_shape,
     load_theme_colors,
     load_theme_fmt,
+    parse_document_background,
     parse_group,
     parse_vml_shape,
     parse_wsp,
@@ -1878,6 +1879,24 @@ class DocxReader:
                 "attrib": dict(bg_elem.attrib),
                 "raw_xml": normalize_strict_namespaces(ET.tostring(bg_elem, encoding="unicode")),
             }
+            bg_attrs = _local_attrs(bg_elem)
+            solid_col: str | None = None
+            raw_col = bg_attrs.get("color")
+            if raw_col and raw_col.lower() != "auto":
+                solid_col = f"#{raw_col.lstrip('#').upper()}"
+            theme_slot = bg_attrs.get("themeColor")
+            if theme_slot:
+                base = self.theme_colors.get(_W_THEME_SLOTS.get(theme_slot, theme_slot))
+                if base:
+                    hex_col = _apply_theme_tint(
+                        base, bg_attrs.get("themeTint"), bg_attrs.get("themeShade")
+                    )
+                    solid_col = f"#{hex_col.upper()}"
+            self.doc.background = parse_document_background(
+                bg_elem,
+                solid_color=solid_col,
+                media_resolver=self._resolve_rel_bytes,
+            )
 
         body = _find_elem(root, "body", W_NAMESPACES)
         if body is None:
@@ -2703,6 +2722,7 @@ class DocxReader:
                 if raw_pos is not None:
                     try:
                         d["position"] = float(raw_pos) / 2.0
+                        d["position_explicit"] = True
                     except ValueError:
                         logger.debug("Ignoring malformed text position", exc_info=True)
             elif tag == "vanish":
@@ -2731,6 +2751,7 @@ class DocxReader:
                 d["small_caps_off"] = not sc_val
             elif tag == "vertAlign":
                 d["vert"] = _get_w_attr(child, "val", _W_VAL, "baseline")
+                d["vert_explicit"] = True
             elif tag == "rtl":
                 d["rtl"] = _bool_val(child, True)
             elif tag == "rPrChange":

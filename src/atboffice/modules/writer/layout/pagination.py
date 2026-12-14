@@ -695,6 +695,7 @@ def layout_hf_story(
     fragments: list[PageFragment] = []
     pending_floats: list[tuple[float, Any]] = []
     pending_tables: list[tuple[float, TableLayout]] = []
+    pending_frames: list[tuple[float, dict[str, str], FloatBox]] = []
     cur_y = 0.0
     # Headers and footers never snap to the body's East Asian line grid.
     hf_sect = dataclasses.replace(sect, doc_grid=DocGridProperties(type="none", line_pitch=0.0))
@@ -723,6 +724,59 @@ def layout_hf_story(
             pending_tables.append((cur_y, t_layout))
             cur_y += t_layout.height
         elif isinstance(block, Paragraph):
+            p_pr = resolve_p_props_readonly(doc, block)
+            if p_pr.frame_pr is not None:
+                fp = p_pr.frame_pr
+                p_eval = _evaluate_hf_paragraph(
+                    block,
+                    doc,
+                    page_number=page_number,
+                    total_pages=total_pages,
+                    page_number_format=page_number_format,
+                    section_index=section_index,
+                    section_pages=section_pages,
+                    page=page,
+                    pagination_result=pagination_result,
+                )
+                ml = sect.ml + sect.gutter
+                fb = resolve_frame_box(
+                    p=p_eval,
+                    fp=fp,
+                    page_dims=(sect.pg_w, sect.pg_h),
+                    margin_dims=(ml, sect.mr, sect.mt, sect.mb),
+                    col_dims=(0.0, body_width),
+                    para_top=0.0,
+                )
+                has_explicit_w = bool(fp.get("w") or fp.get("w:w"))
+                h_anchor = fp.get("hAnchor") or "column"
+                layout_w = sect.pg_w if (not has_explicit_w and h_anchor == "page") else fb.w
+                p_layout = layout_paragraph(
+                    p=p_eval,
+                    container_width=layout_w,
+                    section_props=hf_sect,
+                    doc=doc,
+                    is_page_top=True,
+                    _p_pr=p_pr,
+                )
+                if not has_explicit_w and p_layout.width > 0:
+                    fb.w = p_layout.width
+                    x_val = fp.get("x") or fp.get("w:x")
+                    x_align = fp.get("xAlign") or fp.get("w:xAlign")
+                    if x_val is None and x_align in ("center", "right"):
+                        ref_x = 0.0 if h_anchor == "page" else ml
+                        ref_w = sect.pg_w if h_anchor == "page" else body_width
+                        fb.x = (
+                            ref_x + max(0.0, (ref_w - fb.w) / 2.0)
+                            if x_align == "center"
+                            else ref_x + max(0.0, ref_w - fb.w)
+                        )
+                fb.lines = p_layout.lines
+                fb.h = max(fb.h, p_layout.height)
+                pending_frames.append((cur_y, fp, fb))
+                if fb.wrap_mode == WrapMode.TOP_BOTTOM and (fp.get("vAnchor") or "text") == "text":
+                    cur_y += fb.h + fb.dist.bottom
+                continue
+
             for run in block.runs:
                 if isinstance(run, (PictureItem, ShapeItem)):
                     float_pr = getattr(run, "float_pr", None)
@@ -755,6 +809,10 @@ def layout_hf_story(
         actual_y = sect.hdr
 
     hf_floats: list[FloatBox] = []
+    for rel_y, fp, fb in pending_frames:
+        if (fp.get("vAnchor") or "text") == "text":
+            fb.y += actual_y + rel_y
+        hf_floats.append(fb)
 
     def _eval_hf_item(run: Any) -> Any:
         if not isinstance(run, ShapeItem):
