@@ -292,7 +292,7 @@ def test_split_panes_render_divider_both_panes_and_hit_test(qtbot) -> None:
     # Right pane starts at F1 (#EEFFEE)
     f1_rect = grid.cell_rect(0, 5)
     assert f1_rect.left() == grid.row_header_width + sp_c_w + bar_w
-    f1_px = img.pixelColor(f1_rect.center().x(), f1_rect.center().y())
+    f1_px = img.pixelColor(int(f1_rect.left()) + 3, int(f1_rect.top()) + 3)
     assert (f1_px.red(), f1_px.green(), f1_px.blue()) == (238, 255, 238)
 
     # Hit test distinguishes left pane, split bar, and right pane
