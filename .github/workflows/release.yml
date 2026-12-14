@@ -61,7 +61,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install nuitka zstandard dmgbuild "PySide6>=6.6,<6.11" .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, xlrd
+          python -m pip install nuitka zstandard dmgbuild "PySide6>=6.6,<6.11" .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, requests, xlrd
 
       - name: Build and Sign macOS Packages
         env:
@@ -115,7 +115,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install nuitka zstandard .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, xlrd
+          python -m pip install nuitka zstandard .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, requests, xlrd
 
       - name: Prepare appimagetool
         run: |
@@ -160,7 +160,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install nuitka zstandard .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, xlrd
+          python -m pip install nuitka zstandard .  # project dependencies: PySide6, lxml, msoffcrypto-tool, packaging, requests, xlrd
 
       - name: Build Windows Portable ZIP
         run: |
@@ -187,6 +187,63 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve Release Version & Tag
+        env:
+          RAW_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          TAG_NAME="${RAW_TAG}"
+          if [[ "${TAG_NAME}" =~ ^[vV][0-9] ]]; then
+            VERSION="${TAG_NAME:1}"
+          else
+            VERSION="${TAG_NAME}"
+          fi
+          IS_PRERELEASE="false"
+          if [[ "${TAG_NAME}" == test* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
+          echo "IS_PRERELEASE=${IS_PRERELEASE}" >> "$GITHUB_ENV"
+          echo "Resolved version=${VERSION}, tag=${TAG_NAME}, prerelease=${IS_PRERELEASE}"
+
+      - name: Extract Release Notes (with RUNNER_TEMP backup)
+        run: |
+          python3 - << 'PY_EOF'
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["VERSION"].strip()
+          tag_name = os.environ["TAG_NAME"].strip()
+          changelog_file = Path("CHANGELOG.md")
+          output_file = Path("dist/release_notes.md")
+          output_file.parent.mkdir(parents=True, exist_ok=True)
+
+          notes_content = ""
+          if changelog_file.exists():
+              text = changelog_file.read_text(encoding="utf-8")
+              pattern = rf"(?ms)^##\s*\[v?{re.escape(version)}\][^\n]*\n(.*?)(?=^##\s*\[|\Z)"
+              match = re.search(pattern, text)
+              if match:
+                  notes_content = match.group(1).strip()
+
+          if not notes_content:
+              notes_content = f"## Release {tag_name}\n\nAutomated cross-platform release build."
+
+          output_file.write_text(notes_content, encoding="utf-8")
+          runner_temp = os.environ.get("RUNNER_TEMP")
+          if runner_temp:
+              (Path(runner_temp) / "release_notes.md").write_text(notes_content, encoding="utf-8")
+          print(f"Extracted release notes ({len(notes_content)} bytes)")
+          PY_EOF
 
       - name: Download all build artifacts
         uses: actions/download-artifact@v4
@@ -198,12 +255,145 @@ jobs:
         run: |
           ls -la release_assets/
 
-      - name: Publish Release to GitHub
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release_assets/*
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-          target_commitish: ${{ github.sha }}
-          prerelease: ${{ startsWith(github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name, 'test') }}
-          generate_release_notes: true
-          name: Release ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+      - name: Generate unified latest.json and checksums.txt
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          INPUT_MACOS_TARGET: ${{ inputs.macos_target }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          PLATFORM_ARGS=()
+          FOUND_KEYS=()
+
+          # macOS DMG only (MAS .pkg intentionally excluded from latest.json)
+          for f in release_assets/*-macos-arm64.dmg; do
+            PLATFORM_ARGS+=(--platform "darwin-aarch64=$(basename "$f")")
+            FOUND_KEYS+=("darwin-aarch64")
+          done
+          for f in release_assets/*-macos-x86_64.dmg; do
+            PLATFORM_ARGS+=(--platform "darwin-x86_64=$(basename "$f")")
+            FOUND_KEYS+=("darwin-x86_64")
+          done
+          for f in release_assets/*-macos-universal.dmg; do
+            PLATFORM_ARGS+=(--platform "darwin-universal=$(basename "$f")")
+            FOUND_KEYS+=("darwin-universal")
+          done
+
+          # Linux AppImage
+          for f in release_assets/*-linux-x86_64.AppImage; do
+            PLATFORM_ARGS+=(--platform "linux-x86_64=$(basename "$f")")
+            FOUND_KEYS+=("linux-x86_64")
+          done
+          for f in release_assets/*-linux-aarch64.AppImage; do
+            PLATFORM_ARGS+=(--platform "linux-aarch64=$(basename "$f")")
+            FOUND_KEYS+=("linux-aarch64")
+          done
+
+          # Windows Portable ZIP
+          for f in release_assets/*-windows-x64.zip release_assets/*-windows-x86_64.zip; do
+            PLATFORM_ARGS+=(--platform "windows-x86_64=$(basename "$f")")
+            FOUND_KEYS+=("windows-x86_64")
+          done
+          for f in release_assets/*-windows-arm64.zip; do
+            PLATFORM_ARGS+=(--platform "windows-aarch64=$(basename "$f")")
+            FOUND_KEYS+=("windows-aarch64")
+          done
+
+          # Require all three primary update targets on full releases
+          if [[ "${EVENT_NAME}" == "push" || ( "${INPUT_PLATFORM}" == "all" && "${INPUT_MACOS_TARGET}" != "mas-pkg" ) ]]; then
+            for required in darwin-aarch64 linux-x86_64 windows-x86_64; do
+              if [[ ! " ${FOUND_KEYS[*]:-} " == *" ${required} "* ]]; then
+                echo "[-] Missing required auto-update artifact for ${required} in release_assets/." >&2
+                exit 1
+              fi
+            done
+          fi
+
+          if [[ ${#PLATFORM_ARGS[@]} -gt 0 ]]; then
+            python3 scripts/ci/generate_latest_json.py \
+              --version "${VERSION}" \
+              --tag "${TAG_NAME}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --artifacts-dir release_assets \
+              --notes-file dist/release_notes.md \
+              "${PLATFORM_ARGS[@]}" \
+              --output release_assets/latest.json \
+              --checksums-output release_assets/checksums.txt
+            cat release_assets/latest.json
+          else
+            echo "[INFO] No auto-update artifacts (.dmg/.AppImage/.zip) found (e.g. MAS PKG-only build); skipping latest.json."
+          fi
+
+      - name: Create or Update GitHub Release & Upload Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="dist/release_notes.md"
+          if [[ ! -f "${NOTES_FILE}" && -n "${RUNNER_TEMP:-}" && -f "${RUNNER_TEMP}/release_notes.md" ]]; then
+            mkdir -p dist
+            cp -f "${RUNNER_TEMP}/release_notes.md" "${NOTES_FILE}"
+          fi
+          if [[ ! -f "${NOTES_FILE}" ]]; then
+            mkdir -p dist
+            echo "## Release ${TAG_NAME}" > "${NOTES_FILE}"
+          fi
+
+          CREATE_ARGS=(
+            "${TAG_NAME}"
+            --target "${GITHUB_SHA}"
+            --title "Release ${TAG_NAME}"
+            --notes-file "${NOTES_FILE}"
+          )
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            CREATE_ARGS+=(--prerelease)
+          fi
+
+          if ! gh release view "${TAG_NAME}" &>/dev/null; then
+            CREATED=0
+            for attempt in {1..5}; do
+              echo "Release creation attempt ${attempt}/5..."
+              if gh release create "${CREATE_ARGS[@]}"; then
+                CREATED=1
+                break
+              fi
+              sleep 6
+            done
+            if [[ "${CREATED}" -eq 0 ]]; then
+              echo "[-] Failed to create GitHub Release after 5 attempts." >&2
+              exit 1
+            fi
+          else
+            gh release edit "${TAG_NAME}" --notes-file "${NOTES_FILE}" || true
+          fi
+
+          shopt -s nullglob
+          ASSETS=(
+            release_assets/*.dmg
+            release_assets/*.pkg
+            release_assets/*.AppImage
+            release_assets/*.zip
+            release_assets/checksums.txt
+            release_assets/latest.json
+          )
+          if [[ ${#ASSETS[@]} -eq 0 ]]; then
+            echo "[-] No release assets found in release_assets/." >&2
+            exit 1
+          fi
+
+          UPLOADED=0
+          for attempt in {1..5}; do
+            echo "Asset upload attempt ${attempt}/5..."
+            if gh release upload "${TAG_NAME}" "${ASSETS[@]}" --clobber; then
+              UPLOADED=1
+              echo "[OK] Uploaded ${#ASSETS[@]} release assets."
+              break
+            fi
+            sleep 6
+          done
+          if [[ "${UPLOADED}" -eq 0 ]]; then
+            echo "[-] Failed to upload release assets after 5 attempts." >&2
+            exit 1
+          fi

@@ -6,10 +6,10 @@
 from __future__ import annotations
 
 import threading
-from unittest.mock import patch
-from urllib.error import HTTPError
+from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from PySide6.QtWidgets import QMessageBox
 
 from atboffice.core import updater
@@ -98,24 +98,33 @@ def test_a_newer_release_than_the_skipped_one_prompts_again(qtbot, monkeypatch, 
     assert shown == ["dialog"]
 
 
-def test_no_releases_is_up_to_date_not_a_network_error(qapp):
+def test_no_releases_is_up_to_date_not_a_network_error(qapp, monkeypatch):
+    monkeypatch.setattr("atboffice.core.update_service.is_mas_build", lambda: False)
     worker = UpdateCheckWorker(current_version="0.4.0")
     done: list[tuple[bool, object]] = []
     failed: list[str] = []
     worker.check_completed.connect(lambda has, info: done.append((has, info)))
     worker.check_failed.connect(failed.append)
-    err = HTTPError(updater.DEFAULT_RELEASES_API, 404, "Not Found", {}, None)  # type: ignore[arg-type]
-    with patch("urllib.request.urlopen", side_effect=err):
+    fake_resp = MagicMock(status_code=404, reason="Not Found")
+    err = requests.HTTPError("404 Not Found", response=fake_resp)
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status.side_effect = err
+    with patch("atboffice.core.update_service.requests.get", return_value=mock_resp):
         worker.run()
     assert failed == []
     assert done == [(False, None)]
 
 
-def test_server_errors_are_still_reported(qapp):
+def test_server_errors_are_still_reported(qapp, monkeypatch):
+    monkeypatch.setattr("atboffice.core.update_service.is_mas_build", lambda: False)
     worker = UpdateCheckWorker(current_version="0.4.0")
     failed: list[str] = []
     worker.check_failed.connect(failed.append)
-    err = HTTPError(updater.DEFAULT_RELEASES_API, 500, "Server Error", {}, None)  # type: ignore[arg-type]
-    with patch("urllib.request.urlopen", side_effect=err):
+    fake_resp = MagicMock(status_code=500, reason="Server Error")
+    err = requests.HTTPError("500 Server Error", response=fake_resp)
+    mock_resp = MagicMock()
+    mock_resp.raise_for_status.side_effect = err
+    with patch("atboffice.core.update_service.requests.get", return_value=mock_resp):
         worker.run()
     assert len(failed) == 1
+    assert "500" in failed[0]
