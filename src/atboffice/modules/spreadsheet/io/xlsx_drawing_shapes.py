@@ -84,6 +84,23 @@ def _bool_attr(el: ET.Element | None, name: str) -> bool:
     return el is not None and el.get(name, "0") in ("1", "true")
 
 
+def _is_slicer_or_timeline_choice(branch: ET.Element) -> bool:
+    """True when an ``mc:Choice`` branch wraps an Excel Slicer or Timeline."""
+    for g in branch:
+        if local_name(g.tag) != "graphicFrame":
+            continue
+        graphic = child(g, "graphic")
+        gdata = child(graphic, "graphicData")
+        if gdata is not None:
+            uri = (gdata.get("uri") or "").lower()
+            if "slicer" in uri or "timeslicer" in uri:
+                return True
+            for inner in gdata:
+                if local_name(inner.tag) in ("slicer", "timeslicer"):
+                    return True
+    return False
+
+
 def first_shape_element(anchor_el: ET.Element) -> ET.Element | None:
     """Return the drawing content of an anchor, unwrapping ``mc:AlternateContent``."""
     for c in anchor_el:
@@ -91,9 +108,13 @@ def first_shape_element(anchor_el: ET.Element) -> ET.Element | None:
         if name in SHAPE_TAGS:
             return c
         if name == "AlternateContent":
+            choices = [b for b in c if local_name(b.tag) == "Choice"]
+            if any(_is_slicer_or_timeline_choice(b) for b in choices):
+                # Skip raw Excel 2007/2010 slicer/timeline compatibility textboxes.
+                return None
             # Prefer the Fallback branch: it uses only core DrawingML.
             branches = [b for b in c if local_name(b.tag) == "Fallback"]
-            branches += [b for b in c if local_name(b.tag) == "Choice"]
+            branches += choices
             for branch in branches:
                 for g in branch:
                     if local_name(g.tag) in SHAPE_TAGS:
@@ -234,6 +255,12 @@ def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
         lock_aspect=_bool_attr(pic_locks, "noChangeAspect"),
     )
     _apply_line(obj, child(el, "spPr"), None, ctx)
+    xf = element_xfrm(el)
+    if xf is not None:
+        obj.flip_h, obj.flip_v = xf.flip_h, xf.flip_v
+        obj.rotation = xf.rot / 60000.0
+        if xf.rot and (xf.cx > 0 or xf.cy > 0):
+            obj.xfrm_size = (xf.cx / EMU_PER_PX, xf.cy / EMU_PER_PX)
     return obj
 
 
@@ -272,15 +299,108 @@ def _apply_line(
         obj.tail_end_spec = dict(line.tail)
 
 
-def _parse_text(
-    sp_el: ET.Element, ctx: DrawingContext, default_color: str
-) -> tuple[str, int, str, str]:
+_ALGN_MAP = {
+    "l": "left",
+    "ctr": "center",
+    "r": "right",
+    "just": "left",
+    "dist": "center",
+}
+
+_ANCHOR_V_MAP = {
+    "t": "top",
+    "ctr": "center",
+    "b": "bottom",
+}
+
+
+def _pick_typeface(r_pr: ET.Element | None) -> str | None:
+    if r_pr is None:
+        return None
+    for tag in ("latin", "ea", "cs"):
+        el = child(r_pr, tag)
+        face = el.get("typeface") if el is not None else None
+        if face and not face.startswith("+"):
+            return face
+    return None
+
+
+@dataclass
+class _ParsedTextStyle:
+    text: str
+    font_size: int
+    font_family: str
+    text_color: str
+    bold: bool = False
+    italic: bool = False
+    align: str = "left"
+    valign: str = "top"
+    upright: bool = False
+    vert: str = "horz"
+    insets: tuple[int, int, int, int] | None = None
+
+
+def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _ParsedTextStyle:
     lines: list[str] = []
     font_sz, font_fam, txt_col = 11, "Calibri", default_color
+    bold = False
+    italic = False
+    align = "left"
+    align_set = False
+    valign = "top"
+    upright = False
+    vert = "horz"
+    insets: tuple[int, int, int, int] | None = None
+
     tx_body = child(sp_el, "txBody")
+    if tx_body is not None:
+        body_pr = child(tx_body, "bodyPr")
+        if body_pr is not None:
+            valign = _ANCHOR_V_MAP.get(body_pr.get("anchor", "t"), "top")
+            upright = _bool_attr(body_pr, "upright")
+            vert = body_pr.get("vert", "horz") or "horz"
+            if any(k in body_pr.attrib for k in ("lIns", "tIns", "rIns", "bIns")):
+                # Default DrawingML margins: 91440 EMU (9.6px) L/R, 45720 EMU (4.8px) T/B
+                def _ins(attr: str, default_emu: int) -> int:
+                    raw = body_pr.get(attr)
+                    if raw is None:
+                        return round(default_emu / EMU_PER_PX)
+                    try:
+                        return max(0, round(int(raw) / EMU_PER_PX))
+                    except ValueError:
+                        return round(default_emu / EMU_PER_PX)
+
+                insets = (
+                    _ins("lIns", 91440),
+                    _ins("tIns", 45720),
+                    _ins("rIns", 91440),
+                    _ins("bIns", 45720),
+                )
+
     for p_el in tx_body if tx_body is not None else []:
         if local_name(p_el.tag) != "p":
             continue
+        p_pr = child(p_el, "pPr")
+        if p_pr is not None and not align_set:
+            algn = p_pr.get("algn")
+            if algn in _ALGN_MAP:
+                align = _ALGN_MAP[algn]
+                align_set = True
+        def_r_pr = child(p_pr, "defRPr") if p_pr is not None else None
+        if def_r_pr is not None:
+            sz = _int_attr(def_r_pr, "sz")
+            if sz:
+                font_sz = max(6, sz // 100)
+            face = _pick_typeface(def_r_pr)
+            if face:
+                font_fam = face
+            if "b" in def_r_pr.attrib:
+                bold = _bool_attr(def_r_pr, "b")
+            if "i" in def_r_pr.attrib:
+                italic = _bool_attr(def_r_pr, "i")
+            res = first_color(child(def_r_pr, "solidFill"), ctx.theme)
+            if res is not None:
+                txt_col = res[0]
         parts: list[str] = []
         for r_el in p_el:
             if local_name(r_el.tag) not in ("r", "fld"):
@@ -290,10 +410,13 @@ def _parse_text(
                 sz = _int_attr(r_pr, "sz")
                 if sz:
                     font_sz = max(6, sz // 100)
-                latin = child(r_pr, "latin")
-                face = latin.get("typeface") if latin is not None else None
-                if face and not face.startswith("+"):
+                face = _pick_typeface(r_pr)
+                if face:
                     font_fam = face
+                if "b" in r_pr.attrib:
+                    bold = _bool_attr(r_pr, "b")
+                if "i" in r_pr.attrib:
+                    italic = _bool_attr(r_pr, "i")
                 res = first_color(child(r_pr, "solidFill"), ctx.theme)
                 if res is not None:
                     txt_col = res[0]
@@ -301,7 +424,20 @@ def _parse_text(
             if t_el is not None and t_el.text:
                 parts.append(t_el.text)
         lines.append("".join(parts))
-    return "\n".join(lines), font_sz, font_fam, txt_col
+
+    return _ParsedTextStyle(
+        text="\n".join(lines),
+        font_size=font_sz,
+        font_family=font_fam,
+        text_color=txt_col,
+        bold=bold,
+        italic=italic,
+        align=align,
+        valign=valign,
+        upright=upright,
+        vert=vert,
+        insets=insets,
+    )
 
 
 _KIND_BY_PRESET = {
@@ -356,16 +492,28 @@ def _parse_sp(
     if xf is not None:
         obj.flip_h, obj.flip_v = xf.flip_h, xf.flip_v
         obj.rotation = xf.rot / 60000.0
+        if xf.rot and (xf.cx > 0 or xf.cy > 0):
+            obj.xfrm_size = (xf.cx / EMU_PER_PX, xf.cy / EMU_PER_PX)
 
     font_ref = first_color(_style_ref(style, "fontRef")[1], ctx.theme)
-    text, font_sz, font_fam, txt_col = _parse_text(el, ctx, font_ref[0] if font_ref else "#000000")
-    obj.text, obj.font_size, obj.font_family, obj.text_color = text, font_sz, font_fam, txt_col
+    ts = _parse_text(el, ctx, font_ref[0] if font_ref else "#000000")
+    obj.text = ts.text
+    obj.font_size = ts.font_size
+    obj.font_family = ts.font_family
+    obj.text_color = ts.text_color
+    obj.text_bold = ts.bold
+    obj.text_italic = ts.italic
+    obj.text_align = ts.align
+    obj.text_valign = ts.valign
+    obj.text_upright = ts.upright
+    obj.text_vert = ts.vert
+    obj.text_insets = ts.insets
 
     is_tb = _bool_attr(c_nv_sp, "txBox")
     white = obj.fill_type == "solid" and obj.fill_color.upper() in ("#FFFFFF", "#FFF")
     if connector:
         obj.kind = "line"
-    elif is_tb or (geometry == "rect" and text and (white or obj.fill_type == "none")):
+    elif is_tb or (geometry == "rect" and obj.text and (white or obj.fill_type == "none")):
         obj.kind = "textbox"
     else:
         obj.kind = _KIND_BY_PRESET.get(geometry, "rect")
@@ -414,6 +562,14 @@ _SIGNATURE_ATTRS = (
     "flip_h",
     "flip_v",
     "rotation",
+    "text_bold",
+    "text_italic",
+    "text_align",
+    "text_valign",
+    "text_upright",
+    "text_vert",
+    "text_insets",
+    "xfrm_size",
     "z_index",
 )
 

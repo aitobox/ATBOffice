@@ -493,6 +493,80 @@ class GridOverlayPaintMixin:
         grad.setColorAt(1.0, bottom)
         painter.fillRect(rect, QBrush(grad))
 
+    def _draw_col_header_band(
+        self,
+        painter: QPainter,
+        c_start: int,
+        c_end: int,
+        psx: int,
+        clip: QRect,
+    ) -> None:
+        if clip.width() <= 0 or clip.height() <= 0:
+            return
+        painter.save()
+        painter.setClipRect(clip)
+        for c in range(c_start, c_end + 1):
+            cx = self.row_header_width + self.geometry_mapper.col_pos(c) - psx
+            cw = self.geometry_mapper.col_size(c)
+            if cw <= 0:
+                continue
+            is_sel = self.selection.is_col_selected(c)
+            self._fill_header_cell(
+                painter, QRect(cx, 0, cw, self.col_header_height), is_sel, vertical=True
+            )
+            painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
+            painter.drawLine(cx + cw, 0, cx + cw, self.col_header_height)
+            painter.drawLine(
+                cx,
+                self.col_header_height - 1,
+                cx + cw,
+                self.col_header_height - 1,
+            )
+            painter.setPen(self.COLOR_HDR_TEXT)
+            painter.drawText(
+                QRect(cx, 0, cw, self.col_header_height),
+                Qt.AlignmentFlag.AlignCenter,
+                col_name(c),
+            )
+        painter.restore()
+
+    def _draw_row_header_band(
+        self,
+        painter: QPainter,
+        r_start: int,
+        r_end: int,
+        psy: int,
+        clip: QRect,
+    ) -> None:
+        if clip.width() <= 0 or clip.height() <= 0:
+            return
+        painter.save()
+        painter.setClipRect(clip)
+        for r in range(r_start, r_end + 1):
+            ry = self.col_header_height + self.geometry_mapper.row_pos(r) - psy
+            rh = self.geometry_mapper.row_size(r)
+            if rh <= 0:
+                continue
+            is_sel = self.selection.is_row_selected(r)
+            self._fill_header_cell(
+                painter, QRect(0, ry, self.row_header_width, rh), is_sel, vertical=False
+            )
+            painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
+            painter.drawLine(0, ry + rh, self.row_header_width, ry + rh)
+            painter.drawLine(
+                self.row_header_width - 1,
+                ry,
+                self.row_header_width - 1,
+                ry + rh,
+            )
+            painter.setPen(self.COLOR_HDR_TEXT)
+            painter.drawText(
+                QRect(0, ry, self.row_header_width, rh),
+                Qt.AlignmentFlag.AlignCenter,
+                str(r + 1),
+            )
+        painter.restore()
+
     def _paint_headers(
         self,
         painter: QPainter,
@@ -510,6 +584,7 @@ class GridOverlayPaintMixin:
         fz_c = self.freeze_cols
         fz_r_h = self.geometry_mapper.row_pos(fz_r) if fz_r > 0 else 0
         fz_c_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
+        sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy = self._split_pane_geometry()
 
         painter.setFont(self._header_font())
         # A. Top-Left Corner Box
@@ -532,166 +607,114 @@ class GridOverlayPaintMixin:
         painter.drawPolygon(corner_poly)
 
         # B. Column Headers (A, B, C...)
-        # B1. Scrollable Column Headers (clipped to right of frozen cols)
-        painter.save()
-        painter.setClipRect(
-            QRect(
-                self.row_header_width + fz_c_w,
-                0,
-                max(0, vw - self.row_header_width - fz_c_w),
-                self.col_header_height,
+        if sp_c_w > 0:
+            tl_c1 = self.geometry_mapper.find_col_at(tl_sx)
+            tl_c2 = max(tl_c1, self.geometry_mapper.find_col_at(tl_sx + sp_c_w))
+            self._draw_col_header_band(
+                painter,
+                tl_c1,
+                tl_c2,
+                tl_sx,
+                QRect(self.row_header_width, 0, sp_c_w, self.col_header_height),
             )
-        )
-        for c in range(start_col, end_col + 1):
-            if fz_c > 0 and c < fz_c:
-                continue
-            cx = self.row_header_width + self.geometry_mapper.col_pos(c) - scroll_x
-            cw = self.geometry_mapper.col_size(c)
-            if cw <= 0:
-                continue
-
-            is_sel = self.selection.is_col_selected(c)
-            self._fill_header_cell(
-                painter, QRect(cx, 0, cw, self.col_header_height), is_sel, vertical=True
-            )
-
-            painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
-            painter.drawLine(cx + cw, 0, cx + cw, self.col_header_height)
-            painter.drawLine(
-                cx,
-                self.col_header_height - 1,
-                cx + cw,
-                self.col_header_height - 1,
-            )
-
-            # Header text
-            painter.setPen(self.COLOR_HDR_TEXT)
-            painter.drawText(
-                QRect(cx, 0, cw, self.col_header_height),
-                Qt.AlignmentFlag.AlignCenter,
-                col_name(c),
-            )
-        painter.restore()
-
-        # B2. Frozen Column Headers (pinned)
-        if fz_c > 0:
-            painter.save()
-            painter.setClipRect(
+            main_c1 = self.geometry_mapper.find_col_at(scroll_x)
+            right_w = max(0, vw - self.row_header_width - sp_c_w - bar_w)
+            main_c2 = max(main_c1, self.geometry_mapper.find_col_at(scroll_x + right_w))
+            self._draw_col_header_band(
+                painter,
+                main_c1,
+                main_c2,
+                scroll_x - (sp_c_w + bar_w),
                 QRect(
-                    self.row_header_width,
+                    self.row_header_width + sp_c_w + bar_w,
                     0,
-                    fz_c_w,
+                    right_w,
                     self.col_header_height,
-                )
+                ),
             )
-            for c in range(0, fz_c):
-                cx = self.row_header_width + self.geometry_mapper.col_pos(c)
-                cw = self.geometry_mapper.col_size(c)
-                if cw <= 0:
-                    continue
-
-                is_sel = self.selection.is_col_selected(c)
-                self._fill_header_cell(
-                    painter, QRect(cx, 0, cw, self.col_header_height), is_sel, vertical=True
-                )
-
-                painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
-                painter.drawLine(cx + cw, 0, cx + cw, self.col_header_height)
-                painter.drawLine(
-                    cx,
-                    self.col_header_height - 1,
-                    cx + cw,
-                    self.col_header_height - 1,
-                )
-
-                painter.setPen(self.COLOR_HDR_TEXT)
-                painter.drawText(
-                    QRect(cx, 0, cw, self.col_header_height),
-                    Qt.AlignmentFlag.AlignCenter,
-                    col_name(c),
-                )
+            bar_x = self.row_header_width + sp_c_w
+            painter.save()
+            painter.fillRect(QRect(bar_x, 0, bar_w, self.col_header_height), QColor("#DCE1EE"))
+            painter.setPen(QPen(QColor("#808080"), 1))
+            painter.drawLine(bar_x, 0, bar_x, self.col_header_height)
+            painter.drawLine(bar_x + bar_w - 1, 0, bar_x + bar_w - 1, self.col_header_height)
             painter.restore()
+        else:
+            self._draw_col_header_band(
+                painter,
+                max(fz_c, start_col),
+                max(fz_c, end_col),
+                scroll_x,
+                QRect(
+                    self.row_header_width + fz_c_w,
+                    0,
+                    max(0, vw - self.row_header_width - fz_c_w),
+                    self.col_header_height,
+                ),
+            )
+            if fz_c > 0:
+                self._draw_col_header_band(
+                    painter,
+                    0,
+                    fz_c - 1,
+                    0,
+                    QRect(self.row_header_width, 0, fz_c_w, self.col_header_height),
+                )
 
         # C. Row Headers (1, 2, 3...)
-        # C1. Scrollable Row Headers (clipped to below frozen rows)
-        painter.save()
-        painter.setClipRect(
-            QRect(
-                0,
-                self.col_header_height + fz_r_h,
-                self.row_header_width,
-                max(0, vh - self.col_header_height - fz_r_h),
+        if sp_r_h > 0:
+            tl_r1 = self.geometry_mapper.find_row_at(tl_sy)
+            tl_r2 = max(tl_r1, self.geometry_mapper.find_row_at(tl_sy + sp_r_h))
+            self._draw_row_header_band(
+                painter,
+                tl_r1,
+                tl_r2,
+                tl_sy,
+                QRect(0, self.col_header_height, self.row_header_width, sp_r_h),
             )
-        )
-        for r in range(start_row, end_row + 1):
-            if fz_r > 0 and r < fz_r:
-                continue
-            ry = self.col_header_height + self.geometry_mapper.row_pos(r) - scroll_y
-            rh = self.geometry_mapper.row_size(r)
-            if rh <= 0:
-                continue
-
-            is_sel = self.selection.is_row_selected(r)
-            self._fill_header_cell(
-                painter, QRect(0, ry, self.row_header_width, rh), is_sel, vertical=False
-            )
-
-            painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
-            painter.drawLine(0, ry + rh, self.row_header_width, ry + rh)
-            painter.drawLine(
-                self.row_header_width - 1,
-                ry,
-                self.row_header_width - 1,
-                ry + rh,
-            )
-
-            # Header text (1-based row number)
-            painter.setPen(self.COLOR_HDR_TEXT)
-            painter.drawText(
-                QRect(0, ry, self.row_header_width, rh),
-                Qt.AlignmentFlag.AlignCenter,
-                str(r + 1),
-            )
-        painter.restore()
-
-        # C2. Frozen Row Headers (pinned)
-        if fz_r > 0:
-            painter.save()
-            painter.setClipRect(
+            main_r1 = self.geometry_mapper.find_row_at(scroll_y)
+            bot_h = max(0, vh - self.col_header_height - sp_r_h - bar_h)
+            main_r2 = max(main_r1, self.geometry_mapper.find_row_at(scroll_y + bot_h))
+            self._draw_row_header_band(
+                painter,
+                main_r1,
+                main_r2,
+                scroll_y - (sp_r_h + bar_h),
                 QRect(
                     0,
-                    self.col_header_height,
+                    self.col_header_height + sp_r_h + bar_h,
                     self.row_header_width,
-                    fz_r_h,
-                )
+                    bot_h,
+                ),
             )
-            for r in range(0, fz_r):
-                ry = self.col_header_height + self.geometry_mapper.row_pos(r)
-                rh = self.geometry_mapper.row_size(r)
-                if rh <= 0:
-                    continue
-
-                is_sel = self.selection.is_row_selected(r)
-                self._fill_header_cell(
-                    painter, QRect(0, ry, self.row_header_width, rh), is_sel, vertical=False
-                )
-
-                painter.setPen(QPen(self.COLOR_HDR_BORDER, 1))
-                painter.drawLine(0, ry + rh, self.row_header_width, ry + rh)
-                painter.drawLine(
-                    self.row_header_width - 1,
-                    ry,
-                    self.row_header_width - 1,
-                    ry + rh,
-                )
-
-                painter.setPen(self.COLOR_HDR_TEXT)
-                painter.drawText(
-                    QRect(0, ry, self.row_header_width, rh),
-                    Qt.AlignmentFlag.AlignCenter,
-                    str(r + 1),
-                )
+            bar_y = self.col_header_height + sp_r_h
+            painter.save()
+            painter.fillRect(QRect(0, bar_y, self.row_header_width, bar_h), QColor("#DCE1EE"))
+            painter.setPen(QPen(QColor("#808080"), 1))
+            painter.drawLine(0, bar_y, self.row_header_width, bar_y)
+            painter.drawLine(0, bar_y + bar_h - 1, self.row_header_width, bar_y + bar_h - 1)
             painter.restore()
+        else:
+            self._draw_row_header_band(
+                painter,
+                max(fz_r, start_row),
+                max(fz_r, end_row),
+                scroll_y,
+                QRect(
+                    0,
+                    self.col_header_height + fz_r_h,
+                    self.row_header_width,
+                    max(0, vh - self.col_header_height - fz_r_h),
+                ),
+            )
+            if fz_r > 0:
+                self._draw_row_header_band(
+                    painter,
+                    0,
+                    fz_r - 1,
+                    0,
+                    QRect(0, self.col_header_height, self.row_header_width, fz_r_h),
+                )
 
         # D. Freeze Dividers across headers
         if fz_c > 0:

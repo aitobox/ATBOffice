@@ -185,6 +185,18 @@ class GridViewport(
         self._view_state_applied: weakref.WeakSet[SheetDataModel] = weakref.WeakSet()
         # (sheet, active cell) to scroll into view at the next paint (see _apply_sheet_view_state)
         self._reveal_on_paint: tuple[Any, tuple[int, int]] | None = None
+        self._initial_active_reveal: tuple[Any, tuple[int, int]] | None = None
+        self._merge_row_cache: (
+            tuple[
+                int,
+                int,
+                Any,
+                Any,
+                dict[int, list[tuple[int, int]]],
+                list[tuple[int, int, int, int]],
+            ]
+            | None
+        ) = None
         self._hover_comment_cell: tuple[int, int] | None = None
         self.last_status_message: str = ""
         self._updating_scrollbars: bool = False
@@ -203,6 +215,7 @@ class GridViewport(
         self.horizontalScrollBar().valueChanged.connect(self._on_scroll)
         self.verticalScrollBar().valueChanged.connect(self._on_scroll)
 
+        self._ensure_zero_height_content_rows()
         self._update_scrollbars()
         self._apply_sheet_view_state()
         self.retranslate_ui()
@@ -449,6 +462,42 @@ class GridViewport(
         self._drag_snapshot = None
         self._dv_dropdown_rect = None
 
+    def _ensure_zero_height_content_rows(self) -> None:
+        """Give styled/used non-hidden rows visible height on zeroHeight sheets."""
+        model = self.model
+        geo = self.geometry_mapper
+        if not getattr(geo, "zero_height", False) or geo.default_row_height > 0:
+            return
+        from atboffice.modules.spreadsheet.models.excel_units import font_row_pt
+
+        def_fam = getattr(model, "default_font_family", "Arial")
+        def_sz = getattr(model, "default_font_size", 10)
+        fallback_h = max(19, int(round(font_row_pt(def_fam, def_sz) / 0.75)))
+        rows: set[int] = set()
+        for r, _c in getattr(model, "cells", None) or ():
+            rows.add(r)
+        for r in getattr(model, "row_fills", None) or ():
+            rows.add(r)
+        for r in getattr(model, "row_styles", None) or ():
+            rows.add(r)
+        for m in getattr(model, "merges", None) or ():
+            r1, _c1, r2, _c2 = self._normalize_merge(m)
+            rows.update(range(r1, r2 + 1))
+        for d in list(getattr(model, "drawings", None) or ()) + list(
+            getattr(model, "form_controls", None) or ()
+        ):
+            fp = getattr(d, "from_point", None)
+            tp = getattr(d, "to_point", None)
+            if fp is not None:
+                r1 = int(getattr(fp, "row", 0))
+                r2 = int(getattr(tp, "row", r1)) if tp is not None else r1
+                rows.update(range(min(r1, r2), max(r1, r2) + 1))
+        hidden = geo.hidden_rows
+        custom = geo.custom_row_heights
+        for r in rows:
+            if 0 <= r < geo.max_rows and r not in hidden and r not in custom:
+                geo.set_row_height(r, fallback_h)
+
     def set_model_and_selection(self, model: SheetDataModel, selection: SelectionModel) -> None:
         """Switch active SheetDataModel and SelectionModel."""
         self.cancel_drag(why="api")
@@ -456,10 +505,13 @@ class GridViewport(
         self._reset_transient_state()
         # Hover state refers to the previous sheet's cells; never carry it over.
         self._hover_comment_cell = None
+        self._merge_row_cache = None
+        self._initial_active_reveal = None
         QToolTip.hideText()
         self.model = model
         self.selection = selection
         self.geometry_mapper = model.geometry
+        self._ensure_zero_height_content_rows()
         self.update_header_dimensions()
         self._apply_sheet_view_state()
         self._update_scrollbars()
@@ -521,6 +573,52 @@ class GridViewport(
         vs = getattr(self.model, "view_state", None)
         return vs.show_grid_lines if vs is not None else True
 
+    SPLIT_BAR_SIZE: Final[int] = 6
+
+    def split_pane_info(self) -> dict[str, Any] | None:
+        """Return saved non-frozen split-pane metadata when active in normal view."""
+        if self.freeze_rows > 0 or self.freeze_cols > 0 or self._view_mode != "normal":
+            return None
+        extra = getattr(self.model, "extra", None)
+        sp = extra.get("split_pane") if isinstance(extra, dict) else None
+        if not isinstance(sp, dict):
+            return None
+        xs = float(sp.get("x_split", 0) or 0)
+        ys = float(sp.get("y_split", 0) or 0)
+        if xs <= 0 and ys <= 0:
+            return None
+        return sp
+
+    def _split_pane_geometry(self) -> tuple[int, int, int, int, int, int]:
+        """Return ``(sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy)`` in grid pixels."""
+        sp = self.split_pane_info()
+        if sp is None:
+            return (0, 0, 0, 0, 0, 0)
+        vw, vh = self._view_size()
+        xs = float(sp.get("x_split", 0) or 0)
+        ys = float(sp.get("y_split", 0) or 0)
+        sp_c_w = max(0, round(xs / 15.0) - self.row_header_width) if xs > 0 else 0
+        sp_r_h = max(0, round(ys / 15.0) - self.col_header_height) if ys > 0 else 0
+        max_w = max(0, vw - self.row_header_width - self.SPLIT_BAR_SIZE - 16)
+        max_h = max(0, vh - self.col_header_height - self.SPLIT_BAR_SIZE - 16)
+        sp_c_w = min(sp_c_w, max_w) if sp_c_w > 0 else 0
+        sp_r_h = min(sp_r_h, max_h) if sp_r_h > 0 else 0
+        bar_w = self.SPLIT_BAR_SIZE if sp_c_w > 0 else 0
+        bar_h = self.SPLIT_BAR_SIZE if sp_r_h > 0 else 0
+
+        vs = getattr(self.model, "view_state", None)
+        tl_rc = vs.top_left_rc() if vs is not None else None
+        tl_sx = self.geometry_mapper.col_pos(tl_rc[1]) if tl_rc else 0
+        tl_sy = self.geometry_mapper.row_pos(tl_rc[0]) if tl_rc else 0
+        return (sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy)
+
+    def _sync_object_layer_offset(self) -> None:
+        if self.object_layer is not None and hasattr(self.object_layer, "set_scroll_offset"):
+            self.object_layer.set_scroll_offset(
+                self.horizontalScrollBar().value(),
+                self.verticalScrollBar().value(),
+            )
+
     def _apply_sheet_view_state(self) -> None:
         """Apply the sheet's saved zoom; on first display also its view mode and scroll origin."""
         model = self.model
@@ -543,6 +641,38 @@ class GridViewport(
             vs.view, "normal"
         )
         self.set_view_mode(mode, prompt_welcome=False)
+
+        sp = self.split_pane_info()
+        if sp is not None:
+            from atboffice.modules.spreadsheet.calc.references import parse_cell
+
+            tl_rc = vs.top_left_rc()
+            sp_tl_raw = sp.get("top_left_cell")
+            sp_tl_parsed = parse_cell(sp_tl_raw) if isinstance(sp_tl_raw, str) else None
+            sp_tl_rc = (sp_tl_parsed["r"], sp_tl_parsed["c"]) if sp_tl_parsed else None
+            target_x = (
+                self.geometry_mapper.col_pos(sp_tl_rc[1])
+                if (float(sp.get("x_split", 0) or 0) > 0 and sp_tl_rc is not None)
+                else (self.geometry_mapper.col_pos(tl_rc[1]) if tl_rc else 0)
+            )
+            target_y = (
+                self.geometry_mapper.row_pos(sp_tl_rc[0])
+                if (float(sp.get("y_split", 0) or 0) > 0 and sp_tl_rc is not None)
+                else (self.geometry_mapper.row_pos(tl_rc[0]) if tl_rc else 0)
+            )
+            view_w, view_h = self._view_size()
+            vw = max(1, view_w - self.row_header_width)
+            vh = max(1, view_h - self.col_header_height)
+            self._update_scrollbars(min_bottom=target_y + vh, min_right=target_x + vw)
+            self._updating_scrollbars = True
+            try:
+                self.verticalScrollBar().setValue(target_y)
+                self.horizontalScrollBar().setValue(target_x)
+            finally:
+                self._updating_scrollbars = False
+            self._sync_object_layer_offset()
+            return
+
         top_left = vs.top_left_rc()
         if top_left is None:
             # Without a saved scroll origin Excel opens with the active cell in view
@@ -551,6 +681,7 @@ class GridViewport(
             active = vs.active_cell_rc()
             if active is not None and active != (0, 0) and mode != "page_layout":
                 self._reveal_on_paint = (weakref.ref(model), active)
+                self._initial_active_reveal = self._reveal_on_paint
             return
         r, c = top_left
         fz_r, fz_c = self.freeze_rows, self.freeze_cols
@@ -570,6 +701,7 @@ class GridViewport(
                 self.horizontalScrollBar().setValue(target_x)
         finally:
             self._updating_scrollbars = False
+        self._sync_object_layer_offset()
 
     def retranslate_ui(self) -> None:
         """Update localized UI text and trigger repaint."""
@@ -579,7 +711,9 @@ class GridViewport(
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
         if not getattr(self, "_updating_scrollbars", False):
+            self._initial_active_reveal = None
             self._update_scrollbars()
+        self._sync_object_layer_offset()
         self.viewport().update()
         gutter = getattr(self, "outline_gutter", None)
         if gutter is not None:
@@ -591,6 +725,10 @@ class GridViewport(
         if gutter is not None:
             gutter.relayout()
         self._update_scrollbars()
+        if self._initial_active_reveal is not None and (
+            self.verticalScrollBar().value() == 0 or self.horizontalScrollBar().value() == 0
+        ):
+            self._reveal_on_paint = self._initial_active_reveal
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
 
@@ -690,6 +828,29 @@ class GridViewport(
         fz_c = self.freeze_cols
         fz_r_h = self.geometry_mapper.row_pos(fz_r) if fz_r > 0 else 0
         fz_c_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
+        sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy = self._split_pane_geometry()
+
+        def _map_x(x_rel: int) -> tuple[int, bool]:
+            if fz_c > 0 and x_rel < fz_c_w:
+                return x_rel, True
+            if sp_c_w > 0:
+                if x_rel < sp_c_w:
+                    return tl_sx + x_rel, True
+                if x_rel < sp_c_w + bar_w:
+                    return -1, False
+                return scroll_x + (x_rel - sp_c_w - bar_w), True
+            return scroll_x + x_rel, True
+
+        def _map_y(y_rel: int) -> tuple[int, bool]:
+            if fz_r > 0 and y_rel < fz_r_h:
+                return y_rel, True
+            if sp_r_h > 0:
+                if y_rel < sp_r_h:
+                    return tl_sy + y_rel, True
+                if y_rel < sp_r_h + bar_h:
+                    return -1, False
+                return scroll_y + (y_rel - sp_r_h - bar_h), True
+            return scroll_y + y_rel, True
 
         # 1. Corner box
         if x < self.row_header_width and y < self.col_header_height:
@@ -698,10 +859,9 @@ class GridViewport(
         # 2. Column Header area
         if y < self.col_header_height:
             x_rel = x - self.row_header_width
-            if fz_c > 0 and x_rel < fz_c_w:
-                sheet_x = x_rel
-            else:
-                sheet_x = scroll_x + x_rel
+            sheet_x, ok_x = _map_x(x_rel)
+            if not ok_x:
+                return HitResult(HitZone.NONE)
             col = self.geometry_mapper.find_col_at(sheet_x)
             col_end = self.geometry_mapper.col_pos(col) + self.geometry_mapper.col_size(col)
             # Check resize boundary (+/- 3px)
@@ -714,10 +874,9 @@ class GridViewport(
         # 3. Row Header area
         if x < self.row_header_width:
             y_rel = y - self.col_header_height
-            if fz_r > 0 and y_rel < fz_r_h:
-                sheet_y = y_rel
-            else:
-                sheet_y = scroll_y + y_rel
+            sheet_y, ok_y = _map_y(y_rel)
+            if not ok_y:
+                return HitResult(HitZone.NONE)
             row = self.geometry_mapper.find_row_at(sheet_y)
             row_end = self.geometry_mapper.row_pos(row) + self.geometry_mapper.row_size(row)
             if abs(sheet_y - row_end) <= tol2:
@@ -802,15 +961,10 @@ class GridViewport(
         # 5. Cell area
         x_rel = x - self.row_header_width
         y_rel = y - self.col_header_height
-        if fz_c > 0 and x_rel < fz_c_w:
-            sheet_x = x_rel
-        else:
-            sheet_x = scroll_x + x_rel
-
-        if fz_r > 0 and y_rel < fz_r_h:
-            sheet_y = y_rel
-        else:
-            sheet_y = scroll_y + y_rel
+        sheet_x, ok_x = _map_x(x_rel)
+        sheet_y, ok_y = _map_y(y_rel)
+        if not ok_x or not ok_y:
+            return HitResult(HitZone.NONE)
 
         row = self.geometry_mapper.find_row_at(sheet_y)
         col = self.geometry_mapper.find_col_at(sheet_x)
@@ -847,8 +1001,31 @@ class GridViewport(
 
     def _is_merged_cell(self, r: int, c: int) -> bool:
         """Return True if (r, c) lies inside any merged region on the sheet."""
-        for m in getattr(self.model, "merges", []):
-            r1, c1, r2, c2 = self._normalize_merge(m)
+        merges = getattr(self.model, "merges", None)
+        if not merges:
+            return False
+        cache = getattr(self, "_merge_row_cache", None)
+        sig = (id(merges), len(merges), merges[0], merges[-1])
+        if cache is None or cache[:4] != sig:
+            row_map: dict[int, list[tuple[int, int]]] = {}
+            large: list[tuple[int, int, int, int]] = []
+            for m in merges:
+                r1, c1, r2, c2 = self._normalize_merge(m)
+                if r2 - r1 > 2048:
+                    large.append((r1, c1, r2, c2))
+                else:
+                    span = (c1, c2)
+                    for rr in range(r1, r2 + 1):
+                        row_map.setdefault(rr, []).append(span)
+            cache = (*sig, row_map, large)
+            self._merge_row_cache = cache
+        row_map = cache[4]
+        spans = row_map.get(r)
+        if spans:
+            for c1, c2 in spans:
+                if c1 <= c <= c2:
+                    return True
+        for r1, c1, r2, c2 in cache[5]:
             if r1 <= r <= r2 and c1 <= c <= c2:
                 return True
         return False
@@ -1057,18 +1234,36 @@ class GridViewport(
         finally:
             self._updating_scrollbars = False
         self._update_scrollbars()
+        self._sync_object_layer_offset()
 
     def cell_rect(self, r: int, c: int) -> QRect:
         """Return the visible QRect coordinates for cell (r, c) within the viewport."""
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
+        sp = self.split_pane_info()
+        sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy = self._split_pane_geometry()
+
         if self.freeze_cols > 0 and c < self.freeze_cols:
             x = self.row_header_width + self.geometry_mapper.col_pos(c)
+        elif sp is not None and sp_c_w > 0:
+            active_pane = sp.get("active_pane")
+            c_pos = self.geometry_mapper.col_pos(c)
+            if active_pane in ("topLeft", "bottomLeft") and tl_sx <= c_pos < tl_sx + sp_c_w:
+                x = self.row_header_width + c_pos - tl_sx
+            else:
+                x = self.row_header_width + sp_c_w + bar_w + c_pos - scroll_x
         else:
             x = self.row_header_width + self.geometry_mapper.col_pos(c) - scroll_x
 
         if self.freeze_rows > 0 and r < self.freeze_rows:
             y = self.col_header_height + self.geometry_mapper.row_pos(r)
+        elif sp is not None and sp_r_h > 0:
+            active_pane = sp.get("active_pane")
+            r_pos = self.geometry_mapper.row_pos(r)
+            if active_pane in ("topLeft", "topRight") and tl_sy <= r_pos < tl_sy + sp_r_h:
+                y = self.col_header_height + r_pos - tl_sy
+            else:
+                y = self.col_header_height + sp_r_h + bar_h + r_pos - scroll_y
         else:
             y = self.col_header_height + self.geometry_mapper.row_pos(r) - scroll_y
 
@@ -1173,6 +1368,7 @@ class GridViewport(
         return table.get(key)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        self._initial_active_reveal = None
         key = event.key()
         modifiers = event.modifiers()
         r, c = self.selection.active_cell

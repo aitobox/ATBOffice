@@ -168,6 +168,12 @@ class FloatingObject:
     text_bold: bool = False
     text_italic: bool = False
     text_align: str = "left"
+    text_valign: str = "top"
+    text_upright: bool = False
+    text_vert: str = "horz"
+    text_insets: tuple[int, int, int, int] | None = None
+    # Pre-rotation xfrm extent in pixels when twoCellAnchor stores the post-rotation AABB
+    xfrm_size: tuple[float, float] | None = None
     # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
     checked: int = 0
     # Group shapes: children are laid out in fractions of the parent frame.
@@ -259,6 +265,16 @@ class FloatingObject:
             d["text_italic"] = True
         if self.text_align != "left":
             d["text_align"] = self.text_align
+        if self.text_valign != "top":
+            d["text_valign"] = self.text_valign
+        if self.text_upright:
+            d["text_upright"] = True
+        if self.text_vert and self.text_vert != "horz":
+            d["text_vert"] = self.text_vert
+        if self.text_insets is not None:
+            d["text_insets"] = list(self.text_insets)
+        if self.xfrm_size is not None:
+            d["xfrm_size"] = list(self.xfrm_size)
         if self.children:
             d["children"] = [c.to_dict() for c in self.children]
         if self.group_frac is not None:
@@ -333,6 +349,19 @@ class FloatingObject:
             text_bold=bool(data.get("text_bold", False)),
             text_italic=bool(data.get("text_italic", False)),
             text_align=str(data.get("text_align", "left")),
+            text_valign=str(data.get("text_valign", "top")),
+            text_upright=bool(data.get("text_upright", False)),
+            text_vert=str(data.get("text_vert", "horz") or "horz"),
+            text_insets=(
+                tuple(int(v) for v in data["text_insets"])  # type: ignore[arg-type]
+                if data.get("text_insets")
+                else None
+            ),
+            xfrm_size=(
+                tuple(float(v) for v in data["xfrm_size"])  # type: ignore[arg-type]
+                if data.get("xfrm_size")
+                else None
+            ),
             flip_v=bool(data.get("flip_v", False)),
             lock_aspect=bool(data.get("lock_aspect", False)),
             children=[cls.from_dict(c) for c in data.get("children") or []],
@@ -877,6 +906,40 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             self.object_modified.emit(target)
         return True
 
+    @staticmethod
+    def _pre_rotation_rect(obj: FloatingObject, rect: QRect) -> QRect:
+        """Recover pre-rotation frame when a twoCellAnchor stores the post-rotation AABB."""
+        if not obj.rotation or obj.anchor_type != AnchorType.TWO_CELL or obj.xfrm_size is None:
+            return rect
+        pw, ph = obj.xfrm_size
+        if pw <= 0 and ph <= 0:
+            return rect
+        rad = math.radians(obj.rotation)
+        cos_a = abs(math.cos(rad))
+        sin_a = abs(math.sin(rad))
+        exp_w = pw * cos_a + ph * sin_a
+        exp_h = pw * sin_a + ph * cos_a
+        if exp_w <= 0 or exp_h <= 0:
+            return rect
+        if pw <= 0:
+            w_pre = 0
+            h_pre = max(1, round(rect.width() / sin_a if sin_a >= cos_a else rect.height() / cos_a))
+        elif ph <= 0:
+            h_pre = 0
+            w_pre = max(1, round(rect.height() / sin_a if sin_a >= cos_a else rect.width() / cos_a))
+        elif cos_a < 1e-3:
+            w_pre = max(1, rect.height())
+            h_pre = max(1, rect.width())
+        elif sin_a < 1e-3:
+            w_pre = max(1, rect.width())
+            h_pre = max(1, rect.height())
+        else:
+            scale = min(rect.width() / exp_w, rect.height() / exp_h)
+            w_pre = max(1, round(pw * scale))
+            h_pre = max(1, round(ph * scale))
+        c = QRectF(rect).center()
+        return QRect(round(c.x() - w_pre / 2.0), round(c.y() - h_pre / 2.0), w_pre, h_pre)
+
     # Painting
     @guard_qt_event("spreadsheet_object_layer", "paint")
     def paintEvent(self, event: Any) -> None:
@@ -892,16 +955,25 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             for obj in self.objects:
                 rect = self.get_object_rect(obj)
                 # Only draw if intersects visible widget region
-                if not rect.intersects(visible):
+                margin = max(rect.width(), rect.height()) if obj.rotation else 0
+                if not rect.adjusted(-margin, -margin, margin, margin).intersects(visible):
                     continue
                 if obj.rotation:
+                    paint_rect = self._pre_rotation_rect(obj, rect)
                     painter.save()
                     c = QRectF(rect).center()
                     painter.translate(c)
                     painter.rotate(obj.rotation)
                     painter.translate(-c)
-                    self._paint_object(painter, obj, rect)
+                    self._paint_object(
+                        painter,
+                        obj,
+                        paint_rect,
+                        draw_text=not obj.text_upright,
+                    )
                     painter.restore()
+                    if obj.text_upright and obj.text:
+                        self._paint_object_text(painter, obj, rect)
                 else:
                     self._paint_object(painter, obj, rect)
 
@@ -921,11 +993,30 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         finally:
             painter.end()
 
-    def _paint_object(self, painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
+    def _paint_object(
+        self,
+        painter: QPainter,
+        obj: FloatingObject,
+        rect: QRect,
+        *,
+        draw_text: bool = True,
+    ) -> None:
         """Render a single floating object on canvas."""
         if obj.kind == "group":
             for sub in sorted(obj.children, key=lambda o: o.z_index):
-                self._paint_object(painter, sub, child_rect(rect, sub.group_frac))
+                sub_rect = child_rect(rect, sub.group_frac)
+                if sub.rotation:
+                    painter.save()
+                    c = QRectF(sub_rect).center()
+                    painter.translate(c)
+                    painter.rotate(sub.rotation)
+                    painter.translate(-c)
+                    self._paint_object(painter, sub, sub_rect, draw_text=not sub.text_upright)
+                    painter.restore()
+                    if sub.text_upright and sub.text:
+                        self._paint_object_text(painter, sub, sub_rect)
+                else:
+                    self._paint_object(painter, sub, sub_rect)
             return
 
         line_col = QColor(obj.line_color)
@@ -984,7 +1075,14 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 )
 
         # Draw textbox or shape text
-        if obj.text:
+        if draw_text and obj.text:
+            self._paint_object_text(painter, obj, rect)
+
+    @staticmethod
+    def _paint_object_text(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
+        """Draw shape/textbox text with alignment, vertical anchor, insets, and vert mode."""
+        painter.save()
+        try:
             text_col = QColor(obj.text_color)
             painter.setPen(QPen(text_col))
             font = QFont(obj.font_family, max(6, obj.font_size))
@@ -992,14 +1090,37 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             font.setItalic(obj.text_italic)
             painter.setFont(font)
 
-            pad = 4
-            text_rect = rect.adjusted(pad, pad, -pad, -pad)
+            insets = obj.text_insets if obj.text_insets is not None else (4, 4, 4, 4)
+            text_rect = rect.adjusted(insets[0], insets[1], -insets[2], -insets[3])
+            if text_rect.width() <= 0 or text_rect.height() <= 0:
+                text_rect = rect
             h_align = {
                 "center": Qt.AlignmentFlag.AlignHCenter,
                 "right": Qt.AlignmentFlag.AlignRight,
             }.get(obj.text_align, Qt.AlignmentFlag.AlignLeft)
-            flags = int(h_align) | int(Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap)
-            painter.drawText(text_rect, flags, obj.text)
+            v_align = {
+                "center": Qt.AlignmentFlag.AlignVCenter,
+                "bottom": Qt.AlignmentFlag.AlignBottom,
+            }.get(getattr(obj, "text_valign", "top"), Qt.AlignmentFlag.AlignTop)
+            flags = int(h_align) | int(v_align) | int(Qt.TextFlag.TextWordWrap)
+
+            vert = getattr(obj, "text_vert", "horz") or "horz"
+            if vert in ("vert", "eaVert", "vert270"):
+                angle = -90.0 if vert == "vert270" else 90.0
+                c = QRectF(text_rect).center()
+                painter.translate(c)
+                painter.rotate(angle)
+                swapped = QRectF(
+                    -text_rect.height() / 2.0,
+                    -text_rect.width() / 2.0,
+                    float(text_rect.height()),
+                    float(text_rect.width()),
+                )
+                painter.drawText(swapped, flags, obj.text)
+            else:
+                painter.drawText(text_rect, flags, obj.text)
+        finally:
+            painter.restore()
 
     def _paint_selection(self, painter: QPainter, rect: QRect) -> None:
         """Render selection rectangle and 8 directional control handles."""

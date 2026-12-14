@@ -167,34 +167,72 @@ class GridPaintMixin:
         fz_c = self.freeze_cols
         fz_r_h = self.geometry_mapper.row_pos(fz_r) if fz_r > 0 else 0
         fz_c_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
+        sp_c_w, sp_r_h, bar_w, bar_h, tl_sx, tl_sy = self._split_pane_geometry()
         x0 = self.row_header_width
         y0 = self.col_header_height
 
         panes: list[tuple[int, int, int, int, int, int, QRect]] = []
-        # Main scrollable pane (always present)
-        main_r1 = max(fz_r, start_row)
-        main_r2 = max(main_r1, end_row)
-        main_c1 = max(fz_c, start_col)
-        main_c2 = max(main_c1, end_col)
-        main_clip = QRect(
-            x0 + fz_c_w, y0 + fz_r_h, max(0, vw - x0 - fz_c_w), max(0, vh - y0 - fz_r_h)
-        )
-        panes.append((main_r1, main_r2, main_c1, main_c2, scroll_x, scroll_y, main_clip))
+        if sp_c_w > 0 or sp_r_h > 0:
+            main_sx = scroll_x - (sp_c_w + bar_w) if sp_c_w > 0 else scroll_x
+            main_sy = scroll_y - (sp_r_h + bar_h) if sp_r_h > 0 else scroll_y
+            main_c1 = self.geometry_mapper.find_col_at(scroll_x) if sp_c_w > 0 else start_col
+            main_c2 = max(
+                main_c1,
+                self.geometry_mapper.find_col_at(scroll_x + max(0, vw - x0 - sp_c_w - bar_w)),
+            )
+            main_r1 = self.geometry_mapper.find_row_at(scroll_y) if sp_r_h > 0 else start_row
+            main_r2 = max(
+                main_r1,
+                self.geometry_mapper.find_row_at(scroll_y + max(0, vh - y0 - sp_r_h - bar_h)),
+            )
+            main_clip = QRect(
+                x0 + sp_c_w + bar_w,
+                y0 + sp_r_h + bar_h,
+                max(0, vw - x0 - sp_c_w - bar_w),
+                max(0, vh - y0 - sp_r_h - bar_h),
+            )
+            panes.append((main_r1, main_r2, main_c1, main_c2, main_sx, main_sy, main_clip))
 
-        # Top frozen pane (pinned vertically, scrolls horizontally)
-        if fz_r > 0:
-            top_clip = QRect(x0 + fz_c_w, y0, max(0, vw - x0 - fz_c_w), fz_r_h)
-            panes.append((0, fz_r - 1, main_c1, main_c2, scroll_x, 0, top_clip))
+            if sp_r_h > 0:
+                tl_r1 = self.geometry_mapper.find_row_at(tl_sy)
+                tl_r2 = max(tl_r1, self.geometry_mapper.find_row_at(tl_sy + sp_r_h))
+                top_clip = QRect(x0 + sp_c_w + bar_w, y0, max(0, vw - x0 - sp_c_w - bar_w), sp_r_h)
+                panes.append((tl_r1, tl_r2, main_c1, main_c2, main_sx, tl_sy, top_clip))
 
-        # Left frozen pane (pinned horizontally, scrolls vertically)
-        if fz_c > 0:
-            left_clip = QRect(x0, y0 + fz_r_h, fz_c_w, max(0, vh - y0 - fz_r_h))
-            panes.append((main_r1, main_r2, 0, fz_c - 1, 0, scroll_y, left_clip))
+            if sp_c_w > 0:
+                tl_c1 = self.geometry_mapper.find_col_at(tl_sx)
+                tl_c2 = max(tl_c1, self.geometry_mapper.find_col_at(tl_sx + sp_c_w))
+                left_clip = QRect(x0, y0 + sp_r_h + bar_h, sp_c_w, max(0, vh - y0 - sp_r_h - bar_h))
+                panes.append((main_r1, main_r2, tl_c1, tl_c2, tl_sx, main_sy, left_clip))
 
-        # Corner frozen pane (pinned both horizontally and vertically)
-        if fz_r > 0 and fz_c > 0:
-            corner_clip = QRect(x0, y0, fz_c_w, fz_r_h)
-            panes.append((0, fz_r - 1, 0, fz_c - 1, 0, 0, corner_clip))
+            if sp_r_h > 0 and sp_c_w > 0:
+                corner_clip = QRect(x0, y0, sp_c_w, sp_r_h)
+                panes.append((tl_r1, tl_r2, tl_c1, tl_c2, tl_sx, tl_sy, corner_clip))
+        else:
+            # Main scrollable pane (always present)
+            main_r1 = max(fz_r, start_row)
+            main_r2 = max(main_r1, end_row)
+            main_c1 = max(fz_c, start_col)
+            main_c2 = max(main_c1, end_col)
+            main_clip = QRect(
+                x0 + fz_c_w, y0 + fz_r_h, max(0, vw - x0 - fz_c_w), max(0, vh - y0 - fz_r_h)
+            )
+            panes.append((main_r1, main_r2, main_c1, main_c2, scroll_x, scroll_y, main_clip))
+
+            # Top frozen pane (pinned vertically, scrolls horizontally)
+            if fz_r > 0:
+                top_clip = QRect(x0 + fz_c_w, y0, max(0, vw - x0 - fz_c_w), fz_r_h)
+                panes.append((0, fz_r - 1, main_c1, main_c2, scroll_x, 0, top_clip))
+
+            # Left frozen pane (pinned horizontally, scrolls vertically)
+            if fz_c > 0:
+                left_clip = QRect(x0, y0 + fz_r_h, fz_c_w, max(0, vh - y0 - fz_r_h))
+                panes.append((main_r1, main_r2, 0, fz_c - 1, 0, scroll_y, left_clip))
+
+            # Corner frozen pane (pinned both horizontally and vertically)
+            if fz_r > 0 and fz_c > 0:
+                corner_clip = QRect(x0, y0, fz_c_w, fz_r_h)
+                panes.append((0, fz_r - 1, 0, fz_c - 1, 0, 0, corner_clip))
 
         self._paint_page_break_outside(painter, cell_clip, scroll_x, scroll_y)
         self._paint_page_layout_sheets(painter, cell_clip, scroll_x, scroll_y)
@@ -211,7 +249,7 @@ class GridPaintMixin:
         # 5.10 Draw Audit Tracer Arrows
         self._paint_audit_arrows(painter, cell_clip, scroll_x, scroll_y)
 
-        # 5.11 Draw Freeze Panes Split Lines
+        # 5.11 Draw Freeze Panes & Split Panes Divider Bars
         if self.freeze_rows > 0:
             frozen_y = y0 + fz_r_h
             painter.save()
@@ -224,6 +262,26 @@ class GridPaintMixin:
             painter.save()
             painter.setPen(QPen(QColor(128, 128, 128), 2))
             painter.drawLine(frozen_x, y0, frozen_x, vh)
+            painter.restore()
+
+        if sp_r_h > 0:
+            bar_y = y0 + sp_r_h
+            painter.save()
+            painter.fillRect(QRect(x0, bar_y, max(0, vw - x0), bar_h), QColor("#DCE1EE"))
+            painter.setPen(QPen(QColor("#9EB6CE"), 1))
+            painter.drawLine(x0, bar_y, vw, bar_y)
+            painter.setPen(QPen(QColor("#808080"), 1))
+            painter.drawLine(x0, bar_y + bar_h - 1, vw, bar_y + bar_h - 1)
+            painter.restore()
+
+        if sp_c_w > 0:
+            bar_x = x0 + sp_c_w
+            painter.save()
+            painter.fillRect(QRect(bar_x, y0, bar_w, max(0, vh - y0)), QColor("#DCE1EE"))
+            painter.setPen(QPen(QColor("#9EB6CE"), 1))
+            painter.drawLine(bar_x, y0, bar_x, vh)
+            painter.setPen(QPen(QColor("#808080"), 1))
+            painter.drawLine(bar_x + bar_w - 1, y0, bar_x + bar_w - 1, vh)
             painter.restore()
 
         # 5.12 Draw Page Break Preview overlay & watermarks if active
@@ -406,7 +464,10 @@ class GridPaintMixin:
         painter.setClipRect(pane_clip)
 
         fz_c = 0 if printing else self.freeze_cols
-        pane_min_col = fz_c if (fz_c > 0 and pc_start >= fz_c) else 0
+        is_right_split = not printing and fz_c == 0 and pane_clip.left() > self.row_header_width
+        pane_min_col = (
+            pc_start if is_right_split else (fz_c if (fz_c > 0 and pc_start >= fz_c) else 0)
+        )
         pane_max_col = (
             fz_c - 1 if (fz_c > 0 and pc_end < fz_c) else self.geometry_mapper.max_cols - 1
         )
@@ -1479,7 +1540,7 @@ class GridPaintMixin:
                 limit_l = max(pane_min_col, pc_start - 256)
                 cc = pc_start - 1
                 while cc >= limit_l:
-                    if (r, cc) in merge_by_cell or self._is_merged_cell(r, cc):
+                    if (r, cc) in merge_by_cell:
                         break
                     cl = self.model.get_cell(r, cc)
                     val = cl.get_display_value() if cl is not None else None
@@ -1516,7 +1577,7 @@ class GridPaintMixin:
                 limit_r = min(pane_max_col, pc_end + 64)
                 cc = pc_end + 1
                 while cc <= limit_r:
-                    if (r, cc) in merge_by_cell or self._is_merged_cell(r, cc):
+                    if (r, cc) in merge_by_cell:
                         break
                     cl = self.model.get_cell(r, cc)
                     val = cl.get_display_value() if cl is not None else None
