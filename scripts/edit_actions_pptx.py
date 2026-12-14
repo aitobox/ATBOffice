@@ -33,7 +33,9 @@ from atboffice.modules.presentation.dialogs.datasheet_dialog import DatasheetDia
 from atboffice.modules.presentation.dialogs.diagram_gallery_dialog import DiagramGalleryDialog
 from atboffice.modules.presentation.dialogs.format_shape import FormatShapeDialog
 from atboffice.modules.presentation.dialogs.header_footer import HeaderFooterDialog
+from atboffice.modules.presentation.dialogs.insert_table_dialog import LecternInsertTableDialog
 from atboffice.modules.presentation.dialogs.options_dialog import LecternOptionsDialog
+from atboffice.modules.presentation.dialogs.paragraph_dialog import LecternParagraphDialog
 from atboffice.modules.presentation.dialogs.set_up_show_dialog import SetUpShowDialog
 from atboffice.modules.presentation.dialogs.slide_layout import SlideLayoutDialog
 from atboffice.modules.presentation.dialogs.slide_page_setup import SlidePageSetupDialog
@@ -302,7 +304,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             _select_shape(ws, tb)
             with h.patch_font_dialog(QFont("Arial", 20, QFont.Weight.Bold)):
                 h.trigger(win, "format_font")
-            with h.patch_input_dialog(double_value=1.5):
+            with h.patch_dialog(LecternParagraphDialog, lambda d: d.spin_space_after.setValue(6.0)):
                 h.trigger(win, "format_paragraph")
             with h.patch_dialog(SymbolDialog):
                 h.trigger(win, "insert_symbol")
@@ -487,7 +489,10 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             ws.set_current_slide_index(2)
             h.pump(1)
             slide2 = ws.current_slide
-            with h.patch_input_dialog(int_value=3):
+            with h.patch_dialog(
+                LecternInsertTableDialog,
+                lambda d: (d.spin_cols.setValue(3), d.spin_rows.setValue(3)),
+            ):
                 h.trigger(win, "insertTable")
             tbls = [s for s in slide2.shapes if getattr(s, "tbl", None) is not None]
             assert len(tbls) >= 1, "Table shape not created"

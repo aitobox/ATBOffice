@@ -170,6 +170,8 @@ class TextRun:
     link: str | None = None
     baseline: int = 0
     shadow: bool = False
+    # Proofing language tag (a:rPr lang), e.g. "fr-FR"; None writes the default.
+    lang: str | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
@@ -199,6 +201,8 @@ class TextRun:
             d["link"] = self.link
         if self.baseline != 0:
             d["base"] = self.baseline
+        if self.lang:
+            d["lang"] = self.lang
         if self.shadow:
             d["shd"] = True
             if self.shadow_fx is not None:
@@ -223,6 +227,7 @@ class TextRun:
             link=data.get("link"),
             baseline=int(data.get("base", 0)),
             shadow=bool(data.get("shd", data.get("shadow", False))),
+            lang=str(data["lang"]) if data.get("lang") else None,
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
         )
 

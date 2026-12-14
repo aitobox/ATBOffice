@@ -259,9 +259,20 @@ _LECTERN_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "draw_shadow_style3": ("draw_shadow_style3", "阴影样式 3", True, False),
 }
 
-_LECTERN_LABEL_TO_AID: Final[dict[str, tuple[str, str, bool, bool]]] = {
-    v[1]: v for v in _LECTERN_KNOWN_ITEM_AIDS.values()
-}
+
+def _unique_label_map() -> dict[str, tuple[str, str, bool, bool]]:
+    """Label -> item spec, for labels that name exactly one command.
+
+    A label shared by several commands (e.g. "灰度(&G)" for the view and the picture
+    colour) is left out, so a drop-down must name its item by id instead.
+    """
+    by_label: dict[str, list[tuple[str, str, bool, bool]]] = {}
+    for spec in _LECTERN_KNOWN_ITEM_AIDS.values():
+        by_label.setdefault(spec[1], []).append(spec)
+    return {label: specs[0] for label, specs in by_label.items() if len(specs) == 1}
+
+
+_LECTERN_LABEL_TO_AID: Final[dict[str, tuple[str, str, bool, bool]]] = _unique_label_map()
 
 
 class LecternToolBarCluster:
@@ -487,6 +498,12 @@ class LecternToolBarCluster:
         btn = tb.add_drop_button(raw_btn_text, resolved_icon, menu, tooltip=label)
         return btn
 
+    @staticmethod
+    def _mark_context(btn: OfficeDropDownButton, kind: str) -> OfficeDropDownButton:
+        """Tag a contextual drop-down; the window enables it only for a matching selection."""
+        btn.setProperty("lectern_context", kind)
+        return btn
+
     def _add_split(
         self,
         tb: OfficeToolBar,
@@ -657,8 +674,8 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add(tb, "growFont", "增大字号(&G)", "增大文本字号")
-        self._add(tb, "shrinkFont", "减小字号(&K)", "减小文本字号")
+        self._add(tb, "growFont", "增大字号(&G)", "增大文本字号", "Ctrl+Shift+>")
+        self._add(tb, "shrinkFont", "减小字号(&K)", "减小文本字号", "Ctrl+Shift+<")
 
         tb.add_office_separator()
 
@@ -804,13 +821,21 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(
-            tb,
-            "版式(&L)",
-            ["组织结构图", "层次结构", "循环图", "射线图", "金字塔图", "维恩图", "目标图"],
+        self._mark_context(
+            self._add_drop(
+                tb,
+                "版式(&L)",
+                ["组织结构图", "层次结构", "循环图", "射线图", "金字塔图", "维恩图", "目标图"],
+            ),
+            "diagram",
         )
-        self._add_drop(tb, "更改颜色(&C)", ["主色调", "多彩", "深色", "轻快"])
-        self._add_drop(tb, "样式(&S)", ["平面样式", "3D 凸起", "金属质感", "渐变填充"])
+        self._mark_context(
+            self._add_drop(tb, "更改颜色(&C)", ["主色调", "多彩", "深色", "轻快"]), "diagram"
+        )
+        self._mark_context(
+            self._add_drop(tb, "样式(&S)", ["平面样式", "3D 凸起", "金属质感", "渐变填充"]),
+            "diagram",
+        )
 
         tb.add_office_separator()
 
@@ -831,22 +856,30 @@ class LecternToolBarCluster:
     def _build_tables_toolbar(self) -> OfficeToolBar:
         tb = OfficeToolBar(safe_tr("表格和边框"), self.window)
 
-        self._add_drop(tb, "线型", ["实线", "虚线", "点线", "双线"], aid="tbl_dash_style")
-        self._add_drop(
-            tb,
-            "粗细",
-            [
-                ("tbl_weight_05", "0.5 磅", True, False),
-                ("tbl_weight_10", "1.0 磅", True, False),
-                ("tbl_weight_15", "1.5 磅", True, False),
-                ("tbl_weight_225", "2.25 磅", True, False),
-                ("tbl_weight_30", "3.0 磅", True, False),
-                ("tbl_weight_45", "4.5 磅", True, False),
-                ("tbl_weight_60", "6.0 磅", True, False),
-            ],
-            aid="tbl_line_weight",
+        self._mark_context(
+            self._add_drop(tb, "线型", ["实线", "虚线", "点线", "双线"], aid="tbl_dash_style"),
+            "table",
         )
-        self._add_drop(tb, "线条颜色", ["自动", "黑色", "红色", "蓝色", "灰色"])
+        self._mark_context(
+            self._add_drop(
+                tb,
+                "粗细",
+                [
+                    ("tbl_weight_05", "0.5 磅", True, False),
+                    ("tbl_weight_10", "1.0 磅", True, False),
+                    ("tbl_weight_15", "1.5 磅", True, False),
+                    ("tbl_weight_225", "2.25 磅", True, False),
+                    ("tbl_weight_30", "3.0 磅", True, False),
+                    ("tbl_weight_45", "4.5 磅", True, False),
+                    ("tbl_weight_60", "6.0 磅", True, False),
+                ],
+                aid="tbl_line_weight",
+            ),
+            "table",
+        )
+        self._mark_context(
+            self._add_drop(tb, "线条颜色", ["自动", "黑色", "红色", "蓝色", "灰色"]), "table"
+        )
         self._add_split(
             tb,
             "tableBordersAll",
@@ -863,7 +896,10 @@ class LecternToolBarCluster:
                 "右侧框线",
             ],
         )
-        self._add_drop(tb, "底纹颜色", ["无填充", "浅灰色", "黄色", "浅蓝色", "浅绿色"])
+        self._mark_context(
+            self._add_drop(tb, "底纹颜色", ["无填充", "浅灰色", "黄色", "浅蓝色", "浅绿色"]),
+            "table",
+        )
 
         tb.add_office_separator()
 
@@ -910,7 +946,14 @@ class LecternToolBarCluster:
         tb = OfficeToolBar(safe_tr("图片"), self.window)
 
         self._add(tb, "pic_insert", "插入图片(&I)...", "从磁盘文件插入图片")
-        self._add_drop(tb, "颜色(&C)", ["自动(&A)", "灰度(&G)", "黑白(&B)", "冲蚀(&W)"])
+        self._mark_context(
+            self._add_drop(
+                tb,
+                "颜色(&C)",
+                ["pic_color_auto", "pic_color_gray", "pic_color_bw", "pic_color_washout"],
+            ),
+            "picture",
+        )
 
         self._add(tb, "picMoreContrast", "增加对比度(&M)", "增加图片对比度")
         self._add(tb, "picLessContrast", "降低对比度(&L)", "降低图片对比度")
@@ -921,17 +964,20 @@ class LecternToolBarCluster:
 
         self._add(tb, "picCrop", "裁剪(&C)", "裁剪图片尺寸与显示区域", checkable=True)
         self._add(tb, "rotateLeft", "向左旋转 90°(&R)", "将图片逆时针旋转 90 度")
-        self._add_drop(
-            tb,
-            "线条样式",
-            [
-                ("pic_weight_075", "0.75 磅", True, False),
-                ("pic_weight_15", "1.5 磅", True, False),
-                ("pic_weight_30", "3 磅", True, False),
-                ("pic_weight_45", "4.5 磅", True, False),
-                ("pic_weight_60", "6 磅", True, False),
-            ],
-            aid="pic_line_style",
+        self._mark_context(
+            self._add_drop(
+                tb,
+                "线条样式",
+                [
+                    ("pic_weight_075", "0.75 磅", True, False),
+                    ("pic_weight_15", "1.5 磅", True, False),
+                    ("pic_weight_30", "3 磅", True, False),
+                    ("pic_weight_45", "4.5 磅", True, False),
+                    ("pic_weight_60", "6 磅", True, False),
+                ],
+                aid="pic_line_style",
+            ),
+            "picture",
         )
 
         tb.add_office_separator()
@@ -952,7 +998,12 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(tb, "艺术字形状(&S)", ["纯文本", "波浪", "上凸", "下凹", "环形", "倒三角形"])
+        self._mark_context(
+            self._add_drop(
+                tb, "艺术字形状(&S)", ["纯文本", "波浪", "上凸", "下凹", "环形", "倒三角形"]
+            ),
+            "wordart",
+        )
         self._add(
             tb,
             "waSameHeight",
@@ -966,11 +1017,17 @@ class LecternToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(
-            tb, "艺术字对齐(&A)", ["左对齐(&L)", "居中(&C)", "右对齐(&R)", "两端对齐(&J)"]
+        self._mark_context(
+            self._add_drop(
+                tb, "艺术字对齐(&A)", ["左对齐(&L)", "居中(&C)", "右对齐(&R)", "两端对齐(&J)"]
+            ),
+            "wordart",
         )
-        self._add_drop(
-            tb, "字符间距(&P)", ["很紧(&V)", "紧密(&T)", "常规(&N)", "稀疏(&L)", "很松(&E)"]
+        self._mark_context(
+            self._add_drop(
+                tb, "字符间距(&P)", ["很紧(&V)", "紧密(&T)", "常规(&N)", "稀疏(&L)", "很松(&E)"]
+            ),
+            "wordart",
         )
 
         return tb

@@ -51,6 +51,9 @@ def run_props_to_xml(
     lang: str = "en-US",
 ) -> str:
     """Generate run properties XML element (<a:rPr>, <a:endParaRPr>, etc.)."""
+    run_lang = run.lang if isinstance(run, TextRun) else run.get("lang")
+    if isinstance(run_lang, str) and re.fullmatch(r"[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*", run_lang):
+        lang = run_lang
     attrs: list[str] = [f'lang="{lang}"', 'dirty="0"']
 
     sz = run.size if isinstance(run, TextRun) else run.get("sz")

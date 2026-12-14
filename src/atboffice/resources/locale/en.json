@@ -6095,6 +6095,11 @@
       "lectern/js/dialogs.js:1084"
     ]
   },
+  "A presentation must keep at least one slide": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "A reference to an IntelliArt drawing cache missing from the original file was removed; its data and layout are retained.": {
     "where": [
       "lectern/js/frames.js:278"
@@ -8690,6 +8695,11 @@
   "Basic Venn": {
     "where": [
       "common/smartart.js:278"
+    ]
+  },
+  "Befo&re text:": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Before paragraph": {
@@ -14945,6 +14955,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Delete the selected slides": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Delete...": {
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/conditional_format_dialog.py:550",
@@ -18328,6 +18343,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Find text in the presentation": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Find whole words onl&y": {
     "where": [
       "quire/js/find.js:310"
@@ -20825,6 +20845,11 @@
       "lectern/js/panes.js:564"
     ]
   },
+  "Hyperlink...": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Hyperlinks": {
     "where": [
       "runtime:QuireWindow:ribbon.item.label",
@@ -21849,6 +21874,16 @@
   "Insert a comment at selection": {
     "where": [
       "src/atboffice/modules/writer/views/review_pane.py:331"
+    ]
+  },
+  "Insert a comment on the current slide": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
+  "Insert a copy of the current slide after it": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Insert a new item after the current one (Enter)": {
@@ -27017,6 +27052,11 @@
       "src/atboffice/ui/shell/lectern_window.py:2110"
     ]
   },
+  "Open the Slide Layout task pane": {
+    "where": [
+      "runtime:lectern"
+    ]
+  },
   "Open the Slide Transition task pane": {
     "where": [
       "runtime:LecternWindow:spec.tip"
@@ -28040,6 +28080,11 @@
   "Paragraph formatting": {
     "where": [
       "quire/js/review.js:42"
+    ]
+  },
+  "Paragraph formatting applied": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Paragraph number": {
@@ -35873,6 +35918,11 @@
   "Slide Design - Design Templates": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:1839"
+    ]
+  },
+  "Slide Design...": {
+    "where": [
+      "runtime:lectern"
     ]
   },
   "Slide Finder": {

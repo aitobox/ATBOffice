@@ -111,25 +111,8 @@ class LecternWindow(BaseOfficeWindow):
         else:
             from atboffice.core.settings import get_app_settings
 
-            def_family, def_size = get_app_settings().get_default_font()
-            pres = self.presentation_view.presentation
-            pres.default_font_family = def_family
-            pres.default_font_size = def_size
-            for sld in getattr(pres, "slides", ()):
-                for shp in getattr(sld, "shapes", ()):
-                    tf = getattr(shp, "text_frame", None)
-                    for para in getattr(tf, "paragraphs", ()) if tf is not None else ():
-                        if (
-                            hasattr(para, "default_run_props")
-                            and para.default_run_props is not None
-                        ):
-                            para.default_run_props.font_family = def_family
-                            para.default_run_props.font_size = float(def_size)
-                        for run in getattr(para, "runs", ()):
-                            if getattr(run, "font_family", None) is None:
-                                run.font_family = def_family
-                            if getattr(run, "font_size", None) is None:
-                                run.font_size = float(def_size)
+            def_family, _def_size = get_app_settings().get_default_font()
+            self._apply_default_font(def_family)
             self.update_window_title()
 
         # 7. Real handlers for formerly stubbed / unbound commands (after menus & toolbars)
@@ -154,6 +137,8 @@ class LecternWindow(BaseOfficeWindow):
         if self.is_ribbon_mode():
             self._sync_theme_chrome(self.current_theme, self.current_style)
         self._apply_startup_options()
+        self._sync_view_mode_ui(self.presentation_view.view_mode)
+        self._sync_ruler_check()
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""
@@ -371,6 +356,8 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("fill_effects", self.open_fill_effects_dialog)
         self.action_registry.set_handler("newSlide", self.add_new_slide)
         self.action_registry.set_handler("new_slide", self.add_new_slide)
+        self.action_registry.set_handler("duplicateSlide", self.duplicate_slide)
+        self.action_registry.set_handler("deleteSlide", self.delete_slide)
 
         # 4. Standard Extras
         self.action_registry.set_handler("insertChart", self.insert_chart)
@@ -421,6 +408,7 @@ class LecternWindow(BaseOfficeWindow):
 
         # 6. View mode switching
         self.action_registry.set_handler("viewNormal", lambda: self.set_view_mode("normal"))
+        self.action_registry.set_handler("view_slideshow", self.start_slideshow)
         self.action_registry.set_handler("viewSorter", lambda: self.set_view_mode("sorter"))
         self.action_registry.set_handler("viewNotes", lambda: self.set_view_mode("notes"))
         self.action_registry.set_handler("viewNotesPage", lambda: self.set_view_mode("notes"))
@@ -569,7 +557,6 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("pic_insert", self.insert_picture_from_file)
         self.action_registry.set_handler("insert_picture", self.insert_picture_from_file)
         self.action_registry.set_handler("draw_insertPicture", self.insert_picture_from_file)
-        self.action_registry.set_handler("insertClipArt", self.open_clipart_dialog)
         self.action_registry.set_handler("rotateLeft", self.rotate_selected_left)
         self.action_registry.set_handler("picCrop", self.toggle_picture_crop)
         self.action_registry.set_handler("picReset", self.reset_picture)
@@ -615,7 +602,6 @@ class LecternWindow(BaseOfficeWindow):
         # 14. Slide Sorter Toolbar
         self.action_registry.set_handler("hideSlide", self.toggle_hide_slide)
         self.action_registry.set_handler("rehearse", self.start_rehearse)
-        self.action_registry.set_handler("sorter_slideDesign", self.open_slide_design_pane)
         self.action_registry.set_handler("sorter_newSlide", self.add_new_slide)
 
         # 15. Master View Toolbar
@@ -771,10 +757,6 @@ class LecternWindow(BaseOfficeWindow):
             p_shape = getattr(parent, "model", None) if parent else None
             if p_shape and (getattr(p_shape, "is_diagram", False) or getattr(p_shape, "sa", None)):
                 return p_shape
-        if hasattr(ws, "current_slide") and ws.current_slide:
-            for sh in ws.current_slide.shapes:
-                if getattr(sh, "is_diagram", False) or getattr(sh, "sa", None):
-                    return sh
         return None
 
     def _target_diagram_node_id(self, diag: Any, flat_tree: list[Any]) -> str:
@@ -1123,35 +1105,65 @@ class LecternWindow(BaseOfficeWindow):
                     touched = True
         self._finish_text_format(touched)
 
+    def _apply_default_font(self, family: str) -> None:
+        """Tools > Options default font: body text of a new deck uses it.
+
+        Body placeholders take the design's minor (body) theme font, so a new deck's
+        designs get that face; titles keep the design's heading font.
+        """
+        if not family:
+            return
+        pres = self.presentation_view.presentation
+        for design in pres.designs.values():
+            design.fonts["minor"] = family
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and ws.current_slide is not None:
+            ws.scene.load_slide(ws.current_slide)
+
     def promote_indent(self) -> None:
         """Promote text outline level / decrease indent."""
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            outline_ed = getattr(ws, "outline_editor", None)
-            if outline_ed is not None and outline_ed.editor.hasFocus():
-                if outline_ed.promote_demote_current(-1):
-                    self.set_modified(True)
-                return
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.promote()
-        self.set_modified(True)
+        self._change_outline_level(-1)
 
     def demote_indent(self) -> None:
         """Demote text outline level / increase indent."""
+        self._change_outline_level(1)
+
+    def _change_outline_level(self, delta: int) -> None:
+        """Promote (-1) or demote (+1) the edited paragraphs, or every paragraph of the
+        selected text shapes. Only a real change marks the document modified."""
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            outline_ed = getattr(ws, "outline_editor", None)
-            if outline_ed is not None and outline_ed.editor.hasFocus():
-                if outline_ed.promote_demote_current(1):
-                    self.set_modified(True)
-                return
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
-                    item._text_editor.demote()
-        self.set_modified(True)
+        if ws is None:
+            return
+        outline_ed = getattr(ws, "outline_editor", None)
+        if outline_ed is not None and outline_ed.editor.hasFocus():
+            if outline_ed.promote_demote_current(delta):
+                self.set_modified(True)
+            return
+        if not ws.scene:
+            return
+        touched = False
+        for item in ws.scene.selectedItems():
+            editor = getattr(item, "_text_editor", None)
+            if getattr(item, "is_editing_text", False) and editor is not None:
+                before = editor.to_text_body()
+                editor.indent(delta)
+                touched = touched or editor.to_text_body() != before
+                continue
+            for body in self._selected_text_bodies(item):
+                changed = False
+                for para in body.paragraphs:
+                    new_level = max(0, min(8, para.level + delta))
+                    if new_level != para.level:
+                        para.level = new_level
+                        # Explicit indents belong to the old level; the new level's apply.
+                        para.props.pop("marL", None)
+                        para.props.pop("indent", None)
+                        changed = True
+                if changed:
+                    item.update()
+                    touched = True
+        if touched:
+            self._finish_text_format(True)
 
     def set_paragraph_align(self, align_str: str) -> None:
         """Set paragraph alignment on active text or selected table cells."""
@@ -1216,14 +1228,26 @@ class LecternWindow(BaseOfficeWindow):
         if sb:
             sb.showMessage(message, timeout)
 
-    def insert_table(self, rows: int = 2, cols: int = 2) -> None:
-        """Insert a new table shape on the active slide."""
+    def insert_table(self, rows: int | None = None, cols: int | None = None) -> None:
+        """Insert > Table: a new table on the active slide.
+
+        Without ``rows``/``cols`` the Insert Table dialog asks for them first.
+        """
         from atboffice.modules.presentation.models.shape import Shape
         from atboffice.modules.presentation.tools import table_ops
 
         ws = getattr(self.presentation_view, "workspace", None)
         if not ws or not ws.current_slide:
             return
+        if rows is None or cols is None:
+            from atboffice.modules.presentation.dialogs.insert_table_dialog import (
+                LecternInsertTableDialog,
+            )
+
+            dlg = LecternInsertTableDialog(parent=self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            cols, rows = dlg.dimensions()
         slide = ws.current_slide
         from atboffice.modules.presentation.tools.pictures import unique_shape_id
 
@@ -1428,7 +1452,19 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         if ws is not None and hasattr(ws, "set_view_color_mode"):
             ws.set_view_color_mode(self._color_mode)
-        self.show_status_message(safe_tr("切换颜色模式: {0}", self._color_mode))
+        aid = {"color": "view_color", "grayscale": "view_grayscale", "bw": "view_black_and_white"}
+        self.show_status_message(
+            safe_tr("切换颜色模式: {0}", self._command_name(aid[self._color_mode]))
+        )
+
+    def _command_name(self, aid: str, fallback: str = "") -> str:
+        """Translated menu name of command ``aid`` without its accelerator, for messages."""
+        from atboffice.core.i18n import clean_amp, clean_asian_mnemonic
+
+        act = self.action_registry.get_action(aid)
+        text = act.text() if act is not None else ""
+        name = clean_amp(clean_asian_mnemonic(text)).strip().rstrip(".…").strip()
+        return name or fallback
 
     def toggle_grid(self) -> None:
         """Toggle slide alignment grid."""
@@ -1605,43 +1641,52 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("裁剪图片"))
 
     def reset_picture(self) -> None:
-        from atboffice.modules.presentation.tools.pictures import fit_size, image_size
+        """Picture > Reset Picture: undo effects and restore 100 % size on selected pictures.
+
+        Other selected shapes are left alone; the top-left corner stays where it is.
+        """
+        from atboffice.modules.presentation.tools.pictures import image_size
         from atboffice.modules.presentation.views.picture_painter import picture_bytes
 
         ws = getattr(self.presentation_view, "workspace", None)
         pres = self.presentation_view.presentation
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                shape = getattr(item, "model", None)
-                if not shape:
-                    continue
-                shape.rot = 0.0
-                shape.flip_h = False
-                shape.flip_v = False
-                shape.crop = None
-                shape.brightness = 0.0
-                shape.contrast = 0.0
-                shape.color_mode = "auto"
-                shape.clr_change = None
-                raw = picture_bytes(shape, pres)
-                if raw:
-                    dims = image_size(raw)
-                    if dims is not None:
-                        nw, nh = fit_size(
-                            dims[0], dims[1], float(pres.w or 960.0), float(pres.h or 540.0)
-                        )
-                        shape.w = nw
-                        shape.h = nh
-                if hasattr(item, "set_crop_mode"):
-                    item.set_crop_mode(False)
-                if hasattr(item, "sync_from_model"):
-                    item.sync_from_model()
-                else:
-                    item.setRotation(0.0)
-                    item.update()
-            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
-                ws._refresh_current_thumbnail()
-            ws.content_edited.emit("picture")
+        if not ws or not ws.scene:
+            return
+        changed = False
+        for item in ws.scene.selectedItems():
+            shape = getattr(item, "model", None)
+            if not shape or not (
+                shape.type in ("image", "picture") or getattr(shape, "media_item", None)
+            ):
+                continue
+            shape.rot = 0.0
+            shape.flip_h = False
+            shape.flip_v = False
+            shape.crop = None
+            shape.brightness = 0.0
+            shape.contrast = 0.0
+            shape.color_mode = "auto"
+            shape.clr_change = None
+            raw = picture_bytes(shape, pres)
+            dims = image_size(raw) if raw else None
+            if dims is not None and dims[0] > 0 and dims[1] > 0:
+                # 96 dpi pixels -> 72 dpi points: the picture's 100 % size.
+                shape.w = dims[0] * 0.75
+                shape.h = dims[1] * 0.75
+            if hasattr(item, "set_crop_mode"):
+                item.set_crop_mode(False)
+            if hasattr(item, "sync_from_model"):
+                item.sync_from_model()
+            else:
+                item.setRotation(0.0)
+                item.update()
+            changed = True
+        if not changed:
+            self.show_status_message(safe_tr("请先选择一张图片"))
+            return
+        if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+            ws._refresh_current_thumbnail()
+        ws.content_edited.emit("picture")
         self.show_status_message(safe_tr("重设图片"))
         self.set_modified(True)
 
@@ -1666,7 +1711,9 @@ class LecternWindow(BaseOfficeWindow):
         if shape:
             shape.color_mode = mode
             self._refresh_picture_or_wordart_shape(shape, "picture")
-            self.show_status_message(safe_tr("图片颜色模式: {0}", mode))
+            self.show_status_message(
+                safe_tr("图片颜色模式: {0}", self._command_name(f"pic_color_{mode}", mode))
+            )
 
     def _get_active_wordart_shape(self) -> Any | None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -1764,7 +1811,9 @@ class LecternWindow(BaseOfficeWindow):
                 if isinstance(style, dict):
                     style["warp"] = shape_name
             self._rerender_wordart_shape(shape)
-            self.show_status_message(safe_tr("艺术字形状: {0}", shape_name))
+            self.show_status_message(
+                safe_tr("艺术字形状: {0}", self._command_name(f"wa_shape_{shape_name}", shape_name))
+            )
 
     def set_wordart_align(self, alignment: str) -> None:
         shape = self._get_active_wordart_shape()
@@ -1773,26 +1822,18 @@ class LecternWindow(BaseOfficeWindow):
             if isinstance(getattr(shape, "wordart", None), dict):
                 shape.wordart["align"] = alignment
             self._rerender_wordart_shape(shape)
-            self.show_status_message(safe_tr("艺术字对齐: {0}", alignment))
+            self.show_status_message(
+                safe_tr("艺术字对齐: {0}", self._command_name(f"wa_align_{alignment}", alignment))
+            )
 
     def toggle_hide_slide(self) -> None:
+        """Slide Show > Hide Slide: hide the selected slides, or show them if all are hidden."""
         ws = getattr(self.presentation_view, "workspace", None)
-        if ws is None:
+        if ws is None or not ws.presentation.slides:
             return
-        if getattr(ws, "view_mode", "normal") == "sorter" and hasattr(ws, "sorter_view"):
-            ws.sorter_view.toggle_hide_selected_slides()
-            hidden_now = bool(getattr(ws.current_slide, "hidden", False))
-            self.set_modified(True)
-            self.show_status_message(safe_tr("隐藏幻灯片" if hidden_now else "显示幻灯片"))
-            return
-        if ws.current_slide:
-            ws.current_slide.hidden = not getattr(ws.current_slide, "hidden", False)
-            ws._refresh_current_thumbnail()
-            ws.content_edited.emit("hide_slide")
-            self.show_status_message(
-                safe_tr("隐藏幻灯片" if ws.current_slide.hidden else "显示幻灯片")
-            )
-            self.set_modified(True)
+        hidden_now = ws.toggle_hide_selected_slides()
+        self.set_modified(True)
+        self.show_status_message(safe_tr("隐藏幻灯片" if hidden_now else "显示幻灯片"))
 
     def start_rehearse(self) -> Any:
         """Slide Show > Rehearse Timings: record each slide's time into its transition."""
@@ -2083,7 +2124,11 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         if ws:
             ws.apply_layout(layout_key)
-        self.show_status_message(safe_tr("已应用版式: {0}", layout_key))
+        from atboffice.modules.presentation.models.layouts import LAYOUT_MAP
+
+        info = LAYOUT_MAP.get(layout_key)
+        name = safe_tr(info.name) if info is not None else layout_key
+        self.show_status_message(safe_tr("已应用版式: {0}", name))
 
     def _on_reapply_master_layout(self, layout_key: str) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -2098,18 +2143,10 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("已重新应用母版样式"))
 
     def _on_insert_slide_with_layout(self, layout_key: str) -> None:
-        pres = getattr(self.presentation_view, "presentation", None)
         ws = getattr(self.presentation_view, "workspace", None)
-        if pres is None:
+        if ws is None:
             return
-        new_slide = pres.add_slide(layout=layout_key)
-        self.presentation_view.load_slide(new_slide)
-        if ws is not None:
-            ws._refresh_thumbnails()
-            if hasattr(ws, "outline_editor"):
-                ws.outline_editor.reload(pres)
-            ws.content_edited.emit("slide")
-        self.set_modified(True)
+        ws.new_slide_after_current(layout=layout_key)
         self.show_status_message(safe_tr("已插入新幻灯片"))
 
     def _refresh_after_design_change(self, kind: str = "design") -> None:
@@ -2152,7 +2189,11 @@ class LecternWindow(BaseOfficeWindow):
         self._refresh_after_design_change("design")
         if hasattr(self, "slide_design_pane"):
             self.slide_design_pane.refresh_used_designs()
-        self.show_status_message(safe_tr("已应用设计模板: {0}", design_key))
+        from atboffice.modules.presentation.models.designs import DESIGNS
+
+        defn = next((d for d in DESIGNS if d.key == design_key), None)
+        name = safe_tr(defn.name) if defn is not None else design_key
+        self.show_status_message(safe_tr("已应用设计模板: {0}", name))
         self.set_modified(True)
 
     def _ask_design_scope(self) -> bool | None:
@@ -2332,64 +2373,19 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _on_apply_animation_scheme(self, scheme_key: str, apply_to_all: bool) -> None:
-        import uuid
-
-        from atboffice.modules.presentation.models.slide import Animation
+        from atboffice.modules.presentation.animation_schemes import apply_animation_scheme
 
         ws = getattr(self.presentation_view, "workspace", None)
         pres = getattr(self.presentation_view, "presentation", None)
         if not pres:
             return
 
-        scheme_effects: dict[str, tuple[str, str, str | None, str, int]] = {
-            "appear": ("entr", "appear", None, "click", 0),
-            "appear_dim": ("entr", "appear", None, "click", 0),
-            "fade_all": ("entr", "fade", None, "with", 1000),
-            "fade_one": ("entr", "fade", None, "click", 500),
-            "faded_wipe": ("entr", "wipe", "b", "click", 1000),
-            "faded_zoom": ("entr", "zoom", None, "click", 1000),
-            "dissolve": ("entr", "dissolve", None, "click", 1000),
-            "random_bars": ("entr", "randomBars", "horz", "click", 1000),
-            "wipe": ("entr", "wipe", "b", "click", 500),
-            "blinds": ("entr", "blinds", "horz", "click", 1000),
-            "ascend": ("entr", "ascend", None, "click", 1000),
-            "descend": ("entr", "descend", None, "click", 1000),
-            "zoom": ("entr", "zoom", None, "click", 1000),
-            "expand": ("entr", "expand", None, "click", 1000),
-            "spinner": ("entr", "spinner", None, "click", 1000),
-            "peek_in": ("entr", "peekIn", "b", "click", 1000),
-            "fly_in": ("entr", "flyIn", "b", "click", 500),
-            "checkerboard": ("entr", "checkerboard", "across", "click", 1000),
-            "wheel": ("entr", "wheel", "4", "click", 1000),
-            "plus": ("entr", "plus", "out", "click", 1000),
-            "diamond": ("entr", "diamond", "out", "click", 1000),
-            "box_out": ("entr", "box", "out", "click", 1000),
-        }
-
-        curr = [ws.current_slide] if ws and getattr(ws, "current_slide", None) else pres.slides
-        target_slides = pres.slides if apply_to_all else curr
-        spec = scheme_effects.get(scheme_key)
+        if apply_to_all or ws is None:
+            target_slides = list(pres.slides)
+        else:
+            target_slides = [pres.slides[i] for i in ws._selected_slide_indices()]
         for s in target_slides:
-            s.animation_scheme = scheme_key
-            if scheme_key == "none" or spec is None:
-                s.animations = []
-            else:
-                cls_key, eff_key, eff_dir, trig, dur = spec
-                new_anims: list[Animation] = []
-                for idx, sh in enumerate(s.shapes):
-                    start = "with" if idx == 0 or trig == "with" else trig
-                    new_anims.append(
-                        Animation(
-                            id=f"sch_{uuid.uuid4().hex[:6]}",
-                            sid=sh.id,
-                            cls=cls_key,
-                            eff=eff_key,
-                            dir=eff_dir,
-                            start=start,
-                            dur=dur,
-                        )
-                    )
-                s.animations = new_anims
+            apply_animation_scheme(s, scheme_key)
 
         if ws is not None:
             if hasattr(ws, "animation_pane") and ws.presentation.slides:
@@ -2399,9 +2395,18 @@ class LecternWindow(BaseOfficeWindow):
                     if hasattr(it, "model") and it.model is not None
                 ]
                 ws.animation_pane.set_slide(ws.current_slide, selected)
+            if hasattr(ws, "transition_pane") and ws.presentation.slides:
+                ws.transition_pane.set_slide(ws.current_slide)
             ws._refresh_thumbnails()
             ws.content_edited.emit("animation")
-        self.show_status_message(safe_tr("已应用动画方案: {0}", scheme_key))
+        from atboffice.modules.presentation.panes.animation_schemes_pane import (
+            ANIMATION_SCHEMES_DATA,
+        )
+
+        names = {key: label for _group, items in ANIMATION_SCHEMES_DATA for key, label in items}
+        self.show_status_message(
+            safe_tr("已应用动画方案: {0}", safe_tr(names.get(scheme_key, scheme_key)))
+        )
         self.set_modified(True)
 
     def _open_custom_animation(self) -> None:
@@ -2690,6 +2695,7 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         if ws is not None and hasattr(ws, "canvas_view") and "vertical_ruler" in opts:
             ws.canvas_view.set_rulers_visible(bool(opts["vertical_ruler"]))
+            self._sync_ruler_check()
         if "pane_follows" in opts:
             settings.set_value("view/pane_follows_selection", bool(opts["pane_follows"]))
         if "recent_count" in opts or "show_recent" in opts:
@@ -2771,9 +2777,7 @@ class LecternWindow(BaseOfficeWindow):
                 if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                     item._text_editor.selectAll()
                     return
-            for item in ws.scene.items():
-                if hasattr(item, "setSelected"):
-                    item.setSelected(True)
+            ws.scene.select_all_shapes()
         self._sync_toolbar_states()
 
     def save_as_dialog(self) -> bool:
@@ -3077,28 +3081,15 @@ class LecternWindow(BaseOfficeWindow):
                 is_diagram = True
             elif stype == "group":
                 has_group = True
+            parent = item.parentItem() if hasattr(item, "parentItem") else None
+            p_shape = getattr(parent, "model", None) if parent is not None else None
+            if p_shape is not None and getattr(p_shape, "sa", None):
+                is_diagram = True
 
             if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                 active_editor = item._text_editor
             if target_shape is None and shape is not None:
                 target_shape = shape
-
-        if not is_diagram and hasattr(self, "toolbars"):
-            diag_tb = self.toolbars.get("diagram")
-            if diag_tb and diag_tb.isVisible():
-                is_diagram = True
-        if not is_table and hasattr(self, "toolbars"):
-            tbl_tb = self.toolbars.get("tables")
-            if tbl_tb and tbl_tb.isVisible():
-                is_table = True
-        if not is_picture and hasattr(self, "toolbars"):
-            pic_tb = self.toolbars.get("picture")
-            if pic_tb and pic_tb.isVisible():
-                is_picture = True
-        if not is_wordart and hasattr(self, "toolbars"):
-            wa_tb = self.toolbars.get("wordart")
-            if wa_tb and wa_tb.isVisible():
-                is_wordart = True
 
         # 1. Update text formatting states (bold, italic, underline, shadow, alignment)
         is_bold = False
@@ -3283,11 +3274,27 @@ class LecternWindow(BaseOfficeWindow):
             "diagramMoveDown",
             "diagramReset",
             "diagramToShapes",
+            "diagramTextPane",
         ]
         for aid in diag_actions:
             act = self.action_registry.get_action(aid)
             if act:
                 act.setEnabled(is_diagram)
+
+        # Drop-down buttons of the contextual toolbars (layout, colours, line styles...).
+        context_on = {
+            "diagram": is_diagram,
+            "table": is_table,
+            "picture": is_picture,
+            "wordart": is_wordart,
+        }
+        from atboffice.ui.components.toolbar_buttons import OfficeDropDownButton
+
+        for tb in getattr(self, "toolbars", {}).values():
+            for btn in tb.findChildren(OfficeDropDownButton):
+                kind = btn.property("lectern_context")
+                if kind in context_on:
+                    btn.setEnabled(context_on[kind])
 
     def _on_workspace_content_edited(self, _kind: str = "") -> None:
         """Mark the presentation dirty and refresh slide indicators on content edits."""
@@ -3303,6 +3310,26 @@ class LecternWindow(BaseOfficeWindow):
             slides = getattr(ws.presentation, "slides", [])
             total = len(slides) if slides else 1
             self.lbl_status_slide.setText(safe_tr("幻灯片 {0} / {1}", curr, total))
+        self._update_status_design()
+
+    def _update_status_design(self) -> None:
+        """Status bar: the design template name of the current slide, as in PowerPoint."""
+        label = getattr(self, "lbl_status_design", None)
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        if label is None or ws is None or pres is None:
+            return
+        design = pres.get_design_for_slide(getattr(ws, "current_slide", None))
+        name = getattr(design, "name", "") or ""
+        label.setText(safe_tr(name) if name else safe_tr("默认设计模板"))
+
+    def _sync_ruler_check(self) -> None:
+        """View > Ruler shows whether the slide rulers are actually visible."""
+        view = getattr(self.presentation_view.workspace, "canvas_view", None)
+        act = self.action_registry.get_action("view_ruler")
+        if view is not None and act is not None:
+            act.setCheckable(True)
+            act.setChecked(bool(getattr(view, "show_rulers", False)))
 
     def _on_presentation_modified(self) -> None:
         """Mark presentation as modified when slide content or layout changes."""
@@ -3768,20 +3795,21 @@ class LecternWindow(BaseOfficeWindow):
         return False
 
     def add_new_slide(self) -> None:
-        """Create and append a blank slide to the active presentation."""
-        pres = self.presentation_view.presentation
-        new_slide = pres.add_slide()
-        self.presentation_view.load_slide(new_slide)
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws._refresh_thumbnails()
-            if hasattr(ws, "outline_editor"):
-                ws.outline_editor.reload(pres)
-        self.set_modified(True)
+        """Insert a slide after the current one, with its layout and design (Ctrl+M)."""
+        self.presentation_view.workspace.new_slide_after_current()
         from atboffice.modules.presentation.options import lectern_option
 
         if bool(lectern_option("layout_pane_on_new")):
             self.open_slide_layout_pane()
+
+    def duplicate_slide(self) -> None:
+        """Insert > Duplicate Slide: copy the selected slides after the last of them."""
+        self.presentation_view.workspace.duplicate_selected_slides()
+
+    def delete_slide(self) -> None:
+        """Edit > Delete Slide: delete the selected slides (one always remains)."""
+        if not self.presentation_view.workspace.delete_selected_slides():
+            self.show_status_message(safe_tr("演示文稿至少要保留一张幻灯片"))
 
     def start_slideshow(self) -> None:
         """Start presentation slideshow from the beginning."""
@@ -3842,6 +3870,7 @@ class LecternWindow(BaseOfficeWindow):
         """Keep menu checks, status bar buttons, toolbars and ribbon synced to view mode."""
         for aid, target in (
             ("viewNormal", "normal"),
+            ("view_normal", "normal"),
             ("viewSorter", "sorter"),
             ("viewNotesPage", "notes"),
             ("viewMaster", "master"),
@@ -3992,7 +4021,7 @@ class LecternWindow(BaseOfficeWindow):
             if btn is not None and btn.property("tr_tip"):
                 btn.setToolTip(safe_tr(str(btn.property("tr_tip"))))
         if hasattr(self, "lbl_status_design") and self.lbl_status_design:
-            self.lbl_status_design.setText(safe_tr("默认设计模板"))
+            self._update_status_design()
         if hasattr(self, "slide_layout_pane") and self.slide_layout_pane:
             self.slide_layout_pane.retranslate_ui()
         if hasattr(self, "slide_design_pane") and self.slide_design_pane:

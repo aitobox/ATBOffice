@@ -44,7 +44,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.models.presentation import Presentation
-from atboffice.modules.presentation.models.slide import Slide
+from atboffice.modules.presentation.models.slide import Slide, dup_slide
 from atboffice.modules.presentation.views.workspace import render_slide_thumbnail
 from atboffice.ui.styles.luna_2003 import ui_font
 
@@ -590,9 +590,7 @@ class SlideSorterView(QScrollArea):
         new_indices: list[int] = []
 
         for offset, idx in enumerate(sorted_indices):
-            orig_slide = self.presentation.slides[idx]
-            new_slide = copy.deepcopy(orig_slide)
-            new_slide.id = f"slide_{id(new_slide)}"
+            new_slide = dup_slide(self.presentation.slides[idx])
             pos = insert_pos + offset
             self.presentation.slides.insert(pos, new_slide)
             new_indices.append(pos)
@@ -623,10 +621,12 @@ class SlideSorterView(QScrollArea):
         if not self._selected_indices or not self.presentation.slides:
             return
         prev = set(self._selected_indices)
-        for idx in prev:
-            if 0 <= idx < len(self.presentation.slides):
-                s = self.presentation.slides[idx]
-                s.hidden = not s.hidden
+        slides = self.presentation.slides
+        picked = [i for i in prev if 0 <= i < len(slides)]
+        # Like PowerPoint: hide them all, or show them all when every one is hidden.
+        hide = not all(slides[i].hidden for i in picked)
+        for idx in picked:
+            slides[idx].hidden = hide
 
         self.load_presentation(self.presentation)
         self._selected_indices = {i for i in prev if 0 <= i < len(self.presentation.slides)}
@@ -662,8 +662,7 @@ class SlideSorterView(QScrollArea):
         insert_pos = max(0, min(len(self.presentation.slides), insert_pos))
         new_indices: list[int] = []
         for offset, src in enumerate(self._slide_clipboard):
-            clone = copy.deepcopy(src)
-            clone.id = f"slide_{id(clone)}"
+            clone = dup_slide(src)
             pos = insert_pos + offset
             self.presentation.slides.insert(pos, clone)
             new_indices.append(pos)
@@ -695,25 +694,54 @@ class SlideSorterView(QScrollArea):
                 return
         super().keyPressEvent(event)
 
-    def _on_card_context_menu(self, index: int, global_pos: QPoint) -> None:
-        """Pop up context menu for card operations."""
+    def _run_registry_action(self, action_id: str) -> None:
+        registry = getattr(self.window(), "action_registry", None)
+        if registry is not None:
+            registry.trigger_action(action_id)
+
+    def build_context_menu(self, index: int) -> QMenu:
+        """Right-click menu for the card at ``index`` (selected first if it was not)."""
         if index not in self._selected_indices:
             self.select_slide(index)
-
+        slides = self.presentation.slides
+        picked = sorted(i for i in self._selected_indices if 0 <= i < len(slides))
+        has_registry = getattr(self.window(), "action_registry", None) is not None
         menu = QMenu(self)
-        act_dup = menu.addAction(safe_tr("复制幻灯片"))
-        act_del = menu.addAction(safe_tr("删除幻灯片"))
-        is_hidden = self.presentation.slides[index].hidden
-        hide_text = safe_tr("取消隐藏") if is_hidden else safe_tr("隐藏幻灯片")
-        act_hide = menu.addAction(hide_text)
 
-        action = menu.exec(global_pos)
-        if action == act_dup:
-            self.duplicate_selected_slides()
-        elif action == act_del:
-            self.delete_selected_slides()
-        elif action == act_hide:
-            self.toggle_hide_selected_slides()
+        def _add(label: str, slot: Any, enabled: bool = True) -> Any:
+            act = menu.addAction(safe_tr(label))
+            act.setEnabled(enabled)
+            act.triggered.connect(lambda _=False: slot())
+            return act
+
+        _add("剪切(&T)", self.cut_selected_slides, bool(picked) and len(picked) < len(slides))
+        _add("复制(&C)", self.copy_selected_slides, bool(picked))
+        _add("粘贴(&P)", self.paste_slides, bool(self._slide_clipboard))
+        menu.addSeparator()
+        _add("新建幻灯片(&N)", lambda: self._run_registry_action("new_slide"), has_registry)
+        _add("复制幻灯片(&A)", self.duplicate_selected_slides, bool(picked))
+        _add(
+            "删除幻灯片(&D)",
+            self.delete_selected_slides,
+            bool(picked) and len(picked) < len(slides),
+        )
+        act_hide = _add("隐藏幻灯片(&H)", self.toggle_hide_selected_slides, bool(picked))
+        act_hide.setCheckable(True)
+        act_hide.setChecked(bool(picked) and all(slides[i].hidden for i in picked))
+        menu.addSeparator()
+        for label, action_id in (
+            ("幻灯片版式(&L)...", "slide_layout"),
+            ("幻灯片设计(&D)...", "slide_design"),
+            ("幻灯片切换(&T)...", "slideshow_transition"),
+        ):
+            _add(label, lambda aid=action_id: self._run_registry_action(aid), has_registry)
+        return menu
+
+    def _on_card_context_menu(self, index: int, global_pos: QPoint) -> None:
+        """Pop up the card context menu."""
+        menu = self.build_context_menu(index)
+        menu.exec(global_pos)
+        menu.deleteLater()
 
     def retranslate_ui(self) -> None:
         """Retranslate all sorter view components."""

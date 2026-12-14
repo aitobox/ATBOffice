@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPointF, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QTextCharFormat
 from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
@@ -951,24 +951,6 @@ class LecternCommands:
                     run.underline = font.underline()
         self._update_items(items, safe_tr("已设置字体"))
 
-    def line_spacing(self) -> None:
-        """Format > Line Spacing (lines) for the selected text boxes."""
-        items = self._text_shapes()
-        if not self._require(bool(items), safe_tr("请先选择文本框")):
-            return
-        first = items[0].model.text.paragraphs[:1]
-        ln = (first[0].props.get("lnSpc") or {}) if first else {}
-        current = float(ln.get("pct", 100.0)) / 100.0 if isinstance(ln, dict) else 1.0
-        value, ok = QInputDialog.getDouble(
-            self.w, safe_tr("行距"), safe_tr("行距(行):"), current, 0.5, 9.99, 2
-        )
-        if not ok:
-            return
-        for it in items:
-            for para in it.model.text.paragraphs:
-                para.props["lnSpc"] = {"pct": round(value * 100.0, 2)}
-        self._update_items(items, safe_tr("已设置行距"))
-
     def insert_comment(self) -> None:
         sc = self.scene
         if sc is None or sc.slide is None:
@@ -1017,24 +999,116 @@ class LecternCommands:
         self.w.show_status_message(safe_tr("已更新页面设置"))
 
     def set_language(self) -> None:
+        """Tools > Language: mark the selected text (or selected text boxes) as a language."""
+        from atboffice.modules.presentation.views.text_editor import PROP_TEXT_LANG
+
+        editor = self.active_editor()
+        has_text_selection = editor is not None and editor.textCursor().hasSelection()
+        items = [] if editor is not None else self._text_shapes()
+        if not self._require(has_text_selection or bool(items), safe_tr("请先选择文字")):
+            return
+        current = None
+        if has_text_selection:
+            current = editor.textCursor().charFormat().property(PROP_TEXT_LANG) or None
+        else:
+            current = next(
+                (r.lang for p in items[0].model.text.paragraphs for r in p.runs if r.lang), None
+            )
+        codes = [code for _, code in LANGUAGES]
         labels = [safe_tr(name) for name, _ in LANGUAGES]
         choice, ok = QInputDialog.getItem(
-            self.w, safe_tr("语言"), safe_tr("将所选文字标记为(&M):"), labels, 0, False
+            self.w,
+            safe_tr("语言"),
+            safe_tr("将所选文字标记为(&M):"),
+            labels,
+            codes.index(current) if current in codes else 0,
+            False,
         )
         if not ok:
             return
-        code = None
+        raw_names = [name for name, _ in LANGUAGES]
         if choice in labels:
-            code = LANGUAGES[labels.index(choice)][1]
+            code = codes[labels.index(choice)]
+        elif choice in raw_names:
+            code = codes[raw_names.index(choice)]
         else:
-            raw_names = [name for name, _ in LANGUAGES]
-            if choice in raw_names:
-                code = LANGUAGES[raw_names.index(choice)][1]
-        if code is None:
             return
-        self.pres.props["proofing_lang"] = code
-        self.w.set_modified(True)
+        if has_text_selection:
+            fmt = QTextCharFormat()
+            fmt.setProperty(PROP_TEXT_LANG, code)
+            cursor = editor.textCursor()
+            cursor.mergeCharFormat(fmt)
+            editor.setTextCursor(cursor)
+            self.w.set_modified(True)
+        else:
+            for it in items:
+                for para in it.model.text.paragraphs:
+                    for run in para.runs:
+                        run.lang = code
+                    para.end_props["lang"] = code
+            self._update_items(items)
         self.w.show_status_message(safe_tr("校对语言已设置为 {0}").format(choice))
+
+    def format_paragraph(self) -> None:
+        """Format > Paragraph: alignment, indentation and spacing of the selected text."""
+        from atboffice.modules.presentation.dialogs.paragraph_dialog import (
+            LecternParagraphDialog,
+        )
+
+        editor = self.active_editor()
+        blocks: tuple[int, int] | None = None
+        target_item = None
+        if editor is not None:
+            cursor = editor.textCursor()
+            doc = editor.document()
+            blocks = (
+                doc.findBlock(cursor.selectionStart()).blockNumber(),
+                doc.findBlock(cursor.selectionEnd()).blockNumber(),
+            )
+            target_item = editor.shape_item
+        items = self._text_shapes()
+        if target_item is not None and target_item not in items:
+            items = [target_item] if target_item.model.text is not None else []
+        if not self._require(bool(items), safe_tr("请先选择文字")):
+            return
+
+        def _paragraphs(item: Any) -> list[Any]:
+            paras = list(item.model.text.paragraphs)
+            if blocks is not None and item is target_item:
+                return paras[blocks[0] : blocks[1] + 1]
+            return paras
+
+        first = next((p for it in items for p in _paragraphs(it)), None)
+        props = self._effective_paragraph_props(first)
+        dlg = LecternParagraphDialog(props, parent=self.w)
+        initial = dlg.paragraph_props()
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        chosen = dlg.paragraph_props()
+        changed = {k: v for k, v in chosen.items() if v != initial.get(k)}
+        if not changed:
+            return
+        for it in items:
+            for para in _paragraphs(it):
+                para.props.update(copy.deepcopy(changed))
+        self._update_items(items, safe_tr("已设置段落格式"))
+
+    @staticmethod
+    def _effective_paragraph_props(para: Any) -> dict[str, Any]:
+        """Paragraph props with the level's bullet indents filled in where none are set."""
+        from atboffice.modules.presentation.models.text import BODY_INDENT, BODY_MARL
+
+        if para is None:
+            return {}
+        props = dict(para.props)
+        bullet = props.get("bu")
+        bulleted = isinstance(bullet, dict) and bullet.get("t") in ("char", "num", "auto")
+        level = max(0, min(8, int(para.level)))
+        if "marL" not in props:
+            props["marL"] = BODY_MARL[level] if bulleted else 0.0
+        if "indent" not in props:
+            props["indent"] = BODY_INDENT[level] if bulleted else 0.0
+        return props
 
     def move_paragraph(self, direction: int) -> None:
         from atboffice.modules.presentation.tools.outline_ops import move_paragraph
@@ -1401,7 +1475,7 @@ class LecternCommands:
             "pageSetup": self.open_page_setup,
             "insert_shape": lambda: w.set_drawing_tool({"kind": "shape", "geom": "rect"}),
             "format_font": self.format_font,
-            "format_paragraph": self.line_spacing,
+            "format_paragraph": self.format_paragraph,
             "tools_language": self.set_language,
             "slideshow_rehearse": w.start_rehearse,
             "slideshow_transition": self.open_transition_pane,

@@ -248,8 +248,18 @@ def test_lectern_text_formatting_actions(qtbot) -> None:
     assert act_al_ctr is not None and act_al_ctr.isChecked()
 
 
-def test_lectern_table_and_picture_actions(qtbot) -> None:
+def test_lectern_table_and_picture_actions(qtbot, monkeypatch) -> None:
     """Verify table insertion, picture manipulation, and toolbar toggling."""
+    from PySide6.QtWidgets import QDialog
+
+    from atboffice.modules.presentation.dialogs import insert_table_dialog
+
+    def _accept_2x2(dlg) -> int:
+        dlg.spin_cols.setValue(2)
+        dlg.spin_rows.setValue(2)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(insert_table_dialog.LecternInsertTableDialog, "exec", _accept_2x2)
     win = LecternWindow()
     qtbot.addWidget(win)
     win.set_ui_style("classic")
@@ -259,7 +269,7 @@ def test_lectern_table_and_picture_actions(qtbot) -> None:
     slide = ws.current_slide
     slide.shapes.clear()
 
-    # 1. Insert table via toolbar action
+    # 1. Insert table via toolbar action (the Insert Table dialog answers 2 x 2)
     win.action_registry.trigger_action("insertTable")
     assert len(slide.shapes) == 1
     tbl_shape = slide.shapes[0]

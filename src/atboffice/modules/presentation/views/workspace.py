@@ -16,7 +16,7 @@ import copy
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QIcon,
@@ -63,7 +63,7 @@ from atboffice.modules.presentation.models.layouts import (
 )
 from atboffice.modules.presentation.models.presentation import LoadWarning, Presentation
 from atboffice.modules.presentation.models.shape import Shape
-from atboffice.modules.presentation.models.slide import Slide, create_slide
+from atboffice.modules.presentation.models.slide import Slide, create_slide, dup_slide
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
@@ -347,14 +347,24 @@ class MasterViewCloseBar(QFrame):
 
 
 class SlideThumbnailList(QListWidget):
-    """Left-pane thumbnail list with drag-and-drop slide reordering."""
+    """Left-pane thumbnail list: multi-selection, drag-and-drop reordering, keys.
 
-    slide_reordered = Signal(int, int)
+    The list never moves its own items: a drop reports the selected rows and the
+    row they go before, and the workspace moves the slides and rebuilds the list.
+    """
+
+    #: Rows being moved and the row (in the old order) they are dropped before.
+    slides_dropped = Signal(list, int)
+    delete_requested = Signal()
+    duplicate_requested = Signal()
+
+    _ITEM_MIME = "application/x-qabstractitemmodeldatalist"
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setViewMode(QListWidget.ViewMode.ListMode)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDropIndicatorShown(True)
@@ -404,12 +414,51 @@ class SlideThumbnailList(QListWidget):
         if size != self.iconSize():
             self.setIconSize(size)
 
+    def selected_rows(self) -> list[int]:
+        """Selected rows in order; the current row when nothing is selected."""
+        rows = sorted({idx.row() for idx in self.selectedIndexes()})
+        if not rows and self.currentRow() >= 0:
+            rows = [self.currentRow()]
+        return rows
+
+    def drop_row_at(self, pos: QPoint) -> int:
+        """Row a drop at ``pos`` goes before: the upper half of an item drops above it."""
+        index = self.indexAt(pos)
+        if not index.isValid():
+            return self.count()
+        rect = self.visualRect(index)
+        return index.row() if pos.y() < rect.center().y() else index.row() + 1
+
     def dropEvent(self, event: Any) -> None:
-        from_idx = self.currentRow()
-        super().dropEvent(event)
-        to_idx = self.currentRow()
-        if from_idx != -1 and to_idx != -1 and from_idx != to_idx:
-            self.slide_reordered.emit(from_idx, to_idx)
+        mime = event.mimeData()
+        if mime is None or not mime.hasFormat(self._ITEM_MIME):
+            event.ignore()
+            return
+        rows = self.selected_rows()
+        target = self.drop_row_at(event.position().toPoint())
+        # Report the move and let the workspace rebuild the list; Qt must not move
+        # (or delete) items itself, so the drop is accepted as no action.
+        event.setDropAction(Qt.DropAction.IgnoreAction)
+        event.accept()
+        self.setState(QAbstractItemView.State.NoState)
+        self.viewport().update()
+        contiguous = rows == list(range(rows[0], rows[-1] + 1)) if rows else False
+        if not rows or (contiguous and rows[0] <= target <= rows[-1] + 1):
+            return
+        self.slides_dropped.emit(rows, target)
+
+    def keyPressEvent(self, event: Any) -> None:
+        key = event.key()
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not mods:
+            self.delete_requested.emit()
+            event.accept()
+            return
+        if key == Qt.Key.Key_D and mods == Qt.KeyboardModifier.ControlModifier:
+            self.duplicate_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 def _apply_outline_lines(
@@ -1395,7 +1444,10 @@ class LecternWorkspace(QWidget):
 
         self.thumbnail_list = SlideThumbnailList(self.left_pane)
         self.thumbnail_list.currentRowChanged.connect(self._on_thumbnail_clicked)
-        self.thumbnail_list.slide_reordered.connect(self.move_slide)
+        self.thumbnail_list.slides_dropped.connect(self._on_pane_slides_dropped)
+        self.thumbnail_list.delete_requested.connect(self._on_pane_delete)
+        self.thumbnail_list.duplicate_requested.connect(self._on_pane_duplicate)
+        self.thumbnail_list.customContextMenuRequested.connect(self._show_slides_pane_menu)
         self.left_pane.addTab(self.thumbnail_list, safe_tr("幻灯片"))
 
         self.outline_editor = OutlineEditorWidget(self.left_pane)
@@ -1700,6 +1752,203 @@ class LecternWorkspace(QWidget):
         self.set_current_slide_index(to_idx)
         self.content_edited.emit("move_slide")
 
+    # -- Slide commands (Insert > New Slide / Duplicate Slide, Edit > Delete Slide) ----
+
+    def _selected_slide_indices(self) -> list[int]:
+        """Slides the slide commands act on: the sorter selection, else the current slide."""
+        count = len(self.presentation.slides)
+        if self._view_mode == "sorter":
+            picked = sorted(i for i in self.sorter_view.get_selected_indices() if 0 <= i < count)
+            if picked:
+                return picked
+        elif self._view_mode == "normal":
+            # Slides pane multi-selection counts while it still holds the current slide.
+            rows = [r for r in self.thumbnail_list.selected_rows() if 0 <= r < count]
+            if len(rows) > 1 and self.current_slide_index in rows:
+                return rows
+        if count and 0 <= self.current_slide_index < count:
+            return [self.current_slide_index]
+        return []
+
+    def _after_slide_list_change(self, index: int, kind: str, selected: list[int]) -> None:
+        """Refresh every pane after slides were inserted or removed, then report the edit."""
+        self._refresh_thumbnails()
+        self.outline_editor.reload(self.presentation)
+        if self.presentation.slides:
+            self.set_current_slide_index(index)
+        else:
+            self.current_slide_index = 0
+            self._refresh_active_slide()
+        if self._view_mode == "sorter":
+            self.sorter_view.load_presentation(self.presentation)
+            self.sorter_view.set_selected_indices(selected)
+        else:
+            self._select_thumbnail_rows(selected)
+        self.content_edited.emit(kind)
+
+    def _select_thumbnail_rows(self, rows: list[int]) -> None:
+        """Select ``rows`` in the Slides pane, keeping the current slide's row current."""
+        lst = self.thumbnail_list
+        valid = [r for r in rows if 0 <= r < lst.count()]
+        if len(valid) < 2:
+            return
+        blocked = lst.blockSignals(True)
+        for r in valid:
+            item = lst.item(r)
+            if item is not None:
+                item.setSelected(True)
+        lst.blockSignals(blocked)
+
+    def move_slides(self, indices: list[int], target_index: int) -> None:
+        """Move the slides at ``indices`` so they sit before ``target_index`` (old order)."""
+        slides = self.presentation.slides
+        picked = sorted({i for i in indices if 0 <= i < len(slides)})
+        if not picked:
+            return
+        moving = [slides[i] for i in picked]
+        for i in reversed(picked):
+            del slides[i]
+        before = sum(1 for i in picked if i < target_index)
+        dest = max(0, min(len(slides), target_index - before))
+        for k, slide in enumerate(moving):
+            slides.insert(dest + k, slide)
+        new_rows = list(range(dest, dest + len(moving)))
+        self._after_slide_list_change(new_rows[-1], "move_slide", new_rows)
+
+    def toggle_hide_selected_slides(self) -> bool:
+        """Hide the selected slides, or show them when all are hidden; returns the new state."""
+        picked = self._selected_slide_indices()
+        if not picked:
+            return False
+        slides = self.presentation.slides
+        hide = not all(getattr(slides[i], "hidden", False) for i in picked)
+        for i in picked:
+            slides[i].hidden = hide
+        self._after_slide_list_change(self.current_slide_index, "hide_slide", picked)
+        return hide
+
+    # -- Slides pane context menu ----------------------------------------------------
+
+    def _run_registry_action(self, action_id: str) -> None:
+        registry = getattr(self.window(), "action_registry", None)
+        if registry is not None:
+            registry.trigger_action(action_id)
+
+    def build_slides_pane_menu(self, pos: QPoint) -> QMenu:
+        """Right-click menu of the Slides pane at viewport position ``pos``.
+
+        Right-clicking a slide that is not selected selects it first, as PowerPoint does.
+        """
+        lst = self.thumbnail_list
+        item = lst.itemAt(pos)
+        if item is not None and not item.isSelected():
+            lst.setCurrentItem(item)
+        on_slide = item is not None and bool(self.presentation.slides)
+        has_registry = getattr(self.window(), "action_registry", None) is not None
+        menu = QMenu(lst)
+
+        def _add(label: str, slot: Any, enabled: bool = True) -> Any:
+            act = menu.addAction(safe_tr(label))
+            act.setEnabled(enabled)
+            act.triggered.connect(lambda _=False: slot())
+            return act
+
+        _add("剪切(&T)", lambda: self.slides_pane_clipboard("cut"), on_slide)
+        _add("复制(&C)", lambda: self.slides_pane_clipboard("copy"), on_slide)
+        _add("粘贴(&P)", lambda: self.slides_pane_clipboard("paste"))
+        menu.addSeparator()
+        _add("新建幻灯片(&N)", self._new_slide_from_menu)
+        _add("复制幻灯片(&A)", self.duplicate_selected_slides, on_slide)
+        _add(
+            "删除幻灯片(&D)",
+            self.delete_selected_slides,
+            on_slide and len(self._selected_slide_indices()) < len(self.presentation.slides),
+        )
+        act_hide = _add("隐藏幻灯片(&H)", self.toggle_hide_selected_slides, on_slide)
+        act_hide.setCheckable(True)
+        slides = self.presentation.slides
+        act_hide.setChecked(
+            on_slide and all(slides[i].hidden for i in self._selected_slide_indices())
+        )
+        menu.addSeparator()
+        for label, action_id in (
+            ("幻灯片版式(&L)...", "slide_layout"),
+            ("幻灯片设计(&D)...", "slide_design"),
+            ("幻灯片切换(&T)...", "slideshow_transition"),
+        ):
+            _add(label, lambda aid=action_id: self._run_registry_action(aid), has_registry)
+        return menu
+
+    def _new_slide_from_menu(self) -> None:
+        if getattr(self.window(), "action_registry", None) is not None:
+            self._run_registry_action("new_slide")
+        else:
+            self.new_slide_after_current()
+
+    # The Slides pane lists masters in master view; slide commands act in Normal view only.
+
+    def _on_pane_slides_dropped(self, rows: list[int], target: int) -> None:
+        if self._view_mode == "normal":
+            self.move_slides(rows, target)
+
+    def _on_pane_delete(self) -> None:
+        if self._view_mode == "normal":
+            self.delete_selected_slides()
+
+    def _on_pane_duplicate(self) -> None:
+        if self._view_mode == "normal":
+            self.duplicate_selected_slides()
+
+    def _show_slides_pane_menu(self, pos: QPoint) -> None:
+        if self._view_mode != "normal":
+            return
+        menu = self.build_slides_pane_menu(pos)
+        menu.exec(self.thumbnail_list.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def new_slide_after_current(self, layout: str | None = None) -> Slide:
+        """Insert a slide after the current one, with its design and layout (PowerPoint rules).
+
+        A slide after a title slide gets the Title and Text layout; any other slide is
+        followed by one with the same layout. An explicit ``layout`` wins.
+        """
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        cur = pres.slides[picked[-1]] if picked else None
+        if layout is None:
+            layout = "text" if cur is None or cur.layout == "title" else cur.layout
+        slide = create_slide(layout=layout, design=pres.get_design_for_slide(cur))
+        index = picked[-1] + 1 if picked else len(pres.slides)
+        pres.insert_slide(index, slide)
+        self._after_slide_list_change(index, "new_slide", [index])
+        return slide
+
+    def duplicate_selected_slides(self) -> list[Slide]:
+        """Insert copies of the selected slides right after the last of them."""
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        if not picked:
+            return []
+        copies = [dup_slide(pres.slides[i]) for i in picked]
+        start = picked[-1] + 1
+        for offset, clone in enumerate(copies):
+            pres.insert_slide(start + offset, clone)
+        new_indices = list(range(start, start + len(copies)))
+        self._after_slide_list_change(new_indices[-1], "duplicate_slide", new_indices)
+        return copies
+
+    def delete_selected_slides(self) -> bool:
+        """Delete the selected slides; the deck always keeps at least one slide."""
+        pres = self.presentation
+        picked = self._selected_slide_indices()
+        if not picked or len(picked) >= len(pres.slides):
+            return False
+        for i in reversed(picked):
+            del pres.slides[i]
+        index = min(picked[0], len(pres.slides) - 1)
+        self._after_slide_list_change(index, "delete_slide", [index])
+        return True
+
     def apply_layout(self, layout_key: str) -> None:
         """Apply layout to the currently active slide."""
         if not self.presentation.slides:
@@ -1935,7 +2184,7 @@ class LecternWorkspace(QWidget):
         if sorter.presentation is not self.presentation:
             sorter.load_presentation(self.presentation)
         if self.presentation.slides:
-            sorter.set_selected_indices([self.current_slide_index])
+            sorter.set_selected_indices(self._selected_slide_indices())
         if op == "copy":
             sorter.copy_selected_slides()
         elif op == "cut":
@@ -1948,6 +2197,7 @@ class LecternWorkspace(QWidget):
             pasted = sorter.get_selected_indices()
             if pasted:
                 self.set_current_slide_index(max(pasted))
+                self._select_thumbnail_rows(sorted(pasted))
 
     def _on_sorter_slide_double_clicked(self, index: int) -> None:
         self.set_view_mode("normal")

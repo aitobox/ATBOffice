@@ -289,6 +289,9 @@ class Shape:
     color_mode: str = "auto"
     # WordArt inserted as a rendered picture: text/style/warp so it can be re-rendered
     wordart: dict[str, Any] | None = None
+    # Lock aspect ratio when resizing from a corner; None means the default for the type
+    # (on for pictures, off for everything else).
+    lock_aspect: bool | None = None
     # AltContentSource when loaded from an mc:AlternateContent block (verbatim write-back).
     alt_content: Any = field(default=None, repr=False, compare=False)
 
@@ -325,6 +328,13 @@ class Shape:
 
     def clone(self) -> Shape:
         return copy.deepcopy(self)
+
+    @property
+    def keeps_aspect(self) -> bool:
+        """True when corner resizing keeps the width:height ratio."""
+        if self.lock_aspect is not None:
+            return self.lock_aspect
+        return self.type in ("image", "picture") or self.media_item is not None
 
     @property
     def is_diagram(self) -> bool:
@@ -411,6 +421,8 @@ class Shape:
             d["color_mode"] = self.color_mode
         if self.wordart:
             d["wordart"] = copy.deepcopy(self.wordart)
+        if self.lock_aspect is not None:
+            d["lock_aspect"] = self.lock_aspect
         return d
 
     @classmethod
@@ -452,4 +464,7 @@ class Shape:
             contrast=float(data.get("contrast", 0.0) or 0.0),
             color_mode=str(data.get("color_mode", "auto") or "auto"),
             wordart=copy.deepcopy(data.get("wordart")),
+            lock_aspect=(
+                bool(data["lock_aspect"]) if data.get("lock_aspect") is not None else None
+            ),
         )

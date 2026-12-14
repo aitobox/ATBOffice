@@ -502,8 +502,9 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
         assert l_win.spreadsheet_view.model.default_font_family == "Arial"
         assert l_win.spreadsheet_view.model.default_font_size == 16
         assert l_win.spreadsheet_view.model.view_state.show_grid_lines is False
-        assert p_win.presentation_view.presentation.default_font_family == "Arial"
-        assert p_win.presentation_view.presentation.default_font_size == 16
+        # Lectern: a new deck's body text uses the default face (#622).
+        p_designs = p_win.presentation_view.presentation.designs.values()
+        assert p_designs and all(d.fonts["minor"] == "Arial" for d in p_designs)
 
         seen_open_dirs: list[str] = []
         seen_save_targets: list[str] = []
