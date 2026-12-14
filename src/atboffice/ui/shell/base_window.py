@@ -606,7 +606,10 @@ class BaseOfficeWindow(QMainWindow):
                 self._pending_package_password = EXCEL_DEFAULT_PASSWORD
                 return (decrypted, True)
             except InvalidPasswordError:
-                pass
+                logger.debug(
+                    "Excel default password did not decrypt %s; falling back to user prompt",
+                    path,
+                )
             except ValueError as err:
                 logger.warning("Cannot decrypt encrypted package %s: %s", path, err)
                 self._show_unreadable_file_error(path)

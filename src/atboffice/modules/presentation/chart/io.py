@@ -712,6 +712,7 @@ def parse_chart_xml(
         style_palette = chart_style_palette(
             _chart_style_number(root, ns), len(ser_elems), theme_accents
         )
+        series_theme = dml_theme if theme_accents else {}
         for s_idx, ser in enumerate(ser_elems):
             # Name
             name_node = ser.find(".//c:tx//c:v", ns)
@@ -725,9 +726,9 @@ def parse_chart_xml(
 
             # Color (inspect direct spPr fill/line and marker, never effectLst shadows)
             ser_sp = ser.find("c:spPr", ns)
-            col_hex = _extract_sp_pr_color(ser_sp, ns, dml_theme)
+            col_hex = _extract_sp_pr_color(ser_sp, ns, series_theme)
             if not col_hex:
-                col_hex = _extract_sp_pr_color(ser.find("c:marker/c:spPr", ns), ns, dml_theme)
+                col_hex = _extract_sp_pr_color(ser.find("c:marker/c:spPr", ns), ns, series_theme)
             has_explicit_fill = ser_sp is not None and any(
                 ser_sp.find(f"a:{fill}", ns) is not None
                 for fill in ("solidFill", "gradFill", "pattFill", "blipFill", "noFill")
@@ -752,7 +753,7 @@ def parse_chart_xml(
                         try:
                             marker_dict["size"] = float(sz_el.get("val", "6"))
                         except ValueError:
-                            pass
+                            logger.debug("Ignoring malformed chart marker size", exc_info=True)
 
             # Categories (from first series if available; for multi-level, take leaf level)
             if not cats:
