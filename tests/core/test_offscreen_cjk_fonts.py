@@ -112,18 +112,39 @@ def test_scan_system_fonts_setting_is_honored(qapp) -> None:
         settings.set_value("fonts/scan_system_fonts", prev)
 
 
+def _isolate_font_caches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Snapshot derived font caches so teardown restores them after autouse fixtures run."""
+    monkeypatch.setattr(font_registry, "_glyph_fallbacks", font_registry._glyph_fallbacks)
+    monkeypatch.setattr(
+        font_registry, "_AVAILABLE_FONT_FAMILIES", font_registry._AVAILABLE_FONT_FAMILIES
+    )
+    monkeypatch.setattr(
+        font_registry,
+        "_AVAILABLE_FONT_FAMILIES_LOWER",
+        dict(font_registry._AVAILABLE_FONT_FAMILIES_LOWER),
+    )
+    monkeypatch.setattr(font_registry, "_FONT_FAMILY_MAP", dict(font_registry._FONT_FAMILY_MAP))
+    monkeypatch.setattr(
+        font_registry, "_TEXT_FAMILIES_CACHE", dict(font_registry._TEXT_FAMILIES_CACHE)
+    )
+
+
 def test_ensure_system_cjk_fonts_skips_when_already_enumerated(qapp, monkeypatch) -> None:
-    monkeypatch.setattr(
-        QFontDatabase,
-        "families",
-        staticmethod(lambda *args: ["SimSun", "Microsoft YaHei"]),
-    )
     called: list[str] = []
-    monkeypatch.setattr(
-        QFontDatabase,
-        "addApplicationFont",
-        staticmethod(lambda path: called.append(path) or 1),
-    )
+
+    class _FakeDB:
+        WritingSystem = QFontDatabase.WritingSystem
+
+        @staticmethod
+        def families(*_args):
+            return ["SimSun", "Microsoft YaHei"]
+
+        @staticmethod
+        def addApplicationFont(path: str) -> int:
+            called.append(path)
+            return 1
+
+    monkeypatch.setattr(font_registry, "QFontDatabase", _FakeDB)
     _ensure_system_cjk_fonts(force=True)
     assert called == []
 
@@ -141,11 +162,7 @@ def test_ensure_system_cjk_fonts_loads_windows_fonts_and_maps_substitutions(
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
     monkeypatch.setattr(font_registry, "_system_cjk_scanned", False)
     monkeypatch.setattr(font_registry, "_SYSTEM_CJK_FAMILIES", set())
-    monkeypatch.setattr(
-        QFontDatabase,
-        "families",
-        staticmethod(lambda *args: [] if args else ["Carlito", "Caladea", "Tinos"]),
-    )
+    _isolate_font_caches(monkeypatch)
 
     loaded_paths: list[str] = []
     fake_id_to_fams = {
@@ -165,16 +182,23 @@ def test_ensure_system_cjk_fonts_loads_windows_fonts_and_maps_substitutions(
         "simfang.ttf": 15,
     }
 
-    def fake_add(path: str) -> int:
-        loaded_paths.append(Path(path).name)
-        return file_to_id.get(Path(path).name, -1)
+    class _FakeDB:
+        WritingSystem = QFontDatabase.WritingSystem
 
-    monkeypatch.setattr(QFontDatabase, "addApplicationFont", staticmethod(fake_add))
-    monkeypatch.setattr(
-        QFontDatabase,
-        "applicationFontFamilies",
-        staticmethod(lambda fid: fake_id_to_fams.get(fid, [])),
-    )
+        @staticmethod
+        def families(*args):
+            return [] if args else ["Carlito", "Caladea", "Tinos"]
+
+        @staticmethod
+        def addApplicationFont(path: str) -> int:
+            loaded_paths.append(Path(path).name)
+            return file_to_id.get(Path(path).name, -1)
+
+        @staticmethod
+        def applicationFontFamilies(fid: int) -> list[str]:
+            return fake_id_to_fams.get(fid, [])
+
+    monkeypatch.setattr(font_registry, "QFontDatabase", _FakeDB)
 
     registered = _ensure_system_cjk_fonts(force=True)
     assert set(loaded_paths) == {
@@ -190,12 +214,17 @@ def test_ensure_system_cjk_fonts_loads_windows_fonts_and_maps_substitutions(
     )
 
     recorded_subs: dict[str, list[str]] = {}
-    monkeypatch.setattr(QFont, "removeSubstitutions", staticmethod(lambda _fam: None))
-    monkeypatch.setattr(
-        QFont,
-        "insertSubstitutions",
-        staticmethod(lambda fam, cands: recorded_subs.__setitem__(fam, list(cands))),
-    )
+
+    class _FakeQFont:
+        @staticmethod
+        def removeSubstitutions(_fam: str) -> None:
+            return None
+
+        @staticmethod
+        def insertSubstitutions(fam: str, cands) -> None:
+            recorded_subs[fam] = list(cands)
+
+    monkeypatch.setattr(font_registry, "QFont", _FakeQFont)
     _install_substitutions(set(registered))
     assert recorded_subs["宋体"][0] == "SimSun"
     assert recorded_subs["黑体"][0] == "SimHei"
@@ -203,3 +232,66 @@ def test_ensure_system_cjk_fonts_loads_windows_fonts_and_maps_substitutions(
     assert recorded_subs["等线"][0] == "DengXian"
     assert recorded_subs["楷体"][0] == "KaiTi"
     assert recorded_subs["仿宋"][0] == "FangSong"
+
+
+def test_ensure_system_fallback_fonts_skips_when_mono_and_arabic_present(qapp, monkeypatch) -> None:
+    called: list[str] = []
+
+    class _FakeDB:
+        WritingSystem = QFontDatabase.WritingSystem
+
+        @staticmethod
+        def families(*args):
+            if args == (QFontDatabase.WritingSystem.Arabic,):
+                return ["Arial"]
+            return ["Carlito", "Courier New", "Arial"]
+
+        @staticmethod
+        def addApplicationFont(path: str) -> int:
+            called.append(path)
+            return 1
+
+    monkeypatch.setattr(font_registry, "QFontDatabase", _FakeDB)
+    font_registry._ensure_system_fallback_fonts(force=True)
+    assert called == []
+
+
+def test_ensure_system_fallback_fonts_loads_windows_mono_and_arabic(
+    qapp, monkeypatch, tmp_path: Path
+) -> None:
+    fonts_dir = tmp_path / "Fonts"
+    fonts_dir.mkdir()
+    for fname in ("cour.ttf", "consola.ttf", "tahoma.ttf", "arial.ttf"):
+        (fonts_dir / fname).write_bytes(b"dummy")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(font_registry, "_system_fallback_scanned", False)
+    monkeypatch.setattr(font_registry, "_SYSTEM_FALLBACK_FAMILIES", set())
+    _isolate_font_caches(monkeypatch)
+
+    loaded_paths: list[str] = []
+    file_to_id = {"cour.ttf": 20, "consola.ttf": 21, "tahoma.ttf": 22, "arial.ttf": 23}
+    id_to_fams = {20: ["Courier New"], 21: ["Consolas"], 22: ["Tahoma"], 23: ["Arial"]}
+
+    class _FakeDB:
+        WritingSystem = QFontDatabase.WritingSystem
+
+        @staticmethod
+        def families(*args):
+            return [] if args else ["Carlito", "Caladea", "Tinos"]
+
+        @staticmethod
+        def addApplicationFont(path: str) -> int:
+            loaded_paths.append(Path(path).name)
+            return file_to_id.get(Path(path).name, -1)
+
+        @staticmethod
+        def applicationFontFamilies(fid: int) -> list[str]:
+            return id_to_fams.get(fid, [])
+
+    monkeypatch.setattr(font_registry, "QFontDatabase", _FakeDB)
+    registered = font_registry._ensure_system_fallback_fonts(force=True)
+    assert set(loaded_paths) == {"cour.ttf", "consola.ttf", "tahoma.ttf", "arial.ttf"}
+    assert {"Courier New", "Consolas", "Tahoma", "Arial"} <= set(registered)

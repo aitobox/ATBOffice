@@ -42,6 +42,8 @@ _registered = False
 _BUNDLED_FAMILIES: set[str] = set()
 _SYSTEM_CJK_FAMILIES: set[str] = set()
 _system_cjk_scanned = False
+_SYSTEM_FALLBACK_FAMILIES: set[str] = set()
+_system_fallback_scanned = False
 
 _WINDOWS_CJK_FONT_FILES: tuple[str, ...] = (
     "msyh.ttc",
@@ -105,6 +107,36 @@ _LINUX_CJK_GLOBS: tuple[str, ...] = (
     "*YaHei*",
 )
 
+_WINDOWS_MONO_FONT_FILES: tuple[str, ...] = (
+    "cour.ttf",
+    "courbd.ttf",
+    "couri.ttf",
+    "courbi.ttf",
+    "consola.ttf",
+    "consolab.ttf",
+    "consolai.ttf",
+    "consolaz.ttf",
+)
+
+_WINDOWS_SCRIPT_FONT_FILES: tuple[str, ...] = (
+    "tahoma.ttf",
+    "tahomabd.ttf",
+    "arial.ttf",
+    "arialbd.ttf",
+    "ariali.ttf",
+    "arialbi.ttf",
+)
+
+
+def _windows_font_dirs() -> list[Path]:
+    """Return existing Windows font directories."""
+    windir = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows")
+    font_dirs = [windir / "Fonts"]
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        font_dirs.append(Path(local_app_data) / "Microsoft" / "Windows" / "Fonts")
+    return [d for d in font_dirs if d.is_dir()]
+
 
 def _has_cjk_families() -> bool:
     """Return True when QFontDatabase already exposes at least one Simplified Chinese face."""
@@ -124,20 +156,12 @@ def _platform_cjk_font_paths() -> list[Path]:
             paths.append(path)
 
     if sys.platform == "win32":
-        windir = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows")
-        font_dirs = [windir / "Fonts"]
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
-            font_dirs.append(Path(local_app_data) / "Microsoft" / "Windows" / "Fonts")
+        font_dirs = _windows_font_dirs()
         for font_dir in font_dirs:
-            if not font_dir.is_dir():
-                continue
             for filename in _WINDOWS_CJK_FONT_FILES:
                 _add(font_dir / filename)
         if not paths:
             for font_dir in font_dirs:
-                if not font_dir.is_dir():
-                    continue
                 for pat in ("*cjk*.tt*", "*cjk*.otf", "*yahei*.tt*", "*simsun*.tt*", "*noto*sc*.*"):
                     for match in sorted(font_dir.glob(pat)):
                         _add(match)
@@ -208,6 +232,61 @@ def _ensure_system_cjk_fonts(*, force: bool = False) -> list[str]:
     return sorted(_SYSTEM_CJK_FAMILIES)
 
 
+def _has_mono_families(families: set[str]) -> bool:
+    """Return True when QFontDatabase already exposes at least one known monospace face."""
+    return any(f in families for f in _DESIGN_FALLBACKS["mono"])
+
+
+def _has_arabic_families() -> bool:
+    """Return True when QFontDatabase already exposes at least one Arabic face."""
+    if QGuiApplication.instance() is None:
+        return False
+    return bool(QFontDatabase.families(QFontDatabase.WritingSystem.Arabic))
+
+
+def _ensure_system_fallback_fonts(*, force: bool = False) -> list[str]:
+    """Register system monospace and script fallback fonts when QFontDatabase lacks them."""
+    global _system_fallback_scanned
+    if QGuiApplication.instance() is None:
+        return []
+    installed = set(QFontDatabase.families())
+    need_mono = not _has_mono_families(installed)
+    need_arabic = not _has_arabic_families()
+    if not need_mono and not need_arabic:
+        return sorted(_SYSTEM_FALLBACK_FAMILIES)
+    if _system_fallback_scanned and not force:
+        return sorted(_SYSTEM_FALLBACK_FAMILIES)
+    _system_fallback_scanned = True
+    if sys.platform != "win32":
+        return sorted(_SYSTEM_FALLBACK_FAMILIES)
+
+    filenames: list[str] = []
+    if need_mono:
+        filenames.extend(_WINDOWS_MONO_FONT_FILES)
+    if need_arabic:
+        filenames.extend(_WINDOWS_SCRIPT_FONT_FILES)
+
+    added = False
+    seen: set[Path] = set()
+    for font_dir in _windows_font_dirs():
+        for filename in filenames:
+            path = font_dir / filename
+            if path in seen or not path.is_file():
+                continue
+            seen.add(path)
+            fid = QFontDatabase.addApplicationFont(str(path))
+            if fid < 0:
+                logger.debug("Could not load system fallback font %s", path)
+                continue
+            fams = QFontDatabase.applicationFontFamilies(fid)
+            if fams:
+                _SYSTEM_FALLBACK_FAMILIES.update(fams)
+                added = True
+    if added:
+        _invalidate_font_caches()
+    return sorted(_SYSTEM_FALLBACK_FAMILIES)
+
+
 def _install_substitutions(available: set[str]) -> None:
     """Install QFont substitutions for missing Office and CJK font names."""
     for table in (SUBSTITUTES, _CJK_FONT_FALLBACKS):
@@ -237,6 +316,7 @@ def scan_system_fonts(force: bool = False) -> list[str]:
     if force or _should_scan_system_fonts():
         if force or _AVAILABLE_FONT_FAMILIES is None:
             _ensure_system_cjk_fonts(force=force)
+            _ensure_system_fallback_fonts(force=force)
             _FONT_FAMILY_MAP.clear()
             _TEXT_FAMILIES_CACHE.clear()
             fams = list(QFontDatabase.families())
@@ -279,6 +359,7 @@ def register_bundled_fonts() -> bool:
             _BUNDLED_FAMILIES.update(QFontDatabase.applicationFontFamilies(fid))
     if _should_scan_system_fonts():
         _ensure_system_cjk_fonts()
+        _ensure_system_fallback_fonts()
     available = set(scan_system_fonts(force=False))
     _install_substitutions(available)
     _registered = True

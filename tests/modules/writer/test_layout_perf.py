@@ -613,8 +613,16 @@ def test_synthetic_200_page_incremental_typing_fast() -> None:
 
 
 @pytest.mark.skipif(not BIG_DOCX_PATH.exists(), reason="Large benchmark DOCX not present")
-def test_large_docx_cold_and_incremental_performance() -> None:
+def test_large_docx_cold_and_incremental_performance(monkeypatch: pytest.MonkeyPatch) -> None:
+    import atboffice.modules.writer.layout.portions as portions
     from atboffice.modules.writer.io.docx_reader import read_docx
+
+    # Keep the benchmark isolated from any QGuiApplication created by earlier tests in
+    # the same pytest process so it measures headless layout deterministically across OSes.
+    monkeypatch.setattr(portions, "_get_qt_gui_imports", lambda: None)
+    monkeypatch.setattr(portions, "_em_cache", {})
+    monkeypatch.setattr(portions, "_em_char_cache", {})
+    monkeypatch.setattr(portions, "_measured_family_cache", {})
 
     doc = read_docx(str(BIG_DOCX_PATH))
 
