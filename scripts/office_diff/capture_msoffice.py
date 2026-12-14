@@ -12,13 +12,12 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
-import os
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import pythoncom
 import win32com.client
@@ -80,7 +79,7 @@ def get_dpi_scale() -> float:
     return 1.0
 
 
-def find_repo_root(start_path: Optional[Path] = None) -> Path:
+def find_repo_root(start_path: Path | None = None) -> Path:
     p = (start_path or Path(__file__)).resolve()
     for parent in [p] + list(p.parents):
         if (parent / ".git").exists() or (parent / "pyproject.toml").exists():
@@ -89,14 +88,14 @@ def find_repo_root(start_path: Optional[Path] = None) -> Path:
 
 
 def load_supported_targets(
-    repo_root: Path, app_filter: Optional[str] = None, limit: Optional[int] = None
-) -> List[Dict[str, Any]]:
+    repo_root: Path, app_filter: str | None = None, limit: int | None = None
+) -> list[dict[str, Any]]:
     docs_root = repo_root / "tests" / "docs"
     exp_path = docs_root / "expectations.json"
     data = json.loads(exp_path.read_text(encoding="utf-8"))
 
-    targets: List[Dict[str, Any]] = []
-    per_app_counts: Dict[str, int] = {}
+    targets: list[dict[str, Any]] = []
+    per_app_counts: dict[str, int] = {}
 
     for item in data:
         exp = item.get("expectations", {})
@@ -137,12 +136,12 @@ def load_supported_targets(
 def load_targets_from_json(
     targets_json: Path,
     repo_root: Path,
-    app_filter: Optional[str] = None,
-    limit: Optional[int] = None,
-) -> List[Dict[str, Any]]:
+    app_filter: str | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
     data = json.loads(targets_json.read_text(encoding="utf-8"))
-    targets: List[Dict[str, Any]] = []
-    per_app_counts: Dict[str, int] = {}
+    targets: list[dict[str, Any]] = []
+    per_app_counts: dict[str, int] = {}
 
     for item in data:
         app_name = item.get("app", "")
@@ -167,7 +166,7 @@ def load_targets_from_json(
     return targets
 
 
-def _list_pids_by_exe(exe_name: str) -> List[int]:
+def _list_pids_by_exe(exe_name: str) -> list[int]:
     """Return running PIDs matching exe_name using tasklist."""
     try:
         out = subprocess.check_output(
@@ -176,7 +175,7 @@ def _list_pids_by_exe(exe_name: str) -> List[int]:
         ).decode("mbcs", errors="replace")
     except Exception:
         return []
-    pids: List[int] = []
+    pids: list[int] = []
     for line in out.splitlines():
         line = line.strip()
         if not line or "INFO:" in line:
@@ -190,7 +189,7 @@ def _list_pids_by_exe(exe_name: str) -> List[int]:
     return pids
 
 
-def _kill_pids(pids: List[int]) -> None:
+def _kill_pids(pids: list[int]) -> None:
     for pid in pids:
         try:
             subprocess.run(
@@ -203,7 +202,7 @@ def _kill_pids(pids: List[int]) -> None:
             pass
 
 
-def _find_main_hwnd(app_name: str, app_obj: Any, target_pids: List[int]) -> Optional[int]:
+def _find_main_hwnd(app_name: str, app_obj: Any, target_pids: list[int]) -> int | None:
     """Locate the main Office application HWND."""
     if app_name == "excel":
         try:
@@ -214,7 +213,7 @@ def _find_main_hwnd(app_name: str, app_obj: Any, target_pids: List[int]) -> Opti
             pass
 
     target_cls = APP_CLASSES.get(app_name, "")
-    found: List[int] = []
+    found: list[int] = []
 
     def _cb(hwnd: int, _extra: Any) -> bool:
         if not win32gui.IsWindowVisible(hwnd):
@@ -246,7 +245,7 @@ def _position_window(hwnd: int, width: int, height: int) -> None:
 def _find_canvas_hwnd(main_hwnd: int, app_name: str) -> int:
     """Find the largest visible child window matching the app's document canvas class."""
     target_cls = CANVAS_CHILD_CLASSES.get(app_name, "")
-    candidates: List[Tuple[int, int]] = []
+    candidates: list[tuple[int, int]] = []
 
     def _child_cb(hwnd: int, _extra: Any) -> bool:
         if not win32gui.IsWindowVisible(hwnd):
@@ -348,13 +347,13 @@ class ModalDialogWatchdog:
 
     DIALOG_CLASSES = ("#32770", "NUIDialog")
 
-    def __init__(self, pids: List[int]) -> None:
+    def __init__(self, pids: list[int]) -> None:
         self._pids = set(pids)
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
-        self.warnings: List[str] = []
+        self._thread: threading.Thread | None = None
+        self.warnings: list[str] = []
 
-    def update_pids(self, pids: List[int]) -> None:
+    def update_pids(self, pids: list[int]) -> None:
         self._pids = set(pids)
 
     def start(self) -> None:
@@ -403,7 +402,7 @@ class ModalDialogWatchdog:
         win32gui.EnumWindows(_cb, None)
 
 
-def _launch_office_app(app_name: str) -> Tuple[Any, List[int]]:
+def _launch_office_app(app_name: str) -> tuple[Any, list[int]]:
     """Launch an isolated Office COM server instance and return (app_obj, new_pids)."""
     exe = EXE_NAMES[app_name]
     before = set(_list_pids_by_exe(exe))
@@ -444,7 +443,7 @@ def _launch_office_app(app_name: str) -> Tuple[Any, List[int]]:
     return app_obj, new_pids
 
 
-def _quit_office_app(app_name: str, app_obj: Any, pids: List[int]) -> None:
+def _quit_office_app(app_name: str, app_obj: Any, pids: list[int]) -> None:
     if app_obj is not None:
         try:
             if app_name == "word":
@@ -554,22 +553,22 @@ def _close_document(app_name: str, doc_obj: Any) -> None:
 
 def capture_app_batch(
     app_name: str,
-    targets: List[Dict[str, Any]],
+    targets: list[dict[str, Any]],
     out_dir: Path,
     width: int,
     height: int,
     wait_sec: float,
     dpi_scale: float = 1.0,
     skip_existing: bool = False,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Capture all targets for a single Office application."""
-    results: List[Dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
     app_out = out_dir / app_name
     app_out.mkdir(parents=True, exist_ok=True)
     phys_w = int(round(width * dpi_scale))
     phys_h = int(round(height * dpi_scale))
 
-    pending_targets: List[Dict[str, Any]] = []
+    pending_targets: list[dict[str, Any]] = []
     for t in targets:
         fname = t["file"]
         out_png = app_out / f"{fname}.png"
@@ -600,7 +599,7 @@ def capture_app_batch(
         return results
 
     app_obj = None
-    pids: List[int] = []
+    pids: list[int] = []
     watchdog = ModalDialogWatchdog([])
     watchdog.start()
 
@@ -714,9 +713,9 @@ def capture_app_batch(
     return results
 
 
-def merge_manifest(out_dir: Path, new_entries: List[Dict[str, Any]]) -> Path:
+def merge_manifest(out_dir: Path, new_entries: list[dict[str, Any]]) -> Path:
     manifest_path = out_dir / "capture_manifest.json"
-    existing: List[Dict[str, Any]] = []
+    existing: list[dict[str, Any]] = []
     if manifest_path.is_file():
         try:
             loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -725,7 +724,7 @@ def merge_manifest(out_dir: Path, new_entries: List[Dict[str, Any]]) -> Path:
         except Exception:
             existing = []
 
-    by_key: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
     for item in existing:
         by_key[(item.get("app", ""), item.get("file", ""))] = item
     for item in new_entries:
@@ -799,7 +798,7 @@ def main() -> int:
             f"(logical={args.width}x{args.height}, dpi_scale={dpi_scale:.2f})"
         )
 
-        all_results: List[Dict[str, Any]] = []
+        all_results: list[dict[str, Any]] = []
         apps = [args.app] if args.app else ["word", "excel", "powerpoint"]
         for app_name in apps:
             app_targets = [t for t in targets if t["app"] == app_name]
