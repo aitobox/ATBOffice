@@ -12,6 +12,8 @@ Office face itself is missing, so a real Office font is always preferred.
 from __future__ import annotations
 
 import logging
+import os
+import sys
 from pathlib import Path
 
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
@@ -38,6 +40,184 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
 
 _registered = False
 _BUNDLED_FAMILIES: set[str] = set()
+_SYSTEM_CJK_FAMILIES: set[str] = set()
+_system_cjk_scanned = False
+
+_WINDOWS_CJK_FONT_FILES: tuple[str, ...] = (
+    "msyh.ttc",
+    "msyhbd.ttc",
+    "msyhl.ttc",
+    "msyh.ttf",
+    "msyhbd.ttf",
+    "simsun.ttc",
+    "simsunb.ttf",
+    "simhei.ttf",
+    "Deng.ttf",
+    "Dengb.ttf",
+    "Dengl.ttf",
+    "simkai.ttf",
+    "KaiTi_GB2312.ttf",
+    "simfang.ttf",
+    "FangSong_GB2312.ttf",
+    "msjh.ttc",
+    "msjhbd.ttc",
+    "msjhl.ttc",
+    "mingliub.ttc",
+    "mingliu.ttc",
+    "msgothic.ttc",
+    "msmincho.ttc",
+    "yugothm.ttc",
+    "yugothr.ttc",
+    "yugothb.ttc",
+    "malgun.ttf",
+    "malgunbd.ttf",
+    "STSONG.TTF",
+    "STXIHEI.TTF",
+    "STKAITI.TTF",
+    "STFANGSO.TTF",
+    "STXINWEI.TTF",
+    "SIMYOU.TTF",
+    "SIMLI.TTF",
+    "seguisym.ttf",
+)
+
+_MACOS_CJK_FONT_FILES: tuple[str, ...] = (
+    "PingFang.ttc",
+    "STHeiti Light.ttc",
+    "STHeiti Medium.ttc",
+    "Songti.ttc",
+    "Hiragino Sans GB.ttc",
+    "Kaiti.ttc",
+    "Fangsong.ttc",
+    "AppleSDGothicNeo.ttc",
+)
+
+_LINUX_CJK_GLOBS: tuple[str, ...] = (
+    "*CJK*",
+    "*NotoSansSC*",
+    "*NotoSerifSC*",
+    "*SourceHan*",
+    "*wqy*",
+    "*ukai*",
+    "*uming*",
+    "*DroidSansFallback*",
+    "*SimSun*",
+    "*YaHei*",
+)
+
+
+def _has_cjk_families() -> bool:
+    """Return True when QFontDatabase already exposes at least one Simplified Chinese face."""
+    if QGuiApplication.instance() is None:
+        return False
+    return bool(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
+
+
+def _platform_cjk_font_paths() -> list[Path]:
+    """Collect existing system CJK font files for platforms/QPA backends without enumeration."""
+    paths: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(path: Path) -> None:
+        if path not in seen and path.is_file():
+            seen.add(path)
+            paths.append(path)
+
+    if sys.platform == "win32":
+        windir = Path(os.environ.get("WINDIR") or os.environ.get("SystemRoot") or r"C:\Windows")
+        font_dirs = [windir / "Fonts"]
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            font_dirs.append(Path(local_app_data) / "Microsoft" / "Windows" / "Fonts")
+        for font_dir in font_dirs:
+            if not font_dir.is_dir():
+                continue
+            for filename in _WINDOWS_CJK_FONT_FILES:
+                _add(font_dir / filename)
+        if not paths:
+            for font_dir in font_dirs:
+                if not font_dir.is_dir():
+                    continue
+                for pat in ("*cjk*.tt*", "*cjk*.otf", "*yahei*.tt*", "*simsun*.tt*", "*noto*sc*.*"):
+                    for match in sorted(font_dir.glob(pat)):
+                        _add(match)
+        return paths
+
+    if sys.platform == "darwin":
+        font_dirs = [
+            Path("/System/Library/Fonts"),
+            Path("/System/Library/Fonts/Supplemental"),
+            Path("/Library/Fonts"),
+            Path.home() / "Library" / "Fonts",
+        ]
+        for font_dir in font_dirs:
+            if not font_dir.is_dir():
+                continue
+            for filename in _MACOS_CJK_FONT_FILES:
+                _add(font_dir / filename)
+        return paths
+
+    font_dirs = [
+        Path("/usr/share/fonts"),
+        Path("/usr/local/share/fonts"),
+        Path.home() / ".local" / "share" / "fonts",
+        Path.home() / ".fonts",
+    ]
+    for font_dir in font_dirs:
+        if not font_dir.is_dir():
+            continue
+        for pat in _LINUX_CJK_GLOBS:
+            for match in sorted(font_dir.rglob(pat)):
+                if match.suffix.lower() in {".ttf", ".ttc", ".otf"}:
+                    _add(match)
+    return paths
+
+
+def _invalidate_font_caches() -> None:
+    """Clear derived font lookup caches after new families are registered."""
+    global _AVAILABLE_FONT_FAMILIES, _AVAILABLE_FONT_FAMILIES_LOWER, _glyph_fallbacks
+    _AVAILABLE_FONT_FAMILIES = None
+    _AVAILABLE_FONT_FAMILIES_LOWER = {}
+    _FONT_FAMILY_MAP.clear()
+    _TEXT_FAMILIES_CACHE.clear()
+    _glyph_fallbacks = None
+
+
+def _ensure_system_cjk_fonts(*, force: bool = False) -> list[str]:
+    """Register system CJK fonts when QFontDatabase lacks CJK families (e.g. Windows offscreen)."""
+    global _system_cjk_scanned
+    if QGuiApplication.instance() is None:
+        return []
+    if _has_cjk_families():
+        return sorted(_SYSTEM_CJK_FAMILIES)
+    if _system_cjk_scanned and not force:
+        return sorted(_SYSTEM_CJK_FAMILIES)
+    _system_cjk_scanned = True
+    added = False
+    for path in _platform_cjk_font_paths():
+        fid = QFontDatabase.addApplicationFont(str(path))
+        if fid < 0:
+            logger.debug("Could not load system CJK font %s", path)
+            continue
+        fams = QFontDatabase.applicationFontFamilies(fid)
+        if fams:
+            _SYSTEM_CJK_FAMILIES.update(fams)
+            added = True
+    if added:
+        _invalidate_font_caches()
+    return sorted(_SYSTEM_CJK_FAMILIES)
+
+
+def _install_substitutions(available: set[str]) -> None:
+    """Install QFont substitutions for missing Office and CJK font names."""
+    for table in (SUBSTITUTES, _CJK_FONT_FALLBACKS):
+        for office, candidates in table.items():
+            if office in available:
+                continue
+            found = [c for c in candidates if c in available] if available else list(candidates)
+            if found:
+                QFont.removeSubstitutions(office)
+                QFont.insertSubstitutions(office, found)
 
 
 def _should_scan_system_fonts() -> bool:
@@ -56,12 +236,15 @@ def scan_system_fonts(force: bool = False) -> list[str]:
         return []
     if force or _should_scan_system_fonts():
         if force or _AVAILABLE_FONT_FAMILIES is None:
+            _ensure_system_cjk_fonts(force=force)
             _FONT_FAMILY_MAP.clear()
             _TEXT_FAMILIES_CACHE.clear()
             fams = list(QFontDatabase.families())
             if fams:
                 _AVAILABLE_FONT_FAMILIES = set(fams)
                 _AVAILABLE_FONT_FAMILIES_LOWER = {f.lower(): f for f in fams}
+            if force and fams:
+                _install_substitutions(set(fams))
             return fams
         return sorted(_AVAILABLE_FONT_FAMILIES)
     return sorted(_BUNDLED_FAMILIES)
@@ -94,38 +277,188 @@ def register_bundled_fonts() -> bool:
             logger.warning("Could not load bundled font %s", path.name)
         else:
             _BUNDLED_FAMILIES.update(QFontDatabase.applicationFontFamilies(fid))
+    if _should_scan_system_fonts():
+        _ensure_system_cjk_fonts()
     available = set(scan_system_fonts(force=False))
-    for office, candidates in SUBSTITUTES.items():
-        if office in available:
-            continue
-        found = [c for c in candidates if c in available] if available else list(candidates)
-        if found:
-            QFont.insertSubstitutions(office, found)
+    _install_substitutions(available)
     _registered = True
     return True
 
 
 _CJK_FONT_FALLBACKS: dict[str, tuple[str, ...]] = {
-    "宋体": ("SimSun", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
-    "SimSun": ("宋体", "Songti SC", "STSong", "SimSong", "Noto Serif CJK SC", "PingFang SC"),
-    "新宋体": ("NSimSun", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
-    "NSimSun": ("新宋体", "SimSun", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC"),
-    "黑体": ("SimHei", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
-    "SimHei": ("黑体", "Heiti SC", "STHeiti", "PingFang SC", "Noto Sans CJK SC"),
-    "微软雅黑": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
-    "Microsoft YaHei": ("微软雅黑", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
-    "楷体": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
-    "楷体_GB2312": ("KaiTi", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
-    "KaiTi": ("楷体", "Kaiti SC", "STKaiti", "Songti SC", "PingFang SC"),
-    "仿宋": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
-    "仿宋_GB2312": ("FangSong", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
-    "FangSong": ("仿宋", "STFangsong", "Songti SC", "STSong", "PingFang SC"),
-    "等线": ("DengXian", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
-    "DengXian": ("等线", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "宋体": (
+        "SimSun",
+        "Songti SC",
+        "STSong",
+        "SimSong",
+        "Noto Serif CJK SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+    ),
+    "SimSun": (
+        "宋体",
+        "Songti SC",
+        "STSong",
+        "SimSong",
+        "Noto Serif CJK SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+    ),
+    "新宋体": (
+        "NSimSun",
+        "SimSun",
+        "Songti SC",
+        "STSong",
+        "Noto Serif CJK SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+    ),
+    "NSimSun": (
+        "新宋体",
+        "SimSun",
+        "Songti SC",
+        "STSong",
+        "Noto Serif CJK SC",
+        "PingFang SC",
+        "Microsoft YaHei",
+    ),
+    "黑体": (
+        "SimHei",
+        "Heiti SC",
+        "STHeiti",
+        "PingFang SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+    ),
+    "SimHei": (
+        "黑体",
+        "Heiti SC",
+        "STHeiti",
+        "PingFang SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+    ),
+    "微软雅黑": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC", "SimHei"),
+    "Microsoft YaHei": ("微软雅黑", "PingFang SC", "Heiti SC", "Noto Sans CJK SC", "SimHei"),
+    "微软雅黑 Light": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC", "SimHei"),
+    "Microsoft YaHei UI": ("Microsoft YaHei", "PingFang SC", "Heiti SC", "Noto Sans CJK SC"),
+    "楷体": (
+        "KaiTi",
+        "Kaiti SC",
+        "STKaiti",
+        "Songti SC",
+        "PingFang SC",
+        "SimSun",
+        "Noto Serif CJK SC",
+    ),
+    "楷体_GB2312": (
+        "KaiTi_GB2312",
+        "KaiTi",
+        "Kaiti SC",
+        "STKaiti",
+        "Songti SC",
+        "PingFang SC",
+        "SimSun",
+    ),
+    "KaiTi": (
+        "楷体",
+        "Kaiti SC",
+        "STKaiti",
+        "Songti SC",
+        "PingFang SC",
+        "SimSun",
+        "Noto Serif CJK SC",
+    ),
+    "仿宋": (
+        "FangSong",
+        "STFangsong",
+        "Songti SC",
+        "STSong",
+        "PingFang SC",
+        "SimSun",
+        "Noto Serif CJK SC",
+    ),
+    "仿宋_GB2312": (
+        "FangSong_GB2312",
+        "FangSong",
+        "STFangsong",
+        "Songti SC",
+        "STSong",
+        "PingFang SC",
+        "SimSun",
+    ),
+    "FangSong": (
+        "仿宋",
+        "STFangsong",
+        "Songti SC",
+        "STSong",
+        "PingFang SC",
+        "SimSun",
+        "Noto Serif CJK SC",
+    ),
+    "等线": (
+        "DengXian",
+        "PingFang SC",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "SimHei",
+    ),
+    "等线 Light": (
+        "DengXian",
+        "PingFang SC",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "SimHei",
+    ),
+    "DengXian": (
+        "等线",
+        "PingFang SC",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "SimHei",
+    ),
+    "DengXian Light": (
+        "DengXian",
+        "PingFang SC",
+        "Heiti SC",
+        "Noto Sans CJK SC",
+        "Microsoft YaHei",
+        "SimHei",
+    ),
     "华文宋体": ("STSong", "Songti SC", "SimSun", "Noto Serif CJK SC"),
-    "华文黑体": ("STHeiti", "Heiti SC", "PingFang SC", "Noto Sans CJK SC"),
-    "华文楷体": ("STKaiti", "Kaiti SC", "KaiTi"),
-    "华文仿宋": ("STFangsong", "FangSong", "Songti SC"),
+    "华文黑体": (
+        "STHeiti",
+        "Heiti SC",
+        "PingFang SC",
+        "Noto Sans CJK SC",
+        "SimHei",
+        "Microsoft YaHei",
+    ),
+    "华文细黑": ("STXihei", "Heiti SC", "Microsoft YaHei", "SimHei"),
+    "华文楷体": ("STKaiti", "Kaiti SC", "KaiTi", "SimSun"),
+    "华文仿宋": ("STFangsong", "FangSong", "Songti SC", "SimSun"),
+    "华文新魏": ("STXinwei", "SimSun", "Songti SC", "KaiTi"),
+    "幼圆": ("YouYuan", "Microsoft YaHei", "PingFang SC", "SimHei"),
+    "隶书": ("LiSu", "SimSun", "KaiTi"),
+    "思源宋体 CN": ("Noto Serif CJK SC", "SimSun", "Songti SC", "STSong"),
+    "思源宋体 CN Light": ("Noto Serif CJK SC", "SimSun", "Songti SC", "STSong"),
+    "思源宋体 CN Medium": ("Noto Serif CJK SC", "SimSun", "Songti SC", "STSong"),
+    "思源宋体 CN SemiBold": ("Noto Serif CJK SC", "SimSun", "Songti SC", "STSong"),
+    "思源宋体 CN Heavy": ("Noto Serif CJK SC", "SimSun", "Songti SC", "STSong"),
+    "思源黑体 CN": ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC"),
+    "思源黑体 CN Normal": ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC"),
+    "思源黑体 CN Light": ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC"),
+    "思源黑体 CN Medium": ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC"),
+    "思源黑体 CN Bold": ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "PingFang SC"),
+    "新細明體": ("PMingLiU", "PMingLiU-ExtB", "MingLiU-ExtB", "SimSun"),
+    "細明體": ("MingLiU", "MingLiU-ExtB", "SimSun"),
+    "ＭＳ 明朝": ("MS Mincho", "MS Gothic", "SimSun"),
+    "ＭＳ ゴシック": ("MS Gothic", "Microsoft YaHei"),
+    "游ゴシック": ("Yu Gothic", "MS Gothic", "Microsoft YaHei"),
+    "游ゴシック Light": ("Yu Gothic", "MS Gothic", "Microsoft YaHei"),
     "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
 }
 
@@ -134,6 +467,8 @@ _GENERIC_CJK_FALLBACKS: tuple[str, ...] = (
     "STSong",
     "PingFang SC",
     "SimSun",
+    "Microsoft YaHei",
+    "SimHei",
     "Noto Serif CJK SC",
     "Noto Sans CJK SC",
     "Heiti SC",
@@ -150,6 +485,16 @@ _GENERIC_LATIN_FALLBACKS: tuple[str, ...] = (
 _AVAILABLE_FONT_FAMILIES: set[str] | None = None
 _AVAILABLE_FONT_FAMILIES_LOWER: dict[str, str] = {}
 _FONT_FAMILY_MAP: dict[str, str] = {}
+
+
+def _is_cjk_family_name(family: str) -> bool:
+    return any(
+        "\u3040" <= ch <= "\u30ff"
+        or "\u3400" <= ch <= "\u9fff"
+        or "\uac00" <= ch <= "\ud7af"
+        or "\uf900" <= ch <= "\ufaff"
+        for ch in family
+    )
 
 
 def resolve_font_family(family: str) -> str:
@@ -199,7 +544,7 @@ def resolve_font_family(family: str) -> str:
         _FONT_FAMILY_MAP[family] = lower_match
         return lower_match
 
-    is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in family)
+    is_cjk = _is_cjk_family_name(family)
     fallback_list = _GENERIC_CJK_FALLBACKS if is_cjk else _GENERIC_LATIN_FALLBACKS
     for cand in fallback_list:
         if cand in available:
@@ -408,7 +753,11 @@ def text_font_families(family: str) -> list[str]:
     has_app = QGuiApplication.instance() is not None
     if has_app and family:
         available = set(scan_system_fonts()) | _BUNDLED_FAMILIES
-        candidates = [*SUBSTITUTES.get(family, ()), *_DESIGN_FALLBACKS[font_design(family)]]
+        candidates = [
+            *SUBSTITUTES.get(family, ()),
+            *_CJK_FONT_FALLBACKS.get(family, ()),
+            *_DESIGN_FALLBACKS[font_design(family)],
+        ]
         if family not in available:
             lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.casefold())
             if lower_match:
