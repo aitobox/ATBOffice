@@ -405,7 +405,7 @@ class SizeTab(QWidget):
         self.scale_group = QGroupBox(safe_tr("Scale"))
         scale_layout = QVBoxLayout(self.scale_group)
         self.lock_aspect_chk = QCheckBox(safe_tr("Lock aspect ratio"))
-        self.lock_aspect_chk.setChecked(bool(getattr(self.shape, "lock_aspect", False)))
+        self.lock_aspect_chk.setChecked(bool(getattr(self.shape, "keeps_aspect", False)))
         self.lock_aspect_chk.toggled.connect(lambda _v: setattr(self, "lock_dirty", True))
         scale_layout.addWidget(self.lock_aspect_chk)
         layout.addWidget(self.scale_group)
@@ -437,19 +437,19 @@ class SizeTab(QWidget):
             self.width_spin.blockSignals(False)
 
     def _on_reset_pic_size(self) -> None:
-        from atboffice.modules.presentation.tools.pictures import fit_size, image_size
+        from atboffice.modules.presentation.tools.pictures import image_size
         from atboffice.modules.presentation.views.picture_painter import picture_bytes
 
         target_w, target_h = self._orig_w, self._orig_h
         raw = picture_bytes(self.shape, self.presentation)
-        if raw:
-            dims = image_size(raw)
-            if dims is not None:
-                pw = float(getattr(self.presentation, "w", 960.0) or 960.0)
-                ph = float(getattr(self.presentation, "h", 540.0) or 540.0)
-                target_w, target_h = fit_size(dims[0], dims[1], pw, ph)
-        self.width_spin.setValue(target_w)
-        self.height_spin.setValue(target_h)
+        dims = image_size(raw) if raw else None
+        if dims is not None and dims[0] > 0 and dims[1] > 0:
+            # 100 % size: 96 dpi pixels -> 72 dpi points.
+            target_w, target_h = dims[0] * 0.75, dims[1] * 0.75
+        for spin, value in ((self.width_spin, target_w), (self.height_spin, target_h)):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
         self.size_dirty = True
 
     def retranslate_ui(self) -> None:
@@ -943,7 +943,7 @@ class FormatShapeDialog(QDialog):
             if apply_rot:
                 s.rot = rot
             if apply_lock:
-                setattr(s, "lock_aspect", lock_aspect)
+                s.lock_aspect = lock_aspect
 
             # Picture tab
             if self.pic_tab is not None and s.type == "image":

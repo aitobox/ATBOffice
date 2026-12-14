@@ -758,10 +758,6 @@ class LecternWindow(BaseOfficeWindow):
             p_shape = getattr(parent, "model", None) if parent else None
             if p_shape and (getattr(p_shape, "is_diagram", False) or getattr(p_shape, "sa", None)):
                 return p_shape
-        if hasattr(ws, "current_slide") and ws.current_slide:
-            for sh in ws.current_slide.shapes:
-                if getattr(sh, "is_diagram", False) or getattr(sh, "sa", None):
-                    return sh
         return None
 
     def _target_diagram_node_id(self, diag: Any, flat_tree: list[Any]) -> str:
@@ -1233,14 +1229,26 @@ class LecternWindow(BaseOfficeWindow):
         if sb:
             sb.showMessage(message, timeout)
 
-    def insert_table(self, rows: int = 2, cols: int = 2) -> None:
-        """Insert a new table shape on the active slide."""
+    def insert_table(self, rows: int | None = None, cols: int | None = None) -> None:
+        """Insert > Table: a new table on the active slide.
+
+        Without ``rows``/``cols`` the Insert Table dialog asks for them first.
+        """
         from atboffice.modules.presentation.models.shape import Shape
         from atboffice.modules.presentation.tools import table_ops
 
         ws = getattr(self.presentation_view, "workspace", None)
         if not ws or not ws.current_slide:
             return
+        if rows is None or cols is None:
+            from atboffice.modules.presentation.dialogs.insert_table_dialog import (
+                LecternInsertTableDialog,
+            )
+
+            dlg = LecternInsertTableDialog(parent=self)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            cols, rows = dlg.dimensions()
         slide = ws.current_slide
         from atboffice.modules.presentation.tools.pictures import unique_shape_id
 
@@ -1622,43 +1630,52 @@ class LecternWindow(BaseOfficeWindow):
         self.show_status_message(safe_tr("裁剪图片"))
 
     def reset_picture(self) -> None:
-        from atboffice.modules.presentation.tools.pictures import fit_size, image_size
+        """Picture > Reset Picture: undo effects and restore 100 % size on selected pictures.
+
+        Other selected shapes are left alone; the top-left corner stays where it is.
+        """
+        from atboffice.modules.presentation.tools.pictures import image_size
         from atboffice.modules.presentation.views.picture_painter import picture_bytes
 
         ws = getattr(self.presentation_view, "workspace", None)
         pres = self.presentation_view.presentation
-        if ws and ws.scene:
-            for item in ws.scene.selectedItems():
-                shape = getattr(item, "model", None)
-                if not shape:
-                    continue
-                shape.rot = 0.0
-                shape.flip_h = False
-                shape.flip_v = False
-                shape.crop = None
-                shape.brightness = 0.0
-                shape.contrast = 0.0
-                shape.color_mode = "auto"
-                shape.clr_change = None
-                raw = picture_bytes(shape, pres)
-                if raw:
-                    dims = image_size(raw)
-                    if dims is not None:
-                        nw, nh = fit_size(
-                            dims[0], dims[1], float(pres.w or 960.0), float(pres.h or 540.0)
-                        )
-                        shape.w = nw
-                        shape.h = nh
-                if hasattr(item, "set_crop_mode"):
-                    item.set_crop_mode(False)
-                if hasattr(item, "sync_from_model"):
-                    item.sync_from_model()
-                else:
-                    item.setRotation(0.0)
-                    item.update()
-            if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
-                ws._refresh_current_thumbnail()
-            ws.content_edited.emit("picture")
+        if not ws or not ws.scene:
+            return
+        changed = False
+        for item in ws.scene.selectedItems():
+            shape = getattr(item, "model", None)
+            if not shape or not (
+                shape.type in ("image", "picture") or getattr(shape, "media_item", None)
+            ):
+                continue
+            shape.rot = 0.0
+            shape.flip_h = False
+            shape.flip_v = False
+            shape.crop = None
+            shape.brightness = 0.0
+            shape.contrast = 0.0
+            shape.color_mode = "auto"
+            shape.clr_change = None
+            raw = picture_bytes(shape, pres)
+            dims = image_size(raw) if raw else None
+            if dims is not None and dims[0] > 0 and dims[1] > 0:
+                # 96 dpi pixels -> 72 dpi points: the picture's 100 % size.
+                shape.w = dims[0] * 0.75
+                shape.h = dims[1] * 0.75
+            if hasattr(item, "set_crop_mode"):
+                item.set_crop_mode(False)
+            if hasattr(item, "sync_from_model"):
+                item.sync_from_model()
+            else:
+                item.setRotation(0.0)
+                item.update()
+            changed = True
+        if not changed:
+            self.show_status_message(safe_tr("请先选择一张图片"))
+            return
+        if hasattr(ws, "_refresh_current_thumbnail") and ws.view_mode != "master":
+            ws._refresh_current_thumbnail()
+        ws.content_edited.emit("picture")
         self.show_status_message(safe_tr("重设图片"))
         self.set_modified(True)
 
@@ -3038,28 +3055,15 @@ class LecternWindow(BaseOfficeWindow):
                 is_diagram = True
             elif stype == "group":
                 has_group = True
+            parent = item.parentItem() if hasattr(item, "parentItem") else None
+            p_shape = getattr(parent, "model", None) if parent is not None else None
+            if p_shape is not None and getattr(p_shape, "sa", None):
+                is_diagram = True
 
             if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
                 active_editor = item._text_editor
             if target_shape is None and shape is not None:
                 target_shape = shape
-
-        if not is_diagram and hasattr(self, "toolbars"):
-            diag_tb = self.toolbars.get("diagram")
-            if diag_tb and diag_tb.isVisible():
-                is_diagram = True
-        if not is_table and hasattr(self, "toolbars"):
-            tbl_tb = self.toolbars.get("tables")
-            if tbl_tb and tbl_tb.isVisible():
-                is_table = True
-        if not is_picture and hasattr(self, "toolbars"):
-            pic_tb = self.toolbars.get("picture")
-            if pic_tb and pic_tb.isVisible():
-                is_picture = True
-        if not is_wordart and hasattr(self, "toolbars"):
-            wa_tb = self.toolbars.get("wordart")
-            if wa_tb and wa_tb.isVisible():
-                is_wordart = True
 
         # 1. Update text formatting states (bold, italic, underline, shadow, alignment)
         is_bold = False
@@ -3244,11 +3248,27 @@ class LecternWindow(BaseOfficeWindow):
             "diagramMoveDown",
             "diagramReset",
             "diagramToShapes",
+            "diagramTextPane",
         ]
         for aid in diag_actions:
             act = self.action_registry.get_action(aid)
             if act:
                 act.setEnabled(is_diagram)
+
+        # Drop-down buttons of the contextual toolbars (layout, colours, line styles...).
+        context_on = {
+            "diagram": is_diagram,
+            "table": is_table,
+            "picture": is_picture,
+            "wordart": is_wordart,
+        }
+        from atboffice.ui.components.toolbar_buttons import OfficeDropDownButton
+
+        for tb in getattr(self, "toolbars", {}).values():
+            for btn in tb.findChildren(OfficeDropDownButton):
+                kind = btn.property("lectern_context")
+                if kind in context_on:
+                    btn.setEnabled(context_on[kind])
 
     def _on_workspace_content_edited(self, _kind: str = "") -> None:
         """Mark the presentation dirty and refresh slide indicators on content edits."""

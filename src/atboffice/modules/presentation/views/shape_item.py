@@ -2087,9 +2087,16 @@ class ShapeGraphicsItem(QGraphicsObject):
         new_w = right - left
         new_h = bottom - top
 
-        # Shift modifier: maintain aspect ratio
+        # Shift keeps the aspect ratio; pictures (and shapes with "Lock aspect ratio")
+        # keep it on corner handles without Shift, as in PowerPoint.
         is_shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
-        if is_shift and init_w > 0 and init_h > 0:
+        is_corner = handle_type in (HandleType.NW, HandleType.NE, HandleType.SE, HandleType.SW)
+        locked = (
+            is_corner
+            and bool(getattr(self.model, "keeps_aspect", False))
+            and not getattr(self, "crop_mode", False)
+        )
+        if (is_shift or locked) and init_w > 0 and init_h > 0:
             scale_w = abs(new_w) / init_w
             scale_h = abs(new_h) / init_h
             scale = max(scale_w, scale_h)
