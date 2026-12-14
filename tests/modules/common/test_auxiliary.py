@@ -5,9 +5,7 @@
 
 from __future__ import annotations
 
-import json
 from unittest.mock import MagicMock, patch
-from urllib.error import URLError
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QPixmap
@@ -239,21 +237,36 @@ def test_updater_version_comparison():
     assert compare_versions("v2.1.0", "v2.0.9") == -1
 
 
-def test_updater_worker_success(qapp):
-    """Test UpdateCheckWorker successfully fetching a new version."""
+def test_updater_worker_success(qapp, monkeypatch):
+    """Test UpdateCheckWorker successfully fetching a new version from latest.json."""
+    monkeypatch.setattr("atboffice.core.update_service.is_mas_build", lambda: False)
     mock_payload = {
-        "tag_name": "v99.0.0",
-        "name": "ATBOffice 99.0.0 Mega Release",
-        "body": "## What's Changed\n* Added amazing new features\n* Performance boost",
-        "html_url": "https://github.com/aitobox/ATBOffice/releases/tag/v99.0.0",
-        "published_at": "2026-10-31T12:00:00Z",
+        "version": "99.0.0",
+        "notes": "## What's Changed\n* Added amazing new features\n* Performance boost",
+        "pub_date": "2026-10-31T12:00:00.000Z",
+        "platforms": {
+            "darwin-aarch64": {
+                "checksum": "a" * 64,
+                "url": "https://github.com/aitobox/ATBOffice/releases/download/v99.0.0/ATBOffice-99.0.0-macos-arm64.dmg",
+                "format": "dmg",
+            },
+            "linux-x86_64": {
+                "checksum": "b" * 64,
+                "url": "https://github.com/aitobox/ATBOffice/releases/download/v99.0.0/ATBOffice-99.0.0-linux-x86_64.AppImage",
+                "format": "appimage",
+            },
+            "windows-x86_64": {
+                "checksum": "c" * 64,
+                "url": "https://github.com/aitobox/ATBOffice/releases/download/v99.0.0/ATBOffice-99.0.0-windows-x64.zip",
+                "format": "zip",
+            },
+        },
     }
 
     worker = UpdateCheckWorker(current_version="0.4.0")
 
     mock_resp = MagicMock()
-    mock_resp.read.return_value = json.dumps(mock_payload).encode("utf-8")
-    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.json.return_value = mock_payload
 
     results = []
 
@@ -262,7 +275,13 @@ def test_updater_worker_success(qapp):
 
     worker.check_completed.connect(on_complete)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with (
+        patch(
+            "atboffice.core.update_service.detect_platform_key",
+            return_value="linux-x86_64",
+        ),
+        patch("atboffice.core.update_service.requests.get", return_value=mock_resp),
+    ):
         worker.run()
 
     assert len(results) == 1
@@ -270,10 +289,15 @@ def test_updater_worker_success(qapp):
     assert has_update is True
     assert info.version == "99.0.0"
     assert info.html_url == "https://github.com/aitobox/ATBOffice/releases/tag/v99.0.0"
+    assert info.supports_in_app_install is True
+    assert info.package_format == "appimage"
 
 
-def test_updater_worker_network_failure(qapp):
+def test_updater_worker_network_failure(qapp, monkeypatch):
     """Test UpdateCheckWorker gracefully handling network errors."""
+    import requests
+
+    monkeypatch.setattr("atboffice.core.update_service.is_mas_build", lambda: False)
     worker = UpdateCheckWorker(current_version="0.4.0")
     errors = []
 
@@ -282,7 +306,10 @@ def test_updater_worker_network_failure(qapp):
 
     worker.check_failed.connect(on_failed)
 
-    with patch("urllib.request.urlopen", side_effect=URLError("DNS resolution failed")):
+    with patch(
+        "atboffice.core.update_service.requests.get",
+        side_effect=requests.ConnectionError("DNS resolution failed"),
+    ):
         worker.run()
 
     assert len(errors) == 1

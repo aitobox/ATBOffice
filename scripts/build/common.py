@@ -136,6 +136,7 @@ def get_base_nuitka_args(output_dir: Path) -> list[str]:
         "--standalone",
         "--enable-plugin=pyside6",
         "--include-package-data=atboffice",
+        "--include-package-data=certifi",
         *get_qt_translation_include_args(),
         "--assume-yes-for-downloads",
         "--show-memory",

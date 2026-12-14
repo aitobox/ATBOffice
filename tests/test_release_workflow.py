@@ -61,6 +61,37 @@ def test_release_workflow_syntax():
     assert pkg_upload["with"]["name"] == "macos-mas-pkg"
     assert pkg_upload["with"]["path"] == "dist/*.pkg"
 
+    publish_steps = jobs["publish-release"]["steps"]
+    manifest_step = next(
+        s
+        for s in publish_steps
+        if s.get("name") == "Generate unified latest.json and checksums.txt"
+    )
+    manifest_script = manifest_step["run"]
+    assert "scripts/ci/generate_latest_json.py" in manifest_script
+    assert "darwin-aarch64" in manifest_script
+    assert "linux-x86_64" in manifest_script
+    assert "windows-x86_64" in manifest_script
+    assert "*.pkg" not in manifest_script
+    assert "release_assets/latest.json" in manifest_script
+
+    notes_step = next(
+        s
+        for s in publish_steps
+        if s.get("name") == "Extract Release Notes (with RUNNER_TEMP backup)"
+    )
+    assert "RUNNER_TEMP" in notes_step["run"]
+    assert "CHANGELOG.md" in notes_step["run"]
+
+    upload_step = next(
+        s
+        for s in publish_steps
+        if s.get("name") == "Create or Update GitHub Release & Upload Assets"
+    )
+    assert "gh release upload" in upload_step["run"]
+    assert "--clobber" in upload_step["run"]
+    assert "release_assets/latest.json" in upload_step["run"]
+
 
 def test_no_malformed_github_env_in_workflow():
     workflow_path = Path(".github/workflows/release.yml")

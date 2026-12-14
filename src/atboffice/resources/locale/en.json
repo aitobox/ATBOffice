@@ -678,6 +678,11 @@
       "quire/js/commands.js:242"
     ]
   },
+  "&Cancel": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
   "&Caption under all pictures": {
     "where": [
       "src/atboffice/modules/presentation/dialogs/photo_album_dialog.py:152",
@@ -4801,6 +4806,11 @@
   "&Update Field": {
     "where": [
       "quire/js/commands.js:388"
+    ]
+  },
+  "&Update Now": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
     ]
   },
   "&Update automatically": {
@@ -9965,6 +9975,11 @@
       "ledger/js/panes.js:131"
     ]
   },
+  "Cancelling update...": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
   "Cannot Open Files": {
     "where": [
       "src/atboffice/ui/shell/file_drops.py:78"
@@ -10993,6 +11008,11 @@
   "Checkerboard Down": {
     "where": [
       "lectern/js/slideshow.js:108"
+    ]
+  },
+  "Checking installation environment...": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Checking spelling and grammar as you type in this document.": {
@@ -15979,6 +15999,16 @@
       "index.html:303"
     ]
   },
+  "Download and install the update now? Your documents and recent files will remain untouched.": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
+  "Download in &Browser": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
   "Download it now? Your documents and Recent Files stay as they are.": {
     "where": [
       "index.html:302"
@@ -15987,6 +16017,11 @@
   "Download the update now? Your documents and recent files will stay as they are.": {
     "where": [
       "src/atboffice/ui/dialogs/update_dialog.py:125"
+    ]
+  },
+  "Downloading update... {pct}%": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Downward diagonal": {
@@ -21102,6 +21137,11 @@
       "quire/js/commands.js:291"
     ]
   },
+  "In-app update requires a packaged app; please download in your browser": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
   "In-cell dropdown": {
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/data_validation_dialog.py:83"
@@ -22282,6 +22322,11 @@
     "where": [
       "src/atboffice/ui/dialogs/options_dialog.py:242",
       "src/atboffice/ui/dialogs/options_dialog.py:546"
+    ]
+  },
+  "Installing update...": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Ins|key": {
@@ -25471,6 +25516,11 @@
   "Network connection failed. Check your network settings: {err}": {
     "where": [
       "src/atboffice/core/updater.py:128"
+    ]
+  },
+  "Network connection failed. Please check your network settings": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Never": {
@@ -29090,6 +29140,11 @@
   "Preparing pages...": {
     "where": [
       "ledger/js/print.js:333"
+    ]
+  },
+  "Preparing update...": {
+    "where": [
+      "src/atboffice/ui/dialogs/update_dialog.py"
     ]
   },
   "Pres&et colors:": {
@@ -41665,6 +41720,12 @@
       "src/atboffice/core/updater.py:205"
     ]
   },
+  "Update Complete": {
+    "where": [
+      "src/atboffice/core/updater.py",
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
   "Update Field": {
     "where": [
       "quire/js/fields.js:409"
@@ -41700,6 +41761,37 @@
     "where": [
       "src/atboffice/modules/presentation/dialogs/header_footer.py:73",
       "src/atboffice/modules/presentation/dialogs/header_footer.py:187"
+    ]
+  },
+  "Update cancelled": {
+    "where": [
+      "src/atboffice/core/updater.py",
+      "src/atboffice/ui/dialogs/update_dialog.py"
+    ]
+  },
+  "Update check failed: HTTP {code}": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
+  "Update check failed: Network request timed out": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
+  "Update failed. Please try again later": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
+  "Update failed: Install folder is read-only or not writable": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
+  "Update failed: Package checksum mismatch": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Update field / toggle field codes": {
@@ -42078,6 +42170,11 @@
   "Venn Diagram": {
     "where": [
       "quire/js/dialogs2.js:521"
+    ]
+  },
+  "Verifying file integrity...": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "Versio&ns...": {
@@ -44267,6 +44364,16 @@
   "{1} doesn't have permission to save “{0}” in its folder. Allow {1} into the folder, or save this version under another name? Your file hasn't changed.": {
     "where": [
       "common/core.js:278"
+    ]
+  },
+  "{app} has been updated to v{ver}. Click OK to quit, then relaunch the app.": {
+    "where": [
+      "src/atboffice/core/updater.py"
+    ]
+  },
+  "{app} v{ver} has been downloaded and verified. Click OK to close the app, finish applying the update, and restart automatically.": {
+    "where": [
+      "src/atboffice/core/updater.py"
     ]
   },
   "{none}": {

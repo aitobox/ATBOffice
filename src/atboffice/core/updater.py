@@ -1,30 +1,52 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Asynchronous update checker for ATBOffice based on GitHub Releases API."""
+"""Asynchronous update checker and installer orchestration for ATBOffice."""
 
 from __future__ import annotations
 
-import json
-import urllib.request
+import logging
+import os
+import re
+import threading
 from dataclasses import dataclass
-from urllib.error import HTTPError, URLError
 
+import requests
 import shiboken6
-from packaging import version
-from PySide6.QtCore import QCoreApplication, QObject, QThread, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QMessageBox,
     QWidget,
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.core.update_service import (
+    DEFAULT_APP_NAME,
+    DEFAULT_GITHUB_REPO,
+    InstallResult,
+    UpdateCancelledError,
+    UpdateChecksumError,
+    UpdateEnvironmentError,
+    UpdateInfo,
+    UpdatePermissionError,
+    UpdateService,
+    compare_versions,
+    default_update_config,
+    launch_deferred_installer,
+)
 from atboffice.ui.dialogs.update_dialog import UpdateDialog
 
-DEFAULT_RELEASES_API = "https://api.github.com/repos/aitobox/ATBOffice/releases/latest"
+logger = logging.getLogger(__name__)
+
+DEFAULT_LATEST_JSON_URL = (
+    f"https://github.com/{DEFAULT_GITHUB_REPO}/releases/latest/download/latest.json"
+)
+#: Backward-compatible alias pointing to the unified latest.json manifest URL.
+DEFAULT_RELEASES_API = DEFAULT_LATEST_JSON_URL
 
 #: Seconds the release request may take; quitting waits at most a little longer.
-REQUEST_TIMEOUT_S = 5.0
+REQUEST_TIMEOUT_S = 10.0
 
 #: Settings key of the release the person chose to skip; it is not offered again.
 SKIPPED_VERSION_KEY = "update/skipped_version"
@@ -32,7 +54,7 @@ SKIPPED_VERSION_KEY = "update/skipped_version"
 
 @dataclass
 class VersionInfo:
-    """Release information extracted from GitHub release."""
+    """Release information presented in UpdateDialog and passed to in-app installer."""
 
     version: str
     tag_name: str
@@ -40,47 +62,102 @@ class VersionInfo:
     body: str
     html_url: str
     published_at: str
+    download_url: str = ""
+    checksum: str = ""
+    platform_key: str = ""
+    package_format: str = ""
+
+    @property
+    def supports_in_app_install(self) -> bool:
+        """Return True when manifest metadata includes package URL, checksum, and format."""
+        return bool(self.download_url and self.checksum and self.package_format)
+
+    def to_update_info(self) -> UpdateInfo | None:
+        """Convert to UpdateInfo for UpdateService.download_and_install(), if supported."""
+        if not self.supports_in_app_install:
+            return None
+        return UpdateInfo(
+            version=self.version,
+            notes=self.body,
+            pub_date=self.published_at,
+            checksum=self.checksum,
+            download_url=self.download_url,
+            platform_key=self.platform_key,
+            package_format=self.package_format,
+            html_url=self.html_url,
+        )
+
+    @classmethod
+    def from_update_info(
+        cls,
+        info: UpdateInfo,
+        app_name: str = DEFAULT_APP_NAME,
+    ) -> VersionInfo:
+        """Build VersionInfo from a validated UpdateInfo manifest entry."""
+        clean_ver = info.version.strip().lstrip("vV")
+        tag_name = f"v{clean_ver}" if clean_ver else ""
+        return cls(
+            version=clean_ver,
+            tag_name=tag_name,
+            name=f"{app_name} {tag_name}".strip(),
+            body=info.notes,
+            html_url=info.html_url or f"https://github.com/{DEFAULT_GITHUB_REPO}/releases",
+            published_at=info.pub_date,
+            download_url=info.download_url,
+            checksum=info.checksum,
+            platform_key=info.platform_key,
+            package_format=info.package_format,
+        )
 
 
-def compare_versions(current_ver: str, remote_ver: str) -> int:
-    """Compare two semantic version strings.
+def format_update_error(exc: Exception) -> str:
+    """Convert any update exception into a concise, single-line localized message."""
+    if isinstance(exc, UpdateCancelledError):
+        return safe_tr("已取消更新")
+    if isinstance(exc, UpdatePermissionError):
+        return safe_tr("更新失败：安装目录只读或无写入权限")
+    if isinstance(exc, UpdateEnvironmentError):
+        return safe_tr("当前运行环境不支持应用内更新，请前往浏览器下载")
+    if isinstance(exc, UpdateChecksumError):
+        return safe_tr("更新失败：安装包校验和不匹配")
 
-    Returns:
-        1 if remote_ver is newer than current_ver
-        0 if both versions are identical
-        -1 if remote_ver is older than current_ver
-    """
-    clean_cur = current_ver.strip().lstrip("vV")
-    clean_rem = remote_ver.strip().lstrip("vV")
+    exc_str = str(exc).lower()
 
-    try:
-        v_cur = version.parse(clean_cur)
-        v_rem = version.parse(clean_rem)
-        if v_rem > v_cur:
-            return 1
-        elif v_rem < v_cur:
-            return -1
-        return 0
-    except Exception:
-        # Fallback to simple tuple comparison if packaging fails
-        def to_tuple(v: str) -> tuple[int, ...]:
-            parts = []
-            for token in v.split("."):
-                num = "".join(filter(str.isdigit, token))
-                parts.append(int(num) if num else 0)
-            return tuple(parts)
+    if isinstance(exc, (requests.Timeout, TimeoutError)) or (
+        "timeout" in exc_str or "timed out" in exc_str
+    ):
+        return safe_tr("检查更新失败：网络请求超时")
 
-        t_cur = to_tuple(clean_cur)
-        t_rem = to_tuple(clean_rem)
-        if t_rem > t_cur:
-            return 1
-        elif t_rem < t_cur:
-            return -1
-        return 0
+    network_keywords = (
+        "connection",
+        "nodename",
+        "servname",
+        "dns",
+        "network",
+        "socket",
+        "unreachable",
+    )
+    if isinstance(exc, requests.ConnectionError) or any(k in exc_str for k in network_keywords):
+        return safe_tr("网络连接失败，请检查网络设置")
+
+    resp = getattr(exc, "response", None)
+    status_code = getattr(resp, "status_code", None)
+    if status_code:
+        return safe_tr("检查更新失败：HTTP {code}").format(code=status_code)
+    if isinstance(exc, requests.HTTPError) or "httperror" in type(exc).__name__.lower():
+        match = re.search(r"\b([45]\d{2})\b", exc_str)
+        if match:
+            return safe_tr("检查更新失败：HTTP {code}").format(code=match.group(1))
+
+    match = re.search(r"\b(?:http\s+|status\s+|error\s+)([45]\d{2})\b", exc_str)
+    if match:
+        return safe_tr("检查更新失败：HTTP {code}").format(code=match.group(1))
+
+    return safe_tr("更新失败，请稍后重试")
 
 
 class UpdateCheckWorker(QThread):
-    """Background worker thread to query GitHub Releases API."""
+    """Background worker thread to query GitHub Releases latest.json manifest."""
 
     check_completed = Signal(bool, object)  # (has_update, VersionInfo | None)
     check_failed = Signal(str)  # (error_message)
@@ -93,57 +170,160 @@ class UpdateCheckWorker(QThread):
     ) -> None:
         super().__init__(parent)
         self.current_version = current_version
-        self.api_url = api_url or DEFAULT_RELEASES_API
+        self.api_url = api_url or DEFAULT_LATEST_JSON_URL
         #: Whether someone asked for this check, so its outcome is always shown.
         self.manual = False
         #: Window the result dialog belongs to (the last one that asked).
         self.owner: QWidget | None = None
 
     def run(self) -> None:
-        """Fetch release information from GitHub without blocking UI thread."""
-        req = urllib.request.Request(
-            self.api_url,
-            headers={
-                "User-Agent": "ATBOffice-Updater",
-                "Accept": "application/vnd.github.v3+json",
-            },
+        """Fetch latest.json release manifest without blocking the UI thread."""
+        config = default_update_config(
+            current_version=self.current_version,
+            manifest_url_override=self.api_url,
         )
+        service = UpdateService(config)
         try:
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            update_info = service.check_for_updates()
             if self.isInterruptionRequested():
                 return
-
-            tag_name = data.get("tag_name", "")
-            remote_ver = tag_name.lstrip("vV") if tag_name else "0.0.0"
-            info = VersionInfo(
-                version=remote_ver,
-                tag_name=tag_name,
-                name=data.get("name", f"ATBOffice {tag_name}"),
-                body=data.get("body", ""),
-                html_url=data.get("html_url", "https://github.com/aitobox/ATBOffice/releases"),
-                published_at=data.get("published_at", ""),
-            )
-
-            has_update = compare_versions(self.current_version, remote_ver) > 0
-            self.check_completed.emit(has_update, info)
-
-        except HTTPError as e:
-            if self.isInterruptionRequested():
-                return
-            if e.code == 404:
-                # GitHub answers 404 for "latest release" when none is published yet.
+            if update_info is None:
                 self.check_completed.emit(False, None)
                 return
-            self.check_failed.emit(safe_tr("检查更新出错: {err}").format(err=str(e)))
-        except (URLError, TimeoutError) as e:
+
+            info = VersionInfo.from_update_info(update_info, app_name=config.app_name)
+            self.check_completed.emit(True, info)
+        except requests.HTTPError as exc:
             if self.isInterruptionRequested():
                 return
-            self.check_failed.emit(
-                safe_tr("网络连接失败，请检查网络设置: {err}").format(err=str(e))
+            status_code = getattr(getattr(exc, "response", None), "status_code", None)
+            if status_code == 404:
+                # GitHub answers 404 when no release or no latest.json is published yet.
+                self.check_completed.emit(False, None)
+                return
+            logger.warning("Update check HTTP error: %s", exc)
+            self.check_failed.emit(format_update_error(exc))
+        except Exception as exc:
+            if self.isInterruptionRequested():
+                return
+            logger.warning("Update check failed: %s", exc)
+            self.check_failed.emit(format_update_error(exc))
+
+
+class UpdateInstallWorker(QObject):
+    """Background worker executed inside a QThread to download, verify, and install."""
+
+    status_changed = Signal(str)
+    stage_changed = Signal(str)
+    progress_indeterminate = Signal()
+    progress_changed = Signal(int)
+    install_completed = Signal(object)  # InstallResult
+    cancelled = Signal()
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        service: UpdateService,
+        info: UpdateInfo,
+    ) -> None:
+        super().__init__()
+        self._service = service
+        self._info = info
+        self._cancel_event = threading.Event()
+
+    def request_cancel(self) -> None:
+        """Signal the running download/verify loop to abort cleanly."""
+        self._cancel_event.set()
+
+    def run(self) -> None:
+        """Download, verify SHA256, and apply the platform update."""
+        try:
+            self.stage_changed.emit("preflight")
+            self.progress_indeterminate.emit()
+            self.status_changed.emit(safe_tr("正在检查安装环境..."))
+
+            def _on_progress(downloaded: int, total: int) -> None:
+                pct = int(downloaded * 100 / total) if total > 0 else 0
+                pct = max(0, min(100, pct))
+                self.progress_changed.emit(pct)
+                self.status_changed.emit(safe_tr("正在下载更新... {pct}%").format(pct=pct))
+
+            def _on_status(stage: str) -> None:
+                self.stage_changed.emit(stage)
+                if stage == "downloading":
+                    self.progress_changed.emit(0)
+                    self.status_changed.emit(safe_tr("正在下载更新... {pct}%").format(pct=0))
+                elif stage == "verifying":
+                    self.progress_indeterminate.emit()
+                    self.status_changed.emit(safe_tr("正在校验文件完整性..."))
+                elif stage == "installing":
+                    self.progress_indeterminate.emit()
+                    self.status_changed.emit(safe_tr("正在安装更新..."))
+
+            result = self._service.download_and_install(
+                self._info,
+                on_progress=_on_progress,
+                on_status=_on_status,
+                cancel_check=self._cancel_event.is_set,
             )
-        except Exception as e:
-            self.check_failed.emit(safe_tr("检查更新出错: {err}").format(err=str(e)))
+            self.install_completed.emit(result)
+        except UpdateCancelledError:
+            self.cancelled.emit()
+        except Exception as exc:
+            logger.exception("In-app auto-update failed")
+            self.failed.emit(format_update_error(exc))
+        finally:
+            self.finished.emit()
+
+
+def _schedule_hard_exit(delay_ms: int = 1500) -> None:
+    """Fallback hard exit in case background threads or native hooks delay Qt quit."""
+    QTimer.singleShot(delay_ms, lambda: os._exit(0))
+
+
+def finalize_update_restart(
+    result: InstallResult,
+    app_name: str = DEFAULT_APP_NAME,
+    parent: QWidget | None = None,
+) -> bool:
+    """Prompt the user, close windows safely, launch deferred Windows helper, and quit.
+
+    Returns:
+        True if the application proceeded to quit; False if the user cancelled closing
+        an unsaved document.
+    """
+    if result.auto_relaunching:
+        message = safe_tr(
+            "{app} v{ver} 已下载并校验完成。点击确定后将关闭程序、完成更新并自动重启。"
+        ).format(app=app_name, ver=result.version)
+    else:
+        message = safe_tr("{app} 已更新至 v{ver}。点击确定后将退出程序，请重新启动应用。").format(
+            app=app_name, ver=result.version
+        )
+
+    QMessageBox.information(
+        parent,
+        safe_tr("更新完成"),
+        message,
+    )
+
+    from atboffice.core.window_manager import WindowManager
+
+    wm = WindowManager.get_instance()
+    if not wm.quit_application():
+        return False
+
+    if result.deferred_command:
+        launch_deferred_installer(result)
+
+    app = QApplication.instance()
+    if app is not None:
+        app.quit()
+        _schedule_hard_exit()
+    else:
+        os._exit(0)
+    return True
 
 
 # Running checks. The workers have no Qt parent, so closing the window that
@@ -208,6 +388,7 @@ def check_for_updates(
 
     If manual is True, shows feedback dialogs on up-to-date and failure.
     If manual is False (background check), silently ignores failures.
+    No-ops completely on Mac App Store (.pkg) builds.
     """
     from atboffice.core.distribution import is_mas_build
 
@@ -260,3 +441,22 @@ def check_for_updates(
     worker.check_failed.connect(on_error)
     worker.finished.connect(lambda: _release_worker(worker))
     worker.start()
+
+
+__all__ = [
+    "DEFAULT_LATEST_JSON_URL",
+    "DEFAULT_RELEASES_API",
+    "REQUEST_TIMEOUT_S",
+    "SKIPPED_VERSION_KEY",
+    "UpdateCheckWorker",
+    "UpdateDialog",
+    "UpdateInstallWorker",
+    "VersionInfo",
+    "check_for_updates",
+    "compare_versions",
+    "finalize_update_restart",
+    "format_update_error",
+    "skip_version",
+    "skipped_version",
+    "stop_update_checks",
+]

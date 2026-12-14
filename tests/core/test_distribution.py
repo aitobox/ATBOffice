@@ -93,12 +93,28 @@ def test_create_qsettings_routes_domain_in_mas_mode():
 
 
 def test_check_for_updates_noops_in_mas_mode():
+    from atboffice.core.update_service import (
+        UpdateEnvironmentError,
+        UpdateService,
+        default_update_config,
+    )
+
     with (
         patch("atboffice.core.distribution.is_mas_build", return_value=True),
+        patch("atboffice.core.update_service.is_mas_build", return_value=True),
         patch("atboffice.core.updater.UpdateCheckWorker") as mock_worker,
+        patch("atboffice.core.update_service.requests.get") as mock_get,
     ):
         check_for_updates(manual=True)
+        svc = UpdateService(default_update_config())
+        assert svc.check_for_updates() is None
+        try:
+            svc.preflight_check("dmg")
+            raise AssertionError("Expected UpdateEnvironmentError in MAS mode")
+        except UpdateEnvironmentError:
+            pass
     mock_worker.assert_not_called()
+    mock_get.assert_not_called()
 
 
 def test_mas_mode_hides_update_entry_points_in_ui(qapp):
