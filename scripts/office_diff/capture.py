@@ -281,7 +281,7 @@ def run_isolated_capture(
         cmd += ["--baseline-dir", str(baseline_dir)]
 
     env = os.environ.copy()
-    env["PYTHONPATH"] = f"{repo_root}/src:{repo_root}"
+    env["PYTHONPATH"] = f"{repo_root / 'src'}{os.pathsep}{repo_root}"
     env["QT_QPA_PLATFORM"] = "offscreen"
 
     try:
