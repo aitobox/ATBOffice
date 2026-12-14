@@ -150,6 +150,8 @@ def shapes_from_mime(mime: QMimeData | None, presentation: Any) -> ShapeClip | N
         return None
 
     target_media = _media_map(presentation)
+    # Work on a copy so a payload whose shapes turn out unreadable adds no media.
+    merged = dict(target_media)
     remap: dict[str, str] = {}
     raw_media = payload.get("media")
     if isinstance(raw_media, dict):
@@ -160,12 +162,12 @@ def shapes_from_mime(mime: QMimeData | None, presentation: Any) -> ShapeClip | N
                 data = base64.b64decode(encoded, validate=True)
             except (binascii.Error, ValueError):
                 continue
-            existing = target_media.get(key)
+            existing = merged.get(key)
             if existing is None:
-                target_media[key] = data
+                merged[key] = data
             elif existing != data:
-                new_key = _unique_media_key(target_media, key)
-                target_media[new_key] = data
+                new_key = _unique_media_key(merged, key)
+                merged[new_key] = data
                 remap[key] = new_key
     if remap:
         dicts = _replace_strings(dicts, remap)
@@ -174,6 +176,7 @@ def shapes_from_mime(mime: QMimeData | None, presentation: Any) -> ShapeClip | N
         shapes = [Shape.from_dict(d) for d in dicts]
     except (TypeError, ValueError, AttributeError, KeyError):
         return None
+    target_media.update(merged)
     images = payload.get("fill_images")
     images = list(images) if isinstance(images, list) else []
     for sh in shapes:

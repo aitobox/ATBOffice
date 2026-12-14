@@ -235,3 +235,27 @@ def test_malformed_shape_data_falls_back_to_text(win):
     (sh,) = _ws(win).current_slide.shapes
     assert sh.type == "text"
     assert sh.text.to_plain_text() == "plain"
+
+
+def test_rejected_shape_data_adds_no_media_to_the_deck(qapp):
+    """Media from a payload whose shapes cannot be read must not land in the deck."""
+    import base64
+    import json
+    import types
+
+    from atboffice.modules.presentation.views.shape_clipboard import shapes_from_mime
+
+    payload = {
+        "version": 1,
+        "nonce": "n",
+        "source_slide": "",
+        "cut": False,
+        "shapes": [{"x": "not a number"}],
+        "media": {"media/image1.png": base64.b64encode(b"png").decode("ascii")},
+    }
+    mime = QMimeData()
+    mime.setData(SHAPES_MIME, QByteArray(json.dumps(payload).encode("utf-8")))
+    deck = types.SimpleNamespace(props={})
+
+    assert shapes_from_mime(mime, deck) is None
+    assert deck.props.get("_media_map", {}) == {}
