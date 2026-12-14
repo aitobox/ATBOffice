@@ -224,15 +224,13 @@ class PptxReader(
                         num_id = sld_id_elem.get("id")
                         if num_id and num_id.isdigit():
                             slide.pres_slide_id = int(num_id)
-                        slide._original_state = slide.to_dict()
                         pres.slides.append(slide)
                         slide_part_map[slide.id] = slide_path
 
         part_to_id = {part: sid for sid, part in slide_part_map.items()}
         resolve_slide_jumps(pres.slides, part_to_id)
         for slide in pres.slides:
-            if getattr(slide, "_original_state", None) is not None:
-                slide._original_state = slide.to_dict()
+            slide._original_state = slide.to_dict()
 
         # If presentation had zero slides, create default slide
         if not pres.slides:

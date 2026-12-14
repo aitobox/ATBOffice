@@ -516,13 +516,51 @@ class BaseOfficeWindow(QMainWindow):
         """
         return True
 
+    @staticmethod
+    def _is_offscreen_unpatched_dialog(method: Any) -> bool:
+        """Return True when running offscreen and ``method`` is the unpatched Qt modal dialog."""
+        import types
+
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        return (
+            app is not None
+            and app.platformName() == "offscreen"
+            and isinstance(method, types.BuiltinFunctionType)
+        )
+
+    def _can_prompt_password_interactively(self) -> bool:
+        """Return False if prompting for a password would block an unpatched offscreen loop."""
+        if "prompt_for_package_password" in self.__dict__:
+            return True
+        if (
+            type(self).prompt_for_package_password
+            is not BaseOfficeWindow.prompt_for_package_password
+        ):
+            return True
+        from PySide6.QtWidgets import QInputDialog
+
+        return not self._is_offscreen_unpatched_dialog(QInputDialog.getText)
+
+    def _show_warning_dialog(self, title: str, text: str) -> None:
+        """Show a warning dialog unless running offscreen with an unpatched modal QMessageBox."""
+        if self._is_offscreen_unpatched_dialog(QMessageBox.warning):
+            logger.warning("%s: %s", title, text)
+            return
+        QMessageBox.warning(self, title, text)
+
     def prompt_for_package_password(self, file_name: str) -> str | None:
         """Prompt user for document open password.
 
         Returns:
-            Password string if user confirmed, or None if user clicked Cancel.
+            Password string if user confirmed, or None if user clicked Cancel or offscreen.
         """
         from PySide6.QtWidgets import QInputDialog, QLineEdit
+
+        if self._is_offscreen_unpatched_dialog(QInputDialog.getText):
+            logger.warning("Cannot prompt for password for %s in offscreen mode", file_name)
+            return None
 
         pwd, ok = QInputDialog.getText(
             self,
@@ -537,6 +575,8 @@ class BaseOfficeWindow(QMainWindow):
     def try_decrypt_if_encrypted(self, path: Path) -> tuple[bytes | None, bool]:
         """Check if file is an encrypted package; decrypt with user password if so.
 
+        Tries Excel's built-in default password first before prompting interactively.
+
         Returns:
             (bytes_data, is_encrypted)
             If not encrypted: returns (None, False).
@@ -544,12 +584,43 @@ class BaseOfficeWindow(QMainWindow):
 
         Raises:
             FileOpenCancelled: If user clicked Cancel on password dialog.
-            FileOpenWarningHandled: If password was invalid and warning was shown.
+            FileOpenWarningHandled: If password was invalid, unpromptable offscreen, or
+                the encrypted container is corrupted/unsupported.
         """
-        from atboffice.vfs.crypto import decrypt_package, is_encrypted_package
+        from atboffice.vfs.crypto import (
+            EXCEL_DEFAULT_PASSWORD,
+            InvalidPasswordError,
+            decrypt_package,
+            is_encrypted_package,
+        )
 
         if not is_encrypted_package(path):
             return (None, False)
+
+        # Try Excel's built-in default password first for Excel workbooks (e.g.
+        # write-protected workbooks encrypted with VelvetSweatshop that Excel opens
+        # without prompting). Never auto-unlock Word/PowerPoint packages with it.
+        if path.suffix.lower() in {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt"}:
+            try:
+                decrypted = decrypt_package(path, passcode=EXCEL_DEFAULT_PASSWORD)
+                self._pending_package_password = EXCEL_DEFAULT_PASSWORD
+                return (decrypted, True)
+            except InvalidPasswordError:
+                pass
+            except ValueError as err:
+                logger.warning("Cannot decrypt encrypted package %s: %s", path, err)
+                self._show_unreadable_file_error(path)
+                raise FileOpenWarningHandled(
+                    f"Corrupted or unsupported encrypted package: {path.name}"
+                ) from err
+
+        if not self._can_prompt_password_interactively():
+            logger.warning("Cannot prompt for password on %s in offscreen mode", path)
+            self._show_warning_dialog(
+                safe_tr("打开失败"),
+                safe_tr("密码不正确，无法打开文档。"),
+            )
+            raise FileOpenWarningHandled("Password required in offscreen mode")
 
         pwd = self.prompt_for_package_password(path.name)
         if pwd is None:
@@ -563,8 +634,7 @@ class BaseOfficeWindow(QMainWindow):
         except ValueError as err:
             err_msg = str(err)
             if "invalid password" in err_msg.lower():
-                QMessageBox.warning(
-                    self,
+                self._show_warning_dialog(
                     safe_tr("打开失败"),
                     safe_tr("密码不正确，无法打开文档。"),
                 )
@@ -586,7 +656,7 @@ class BaseOfficeWindow(QMainWindow):
         if inspection.should_reject:
             title = inspection.guidance_title or safe_tr("文件格式提示")
             msg = inspection.guidance_message or safe_tr("不支持的旧版二进制文件格式。")
-            QMessageBox.warning(self, title, msg)
+            self._show_warning_dialog(title, msg)
             raise FileOpenWarningHandled(f"Legacy or disguised binary file rejected: {path.name}")
 
     def open_file_dialog(self) -> bool:
@@ -606,6 +676,9 @@ class BaseOfficeWindow(QMainWindow):
 
     def _show_unreadable_file_error(self, path: Path) -> None:
         """Tell the user, in the UI language, that the named file is unreadable."""
+        if self._is_offscreen_unpatched_dialog(QMessageBox.critical):
+            logger.warning("Unreadable file %s in offscreen mode", path)
+            return
         QMessageBox.critical(
             self,
             safe_tr("打开失败"),

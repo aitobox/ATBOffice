@@ -725,6 +725,14 @@ class LedgerWindow(
                     candidate_wb = read_xls(path)
                 except PermissionError:
                     # Not openable with Excel's default password: ask for the real one.
+                    if not self._can_prompt_password_interactively():
+                        self._show_warning_dialog(
+                            safe_tr("打开失败"),
+                            safe_tr("密码不正确，无法打开文档。"),
+                        )
+                        raise FileOpenWarningHandled(
+                            f"Encrypted XLS workbook: {path.name}"
+                        ) from None
                     pwd = self.prompt_for_package_password(path.name)
                     if pwd is None:
                         raise FileOpenCancelled("User cancelled password prompt") from None
@@ -733,8 +741,7 @@ class LedgerWindow(
                 self.status_bar.showMessage(safe_tr("已取消打开工作簿。"), 5000)
                 return False
             except PermissionError as p_err:
-                QMessageBox.warning(
-                    self,
+                self._show_warning_dialog(
                     safe_tr("打开失败"),
                     safe_tr("密码不正确，无法打开文档。"),
                 )

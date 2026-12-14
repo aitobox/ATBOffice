@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import io
 import logging
 import math
@@ -216,14 +217,138 @@ def _attr(element: ET.Element | None, name: str, default: str | None = None) -> 
     return default
 
 
+def _compile_shared_formula(text: str) -> tuple[Any, Any]:
+    """Parse a shared master formula and build a fast (dr, dc) translator when possible.
+
+    Returns ``(parsed_ast, compiled_parts)`` where ``compiled_parts`` is a tuple of
+    static strings and relative reference descriptors for zero-AST-copy translation.
+    """
+    from atboffice.modules.spreadsheet.calc.parser import (
+        AreaRefNode,
+        CellRefNode,
+        NameNode,
+        parse,
+        sheet_prefix,
+        to_text,
+    )
+    from atboffice.modules.spreadsheet.calc.references import map_ast
+
+    try:
+        ast = parse(text)
+    except Exception:
+        return (None, None)
+
+    if "__ATB_SHREF_" in text:
+        return (ast, None)
+
+    slots: list[tuple[Any, str]] = []
+
+    def _replace(n: Any) -> Any:
+        if isinstance(n, CellRefNode):
+            if n.ra and n.ca:
+                return None
+            idx = len(slots)
+            slots.append((n, sheet_prefix(n, {})))
+            return NameNode(name=f"__ATB_SHREF_{idx}__")
+        if isinstance(n, AreaRefNode):
+            if (
+                (n.kind == "cols" and n.ca1 and n.ca2)
+                or (n.kind == "rows" and n.ra1 and n.ra2)
+                or (n.kind == "cells" and n.ra1 and n.ca1 and n.ra2 and n.ca2)
+            ):
+                return None
+            idx = len(slots)
+            slots.append((n, sheet_prefix(n, {})))
+            return NameNode(name=f"__ATB_SHREF_{idx}__")
+        return None
+
+    try:
+        marked = map_ast(ast, _replace)
+        if marked is None:
+            return (ast, None)
+        if not slots:
+            static_text = to_text(marked)
+            return (ast, (static_text,))
+        marked_text = to_text(marked)
+    except Exception:
+        return (ast, None)
+
+    tokens = re.split(r"(__ATB_SHREF_\d+__)", marked_text)
+    parts: list[Any] = []
+    for tok in tokens:
+        if tok.startswith("__ATB_SHREF_") and tok.endswith("__"):
+            slot_idx = int(tok[12:-2])
+            parts.append(slots[slot_idx])
+        elif tok:
+            parts.append(tok)
+
+    return (ast, tuple(parts))
+
+
+def _eval_compiled_shared(parts: tuple[Any, ...], dr: int, dc: int) -> str:
+    """Evaluate a compiled shared formula template at offset ``(dr, dc)``."""
+    from atboffice.modules.spreadsheet.calc.parser import AreaRefNode, CellRefNode, col_name
+    from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR
+
+    if len(parts) == 1 and isinstance(parts[0], str):
+        return parts[0]
+
+    out: list[str] = []
+    for item in parts:
+        if isinstance(item, str):
+            out.append(item)
+            continue
+        node, pre = item
+        if isinstance(node, CellRefNode):
+            r = node.r if node.ra else node.r + dr
+            c = node.c if node.ca else node.c + dc
+            if r < 0 or r >= MAXR or c < 0 or c >= MAXC:
+                out.append(f"{pre}#REF!")
+            else:
+                out.append(
+                    f"{pre}{'$' if node.ca else ''}{col_name(c)}{'$' if node.ra else ''}{r + 1}"
+                )
+        elif isinstance(node, AreaRefNode):
+            r1 = node.r1 if (node.kind == "cols" or node.ra1) else node.r1 + dr
+            r2 = node.r2 if (node.kind == "cols" or node.ra2) else node.r2 + dr
+            c1 = node.c1 if (node.kind == "rows" or node.ca1) else node.c1 + dc
+            c2 = node.c2 if (node.kind == "rows" or node.ca2) else node.c2 + dc
+            if (
+                r1 < 0
+                or r2 >= MAXR
+                or c1 < 0
+                or c2 >= MAXC
+                or r2 < 0
+                or c2 < 0
+                or r1 >= MAXR
+                or c1 >= MAXC
+            ):
+                out.append(f"{pre}#REF!")
+            elif node.kind == "cols":
+                out.append(
+                    f"{pre}{'$' if node.ca1 else ''}{col_name(c1)}:"
+                    f"{'$' if node.ca2 else ''}{col_name(c2)}"
+                )
+            elif node.kind == "rows":
+                out.append(
+                    f"{pre}{'$' if node.ra1 else ''}{r1 + 1}:{'$' if node.ra2 else ''}{r2 + 1}"
+                )
+            else:
+                c1_s = f"{'$' if node.ca1 else ''}{col_name(c1)}{'$' if node.ra1 else ''}{r1 + 1}"
+                c2_s = f"{'$' if node.ca2 else ''}{col_name(c2)}{'$' if node.ra2 else ''}{r2 + 1}"
+                out.append(f"{pre}{c1_s}:{c2_s}")
+    return "".join(out)
+
+
 def _cell_formula(
-    f_el: ET.Element, r: int, c: int, shared: dict[str, tuple[int, int, str]]
+    f_el: ET.Element, r: int, c: int, shared: dict[str, tuple[int, int, str, Any, Any]]
 ) -> str | None:
     """Return the formula text of a ``<c><f>`` element.
 
     Shared formulas (``t="shared"``) store their text only on the master cell; every other
     cell in the group carries just ``si``. Those cells get the master formula translated by
-    their offset from the master, which is what Excel does on load.
+    their offset from the master, caching a compiled template per group so large fills
+    translate without re-parsing or copying the AST.
     """
     text = (f_el.text or "").strip().lstrip("=")
     if _attr(f_el, "t") != "shared":
@@ -231,13 +356,112 @@ def _cell_formula(
     si = _attr(f_el, "si")
     if text:
         if si is not None:
-            shared[si] = (r, c, text)
+            ast, compiled = _compile_shared_formula(text)
+            shared[si] = (r, c, text, ast, compiled)
         return text
     master = shared.get(si) if si is not None else None
     if master is None:
         return None
-    mr, mc, mtext = master
-    return translate(mtext, r - mr, c - mc)
+    mr, mc, mtext, master_ast, compiled = master
+    dr = r - mr
+    dc = c - mc
+    if dr == 0 and dc == 0:
+        return mtext
+    if compiled is not None:
+        return _eval_compiled_shared(compiled, dr, dc)
+    if master_ast is not None:
+        from atboffice.modules.spreadsheet.calc.parser import to_text
+        from atboffice.modules.spreadsheet.calc.references import shift
+
+        try:
+            return to_text(shift(master_ast, dr, dc))
+        except Exception:
+            return mtext
+    return translate(mtext, dr, dc)
+
+
+_COL_INDEX_CACHE: dict[str, int] = {}
+
+
+def _parse_cell_fast(ref: str) -> tuple[int, int] | None:
+    """Parse an A1-style cell reference into zero-based ``(row, col)`` without dict allocation."""
+    n = len(ref)
+    if n < 2:
+        return None
+    i = 0
+    while i < n and "A" <= ref[i] <= "Z":
+        i += 1
+    if i == 0 or i >= n:
+        parsed = parse_cell(ref)
+        return (parsed["r"], parsed["c"]) if parsed else None
+    row_str = ref[i:]
+    if not row_str.isdigit():
+        parsed = parse_cell(ref)
+        return (parsed["r"], parsed["c"]) if parsed else None
+    col_str = ref[:i]
+    c = _COL_INDEX_CACHE.get(col_str)
+    if c is None:
+        val = 0
+        for ch in col_str:
+            val = val * 26 + (ord(ch) - 64)
+        c = val - 1
+        if len(_COL_INDEX_CACHE) < 32768:
+            _COL_INDEX_CACHE[col_str] = c
+    r = int(row_str) - 1
+    if r < 0 or c < 0:
+        return None
+    return (r, c)
+
+
+def _bulk_add_merges(sheet: SheetDataModel, rects: list[tuple[int, int, int, int]]) -> None:
+    """Add parsed merge rectangles to ``sheet`` in O(M) time while preserving overlap semantics."""
+    if not rects:
+        return
+    if sheet.merges or len(rects) <= 32:
+        for r1, c1, r2, c2 in rects:
+            sheet.add_merge(r1, c1, r2, c2)
+        return
+
+    norm = [
+        (
+            r1 if r1 <= r2 else r2,
+            c1 if c1 <= c2 else c2,
+            r2 if r1 <= r2 else r1,
+            c2 if c1 <= c2 else c1,
+        )
+        for r1, c1, r2, c2 in rects
+    ]
+    active = [True] * len(norm)
+    occupied: dict[tuple[int, int], int] = {}
+    large_indices: list[int] = []
+
+    for idx, (r1, c1, r2, c2) in enumerate(norm):
+        for lj in large_indices:
+            if not active[lj]:
+                continue
+            lr1, lc1, lr2, lc2 = norm[lj]
+            if r1 <= lr2 and r2 >= lr1 and c1 <= lc2 and c2 >= lc1:
+                active[lj] = False
+
+        area = (r2 - r1 + 1) * (c2 - c1 + 1)
+        if area > 4096:
+            for prev_idx in range(idx):
+                if not active[prev_idx]:
+                    continue
+                pr1, pc1, pr2, pc2 = norm[prev_idx]
+                if r1 <= pr2 and r2 >= pr1 and c1 <= pc2 and c2 >= pc1:
+                    active[prev_idx] = False
+            large_indices.append(idx)
+        else:
+            for rr in range(r1, r2 + 1):
+                for cc in range(c1, c2 + 1):
+                    prev = occupied.get((rr, cc))
+                    if prev is not None and active[prev]:
+                        active[prev] = False
+                    occupied[(rr, cc)] = idx
+
+    sheet.dirty = True
+    sheet.merges.extend(rect for idx, rect in enumerate(norm) if active[idx])
 
 
 def _resolve_rel_path(base_file: str, target: str) -> str:
@@ -1010,6 +1234,52 @@ def _auto_fit_loaded_rows(
             auto_rows.add(r)
 
 
+_RE_EMPTY_CELL_SAMPLE = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(\d+)"\s*/>')
+_RE_CELL_MISSING_R = re.compile(rb"<c(?=[\s/>])(?![^>]*\br=)")
+
+
+def _strip_massive_empty_cells(
+    content: bytes,
+    undecorated_s_bytes: set[bytes],
+) -> bytes:
+    """Drop self-closing empty undecorated ``<c>`` tags from multi-MB sheets before XML parse.
+
+    Only runs when ``content`` exceeds 1 MB, contains no CDATA sections, and every ``<c>``
+    carries an explicit ``r`` attribute, preserving ``curr_c`` numbering and all cell data.
+    """
+    if len(content) <= 1_000_000 or b"<![CDATA[" in content:
+        return content
+    if _RE_CELL_MISSING_R.search(content):
+        return content
+
+    # Collect dominant undecorated style IDs from a sample across the sheet so the regex
+    # alternation stays tiny and runs at pure C speed.
+    sample = content[:524_288]
+    if len(content) > 1_048_576:
+        mid = len(content) // 2
+        sample = sample + content[mid : mid + 262_144]
+    matched_ids = sorted(
+        {
+            m.group(1)
+            for m in _RE_EMPTY_CELL_SAMPLE.finditer(sample)
+            if m.group(1) in undecorated_s_bytes
+        },
+        key=int,
+    )[:64]
+
+    if matched_ids:
+        alt = b"|".join(matched_ids)
+        if b"customFormat" not in content:
+            pat = re.compile(rb'<c\s+r="[A-Z]+\d+"(?:\s+s="(?:' + alt + rb')")?\s*/>')
+        else:
+            pat = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(?:' + alt + rb')"\s*/>')
+        return pat.sub(b"", content)
+    if b"customFormat" not in content:
+        pat = re.compile(rb'<c\s+r="[A-Z]+\d+"\s*/>')
+        return pat.sub(b"", content)
+    return content
+
+
 def _parse_worksheet(
     zip_file: zipfile.ZipFile,
     sheet_path: str,
@@ -1025,6 +1295,29 @@ def _parse_worksheet(
         content = zip_file.read(sheet_path)
     except KeyError:
         return
+
+    style_has_decor = [
+        bool(
+            d.bg_color
+            or d.bg_color_spec
+            or d.pattern
+            or d.pattern_color
+            or d.border_top
+            or d.border_bottom
+            or d.border_left
+            or d.border_right
+            or d.border_diag_up
+            or d.border_diag_down
+        )
+        for d in style_deltas
+    ]
+    if len(content) > 1_000_000:
+        undecorated_s_bytes = {
+            str(idx).encode("ascii")
+            for idx, has_decor in enumerate(style_has_decor)
+            if not has_decor
+        }
+        content = _strip_massive_empty_cells(content, undecorated_s_bytes)
 
     try:
         root = ET.fromstring(content)
@@ -1115,6 +1408,20 @@ def _parse_worksheet(
                         sheet.freeze_rows = max(0, int(float(ys_str or 0)))
                     except ValueError:
                         logger.debug("Ignoring malformed freeze pane split", exc_info=True)
+                elif p_state == "split":
+                    try:
+                        x_split = float(xs_str or 0)
+                        y_split = float(ys_str or 0)
+                    except ValueError:
+                        logger.debug("Ignoring malformed split pane coordinates", exc_info=True)
+                    else:
+                        if x_split > 0 or y_split > 0:
+                            sheet.extra["split_pane"] = {
+                                "x_split": x_split,
+                                "y_split": y_split,
+                                "top_left_cell": _attr(pane_el, "topLeftCell"),
+                                "active_pane": _attr(pane_el, "activePane"),
+                            }
 
     # 0b2. Stored manual page breaks (<rowBreaks>/<colBreaks>)
     sheet.view_state.row_breaks = _parse_breaks(_find_child(root, "rowBreaks"))
@@ -1216,17 +1523,52 @@ def _parse_worksheet(
     explicit_custom_rows: set[int] = set()
     sd_el = _find_child(root, "sheetData")
     if sd_el is not None:
+        row_elements = _find_children(sd_el, "row")
+        total_c_elems = sum(len(row_el) for row_el in row_elements)
+        # Massive sparse/legacy workbooks often serialize millions of empty formatted <c> cells
+        # across rows; skip empty cells that carry neither content nor visible border/fill.
+        skip_undecorated_empty = total_c_elems > 20_000
+
+        num_styles = len(style_deltas)
+        undecorated_s_strs = {
+            str(idx) for idx, has_decor in enumerate(style_has_decor) if not has_decor
+        }
+        style_idx_by_str = {str(idx): idx for idx in range(num_styles)}
+        ns_prefix = root.tag[: root.tag.index("}") + 1] if "}" in root.tag else ""
+        c_tag = ns_prefix + "c"
+        v_tag = ns_prefix + "v"
+        f_tag = ns_prefix + "f"
+        is_tag = ns_prefix + "is"
+        style_template_dicts: list[dict[str, Any] | None] = [None] * num_styles
+        base_cell_tmpl = CellData(
+            font_family=sheet.default_font_family,
+            font_size=sheet.default_font_size,
+        )
+        apply_delta_to = sheet.apply_delta_to
+
+        def _get_style_template_dict(idx: int) -> dict[str, Any]:
+            tdict = style_template_dicts[idx]
+            if tdict is None:
+                tmpl = apply_delta_to(copy.copy(base_cell_tmpl), style_deltas[idx])
+                tdict = tmpl.__dict__
+                style_template_dicts[idx] = tdict
+            return tdict
+
         curr_r = 0
-        shared_formulas: dict[str, tuple[int, int, str]] = {}
-        for row_el in _find_children(sd_el, "row"):
-            r_str = _attr(row_el, "r")
+        shared_formulas: dict[str, tuple[int, int, str, Any, Any]] = {}
+        sheet_cells = sheet.cells
+        use_iterchildren = hasattr(sd_el, "iterchildren")
+        for row_el in row_elements:
+            r_str = row_el.get("r")
+            if r_str is None and row_el.attrib:
+                r_str = _attr(row_el, "r")
             if r_str:
                 try:
                     curr_r = int(r_str) - 1
                 except ValueError:
                     logger.debug("Ignoring malformed row number", exc_info=True)
 
-            ht_str = _attr(row_el, "ht")
+            ht_str = row_el.get("ht") or _attr(row_el, "ht")
             if ht_str:
                 try:
                     # points to pixels like ledger/js M.ptToPx: round(pt * 96 / 72)
@@ -1236,16 +1578,16 @@ def _parse_worksheet(
                 except (ValueError, OverflowError):
                     logger.debug("Ignoring malformed row height", exc_info=True)
 
-            if _attr(row_el, "customHeight") in ("1", "true"):
+            if (row_el.get("customHeight") or _attr(row_el, "customHeight")) in ("1", "true"):
                 explicit_custom_rows.add(curr_r)
 
-            if _attr(row_el, "hidden") in ("1", "true"):
+            if (row_el.get("hidden") or _attr(row_el, "hidden")) in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
                 saf = sheet.auto_filter
                 if saf is not None and saf.cols and saf.r1 < curr_r <= saf.r2:
                     saf.filtered_rows.add(curr_r)  # hidden by the saved filter
 
-            row_outline_str = _attr(row_el, "outlineLevel")
+            row_outline_str = row_el.get("outlineLevel") or _attr(row_el, "outlineLevel")
             if row_outline_str:
                 try:
                     row_outline = int(row_outline_str)
@@ -1255,12 +1597,17 @@ def _parse_worksheet(
                     logger.debug("Ignoring malformed row outline level", exc_info=True)
 
             row_style_idx: int | None = None
-            row_s_str = _attr(row_el, "s")
-            if row_s_str and _attr(row_el, "customFormat") in ("1", "true"):
+            row_has_decor = False
+            row_s_str = row_el.get("s") or _attr(row_el, "s")
+            if row_s_str and (row_el.get("customFormat") or _attr(row_el, "customFormat")) in (
+                "1",
+                "true",
+            ):
                 try:
                     rs = int(row_s_str)
-                    if 0 <= rs < len(style_deltas):
+                    if 0 <= rs < num_styles:
                         row_style_idx = rs
+                        row_has_decor = style_has_decor[rs]
                         rs_fill = style_deltas[rs].bg_color
                         if rs_fill:
                             sheet.row_fills[curr_r] = rs_fill
@@ -1268,47 +1615,88 @@ def _parse_worksheet(
                     logger.debug("Ignoring malformed row style index", exc_info=True)
 
             curr_c = -1
-            for c_el in _find_children(row_el, "c"):
-                ref = _attr(c_el, "r")
+            c_iter = row_el.iterchildren(c_tag) if use_iterchildren else row_el
+            for c_el in c_iter:
+                if (
+                    not use_iterchildren
+                    and c_el.tag != c_tag
+                    and not c_el.tag.endswith("}c")
+                    and c_el.tag != "c"
+                ):
+                    continue
+
+                has_children = len(c_el) > 0
+                style_idx_str = c_el.get("s")
+
+                if not has_children:
+                    if not style_idx_str:
+                        if c_el.get("r") is None:
+                            curr_c = 0 if curr_c == -2 else curr_c + 1
+                        else:
+                            curr_c = -2
+                        continue
+                    if skip_undecorated_empty and (
+                        style_idx_str in undecorated_s_strs
+                        or (style_idx_str not in style_idx_by_str and not row_has_decor)
+                    ):
+                        if c_el.get("r") is None:
+                            curr_c = 0 if curr_c == -2 else curr_c + 1
+                        else:
+                            curr_c = -2
+                        continue
+
+                ref = c_el.get("r")
                 if ref:
-                    parsed = parse_cell(ref)
-                    if parsed:
-                        r = parsed["r"]
-                        c = parsed["c"]
+                    if curr_c == -2:
+                        curr_c = -1
+                    rc = _parse_cell_fast(ref)
+                    if rc is not None:
+                        r, c = rc
                     else:
                         r = curr_r
                         curr_c += 1
                         c = curr_c
                 else:
+                    if curr_c == -2:
+                        curr_c = 0
+                    else:
+                        curr_c += 1
                     r = curr_r
-                    curr_c += 1
                     c = curr_c
 
                 curr_c = c
-                cell_type = _attr(c_el, "t")
-                style_idx_str = _attr(c_el, "s")
+                s_idx = style_idx_by_str.get(style_idx_str) if style_idx_str else None
+                cell_type = c_el.get("t")
 
-                # Parse formula
-                formula_el = _find_child(c_el, "f")
+                # Parse child elements (<f>, <v>, <is>) in a single pass
+                formula_el = None
+                v_el = None
+                is_el = None
+                if has_children:
+                    for ch in c_el:
+                        ch_tag = ch.tag
+                        if ch_tag == v_tag or ch_tag == "v" or ch_tag.endswith("}v"):
+                            v_el = ch
+                        elif ch_tag == f_tag or ch_tag == "f" or ch_tag.endswith("}f"):
+                            formula_el = ch
+                        elif ch_tag == is_tag or ch_tag == "is" or ch_tag.endswith("}is"):
+                            is_el = ch
+
                 formula_str: str | None = None
                 if formula_el is not None:
                     formula_str = _cell_formula(formula_el, r, c, shared_formulas)
 
-                # Parse value
                 val_str: str | None = None
                 cell_rich_runs: list[RichTextRun] | None = None
                 if cell_type == "inlineStr":
-                    is_el = _find_child(c_el, "is")
                     if is_el is not None:
                         val_str, cell_rich_runs = _parse_rich_runs(is_el, theme_colors, palette)
-                        parsed_value = val_str
+                        parsed_value: Any = val_str
                     else:
                         parsed_value = ""
                 else:
-                    v_el = _find_child(c_el, "v")
                     if v_el is not None:
                         val_str = v_el.text
-
                     parsed_value = _parse_cell_value(val_str, cell_type, sst)
                     if (
                         cell_type == "s"
@@ -1321,47 +1709,55 @@ def _parse_worksheet(
                 if parsed_value is None and formula_str is None and not style_idx_str:
                     continue
 
-                cached_val = parsed_value if formula_str is not None else None
-                cell = CellData(
-                    value=parsed_value,
-                    formula=formula_str,
-                    cached_value=cached_val,
-                    rich_runs=cell_rich_runs,
-                )
-
-                # Resolve effective style: cell s -> row s -> col style -> cellXfs[0]
-                s_idx: int | None = None
-                if style_idx_str:
-                    try:
-                        cand = int(style_idx_str)
-                        if 0 <= cand < len(style_deltas):
-                            s_idx = cand
-                    except ValueError:
-                        logger.debug("Ignoring malformed cell style index", exc_info=True)
                 if s_idx is None:
                     if row_style_idx is not None:
                         s_idx = row_style_idx
-                    else:
+                    elif col_style_ranges:
                         for cs_c1, cs_c2, cs_idx in reversed(col_style_ranges):
                             if cs_c1 <= c <= cs_c2:
                                 s_idx = cs_idx
                                 break
-                if s_idx is None and style_deltas:
+                if s_idx is None and num_styles:
                     s_idx = 0
 
-                sheet.set_cell(r, c, cell)
-                if s_idx is not None and 0 <= s_idx < len(style_deltas):
-                    sheet.apply_format_delta(r, c, style_deltas[s_idx])
+                if (
+                    skip_undecorated_empty
+                    and parsed_value is None
+                    and formula_str is None
+                    and cell_rich_runs is None
+                    and (s_idx is None or not style_has_decor[s_idx])
+                ):
+                    continue
+
+                cached_val = parsed_value if formula_str is not None else None
+                if s_idx is not None:
+                    cell = CellData.__new__(CellData)
+                    cell.__dict__ = _get_style_template_dict(s_idx).copy()
+                    cell.value = parsed_value
+                    cell.formula = formula_str
+                    cell.cached_value = cached_val
+                    cell.rich_runs = cell_rich_runs
+                else:
+                    cell = CellData(
+                        value=parsed_value,
+                        formula=formula_str,
+                        cached_value=cached_val,
+                        rich_runs=cell_rich_runs,
+                    )
+
+                sheet_cells[(r, c)] = cell
 
     # 3. Merged cells
     merges_el = _find_child(root, "mergeCells")
     if merges_el is not None:
+        merge_rects: list[tuple[int, int, int, int]] = []
         for m_el in _find_children(merges_el, "mergeCell"):
-            ref = _attr(m_el, "ref")
+            ref = m_el.attrib.get("ref") or _attr(m_el, "ref")
             if ref:
                 rg = parse_range(ref)
                 if rg:
-                    sheet.add_merge(rg["r1"], rg["c1"], rg["r2"], rg["c2"])
+                    merge_rects.append((rg["r1"], rg["c1"], rg["r2"], rg["c2"]))
+        _bulk_add_merges(sheet, merge_rects)
 
     _auto_fit_loaded_rows(sheet, def_family, def_size, base_row_pt, explicit_custom_rows)
 
