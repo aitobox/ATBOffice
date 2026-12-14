@@ -7,11 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **Shell hygiene (Epic #554)**: A failed open leaves no empty window and an already-open file is brought forward (#555); autosave drafts are serialized off the UI thread and renamed into place (#556); each shortcut has one meaning per editor and Ledger gets Excel's fill/insert/unhide keys (#557); every swallowed exception is logged or explained (#558); dropped files open in their own editor and the Open dialog lists every type (#559); dialogs follow the theme, a theme change reaches every window, each editor has its own default save format, and open errors are translated (#560); update checks run one at a time, a version can be skipped, and no release is not an error (#561).
+## [1.0.0] - 2026-12-14
+
+First 1.0.0 release of ATBOffice, completing Phase 14 full-suite parity, localization, auto-update, and performance optimization across Quire, Ledger, and Lectern.
 
 ### Added
-- **Format Painter and fonts (#562)**: Double-clicking Format Painter keeps it on until Esc or another click in Quire, Ledger and Lectern; the font boxes list the installed fonts.
+- **Auto-Update**: Cross-platform GitHub Releases `latest.json` auto-update support (`5489f94`).
+- **Localization (i18n)**:
+  - Follow-system language option as default (`d8ffc0e`).
+  - Completed Spanish (`es`) and Russian (`ru`) locale catalogs (`55ba9dd`), plus localized Qt standard buttons, action labels, and unwrapped UI strings (`751bbfa`).
+- **Format Painter and fonts (#562)**: Double-clicking Format Painter keeps it on until Esc or another click in Quire, Ledger and Lectern; the font boxes list the installed fonts (`dec74fa`).
+
+### Performance
+- **Quire (writer)**: Incremental tail-splice pagination and cached resolved paragraph properties (`d441f1e`).
+
+### Fixed
+- **Shell & UI (Epic #554 / #627)**:
+  - Unified `Help -> About ATBOffice` dialog across all windows (`16e9db2`).
+  - A failed open leaves no empty window and an already-open file is brought forward (#555); autosave drafts are serialized off the UI thread and renamed into place (#556); each shortcut has one meaning per editor and Ledger gets Excel's fill/insert/unhide keys (#557); every swallowed exception is logged or explained (#558); dropped files open in their own editor and the Open dialog lists every type (#559); dialogs follow the theme, a theme change reaches every window, each editor has its own default save format, and open errors are translated (#560); update checks run one at a time, a version can be skipped, and no release is not an error (#561).
+- **Quire (documents)**:
+  - Mixed text-and-image layout and object interaction (Epic #563 / #628; `afd6b70`).
+  - DOCX drawing fidelity and rich clipboard (Epic #570 / #629; `059d42f`).
+  - Formatting commands, toolbar state, and navigation (Epic #576 / #632; `60cd607`).
+- **Ledger (spreadsheets)**:
+  - Data correctness, undo, and file round-trip (Epic #586 / #630; `0142136`).
+  - Editing, navigation, sheets, and commands (Epic #596 / #641; `bafb792`).
+- **Lectern (presentations)**:
+  - Data safety, view routing, and command correctness (Epic #609 / #631; `035b382`).
+  - Slide, shape, and text editing parity (Epic #618 / #643; `e99456d`).
+- **Cross-Suite Rendering Parity**:
+  - MS Office 2010 rendering parity across Quire, Ledger, and Lectern (Epic #633 / #642; `d8e286d`).
+
+### Documentation & Maintenance
+- Added Phase 14 UI entry-point audit and GitHub Epic map (`f439265`) and ignored `.claude` cache (`ab6d534`).
 
 ## [0.9.0] - 2026-12-09
 
@@ -243,7 +271,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/aitobox/ATBOffice/compare/v0.6.0...v0.7.0
