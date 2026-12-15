@@ -45,6 +45,7 @@ from atboffice.modules.spreadsheet.views.object_painting import (
     paint_form_control,
     paint_geometry,
     paint_image,
+    paint_slicer,
 )
 from atboffice.platform.cursors import get_safe_cursor
 
@@ -179,6 +180,8 @@ class FloatingObject:
     # Group shapes: children are laid out in fractions of the parent frame.
     children: list[FloatingObject] = field(default_factory=list)
     group_frac: tuple[float, float, float, float] | None = None
+    # Excel 2010 slicer (kind "slicer"): an io.xlsx_slicers.SlicerInfo
+    slicer: Any = None
     # False until the layer has derived abs_rect from from/to cells (twoCellAnchor
     # with editAs="oneCell"/"absolute"); the layer caches the result in abs_rect.
     anchor_resolved: bool = True
@@ -1079,6 +1082,9 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 tip = QPoint(x2, y2)
                 head = QPolygon([tip, tip + QPoint(8 * sx, 4 * sy), tip + QPoint(4 * sx, 8 * sy)])
                 painter.drawPolygon(head)
+        elif obj.kind == "slicer":
+            paint_slicer(painter, obj, rect)
+            return
         elif obj.kind == "chart":
             try:
                 from atboffice.modules.presentation.chart.model import ChartData

@@ -53,6 +53,9 @@ from atboffice.vfs.xml_tree import (
 
 logger = logging.getLogger(__name__)
 
+# Media part extensions for metafile pictures (everything else is saved as PNG or JPEG).
+_MEDIA_EXT = {"image/x-emf": "emf", "image/x-wmf": "wmf"}
+
 XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -2186,6 +2189,10 @@ def _serialize_drawings(
     }
 
     for obj in drawings:
+        if obj.kind == "slicer":
+            # Slicers need their slicer and cache parts, which are not regenerated;
+            # they survive a save only while the drawing part is kept as it was.
+            continue
         f_col = obj.from_point.col
         f_col_off = obj.from_point.col_off * 9525
         f_row = obj.from_point.row
@@ -3233,7 +3240,7 @@ def write_xlsx(
                     obj, "image_data", None
                 ):
                     mime = getattr(obj, "image_mime", "image/png")
-                    ext = "jpg" if ("jpeg" in mime or "jpg" in mime) else "png"
+                    ext = _MEDIA_EXT.get(mime, "jpg" if "jpeg" in mime or "jpg" in mime else "png")
                     media_part = _unique_part(f"xl/media/image{{}}.{ext}", used_parts)
                     pkg_writer.add_part(media_part, obj.image_data, mime)
                     rid = _unique_id(used_drawing_rids)

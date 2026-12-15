@@ -211,7 +211,7 @@ def test_parse_shape_text_props_and_rotated_two_cell_anchor(qapp) -> None:
 
 
 def test_slicer_and_timeline_alternate_content_skipped() -> None:
-    """mc:AlternateContent wrapping sle:slicer or tsle:timeslicer suppresses raw fallback text."""
+    """mc:AlternateContent wrapping sle:slicer reads the slicer, not its fallback text."""
     ns_xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
     ns_mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
     ns_a = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -237,7 +237,9 @@ def test_slicer_and_timeline_alternate_content_skipped() -> None:
             "</mc:AlternateContent></xdr:twoCellAnchor>"
         ).encode()
     )
-    assert first_shape_element(slicer_anchor) is None
+    # Excel 2010 slicers are read from their graphicFrame, not the fallback text box
+    frame = first_shape_element(slicer_anchor)
+    assert frame is not None and frame.tag.endswith("graphicFrame")
 
     normal_anchor = vfs_et.fromstring(
         (

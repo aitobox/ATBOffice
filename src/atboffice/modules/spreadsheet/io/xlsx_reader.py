@@ -34,6 +34,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
+from atboffice.modules.spreadsheet.io.xlsx_slicers import SlicerInfo, read_slicers, slicer_name
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -2029,6 +2030,7 @@ def _parse_worksheet_drawings(
     rels_path = f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     sheet_rels = _parse_rels(zip_file, rels_path)
 
+    slicers: dict[str, SlicerInfo] | None = None
     drawing_path: str | None = None
     for _, (rel_type, target) in sheet_rels.items():
         if rel_type in ("drawing", "spreadsheetDrawing") or rel_type.endswith("/drawing"):
@@ -2148,6 +2150,30 @@ def _parse_worksheet_drawings(
             shape_obj.z_index = len(sheet.drawings)
             sheet.drawings.append(shape_obj)
 
+        elif (sl_name := slicer_name(gf_el)) is not None:
+            if slicers is None:
+                wb_rels = _parse_rels(zip_file, "xl/_rels/workbook.xml.rels")
+                slicers = read_slicers(
+                    zip_file,
+                    [t for typ, t in sheet_rels.values() if typ == "slicer"],
+                    {rid: target for rid, (_typ, target) in wb_rels.items()},
+                )
+            nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
+            id_str = _attr(nv_frame, "id") if nv_frame is not None else ""
+            sheet.drawings.append(
+                FloatingObject(
+                    id=int(id_str) if id_str and id_str.isdigit() else 1,
+                    name=sl_name,
+                    kind="slicer",
+                    anchor_type=anchor_type,
+                    from_point=from_pt,
+                    to_point=to_pt,
+                    abs_rect=abs_rect,
+                    z_index=len(sheet.drawings),
+                    anchor_resolved=anchor_resolved,
+                    slicer=slicers.get(sl_name) or SlicerInfo(caption=sl_name),
+                )
+            )
         else:
             obj_id = 1
             obj_name = "Chart"

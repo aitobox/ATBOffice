@@ -140,6 +140,64 @@ class GridOverlayPaintMixin:
                 number += 1
         return pages
 
+    def _page_layout_blank_pages(
+        self, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> list[QRect]:
+        """Empty pages that tile the desk right of and below the printed pages.
+
+        Excel lays the whole sheet out as pages, so the cells past the printed area sit on
+        blank paper of the same size rather than on the grey desk.
+        """
+        from atboffice.modules.spreadsheet.printing.layout import paginate
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        setup = get_print_setup(self.model)
+        layout = paginate(self.model, setup)
+        m = setup.margins
+        paper_w, paper_h = setup.paper_size()
+        avail_w = max(1.0, (paper_w - m["left"] - m["right"]) / layout.scale)
+        avail_h = max(1.0, (paper_h - m["top"] - m["bottom"]) / layout.scale)
+        row_bounds, col_bounds = self.page_break_bounds()
+        geo = self.geometry_mapper
+
+        def extend(bounds: list[int], avail: float, limit: int, is_row: bool) -> list[int]:
+            pos = geo.row_pos if is_row else geo.col_pos
+            size = geo.row_size if is_row else geo.col_size
+            header = self.col_header_height if is_row else self.row_header_width
+            scroll = scroll_y if is_row else scroll_x
+            out = list(bounds)
+            idx = out[-1]
+            while header + pos(idx) - scroll < limit and len(out) < len(bounds) + 64:
+                used = 0.0
+                start = idx
+                while idx == start or used + size(idx) <= avail:
+                    used += size(idx)
+                    idx += 1
+                out.append(idx)
+            return out
+
+        rows = extend(row_bounds, avail_h, cell_clip.bottom(), True)
+        cols = extend(col_bounds, avail_w, cell_clip.right(), False)
+        pt = 4 / 3
+        blank = []
+        for py in range(len(rows) - 1):
+            for px in range(len(cols) - 1):
+                if py < len(row_bounds) - 1 and px < len(col_bounds) - 1:
+                    continue  # a printed page
+                x1 = self.row_header_width + geo.col_pos(cols[px]) - scroll_x
+                y1 = self.col_header_height + geo.row_pos(rows[py]) - scroll_y
+                x2 = self.row_header_width + geo.col_pos(cols[px + 1]) - scroll_x
+                y2 = self.col_header_height + geo.row_pos(rows[py + 1]) - scroll_y
+                blank.append(
+                    QRect(
+                        x1 - round(m["left"] * pt),
+                        y1 - round(m["top"] * pt),
+                        x2 - x1 + round((m["left"] + m["right"]) * pt),
+                        y2 - y1 + round((m["top"] + m["bottom"]) * pt),
+                    )
+                )
+        return blank
+
     def _paint_page_layout_sheets(
         self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
     ) -> None:
@@ -150,7 +208,8 @@ class GridOverlayPaintMixin:
         painter.setClipRect(cell_clip)
         painter.fillRect(cell_clip, self.PAGE_LAYOUT_DESK)
         painter.setPen(QPen(QColor(160, 160, 160), 1))
-        for rect, _number, _py, _px in self._page_layout_pages(scroll_x, scroll_y):
+        printed = [rect for rect, _n, _py, _px in self._page_layout_pages(scroll_x, scroll_y)]
+        for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y) + printed:
             if rect.intersects(cell_clip):
                 painter.fillRect(rect, Qt.GlobalColor.white)
                 painter.drawRect(rect.adjusted(0, 0, -1, -1))

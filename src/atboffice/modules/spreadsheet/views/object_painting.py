@@ -20,7 +20,6 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
-    QPixmap,
 )
 
 from atboffice.drawing.dml import DmlFill
@@ -183,13 +182,18 @@ def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
 
 
 def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
-    """Paint a picture; aspect-locked pictures are fitted, undecodable ones get a placeholder."""
-    pix = QPixmap()
-    if obj.image_data and pix.loadFromData(obj.image_data):
-        target = fit_aspect_rect(rect, pix.width(), pix.height()) if obj.lock_aspect else rect
-        painter.drawPixmap(target, pix)
+    """Paint a picture; aspect-locked pictures are fitted, undecodable ones get a placeholder.
+
+    WMF and EMF clip art, which Qt cannot load, is played through the metafile renderer.
+    """
+    from atboffice.modules.presentation.views.picture_painter import decode_picture_bytes
+
+    img = decode_picture_bytes(bytes(obj.image_data)) if obj.image_data else None
+    if img is not None:
+        target = fit_aspect_rect(rect, img.width(), img.height()) if obj.lock_aspect else rect
+        painter.drawImage(QRectF(target), img)
         return
-    # Unsupported format (e.g. WMF/EMF): neutral frame instead of a shape-colored box.
+    # Undecodable picture: neutral frame instead of a shape-colored box.
     painter.save()
     painter.setBrush(QBrush(QColor(242, 242, 242)))
     painter.setPen(QPen(QColor(166, 166, 166), 1, Qt.PenStyle.DashLine))
@@ -292,5 +296,72 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
                 | int(Qt.TextFlag.TextWordWrap),
                 obj.text,
             )
+    finally:
+        painter.restore()
+
+
+# Excel 2010's default slicer style (SlicerStyleLight1).
+_SLICER_BORDER = QColor(191, 191, 191)
+_SLICER_BG = QColor(255, 255, 255)
+_SLICER_TEXT = QColor(0, 0, 0)
+_SLICER_ON_FILL = QColor(197, 217, 241)
+_SLICER_ON_LINE = QColor(149, 179, 215)
+_SLICER_OFF_LINE = QColor(217, 217, 217)
+_SLICER_HEADER = 25  # px, caption band
+_SLICER_PAD = 5  # px, inset of the buttons from the frame
+_SLICER_GAP = 3  # px, between buttons
+
+
+def slicer_button_rects(obj: FloatingObject, rect: QRect) -> list[QRect]:
+    """Where each of a slicer's buttons is drawn, row by row across its columns."""
+    info = obj.slicer
+    if info is None or not info.items:
+        return []
+    cols = max(1, int(info.columns))
+    top = rect.top() + (_SLICER_HEADER if info.show_caption else 0) + _SLICER_PAD
+    inner_w = rect.width() - 2 * _SLICER_PAD - (cols - 1) * _SLICER_GAP
+    col_w = max(1, inner_w // cols)
+    out: list[QRect] = []
+    for i in range(len(info.items)):
+        row, col = divmod(i, cols)
+        x = rect.left() + _SLICER_PAD + col * (col_w + _SLICER_GAP)
+        y = top + row * (info.row_height + _SLICER_GAP)
+        out.append(QRect(x, y, col_w, info.row_height))
+    return out
+
+
+def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
+    """An Excel 2010 slicer: framed caption over one button per item, the selected
+    items shaded; buttons that do not fit are cut off at the frame as in Excel."""
+    from PySide6.QtGui import QFont
+
+    info = obj.slicer
+    painter.save()
+    try:
+        painter.setPen(QPen(_SLICER_BORDER, 1))
+        painter.setBrush(QBrush(_SLICER_BG))
+        painter.drawRect(rect)
+        painter.setClipRect(rect.adjusted(1, 1, 0, 0), Qt.ClipOperation.IntersectClip)
+        font = QFont(obj.font_family or "Calibri")
+        font.setPixelSize(max(8, round(obj.font_size * 4 / 3)))
+        painter.setFont(font)
+        if info is not None and info.show_caption:
+            band = QRect(rect.left() + 8, rect.top(), rect.width() - 16, _SLICER_HEADER)
+            painter.setPen(_SLICER_TEXT)
+            caption = painter.fontMetrics().elidedText(
+                info.caption, Qt.TextElideMode.ElideRight, band.width()
+            )
+            painter.drawText(band, int(Qt.AlignmentFlag.AlignVCenter), caption)
+        items = info.items if info is not None else []
+        for (label, selected), btn in zip(items, slicer_button_rects(obj, rect), strict=False):
+            painter.setPen(QPen(_SLICER_ON_LINE if selected else _SLICER_OFF_LINE, 1))
+            painter.setBrush(QBrush(_SLICER_ON_FILL if selected else _SLICER_BG))
+            painter.drawRect(btn)
+            text_rect = btn.adjusted(6, 0, -6, 0)
+            painter.setPen(_SLICER_TEXT)
+            text = painter.fontMetrics().elidedText(
+                label, Qt.TextElideMode.ElideRight, text_rect.width()
+            )
+            painter.drawText(text_rect, int(Qt.AlignmentFlag.AlignVCenter), text)
     finally:
         painter.restore()
