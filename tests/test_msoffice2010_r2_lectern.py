@@ -5,6 +5,7 @@
 
 Issue #645: ActiveX controls, scatter charts and SmartArt text colours.
 Issue #646: background references, layout decorations, capitals and gradient text.
+Issue #654: bullet numbering schemes, Wingdings bullets and single-column text.
 """
 
 from __future__ import annotations
@@ -424,3 +425,64 @@ def test_caps_and_gradient_show_in_the_text_view(qapp) -> None:
     assert brush.gradient().type() == QGradient.Type.LinearGradient
     stops = [s[1].name().upper() for s in brush.gradient().stops()]
     assert stops == ["#FF0000", "#00FF00", "#0000FF"]
+
+
+# -- #654 P-07 / P-08: bullet numbering and text columns ---------------------------------
+
+
+def test_every_autonumber_suffix_is_formatted() -> None:
+    from atboffice.modules.presentation.views.text_editor import format_bullet_number
+
+    assert format_bullet_number(3, "romanUcParenBoth") == "(III)"
+    assert format_bullet_number(4, "romanLcParenBoth") == "(iv)"
+    assert format_bullet_number(2, "alphaUcParenR") == "B)"
+    assert format_bullet_number(12, "arabicPlain") == "12"
+    assert format_bullet_number(3, "circleNumDbPlain") == "③"
+    assert format_bullet_number(3, "arabicDbPeriod") == "３．"
+
+
+def test_numbering_restarts_when_scheme_or_start_changes() -> None:
+    from atboffice.modules.presentation.models.text import Paragraph, TextRun
+    from atboffice.modules.presentation.views.text_editor import compute_paragraph_prefixes
+
+    def para(scheme: str, start: int = 1) -> Paragraph:
+        bu = {"t": "auto", "scheme": scheme, "start": start}
+        return Paragraph(level=0, props={"bu": bu}, runs=[TextRun(text="x")])
+
+    paras = [para("arabicPeriod"), para("arabicPeriod"), para("alphaUcPeriod")]
+    paras += [para("alphaUcPeriod"), para("alphaUcPeriod", 5)]
+    prefixes = [text for _t, text in compute_paragraph_prefixes(paras)]
+    assert prefixes == ["1.", "2.", "A.", "B.", "E."]
+
+
+def test_wingdings_bullet_shows_its_glyph_not_the_letter() -> None:
+    from atboffice.modules.presentation.io.pptx_text_parser import _bullet_char
+
+    p_pr = ET.fromstring(
+        b'<a:pPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        b'<a:buFont typeface="Wingdings"/><a:buChar char="q"/></a:pPr>'
+    )
+    assert _bullet_char(p_pr, p_pr[1]) == "❑"
+    plain = ET.fromstring(
+        b'<a:pPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        b'<a:buFont typeface="Arial"/><a:buChar char="q"/></a:pPr>'
+    )
+    assert _bullet_char(plain, plain[1]) == "q"
+
+
+def test_single_column_slide_text_ignores_a_two_column_layout() -> None:
+    from pathlib import Path
+
+    path = Path(__file__).parent / "docs" / "powerpoint" / "pptx" / "libreoffice__tdf140852.pptx"
+    pres = read_pptx(path)
+    body = next(s.text for s in pres.slides[0].shapes if s.text and s.text.plain_text.strip())
+    assert body.cols == 1 and body.has_explicit_cols
+    # saved with numCol="1", so PowerPoint does not take the layout's two columns
+    buf = io.BytesIO()
+    write_pptx(pres, buf)
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as z:
+        slide = z.read("ppt/slides/slide1.xml").decode()
+    assert 'numCol="1"' in slide
+    again = read_pptx(buf.getvalue())
+    body2 = next(s.text for s in again.slides[0].shapes if s.text and s.text.plain_text.strip())
+    assert body2.cols == 1

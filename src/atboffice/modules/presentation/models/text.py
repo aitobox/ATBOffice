@@ -344,6 +344,9 @@ class TextBody:
     cols: int = 1
     col_gap: float = 0.0
     rtl_col: bool = False
+    # The shape's own bodyPr sets numCol, so a layout's columns are not inherited
+    # (numCol="1" on a slide over a two-column layout).
+    has_explicit_cols: bool = False
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -412,6 +415,8 @@ class TextBody:
             d["colGap"] = self.col_gap
         if self.rtl_col:
             d["rtlCol"] = True
+        if self.has_explicit_cols:
+            d["explicitCols"] = True
         return d
 
     @classmethod
@@ -440,4 +445,5 @@ class TextBody:
             cols=cols,
             col_gap=col_gap,
             rtl_col=rtl_col,
+            has_explicit_cols=bool(data.get("explicitCols", False)),
         )

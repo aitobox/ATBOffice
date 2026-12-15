@@ -45,6 +45,21 @@ from atboffice.vfs import etree as ET
 logger = logging.getLogger(__name__)
 
 
+def _bullet_char(p_pr: Any, bu_char: Any) -> str:
+    """The bullet character, with Symbol/Wingdings codes mapped to the Unicode glyph.
+
+    ``<a:buFont typeface="Wingdings"/><a:buChar char="q"/>`` is the square ❑, not a q.
+    """
+    char = _get_attr(bu_char, "char", "•") or "•"
+    bu_font = _get_child(p_pr, "buFont")
+    typeface = (_get_attr(bu_font, "typeface") or "") if bu_font is not None else ""
+    if any(k in typeface.lower() for k in ("symbol", "wingdings", "webdings")):
+        from atboffice.modules.writer.layout.portions import map_symbol_char
+
+        return map_symbol_char(char, typeface) or char
+    return char
+
+
 def _src_get(src: Any, key: str) -> Any:
     """Read a run property from a parsed Run or a style-level dict."""
     if src is None:
@@ -136,7 +151,7 @@ class PptxTextParserMixin:
             bu_char = _get_child(lvl_elem, "buChar")
             bu_auto = _get_child(lvl_elem, "buAutoNum")
             if bu_char is not None:
-                props["bu"] = {"t": "char", "ch": _get_attr(bu_char, "char", "•") or "•"}
+                props["bu"] = {"t": "char", "ch": _bullet_char(lvl_elem, bu_char)}
             elif bu_auto is not None:
                 scheme = _get_attr(bu_auto, "type") or "arabicPeriod"
                 try:
@@ -501,7 +516,7 @@ class PptxTextParserMixin:
                 text_body.ln_spc_reduction = mp_tb.ln_spc_reduction
                 text_body.has_explicit_font_scale = True
 
-        if text_body.cols <= 1:
+        if text_body.cols <= 1 and not text_body.has_explicit_cols:
             if lp_tb and lp_tb.cols > 1:
                 text_body.cols = lp_tb.cols
                 text_body.col_gap = lp_tb.col_gap
@@ -732,6 +747,7 @@ class PptxTextParserMixin:
         cols = 1
         col_gap = 0.0
         rtl_col = False
+        has_explicit_cols = False
         vert: str | None = None
         if body_pr is not None:
             l_ins = emu_to_pt(_get_attr(body_pr, "lIns"), default=7.2)
@@ -763,6 +779,7 @@ class PptxTextParserMixin:
 
             num_col_attr = _get_attr(body_pr, "numCol")
             if num_col_attr:
+                has_explicit_cols = True
                 try:
                     num_col_val = int(num_col_attr)
                     if num_col_val > 1:
@@ -838,6 +855,7 @@ class PptxTextParserMixin:
             cols=cols,
             col_gap=col_gap,
             rtl_col=rtl_col,
+            has_explicit_cols=has_explicit_cols,
             vert=vert,
         )
 
@@ -901,8 +919,7 @@ class PptxTextParserMixin:
             bu_char = _get_child(p_pr, "buChar")
             bu_auto = _get_child(p_pr, "buAutoNum")
             if bu_char is not None:
-                char_val = _get_attr(bu_char, "char", "•") or "•"
-                bullet = BulletInfo(type="char", char=char_val)
+                bullet = BulletInfo(type="char", char=_bullet_char(p_pr, bu_char))
             elif bu_auto is not None:
                 scheme = _get_attr(bu_auto, "type") or "arabicPeriod"
                 try:

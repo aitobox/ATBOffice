@@ -226,41 +226,49 @@ def _int_to_alpha(n: int, upper: bool = False) -> str:
     return "".join(reversed(out))
 
 
+_AUTONUM_SUFFIX = {
+    "Period": "{}.",
+    "ParenR": "{})",
+    "ParenBoth": "({})",
+    "Plain": "{}",
+    "Minus": "{}-",
+}
+
+_CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+
 def format_bullet_number(index: int, scheme: str | None = None) -> str:
-    """Format a 1-based list counter according to OOXML buAutoNum scheme."""
+    """Format a 1-based list counter according to OOXML ``buAutoNum`` scheme.
+
+    Covers the arabic, alpha and roman families with every suffix (Period, ParenR,
+    ParenBoth, Plain), double-byte arabic and circled numbers.
+    """
     sc = (scheme or "arabicPeriod").strip()
-    if sc == "arabicParenR":
-        return f"{index})"
-    if sc == "arabicParenBoth":
-        return f"({index})"
-    if sc == "arabicPlain":
-        return f"{index}"
-    if sc == "alphaLcPeriod":
-        return f"{_int_to_alpha(index, upper=False)}."
-    if sc == "alphaLcParenR":
-        return f"{_int_to_alpha(index, upper=False)})"
-    if sc == "alphaLcParenBoth":
-        return f"({_int_to_alpha(index, upper=False)})"
-    if sc == "alphaUcPeriod":
-        return f"{_int_to_alpha(index, upper=True)}."
-    if sc == "alphaUcParenR":
-        return f"{_int_to_alpha(index, upper=True)})"
-    if sc == "alphaUcParenBoth":
-        return f"({_int_to_alpha(index, upper=True)})"
-    if sc == "romanLcPeriod":
-        return f"{_int_to_roman(index, upper=False)}."
-    if sc == "romanLcParenR":
-        return f"{_int_to_roman(index, upper=False)})"
-    if sc == "romanUcPeriod":
-        return f"{_int_to_roman(index, upper=True)}."
-    if sc == "romanUcParenR":
-        return f"{_int_to_roman(index, upper=True)})"
+    if sc.startswith("circleNum") and 1 <= index <= len(_CIRCLED):
+        return _CIRCLED[index - 1]
+    if sc in ("arabic1Minus", "arabic2Minus"):
+        return f"{index} -" if sc == "arabic1Minus" else f"- {index} -"
+    if sc.startswith("arabicDb"):
+        digits = "".join(chr(0xFF10 + int(d)) for d in str(index))
+        return digits + ("．" if sc.endswith("Period") else "")
+    for prefix, fmt in (
+        ("arabic", str),
+        ("alphaLc", lambda n: _int_to_alpha(n, upper=False)),
+        ("alphaUc", lambda n: _int_to_alpha(n, upper=True)),
+        ("romanLc", lambda n: _int_to_roman(n, upper=False)),
+        ("romanUc", lambda n: _int_to_roman(n, upper=True)),
+    ):
+        suffix = _AUTONUM_SUFFIX.get(sc[len(prefix) :]) if sc.startswith(prefix) else None
+        if suffix is not None:
+            return suffix.format(fmt(index))
     return f"{index}."
 
 
 def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
     """Compute (bu_type, prefix_text) for each paragraph, numbering per outline level."""
     counters: dict[int, int] = {}
+    # A list restarts when its numbering scheme or start value changes.
+    styles: dict[int, tuple[str | None, int]] = {}
     results: list[tuple[str, str]] = []
     for para in paragraphs:
         level = clamp_outline_level(para.level)
@@ -279,10 +287,11 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
                 start_at = int((bu_info.get("start", 1) if isinstance(bu_info, dict) else 1) or 1)
             except (TypeError, ValueError):
                 start_at = 1
-            if level not in counters:
+            if level not in counters or styles.get(level) != (scheme, start_at):
                 counters[level] = start_at
             else:
                 counters[level] += 1
+            styles[level] = (scheme, start_at)
             results.append((bu_type, format_bullet_number(counters[level], scheme)))
         else:
             counters.clear()
@@ -2212,6 +2221,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         super().paint(painter, option, widget)
         doc = self.document()
         counters: dict[int, int] = {}
+        styles: dict[int, tuple[str | None, int]] = {}
         block = doc.begin()
         while block.isValid():
             bf = block.blockFormat()
@@ -2234,8 +2244,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     start_at = int(bf.property(PROP_BULLET_START) or 1)
                 except (TypeError, ValueError):
                     start_at = 1
-                counters[level] = start_at if level not in counters else counters[level] + 1
-                prefix = format_bullet_number(counters[level], str(scheme) if scheme else None)
+                style = (str(scheme) if scheme else None, start_at)
+                if level not in counters or styles.get(level) != style:
+                    counters[level] = start_at
+                else:
+                    counters[level] += 1
+                styles[level] = style
+                prefix = format_bullet_number(counters[level], style[0])
             else:
                 counters.clear()
 

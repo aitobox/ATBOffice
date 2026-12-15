@@ -273,6 +273,8 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     if cols > 1:
         attrs.append(f'numCol="{cols}"')
         attrs.append(f'spcCol="{pt_to_emu(getattr(text_body, "col_gap", 0.0))}"')
+    elif getattr(text_body, "has_explicit_cols", False):
+        attrs.append('numCol="1"')  # keeps a multi-column layout from applying
     rtl_col = "1" if getattr(text_body, "rtl_col", False) else "0"
     attrs.append(f'rtlCol="{rtl_col}"')
     vert = getattr(text_body, "vert", None)
