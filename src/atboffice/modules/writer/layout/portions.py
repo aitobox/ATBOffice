@@ -2139,8 +2139,10 @@ def layout_paragraph(
         _, ind = get_line_constraints()
         return ind
 
+    squeezed_by = 0.0
+
     def finalize_line(is_last: bool, is_hard: bool) -> LayoutLine:
-        nonlocal line_idx, cur_line_top, tab_overhang_limit
+        nonlocal line_idx, cur_line_top, tab_overhang_limit, squeezed_by
         nonlocal row_seg_index, row_seg_count, row_height
         tab_overhang_limit = 0.0
         if not has_floats:
@@ -2227,12 +2229,18 @@ def layout_paragraph(
                 for pt_b in blank_portions:
                     pt_b.width += extra_per_blank
                 actual_content_width = avail_w
+                if squeezed_by > 0.0 and slack <= 0.0:
+                    # Spaces were narrowed to fit the last word: mark the line as
+                    # justified so it is drawn to the margin, not at natural widths.
+                    extra_per_blank = -squeezed_by / float(len(blank_portions))
         elif p_jc == "center":
             resolved_jc = "center"
             indent_l += slack / 2.0
         elif p_jc == "right" or (p_jc in ("both", "distribute") and is_last and is_bidi_p):
             resolved_jc = "right"
             indent_l += slack
+
+        squeezed_by = 0.0
 
         # Line height & baseline calculations
         if not has_counting:
@@ -2493,10 +2501,16 @@ def layout_paragraph(
                         compress_ratio = 1.0 - (overflow / total_space_width)
                         for b in blank_portions:
                             b.width *= compress_ratio
+                        squeezed_by = overflow
                         current_portions.append(pt)
                         current_width = avail_w
                         idx += 1
                         _absorb_following_forbidden_starts()
+                        # The spaces after the squeezed-in word hang on this line, as at
+                        # any other wrap, so the next line starts at the margin.
+                        while idx < num_portions and portions[idx].type is PortionType.BLANK:
+                            current_portions.append(portions[idx])
+                            idx += 1
                         lines.append(finalize_line(is_last=False, is_hard=False))
                         current_portions = []
                         current_width = 0.0

@@ -5,6 +5,7 @@
 
 Issue #647: comment balloons in table cells, legacy VML pictures and OLE icon captions.
 Issue #648: mirrored margins on a first page that starts on an even page.
+Issue #649: justified line wraps and strikethrough.
 """
 
 from __future__ import annotations
@@ -260,3 +261,72 @@ def test_crop_marks_sit_at_the_text_area_corners(qapp) -> None:
     # The top-left mark ends at the text area's top-left corner.
     assert any(abs(x2 - left_x) < 0.5 and abs(y2 - top_y) < 0.5 for _x1, _y1, x2, y2 in lines)
     assert left_x > 100.0
+
+
+# -- #649 W-06: justified lines start at the margin ------------------------------------
+
+
+def _justified_lines():
+    words = " ".join(["word"] * 120)
+    body = f'<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:t>{words}</w:t></w:r></w:p>'
+    canvas = WriterCanvasView(doc=read_docx(io.BytesIO(_docx(body))))
+    frag = canvas.pagination.pages[0].regions[0].columns[0].fragments[0]
+    return canvas, frag.lines
+
+
+def test_justified_wrapped_lines_do_not_start_with_a_space(qapp) -> None:
+    _canvas, lines = _justified_lines()
+    assert len(lines) > 3
+    for line in lines[1:-1]:
+        assert line.portions[0].type.name == "TEXT"
+
+
+def test_justified_line_with_narrowed_spaces_ends_at_the_margin(qapp) -> None:
+    canvas, lines = _justified_lines()
+    for line in lines[:-1]:
+        geom = canvas._line_geometry(line)
+        ink = [s for s in geom.slots if s.portion.type.name == "TEXT"]
+        right = ink[-1].x + ink[-1].advance
+        assert abs(right - geom.units_per_pt * line.width) < 0.6
+
+
+# -- #649 W-02: strikethrough ------------------------------------------------------------
+
+STRIKE = Path(__file__).parent / "docs" / "word" / "docx"
+STRIKE = STRIKE / "libreoffice__tdf154751_dualStrikethrough.docx"
+
+
+def _strike_lines(po_flags: dict) -> list[float]:
+    from PySide6.QtGui import QFont
+    from PySide6.QtGui import QPainter as _QPainter
+
+    from atboffice.modules.writer.layout.portions import Portion, PortionType
+
+    canvas = WriterCanvasView(doc=read_docx(io.BytesIO(_docx("<w:p/>"))))
+    po = Portion(type=PortionType.TEXT, text="Asd", font_size=36.0, **po_flags)
+    ys: list[float] = []
+
+    class _Recorder(_QPainter):
+        def drawLine(self, a, b=None):  # noqa: N802 - Qt name
+            ys.append(a.y())
+
+    img = QImage(200, 100, QImage.Format.Format_ARGB32)
+    painter = _Recorder(img)
+    try:
+        canvas._draw_strike_decoration(painter, po, QFont("Arial"), QColor("black"), 0, 100, 80)
+    finally:
+        painter.end()
+    return ys
+
+
+def test_double_strike_draws_two_lines_and_single_strike_one(qapp) -> None:
+    assert len(_strike_lines({"dstrike": True})) == 2
+    assert len(_strike_lines({"strikethrough": True})) == 1
+
+
+def test_dstrike_set_off_keeps_the_single_strike(qapp) -> None:
+    # tdf154751: <w:strike/> followed by <w:dstrike w:val="0"/>; Word shows one line.
+    doc = read_docx(STRIKE)
+    run = doc.main.blocks[0].runs[0]
+    assert run.r_pr.strike is True
+    assert run.r_pr.dstrike is False
