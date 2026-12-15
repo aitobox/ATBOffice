@@ -1580,6 +1580,19 @@ def _refresh_headers_footers_in_place(
 # ---------------------------------------------------------------------------
 
 
+def _first_page_side_offset(sect_list: list[dict[str, Any]]) -> int:
+    """1 when the first section starts on an even page but its first page number is odd."""
+    if not sect_list:
+        return 0
+    sect = sect_list[0].get("sect")
+    if sect is None or getattr(sect, "sect_type", None) != "evenPage":
+        return 0
+    pg_num = getattr(sect, "pg_num", None)
+    start = getattr(pg_num, "start", None) if pg_num is not None else None
+    first = start if isinstance(start, int) else 1
+    return 1 if first % 2 == 1 else 0
+
+
 class _PaginationContext:
     """Stateful worker for document pagination."""
 
@@ -1610,6 +1623,11 @@ class _PaginationContext:
         self.current_region: PageRegion | None = None
         self.current_col_idx: int = 0
         self.page_number: int = 1
+        # 1 when the document's first page is a left-hand page although its number is
+        # odd: Word lays the first page of a first section that starts on an even page
+        # out as a left page (mirrored margins, even header) without a blank page
+        # before it.
+        self.side_offset: int = _first_page_side_offset(self.sect_list)
         # Each entry: (b_idx, block, fragment, column_frame)
         self.keep_chain: list[tuple[int, Paragraph, PageFragment, ColumnFrame]] = []
 
@@ -1727,7 +1745,7 @@ class _PaginationContext:
         )
         mirror = bool(
             self.doc.settings.get("mirror", False) or self.doc.settings.get("mirrorMargins", False)
-        ) and (self.page_number % 2 == 0)
+        ) and ((self.page_number + self.side_offset) % 2 == 0)
         ml = sect.mr if mirror else sect.ml
         mr = sect.ml if mirror else sect.mr
         gutter_top = bool(self.doc.settings.get("gutterAtTop", False))
@@ -1757,7 +1775,9 @@ class _PaginationContext:
             bottom_gap = reused_prev.body_bottom_gap
             body_h = reused_prev.body_height
         else:
-            page_type = resolve_page_type(sect, first_of_section, self.page_number, even_odd)
+            page_type = resolve_page_type(
+                sect, first_of_section, self.page_number + self.side_offset, even_odd
+            )
             hdr_story = get_hf_story(self.sect_list, sect_idx, "hdr", page_type, self.doc.hf)
             ftr_story = get_hf_story(self.sect_list, sect_idx, "ftr", page_type, self.doc.hf)
 

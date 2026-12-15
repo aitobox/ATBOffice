@@ -4,6 +4,7 @@
 """Quire differences against Word 2010, round 2 (Epic #644).
 
 Issue #647: comment balloons in table cells, legacy VML pictures and OLE icon captions.
+Issue #648: mirrored margins on a first page that starts on an even page.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import io
 import struct
 import zipfile
+from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -217,3 +219,44 @@ def test_emf_caption_keeps_every_character_when_it_has_a_clip_rectangle(qapp) ->
     ]
     # Twelve characters 14 units apart span well past the first one.
     assert inked and max(inked) - min(inked) > 120
+
+
+# -- #648 W-01: first section starting on an even page ---------------------------------
+
+A019 = Path(__file__).parent / "docs" / "word" / "docx" / "libreoffice__A019_min.docx"
+
+
+def test_even_page_first_section_lays_out_page_one_as_a_left_page(qapp) -> None:
+    # Mirrored margins with left 0 / right 2418 twips; Word shows page one as a left
+    # page, so the wide margin is on the left and the text is not against the edge.
+    canvas = WriterCanvasView(doc=read_docx(A019))
+    page = canvas.pagination.pages[0]
+    assert page.page_number == 1
+    assert abs(page.body_left - 120.9) < 0.1
+    assert abs(page.body_right) < 0.1
+
+
+def test_crop_marks_sit_at_the_text_area_corners(qapp) -> None:
+    from PySide6.QtGui import QPainter as _QPainter
+
+    canvas = WriterCanvasView(doc=read_docx(A019))
+    page = canvas.pagination.pages[0]
+    lines: list[tuple[float, float, float, float]] = []
+
+    class _Recorder(_QPainter):
+        def drawLine(self, a, b=None):  # noqa: N802 - Qt name
+            lines.append((a.x(), a.y(), b.x(), b.y()))
+
+    img = QImage(int(page.width) + 1, int(page.height) + 1, QImage.Format.Format_ARGB32)
+    painter = _Recorder(img)
+    try:
+        canvas._zoom = 1.0
+        rect = QRectF(0.0, 0.0, canvas.pt_to_px(page.width), canvas.pt_to_px(page.height))
+        canvas._paint_page_crop_marks(painter, rect, page)
+    finally:
+        painter.end()
+    left_x = canvas.pt_to_px(page.body_left)
+    top_y = canvas.pt_to_px(page.section.mt)
+    # The top-left mark ends at the text area's top-left corner.
+    assert any(abs(x2 - left_x) < 0.5 and abs(y2 - top_y) < 0.5 for _x1, _y1, x2, y2 in lines)
+    assert left_x > 100.0
