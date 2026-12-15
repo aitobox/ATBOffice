@@ -478,6 +478,8 @@ class SheetViewState:
     zoom_scale: int | None = None
     view: str = "normal"  # "normal" | "pageBreakPreview" | "pageLayout"
     top_left_cell: str | None = None
+    # <pane topLeftCell> of frozen panes: the first cell of the scrolling pane.
+    pane_top_left_cell: str | None = None
     row_breaks: list[int] = field(default_factory=list)
     col_breaks: list[int] = field(default_factory=list)
 
@@ -489,6 +491,11 @@ class SheetViewState:
     def top_left_rc(self) -> tuple[int, int] | None:
         """Return the 0-based ``(row, col)`` of ``top_left_cell``, or None if unset/invalid."""
         p = parse_cell(self.top_left_cell) if self.top_left_cell else None
+        return (p["r"], p["c"]) if p else None
+
+    def pane_top_left_rc(self) -> tuple[int, int] | None:
+        """Return the 0-based ``(row, col)`` of ``pane_top_left_cell``, or None if unset/invalid."""
+        p = parse_cell(self.pane_top_left_cell) if self.pane_top_left_cell else None
         return (p["r"], p["c"]) if p else None
 
     def selection_ranges(self) -> list[tuple[int, int, int, int]]:

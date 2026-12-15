@@ -580,6 +580,47 @@ def _extract_sp_pr_color(
     return _from_fill_parent(sp_pr.find("a:ln", ns))
 
 
+def _num_points(parent: ET.Element | None, ns: dict[str, str]) -> list[float]:
+    """Values of a numeric data source (``c:numRef``/``c:numLit``) in point order.
+
+    A point that is missing or not a number reads as 0, the way Office plots it.
+    """
+    if parent is None:
+        return []
+    cache = parent.find(".//c:numCache", ns)
+    if cache is None:
+        cache = parent.find(".//c:numLit", ns)
+    if cache is None:
+        return []
+    by_idx: dict[int, float] = {}
+    for pt in cache.findall("c:pt", ns):
+        v_el = pt.find("c:v", ns)
+        try:
+            idx = int(pt.get("idx", len(by_idx)))
+            by_idx[idx] = float((v_el.text if v_el is not None else "") or "0")
+        except ValueError:
+            continue
+    count_el = cache.find("c:ptCount", ns)
+    try:
+        count = int(count_el.get("val", "0")) if count_el is not None else 0
+    except ValueError:
+        count = 0
+    count = max(count, max(by_idx, default=-1) + 1)
+    return [by_idx.get(i, 0.0) for i in range(count)]
+
+
+def _x_points(parent: ET.Element | None, ns: dict[str, str], n_points: int) -> list[float]:
+    """X values of a scatter or bubble series.
+
+    Office plots text X values (``c:strRef``/``c:strLit``) as 1, 2, 3, ...; so do we.
+    """
+    if parent is None:
+        return []
+    if parent.find(".//c:numCache", ns) is not None or parent.find(".//c:numLit", ns) is not None:
+        return _num_points(parent, ns)
+    return [float(i + 1) for i in range(n_points)]
+
+
 def parse_chart_xml(
     xml_content: str | bytes,
     *,
@@ -774,12 +815,32 @@ def parse_chart_xml(
                 except ValueError:
                     vals.append(0.0)
 
+            xs: list[float] = []
+            sizes: list[float] = []
+            line_spec: dict[str, Any] | None = None
+            smooth = False
+            if kind in ("scatter", "bubble"):
+                vals = _num_points(ser.find("c:yVal", ns), ns)
+                xs = _x_points(ser.find("c:xVal", ns), ns, len(vals))
+                if kind == "bubble":
+                    sizes = _num_points(ser.find("c:bubbleSize", ns), ns)
+                else:
+                    # A series line is drawn unless its outline is switched off.
+                    no_line = ser_sp is not None and ser_sp.find("a:ln/a:noFill", ns) is not None
+                    line_spec = None if no_line else {"type": "solid"}
+                    smooth_el = ser.find("c:smooth", ns)
+                    smooth = smooth_el is not None and smooth_el.get("val", "1") in ("1", "true")
+
             series_list.append(
                 SeriesData(
                     name=ser_name,
                     vals=vals,
                     color=col_hex,
+                    xs=xs,
+                    sizes=sizes,
+                    line=line_spec,
                     marker=marker_dict,
+                    smooth=smooth,
                     secondary=id(ser) in secondary_ids,
                 )
             )

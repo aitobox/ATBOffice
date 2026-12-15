@@ -1918,6 +1918,10 @@ class LecternWorkspace(QWidget):
         if layout is None:
             layout = "text" if cur is None or cur.layout == "title" else cur.layout
         slide = create_slide(layout=layout, design=pres.get_design_for_slide(cur))
+        if cur is not None and cur.layout == layout and cur.design_id == slide.design_id:
+            # Same layout of a loaded file: keep its layout graphics too.
+            slide.layout_decos = list(cur.layout_decos)
+            slide.layout_hides_master = cur.layout_hides_master
         index = picked[-1] + 1 if picked else len(pres.slides)
         pres.insert_slide(index, slide)
         self._after_slide_list_change(index, "new_slide", [index])

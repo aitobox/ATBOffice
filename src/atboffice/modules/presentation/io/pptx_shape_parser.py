@@ -909,14 +909,31 @@ class PptxShapeParserMixin:
             diag_colors: str | None = None
             diag_style: str | None = None
             drawing_rid = ""
+            dm_xml_root: ET.Element | None = None
+            cs_xml_root: ET.Element | None = None
             if rel_ids_elem is not None and rel_map is not None:
                 dm_rid = ""
                 lo_rid = ""
+                cs_rid = ""
                 for k, v in rel_ids_elem.attrib.items():
                     if k.endswith("dm"):
                         dm_rid = v
                     elif k.endswith("lo"):
                         lo_rid = v
+                    elif k.endswith("}cs") or k == "cs":
+                        cs_rid = v
+                cs_rel = rel_map.get(cs_rid) if cs_rid else None
+                if cs_rel is not None:
+                    cs_path = _resolve_path(
+                        slide_path, cs_rel.target if hasattr(cs_rel, "target") else str(cs_rel)
+                    )
+                    if self.package.has_part(cs_path):
+                        try:
+                            cs_xml_root = ET.fromstring(self.package.read_part(cs_path))
+                        except Exception as exc:
+                            self._warnings.append(
+                                LoadWarning(scope="smartart", location=cs_path, message=str(exc))
+                            )
 
                 if dm_rid and dm_rid in rel_map:
                     dm_rel = rel_map[dm_rid]
@@ -925,6 +942,7 @@ class PptxShapeParserMixin:
                     if self.package.has_part(dm_path):
                         try:
                             dm_xml = ET.fromstring(self.package.read_part(dm_path))
+                            dm_xml_root = dm_xml
                             diag_colors, diag_style = _diagram_color_style(dm_xml)
                             for ext_el in dm_xml.iter():
                                 if _local_tag(ext_el.tag) == "dataModelExt":
@@ -1000,6 +1018,7 @@ class PptxShapeParserMixin:
                                 rel_map=rel_map,
                                 layout_info=layout_info,
                                 slide_clr_map_ovr=slide_clr_map_ovr,
+                                text_fills=smartart_text_fills(dm_xml_root, cs_xml_root),
                             )
                         except Exception as exc:
                             self._warnings.append(
@@ -1097,8 +1116,13 @@ class PptxShapeParserMixin:
         rel_map: dict[str, Any],
         layout_info: LayoutInfo | None,
         slide_clr_map_ovr: dict[str, str] | None,
+        text_fills: dict[str, ET.Element] | None = None,
     ) -> list[Shape]:
-        """Parse SmartArt fallback shapes from ``ppt/diagrams/drawing*.xml``."""
+        """Parse SmartArt fallback shapes from ``ppt/diagrams/drawing*.xml``.
+
+        ``text_fills`` (from :func:`smartart_text_fills`) replaces the ``fontRef`` colour
+        of each drawing shape with the text colour its colors part gives it.
+        """
         drawing_xml = ET.fromstring(self.package.read_part(drw_path))
         sp_tree = _get_child(drawing_xml, "spTree")
         if sp_tree is None:
@@ -1131,6 +1155,8 @@ class PptxShapeParserMixin:
             tag = _local_tag(child.tag)
             if tag not in ("sp", "cxnSp", "pic", "grpSp", "AlternateContent"):
                 continue
+            if text_fills and tag == "sp":
+                _apply_text_fill(child, text_fills.get(_get_attr(child, "modelId") or ""))
             kid = self._parse_shape(
                 child,
                 drw_path,
@@ -1247,6 +1273,12 @@ class PptxShapeParserMixin:
                     "bd": bd,
                     "own": own,
                 }
+                # Top and bottom cell margins (default 0.05 inch), for the row's height.
+                mar_tb = sum(
+                    emu_to_pt(_get_attr(tc_pr, attr), default=3.6) for attr in ("marT", "marB")
+                )
+                if abs(mar_tb - 7.2) > 0.01:
+                    cell["mar_tb"] = mar_tb
                 for key, attr in (("gs", "gridSpan"), ("rs", "rowSpan")):
                     span = safe_int(_get_attr(tc_elem, attr, "1"), 1)
                     if span > 1:
@@ -1305,6 +1337,7 @@ class PptxShapeParserMixin:
                             r.font = font
                         if r.color is None and clr:
                             r.color = clr
+        _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)
 
     def _parse_group_element(
         self,
@@ -1970,3 +2003,108 @@ class PptxShapeParserMixin:
         if bevel_t is not None:
             out["bevel_t"] = bevel_t
         return out
+
+
+def _pick_clr_list_entry(lst: ET.Element, idx: int, count: int) -> ET.Element | None:
+    """The colour element a ``dgm:*ClrLst`` gives the ``idx``-th of ``count`` shapes.
+
+    ``repeat`` keeps the last colour for later shapes, ``cycle`` wraps around and
+    ``span`` spreads the list over all shapes (nearest stop, no blending).
+    """
+    entries = [c for c in lst if _local_tag(c.tag).endswith("Clr")]
+    if not entries:
+        return None
+    n = len(entries)
+    meth = lst.get("meth", "repeat") or "repeat"
+    if meth == "cycle":
+        return entries[idx % n]
+    if meth == "span" and n > 1 and count > 1:
+        return entries[min(n - 1, round(idx * (n - 1) / (count - 1)))]
+    return entries[min(max(idx, 0), n - 1)]
+
+
+def smartart_text_fills(
+    data: ET.Element | None, colors: ET.Element | None
+) -> dict[str, ET.Element]:
+    """Map each SmartArt presentation point's ``modelId`` to its text colour element.
+
+    PowerPoint colours diagram text from the colors part (``dgm:styleLbl`` /
+    ``dgm:txFillClrLst`` of the point's ``presStyleLbl``), not from the cached
+    drawing's ``fontRef``, which can name the box colour itself (tdf#93830: white
+    ``lt1`` text on white ``lt1`` boxes that PowerPoint shows in ``dk1``).
+    """
+    if data is None or colors is None:
+        return {}
+    tx_fill: dict[str, ET.Element] = {}
+    for lbl in colors.iter():
+        if _local_tag(lbl.tag) != "styleLbl":
+            continue
+        lst = _get_child(lbl, "txFillClrLst")
+        if lst is not None and len(lst):
+            tx_fill[lbl.get("name", "")] = lst
+    if not tx_fill:
+        return {}
+    out: dict[str, ET.Element] = {}
+    for pt in data.iter():
+        if _local_tag(pt.tag) != "pt" or pt.get("type") != "pres":
+            continue
+        pr_set = _get_child(pt, "prSet")
+        if pr_set is None:
+            continue
+        lst = tx_fill.get(pr_set.get("presStyleLbl", "") or "")
+        if lst is None:
+            continue
+        try:
+            idx = int(pr_set.get("presStyleIdx", "0") or "0")
+            cnt = int(pr_set.get("presStyleCnt", "1") or "1")
+        except ValueError:
+            idx, cnt = 0, 1
+        entry = _pick_clr_list_entry(lst, idx, cnt)
+        if entry is not None:
+            out[pt.get("modelId", "")] = entry
+    return out
+
+
+def _apply_text_fill(sp: ET.Element, color: ET.Element | None) -> None:
+    """Make ``color`` the ``fontRef`` colour of a diagram drawing shape."""
+    if color is None:
+        return
+    style = _get_child(sp, "style")
+    font_ref = _get_child(style, "fontRef") if style is not None else None
+    if font_ref is None:
+        return
+    for old in list(font_ref):
+        font_ref.remove(old)
+    font_ref.append(copy.deepcopy(color))
+
+
+def _grow_rows_to_fit_text(
+    rows: list[dict[str, Any]],
+    default_style: dict[int, dict[str, Any]],
+    other_style: dict[int, dict[str, Any]],
+) -> None:
+    """Raise each table row to the height its text needs, as PowerPoint does on open.
+
+    A row's ``h`` is a minimum: an empty cell still holds one line of its end-of-paragraph
+    font size, so a row stored shorter than that is drawn taller. Wrapping is not
+    measured here, so this only ever under-estimates.
+    """
+    for row in rows:
+        needed = 0.0
+        for cell in row.get("cells", []):
+            if cell.get("hm") or cell.get("vm") or int(cell.get("rs") or 1) > 1:
+                continue
+            tx = cell.get("tx")
+            if not isinstance(tx, TextBody):
+                continue
+            text_h = 0.0
+            for p in tx.paragraphs or []:
+                style = other_style.get(p.level) or default_style.get(p.level) or {}
+                sizes = [float(r.size) for r in p.runs if r.size and r.text]
+                size = (
+                    max(sizes) if sizes else float(p.end_props.get("sz") or style.get("sz", 18.0))
+                )
+                text_h += size * 1.2
+            needed = max(needed, text_h + float(cell.get("mar_tb", 7.2)))
+        if needed > float(row.get("h", 0.0)) + 0.01:
+            row["h"] = round(needed, 2)

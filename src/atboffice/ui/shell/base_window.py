@@ -621,7 +621,7 @@ class BaseOfficeWindow(QMainWindow):
             logger.warning("Cannot prompt for password on %s in offscreen mode", path)
             self._show_warning_dialog(
                 safe_tr("打开失败"),
-                safe_tr("密码不正确，无法打开文档。"),
+                safe_tr("此文档受密码保护，需要输入密码才能打开。"),
             )
             raise FileOpenWarningHandled("Password required in offscreen mode")
 

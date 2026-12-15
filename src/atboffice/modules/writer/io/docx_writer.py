@@ -1324,6 +1324,13 @@ class DocxWriter:
             st_elem = ET.SubElement(tbl_pr_elem, _w("tblStyle"))
             st_elem.set(_w("val"), tbl.tbl_pr.style)
 
+        if tbl.tbl_pr.tblp is not None:
+            tblp_elem = ET.SubElement(tbl_pr_elem, _w("tblpPr"))
+            for key, val in tbl.tbl_pr.tblp.items():
+                tblp_elem.set(_w(key), val)
+        if tbl.tbl_pr.overlap:
+            ET.SubElement(tbl_pr_elem, _w("tblOverlap")).set(_w("val"), tbl.tbl_pr.overlap)
+
         if tbl.tbl_pr.jc and tbl.tbl_pr.jc != "left":
             jc_elem = ET.SubElement(tbl_pr_elem, _w("jc"))
             jc_elem.set(_w("val"), tbl.tbl_pr.jc)

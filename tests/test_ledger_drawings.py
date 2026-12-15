@@ -202,11 +202,12 @@ def test_absolute_picture_not_at_origin(qapp):
     assert frame.x() >= sheet.geometry.col_pos(9)
 
 
-def test_undecodable_picture_has_no_shape_fill(qapp):
-    _, objs = _drawings("poi__49156.xlsx")  # WMF picture, not decodable by Qt
+def test_wmf_picture_is_drawn(qapp):
+    _, objs = _drawings("poi__49156.xlsx")  # WMF clipart: a yellow "NEW!" burst
+    assert objs[0].image_mime == "image/x-wmf"
     img = _render(objs[0], QRect(10, 10, 80, 40), (100, 60))
     centre = img.pixelColor(50, 30)
-    assert abs(centre.red() - centre.blue()) < 10  # neutral, not the old #4F81BD box
+    assert centre.red() > 200 and centre.blue() < 80  # the clipart, not a blank placeholder
 
 
 def test_logo_keeps_aspect_ratio(qapp):

@@ -84,42 +84,48 @@ def _bool_attr(el: ET.Element | None, name: str) -> bool:
     return el is not None and el.get(name, "0") in ("1", "true")
 
 
-def _is_slicer_or_timeline_choice(branch: ET.Element) -> bool:
-    """True when an ``mc:Choice`` branch wraps an Excel Slicer or Timeline."""
+def _slicer_choice_frame(branch: ET.Element) -> ET.Element | None:
+    """The graphic frame of an ``mc:Choice`` branch that holds an Excel 2010 slicer."""
+    from atboffice.modules.spreadsheet.io.xlsx_slicers import slicer_name
+
     for g in branch:
-        if local_name(g.tag) != "graphicFrame":
-            continue
-        graphic = child(g, "graphic")
-        gdata = child(graphic, "graphicData")
-        if gdata is not None:
-            uri = (gdata.get("uri") or "").lower()
-            if "slicer" in uri or "timeslicer" in uri:
-                return True
-            for inner in gdata:
-                if local_name(inner.tag) in ("slicer", "timeslicer"):
-                    return True
-    return False
+        if local_name(g.tag) == "graphicFrame" and slicer_name(g) is not None:
+            return g
+    return None
 
 
 def first_shape_element(anchor_el: ET.Element) -> ET.Element | None:
-    """Return the drawing content of an anchor, unwrapping ``mc:AlternateContent``."""
+    """Return the drawing content of an anchor, unwrapping ``mc:AlternateContent``.
+
+    Excel 2010 draws its own slicers, so their graphic frame is returned. Timelines and
+    table slicers came later; Excel 2010 shows their fallback shape, and so do we.
+    """
     for c in anchor_el:
         name = local_name(c.tag)
         if name in SHAPE_TAGS:
             return c
         if name == "AlternateContent":
             choices = [b for b in c if local_name(b.tag) == "Choice"]
-            if any(_is_slicer_or_timeline_choice(b) for b in choices):
-                # Skip raw Excel 2007/2010 slicer/timeline compatibility textboxes.
-                return None
+            for choice in choices:
+                frame = _slicer_choice_frame(choice)
+                if frame is not None:
+                    return frame
             # Prefer the Fallback branch: it uses only core DrawingML.
             branches = [b for b in c if local_name(b.tag) == "Fallback"]
             branches += choices
             for branch in branches:
                 for g in branch:
-                    if local_name(g.tag) in SHAPE_TAGS:
+                    if local_name(g.tag) in SHAPE_TAGS and not _is_slicer_frame(g):
                         return g
     return None
+
+
+def _is_slicer_frame(el: ET.Element) -> bool:
+    """A slicer or timeline graphic frame, which only its own Office version can draw."""
+    if local_name(el.tag) != "graphicFrame":
+        return False
+    gdata = child(child(el, "graphic"), "graphicData")
+    return gdata is not None and "slicer" in (gdata.get("uri") or "").lower()
 
 
 def element_xfrm(el: ET.Element) -> Xfrm | None:
@@ -229,6 +235,19 @@ def _parse_group(el: ET.Element, ctx: DrawingContext, group_fill: DmlFill | None
     return group
 
 
+def _picture_mime(part: str, data: bytes) -> str:
+    """Content type of a picture part; metafiles are known by their bytes, as in Excel."""
+    from atboffice.vfs.metafile import is_emf, is_wmf
+
+    if is_emf(data):
+        return "image/x-emf"
+    if is_wmf(data):
+        return "image/x-wmf"
+    if part.lower().endswith((".jpg", ".jpeg")):
+        return "image/jpeg"
+    return "image/png"
+
+
 def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
     obj_id, name, c_nv_pic = _nv_props(el, "Picture")
     pic_locks = child(c_nv_pic, "picLocks")
@@ -242,8 +261,7 @@ def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
             target = ctx.rels[embed_id][1]
             if target in ctx.zip_file.namelist():
                 img_bytes = ctx.zip_file.read(target)
-                if target.lower().endswith((".jpg", ".jpeg")):
-                    img_mime = "image/jpeg"
+                img_mime = _picture_mime(target, img_bytes)
 
     obj = FloatingObject(
         id=obj_id,

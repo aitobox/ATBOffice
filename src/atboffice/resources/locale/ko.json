@@ -7987,5 +7987,6 @@
   "打开失败": "열기 실패",
   "文件“{name}”已存在。\n是否替换现有文件？": "“{name}” 파일이 이미 존재합니다.\n기존 파일을 바꾸시겠습니까?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "“{target}” 파일을 저장할 수 없습니다: 권한이 부족합니다.\n{exc}",
-  "🐶 Scout Assistant": "🐶 Scout 길잡이"
+  "🐶 Scout Assistant": "🐶 Scout 길잡이",
+  "This document is password protected. A password is required to open it.": "이 문서는 암호로 보호되어 있습니다. 문서를 열려면 암호가 필요합니다."
 }

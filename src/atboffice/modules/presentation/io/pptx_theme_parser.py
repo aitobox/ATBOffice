@@ -301,6 +301,44 @@ class PptxThemeParserMixin:
                 return v
         return next(iter(theme_fmt.values()), {"fills": [], "lines": [], "bgFills": []})
 
+    def _parse_background(
+        self,
+        bg_elem: ET.Element | None,
+        part_path: str = "",
+        rel_map: dict[str, Any] | None = None,
+        theme_path: str = "",
+    ) -> Fill | None:
+        """Read a ``<p:bg>``: its own ``p:bgPr`` fill or a ``p:bgRef`` theme fill.
+
+        ``bgRef idx`` 1001 and up names an entry of the theme's ``bgFillStyleLst``
+        (1..999 one of ``fillStyleLst``); its colour child stands in for ``phClr``.
+        """
+        if bg_elem is None:
+            return None
+        bg_pr = _get_child(bg_elem, "bgPr")
+        if bg_pr is not None:
+            return self._parse_fill(bg_pr, part_path=part_path, rel_map=rel_map)  # type: ignore[attr-defined]
+        bg_ref = _get_child(bg_elem, "bgRef")
+        if bg_ref is None:
+            return None
+        try:
+            idx = int(_get_attr(bg_ref, "idx", "0") or "0")
+        except ValueError:
+            idx = 0
+        ph_clr, alpha = self._extract_color_detail(bg_ref, keep_scheme=True)
+        if idx <= 0:
+            return Fill.solid(ph_clr, alpha) if ph_clr else None
+        fmt = self._get_theme_fmt(theme_path)
+        styles = fmt.get("bgFills", []) if idx >= 1001 else fmt.get("fills", [])
+        pos = idx - 1001 if idx >= 1001 else idx - 1
+        if 0 <= pos < len(styles):
+            parsed = self._parse_fill(  # type: ignore[attr-defined]
+                styles[pos], ph_clr=ph_clr, part_path=part_path, rel_map=rel_map
+            )
+            if parsed.type != "none" or not ph_clr:
+                return parsed
+        return Fill.solid(ph_clr, alpha) if ph_clr else None
+
     def _resolve_theme_context(
         self,
         layout_info: LayoutInfo | None = None,

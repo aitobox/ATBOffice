@@ -674,7 +674,11 @@ class GridViewport(
             return
 
         top_left = vs.top_left_rc()
-        if top_left is None:
+        fz_r, fz_c = self.freeze_rows, self.freeze_cols
+        # With frozen panes the scrolling pane keeps its own first cell (<pane topLeftCell>);
+        # the sheet view's topLeftCell is then the corner of the frozen panes.
+        pane_tl = vs.pane_top_left_rc() if (fz_r > 0 or fz_c > 0) else None
+        if top_left is None and pane_tl is None:
             # Without a saved scroll origin Excel opens with the active cell in view
             # (Page Layout view opens on the first page instead); done at the first
             # paint, when the viewport has its real size.
@@ -683,8 +687,10 @@ class GridViewport(
                 self._reveal_on_paint = (weakref.ref(model), active)
                 self._initial_active_reveal = self._reveal_on_paint
             return
-        r, c = top_left
-        fz_r, fz_c = self.freeze_rows, self.freeze_cols
+        r, c = top_left or (0, 0)
+        if pane_tl is not None:
+            r = pane_tl[0] if fz_r > 0 else r
+            c = pane_tl[1] if fz_c > 0 else c
         fz_h = self.geometry_mapper.row_pos(fz_r) if fz_r > 0 else 0
         fz_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
         target_y = max(0, self.geometry_mapper.row_pos(r) - fz_h) if r >= fz_r else 0
@@ -979,12 +985,12 @@ class GridViewport(
 
     @staticmethod
     def _normalize_unwrapped_text(text: str, wrap_text: bool) -> str:
-        """Replace line breaks with spaces when wrap_text is disabled (Excel behavior)."""
+        """Drop line breaks when wrap_text is disabled: Excel shows "Hello\nWorld" as HelloWorld."""
         if wrap_text:
             return text
         if "\n" not in text and "\r" not in text:
             return text
-        return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+        return text.replace("\r", "").replace("\n", "")
 
     @staticmethod
     def _normalize_merge(m: Any) -> tuple[int, int, int, int]:

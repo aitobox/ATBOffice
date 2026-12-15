@@ -38,7 +38,12 @@ from atboffice.modules.writer.layout.table_layout import (
     resolve_table_style_props,
     split_table_for_page,
 )
-from atboffice.modules.writer.layout.wrap import FloatBox, resolve_float_box, resolve_frame_box
+from atboffice.modules.writer.layout.wrap import (
+    FloatBox,
+    resolve_float_box,
+    resolve_frame_box,
+    resolve_table_float_box,
+)
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
@@ -230,12 +235,90 @@ class Page:
     # Header/footer floats that wrap body text (square, tight, through, top-and-bottom).
     # They paint with the header/footer; body text wraps around them too (#564).
     hf_wrap_boxes: list[FloatBox] = field(default_factory=list)
+    # Floating tables (w:tblpPr): the table paints as a column fragment; text wraps
+    # around these boxes, which carry no item of their own.
+    table_wrap_boxes: list[FloatBox] = field(default_factory=list)
 
     def wrap_obstacles(self) -> list[FloatBox]:
         """Every float the body text on this page wraps around."""
-        if not self.hf_wrap_boxes:
+        if not self.hf_wrap_boxes and not self.table_wrap_boxes:
             return self.float_boxes
-        return [*self.float_boxes, *self.hf_wrap_boxes]
+        return [*self.float_boxes, *self.hf_wrap_boxes, *self.table_wrap_boxes]
+
+
+def _place_floating_table(
+    ctx: _PaginationContext,
+    col: ColumnFrame,
+    t_layout: TableLayout,
+    b_idx: int,
+    sect: SectionProperties,
+) -> bool:
+    """Place a ``w:tblpPr`` table at its own position and let the text wrap around it.
+
+    The table takes no room in the column. Returns False when it is taller than the
+    column, so it flows with the text and can break across pages instead.
+    """
+    tblp = t_layout.table.tbl_pr.tblp
+    if tblp is None or t_layout.height > col.height:
+        return False
+    page = ctx.current_page
+    origin_x = page.body_left + col.left
+    origin_y = page.body_top + col.top
+    fb = resolve_table_float_box(
+        tblp,
+        (t_layout.width, t_layout.height),
+        (page.width, page.height),
+        (page.body_left, page.body_top, page.body_width, page.body_height),
+        (origin_x, col.width),
+        origin_y + col.used_height,
+    )
+    if (tblp.get("vertAnchor") or "margin") == "text":
+        # Anchored to text, the table stays on the page of its paragraph.
+        fb.y = max(origin_y, min(fb.y, origin_y + col.height - fb.h))
+    if t_layout.table.tbl_pr.overlap == "never":
+        for other in page.table_wrap_boxes:
+            if other.x < fb.x + fb.w and fb.x < other.x + other.w and other.y < fb.y + fb.h:
+                fb.y = max(fb.y, other.y + other.h + other.dist.bottom)
+    if not col.fragments:
+        ctx.mark_page_first_block(b_idx, is_clean=False)
+    placed = dataclasses.replace(t_layout, x=fb.x - origin_x, y=0.0)
+    col.fragments.append(
+        PageFragment(paragraph=None, top=fb.y - origin_y, height=fb.h, table_layout=placed)
+    )
+    page.table_wrap_boxes.append(fb)
+    for cell_fb in table_float_boxes(
+        placed,
+        fb.x,
+        fb.y,
+        sect,
+        (sect.ml, sect.mr, sect.mt, sect.mb),
+        odd_page=page.page_number % 2 == 1,
+    ):
+        if not any(e.item is cell_fb.item for e in page.float_boxes):
+            page.float_boxes.append(cell_fb)
+    ctx.invalidate_current_page_boundary()
+    return True
+
+
+def _clear_floating_tables(page: Page, col: ColumnFrame) -> None:
+    """Move a column's next block below the floating tables beside it.
+
+    Text wraps around a floating table, but a table that flows with the text cannot,
+    so it starts under the float as in Word.
+    """
+    if not page.table_wrap_boxes:
+        return
+    left = page.body_left + col.left
+    right = left + col.width
+    origin = page.body_top + col.top
+    top = origin + col.used_height
+    for fb in page.table_wrap_boxes:
+        if fb.x + fb.w <= left or fb.x >= right:
+            continue
+        bottom = fb.y + fb.h + fb.dist.bottom
+        if fb.y - fb.dist.top <= top < bottom:
+            top = bottom
+    col.used_height = max(col.used_height, top - origin)
 
 
 @dataclass
@@ -1580,6 +1663,19 @@ def _refresh_headers_footers_in_place(
 # ---------------------------------------------------------------------------
 
 
+def _first_page_side_offset(sect_list: list[dict[str, Any]]) -> int:
+    """1 when the first section starts on an even page but its first page number is odd."""
+    if not sect_list:
+        return 0
+    sect = sect_list[0].get("sect")
+    if sect is None or getattr(sect, "sect_type", None) != "evenPage":
+        return 0
+    pg_num = getattr(sect, "pg_num", None)
+    start = getattr(pg_num, "start", None) if pg_num is not None else None
+    first = start if isinstance(start, int) else 1
+    return 1 if first % 2 == 1 else 0
+
+
 class _PaginationContext:
     """Stateful worker for document pagination."""
 
@@ -1610,6 +1706,11 @@ class _PaginationContext:
         self.current_region: PageRegion | None = None
         self.current_col_idx: int = 0
         self.page_number: int = 1
+        # 1 when the document's first page is a left-hand page although its number is
+        # odd: Word lays the first page of a first section that starts on an even page
+        # out as a left page (mirrored margins, even header) without a blank page
+        # before it.
+        self.side_offset: int = _first_page_side_offset(self.sect_list)
         # Each entry: (b_idx, block, fragment, column_frame)
         self.keep_chain: list[tuple[int, Paragraph, PageFragment, ColumnFrame]] = []
 
@@ -1727,7 +1828,7 @@ class _PaginationContext:
         )
         mirror = bool(
             self.doc.settings.get("mirror", False) or self.doc.settings.get("mirrorMargins", False)
-        ) and (self.page_number % 2 == 0)
+        ) and ((self.page_number + self.side_offset) % 2 == 0)
         ml = sect.mr if mirror else sect.ml
         mr = sect.ml if mirror else sect.mr
         gutter_top = bool(self.doc.settings.get("gutterAtTop", False))
@@ -1757,7 +1858,9 @@ class _PaginationContext:
             bottom_gap = reused_prev.body_bottom_gap
             body_h = reused_prev.body_height
         else:
-            page_type = resolve_page_type(sect, first_of_section, self.page_number, even_odd)
+            page_type = resolve_page_type(
+                sect, first_of_section, self.page_number + self.side_offset, even_odd
+            )
             hdr_story = get_hf_story(self.sect_list, sect_idx, "hdr", page_type, self.doc.hf)
             ftr_story = get_hf_story(self.sect_list, sect_idx, "ftr", page_type, self.doc.hf)
 
@@ -1869,6 +1972,7 @@ class _PaginationContext:
             and len(pg.regions[0].columns) == 1
             and not pg.float_boxes
             and not pg.hf_wrap_boxes
+            and not pg.table_wrap_boxes
             and pg.footnote_area is None
         )
 
@@ -2340,6 +2444,16 @@ def _flow_section_blocks(
                 )
             else:
                 t_layout = layout_table(block, container_width=col_w, doc=doc)
+
+            if col is not None and block.tbl_pr.tblp is not None:
+                if sync_fn is not None:
+                    return True, None
+                if _place_floating_table(ctx, col, t_layout, b_idx, sect):
+                    ctx.keep_chain.clear()
+                    b_idx += 1
+                    continue
+            elif col is not None:
+                _clear_floating_tables(ctx.current_page, col)
 
             start_row: int | None = 0
             row_cell_state: dict[int, tuple[int, int]] | None = None
@@ -3470,6 +3584,7 @@ def _try_incremental_pagination(
                 pg.footnote_area is not None
                 or pg.float_boxes
                 or pg.hf_wrap_boxes
+                or pg.table_wrap_boxes
                 or len(pg.regions) != 1
             ):
                 doc._last_pagination = prev_last_pag  # type: ignore[attr-defined]

@@ -172,6 +172,12 @@ class TextRun:
     shadow: bool = False
     # Proofing language tag (a:rPr lang), e.g. "fr-FR"; None writes the default.
     lang: str | None = None
+    # a:rPr cap: "all" (shown in capitals), "small" (small capitals), "none" (set to
+    # none on the run itself, so no inherited cap applies); None when unset.
+    cap: str | None = None
+    # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
+    # ``color`` then holds a representative stop for places that paint one colour.
+    grad: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
@@ -203,6 +209,13 @@ class TextRun:
             d["base"] = self.baseline
         if self.lang:
             d["lang"] = self.lang
+        if self.cap:
+            d["cap"] = self.cap
+        if self.grad:
+            d["grad"] = {
+                "stops": [list(st) for st in self.grad.get("stops", [])],
+                "ang": self.grad.get("ang", 0.0),
+            }
         if self.shadow:
             d["shd"] = True
             if self.shadow_fx is not None:
@@ -228,8 +241,43 @@ class TextRun:
             baseline=int(data.get("base", 0)),
             shadow=bool(data.get("shd", data.get("shadow", False))),
             lang=str(data["lang"]) if data.get("lang") else None,
+            cap=str(data["cap"]) if data.get("cap") in ("all", "small", "none") else None,
+            grad=grad_from_dict(data.get("grad")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
         )
+
+
+def grad_from_dict(data: Any) -> dict[str, Any] | None:
+    if not isinstance(data, dict):
+        return None
+    stops: list[list[Any]] = []
+    for st in data.get("stops") or []:
+        try:
+            stops.append([float(st[0]), str(st[1])])
+        except (TypeError, ValueError, IndexError):
+            continue
+    if len(stops) < 2:
+        return None
+    try:
+        ang = float(data.get("ang", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        ang = 0.0
+    return {"stops": stops, "ang": ang}
+
+
+def grad_mid_color(grad: dict[str, Any] | None) -> str | None:
+    """Return the stop colour in the middle of a run gradient.
+
+    Used as the run's plain colour, so tools that cannot paint a gradient
+    (outline, search highlight, export to formats without text gradients)
+    still show a colour from the fill.
+    """
+    if not grad:
+        return None
+    stops = grad.get("stops") or []
+    if not stops:
+        return None
+    return str(stops[len(stops) // 2][1])
 
 
 def _shadow_from_dict(data: Any) -> Any:
@@ -296,6 +344,9 @@ class TextBody:
     cols: int = 1
     col_gap: float = 0.0
     rtl_col: bool = False
+    # The shape's own bodyPr sets numCol, so a layout's columns are not inherited
+    # (numCol="1" on a slide over a two-column layout).
+    has_explicit_cols: bool = False
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -364,6 +415,8 @@ class TextBody:
             d["colGap"] = self.col_gap
         if self.rtl_col:
             d["rtlCol"] = True
+        if self.has_explicit_cols:
+            d["explicitCols"] = True
         return d
 
     @classmethod
@@ -392,4 +445,5 @@ class TextBody:
             cols=cols,
             col_gap=col_gap,
             rtl_col=rtl_col,
+            has_explicit_cols=bool(data.get("explicitCols", False)),
         )

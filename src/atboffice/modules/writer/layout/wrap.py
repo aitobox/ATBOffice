@@ -192,6 +192,76 @@ def resolve_frame_box(
     )
 
 
+def _twips(attrs: dict[str, str], key: str) -> float:
+    """A ``w:tblpPr`` twips attribute in points (0 when absent or malformed)."""
+    try:
+        return float(attrs.get(key) or 0) / 20.0
+    except ValueError:
+        return 0.0
+
+
+def resolve_table_float_box(
+    tblp: dict[str, str],
+    size: tuple[float, float],
+    page_dims: tuple[float, float],
+    body_rect: tuple[float, float, float, float],
+    col_dims: tuple[float, float],
+    para_top: float,
+) -> FloatBox:
+    """Page position of a floating table (``w:tblpPr``) and the area text wraps around.
+
+    ``body_rect`` is the page's text area (left, top, width, height) and ``col_dims`` the
+    column's page left and width. A table anchored to text sits relative to the column
+    and to the top of the paragraph that follows it, as in Word.
+    """
+    w, h = size
+    pw, ph = page_dims
+    bl, bt, bw, bh = body_rect
+    cl, cw = col_dims
+
+    h_anchor = tblp.get("horzAnchor") or "text"
+    if h_anchor == "page":
+        ref_x, ref_w = 0.0, pw
+    elif h_anchor == "margin":
+        ref_x, ref_w = bl, bw
+    else:
+        ref_x, ref_w = cl, cw
+    x_spec = tblp.get("tblpXSpec") or ""
+    if x_spec == "center":
+        x = ref_x + (ref_w - w) / 2.0
+    elif x_spec in ("right", "outside"):
+        x = ref_x + ref_w - w
+    elif x_spec in ("left", "inside"):
+        x = ref_x
+    else:
+        x = ref_x + _twips(tblp, "tblpX")
+
+    v_anchor = tblp.get("vertAnchor") or "margin"
+    if v_anchor == "page":
+        ref_y, ref_h = 0.0, ph
+    elif v_anchor == "text":
+        ref_y, ref_h = para_top, bt + bh - para_top
+    else:
+        ref_y, ref_h = bt, bh
+    y_spec = tblp.get("tblpYSpec") or ""
+    if y_spec == "center":
+        y = ref_y + (ref_h - h) / 2.0
+    elif y_spec in ("bottom", "outside"):
+        y = ref_y + ref_h - h
+    elif y_spec in ("top", "inside", "inline"):
+        y = ref_y
+    else:
+        y = ref_y + _twips(tblp, "tblpY")
+
+    dist = WrapDist(
+        top=_twips(tblp, "topFromText"),
+        bottom=_twips(tblp, "bottomFromText"),
+        left=_twips(tblp, "leftFromText"),
+        right=_twips(tblp, "rightFromText"),
+    )
+    return FloatBox(x=x, y=y, w=w, h=h, wrap_mode=WrapMode.SQUARE, side=WrapSide.BOTH, dist=dist)
+
+
 def resolve_float_box(
     item: DrawingObject,
     page_dims: tuple[float, float],

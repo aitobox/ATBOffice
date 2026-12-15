@@ -80,8 +80,9 @@ def test_nowrap_single_line() -> None:
 
 
 def test_multicolumn_layout() -> None:
-    """Criterion 3: tdf140852 lays out 2 columns; main_bodyPr_rtlCol lays out 3."""
-    # 1. libreoffice__tdf140852.pptx (2 columns from layout placeholder)
+    """Criterion 3: tdf140852 keeps 1 column; main_bodyPr_rtlCol lays out 3."""
+    # 1. libreoffice__tdf140852.pptx: the slide's own numCol="1" overrides the layout's 2
+    #    (PowerPoint 2010 shows the text in one column).
     f3 = Path("tests/docs/powerpoint/pptx/libreoffice__tdf140852.pptx")
     assert f3.exists()
     p3 = PptxReader.open(f3)
@@ -95,8 +96,8 @@ def test_multicolumn_layout() -> None:
     )
     assert body_sh is not None
     assert body_sh.text is not None
-    assert body_sh.text.cols == 2
-    assert round(body_sh.text.col_gap, 2) == 28.35
+    assert body_sh.text.cols == 1
+    assert body_sh.text.has_explicit_cols
 
     # 2. openxml-sdk__main_bodyPr_rtlCol.pptx (3 columns)
     f4 = Path("tests/docs/powerpoint/pptx/openxml-sdk__main_bodyPr_rtlCol.pptx")
@@ -261,20 +262,15 @@ def test_nowrap_text_overflows_narrow_box() -> None:
     assert max(xs) > rect.right() + 20, "no-wrap text was clipped to the text rectangle"
 
 
-def test_columns_balance_tdf140852(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """tdf140852: text is balanced across both columns instead of filling column 1.
-
-    Line breaks depend on the platform's substitute for "Work Sans Light", so
-    assert the balance itself: column 1 holds at most one line more than
-    column 2 (macOS: 4 + 3 lines, column 2 starting with "comes to").
-    """
+def test_single_column_tdf140852(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """tdf140852: the slide sets numCol="1" over a two-column layout, so the text stays
+    in one column, as PowerPoint 2010 shows it."""
     _ensure_qapp()
     sh = _shape_with_text("tests/docs/powerpoint/pptx/libreoffice__tdf140852.pptx", "Training")
     cols = _render_columns(sh.text, _text_rect(sh), monkeypatch)
-    assert len(cols) == 2, cols
+    assert len(cols) == 1, cols
     assert cols[0][0].startswith("Training"), cols
-    assert cols[1] and cols[1][-1].endswith("cream"), cols
-    assert 0 <= len(cols[0]) - len(cols[1]) <= 1, cols
+    assert cols[0][-1].endswith("cream"), cols
 
 
 def test_columns_balance_rtlcol_fixture_reaches_third_column(monkeypatch) -> None:  # type: ignore[no-untyped-def]

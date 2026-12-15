@@ -7987,5 +7987,6 @@
   "打开失败": "打开失败",
   "文件“{name}”已存在。\n是否替换现有文件？": "文件“{name}”已存在。\n是否替换现有文件？",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}",
-  "🐶 Scout Assistant": "🐶 Помощник Scout"
+  "🐶 Scout Assistant": "🐶 Помощник Scout",
+  "This document is password protected. A password is required to open it.": "Этот документ защищен паролем. Для его открытия требуется пароль."
 }

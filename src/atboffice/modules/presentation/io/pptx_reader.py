@@ -73,6 +73,7 @@ from atboffice.modules.presentation.models.presentation import (
 )
 from atboffice.modules.presentation.models.shape import (
     Fill,
+    Shape,
 )
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
@@ -540,12 +541,9 @@ class PptxReader(
                     "minor": m_info.minor_font or "Arial",
                 }
                 d_bg = m_info.bg or Fill.solid("bg1")
-                # Combine master decorations and layout decorations
+                # The design carries the master's graphics; each slide carries its own
+                # layout's (see below), so one layout's graphics never reach another.
                 all_decos = list(m_info.decorations)
-                if layout_info.decorations:
-                    for ld in layout_info.decorations:
-                        if ld not in all_decos:
-                            all_decos.append(ld)
 
                 concrete_ph: dict[str, tuple[float, float, float, float]] = {}
                 for p in m_info.placeholders:
@@ -578,6 +576,8 @@ class PptxReader(
                     "theme": m_info.theme_path,
                 }
             slide.design_id = m_info.design.id
+            slide.layout_decos = list(layout_info.decorations)
+            slide.layout_hides_master = not layout_info.show_master
 
         # 1. Slide Shapes
         c_sld = _get_child(slide_xml, "cSld")
@@ -588,11 +588,12 @@ class PptxReader(
         ):
             slide.hide_master = True
         if c_sld is not None:
-            bg_elem = _get_child(c_sld, "bg")
-            if bg_elem is not None:
-                bg_pr = _get_child(bg_elem, "bgPr")
-                if bg_pr is not None:
-                    slide.bg = self._parse_fill(bg_pr, part_path=slide_path, rel_map=rel_map)
+            slide.bg = self._parse_background(
+                _get_child(c_sld, "bg"),
+                slide_path,
+                rel_map,
+                layout_info.master.theme_path if layout_info and layout_info.master else "",
+            )
 
         if slide.bg is None:
             if layout_info and layout_info.bg:
@@ -637,6 +638,13 @@ class PptxReader(
                             )
                         )
 
+            # ActiveX controls (<p:controls>) sit beside the shape tree. Show the
+            # preview picture PowerPoint stores for each one; the control itself is
+            # not modelled, so a save keeps that picture in its place.
+            slide.shapes.extend(
+                self._parse_controls(_get_child(c_sld, "controls"), slide_path, rel_map)
+            )
+
         # 1.0 Theme typefaces (+mj-lt / +mn-lt) still on runs become the master's fonts
         m_fonts = layout_info.master if layout_info else None
         _resolve_theme_typefaces(
@@ -680,6 +688,42 @@ class PptxReader(
             slide.hf = slide_hf
 
         return slide
+
+    def _parse_controls(
+        self, controls: ET.Element | None, part_path: str, rel_map: dict[str, Any]
+    ) -> list[Shape]:
+        """Return the preview pictures of the ActiveX controls in ``<p:controls>``."""
+        if controls is None:
+            return []
+        found: list[ET.Element] = []
+        for child in controls:
+            if mce.is_alternate_content(child):
+                branch = mce.select_branch(child)
+                if branch is not None:
+                    found.extend(c for c in branch if _local_tag(c.tag) == "control")
+            elif _local_tag(child.tag) == "control":
+                found.append(child)
+        shapes: list[Shape] = []
+        for idx, ctrl in enumerate(found):
+            pic = _get_child(ctrl, "pic")
+            if pic is None:
+                continue
+            try:
+                shape = self._parse_shape(pic, part_path, rel_map)
+            except Exception as exc:
+                self._warnings.append(
+                    LoadWarning(
+                        scope="shape", location=f"{part_path}#control{idx}", message=str(exc)
+                    )
+                )
+                continue
+            if shape is None:
+                continue
+            name = _get_attr(ctrl, "name")
+            if name:
+                shape.name = name
+            shapes.append(shape)
+        return shapes
 
     @staticmethod
     def _parse_atb_hf(root: ET.Element) -> Any | None:

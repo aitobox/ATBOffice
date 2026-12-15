@@ -69,6 +69,9 @@ from atboffice.utils.font_registry import (
 )
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
 
+# Points between the text area and Word's changed-lines mark in the outside margin.
+CHANGE_BAR_GAP = 12.0
+
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
     """Collect unique Paragraph objects rendered inside a TableLayout slice (including nested)."""
@@ -1021,6 +1024,8 @@ class CanvasPaintMixin:
                         self._paint_line_portions(
                             painter, page_rect, line, cur_x, line_y, check_spell=True
                         )
+                        if any(pt.revised for pt in line.portions):
+                            self._paint_change_bar(painter, page_rect, page, line, line_y)
 
         # 2.5. Render foreground floating shapes (behind == False)
         for fb in boxes:
@@ -1041,6 +1046,27 @@ class CanvasPaintMixin:
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+
+    def _paint_change_bar(
+        self, painter: QPainter, page_rect: QRectF, page: Page, line: Any, line_y: float
+    ) -> None:
+        """Word's changed-lines mark: a rule in the outside margin beside a revised line.
+
+        The outside margin is the left one, or the right one on an even page when the
+        document mirrors its margins.
+        """
+        settings = self.doc.settings
+        mirrored = settings.get("mirror", False) or settings.get("mirrorMargins", False)
+        if mirrored and page.page_number % 2 == 0:
+            x_pt = page.body_left + page.body_width + CHANGE_BAR_GAP
+        else:
+            x_pt = page.body_left - CHANGE_BAR_GAP
+        x = page_rect.left() + self.pt_to_px(x_pt)
+        top = page_rect.top() + self.pt_to_px(line_y)
+        painter.save()
+        painter.setPen(QPen(QColor(0, 0, 0), max(1.0, self.pt_to_px(0.75))))
+        painter.drawLine(QPointF(x, top), QPointF(x, top + self.pt_to_px(line.height)))
+        painter.restore()
 
     def _metrics(self, font: QFont) -> QFontMetricsF:
         """Font metrics for the device being painted (the printer while printing)."""

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
@@ -16,34 +18,21 @@ from atboffice.modules.presentation.chart.renderers.common import (
 )
 from atboffice.modules.presentation.chart.scale import scale
 
+# Office's automatic marker symbols, in series order.
+AUTO_MARKERS: tuple[str, ...] = ("diamond", "square", "triangle", "x", "star", "circle", "plus")
 
-def draw_scatter_bubble(
-    painter: QPainter,
-    chart: ChartData,
-    plot_rect: QRectF,
-) -> None:
-    """Render Scatter and Bubble charts."""
-    series = chart.series or []
-    if not series:
-        return
 
-    is_bubble = chart.kind == "bubble"
+def series_xs(s: Any) -> list[float]:
+    """X values of a series; points without X values are plotted at 1, 2, 3, ..."""
+    return list(s.xs) or [float(i + 1) for i in range(len(s.vals))]
 
-    # Compute X bounds
-    all_xs: list[float] = []
-    all_ys: list[float] = []
-    all_sizes: list[float] = []
 
-    for s in series:
-        xs = s.xs or [float(i + 1) for i in range(len(s.vals))]
-        all_xs.extend(xs)
-        all_ys.extend(s.vals)
-        if is_bubble and s.sizes:
-            all_sizes.extend(s.sizes)
-
+def xy_scales(chart: ChartData, plot_rect: QRectF) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Office automatic X and Y value-axis scales of a scatter or bubble chart."""
+    all_xs = [x for s in chart.series or [] for x in series_xs(s)]
+    all_ys = [y for s in chart.series or [] for y in s.vals]
     if not all_xs or not all_ys:
-        return
-
+        return None
     sc_x = scale(
         min(all_xs),
         max(all_xs),
@@ -58,6 +47,25 @@ def draw_scatter_bubble(
         length=plot_rect.height(),
         label_sz=chart.fsz,
     )
+    return sc_x, sc_y
+
+
+def draw_scatter_bubble(
+    painter: QPainter,
+    chart: ChartData,
+    plot_rect: QRectF,
+) -> None:
+    """Render Scatter and Bubble charts."""
+    series = chart.series or []
+    if not series:
+        return
+
+    is_bubble = chart.kind == "bubble"
+    scales = xy_scales(chart, plot_rect)
+    if scales is None:
+        return
+    sc_x, sc_y = scales
+    all_sizes = [z for s in series for z in (s.sizes or [])] if is_bubble else []
 
     min_x, max_x = sc_x["min"], sc_x["max"]
     min_y, max_y = sc_y["min"], sc_y["max"]
@@ -75,7 +83,7 @@ def draw_scatter_bubble(
 
     for si, s in enumerate(series):
         col = get_series_color(s, si)
-        xs = s.xs or [float(i + 1) for i in range(len(s.vals))]
+        xs = series_xs(s)
 
         pts = [pt_to_canvas(x, y) for x, y in zip(xs, s.vals, strict=False)]
 
@@ -100,6 +108,8 @@ def draw_scatter_bubble(
                     for pi in range(len(pts) - 1):
                         painter.drawLine(pts[pi], pts[pi + 1])
 
-            sym = (s.marker.get("sym") if s.marker else None) or "circle"
+            sym = (s.marker.get("sym") if s.marker else None) or AUTO_MARKERS[
+                si % len(AUTO_MARKERS)
+            ]
             for pt in pts:
                 draw_marker(painter, sym, pt.x(), pt.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))

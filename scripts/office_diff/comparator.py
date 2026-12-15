@@ -170,9 +170,9 @@ def _crop_desk_framed_canvas(
         ph = min(ya1 - ya0, yb1 - yb0)
         if pw <= 100 or ph <= 100:
             return ia, ib
-        if abs(ya0 - yb0) <= 15 and abs(xa0 - xb0) <= 15:
-            return ia[ya0 : ya0 + ph, xa0 : xa0 + pw], ib[yb0 : yb0 + ph, xb0 : xb0 + pw]
-        return ia, ib
+        # Each image's page is found on its own: Word's desk margin and PowerPoint's
+        # fit-to-window zoom put the page at different offsets in the two captures.
+        return ia[ya0 : ya0 + ph, xa0 : xa0 + pw], ib[yb0 : yb0 + ph, xb0 : xb0 + pw]
 
     def _find_non_desk(
         grid: _RgbGrid, desk: tuple[float, float, float]
@@ -217,9 +217,7 @@ def _crop_desk_framed_canvas(
     ph = min(ya1 - ya0, yb1 - yb0)
     if pw <= 100 or ph <= 100:
         return ia, ib
-    if abs(ya0 - yb0) <= 15 and abs(xa0 - xb0) <= 15:
-        return ia.crop(ya0, ya0 + ph, xa0, xa0 + pw), ib.crop(yb0, yb0 + ph, xb0, xb0 + pw)
-    return ia, ib
+    return ia.crop(ya0, ya0 + ph, xa0, xa0 + pw), ib.crop(yb0, yb0 + ph, xb0, xb0 + pw)
 
 
 def extract_comparable_canvases(
@@ -321,6 +319,32 @@ def build_foreground_mask(
             for y, x, _, _, _ in fg_coords:
                 mask_rows[y][x] = False
     return mask_rows
+
+
+def drop_gridline_ink(rgb: Any, mask: Any, min_level: int = 150, max_spread: int = 12) -> Any:
+    """Remove light and medium neutral greys (cell gridlines) from a foreground mask.
+
+    Gridlines are grey with no hue; text and fills are darker or coloured, so they stay.
+    """
+    if _is_numpy_array(mask):
+        if mask.size == 0:
+            return mask
+        px = rgb.astype(np.int16)
+        grey = (px.min(axis=2) >= min_level) & ((px.max(axis=2) - px.min(axis=2)) <= max_spread)
+        return mask & ~grey
+    w, data = rgb.width, rgb.data
+    out: list[list[bool]] = []
+    for y, row in enumerate(mask):
+        new_row = list(row)
+        for x, on in enumerate(row):
+            if on:
+                i = (y * w + x) * 3
+                lo = min(data[i], data[i + 1], data[i + 2])
+                hi = max(data[i], data[i + 1], data[i + 2])
+                if lo >= min_level and hi - lo <= max_spread:
+                    new_row[x] = False
+        out.append(new_row)
+    return out
 
 
 def dilate_mask(mask: Any, radius: int = 3) -> Any:
@@ -456,6 +480,10 @@ def compute_foreground_metrics(
 
     fa = build_foreground_mask(ca, bg_a, tolerance=tolerance)
     fb = build_foreground_mask(cb, bg_b, tolerance=tolerance)
+    if app == "excel":
+        # Gridline shades differ between Excel and Ledger and are not content.
+        fa = drop_gridline_ink(ca, fa)
+        fb = drop_gridline_ink(cb, fb)
 
     if _is_numpy_array(fa):
         na = int(fa.sum())

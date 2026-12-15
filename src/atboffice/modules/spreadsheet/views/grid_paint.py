@@ -1480,7 +1480,13 @@ class GridPaintMixin:
             text_rect = text_rect.adjusted(min(icon_w, text_rect.width()), 0, 0, 0)
 
         has_pad_or_fill = fmt_res.has_fill or any(s.kind == "pad" for s in fmt_res.segments)
-        if has_pad_or_fill and fmt_res.segments:
+        rotation = cell.text_rotation or 0
+        if rotation:
+            box = QRectF(col_x + 2, row_y + 1, max(0, col_w - 4), max(0, row_h - 2))
+            if rotation == 255 and (cell.align_h or "general") == "general":
+                eff_h = "center"  # stacked text sits in the middle of the column
+            self._paint_rotated_text(painter, text, box, rotation, eff_h, eff_v, cell_fm)
+        elif has_pad_or_fill and fmt_res.segments:
             self._paint_formatted_segments(
                 painter,
                 fmt_res.segments,
@@ -1513,6 +1519,63 @@ class GridPaintMixin:
             painter.restore()
         else:
             painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
+        painter.restore()
+
+    @staticmethod
+    def _paint_rotated_text(
+        painter: QPainter,
+        text: str,
+        box: QRectF,
+        rotation: int,
+        align_h: str,
+        align_v: str,
+        fm: QFontMetrics,
+    ) -> None:
+        """Cell text at an Excel ``textRotation``: 1-90 up, 91-180 down, 255 stacked."""
+        text = text.replace("\n", "")
+        if rotation == 255:
+            # Vertical text: one character under the other, each centred on the column.
+            line_h = float(fm.height())
+            total = line_h * len(text)
+            if align_v == "top":
+                y = box.top()
+            elif align_v in ("center", "distributed", "justify"):
+                y = box.center().y() - total / 2.0
+            else:
+                y = box.bottom() - total
+            for ch in text:
+                w = fm.horizontalAdvance(ch)
+                if align_h == "left":
+                    x = box.left()
+                elif align_h == "right":
+                    x = box.right() - w
+                else:
+                    x = box.center().x() - w / 2.0
+                painter.drawText(QPointF(x, y + fm.ascent()), ch)
+                y += line_h
+            return
+        degrees = float(rotation) if rotation <= 90 else -float(rotation - 90)
+        w = float(fm.horizontalAdvance(text))
+        h = float(fm.height())
+        rad = math.radians(degrees)
+        bw = abs(w * math.cos(rad)) + abs(h * math.sin(rad))
+        bh = abs(w * math.sin(rad)) + abs(h * math.cos(rad))
+        if align_h == "left":
+            cx = box.left() + bw / 2.0
+        elif align_h == "right":
+            cx = box.right() - bw / 2.0
+        else:
+            cx = box.center().x()
+        if align_v == "top":
+            cy = box.top() + bh / 2.0
+        elif align_v in ("center", "distributed", "justify"):
+            cy = box.center().y()
+        else:
+            cy = box.bottom() - bh / 2.0
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(-degrees)  # Qt turns clockwise, Excel counter-clockwise
+        painter.drawText(QPointF(-w / 2.0, fm.ascent() - h / 2.0), text)
         painter.restore()
 
     def _paint_offscreen_overflow(

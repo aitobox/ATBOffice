@@ -34,6 +34,7 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
+from atboffice.modules.spreadsheet.io.xlsx_slicers import SlicerInfo, read_slicers, slicer_name
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -1408,6 +1409,7 @@ def _parse_worksheet(
                         sheet.freeze_rows = max(0, int(float(ys_str or 0)))
                     except ValueError:
                         logger.debug("Ignoring malformed freeze pane split", exc_info=True)
+                    sheet.view_state.pane_top_left_cell = _attr(pane_el, "topLeftCell") or None
                 elif p_state == "split":
                     try:
                         x_split = float(xs_str or 0)
@@ -1769,6 +1771,7 @@ def _parse_worksheet(
 
     # 4. Conditional Formatting (<conditionalFormatting>)
     dxfs = getattr(style_deltas, "dxfs", [])
+    x14_bars = _x14_data_bars(root)
     for cf_el in _find_children(root, "conditionalFormatting"):
         sqref = _attr(cf_el, "sqref", "") or ""
         ranges: list[tuple[int, int, int, int]] = []
@@ -1848,6 +1851,8 @@ def _parse_worksheet(
                     float(max_len_attr) / 100.0 if max_len_attr and max_len_attr.isdigit() else 0.9
                 )
                 show_val = _attr(db_el, "showValue") not in ("0", "false")
+                # Without an Excel 2010 extension the bar is drawn Excel 2007 style:
+                # a gradient with no border.
                 bar_rule = DataBarRule(
                     cfvos=cfvos,
                     color=color_hex,
@@ -1855,7 +1860,11 @@ def _parse_worksheet(
                     min_len=min_len,
                     max_len=max_len,
                     show_value=show_val,
+                    border=False,
                 )
+                x14_el = x14_bars.get(_x14_rule_id(r_el) or "")
+                if x14_el is not None:
+                    _apply_x14_data_bar(bar_rule, x14_el, theme_colors, palette)
 
             # Icon set
             icon_rule = _parse_icon_set(_find_child(r_el, "iconSet"))
@@ -2028,6 +2037,7 @@ def _parse_worksheet_drawings(
     rels_path = f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     sheet_rels = _parse_rels(zip_file, rels_path)
 
+    slicers: dict[str, SlicerInfo] | None = None
     drawing_path: str | None = None
     for _, (rel_type, target) in sheet_rels.items():
         if rel_type in ("drawing", "spreadsheetDrawing") or rel_type.endswith("/drawing"):
@@ -2147,6 +2157,30 @@ def _parse_worksheet_drawings(
             shape_obj.z_index = len(sheet.drawings)
             sheet.drawings.append(shape_obj)
 
+        elif (sl_name := slicer_name(gf_el)) is not None:
+            if slicers is None:
+                wb_rels = _parse_rels(zip_file, "xl/_rels/workbook.xml.rels")
+                slicers = read_slicers(
+                    zip_file,
+                    [t for typ, t in sheet_rels.values() if typ == "slicer"],
+                    {rid: target for rid, (_typ, target) in wb_rels.items()},
+                )
+            nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
+            id_str = _attr(nv_frame, "id") if nv_frame is not None else ""
+            sheet.drawings.append(
+                FloatingObject(
+                    id=int(id_str) if id_str and id_str.isdigit() else 1,
+                    name=sl_name,
+                    kind="slicer",
+                    anchor_type=anchor_type,
+                    from_point=from_pt,
+                    to_point=to_pt,
+                    abs_rect=abs_rect,
+                    z_index=len(sheet.drawings),
+                    anchor_resolved=anchor_resolved,
+                    slicer=slicers.get(sl_name) or SlicerInfo(caption=sl_name),
+                )
+            )
         else:
             obj_id = 1
             obj_name = "Chart"
@@ -2471,6 +2505,55 @@ def _parse_icon_set(is_el: ET.Element | None, x14: bool = False) -> IconSetRule 
         custom=custom,
         x14=x14,
     )
+
+
+def _x14_data_bars(root: ET.Element) -> dict[str, ET.Element]:
+    """``<x14:dataBar>`` elements of the worksheet extLst, by their cfRule id."""
+    out: dict[str, ET.Element] = {}
+    ext_lst = _find_child(root, "extLst")
+    for ext_el in _find_children(ext_lst, "ext"):
+        for cfs_el in _find_children(ext_el, "conditionalFormattings"):
+            for cf_el in _find_children(cfs_el, "conditionalFormatting"):
+                for r_el in _find_children(cf_el, "cfRule"):
+                    db_el = _find_child(r_el, "dataBar")
+                    rid = _attr(r_el, "id")
+                    if db_el is not None and rid:
+                        out[rid] = db_el
+    return out
+
+
+def _x14_rule_id(r_el: ET.Element) -> str | None:
+    """The ``<x14:id>`` that links a main-namespace cfRule to its Excel 2010 extension."""
+    for ext_el in _find_children(_find_child(r_el, "extLst"), "ext"):
+        id_el = _find_child(ext_el, "id")
+        if id_el is not None and id_el.text:
+            return id_el.text.strip()
+    return None
+
+
+def _apply_x14_data_bar(
+    bar: DataBarRule, db_el: ET.Element, theme_colors: Any, palette: Any
+) -> None:
+    """Excel 2010 data bar options: lengths, border, gradient and colours."""
+    for name, attr in (("min_len", "minLength"), ("max_len", "maxLength")):
+        val = _attr(db_el, attr)
+        if val is not None and val.isdigit():
+            setattr(bar, name, int(val) / 100.0)
+        elif attr == "minLength":
+            bar.min_len = 0.1
+        else:
+            bar.max_len = 0.9
+    bar.border = _attr(db_el, "border") in ("1", "true")
+    bar.gradient = _attr(db_el, "gradient") not in ("0", "false")
+    border_val, _spec = _parse_color_and_spec(
+        _find_child(db_el, "borderColor"), theme_colors, palette
+    )
+    bar.border_color = _norm_hex(border_val) if border_val else None
+    neg_val, _spec = _parse_color_and_spec(
+        _find_child(db_el, "negativeFillColor"), theme_colors, palette
+    )
+    if neg_val:
+        bar.neg_color = _norm_hex(neg_val) or bar.neg_color
 
 
 def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:
