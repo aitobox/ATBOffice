@@ -182,6 +182,10 @@ class Slide:
     # Numeric id from <p:sldId id="..."> (256..2^31-1). Kept on save because section
     # lists and custom shows reference slides by it. None for slides created here.
     pres_slide_id: int | None = None
+    # Background graphics of the slide's own layout (loaded from a file). Drawn above
+    # the master's graphics, which the layout can hide (showMasterSp="0").
+    layout_decos: list[Shape] = field(default_factory=list)
+    layout_hides_master: bool = False
 
     def add_shape(self, shape: Shape) -> None:
         self.shapes.append(shape)
@@ -244,6 +248,10 @@ class Slide:
             d["hideMaster"] = True
         if self.clr_map_ovr:
             d["clrMapOvr"] = dict(self.clr_map_ovr)
+        if self.layout_decos:
+            d["layoutDeco"] = [s.to_dict() for s in self.layout_decos]
+        if self.layout_hides_master:
+            d["layoutHidesMaster"] = True
         if self.hf is not None and hasattr(self.hf, "to_dict"):
             d["hf"] = self.hf.to_dict()
         elif isinstance(self.hf, dict):
@@ -274,6 +282,8 @@ class Slide:
             hide_master=hide_master,
             clr_map_ovr=dict(data.get("clrMapOvr", {})),
             hf=hf_val,
+            layout_decos=[Shape.from_dict(s) for s in data.get("layoutDeco", []) or []],
+            layout_hides_master=bool(data.get("layoutHidesMaster", False)),
         )
 
 
@@ -350,4 +360,6 @@ def dup_slide(slide: Slide) -> Slide:
         clr_map_ovr=dict(slide.clr_map_ovr),
         hf=copy.deepcopy(slide.hf),
         is_imported=slide.is_imported,
+        layout_decos=slide.layout_decos,
+        layout_hides_master=slide.layout_hides_master,
     )

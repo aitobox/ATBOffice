@@ -18,8 +18,10 @@ from PySide6.QtGui import (
     QFocusEvent,
     QFont,
     QFontMetricsF,
+    QGradient,
     QGuiApplication,
     QKeyEvent,
+    QLinearGradient,
     QPainter,
     QTextBlockFormat,
     QTextCharFormat,
@@ -48,6 +50,8 @@ from atboffice.modules.presentation.models.text import (
     Paragraph,
     TextBody,
     TextRun,
+    grad_from_dict,
+    grad_mid_color,
 )
 from atboffice.utils.font_registry import font_style_hint, text_font_families
 
@@ -75,6 +79,8 @@ PROP_PARA_EXTRA = QTextFormat.Property.UserProperty + 14
 PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
 PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
+PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
+PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
 
@@ -575,6 +581,53 @@ def solve_norm_autofit_scale(
     return final_scale, final_red
 
 
+def _text_gradient_brush(grad: dict[str, Any], color_resolver: Any) -> QLinearGradient:
+    """Build a brush for a run gradient fill, spread over each run's own box."""
+    ang = math.radians(float(grad.get("ang", 0.0) or 0.0))
+    dx, dy = math.cos(ang) * 0.5, math.sin(ang) * 0.5
+    brush = QLinearGradient(0.5 - dx, 0.5 - dy, 0.5 + dx, 0.5 + dy)
+    brush.setCoordinateMode(QGradient.CoordinateMode.ObjectBoundingMode)
+    for pos, clr in grad.get("stops", []):
+        brush.setColorAt(max(0.0, min(1.0, float(pos))), color_resolver(str(clr)))
+    return brush
+
+
+def _apply_run_cap_and_grad(char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any) -> None:
+    """Show a run's capitals setting and gradient text fill."""
+    if run.cap == "all":
+        char_fmt.setFontCapitalization(QFont.Capitalization.AllUppercase)
+    elif run.cap == "small":
+        char_fmt.setFontCapitalization(QFont.Capitalization.SmallCaps)
+    if run.cap:
+        char_fmt.setProperty(PROP_TEXT_CAP, str(run.cap))
+    if run.grad and not run.link:
+        char_fmt.setForeground(_text_gradient_brush(run.grad, color_resolver))
+        char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
+
+
+def _grad_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
+    """Read back the run gradient stored on a character format."""
+    raw = str(cf.property(PROP_TEXT_GRAD)) if cf.hasProperty(PROP_TEXT_GRAD) else ""
+    if not raw:
+        return None
+    try:
+        return grad_from_dict(json.loads(raw))
+    except ValueError:
+        logger.debug("Ignoring unreadable text gradient", exc_info=True)
+        return None
+
+
+def _cap_from_format(cf: QTextCharFormat) -> str | None:
+    """Read back the run's capitals setting from a character format."""
+    caps = cf.fontCapitalization()
+    if caps == QFont.Capitalization.AllUppercase:
+        return "all"
+    if caps == QFont.Capitalization.SmallCaps:
+        return "small"
+    stored = cf.property(PROP_TEXT_CAP) if cf.hasProperty(PROP_TEXT_CAP) else None
+    return "none" if stored == "none" else None
+
+
 def resolve_color(color_name: str | None) -> QColor:
     """Resolve color name or hex code to QColor."""
     if not color_name:
@@ -975,6 +1028,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
                     char_fmt.setForeground(color_resolver(run.color))
+                _apply_run_cap_and_grad(char_fmt, run, color_resolver)
 
                 prefix = ""
                 if r_idx == 0 and has_bullet:
@@ -1408,6 +1462,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
                 c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
+                _apply_run_cap_and_grad(char_fmt, run, resolve_color)
 
                 if run.text:
                     cursor.insertText(run.text, char_fmt)
@@ -1525,7 +1580,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             else BODY_SIZES[level]
                         )
 
+                    grad_val = _grad_from_prop(cf)
                     color_hex = cf.foreground().color().name().upper()
+                    if grad_val is not None:
+                        # A gradient brush has no single colour; keep the stored one.
+                        color_hex = resolve_color(grad_mid_color(grad_val)).name().upper()
                     tok = (
                         cf.property(PROP_TEXT_COLOR_TOKEN)
                         if cf.hasProperty(PROP_TEXT_COLOR_TOKEN)
@@ -1603,6 +1662,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             shadow=shd_val,
                             lang=lang_val,
                             math=math_obj,
+                            cap=_cap_from_format(cf),
+                            grad=grad_val,
                         )
                     )
                 it += 1
@@ -1823,6 +1884,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         c = resolve_color(color_name)
         new_fmt = QTextCharFormat()
         new_fmt.setForeground(c)
+        # A plain colour replaces any gradient text fill.
+        new_fmt.setProperty(PROP_TEXT_GRAD, "")
         if (
             color_name
             and not str(color_name).startswith("#")
@@ -1867,6 +1930,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         new_fmt.setFontItalic(False)
         new_fmt.setFontUnderline(False)
         new_fmt.setFontStrikeOut(False)
+        new_fmt.setFontCapitalization(QFont.Capitalization.MixedCase)
+        new_fmt.setProperty(PROP_TEXT_CAP, "")
+        new_fmt.setProperty(PROP_TEXT_GRAD, "")
         new_fmt.setProperty(PROP_TEXT_SHADOW, False)
         new_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, "")
         new_fmt.setForeground(QColor(color))

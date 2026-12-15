@@ -37,11 +37,50 @@ from atboffice.modules.presentation.models.text import (
     Paragraph,
     Run,
     TextBody,
+    grad_mid_color,
 )
 from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
+
+
+def _src_get(src: Any, key: str) -> Any:
+    """Read a run property from a parsed Run or a style-level dict."""
+    if src is None:
+        return None
+    if isinstance(src, dict):
+        return src.get(key)
+    return getattr(src, key, None)
+
+
+def _inherit_text_fill(r: Run, *sources: Any) -> None:
+    """Give a run without its own fill the first solid colour or gradient found."""
+    if r.color is not None or r.grad is not None:
+        return
+    for src in sources:
+        grad = _src_get(src, "grad")
+        if grad:
+            r.grad = copy.deepcopy(grad)
+            r.color = grad_mid_color(grad)
+            return
+        color = _src_get(src, "color")
+        if color is not None:
+            r.color = color
+            return
+
+
+def _inherit_cap(r: Run, *sources: Any) -> None:
+    """Give a run without its own cap the first cap found ("none" stops the search)."""
+    if r.cap is not None:
+        return
+    for src in sources:
+        cap = _src_get(src, "cap")
+        if cap in ("all", "small"):
+            r.cap = cap
+            return
+        if cap == "none":
+            return
 
 
 class PptxTextParserMixin:
@@ -133,6 +172,13 @@ class PptxTextParserMixin:
                     clr = self._extract_color(solid_fill)
                     if clr:
                         props["color"] = clr
+                else:
+                    grad = self._run_gradient(_get_child(def_r_pr, "gradFill"))
+                    if grad is not None:
+                        props["grad"] = grad
+                cap = _get_attr(def_r_pr, "cap")
+                if cap in ("all", "small", "none"):
+                    props["cap"] = cap
             levels[lvl_idx - 1] = props
         return levels
 
@@ -243,11 +289,9 @@ class PptxTextParserMixin:
 
             m_bg: Fill | None = None
             if c_sld is not None:
-                bg_elem = _get_child(c_sld, "bg")
-                if bg_elem is not None:
-                    bg_pr = _get_child(bg_elem, "bgPr")
-                    if bg_pr is not None:
-                        m_bg = self._parse_fill(bg_pr, part_path=master_path, rel_map=m_rel_map)
+                m_bg = self._parse_background(
+                    _get_child(c_sld, "bg"), master_path, m_rel_map, t_path
+                )
 
             tx_styles = _get_child(m_xml, "txStyles")
             t_style = self._parse_style_levels(
@@ -320,11 +364,12 @@ class PptxTextParserMixin:
 
             l_bg: Fill | None = None
             if c_sld is not None:
-                bg_elem = _get_child(c_sld, "bg")
-                if bg_elem is not None:
-                    bg_pr = _get_child(bg_elem, "bgPr")
-                    if bg_pr is not None:
-                        l_bg = self._parse_fill(bg_pr, part_path=layout_path, rel_map=l_rel_map)
+                l_bg = self._parse_background(
+                    _get_child(c_sld, "bg"),
+                    layout_path,
+                    l_rel_map,
+                    master_info.theme_path if master_info else "",
+                )
 
             show_master = _get_attr(l_xml, "showMasterSp") != "0"
             l_type = _get_attr(l_xml, "type", "") or ""
@@ -575,14 +620,9 @@ class PptxTextParserMixin:
                     elif "sz" in lvl_style:
                         r.size = lvl_style["sz"]
 
-                # Color
-                if r.color is None:
-                    if lp_r and lp_r.color is not None:
-                        r.color = lp_r.color
-                    elif mp_r and mp_r.color is not None:
-                        r.color = mp_r.color
-                    elif "color" in lvl_style:
-                        r.color = lvl_style["color"]
+                # Color (a solid colour or a gradient, whichever comes first)
+                _inherit_text_fill(r, lp_r, mp_r, lvl_style)
+                _inherit_cap(r, lp_r, mp_r, lvl_style)
 
                 # Font
                 if r.font is None:
@@ -648,7 +688,7 @@ class PptxTextParserMixin:
             # DrawingML default font size for otherStyle / regular shapes is 18.0 pt
             sz = base_s.get("sz", 18.0)
             font = base_s.get("font") or default_font
-            color = base_s.get("color") or "tx1"
+            color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
             for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
                 if k not in p.props and k in base_s:
@@ -659,8 +699,10 @@ class PptxTextParserMixin:
                     r.size = sz
                 if r.font is None:
                     r.font = font
+                _inherit_text_fill(r, base_s)
                 if r.color is None and color:
                     r.color = color
+                _inherit_cap(r, base_s)
                 if not r.bold and base_s.get("b"):
                     r.bold = True
                 if not r.italic and base_s.get("i"):
@@ -777,8 +819,8 @@ class PptxTextParserMixin:
                         r.size = lvl_style["sz"]
                     if r.font is None and "font" in lvl_style:
                         r.font = lvl_style["font"]
-                    if r.color is None and "color" in lvl_style:
-                        r.color = lvl_style["color"]
+                    _inherit_text_fill(r, lvl_style)
+                    _inherit_cap(r, lvl_style)
                     if not r.bold and lvl_style.get("b"):
                         r.bold = True
             paragraphs.append(p)
@@ -875,6 +917,7 @@ class PptxTextParserMixin:
             p_def_i = None
             p_def_font = None
             p_def_color = None
+            p_def_style: dict[str, Any] = {}
             if p_def_r_pr is not None:
                 sz_attr = _get_attr(p_def_r_pr, "sz")
                 if sz_attr:
@@ -894,6 +937,13 @@ class PptxTextParserMixin:
                 solid_fill = _get_child(p_def_r_pr, "solidFill")
                 if solid_fill is not None:
                     p_def_color = self._extract_color(solid_fill)
+                else:
+                    p_def_grad = self._run_gradient(_get_child(p_def_r_pr, "gradFill"))
+                    if p_def_grad is not None:
+                        p_def_style["grad"] = p_def_grad
+                p_def_cap = _get_attr(p_def_r_pr, "cap")
+                if p_def_cap in ("all", "small", "none"):
+                    p_def_style["cap"] = p_def_cap
 
         runs: list[Run] = []
         display_math_jc: str | None = None
@@ -952,6 +1002,8 @@ class PptxTextParserMixin:
                     r.font = p_def_font
                 if r.color is None and p_def_color is not None:
                     r.color = p_def_color
+                _inherit_text_fill(r, p_def_style)
+                _inherit_cap(r, p_def_style)
                 if not r.bold and p_def_b:
                     r.bold = True
                 if not r.italic and p_def_i:
@@ -1004,6 +1056,25 @@ class PptxTextParserMixin:
         run.math = item
         return run
 
+    def _run_gradient(self, grad_fill: ET.Element | None) -> dict[str, Any] | None:
+        """Read an a:rPr a:gradFill into a run gradient, or None."""
+        if grad_fill is None:
+            return None
+        stops: list[list[Any]] = []
+        gs_lst = _get_child(grad_fill, "gsLst")
+        for gs in _get_children(gs_lst, "gs") if gs_lst is not None else []:
+            clr = self._extract_color(gs)
+            if not clr:
+                continue
+            pos = safe_float(_get_attr(gs, "pos", "0"), 0.0) / 100000.0
+            stops.append([max(0.0, min(1.0, pos)), clr])
+        if len(stops) < 2:
+            return None
+        stops.sort(key=lambda st: st[0])
+        lin = _get_child(grad_fill, "lin")
+        ang = safe_float(_get_attr(lin, "ang", "0"), 0.0) / 60000.0 if lin is not None else 90.0
+        return {"stops": stops, "ang": ang}
+
     def _parse_run(
         self,
         r_elem: ET.Element,
@@ -1029,9 +1100,14 @@ class PptxTextParserMixin:
         shadow = False
         shadow_fx = None
         lang: str | None = None
+        cap: str | None = None
+        grad: dict[str, Any] | None = None
 
         if r_pr is not None:
             lang = _get_attr(r_pr, "lang") or None
+            cap_val = _get_attr(r_pr, "cap")
+            if cap_val in ("all", "small", "none"):
+                cap = cap_val
             sz_val = _get_attr(r_pr, "sz")
             if sz_val:
                 try:
@@ -1069,6 +1145,10 @@ class PptxTextParserMixin:
             solid_fill = _get_child(r_pr, "solidFill")
             if solid_fill is not None:
                 color = self._extract_color(solid_fill)
+            else:
+                grad = self._run_gradient(_get_child(r_pr, "gradFill"))
+                if grad is not None:
+                    color = grad_mid_color(grad)
 
             eff_lst = _get_child(r_pr, "effectLst")
             if eff_lst is not None and _get_child(eff_lst, "outerShdw") is not None:
@@ -1111,4 +1191,6 @@ class PptxTextParserMixin:
             shadow=shadow,
             shadow_fx=shadow_fx,
             lang=lang,
+            cap=cap,
+            grad=grad,
         )

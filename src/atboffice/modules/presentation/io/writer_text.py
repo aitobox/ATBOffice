@@ -76,13 +76,28 @@ def run_props_to_xml(
     if strike:
         attrs.append('strike="sngStrike"')
 
+    cap = run.cap if isinstance(run, TextRun) else run.get("cap")
+    if cap in ("all", "small", "none"):
+        attrs.append(f'cap="{cap}"')
+
     baseline = run.baseline if isinstance(run, TextRun) else run.get("base", 0)
     if baseline:
         attrs.append(f'baseline="{int(round(float(baseline)))}"')
 
     inner_xml = ""
     color = run.color if isinstance(run, TextRun) else run.get("color")
-    if color:
+    grad = run.grad if isinstance(run, TextRun) else run.get("grad")
+    if grad and grad.get("stops"):
+        gs = "".join(
+            f'<a:gs pos="{int(round(max(0.0, min(1.0, float(p))) * 100000))}">'
+            f"{color_to_xml(str(c), design=design)}</a:gs>"
+            for p, c in grad["stops"]
+        )
+        ang = int(round(float(grad.get("ang", 0.0) or 0.0) * 60000)) % 21600000
+        inner_xml += (
+            f'<a:gradFill><a:gsLst>{gs}</a:gsLst><a:lin ang="{ang}" scaled="0"/></a:gradFill>'
+        )
+    elif color:
         c_xml = color_to_xml(color, design=design)
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 

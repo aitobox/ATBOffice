@@ -250,10 +250,13 @@ class SlideScene(QGraphicsScene):
             # Add master decorations behind slide shapes if not hide_master
             if self.presentation and not getattr(slide, "hide_master", False) and design:
                 is_title = getattr(slide, "layout", "text") == "title"
-                if is_title and getattr(design, "title_decorations", None):
-                    decos = design.title_decorations
+                if getattr(slide, "layout_hides_master", False):
+                    decos = []
+                elif is_title and getattr(design, "title_decorations", None):
+                    decos = list(design.title_decorations)
                 else:
-                    decos = getattr(design, "decorations", None) or []
+                    decos = list(getattr(design, "decorations", None) or [])
+                decos += list(getattr(slide, "layout_decos", None) or [])
                 for d_idx, d_sh in enumerate(decos):
                     d_item = ShapeGraphicsItem(d_sh)
                     d_item.setZValue(-100.0 + d_idx)

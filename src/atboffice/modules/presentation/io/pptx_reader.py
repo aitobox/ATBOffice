@@ -541,12 +541,9 @@ class PptxReader(
                     "minor": m_info.minor_font or "Arial",
                 }
                 d_bg = m_info.bg or Fill.solid("bg1")
-                # Combine master decorations and layout decorations
+                # The design carries the master's graphics; each slide carries its own
+                # layout's (see below), so one layout's graphics never reach another.
                 all_decos = list(m_info.decorations)
-                if layout_info.decorations:
-                    for ld in layout_info.decorations:
-                        if ld not in all_decos:
-                            all_decos.append(ld)
 
                 concrete_ph: dict[str, tuple[float, float, float, float]] = {}
                 for p in m_info.placeholders:
@@ -579,6 +576,8 @@ class PptxReader(
                     "theme": m_info.theme_path,
                 }
             slide.design_id = m_info.design.id
+            slide.layout_decos = list(layout_info.decorations)
+            slide.layout_hides_master = not layout_info.show_master
 
         # 1. Slide Shapes
         c_sld = _get_child(slide_xml, "cSld")
@@ -589,11 +588,12 @@ class PptxReader(
         ):
             slide.hide_master = True
         if c_sld is not None:
-            bg_elem = _get_child(c_sld, "bg")
-            if bg_elem is not None:
-                bg_pr = _get_child(bg_elem, "bgPr")
-                if bg_pr is not None:
-                    slide.bg = self._parse_fill(bg_pr, part_path=slide_path, rel_map=rel_map)
+            slide.bg = self._parse_background(
+                _get_child(c_sld, "bg"),
+                slide_path,
+                rel_map,
+                layout_info.master.theme_path if layout_info and layout_info.master else "",
+            )
 
         if slide.bg is None:
             if layout_info and layout_info.bg:

@@ -4,6 +4,7 @@
 """Lectern differences against PowerPoint 2010, round 2 (Epic #644).
 
 Issue #645: ActiveX controls, scatter charts and SmartArt text colours.
+Issue #646: background references, layout decorations, capitals and gradient text.
 """
 
 from __future__ import annotations
@@ -246,3 +247,180 @@ def test_smartart_text_takes_the_colors_part_fill() -> None:
     assert [c.get("val") for c in font_ref] == ["dk2"]
     # The colors part's own element is left in place.
     assert fills["{A}"].getparent() is not None
+
+
+# -- #646: backgrounds, layout decorations, caps and gradient text --------------------
+
+
+def _patch_pptx(base: bytes, edits: dict[str, object]) -> bytes:
+    """Rewrite named parts of a package; each edit maps the part's text to new text."""
+    src = zipfile.ZipFile(io.BytesIO(base))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as dst:
+        for item in src.infolist():
+            data = src.read(item.filename)
+            edit = edits.get(item.filename)
+            if callable(edit):
+                data = edit(data.decode("utf-8")).encode("utf-8")
+            dst.writestr(item, data)
+    return out.getvalue()
+
+
+def _deco(name: str, sp_id: int) -> str:
+    return (
+        f'<p:sp><p:nvSpPr><p:cNvPr id="{sp_id}" name="{name}"/><p:cNvSpPr/><p:nvPr/>'
+        f'</p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9144000" cy="457200"/>'
+        f'</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        f'<a:solidFill><a:srgbClr val="1F497D"/></a:solidFill></p:spPr></p:sp>'
+    )
+
+
+def _add_to_tree(name: str, sp_id: int):
+    return lambda xml: xml.replace("</p:spTree>", _deco(name, sp_id) + "</p:spTree>", 1)
+
+
+def test_background_reference_takes_the_theme_background_fill(qapp) -> None:
+    grad = (
+        '<a:gradFill rotWithShape="1"><a:gsLst>'
+        '<a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="40000"/></a:schemeClr></a:gs>'
+        '<a:gs pos="100000"><a:schemeClr val="phClr"><a:shade val="60000"/></a:schemeClr></a:gs>'
+        '</a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>'
+    )
+
+    def theme(xml: str) -> str:
+        start = xml.index("<a:bgFillStyleLst>") + len("<a:bgFillStyleLst>")
+        first_end = xml.index("</a:solidFill>", start) + len("</a:solidFill>")
+        return xml[:first_end] + grad + xml[first_end:]
+
+    def master(xml: str) -> str:
+        start = xml.index("<p:bg>")
+        end = xml.index("</p:bg>") + len("</p:bg>")
+        ref = '<p:bg><p:bgRef idx="1002"><a:schemeClr val="accent2"/></p:bgRef></p:bg>'
+        return xml[:start] + ref + xml[end:]
+
+    data = _patch_pptx(
+        write_pptx(Presentation.create_new()),
+        {"ppt/theme/theme1.xml": theme, "ppt/slideMasters/slideMaster1.xml": master},
+    )
+    bg = read_pptx(data).slides[0].bg
+    assert bg is not None
+    assert bg.type == "grad"
+    assert len(bg.stops) == 2
+
+
+def test_layout_decorations_belong_to_the_slides_using_that_layout(qapp) -> None:
+    def no_master(xml: str) -> str:
+        xml = xml.replace("<p:sldLayout ", '<p:sldLayout showMasterSp="0" ', 1)
+        return _add_to_tree("TitleOnlyBand", 90)(xml)
+
+    data = _patch_pptx(
+        write_pptx(Presentation.create_new()),
+        {
+            "ppt/slideMasters/slideMaster1.xml": _add_to_tree("MasterLogo", 91),
+            "ppt/slideLayouts/slideLayout1.xml": _add_to_tree("TitleSlideBar", 92),
+            "ppt/slideLayouts/slideLayout2.xml": no_master,
+            "ppt/slides/_rels/slide1.xml.rels": lambda x: x.replace(
+                "slideLayout1.xml", "slideLayout2.xml"
+            ),
+        },
+    )
+    pres = read_pptx(data)
+    slide = pres.slides[0]
+    assert [s.name for s in slide.layout_decos] == ["TitleOnlyBand"]
+    assert slide.layout_hides_master is True
+    design = pres.designs[slide.design_id]
+    names = {s.name for s in design.decorations}
+    assert "MasterLogo" in names
+    # Another layout's shapes no longer leak onto every slide of the master.
+    assert "TitleSlideBar" not in names
+
+    again = read_pptx(write_pptx(pres))
+    assert again.slides[0].layout_hides_master is True
+
+
+def _slide_with_run(r_pr: str) -> bytes:
+    def slide(xml: str) -> str:
+        body = (
+            '<p:sp><p:nvSpPr><p:cNvPr id="50" name="Words"/><p:cNvSpPr txBox="1"/><p:nvPr/>'
+            '</p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="457200"/>'
+            '<a:ext cx="4572000" cy="914400"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+            "<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r>"
+            f"{r_pr}<a:t>Quarterly Review</a:t></a:r></a:p></p:txBody></p:sp>"
+        )
+        return xml.replace("</p:spTree>", body + "</p:spTree>", 1)
+
+    return _patch_pptx(write_pptx(Presentation.create_new()), {"ppt/slides/slide1.xml": slide})
+
+
+def _words_run(pres: Presentation):
+    shape = next(s for s in pres.slides[0].shapes if s.name == "Words")
+    return shape.text.paragraphs[0].runs[0]
+
+
+GRAD_RPR = (
+    '<a:rPr lang="en-US" sz="4000" cap="all"><a:gradFill><a:gsLst>'
+    '<a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>'
+    '<a:gs pos="50000"><a:srgbClr val="00FF00"/></a:gs>'
+    '<a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>'
+    '</a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill></a:rPr>'
+)
+
+
+def test_run_caps_and_gradient_fill_are_read(qapp) -> None:
+    run = _words_run(read_pptx(_slide_with_run(GRAD_RPR)))
+    assert run.cap == "all"
+    assert run.grad is not None
+    assert [c for _p, c in run.grad["stops"]] == ["#FF0000", "#00FF00", "#0000FF"]
+    assert run.grad["ang"] == 0.0
+    # Plain-colour readers get the middle stop.
+    assert run.color == "#00FF00"
+
+
+def test_run_caps_and_gradient_fill_round_trip(qapp) -> None:
+    pres = read_pptx(_slide_with_run(GRAD_RPR))
+    again = _words_run(read_pptx(write_pptx(pres)))
+    assert again.cap == "all"
+    assert again.grad is not None
+    assert [c for _p, c in again.grad["stops"]] == ["#FF0000", "#00FF00", "#0000FF"]
+    # Small caps too, and an explicit "none" stays.
+    small = _words_run(read_pptx(_slide_with_run('<a:rPr lang="en-US" cap="small"/>')))
+    assert small.cap == "small"
+
+
+def test_inherited_caps_apply_unless_the_run_says_none(qapp) -> None:
+    def slide(cap_attr: str) -> bytes:
+        def edit(xml: str) -> str:
+            body = (
+                '<p:sp><p:nvSpPr><p:cNvPr id="50" name="Words"/><p:cNvSpPr txBox="1"/>'
+                '<p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/>'
+                '<a:ext cx="4572000" cy="914400"/></a:xfrm>'
+                '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+                '<p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr cap="all"/>'
+                f'</a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr lang="en-US"{cap_attr}/>'
+                "<a:t>agenda</a:t></a:r></a:p></p:txBody></p:sp>"
+            )
+            return xml.replace("</p:spTree>", body + "</p:spTree>", 1)
+
+        return _patch_pptx(write_pptx(Presentation.create_new()), {"ppt/slides/slide1.xml": edit})
+
+    assert _words_run(read_pptx(slide(""))).cap == "all"
+    assert _words_run(read_pptx(slide(' cap="none"'))).cap == "none"
+
+
+def test_caps_and_gradient_show_in_the_text_view(qapp) -> None:
+    from PySide6.QtGui import QFont, QGradient
+
+    from atboffice.modules.presentation.views.text_editor import _apply_run_cap_and_grad
+
+    run = _words_run(read_pptx(_slide_with_run(GRAD_RPR)))
+    from PySide6.QtGui import QTextCharFormat
+
+    fmt = QTextCharFormat()
+    _apply_run_cap_and_grad(fmt, run, lambda c: QColor(c))
+    assert fmt.fontCapitalization() == QFont.Capitalization.AllUppercase
+    brush = fmt.foreground()
+    assert brush.gradient() is not None
+    assert brush.gradient().type() == QGradient.Type.LinearGradient
+    stops = [s[1].name().upper() for s in brush.gradient().stops()]
+    assert stops == ["#FF0000", "#00FF00", "#0000FF"]
