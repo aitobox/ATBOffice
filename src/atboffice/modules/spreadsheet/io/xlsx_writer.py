@@ -1228,7 +1228,10 @@ def _sheet_views_xml(sheet: SheetDataModel, is_active: bool) -> str:
             pane_attrs.append(f'xSplit="{fc}"')
         if fr > 0:
             pane_attrs.append(f'ySplit="{fr}"')
-        pane_attrs.append(f'topLeftCell="{cell_name(fr, fc)}"')
+        # The scrolling pane's first cell; it can never sit inside the frozen panes.
+        pane_tl = vs.pane_top_left_rc()
+        pr, pc = (max(fr, pane_tl[0]), max(fc, pane_tl[1])) if pane_tl else (fr, fc)
+        pane_attrs.append(f'topLeftCell="{cell_name(pr, pc)}"')
         active_pane = (
             "bottomRight" if (fr > 0 and fc > 0) else ("bottomLeft" if fr > 0 else "topRight")
         )

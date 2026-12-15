@@ -1408,6 +1408,7 @@ def _parse_worksheet(
                         sheet.freeze_rows = max(0, int(float(ys_str or 0)))
                     except ValueError:
                         logger.debug("Ignoring malformed freeze pane split", exc_info=True)
+                    sheet.view_state.pane_top_left_cell = _attr(pane_el, "topLeftCell") or None
                 elif p_state == "split":
                     try:
                         x_split = float(xs_str or 0)

@@ -950,6 +950,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             if z != 1.0:
                 painter.scale(z, z)
             visible = QRect(0, 0, math.ceil(self.width() / z), math.ceil(self.height() / z))
+            cells = self._cell_area(visible)
 
             # Draw objects sorted by Z-index
             for obj in self.objects:
@@ -958,6 +959,9 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 margin = max(rect.width(), rect.height()) if obj.rotation else 0
                 if not rect.adjusted(-margin, -margin, margin, margin).intersects(visible):
                     continue
+                # Objects never paint over the row and column headers, and those in the
+                # scrolling part never over frozen rows or columns, as in Excel.
+                painter.setClipRect(self._object_clip(obj, cells))
                 if obj.rotation:
                     paint_rect = self._pre_rotation_rect(obj, rect)
                     painter.save()
@@ -981,7 +985,9 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             for ctrl in getattr(self.model, "form_controls", None) or []:
                 rect = self.get_object_rect(ctrl)
                 if rect.intersects(visible):
+                    painter.setClipRect(self._object_clip(ctrl, cells))
                     paint_form_control(painter, ctrl, rect)
+            painter.setClipRect(cells)
 
             # Draw selection adornments if an object is selected
             for sel in self.selected_objects:
@@ -992,6 +998,28 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 painter.drawRect(QRect(self._insert_start, self._insert_end).normalized())
         finally:
             painter.end()
+
+    def _cell_area(self, visible: QRect) -> QRect:
+        """The part of the layer that shows cells: right of the row and below the column headers."""
+        rhw, chh = self.row_header_width, self.col_header_height
+        return QRect(rhw, chh, max(0, visible.width() - rhw), max(0, visible.height() - chh))
+
+    def _object_clip(self, obj: Any, cells: QRect) -> QRect:
+        """Where ``obj`` may paint: the cell area, less the frozen panes it scrolls under."""
+        model = self.model
+        fr = int(getattr(model, "freeze_rows", 0) or 0) if model is not None else 0
+        fc = int(getattr(model, "freeze_cols", 0) or 0) if model is not None else 0
+        geom = getattr(model, "geometry", None)
+        if geom is None or (fr <= 0 and fc <= 0):
+            return cells
+        start = getattr(obj, "from_point", None)
+        absolute = getattr(obj, "anchor_type", None) == AnchorType.ABSOLUTE
+        left, top = cells.left(), cells.top()
+        if fc > 0 and (absolute or start is None or start.col >= fc):
+            left += geom.col_pos(fc)
+        if fr > 0 and (absolute or start is None or start.row >= fr):
+            top += geom.row_pos(fr)
+        return QRect(left, top, max(0, cells.right() + 1 - left), max(0, cells.bottom() + 1 - top))
 
     def _paint_object(
         self,
