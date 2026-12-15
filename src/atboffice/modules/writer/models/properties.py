@@ -495,6 +495,10 @@ class TableProperties:
     cell_mar_explicit: bool = field(default=False, repr=False, compare=False)
     cell_spacing: float = 0.0  # w:tblCellSpacing (pt); 0 = none
     layout: str = "autofit"  # w:tblLayout: "autofit" or "fixed"
+    # w:tblpPr attributes by local name (tblpX, vertAnchor, leftFromText, ...); None when
+    # the table flows with the text. Distances and offsets stay in twips as in the file.
+    tblp: dict[str, str] | None = None
+    overlap: str = ""  # w:tblOverlap: "never" keeps floating tables apart; "" = unset
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 

@@ -306,6 +306,27 @@ def _is_symbol_font(font: str) -> bool:
     return any(k in low for k in ("symbol", "wingdings", "webdings"))
 
 
+def _display_math_jc(portions: list[Portion]) -> str | None:
+    """Alignment of a line that holds only a display equation (``m:oMathPara``).
+
+    Word centres such an equation as a group whatever the paragraph's alignment, unless
+    ``m:oMathParaPr/m:jc`` says left or right.
+    """
+    math_item = None
+    for pt in portions:
+        if pt.type is PortionType.BLANK:
+            continue
+        if pt.type is not PortionType.GRAPHIC or math_item is not None:
+            return None
+        if not isinstance(pt.data, OfficeMathItem) or not pt.data.display:
+            return None
+        math_item = pt.data
+    if math_item is None:
+        return None
+    jc = math_item.jc or "centerGroup"
+    return jc if jc in ("left", "right") else "center"
+
+
 def map_symbol_char(ch: str, font: str = "") -> str:
     """Map Symbol, Wingdings, and private-use bullet glyphs to standard Unicode characters."""
     if not ch:
@@ -697,6 +718,8 @@ class Portion:
     data: Any = None
     # Points the glyphs are drawn above (+) or below (-) the line baseline (super/subscript).
     baseline_shift: float = 0.0
+    # Drawn with tracked-change markup, so its line gets a change bar in the margin.
+    revised: bool = False
     # w:spacing character spacing in points, added after every character (may be negative).
     letter_spacing: float = 0.0
     # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
@@ -1311,9 +1334,11 @@ def decompose_paragraph_to_portions(
     _PT_TEXT = PortionType.TEXT
     _PT_BLANK = PortionType.BLANK
     _PT_BREAK = PortionType.BREAK
+    # (first portion index, shown with revision markup) per run
+    rev_spans: list[tuple[int, bool]] = []
     for item in p.runs:
-        r_pr = resolve_r_props_readonly(d, p, item, context=table_context)
-        r_pr = revisions.apply(d, item, r_pr)
+        base_r_pr = resolve_r_props_readonly(d, p, item, context=table_context)
+        r_pr = revisions.apply(d, item, base_r_pr)
         if r_pr is revisions.HIDE:
             # Hidden by the Display for Review mode: keep character offsets aligned
             char_offset += ilen(item)
@@ -1341,6 +1366,7 @@ def decompose_paragraph_to_portions(
             vert_spans.append((len(portions), shift))
         else:
             vert_spans.append((len(portions), pos_shift))
+        rev_spans.append((len(portions), r_pr is not base_r_pr))
 
         if isinstance(item, TextItem):
             text = item.text or ""
@@ -1855,6 +1881,12 @@ def decompose_paragraph_to_portions(
                 pt.ascent = max(0.0, pt.ascent + shift)
                 pt.descent = max(0.0, pt.descent - shift)
 
+    for span_i, (start, revised) in enumerate(rev_spans):
+        if revised:
+            end = rev_spans[span_i + 1][0] if span_i + 1 < len(rev_spans) else len(portions)
+            for pt in portions[start:end]:
+                pt.revised = True
+
     # Empty paragraph or paragraph with no text: provide a Mark portion
     if not portions:
         mark_r_pr = getattr(p, "mark", None) or getattr(p, "r_pr", None)
@@ -2193,13 +2225,14 @@ def layout_paragraph(
                     has_only_pictures = False
 
         # Handle Justification (jc == 'both') and Horizontal Alignment (center / right)
+        line_jc = _display_math_jc(trimmed_portions) or p_jc
         slack = avail_w - actual_content_width
         if slack < 0.0:
             slack = 0.0
         extra_per_blank = 0.0
         extra_per_cjk_gap = 0.0
         resolved_jc = "left"
-        if p_jc in ("both", "distribute") and not is_last and trimmed_portions:
+        if line_jc in ("both", "distribute") and not is_last and trimmed_portions:
             resolved_jc = "both"
             has_tab = any(p.type is PortionType.TAB for p in trimmed_portions)
             has_cjk = any(_is_cjk_portion(p) for p in trimmed_portions)
@@ -2233,10 +2266,10 @@ def layout_paragraph(
                     # Spaces were narrowed to fit the last word: mark the line as
                     # justified so it is drawn to the margin, not at natural widths.
                     extra_per_blank = -squeezed_by / float(len(blank_portions))
-        elif p_jc == "center":
+        elif line_jc == "center":
             resolved_jc = "center"
             indent_l += slack / 2.0
-        elif p_jc == "right" or (p_jc in ("both", "distribute") and is_last and is_bidi_p):
+        elif line_jc == "right" or (line_jc in ("both", "distribute") and is_last and is_bidi_p):
             resolved_jc = "right"
             indent_l += slack
 

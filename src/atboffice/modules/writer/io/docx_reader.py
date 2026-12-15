@@ -2922,6 +2922,10 @@ class DocxReader:
                     row_band_elem = child
                 elif local == "tblStyleColBandSize" and col_band_elem is None:
                     col_band_elem = child
+                elif local == "tblpPr" and tbl_pr.tblp is None:
+                    tbl_pr.tblp = dict(_local_attrs(child))
+                elif local == "tblOverlap":
+                    tbl_pr.overlap = _get_w_attr(child, "val", _W_VAL, "") or ""
 
             if style_elem is not None:
                 tbl_pr.style = _get_w_attr(style_elem, "val", _W_VAL, "TableNormal")

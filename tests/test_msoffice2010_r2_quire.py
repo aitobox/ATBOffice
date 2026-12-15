@@ -6,6 +6,7 @@
 Issue #647: comment balloons in table cells, legacy VML pictures and OLE icon captions.
 Issue #648: mirrored margins on a first page that starts on an even page.
 Issue #649: justified line wraps and strikethrough.
+Issue #650: floating tables, display equations and tracked-change bars.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from atboffice.modules.writer.io.docx_reader import read_docx
+from atboffice.modules.writer.io.docx_writer import write_docx
 from atboffice.modules.writer.models.drawing import PictureItem
 from atboffice.modules.writer.models.revision import comment_number, comment_order
 from atboffice.modules.writer.views import canvas_paint_objects
@@ -330,3 +332,146 @@ def test_dstrike_set_off_keeps_the_single_strike(qapp) -> None:
     run = doc.main.blocks[0].runs[0]
     assert run.r_pr.strike is True
     assert run.r_pr.dstrike is False
+
+
+# -- #650 W-10: floating tables (w:tblpPr) --------------------------------------------------
+
+_TBLP = (
+    '<w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" '
+    'w:horzAnchor="margin" w:tblpXSpec="right" w:tblpY="200"/><w:tblOverlap w:val="never"/>'
+)
+
+
+def _floating_table_doc(tblp: str = _TBLP):
+    words = " ".join(["word"] * 200)
+    cells = "".join(f"<w:p><w:r><w:t>line {i}</w:t></w:r></w:p>" for i in range(3))
+    body = (
+        f'<w:tbl><w:tblPr>{tblp}<w:tblW w:w="2880" w:type="dxa"/></w:tblPr>'
+        '<w:tblGrid><w:gridCol w:w="2880"/></w:tblGrid>'
+        f"<w:tr><w:tc>{cells}</w:tc></w:tr></w:tbl>"
+        f"<w:p><w:r><w:t>{words}</w:t></w:r></w:p>"
+    )
+    return read_docx(io.BytesIO(_docx(body)))
+
+
+def test_floating_table_sits_at_its_position_and_text_wraps_beside_it(qapp) -> None:
+    canvas = WriterCanvasView(doc=_floating_table_doc())
+    page = canvas.pagination.pages[0]
+    col = page.regions[0].columns[0]
+    table_frag, para_frag = col.fragments
+    tl = table_frag.table_layout
+    # Right-aligned to the margin, 10 pt below the top of the following paragraph.
+    assert abs(tl.x + tl.width - col.width) < 0.01
+    assert abs(table_frag.top - 10.0) < 0.01
+    assert para_frag.top == 0.0
+    beside = [ln for ln in para_frag.lines if ln.top < table_frag.top + table_frag.height]
+    below = [ln for ln in para_frag.lines if ln.top > table_frag.top + table_frag.height + 16]
+    gap = 9.0  # rightFromText / leftFromText 180 twips
+    assert beside and all(ln.width <= tl.x - gap + 0.01 for ln in beside)
+    assert below and max(ln.width for ln in below) > tl.x + 50
+
+
+def test_table_without_tblppr_still_flows_with_the_text(qapp) -> None:
+    canvas = WriterCanvasView(doc=_floating_table_doc(tblp=""))
+    col = canvas.pagination.pages[0].regions[0].columns[0]
+    table_frag, para_frag = col.fragments
+    assert table_frag.table_layout.x == 0.0
+    assert para_frag.top >= table_frag.top + table_frag.height
+    assert not canvas.pagination.pages[0].table_wrap_boxes
+
+
+def test_floating_table_position_survives_a_save(qapp) -> None:
+    doc = read_docx(io.BytesIO(write_docx(_floating_table_doc())))
+    tbl_pr = doc.main.blocks[0].tbl_pr
+    assert tbl_pr.tblp == {
+        "leftFromText": "180",
+        "rightFromText": "180",
+        "vertAnchor": "text",
+        "horzAnchor": "margin",
+        "tblpXSpec": "right",
+        "tblpY": "200",
+    }
+    assert tbl_pr.overlap == "never"
+
+
+# -- #650 W-08: display equations ---------------------------------------------------------
+
+_M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+
+
+def _math_line(math: str, ppr: str = ""):
+    doc = read_docx(io.BytesIO(_docx(f"<w:p>{ppr}{math}</w:p>")))
+    col = WriterCanvasView(doc=doc).pagination.pages[0].regions[0].columns[0]
+    return col, col.fragments[0].lines[0]
+
+
+def _display(para_pr: str = "") -> str:
+    return (
+        f"<m:oMathPara {_M}>{para_pr}<m:oMath><m:r><m:t>a+b=c</m:t></m:r></m:oMath></m:oMathPara>"
+    )
+
+
+def test_display_equation_is_centred_in_a_left_aligned_paragraph(qapp) -> None:
+    col, line = _math_line(_display())
+    width = line.portions[0].width
+    assert abs(line.indent_left - (col.width - width) / 2.0) < 0.5
+
+
+def test_display_equation_keeps_its_own_left_alignment(qapp) -> None:
+    _col, line = _math_line(_display('<m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>'))
+    assert line.indent_left == 0.0
+
+
+def test_inline_equation_follows_the_paragraph_alignment(qapp) -> None:
+    _col, line = _math_line(f"<m:oMath {_M}><m:r><m:t>x=1</m:t></m:r></m:oMath>")
+    assert line.indent_left == 0.0
+
+
+# -- #650 W-03: change bars beside tracked changes ---------------------------------------
+
+
+def _change_bar_ink() -> tuple[list[int], list[int]]:
+    """Inked rows in the change-bar column, beside the plain and the revised paragraph."""
+    from atboffice.modules.writer.views.canvas_paint import CHANGE_BAR_GAP
+
+    body = (
+        "<w:p><w:r><w:t>Plain text</w:t></w:r></w:p>"
+        '<w:p><w:r><w:t>Kept </w:t></w:r><w:ins w:id="1" w:author="Ann" '
+        'w:date="2010-01-01T00:00:00Z"><w:r><w:t>added</w:t></w:r></w:ins></w:p>'
+    )
+    canvas = WriterCanvasView(doc=read_docx(io.BytesIO(_docx(body))))
+    page = canvas.pagination.pages[0]
+    col = page.regions[0].columns[0]
+    img = QImage(int(page.width), int(page.height), QImage.Format.Format_ARGB32)
+    img.setDotsPerMeterX(round(72 / 0.0254))
+    img.setDotsPerMeterY(round(72 / 0.0254))
+    img.fill(QColor(255, 255, 255))
+    painter = QPainter(img)
+    try:
+        canvas.render_page_to_painter(painter, page)
+    finally:
+        painter.end()
+    x = round(page.body_left - CHANGE_BAR_GAP)
+    spans = []
+    for frag in col.fragments:
+        top = page.body_top + col.top + frag.top
+        ys = range(int(top) + 1, int(top + frag.lines[0].height) - 1)
+        spans.append([y for y in ys if QColor(img.pixel(x, y)).lightness() < 128])
+    return spans[0], spans[1]
+
+
+def test_revised_line_gets_a_change_bar_and_a_plain_line_does_not(qapp) -> None:
+    plain, revised = _change_bar_ink()
+    assert not plain
+    assert len(revised) > 8
+
+
+def test_inserted_run_portions_are_marked_revised(qapp) -> None:
+    body = (
+        '<w:p><w:r><w:t>Kept</w:t></w:r><w:ins w:id="1" w:author="Ann">'
+        "<w:r><w:t>added</w:t></w:r></w:ins></w:p>"
+    )
+    col = WriterCanvasView(doc=read_docx(io.BytesIO(_docx(body)))).pagination.pages[0]
+    portions = col.regions[0].columns[0].fragments[0].lines[0].portions
+    marks = {p.text: p.revised for p in portions if p.text}
+    assert marks == {"Kept": False, "added": True}
