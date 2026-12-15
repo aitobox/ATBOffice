@@ -381,3 +381,129 @@ def test_page_layout_puts_blank_paper_beside_the_printed_page(qtbot) -> None:
     x, y = page.right() + 60, page.top() + 30
     colour = img.pixelColor(int(x * z * dpr), int(y * z * dpr))
     assert colour.name() == "#ffffff"
+
+
+# -- #653 X-05 / X-08 / X-09: data bars, rotated text, line breaks ------------------------
+
+
+def test_referenced_line_break_shows_as_one_word_when_not_wrapped() -> None:
+    from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
+
+    # tdf169326: =A1 where A1 holds "Hello\nWorld" shows HelloWorld, not "Hello World"
+    assert GridViewport._normalize_unwrapped_text("Hello\nWorld", False) == "HelloWorld"
+    assert GridViewport._normalize_unwrapped_text("Hello\r\nWorld", False) == "HelloWorld"
+    assert GridViewport._normalize_unwrapped_text("Hello\nWorld", True) == "Hello\nWorld"
+
+
+def _data_bar_rule(path: str):
+    from pathlib import Path
+
+    full = Path(__file__).parent / "docs" / "excel" / "xlsx" / path
+    sheet = read_xlsx(full).sheets[0]
+    for cf in sheet.conditional_formats:
+        for rule in cf.rules:
+            if rule.data_bar is not None:
+                return sheet, rule.data_bar
+    raise AssertionError("no data bar")
+
+
+def test_excel_2007_data_bar_has_no_border() -> None:
+    from atboffice.modules.spreadsheet.models import conditional_format as cfmod
+
+    sheet, bar = _data_bar_rule("openxml-sdk__NoExtDataB1.xlsx")
+    assert bar.border is False and bar.gradient is True
+    # the bar still grows with the value between 10% and 90% of the cell
+    low = cfmod.evaluate_cf_for_cell(sheet, 1, 0).data_bar["frac"]
+    high = cfmod.evaluate_cf_for_cell(sheet, 185, 0).data_bar["frac"]
+    assert low == pytest.approx(0.1) and high > 0.85
+
+
+def test_excel_2010_data_bar_options_round_trip() -> None:
+    from atboffice.modules.spreadsheet.models.conditional_format import (
+        CFVO,
+        CFRule,
+        ConditionalFormat,
+        DataBarRule,
+    )
+
+    sheet = SheetDataModel()
+    for r in range(5):
+        sheet.ensure_cell(r, 0).value = r + 1
+    bar = DataBarRule(
+        cfvos=[CFVO(type="min"), CFVO(type="max")],
+        border=True,
+        gradient=False,
+        min_len=0.0,
+        max_len=1.0,
+    )
+    sheet.add_conditional_format(
+        ConditionalFormat(
+            sqref="A1:A5",
+            ranges=[(0, 0, 4, 0)],
+            rules=[CFRule(type="dataBar", priority=1, data_bar=bar)],
+        )
+    )
+    buf = io.BytesIO()
+    write_xlsx(WorkbookModel(sheets=[sheet]), buf)
+    xml = zipfile.ZipFile(io.BytesIO(buf.getvalue())).read("xl/worksheets/sheet1.xml").decode()
+    assert "<x14:id>" in xml and 'border="1"' in xml and 'gradient="0"' in xml
+    back = read_xlsx(buf.getvalue()).sheets[0].conditional_formats[0].rules[0].data_bar
+    assert (back.border, back.gradient, back.min_len, back.max_len) == (True, False, 0.0, 1.0)
+
+
+def _dark_rows(img, x0: int, x1: int) -> list[int]:
+    return [
+        y
+        for y in range(img.height())
+        if any(QColor(img.pixel(x, y)).lightness() < 100 for x in range(x0, x1))
+    ]
+
+
+def test_rotated_text_turns_up_and_stacks(qapp) -> None:
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFont, QFontMetrics, QImage, QPainter
+
+    from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
+
+    fm = QFontMetrics(QFont("Arial", 10))
+    heights = {}
+    for rotation in (0, 90, 255):
+        img = QImage(60, 160, QImage.Format.Format_ARGB32)
+        img.fill(QColor(255, 255, 255))
+        painter = QPainter(img)
+        painter.setFont(QFont("Arial", 10))
+        painter.setPen(QColor(0, 0, 0))
+        GridViewport._paint_rotated_text(
+            painter, "Vertical", QRectF(2, 2, 56, 156), rotation, "center", "bottom", fm
+        )
+        painter.end()
+        dark = _dark_rows(img, 0, 60)
+        heights[rotation] = dark[-1] - dark[0] if dark else 0
+    assert heights[0] < fm.height()
+    assert heights[90] > fm.horizontalAdvance("Vertical") * 0.8
+    assert heights[255] > fm.height() * 6  # eight characters one under the other
+
+
+def test_cell_with_text_rotation_is_drawn_rotated(make_view, qtbot) -> None:
+    sheet = SheetDataModel()
+    cell = sheet.ensure_cell(0, 1)
+    cell.value = "Vertical"
+    cell.text_rotation = 255
+    sheet.geometry.set_row_height(0, 140)
+    view = make_view(WorkbookModel(sheets=[sheet]))
+    view.show()
+    qtbot.waitExposed(view)
+    grid = view.grid
+    rect = grid.cell_rect(0, 1)
+    img = grid.grab().toImage()
+    dpr = img.devicePixelRatio() or 1.0
+    z = grid.zoom
+    dark = [
+        y
+        for y in range(rect.top() + 2, rect.bottom() - 1)
+        if any(
+            QColor(img.pixel(int(x * z * dpr), int(y * z * dpr))).lightness() < 100
+            for x in range(rect.left() + 2, rect.right() - 2)
+        )
+    ]
+    assert dark and dark[-1] - dark[0] > 80

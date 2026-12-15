@@ -1135,6 +1135,7 @@ def _serialize_sheet_data(
 
 
 _X14_CF_EXT_URI = "{78C0D931-6437-407d-A8EE-F0AAD7539E65}"
+_X14_CF_RULE_EXT_URI = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"
 _NS_X14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
 _NS_XM = "http://schemas.microsoft.com/office/excel/2006/main"
 
@@ -1166,18 +1167,60 @@ def _icon_set_rule_xml(rule: Any) -> str:
     return "".join(out)
 
 
-def _x14_icon_set_ext_xml(formats: list[tuple[str, list[Any]]]) -> str:
-    """Serialize x14-only icon-set rules into a worksheet ``<extLst>`` block."""
+def _new_x14_id() -> str:
+    return "{" + str(uuid.uuid4()).upper() + "}"
+
+
+def _x14_data_bar_needed(db: Any) -> bool:
+    """Whether a data bar has Excel 2010 options (border, solid fill) that need the x14 ext."""
+    return bool(getattr(db, "border", False)) or not getattr(db, "gradient", True)
+
+
+def _x14_data_bar_xml(rule: Any, rid: str, style_manager: StyleManager) -> str:
+    """``<x14:cfRule type="dataBar">`` carrying a bar's Excel 2010 options."""
+    db = rule.data_bar
+
+    def colour(tag: str, value: str | None) -> str:
+        xml = _color_element(tag, value, None, style_manager.theme_colors, style_manager.palette)
+        return xml.replace(f"<{tag} ", f"<x14:{tag} ") if xml else ""
+
+    border = ' border="1"' if db.border else ""
+    gradient = ' gradient="0"' if not db.gradient else ""
+    out = [
+        f'<x14:cfRule type="dataBar" id="{rid}">'
+        f'<x14:dataBar minLength="{int(db.min_len * 100)}" maxLength="{int(db.max_len * 100)}"'
+        f"{border}{gradient}>"
+    ]
+    for cfvo in db.cfvos:
+        if cfvo.val is not None and cfvo.type not in ("min", "max"):
+            out.append(
+                f'<x14:cfvo type="{cfvo.type}"><xm:f>{_xml_escape(str(cfvo.val))}</xm:f></x14:cfvo>'
+            )
+        else:
+            out.append(f'<x14:cfvo type="{cfvo.type}"/>')
+    if db.border:
+        out.append(colour("borderColor", db.border_color or db.color))
+    out.append(colour("negativeFillColor", db.neg_color))
+    out.append("</x14:dataBar></x14:cfRule>")
+    return "".join(out)
+
+
+def _x14_icon_set_ext_xml(
+    formats: list[tuple[str, list[tuple[Any, str]]]], style_manager: StyleManager
+) -> str:
+    """Serialize x14-only icon-set rules and data bar options into a worksheet ``<extLst>``."""
     out = [
         f'<extLst><ext uri="{_X14_CF_EXT_URI}" xmlns:x14="{_NS_X14}">',
         "<x14:conditionalFormattings>",
     ]
     for sqref, rules in formats:
         out.append(f'<x14:conditionalFormatting xmlns:xm="{_NS_XM}">')
-        for rule in rules:
+        for rule, rid in rules:
+            if rule.icon_set is None:
+                out.append(_x14_data_bar_xml(rule, rid, style_manager))
+                continue
             ic = rule.icon_set
             stop = ' stopIfTrue="1"' if rule.stop_if_true else ""
-            rid = "{" + str(uuid.uuid4()).upper() + "}"
             out.append(f'<x14:cfRule type="iconSet" priority="{rule.priority}"{stop} id="{rid}">')
             out.append(f"<x14:iconSet {_icon_set_attrs(ic, True)}>")
             for cfvo in ic.cfvos:
@@ -1286,14 +1329,14 @@ def _serialize_conditional_formatting_blocks(
 ) -> tuple[list[str], list[tuple[str, list[Any]]]]:
     """Serialize ``<conditionalFormatting>`` blocks and collect x14-only icon rules."""
     parts: list[str] = []
-    x14_icon_formats: list[tuple[str, list[Any]]] = []
+    x14_icon_formats: list[tuple[str, list[tuple[Any, str]]]] = []
     for cf in getattr(sheet, "conditional_formats", []):
         sqref = _cf_sqref(cf)
         x14_rules = [
             rule for rule in cf.rules if rule.icon_set is not None and rule.icon_set.needs_x14()
         ]
-        if x14_rules:
-            x14_icon_formats.append((sqref, x14_rules))
+        x14_entries: list[tuple[Any, str]] = [(rule, _new_x14_id()) for rule in x14_rules]
+        x14_icon_formats.append((sqref, x14_entries))
         x14_ids = {id(rule) for rule in x14_rules}
         main_rules = [rule for rule in cf.rules if id(rule) not in x14_ids]
         if not main_rules:
@@ -1340,7 +1383,15 @@ def _serialize_conditional_formatting_blocks(
                     style_manager.palette,
                 )
                 parts.append(col_xml or '<color rgb="FF638EC6"/>')
-                parts.append("</dataBar></cfRule>")
+                parts.append("</dataBar>")
+                if _x14_data_bar_needed(db):
+                    rid = _new_x14_id()
+                    parts.append(
+                        f'<extLst><ext uri="{_X14_CF_RULE_EXT_URI}" xmlns:x14="{_NS_X14}">'
+                        f"<x14:id>{rid}</x14:id></ext></extLst>"
+                    )
+                    x14_entries.append((rule, rid))
+                parts.append("</cfRule>")
             else:
                 dxf_id = style_manager.add_dxf(
                     bg_color=rule.bg_color,
@@ -1366,7 +1417,7 @@ def _serialize_conditional_formatting_blocks(
                     parts.append(f"<formula>{_xml_escape(str(f))}</formula>")
                 parts.append("</cfRule>")
         parts.append("</conditionalFormatting>")
-    return parts, x14_icon_formats
+    return parts, [(sqref, entries) for sqref, entries in x14_icon_formats if entries]
 
 
 def _sheet_format_pr_xml(sheet: SheetDataModel) -> str:
@@ -1687,7 +1738,7 @@ def _serialize_worksheet(
     if legacy_drawing_rid:
         parts.append(f'<legacyDrawing r:id="{legacy_drawing_rid}"/>')
     if x14_icon_formats:
-        parts.append(_x14_icon_set_ext_xml(x14_icon_formats))
+        parts.append(_x14_icon_set_ext_xml(x14_icon_formats, style_manager))
     parts.append("</worksheet>")
 
     return "".join(parts).encode("utf-8")
@@ -2924,11 +2975,13 @@ def _splice_conditional_formatting(
             for ext_el in list(ext_lst):
                 if ext_el.get("uri") == _X14_CF_EXT_URI:
                     ext_lst.remove(ext_el)
-            x14_doc = parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats), None)[0]
+            x14_doc = parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats, style_manager), None)[
+                0
+            ]
             for ext_el in list(x14_doc):
                 ext_lst.append(ext_el)
         else:
-            for el in parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats), None):
+            for el in parse_fragment(_x14_icon_set_ext_xml(x14_icon_formats, style_manager), None):
                 insert_in_order(root, el, _WORKSHEET_ORDER)
     return serialize_lxml(root)
 

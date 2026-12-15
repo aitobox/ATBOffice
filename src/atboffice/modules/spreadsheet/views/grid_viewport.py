@@ -985,12 +985,12 @@ class GridViewport(
 
     @staticmethod
     def _normalize_unwrapped_text(text: str, wrap_text: bool) -> str:
-        """Replace line breaks with spaces when wrap_text is disabled (Excel behavior)."""
+        """Drop line breaks when wrap_text is disabled: Excel shows "Hello\nWorld" as HelloWorld."""
         if wrap_text:
             return text
         if "\n" not in text and "\r" not in text:
             return text
-        return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+        return text.replace("\r", "").replace("\n", "")
 
     @staticmethod
     def _normalize_merge(m: Any) -> tuple[int, int, int, int]:
