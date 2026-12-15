@@ -39,6 +39,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_stock,
     draw_surface,
 )
+from atboffice.modules.presentation.chart.renderers.scatter_bubble import xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
     depth_grid_segments,
     depth_offset,
@@ -531,23 +532,80 @@ class ChartPainter:
         chart: ChartData,
         area: QRectF,
     ) -> QRectF:
-        """Draw Cartesian grid and numeric labels for X and Y axes."""
+        """Draw the gridlines, tick labels and axis lines of a scatter or bubble chart.
+
+        Both axes are value axes: X labels run along the bottom and Y labels down the
+        left, with horizontal gridlines at the Y ticks when the chart shows them.
+        """
         font = chart_font()
         font.setPointSizeF(max(7.0, chart.fsz * 0.85))
         painter.setFont(font)
         fm = QFontMetricsF(font)
+        c_ax = chart.ax.get("c") or {}
+        v_ax = chart.ax.get("v") or {}
+        hide_x = bool(c_ax.get("delete"))
+        hide_y = bool(v_ax.get("delete"))
+        dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+        x_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#333333")
+        y_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#555555")
+        grid_spec = v_ax.get("grid")
+        if grid_spec:
+            grid_col = resolve_color(grid_spec, "#E5E5E5")
+        elif dark_bg:
+            grid_col = QColor(255, 255, 255, 38)
+        else:
+            grid_col = QColor("#E5E5E5")
+        axis_line_col = resolve_color(
+            c_ax.get("line") or v_ax.get("line"),
+            "#6E6E6E" if dark_bg else "#868686",
+        )
 
-        left_margin = 32.0
-        bottom_margin = fm.height() + 8.0
-
+        bottom_margin = 0.0 if hide_x else fm.height() + 8.0
+        scales = xy_scales(chart, QRectF(area.left(), area.top(), area.width(), area.height()))
+        y_labels = [] if scales is None or hide_y else [format_val(t) for t in scales[1]["ticks"]]
+        left_margin = 8.0 if hide_y else max([fm.horizontalAdvance(t) for t in y_labels] + [24.0])
+        left_margin += 0.0 if hide_y else 6.0
         plot_rect = QRectF(
             area.left() + left_margin,
             area.top(),
-            area.width() - left_margin,
-            area.height() - bottom_margin,
+            max(1.0, area.width() - left_margin - fm.horizontalAdvance("0") * 0.5),
+            max(1.0, area.height() - bottom_margin),
         )
+        if chart.plot_bg:
+            painter.fillRect(plot_rect, _fill_brush_for_spec(chart.plot_bg, plot_rect))
 
-        painter.setPen(QPen(QColor("#868686"), 1.0))
+        scales = xy_scales(chart, plot_rect)
+        if scales is not None:
+            sc_x, sc_y = scales
+            min_x, max_x = sc_x["min"], sc_x["max"]
+            min_y, max_y = sc_y["min"], sc_y["max"]
+            span_x = max_x - min_x if max_x != min_x else 1.0
+            span_y = max_y - min_y if max_y != min_y else 1.0
+            for tick in sc_y["ticks"]:
+                y = plot_rect.bottom() - (tick - min_y) / span_y * plot_rect.height()
+                if chart.grid_y:
+                    painter.setPen(QPen(grid_col, 0.75))
+                    painter.drawLine(QPointF(plot_rect.left(), y), QPointF(plot_rect.right(), y))
+                if not hide_y:
+                    painter.setPen(QPen(y_lbl_col))
+                    painter.drawText(
+                        QRectF(area.left(), y - fm.height() / 2.0, left_margin - 4, fm.height()),
+                        int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
+                        format_val(tick),
+                    )
+            if not hide_x:
+                painter.setPen(QPen(x_lbl_col))
+                for tick in sc_x["ticks"]:
+                    x = plot_rect.left() + (tick - min_x) / span_x * plot_rect.width()
+                    text = format_val(tick)
+                    w = max(fm.horizontalAdvance(text) + 4.0, 24.0)
+                    painter.drawText(
+                        QRectF(x - w / 2.0, plot_rect.bottom() + 3, w, bottom_margin),
+                        int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                        text,
+                    )
+
+        painter.setPen(QPen(axis_line_col, 1.0))
         painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
         painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
         return plot_rect

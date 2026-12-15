@@ -73,6 +73,7 @@ from atboffice.modules.presentation.models.presentation import (
 )
 from atboffice.modules.presentation.models.shape import (
     Fill,
+    Shape,
 )
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
@@ -637,6 +638,13 @@ class PptxReader(
                             )
                         )
 
+            # ActiveX controls (<p:controls>) sit beside the shape tree. Show the
+            # preview picture PowerPoint stores for each one; the control itself is
+            # not modelled, so a save keeps that picture in its place.
+            slide.shapes.extend(
+                self._parse_controls(_get_child(c_sld, "controls"), slide_path, rel_map)
+            )
+
         # 1.0 Theme typefaces (+mj-lt / +mn-lt) still on runs become the master's fonts
         m_fonts = layout_info.master if layout_info else None
         _resolve_theme_typefaces(
@@ -680,6 +688,42 @@ class PptxReader(
             slide.hf = slide_hf
 
         return slide
+
+    def _parse_controls(
+        self, controls: ET.Element | None, part_path: str, rel_map: dict[str, Any]
+    ) -> list[Shape]:
+        """Return the preview pictures of the ActiveX controls in ``<p:controls>``."""
+        if controls is None:
+            return []
+        found: list[ET.Element] = []
+        for child in controls:
+            if mce.is_alternate_content(child):
+                branch = mce.select_branch(child)
+                if branch is not None:
+                    found.extend(c for c in branch if _local_tag(c.tag) == "control")
+            elif _local_tag(child.tag) == "control":
+                found.append(child)
+        shapes: list[Shape] = []
+        for idx, ctrl in enumerate(found):
+            pic = _get_child(ctrl, "pic")
+            if pic is None:
+                continue
+            try:
+                shape = self._parse_shape(pic, part_path, rel_map)
+            except Exception as exc:
+                self._warnings.append(
+                    LoadWarning(
+                        scope="shape", location=f"{part_path}#control{idx}", message=str(exc)
+                    )
+                )
+                continue
+            if shape is None:
+                continue
+            name = _get_attr(ctrl, "name")
+            if name:
+                shape.name = name
+            shapes.append(shape)
+        return shapes
 
     @staticmethod
     def _parse_atb_hf(root: ET.Element) -> Any | None:
