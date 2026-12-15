@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -486,3 +487,36 @@ def test_single_column_slide_text_ignores_a_two_column_layout() -> None:
     again = read_pptx(buf.getvalue())
     body2 = next(s.text for s in again.slides[0].shapes if s.text and s.text.plain_text.strip())
     assert body2.cols == 1
+
+
+# -- #655 P-14: table rows keep the height of their text ---------------------------------
+
+
+def test_empty_table_row_is_as_tall_as_its_end_of_paragraph_font() -> None:
+    from atboffice.modules.presentation.io.pptx_shape_parser import _grow_rows_to_fit_text
+    from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
+
+    def cell(paragraph: Paragraph) -> dict:
+        return {"tx": TextBody(paragraphs=[paragraph])}
+
+    rows = [
+        {"h": 10.0, "cells": [cell(Paragraph(runs=[TextRun(text="Name", size=18.0)]))]},
+        # tdf144092: the empty row's only size is on its endParaRPr (40 pt)
+        {"h": 10.0, "cells": [cell(Paragraph(runs=[], end_props={"sz": 40.0}))]},
+        {"h": 80.0, "cells": [cell(Paragraph(runs=[TextRun(text="Tall", size=12.0)]))]},
+    ]
+    _grow_rows_to_fit_text(rows, {0: {"sz": 18.0}}, {})
+    assert rows[0]["h"] == pytest.approx(18 * 1.2 + 7.2)
+    assert rows[1]["h"] == pytest.approx(40 * 1.2 + 7.2)
+    assert rows[2]["h"] == 80.0  # a row stored taller than its text keeps its height
+
+
+def test_end_of_paragraph_font_size_is_read() -> None:
+    from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
+
+    p_elem = ET.fromstring(
+        b'<a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        b'<a:endParaRPr lang="en-US" sz="4000"/></a:p>'
+    )
+    para = PptxTextParserMixin._parse_paragraph(PptxTextParserMixin(), p_elem)
+    assert para.end_props == {"sz": 40.0}

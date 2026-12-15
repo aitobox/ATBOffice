@@ -1273,6 +1273,12 @@ class PptxShapeParserMixin:
                     "bd": bd,
                     "own": own,
                 }
+                # Top and bottom cell margins (default 0.05 inch), for the row's height.
+                mar_tb = sum(
+                    emu_to_pt(_get_attr(tc_pr, attr), default=3.6) for attr in ("marT", "marB")
+                )
+                if abs(mar_tb - 7.2) > 0.01:
+                    cell["mar_tb"] = mar_tb
                 for key, attr in (("gs", "gridSpan"), ("rs", "rowSpan")):
                     span = safe_int(_get_attr(tc_elem, attr, "1"), 1)
                     if span > 1:
@@ -1331,6 +1337,7 @@ class PptxShapeParserMixin:
                             r.font = font
                         if r.color is None and clr:
                             r.color = clr
+        _grow_rows_to_fit_text(tbl_dict["rows"], default_style, other_style)
 
     def _parse_group_element(
         self,
@@ -2069,3 +2076,35 @@ def _apply_text_fill(sp: ET.Element, color: ET.Element | None) -> None:
     for old in list(font_ref):
         font_ref.remove(old)
     font_ref.append(copy.deepcopy(color))
+
+
+def _grow_rows_to_fit_text(
+    rows: list[dict[str, Any]],
+    default_style: dict[int, dict[str, Any]],
+    other_style: dict[int, dict[str, Any]],
+) -> None:
+    """Raise each table row to the height its text needs, as PowerPoint does on open.
+
+    A row's ``h`` is a minimum: an empty cell still holds one line of its end-of-paragraph
+    font size, so a row stored shorter than that is drawn taller. Wrapping is not
+    measured here, so this only ever under-estimates.
+    """
+    for row in rows:
+        needed = 0.0
+        for cell in row.get("cells", []):
+            if cell.get("hm") or cell.get("vm") or int(cell.get("rs") or 1) > 1:
+                continue
+            tx = cell.get("tx")
+            if not isinstance(tx, TextBody):
+                continue
+            text_h = 0.0
+            for p in tx.paragraphs or []:
+                style = other_style.get(p.level) or default_style.get(p.level) or {}
+                sizes = [float(r.size) for r in p.runs if r.size and r.text]
+                size = (
+                    max(sizes) if sizes else float(p.end_props.get("sz") or style.get("sz", 18.0))
+                )
+                text_h += size * 1.2
+            needed = max(needed, text_h + float(cell.get("mar_tb", 7.2)))
+        if needed > float(row.get("h", 0.0)) + 0.01:
+            row["h"] = round(needed, 2)

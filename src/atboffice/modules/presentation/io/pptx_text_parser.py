@@ -1042,10 +1042,19 @@ class PptxTextParserMixin:
         if bullet and bullet.type != "none":
             props["bu"] = bullet.to_dict()
 
+        end_props: dict[str, Any] = {}
+        end_sz = _get_attr(_get_child(p_elem, "endParaRPr"), "sz")
+        if end_sz:
+            try:
+                end_props["sz"] = round(float(end_sz) / 100.0, 1)
+            except ValueError:
+                logger.debug("Ignoring malformed end-of-paragraph font size", exc_info=True)
+
         return Paragraph(
             level=level,
             props=props,
             runs=runs,
+            end_props=end_props,
         )
 
     def _parse_math_zone(
