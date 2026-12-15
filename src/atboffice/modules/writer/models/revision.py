@@ -624,25 +624,36 @@ def comment_at(doc: Document, para: Paragraph, offset: int) -> str | None:
     return None
 
 
+def comment_order(doc: Document) -> dict[str, int]:
+    """Map each comment id to its 1-based number in main-story reading order.
+
+    Counts comments anchored anywhere in the main story, table cells included, by
+    their first range mark or reference.
+    """
+    if doc._idx_dirty or not doc._idx:
+        reindex(doc)
+    order: dict[str, int] = {}
+    for p in doc.main.paras:
+        for it in p.runs:
+            c_id = getattr(it, "comment_id", None)
+            if c_id is None:
+                continue
+            key = str(c_id)
+            if key in doc.comments and key not in order:
+                order[key] = len(order) + 1
+    return order
+
+
 def comment_number(doc: Document, comment_id: str) -> int:
     """Return 1-based sequential number of comment in document reading order."""
     str_id = str(comment_id)
-    found_ids: list[str] = []
-    for p in doc.main.paras:
-        for it in p.runs:
-            if (
-                isinstance(it, CommentRangeStart)
-                and str(it.comment_id) in doc.comments
-                and str(it.comment_id) not in found_ids
-            ):
-                found_ids.append(str(it.comment_id))
+    num = comment_order(doc).get(str_id)
+    if num is not None:
+        return num
     try:
-        return found_ids.index(str_id) + 1
+        return int(str_id) + 1
     except ValueError:
-        try:
-            return int(str_id) + 1
-        except ValueError:
-            return 1
+        return 1
 
 
 # ---------------------------------------------------------------------------

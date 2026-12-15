@@ -4017,9 +4017,18 @@ class DocxReader:
                     c_tag = l_cache.get(ctag)
                     if c_tag is None:
                         c_tag = _local_tag_str(ctag)
-                    if c_tag == "imagedata":
+                    if c_tag == "imagedata" or (child is shape and tag == "image"):
                         im_attrs = _local_attrs(child)
-                        r_id = im_attrs.get("id") or im_attrs.get("href")
+                        # r:id is usual; files converted from older Word formats carry
+                        # the relationship in o:relid (or r:pict) instead.
+                        r_id = next(
+                            (
+                                im_attrs[k]
+                                for k in ("id", "relid", "pict", "href")
+                                if im_attrs.get(k) in rels
+                            ),
+                            None,
+                        )
                         if r_id and r_id in rels:
                             rel = rels[r_id]
                             t = rel.target.lstrip("/")

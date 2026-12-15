@@ -580,13 +580,16 @@ class EMFParser:
                     ih = struct.unpack_from("<I", data, d)[0]
                     objs.pop(ih, None)
                 elif rec_type in (EMR_EXTTEXTOUTW, EMR_EXTTEXTOUTA):
+                    # EmrText: Reference (8), Chars, offString, Options, Rectangle (16),
+                    # offDx -- so offDx sits 36 bytes in, after the clip rectangle.
                     em = d + 28
-                    tx, ty, cnt, off_str, off_dx = (
+                    tx, ty, cnt, off_str, opts, off_dx = (
                         struct.unpack_from("<i", data, em)[0],
                         struct.unpack_from("<i", data, em + 4)[0],
                         struct.unpack_from("<I", data, em + 8)[0],
                         struct.unpack_from("<I", data, em + 12)[0],
-                        struct.unpack_from("<I", data, em + 32)[0],
+                        struct.unpack_from("<I", data, em + 16)[0],
+                        struct.unpack_from("<I", data, em + 36)[0],
                     )
                     if rec_type == EMR_EXTTEXTOUTW:
                         txt_chars = []
@@ -601,9 +604,11 @@ class EMFParser:
                         )
 
                     dxs = []
-                    if off_dx > 0 and p + off_dx + cnt * 4 <= p + rec_size:
+                    # ETO_PDY: the array holds an x and a y advance for each character.
+                    step = 8 if opts & 0x2000 else 4
+                    if off_dx > 0 and off_dx + cnt * step <= rec_size:
                         for i in range(cnt):
-                            dxs.append(struct.unpack_from("<i", data, p + off_dx + i * 4)[0])
+                            dxs.append(struct.unpack_from("<i", data, p + off_dx + i * step)[0])
                     player.draw_text(tx, ty, txt, dxs=dxs if len(dxs) == cnt else None)
                 elif rec_type == EMR_STRETCHDIBITS:
                     (

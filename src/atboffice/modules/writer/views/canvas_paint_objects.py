@@ -32,13 +32,14 @@ from atboffice.modules.writer.layout.pagination import (
 from atboffice.modules.writer.layout.portions import (
     PortionType,
 )
-from atboffice.modules.writer.layout.table_layout import TableLayout
+from atboffice.modules.writer.layout.table_layout import TableLayout, iter_table_paragraphs
 from atboffice.modules.writer.layout.wrap import FloatBox
 from atboffice.modules.writer.models.document import (
     Paragraph,
     info,
 )
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
+from atboffice.modules.writer.models.revision import comment_order as revision_comment_order
 from atboffice.modules.writer.views import picture_effects
 from atboffice.modules.writer.views.canvas_common import (
     COLOR_SHADOW_DARK,
@@ -504,6 +505,24 @@ class CanvasObjectPaintMixin:
         idx = sum(ord(ch) for ch in key) % len(palette)
         return QColor(palette[idx])
 
+    def _page_paragraph_tops(self, page: Page) -> list[tuple[Paragraph, float]]:
+        """Each body paragraph on ``page``, table cells included, with its first line's top (pt)."""
+        out: list[tuple[Paragraph, float]] = []
+        for reg in page.regions:
+            for col in reg.columns:
+                for frag in col.fragments:
+                    frag_top = page.body_top + col.top + frag.top
+                    if frag.paragraph is not None:
+                        first = frag.lines[0].top if frag.lines else 0.0
+                        out.append((frag.paragraph, frag_top + first))
+                    elif frag.table_layout is not None:
+                        tl = frag.table_layout
+                        x0 = page.body_left + col.left + tl.x
+                        for para, playout, p_top, _x in iter_table_paragraphs(tl, x0, frag_top):
+                            first = playout.lines[0].top if playout.lines else 0.0
+                            out.append((para, p_top + first))
+        return out
+
     def _paint_comments(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Render comment range highlights, margin connector lines, and callout balloons."""
         if not getattr(self, "doc", None) or not getattr(self.doc, "comments", None):
@@ -515,44 +534,26 @@ class CanvasObjectPaintMixin:
 
         placed_balloons: list[tuple[str, float]] = []
         placed_set: set[str] = set()
-        for reg in page.regions:
-            for col in reg.columns:
-                for frag in col.fragments:
-                    if frag.paragraph is None:
-                        continue
-                    runs = getattr(frag.paragraph, "runs", [])
-                    frag_top = page.body_top + col.top + frag.top
-                    for item in runs:
-                        c_id = getattr(item, "comment_id", None)
-                        if c_id is not None and str(c_id) in comments_dict:
-                            cid_str = str(c_id)
-                            if cid_str not in placed_set:
-                                anchor_y = frag_top + (frag.lines[0].top if frag.lines else 0.0)
-                                placed_balloons.append((cid_str, anchor_y))
-                                placed_set.add(cid_str)
-                                for k, st in comments_dict.items():
-                                    if (
-                                        getattr(st, "parent_id", "") == cid_str
-                                        and k not in placed_set
-                                    ):
-                                        placed_balloons.append((k, anchor_y))
-                                        placed_set.add(k)
+        for para, anchor_y in self._page_paragraph_tops(page):
+            for item in getattr(para, "runs", []):
+                c_id = getattr(item, "comment_id", None)
+                if c_id is None or str(c_id) not in comments_dict:
+                    continue
+                cid_str = str(c_id)
+                if cid_str in placed_set:
+                    continue
+                placed_balloons.append((cid_str, anchor_y))
+                placed_set.add(cid_str)
+                for k, st in comments_dict.items():
+                    if getattr(st, "parent_id", "") == cid_str and k not in placed_set:
+                        placed_balloons.append((k, anchor_y))
+                        placed_set.add(k)
 
         if not placed_balloons:
             return
 
-        # Compute 1-based document comment order matching RV.commentNumber
-        comment_order: dict[str, int] = {}
-        order_idx = 1
-        for b in getattr(self.doc.main, "blocks", []):
-            if hasattr(b, "runs"):
-                for item in b.runs:
-                    c_id = getattr(item, "comment_id", None)
-                    if c_id is not None:
-                        cid_s = str(c_id)
-                        if cid_s in comments_dict and cid_s not in comment_order:
-                            comment_order[cid_s] = order_idx
-                            order_idx += 1
+        # 1-based document comment order, as Review numbers them (table cells included).
+        comment_order = revision_comment_order(self.doc)
 
         painter.save()
         # Word 2010 markup area: compact balloons sized to their text, each next to its

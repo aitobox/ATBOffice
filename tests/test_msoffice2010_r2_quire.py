@@ -1,0 +1,219 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Quire differences against Word 2010, round 2 (Epic #644).
+
+Issue #647: comment balloons in table cells, legacy VML pictures and OLE icon captions.
+"""
+
+from __future__ import annotations
+
+import io
+import struct
+import zipfile
+
+from PySide6.QtCore import QBuffer, QIODevice, QRectF
+from PySide6.QtGui import QColor, QImage, QPainter
+
+from atboffice.modules.writer.io.docx_reader import read_docx
+from atboffice.modules.writer.models.drawing import PictureItem
+from atboffice.modules.writer.models.revision import comment_number, comment_order
+from atboffice.modules.writer.views import canvas_paint_objects
+from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+REL_BASE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def _docx(body: str, comments: str = "", extra_rels: str = "", media: dict | None = None) -> bytes:
+    ns = (
+        f'xmlns:w="{W}" xmlns:r="{R}" xmlns:v="urn:schemas-microsoft-com:vml" '
+        'xmlns:o="urn:schemas-microsoft-com:office:office"'
+    )
+    rels = extra_rels
+    overrides = ""
+    if comments:
+        rels += f'<Relationship Id="rIdC" Type="{REL_BASE}/comments" Target="comments.xml"/>'
+        overrides += (
+            '<Override PartName="/word/comments.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>'
+        )
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/'
+            'vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Default Extension="png" ContentType="image/png"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            f"{overrides}</Types>",
+        )
+        z.writestr(
+            "_rels/.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f'<Relationship Id="rId1" Type="{REL_BASE}/officeDocument" '
+            'Target="word/document.xml"/></Relationships>',
+        )
+        z.writestr(
+            "word/_rels/document.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f"{rels}</Relationships>",
+        )
+        z.writestr("word/document.xml", f"<w:document {ns}><w:body>{body}</w:body></w:document>")
+        if comments:
+            z.writestr("word/comments.xml", f"<w:comments {ns}>{comments}</w:comments>")
+        for name, data in (media or {}).items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def _commented(cid: int, text: str) -> str:
+    return (
+        f'<w:p><w:commentRangeStart w:id="{cid}"/><w:r><w:t>{text}</w:t></w:r>'
+        f'<w:commentRangeEnd w:id="{cid}"/>'
+        f'<w:r><w:commentReference w:id="{cid}"/></w:r></w:p>'
+    )
+
+
+def _comment(cid: int, body: str) -> str:
+    return (
+        f'<w:comment w:id="{cid}" w:author="Ann Author" w:initials="AA">'
+        f"<w:p><w:r><w:t>{body}</w:t></w:r></w:p></w:comment>"
+    )
+
+
+def _table_comments_doc():
+    cells = "".join(
+        '<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>'
+        f"{_commented(i, f'cell {i}')}</w:tc>"
+        for i in range(3)
+    )
+    body = (
+        '<w:tbl><w:tblPr><w:tblW w:w="12000" w:type="dxa"/></w:tblPr>'
+        '<w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/>'
+        f"</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>"
+        f"{_commented(3, 'after the table')}"
+    )
+    comments = "".join(_comment(i, f"note {i}") for i in range(4))
+    return read_docx(io.BytesIO(_docx(body, comments)))
+
+
+# -- #647 W-04: comments anchored in table cells ----------------------------------------
+
+
+def test_comments_in_table_cells_are_numbered_in_reading_order(qapp) -> None:
+    doc = _table_comments_doc()
+    assert comment_order(doc) == {"0": 1, "1": 2, "2": 3, "3": 4}
+    assert comment_number(doc, "2") == 3
+
+
+def test_comments_in_table_cells_get_margin_balloons(qapp, monkeypatch) -> None:
+    doc = _table_comments_doc()
+    canvas = WriterCanvasView(doc=doc)
+    page = canvas.pagination.pages[0]
+    anchors: list[float] = []
+    real = canvas_paint_objects.stack_balloons
+
+    def spy(tops, heights, top, bottom, gap):
+        anchors.extend(tops)
+        return real(tops, heights, top, bottom, gap)
+
+    monkeypatch.setattr(canvas_paint_objects, "stack_balloons", spy)
+    img = QImage(int(page.width) + 400, int(page.height) + 1, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    painter = QPainter(img)
+    try:
+        canvas._paint_comments(painter, QRectF(0, 0, page.width, page.height), page)
+    finally:
+        painter.end()
+    # Three balloons for the cells and one for the paragraph after the table.
+    assert len(anchors) == 4
+    # The cell comments share the table's first line; the last one sits lower.
+    assert anchors[0] == anchors[1] == anchors[2] < anchors[3]
+
+
+# -- #647 W-09: legacy VML pictures ----------------------------------------------------
+
+
+def _png() -> bytes:
+    img = QImage(6, 6, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#2060C0"))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(buf.data())
+
+
+def test_vml_picture_with_office_relid_finds_its_image(qapp) -> None:
+    body = (
+        '<w:p><w:r><w:pict><v:shape id="_x0000_i1025" type="#_x0000_t75" '
+        'style="width:60pt;height:40pt"><v:imagedata o:relid="rIdImg" o:title="clip"/>'
+        "</v:shape></w:pict></w:r></w:p>"
+    )
+    rel = f'<Relationship Id="rIdImg" Type="{REL_BASE}/image" Target="media/clip.png"/>'
+    doc = read_docx(io.BytesIO(_docx(body, extra_rels=rel, media={"word/media/clip.png": _png()})))
+    pics = [
+        it for b in doc.main.blocks for it in getattr(b, "runs", []) if isinstance(it, PictureItem)
+    ]
+    assert len(pics) == 1
+    assert pics[0].image_part == "word/media/clip.png"
+    assert abs(pics[0].width - 60.0) < 0.1
+
+
+# -- #647 W-09: OLE icon captions (EMF text with a clip rectangle) --------------------
+
+
+def _emf(recs: list[tuple[int, bytes]], w: int = 200, h: int = 100) -> bytes:
+    blobs = []
+    for rtype, payload in recs:
+        payload += b"\x00" * ((4 - len(payload) % 4) % 4)
+        blobs.append(struct.pack("<II", rtype, 8 + len(payload)) + payload)
+    eof = struct.pack("<IIIII", 14, 20, 0, 0, 20)
+    n_bytes = 88 + sum(len(b) for b in blobs) + len(eof)
+    hdr = (
+        struct.pack("<II", 1, 88)
+        + struct.pack("<iiii", 0, 0, w, h)
+        + struct.pack("<iiii", 0, 0, w * 10, h * 10)
+        + struct.pack("<IIII", 0x464D4520, 0x00010000, n_bytes, len(blobs) + 2)
+        + struct.pack("<HHIII", 8, 0, 0, 0, 0)
+        + struct.pack("<iiii", 1000, 1000, 100, 100)
+    )
+    return hdr + b"".join(blobs) + eof
+
+
+def test_emf_caption_keeps_every_character_when_it_has_a_clip_rectangle(qapp) -> None:
+    from atboffice.vfs.metafile.player import MetafilePlayer
+
+    text = "attached.pdf"
+    n = len(text)
+    # EmrText: reference, chars, offString, options (ETO_CLIPPED), rectangle, offDx.
+    off_string = 76
+    off_dx = off_string + n * 2
+    emr_text = struct.pack(
+        "<iiIIIiiiiI", 10, 60, n, off_string, 4, 0, 0, 190, 90, off_dx
+    ) + text.encode("utf-16le")
+    dxs = struct.pack(f"<{n}i", *([14] * n))
+    recs = [
+        (
+            82,
+            struct.pack("<IiiiiiBBBBBBBB", 1, -20, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0)
+            + "Arial".encode("utf-16le").ljust(64, b"\x00"),
+        ),
+        (37, struct.pack("<I", 1)),
+        (22, struct.pack("<I", 24)),  # TA_BASELINE
+        (84, struct.pack("<iiiiIff", 0, 0, 200, 100, 1, 1.0, 1.0) + emr_text + dxs),
+    ]
+    img = QImage(200, 100, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    painter = QPainter(img)
+    assert MetafilePlayer().play(_emf(recs), painter, QRectF(0, 0, 200, 100), kind="emf")
+    painter.end()
+    inked = [
+        x for x in range(200) for y in range(30, 75) if QColor(img.pixel(x, y)).lightness() < 128
+    ]
+    # Twelve characters 14 units apart span well past the first one.
+    assert inked and max(inked) - min(inked) > 120
