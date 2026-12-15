@@ -127,6 +127,18 @@ def _cache_items(
     return items
 
 
+def _int_attr(el: ET.Element | None, name: str) -> int | None:
+    """Return an integer attribute, or None when it is missing or not a whole number."""
+    raw = _attr(el, name).strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        logger.debug("Ignoring non-integer slicer attribute %s=%r", name, raw)
+        return None
+
+
 def read_slicers(
     zip_file: zipfile.ZipFile,
     slicer_parts: list[str],
@@ -153,14 +165,12 @@ def read_slicers(
                 continue
             info = SlicerInfo(caption=_attr(sl, "caption") or name)
             info.show_caption = _attr(sl, "showCaption") not in ("0", "false")
-            try:
-                info.row_height = max(8, round(int(_attr(sl, "rowHeight")) / _EMU_PER_PX))
-            except ValueError:
-                pass
-            try:
-                info.columns = max(1, int(_attr(sl, "columnCount")))
-            except ValueError:
-                pass
+            row_height = _int_attr(sl, "rowHeight")
+            if row_height is not None:
+                info.row_height = max(8, round(row_height / _EMU_PER_PX))
+            columns = _int_attr(sl, "columnCount")
+            if columns is not None:
+                info.columns = max(1, columns)
             cache = caches.get(_attr(sl, "cache"))
             if cache is not None:
                 info.items = _cache_items(zip_file, cache, pivot_parts)
