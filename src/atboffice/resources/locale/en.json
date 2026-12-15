@@ -44592,5 +44592,11 @@
       "src/atboffice/modules/common/assistant_scout.py:78",
       "src/atboffice/modules/common/assistant_scout.py:136"
     ]
+  },
+  "This document is password protected. A password is required to open it.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py:624",
+      "src/atboffice/ui/shell/ledger_window.py:731"
+    ]
   }
 }

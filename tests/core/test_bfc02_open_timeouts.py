@@ -328,7 +328,7 @@ def test_offscreen_encrypted_and_corrupt_packages_fail_fast_with_localized_error
         assert any(
             lvl == "warning"
             and title == safe_tr("打开失败")
-            and text == safe_tr("密码不正确，无法打开文档。")
+            and text == safe_tr("此文档受密码保护，需要输入密码才能打开。")
             for lvl, title, text in dialogs
         )
 
@@ -339,7 +339,7 @@ def test_offscreen_encrypted_and_corrupt_packages_fail_fast_with_localized_error
         assert any(
             lvl == "warning"
             and title == safe_tr("打开失败")
-            and text == safe_tr("密码不正确，无法打开文档。")
+            and text == safe_tr("此文档受密码保护，需要输入密码才能打开。")
             for lvl, title, text in dialogs
         )
 
@@ -441,3 +441,18 @@ def test_corpus_protected_and_corrupt_files_reject_fast_with_localized_error(
     assert win is None
     assert elapsed < 5.0
     assert any(title == safe_tr("打开失败") for _, title, _ in dialogs)
+
+
+def test_offscreen_password_message_is_translated_in_every_locale() -> None:
+    """G-01: the offscreen message says a password is needed, in every shipped locale."""
+    import json
+
+    import atboffice.resources as resources
+
+    locale_dir = Path(resources.__file__).parent / "locale"
+    source = json.loads((locale_dir / "source" / "zh-CN_to_en.json").read_text(encoding="utf-8"))
+    english = source["此文档受密码保护，需要输入密码才能打开。"]
+    assert "password" in english.lower() and "incorrect" not in english.lower()
+    for name in ("de", "es", "fr", "ja", "ko", "ru", "zh-CN", "zh-Hant"):
+        table = json.loads((locale_dir / f"{name}.json").read_text(encoding="utf-8"))
+        assert table.get(english), name

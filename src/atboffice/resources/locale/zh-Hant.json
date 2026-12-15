@@ -8044,5 +8044,6 @@
   "打开失败": "開啟失敗",
   "文件“{name}”已存在。\n是否替换现有文件？": "檔案「{name}」已存在。\n是否取代現有檔案？",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "無法儲存檔案「{target}」：權限不足，無法寫入目標目錄或檔案。\n{exc}",
-  "🐶 Scout Assistant": "🐶 Scout 助手"
+  "🐶 Scout Assistant": "🐶 Scout 助手",
+  "This document is password protected. A password is required to open it.": "此文件受密碼保護，需要輸入密碼才能開啟。"
 }
