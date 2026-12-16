@@ -272,6 +272,9 @@ class LecternWindow(BaseOfficeWindow):
         self.btn_view_show.clicked.connect(self.start_slideshow)
 
         sb.addPermanentWidget(self.status_view_group)
+        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        zc.zoom_changed.connect(self.set_zoom)
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
         view = self.presentation_view
         view.presentation_loaded.connect(lambda _p: self._on_slide_changed())
         view.workspace.content_edited.connect(self._on_workspace_content_edited)
@@ -330,6 +333,69 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("alignLeft", self._handle_align_left)
         self.action_registry.set_handler("alignCenter", self._handle_align_center)
         self.action_registry.set_handler("alignRight", self._handle_align_right)
+        self.action_registry.set_handler("clearFormats", self._clear_text_formats)
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "resetSlide",
+                "重置",
+                "将当前幻灯片占位符的位置、大小和格式重置为默认设置",
+                "resetGraphic",
+                self.reset_current_slide,
+                False,
+            ),
+            (
+                "strikethrough",
+                "删除线",
+                "为选定文本添加删除线",
+                "strike",
+                self._toggle_strikethrough,
+                True,
+            ),
+            (
+                "changeCase",
+                "更改大小写",
+                "将选定文本更改为全部大写、全部小写或首字母大写",
+                "changeCase",
+                self._change_text_case,
+                False,
+            ),
+            (
+                "lineSpacing",
+                "行距",
+                "更改文本行与行之间的间距",
+                "lineSpacing",
+                self._change_line_spacing,
+                False,
+            ),
+            (
+                "justify",
+                "两端对齐",
+                "同时将段落文本向左右边距对齐",
+                "justify",
+                self._handle_align_justify,
+                True,
+            ),
+            (
+                "textDirection",
+                "文字方向",
+                "将文字方向切换为横排或竖排",
+                "textDir",
+                self._toggle_text_direction,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
         self.action_registry.set_handler("slideDesign", self.open_slide_design_pane)
         self.action_registry.set_handler("slide_design", self.open_slide_design_pane)
         self.action_registry.set_handler("sorter_slideDesign", self.open_slide_design_pane)
@@ -420,6 +486,84 @@ class LecternWindow(BaseOfficeWindow):
             "view_notes_master", lambda: self.set_view_mode("notes_master")
         )
         self.action_registry.set_handler("closeMaster", lambda: self.set_view_mode("normal"))
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "transitionPreview",
+                "预览",
+                "预览应用于当前幻灯片的切换效果",
+                "preview",
+                self.preview_current_transition,
+                False,
+            ),
+            (
+                "transitionApplyAll",
+                "全部应用",
+                "将当前幻灯片的切换效果设置应用到全部幻灯片",
+                "transition",
+                self.apply_transition_to_all,
+                False,
+            ),
+            (
+                "transitionOnClick",
+                "单击鼠标时",
+                "单击鼠标时换片",
+                "time",
+                self.toggle_transition_on_click,
+                True,
+            ),
+            (
+                "transitionAutoAfter",
+                "设置自动换片时间",
+                "按指定时间间隔自动换片",
+                "time",
+                self.toggle_transition_auto_after,
+                True,
+            ),
+            (
+                "animEffectOptions",
+                "效果选项",
+                "更改当前动画效果的方向或选项",
+                "animation",
+                self.cycle_animation_effect_option,
+                False,
+            ),
+            (
+                "slideOrientation",
+                "幻灯片方向",
+                "在横向与纵向之间切换幻灯片方向",
+                "orientation",
+                self.toggle_slide_orientation,
+                False,
+            ),
+            (
+                "viewReading",
+                "阅读视图",
+                "以阅读视图模式全窗预览幻灯片",
+                "read",
+                lambda: self.set_view_mode("reading"),
+                True,
+            ),
+            (
+                "zoomFit",
+                "适应窗口",
+                "缩放幻灯片使其正好适应当前窗口大小",
+                "autofit",
+                self.fit_to_window,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
 
         # 7. Drawing Tools & AutoShapes
         self.action_registry.set_handler(
@@ -1033,6 +1177,143 @@ class LecternWindow(BaseOfficeWindow):
                     touched = True
         self._finish_text_format(touched)
 
+    def _toggle_strikethrough(self) -> None:
+        """Toggle strikethrough formatting for active selection or table cells."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
+                    cursor = item._text_editor.textCursor()
+                    fmt = cursor.charFormat()
+                    f = fmt.font()
+                    f.setStrikeOut(not f.strikeOut())
+                    fmt.setFont(f)
+                    cursor.mergeCharFormat(fmt)
+                    item._text_editor.setTextCursor(cursor)
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    curr = any(
+                        getattr(r, "strike", False)
+                        for b in bodies
+                        for p in b.paragraphs
+                        for r in p.runs
+                    )
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.strike = not curr
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _change_text_case(self) -> None:
+        """Transform text casing (UPPER, lower, Title, Sentence) on selected shapes."""
+        from PySide6.QtWidgets import QInputDialog
+
+        choices = ["全部大写", "全部小写", "每个单词首字母大写", "句首字母大写"]
+        choice, ok = QInputDialog.getItem(
+            self, safe_tr("更改大小写"), safe_tr("选择大小写模式:"), choices, 0, False
+        )
+        if not ok or not choice:
+            return
+
+        def transform(s: str) -> str:
+            if choice == "全部大写":
+                return s.upper()
+            if choice == "全部小写":
+                return s.lower()
+            if choice == "每个单词首字母大写":
+                return s.title()
+            return s[:1].upper() + s[1:].lower() if s else s
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                if r.text:
+                                    r.text = transform(r.text)
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _clear_text_formats(self) -> None:
+        """Reset direct run formatting on selected text shapes."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.bold = False
+                                r.italic = False
+                                r.underline = False
+                                r.strike = False
+                                r.shadow = False
+                                r.baseline = 0
+                                r.color = None
+                                r.size = None
+                                r.font = None
+                                r.font_ea = None
+                                r.cap = None
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _change_line_spacing(self) -> None:
+        """Apply line spacing multiplier preset to selected text paragraphs."""
+        from PySide6.QtWidgets import QInputDialog
+
+        presets = ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"]
+        choice, ok = QInputDialog.getItem(
+            self, safe_tr("行距"), safe_tr("行距倍数:"), presets, 0, True
+        )
+        if not ok or not choice:
+            return
+        try:
+            factor = max(0.5, min(10.0, float(choice.strip())))
+        except ValueError:
+            return
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            p.props["lnSpc"] = {"pct": round(factor * 100.0, 1)}
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _toggle_text_direction(self) -> None:
+        """Toggle text direction between horizontal and vertical on selected text shapes."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        b.vert = None if b.vert == "vert" else "vert"
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def reset_current_slide(self) -> None:
+        """Reapply the active slide's layout template."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        if slide is None:
+            return
+        self._on_reapply_master_layout(slide.layout or "titleContent")
+
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1)."""
         ws = getattr(self.presentation_view, "workspace", None)
@@ -1217,6 +1498,9 @@ class LecternWindow(BaseOfficeWindow):
             self.set_paragraph_align("right")
             return
         self._align_shapes("R")
+
+    def _handle_align_justify(self) -> None:
+        self.set_paragraph_align("justify")
 
     def show_status_message(self, message: str, timeout: int | None = None) -> None:
         """Show temporary message on the status bar."""
@@ -2415,6 +2699,143 @@ class LecternWindow(BaseOfficeWindow):
     def _on_play_slide_animation(self) -> None:
         self.lectern_commands.play_slide_animation()
 
+    def _active_transition(self) -> Any:
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        return getattr(slide, "transition", None) if slide is not None else None
+
+    def preview_current_transition(self) -> None:
+        """Preview transition effect on the active slide."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and hasattr(ws, "preview_transition"):
+            ws.preview_transition()
+
+    def apply_transition_to_all(self) -> None:
+        """Copy current slide's transition settings to all slides in the presentation."""
+        import copy as _copy
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        if pres is None or slide is None:
+            return
+        for target in pres.slides:
+            if target is not slide:
+                target.transition = _copy.deepcopy(slide.transition)
+        if ws is not None:
+            if hasattr(ws, "_refresh_thumbnails"):
+                ws._refresh_thumbnails()
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+        self.show_status_message(safe_tr("已将切换效果应用于全部幻灯片"))
+
+    def toggle_transition_on_click(self) -> None:
+        """Toggle advance-on-mouse-click for the current slide's transition."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.click = not bool(getattr(tr, "click", True))
+        self.action_registry.set_checked("transitionOnClick", tr.click)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def toggle_transition_auto_after(self) -> None:
+        """Toggle automatic advance timer for the current slide's transition."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.after = None if tr.after is not None else 5.0
+        self.action_registry.set_checked("transitionAutoAfter", tr.after is not None)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def set_transition_duration(self, seconds: float) -> None:
+        """Update transition duration in seconds on the current slide."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.dur = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def _active_animation(self) -> Any:
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        anims = getattr(slide, "animations", None) if slide is not None else None
+        return anims[0] if anims else None
+
+    def cycle_animation_effect_option(self) -> None:
+        """Cycle animation direction option on the active slide's animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        dirs = ("fromBottom", "fromLeft", "fromRight", "fromTop")
+        cur = getattr(anim, "dir", None)
+        nxt = dirs[(dirs.index(cur) + 1) % len(dirs)] if cur in dirs else dirs[0]
+        anim.dir = nxt
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            if hasattr(ws, "animation_pane"):
+                ws.animation_pane.set_slide(ws.current_slide)
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_start(self, start_mode: str) -> None:
+        """Update start trigger ('onClick', 'withPrev', 'afterPrev') on active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.start = start_mode
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_duration(self, seconds: float) -> None:
+        """Update duration in seconds on the active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.dur = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_delay(self, seconds: float) -> None:
+        """Update start delay in seconds on the active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.delay = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def toggle_slide_orientation(self) -> None:
+        """Swap slide width and height between Landscape and Portrait."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        if pres is None:
+            return
+        pres.change_size(pres.h, pres.w, scale_content=True)
+        if ws is not None:
+            if getattr(ws, "scene", None) is not None:
+                ws.scene.set_slide_size(pres.w, pres.h)
+                if ws.current_slide is not None:
+                    ws.scene.load_slide(ws.current_slide)
+            if hasattr(ws, "_refresh_thumbnails"):
+                ws._refresh_thumbnails()
+            ws.fit_to_window()
+        self.set_modified(True)
+
     def open_slide_design_pane(self) -> None:
         self.show_status_message(safe_tr("打开幻灯片设计窗格"))
         if self.task_pane_dock is not None:
@@ -2902,7 +3323,10 @@ class LecternWindow(BaseOfficeWindow):
                 ws.fit_to_window()
 
     def _on_canvas_zoom_changed(self, zoom: float) -> None:
-        """Synchronize zoom combobox when canvas zoom level changes."""
+        """Synchronize zoom combobox and status bar slider when canvas zoom level changes."""
+        sb = getattr(self, "status_bar", None)
+        if sb is not None and getattr(sb, "zoom_control", None) is not None:
+            sb.zoom_control.set_zoom(zoom)
         if getattr(self, "_syncing_toolbars", False):
             return
         if not hasattr(self, "zoom_combo") or not self.zoom_combo:
@@ -2929,6 +3353,31 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and hasattr(ws, "set_zoom"):
             ws.set_zoom(zoom)
+
+    def show_zoom_dialog(self) -> None:
+        """Status bar % button: pick a slide zoom percentage or Fit to Window."""
+        from PySide6.QtWidgets import QInputDialog
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        current_zoom = float(getattr(getattr(ws, "canvas_view", None), "zoom", 1.0) or 1.0)
+        presets = ["200%", "150%", "100%", "75%", "66%", "50%", "33%", safe_tr("适合比例")]
+        current = f"{round(current_zoom * 100)}%"
+        if current not in presets:
+            presets.insert(0, current)
+        text, ok = QInputDialog.getItem(
+            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        )
+        if not ok or not text:
+            return
+        choice = text.strip()
+        if choice in ("适合比例", safe_tr("适合比例")):
+            self.fit_to_window()
+            return
+        clean = choice.replace("%", "").strip()
+        try:
+            self.set_zoom(float(clean) / 100.0)
+        except ValueError:
+            logger.debug("Ignoring invalid zoom input: %r", choice)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -3043,6 +3492,11 @@ class LecternWindow(BaseOfficeWindow):
             return
 
         ws = getattr(self.presentation_view, "workspace", None)
+        tr = self._active_transition()
+        if tr is not None:
+            self.action_registry.set_checked("transitionOnClick", bool(getattr(tr, "click", True)))
+            self.action_registry.set_checked("transitionAutoAfter", tr.after is not None)
+
         if ws is None or not hasattr(ws, "scene") or ws.scene is None:
             return
 
@@ -3091,10 +3545,11 @@ class LecternWindow(BaseOfficeWindow):
             if target_shape is None and shape is not None:
                 target_shape = shape
 
-        # 1. Update text formatting states (bold, italic, underline, shadow, alignment)
+        # 1. Update text formatting states (bold, italic, underline, strike, shadow, alignment)
         is_bold = False
         is_italic = False
         is_underline = False
+        is_strike = False
         is_shadow = False
         align_code = "left"
 
@@ -3106,6 +3561,7 @@ class LecternWindow(BaseOfficeWindow):
             is_bold = fmt.fontWeight() == QFont.Weight.Bold or fmt.font().bold()
             is_italic = fmt.fontItalic()
             is_underline = fmt.fontUnderline()
+            is_strike = fmt.font().strikeOut()
             is_shadow = bool(fmt.property(PROP_TEXT_SHADOW))
             block_fmt = cursor.blockFormat()
             alignment = block_fmt.alignment()
@@ -3129,6 +3585,7 @@ class LecternWindow(BaseOfficeWindow):
                     is_bold = bool(r0.bold)
                     is_italic = bool(r0.italic)
                     is_underline = bool(r0.underline)
+                    is_strike = bool(getattr(r0, "strike", False))
                     is_shadow = bool(getattr(r0, "shadow", False))
                 algn = p0.props.get("algn", "l")
                 if algn in ("ctr", "center"):
@@ -3149,6 +3606,9 @@ class LecternWindow(BaseOfficeWindow):
         act_u = self.action_registry.get_action("underline")
         if act_u:
             act_u.setChecked(is_underline)
+        act_st = self.action_registry.get_action("strikethrough")
+        if act_st:
+            act_st.setChecked(is_strike)
         act_shd = self.action_registry.get_action("shadowText")
         if act_shd:
             act_shd.setChecked(is_shadow)
@@ -3157,6 +3617,7 @@ class LecternWindow(BaseOfficeWindow):
             ("alignLeft", "left"),
             ("alignCenter", "center"),
             ("alignRight", "right"),
+            ("justify", "justify"),
         ]:
             act_al = self.action_registry.get_action(aid)
             if act_al:
@@ -3873,6 +4334,7 @@ class LecternWindow(BaseOfficeWindow):
             ("view_normal", "normal"),
             ("viewSorter", "sorter"),
             ("viewNotesPage", "notes"),
+            ("viewReading", "reading"),
             ("viewMaster", "master"),
             ("view_handout_master", "handout_master"),
             ("view_notes_master", "notes_master"),
@@ -4016,6 +4478,8 @@ class LecternWindow(BaseOfficeWindow):
             self.presentation_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
         for name in ("btn_view_normal", "btn_view_sorter", "btn_view_notes", "btn_view_show"):
             btn = getattr(self, name, None)
             if btn is not None and btn.property("tr_tip"):

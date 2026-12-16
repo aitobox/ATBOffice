@@ -298,16 +298,62 @@ class BaseOfficeWindow(QMainWindow):
         if callable(set_mode):
             set_mode(name, visible)
 
+    def _ensure_ribbon_file_actions(self) -> None:
+        """Ensure Ribbon File menu actions (recent_files, file_exit) exist on ActionRegistry."""
+        reg = getattr(self, "action_registry", None)
+        if reg is None:
+            return
+        from atboffice.core.action_registry import ActionSpec
+        from atboffice.ui.icons import get_office_icon
+
+        if not reg.has_action("recent_files"):
+            reg.register_action(
+                ActionSpec(
+                    id="recent_files",
+                    label="最近使用的文件",
+                    icon=get_office_icon("open"),
+                    tip="打开最近使用的文档",
+                    handler=lambda: None,
+                ),
+                parent=self,
+            )
+        if not reg.has_action("file_exit"):
+            reg.register_action(
+                ActionSpec(
+                    id="file_exit",
+                    label="退出(&x)",
+                    icon=get_office_icon("exit"),
+                    tip="退出应用程序。",
+                    handler=self.close,
+                ),
+                parent=self,
+            )
+
     def _sync_theme_chrome(self, theme_key: str, style_key: str | None = None) -> None:
         """Switch between classic/Paper toolbars and the lazily constructed Ribbon."""
+        import sys
+
+        from PySide6.QtCore import Qt
+
         color, ui_style = resolve_theme_and_style(
             theme_key,
             style_key if style_key is not None else self.current_style,
         )
         self._sync_task_pane_shortcut(ui_style == "ribbon")
+        menu_bar = getattr(self, "menu_bar", None)
         if ui_style != "ribbon":
+            if self._ribbon_bar is not None:
+                self._ribbon_bar.set_search_widget(None)
             if self._ribbon_toolbar_host is not None:
                 self._ribbon_toolbar_host.hide()
+            if menu_bar is not None:
+                if sys.platform != "darwin":
+                    menu_bar.setVisible(True)
+                box = getattr(self, "command_search_box", None)
+                if box is not None:
+                    box.setParent(menu_bar)
+                    menu_bar.setCornerWidget(box, Qt.Corner.TopRightCorner)
+                    box.show()
             if self._classic_toolbar_visibility:
                 toolbars = getattr(self, "toolbars", {})
                 for name, saved in self._classic_toolbar_visibility.items():
@@ -322,6 +368,8 @@ class BaseOfficeWindow(QMainWindow):
         if toolbars is None or reg is None:
             return
 
+        self._ensure_ribbon_file_actions()
+
         if not self._classic_toolbar_visibility:
             self._classic_toolbar_visibility = {
                 name: tb.isVisible() for name, tb in toolbars.items()
@@ -333,7 +381,6 @@ class BaseOfficeWindow(QMainWindow):
             spec = self.build_ribbon_spec()
             if spec is None:
                 return
-            from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QToolBar
 
             from atboffice.ui.components.ribbon_bar import RibbonBar
@@ -361,6 +408,12 @@ class BaseOfficeWindow(QMainWindow):
 
         if self._ribbon_toolbar_host is not None:
             self._ribbon_toolbar_host.show()
+        if sys.platform != "darwin" and menu_bar is not None:
+            box = getattr(self, "command_search_box", None)
+            if box is not None:
+                menu_bar.setCornerWidget(None, Qt.Corner.TopRightCorner)
+                self._ribbon_bar.set_search_widget(box)
+            menu_bar.setVisible(False)
         if self._ribbon_bar is not None:
             self._ribbon_bar.refresh_context()
             self._ribbon_bar.fit_groups()
@@ -1951,3 +2004,14 @@ class BaseOfficeWindow(QMainWindow):
             self.clipboard_pane.retranslate_ui()
         if getattr(self, "_ribbon_bar", None) is not None:
             self._ribbon_bar.retranslate_ui()
+        reg = getattr(self, "action_registry", None)
+        if reg is not None:
+            for aid, src_lbl, src_tip in (
+                ("recent_files", "最近使用的文件", "打开最近使用的文档"),
+                ("file_exit", "退出(&x)", "退出应用程序。"),
+            ):
+                act = reg.get_action(aid)
+                if act is not None:
+                    act.setText(safe_tr(src_lbl))
+                    act.setToolTip(safe_tr(src_tip))
+                    act.setStatusTip(safe_tr(src_tip))

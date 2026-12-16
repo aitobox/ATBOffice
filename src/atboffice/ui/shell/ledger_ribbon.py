@@ -59,6 +59,8 @@ def _ledger_in_list(window: Any) -> bool:
 def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     """Build the Paper 2016 RibbonSpec over ``LedgerWindow``'s live ``ActionRegistry``."""
     icons: dict[str, str] = {
+        "recent_files": "open",
+        "file_exit": "exit",
         "save_as": "save",
         "tools_options": "options",
         "officeClipboard": "clipboard",
@@ -69,6 +71,21 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "clearFormats": "eraser",
         "clearContents": "eraser",
         "clearComments": "comment",
+        "increaseFont": "growFont",
+        "decreaseFont": "shrinkFont",
+        "alignTop": "alignTop",
+        "alignMiddle": "alignMiddle",
+        "alignBottom": "alignBottom",
+        "wrapText": "wrapText",
+        "insertCellsMenu": "insertCells",
+        "deleteCellsMenu": "delete",
+        "fillDown": "arrowStyle",
+        "theme_selector": "themes",
+        "setPrintArea": "print",
+        "removeDuplicates": "deleteTable",
+        "rowHide": "collapse",
+        "rowUnhide": "expand",
+        "chart_legend": "labels",
         "data_pivottable": "pivot",
         "insertPivotChart": "chart",
         "insert_clipart": "clipart",
@@ -103,10 +120,16 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "protectWorkbook": "protect",
         "view_normal": "normalGrid",
         "view_page_break": "pageBreakView",
+        "view_page_layout": "printView",
+        "view_gridlines": "grid",
+        "view_formula_bar": "fx",
+        "view_headers": "headingRows",
         "view_fullscreen": "fullScreen",
         "taskPane": "taskpane",
         "window_zoom": "zoom",
         "sheet_zoom": "zoom",
+        "zoom100": "zoom",
+        "zoomSelection": "autofit",
         "windowSplit": "split",
         "freezePanes": "split",
         "freezeTopRow": "split",
@@ -115,6 +138,17 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "window_bring_all": "arrangeAll",
         "window_minimize": "collapse",
         "chart_type_menu": "chart",
+        "chart_title": "textbox",
+        "chart_axis_titles": "editText",
+        "chart_data_labels": "labels",
+        "chart_data_table": "table",
+        "chart_gridlines": "grid",
+        "formula_cat_financial": "fx",
+        "formula_cat_logical": "fx",
+        "formula_cat_text": "fx",
+        "formula_cat_datetime": "fx",
+        "formula_cat_lookup": "fx",
+        "formula_cat_math": "fx",
         "draw_ungroup": "ungroup",
         "eraseBorder": "eraser",
     }
@@ -123,7 +157,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "font_combo", None),
             window._apply_font_family,
-            126,
+            108,
             "字体",
             parent,
         )
@@ -132,7 +166,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "size_combo", None),
             window._apply_font_size,
-            48,
+            42,
             "字号",
             parent,
         )
@@ -145,6 +179,17 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             "显示比例",
             parent,
         )
+
+    def _number_format_combo(parent: QWidget) -> QWidget:
+        combo = make_mirrored_combo(
+            getattr(window, "num_format_combo", None),
+            window._apply_number_format_label,
+            92,
+            "数字格式",
+            parent,
+        )
+        combo.setObjectName("Ledger_NumberFormatCombo")
+        return combo
 
     def _fill_color_btn(parent: QWidget) -> QWidget:
         return make_ribbon_color_button(
@@ -161,8 +206,34 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             "fill", "#CFE0FB", "填充颜色", window._apply_drawing_fill_color, parent
         )
 
+    def _formula_category_menu(category: str):
+        def _build() -> QMenu:
+            from atboffice.modules.spreadsheet.calc.fn_info import ALL_FUNCTIONS_CATALOG
+
+            menu = QMenu(window)
+            names = sorted(
+                name
+                for name, info in ALL_FUNCTIONS_CATALOG.items()
+                if (getattr(info, "category", None) or "") == category
+            )
+            for fn_name in names:
+                act = menu.addAction(fn_name)
+                info = ALL_FUNCTIONS_CATALOG.get(fn_name)
+                desc = getattr(info, "description", "") if info is not None else ""
+                if desc:
+                    act.setToolTip(desc)
+                act.triggered.connect(
+                    lambda _c=False, n=fn_name: window.open_function_wizard(default_fn=n)
+                )
+            return menu
+
+        return _build
+
     qat = (
+        "new",
+        "open",
         "save",
+        "printPreview",
         RibbonItemSpec(
             cmd="undo",
             size="small",
@@ -180,6 +251,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     file_actions = (
         "new",
         "open",
+        "recent_files",
         "-",
         "save",
         "save_as",
@@ -197,6 +269,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "about",
         "-",
         "close",
+        "file_exit",
     )
 
     tabs = (
@@ -223,6 +296,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             row=(
                                 RibbonItemSpec(widget_factory=_font_combo),
                                 RibbonItemSpec(widget_factory=_size_combo),
+                                "increaseFont",
+                                "decreaseFont",
                             )
                         ),
                         RibbonItemSpec(
@@ -251,19 +326,22 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(
                             row=(
-                                "alignLeft",
-                                "alignCenter",
-                                "alignRight",
+                                "alignTop",
+                                "alignMiddle",
+                                "alignBottom",
+                                "|",
+                                "wrapText",
+                                "decIndent",
+                                "incIndent",
                             )
                         ),
                         RibbonItemSpec(
                             row=(
-                                "decIndent",
-                                "incIndent",
+                                "alignLeft",
+                                "alignCenter",
+                                "alignRight",
                                 "|",
-                                RibbonItemSpec(
-                                    cmd="mergeCenter", size="medium", label="合并及居中"
-                                ),
+                                "mergeCenter",
                             )
                         ),
                     ),
@@ -272,8 +350,17 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="数字",
                     launcher="format_cells",
                     items=(
-                        RibbonItemSpec(row=("currencyStyle", "percentStyle", "commaStyle")),
-                        RibbonItemSpec(row=("incDecimal", "decDecimal")),
+                        RibbonItemSpec(row=(RibbonItemSpec(widget_factory=_number_format_combo),)),
+                        RibbonItemSpec(
+                            row=(
+                                "currencyStyle",
+                                "percentStyle",
+                                "commaStyle",
+                                "|",
+                                "incDecimal",
+                                "decDecimal",
+                            )
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -284,27 +371,50 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     ),
                 ),
                 RibbonGroupSpec(
+                    label="单元格",
+                    items=(
+                        "insertCellsMenu",
+                        "deleteCellsMenu",
+                        RibbonItemSpec(cmd="format_cells", label="格式"),
+                    ),
+                ),
+                RibbonGroupSpec(
                     label="编辑",
                     items=(
                         RibbonItemSpec(
-                            cmd="autoSum",
-                            label="自动求和",
-                            split=True,
-                            menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
+                            row=(
+                                RibbonItemSpec(
+                                    cmd="autoSum",
+                                    size="small",
+                                    label="求和",
+                                    split=True,
+                                    menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
+                                ),
+                                RibbonItemSpec(cmd="fillDown", size="small", label="填充"),
+                            )
                         ),
                         RibbonItemSpec(
-                            label="清除",
-                            icon="eraser",
-                            drop=True,
-                            menu_builder=_menu_actions(
-                                window,
-                                ("clearAll", "clearFormats", "clearContents", "clearComments"),
-                            ),
+                            row=(
+                                RibbonItemSpec(
+                                    label="清除",
+                                    icon="eraser",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=_menu_actions(
+                                        window,
+                                        (
+                                            "clearAll",
+                                            "clearFormats",
+                                            "clearContents",
+                                            "clearComments",
+                                        ),
+                                    ),
+                                ),
+                            )
                         ),
                         RibbonItemSpec(
                             label="排序和筛选",
                             icon="sortAsc",
-                            size="large",
                             drop=True,
                             menu_builder=_menu_actions(
                                 window,
@@ -322,7 +432,6 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(
                             label="查找和选择",
                             icon="find",
-                            size="large",
                             drop=True,
                             menu_builder=_menu_actions(window, ("find", "replace", "selectAll")),
                         ),
@@ -379,10 +488,15 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             label="页面布局",
             groups=(
                 RibbonGroupSpec(
+                    label="主题",
+                    items=(RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),),
+                ),
+                RibbonGroupSpec(
                     label="页面设置",
                     launcher="pageSetup",
                     items=(
                         RibbonItemSpec(cmd="pageSetup", size="large", label="页面设置"),
+                        "setPrintArea",
                         RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
                     ),
                 ),
@@ -410,6 +524,42 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="自动求和",
                             split=True,
                             menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_financial",
+                            label="财务",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Financial"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_logical",
+                            label="逻辑",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Logical"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_text",
+                            label="文本",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Text"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_datetime",
+                            label="日期和时间",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Date & Time"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_lookup",
+                            label="查找与引用",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Lookup & Reference"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_math",
+                            label="数学和三角函数",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Math & Trig"),
                         ),
                     ),
                 ),
@@ -452,6 +602,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="数据工具",
                     items=(
                         RibbonItemSpec(cmd="textToColumns", size="large", label="分列"),
+                        "removeDuplicates",
                         RibbonItemSpec(
                             cmd="validation",
                             split=True,
@@ -517,18 +668,21 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="工作簿视图",
                     items=(
                         RibbonItemSpec(cmd="view_normal", size="large", label="普通"),
+                        RibbonItemSpec(cmd="view_page_layout", size="large", label="页面布局"),
                         RibbonItemSpec(cmd="view_page_break", size="large", label="分页预览"),
                         "view_fullscreen",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="显示",
-                    items=("taskPane",),
+                    items=("view_gridlines", "view_formula_bar", "view_headers", "taskPane"),
                 ),
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
                         RibbonItemSpec(cmd="sheet_zoom", size="large", label="显示比例"),
+                        "zoom100",
+                        "zoomSelection",
                         RibbonItemSpec(widget_factory=_zoom_combo),
                     ),
                 ),
@@ -540,6 +694,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "freezeTopRow",
                         "freezeFirstCol",
                         "unfreezePanes",
+                        "rowHide",
+                        "rowUnhide",
                         "window_bring_all",
                         "window_minimize",
                     ),
@@ -576,6 +732,31 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="数据",
                             items=(
                                 RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
+                                "chart_legend",
+                            ),
+                        ),
+                    ),
+                ),
+                RibbonTabSpec(
+                    tab_id="chartLayout",
+                    label="布局",
+                    groups=(
+                        RibbonGroupSpec(
+                            label="标签",
+                            items=(
+                                RibbonItemSpec(cmd="chart_title", size="large", label="图表标题"),
+                                RibbonItemSpec(
+                                    cmd="chart_axis_titles", size="large", label="坐标轴标题"
+                                ),
+                                "chart_legend",
+                                "chart_data_labels",
+                                "chart_data_table",
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="坐标轴",
+                            items=(
+                                RibbonItemSpec(cmd="chart_gridlines", size="large", label="网格线"),
                             ),
                         ),
                     ),
@@ -669,6 +850,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(
                                     cmd="convertToRange", size="large", label="转换为区域"
                                 ),
+                                "removeDuplicates",
                                 "sortDlg",
                                 "autoFilter",
                             ),

@@ -189,6 +189,89 @@ class LedgerMenus:
             lambda d: d.__setitem__("legend", "r" if d.get("legend", "r") == "none" else "none"),
         )
 
+    def edit_chart_title(self) -> bool:
+        """Chart Tools > Layout > Chart Title: edit the selected chart's title undoably."""
+        from PySide6.QtWidgets import QInputDialog
+
+        chart = self._chart()
+        if chart is None:
+            QMessageBox.information(self.w, safe_tr("图表"), safe_tr("请先选择一个图表。"))
+            return False
+        cur = str((chart.chart_data or {}).get("title") or "")
+        text, ok = QInputDialog.getText(self.w, safe_tr("图表标题"), safe_tr("图表标题:"), text=cur)
+        if not ok:
+            return False
+        new_title = text.strip()
+
+        def mutate(d: dict[str, Any]) -> None:
+            d["title"] = new_title
+            if new_title:
+                chart.name = new_title
+
+        return self._edit_chart("图表标题", mutate)
+
+    def edit_axis_titles(self) -> bool:
+        """Chart Tools > Layout > Axis Titles: set category (X) and value (Y) axis titles."""
+        from PySide6.QtWidgets import QInputDialog
+
+        chart = self._chart()
+        if chart is None:
+            QMessageBox.information(self.w, safe_tr("图表"), safe_tr("请先选择一个图表。"))
+            return False
+        ax = dict((chart.chart_data or {}).get("ax") or {})
+        x_cur = str((ax.get("c") or {}).get("title") or "")
+        y_cur = str((ax.get("v") or {}).get("title") or "")
+        x_txt, ok_x = QInputDialog.getText(
+            self.w, safe_tr("坐标轴标题"), safe_tr("分类(X)轴标题:"), text=x_cur
+        )
+        if not ok_x:
+            return False
+        y_txt, ok_y = QInputDialog.getText(
+            self.w, safe_tr("坐标轴标题"), safe_tr("数值(Y)轴标题:"), text=y_cur
+        )
+        if not ok_y:
+            return False
+
+        def mutate(d: dict[str, Any]) -> None:
+            new_ax = dict(d.get("ax") or {})
+            cx = dict(new_ax.get("c") or {})
+            vx = dict(new_ax.get("v") or {})
+            cx["title"] = x_txt.strip()
+            vx["title"] = y_txt.strip()
+            new_ax["c"] = cx
+            new_ax["v"] = vx
+            d["ax"] = new_ax
+
+        return self._edit_chart("坐标轴标题", mutate)
+
+    def toggle_data_labels(self) -> bool:
+        """Chart Tools > Layout > Data Labels: toggle value data labels undoably."""
+
+        def mutate(d: dict[str, Any]) -> None:
+            new_val = not bool(d.get("labels", False))
+            d["labels"] = new_val
+            if new_val and not d.get("lblKind"):
+                d["lblKind"] = "value"
+
+        return self._edit_chart("数据标签", mutate)
+
+    def toggle_gridlines(self) -> bool:
+        """Chart Tools > Layout > Gridlines: toggle major Y gridlines undoably."""
+
+        def mutate(d: dict[str, Any]) -> None:
+            new_val = not bool(d.get("gridY", True))
+            d["gridY"] = new_val
+            new_ax = dict(d.get("ax") or {})
+            vx = dict(new_ax.get("v") or {})
+            if new_val:
+                vx["grid"] = {"c": "#D9D9D9", "w": 0.75}
+            else:
+                vx.pop("grid", None)
+            new_ax["v"] = vx
+            d["ax"] = new_ax
+
+        return self._edit_chart("网格线", mutate)
+
     def toggle_data_table(self) -> bool:
         return self._edit_chart(
             "数据表", lambda d: d.__setitem__("dataTable", not d.get("dataTable", False))
@@ -217,6 +300,8 @@ class LedgerMenus:
         data = (chart.chart_data or {}) if chart is not None else {}
         source = data.get("source") or {}
         reg.set_checked("chart_legend", chart is not None and data.get("legend", "r") != "none")
+        reg.set_checked("chart_data_labels", chart is not None and bool(data.get("labels", False)))
+        reg.set_checked("chart_gridlines", chart is not None and bool(data.get("gridY", True)))
         reg.set_checked("chart_data_table", bool(data.get("dataTable")))
         reg.set_checked("chart_by_row", source.get("series_in") == "rows")
         reg.set_checked("chart_by_col", bool(source) and source.get("series_in") != "rows")
@@ -293,8 +378,12 @@ def install_ledger_menus(window: LedgerWindow) -> LedgerMenus:
         "sheetTabColor": lm.tab_color,
         "setPrintArea": lm.set_print_area,
         "clearPrintArea": lambda: lm.set_print_area(clear=True),
+        "chart_title": lm.edit_chart_title,
+        "chart_axis_titles": lm.edit_axis_titles,
         "chart_legend": lm.toggle_legend,
+        "chart_data_labels": lm.toggle_data_labels,
         "chart_data_table": lm.toggle_data_table,
+        "chart_gridlines": lm.toggle_gridlines,
         "chart_by_row": lambda: lm.plot_by(True),
         "chart_by_col": lambda: lm.plot_by(False),
         "drawBorder": lambda: window.set_border_pen("draw"),

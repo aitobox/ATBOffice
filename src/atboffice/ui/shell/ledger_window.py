@@ -104,9 +104,26 @@ class LedgerWindow(
         self.fullscreen_bar = CloseFullScreenBar(parent=self)
         self.fullscreen_bar.close_full_screen_requested.connect(self.exit_full_screen)
 
-        # 5.2 Setup AutoCalculate status bar
+        # 5.2 Setup AutoCalculate status bar, view buttons, and zoom slider
         self.status_bar = StatusBar(self)
         self.setStatusBar(self.status_bar)
+        self.status_bar.add_view_buttons(
+            [
+                ("normal", "normalGrid", "普通视图", self.set_normal_view, True),
+                ("page_layout", "printView", "页面布局", self.set_page_layout_view, True),
+                ("page_break", "pageBreakView", "分页预览", self.set_page_break_view, True),
+            ]
+        )
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        zc = self.status_bar.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        if grid is not None:
+            if hasattr(grid, "set_zoom"):
+                zc.zoom_changed.connect(grid.set_zoom)
+            if hasattr(grid, "zoom_changed"):
+                grid.zoom_changed.connect(zc.set_zoom)
+            zc.set_zoom(float(getattr(grid, "zoom", 1.0) or 1.0))
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        self._sync_status_view_buttons(getattr(grid, "view_mode", "normal"))
 
         # 6. Connect spreadsheet selection and mode signals to status bar & dirty hook
         self.spreadsheet_view.selection_changed.connect(self._update_spreadsheet_status)
@@ -154,6 +171,15 @@ class LedgerWindow(
         self.ledger_menus = install_ledger_menus(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
+        for aid, shortcut in (
+            ("data_filter", "Ctrl+Shift+L"),
+            ("insertWorksheet", "Shift+F11"),
+        ):
+            act = self.action_registry.get_action(aid)
+            if act is not None:
+                act.setShortcut(shortcut)
+                self.addAction(act)
+        self._sync_view_option_actions()
         self._setup_ledger_context_pane()
         self.attach_undo_history()
         self.bind_undo_service()
@@ -413,6 +439,205 @@ class LedgerWindow(
             ),
             parent=self,
         )
+
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "increaseFont",
+                "增大字号",
+                "增大选定单元格的字体大小",
+                "growFont",
+                lambda: self.step_font_size(1),
+                False,
+            ),
+            (
+                "decreaseFont",
+                "减小字号",
+                "减小选定单元格的字体大小",
+                "shrinkFont",
+                lambda: self.step_font_size(-1),
+                False,
+            ),
+            (
+                "alignTop",
+                "顶端对齐",
+                "将文本对齐到单元格顶部",
+                "alignTop",
+                lambda: self.set_vertical_alignment("top"),
+                True,
+            ),
+            (
+                "alignMiddle",
+                "垂直居中",
+                "将文本垂直居中于单元格",
+                "alignMiddle",
+                lambda: self.set_vertical_alignment("center"),
+                True,
+            ),
+            (
+                "alignBottom",
+                "底端对齐",
+                "将文本对齐到单元格底部",
+                "alignBottom",
+                lambda: self.set_vertical_alignment("bottom"),
+                True,
+            ),
+            (
+                "wrapText",
+                "自动换行",
+                "将过长文本自动换到下一行显示",
+                "wrapText",
+                self.toggle_wrap_text,
+                True,
+            ),
+            (
+                "deleteCellsMenu",
+                "删除",
+                "删除单元格、行或列",
+                "delete",
+                lambda: self.spreadsheet_view.grid.delete_cells_dialog(),
+                False,
+            ),
+            (
+                "view_page_layout",
+                "页面布局",
+                "切换到页面布局视图",
+                "printView",
+                self.set_page_layout_view,
+                True,
+            ),
+            (
+                "view_gridlines",
+                "网格线",
+                "显示或隐藏单元格网格线",
+                "grid",
+                self.toggle_gridlines,
+                True,
+            ),
+            (
+                "view_formula_bar",
+                "编辑栏",
+                "显示或隐藏编辑栏",
+                "fx",
+                self.toggle_formula_bar,
+                True,
+            ),
+            (
+                "view_headers",
+                "标题",
+                "显示或隐藏行号和列标",
+                "headingRows",
+                self.toggle_headers,
+                True,
+            ),
+            (
+                "zoom100",
+                "100%",
+                "将工作表显示比例重置为 100%",
+                "zoom",
+                lambda: self._apply_zoom("100%"),
+                False,
+            ),
+            (
+                "zoomSelection",
+                "缩放到选定区域",
+                "缩放工作表以使当前选定区域充满整个窗口",
+                "autofit",
+                lambda: self._apply_zoom("选定区域"),
+                False,
+            ),
+            (
+                "chart_title",
+                "图表标题",
+                "编辑所选图表的标题文本",
+                "textbox",
+                lambda: self.ledger_menus.edit_chart_title(),
+                False,
+            ),
+            (
+                "chart_axis_titles",
+                "坐标轴标题",
+                "编辑分类轴和数值轴标题",
+                "editText",
+                lambda: self.ledger_menus.edit_axis_titles(),
+                False,
+            ),
+            (
+                "chart_data_labels",
+                "数据标签",
+                "显示或隐藏图表系列数据标签",
+                "labels",
+                lambda: self.ledger_menus.toggle_data_labels(),
+                True,
+            ),
+            (
+                "chart_gridlines",
+                "网格线",
+                "显示或隐藏图表主要网格线",
+                "grid",
+                lambda: self.ledger_menus.toggle_gridlines(),
+                True,
+            ),
+            (
+                "formula_cat_financial",
+                "财务",
+                "浏览并插入财务函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+            (
+                "formula_cat_logical",
+                "逻辑",
+                "浏览并插入逻辑函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+            (
+                "formula_cat_text",
+                "文本",
+                "浏览并插入文本函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+            (
+                "formula_cat_datetime",
+                "日期和时间",
+                "浏览并插入日期和时间函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+            (
+                "formula_cat_lookup",
+                "查找与引用",
+                "浏览并插入查找与引用函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+            (
+                "formula_cat_math",
+                "数学和三角函数",
+                "浏览并插入数学和三角函数",
+                "fx",
+                self.open_function_wizard,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
 
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
@@ -841,6 +1066,13 @@ class LedgerWindow(
                     size_combo, self._apply_font_size, refocus_cb=self.focus_document
                 )
 
+        from atboffice.ui.shell.ledger_formatting import NUMBER_FORMAT_PRESETS
+
+        self.num_format_combo = QComboBox(self)
+        self.num_format_combo.setObjectName("Ledger_NumberFormatSourceCombo")
+        self.num_format_combo.hide()
+        self.num_format_combo.addItems([safe_tr(label) for label, _ in NUMBER_FORMAT_PRESETS])
+
         # Connect zoom combo on standard toolbar
         std_tb = self.toolbars.get("standard")
         if std_tb:
@@ -1153,12 +1385,42 @@ class LedgerWindow(
         return img
 
     def set_view_mode(self, mode: str, prompt_welcome: bool = False) -> None:
-        """Switch spreadsheet view mode ('normal' or 'page_break')."""
+        """Switch spreadsheet view mode ('normal', 'page_break', or 'page_layout')."""
         if hasattr(self, "spreadsheet_view") and hasattr(self.spreadsheet_view, "grid"):
             self.spreadsheet_view.grid.set_view_mode(mode, prompt_welcome=prompt_welcome)
         if hasattr(self, "action_registry") and self.action_registry:
             self.action_registry.set_checked("view_normal", mode == "normal")
             self.action_registry.set_checked("view_page_break", mode == "page_break")
+            self.action_registry.set_checked("view_page_layout", mode == "page_layout")
+        self._sync_status_view_buttons(mode)
+
+    def _sync_status_view_buttons(self, mode: str) -> None:
+        sb = getattr(self, "status_bar", None)
+        if sb is None:
+            return
+        for key in ("normal", "page_break", "page_layout"):
+            btn = sb.view_buttons.get(key)
+            if btn is not None:
+                btn.setChecked(mode == key)
+
+    def _sync_view_option_actions(self) -> None:
+        """Keep View tab checkable actions synced with active sheet and formula bar state."""
+        reg = getattr(self, "action_registry", None)
+        sv = getattr(self, "spreadsheet_view", None)
+        if reg is None or sv is None:
+            return
+        grid = getattr(sv, "grid", None)
+        if grid is not None:
+            reg.set_checked("view_gridlines", bool(grid.show_grid_lines))
+            reg.set_checked("view_headers", bool(grid.show_headers))
+            mode = getattr(grid, "view_mode", "normal")
+            reg.set_checked("view_normal", mode == "normal")
+            reg.set_checked("view_page_break", mode == "page_break")
+            reg.set_checked("view_page_layout", mode == "page_layout")
+            self._sync_status_view_buttons(mode)
+        fb = getattr(sv, "formula_bar", None)
+        if fb is not None:
+            reg.set_checked("view_formula_bar", not fb.isHidden())
 
     def set_normal_view(self) -> None:
         """Switch to Normal grid view."""
@@ -1167,6 +1429,42 @@ class LedgerWindow(
     def set_page_break_view(self) -> None:
         """Switch to Page Break Preview mode."""
         self.set_view_mode("page_break")
+
+    def set_page_layout_view(self) -> None:
+        """Switch to Page Layout view mode."""
+        self.set_view_mode("page_layout")
+
+    def toggle_gridlines(self) -> None:
+        """Toggle cell gridline visibility for the active worksheet."""
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None:
+            return
+        vs = getattr(grid.model, "view_state", None)
+        if vs is not None:
+            vs.show_grid_lines = not bool(vs.show_grid_lines)
+        grid.viewport().update()
+        self._sync_view_option_actions()
+
+    def toggle_formula_bar(self) -> None:
+        """Toggle formula bar visibility."""
+        fb = getattr(self.spreadsheet_view, "formula_bar", None)
+        if fb is None:
+            return
+        fb.setVisible(fb.isHidden())
+        self._sync_view_option_actions()
+
+    def toggle_headers(self) -> None:
+        """Toggle row and column header visibility for the active worksheet."""
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None:
+            return
+        vs = getattr(grid.model, "view_state", None)
+        if vs is not None:
+            vs.show_headers = not bool(vs.show_headers)
+        if hasattr(grid, "_update_scrollbars"):
+            grid._update_scrollbars()
+        grid.viewport().update()
+        self._sync_view_option_actions()
 
     def toggle_fullscreen(self) -> None:
         """Toggle Full Screen mode."""
@@ -1260,6 +1558,16 @@ class LedgerWindow(
             self.spreadsheet_view.retranslate_ui()
         if hasattr(self, "menu_bar") and self.menu_bar:
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
+        if hasattr(self, "num_format_combo") and self.num_format_combo is not None:
+            from atboffice.ui.shell.ledger_formatting import NUMBER_FORMAT_PRESETS
+
+            self.num_format_combo.blockSignals(True)
+            for idx, (raw_label, _) in enumerate(NUMBER_FORMAT_PRESETS):
+                if idx < self.num_format_combo.count():
+                    self.num_format_combo.setItemText(idx, safe_tr(raw_label))
+            self.num_format_combo.blockSignals(False)
         if hasattr(self, "fullscreen_bar") and self.fullscreen_bar:
             self.fullscreen_bar.retranslate_ui()
         if hasattr(self, "watch_pane") and self.watch_pane:

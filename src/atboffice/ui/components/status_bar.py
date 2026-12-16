@@ -218,6 +218,7 @@ class StatusBar(OfficeStatusBar):
 
     def retranslate_ui(self) -> None:
         """Update localized UI strings."""
+        super().retranslate_ui()
         self.set_circular(self._circular_ref)
         self.set_mode(self._current_mode)
         self.lbl_calc.setToolTip(safe_tr("右键单击选择自动计算函数"))

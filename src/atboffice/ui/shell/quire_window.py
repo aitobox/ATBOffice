@@ -67,6 +67,7 @@ from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
+from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
 from atboffice.ui.shell.quire_toolbars import (
@@ -245,7 +246,7 @@ class QuireWindow(BaseOfficeWindow):
     # -- status bar ------------------------------------------------------------
 
     def _setup_status_bar(self) -> None:
-        """Word 2003 status bar: page, section, position and column of the caret."""
+        """Word 2003/2010 status bar: page, section, words, language, view buttons and zoom."""
         sb = OfficeStatusBar(self)
         self.setStatusBar(sb)
         self.status_bar = sb
@@ -254,16 +255,67 @@ class QuireWindow(BaseOfficeWindow):
         sb.add_field("page_of", min_width=60)
         sb.add_field("at", min_width=80)
         sb.add_field("col", min_width=60)
+        sb.add_field(
+            "words",
+            min_width=70,
+            on_click=self.writer_view.open_word_count_dialog,
+            tooltip="单击查看字数统计",
+        )
+        sb.add_field(
+            "lang",
+            min_width=64,
+            on_click=self.open_language_dialog,
+            tooltip="单击选择语言",
+        )
         # Message area after the fields, as in Word.
         sb.removeWidget(sb.lbl_message)
         sb.addWidget(sb.lbl_message, 1)
         sb.lbl_message.show()
         sb.add_field("trk", "TRK", permanent=True)
+        sb.add_view_buttons(
+            [
+                (
+                    "print",
+                    "printView",
+                    "页面视图",
+                    lambda: self.switch_view_mode(ViewMode.PRINT),
+                    True,
+                ),
+                (
+                    "reading",
+                    "read",
+                    "阅读版式",
+                    lambda: self.switch_view_mode(ViewMode.READING),
+                    True,
+                ),
+                ("web", "webView", "Web 版式", lambda: self.switch_view_mode(ViewMode.WEB), True),
+                (
+                    "outline",
+                    "outlineView",
+                    "大纲视图",
+                    lambda: self.switch_view_mode(ViewMode.OUTLINE),
+                    True,
+                ),
+                (
+                    "normal",
+                    "normalView",
+                    "普通视图",
+                    lambda: self.switch_view_mode(ViewMode.NORMAL),
+                    True,
+                ),
+            ]
+        )
+        canvas = self.writer_view.canvas_view
+        zc = sb.add_zoom_control(min_pct=10, max_pct=500, step_pct=10)
+        zc.zoom_changed.connect(canvas.set_zoom)
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        canvas.zoom_changed.connect(zc.set_zoom)
+        zc.set_zoom(canvas.zoom)
+
         self._status_timer = QTimer(self)
         self._status_timer.setSingleShot(True)
         self._status_timer.setInterval(30)
         self._status_timer.timeout.connect(self.update_status_fields)
-        canvas = self.writer_view.canvas_view
         canvas.caret_moved.connect(lambda *_: self._status_timer.start())
         canvas.controller.document_modified.connect(self._status_timer.start)
         self.update_status_fields()
@@ -284,9 +336,40 @@ class QuireWindow(BaseOfficeWindow):
         sb.set_field("page_of", f"{page_idx + 1}/{max(1, len(pages))}")
         sb.set_field("at", safe_tr("位置 {0} 厘米", f"{point.y() / 72 * 2.54:.1f}"))
         sb.set_field("col", safe_tr("列 {0}", ctl.pos.offset + 1))
+
+        from atboffice.modules.writer.dialogs.word_count_dlg import calculate_document_statistics
+
+        stats = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
+        sb.set_field("words", safe_tr("{0} 字", stats.words))
+
+        run_pr = self._selection_run_props()
+        lang_code = (
+            getattr(run_pr, "lang_ea", None)
+            or getattr(run_pr, "lang", None)
+            or get_i18n_manager().locale
+        )
+        sb.set_field("lang", str(lang_code))
+
         trk = sb.field("trk")
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
+        self._sync_status_view_buttons(self.writer_view.view_mode)
+
+    def _sync_status_view_buttons(self, vm: ViewMode) -> None:
+        sb = getattr(self, "status_bar", None)
+        if sb is None:
+            return
+        mapping = {
+            "print": ViewMode.PRINT,
+            "reading": ViewMode.READING,
+            "web": ViewMode.WEB,
+            "outline": ViewMode.OUTLINE,
+            "normal": ViewMode.NORMAL,
+        }
+        for key, target_vm in mapping.items():
+            btn = sb.view_buttons.get(key)
+            if btn is not None:
+                btn.setChecked(vm == target_vm)
 
     def _document_has_revisions(self) -> bool:
         """Tracked changes exist (cached per layout pass, which every edit replaces)."""
@@ -377,6 +460,85 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("bold", self._toggle_bold)
         self.action_registry.set_handler("italic", self._toggle_italic)
         self.action_registry.set_handler("underline", self._toggle_underline)
+        for aid, label, tip, shortcut, icon, handler, checkable in (
+            (
+                "strikethrough",
+                "删除线",
+                "为选定文字添加删除线",
+                "",
+                "strike",
+                self._toggle_strikethrough,
+                True,
+            ),
+            (
+                "superscript",
+                "上标",
+                "将选定文字设为上标",
+                "Ctrl+Shift+=",
+                "superscript",
+                self._toggle_superscript,
+                True,
+            ),
+            (
+                "insert_blank_page",
+                "空白页",
+                "在文档中插入新的空白页",
+                "",
+                "new",
+                lambda: self._apply_dialog(lambda: doc_actions.insert_blank_page(canvas)),
+                False,
+            ),
+            (
+                "view_gridlines",
+                "网格线",
+                "显示或隐藏文档对齐网格线",
+                "",
+                "grid",
+                self.toggle_gridlines,
+                True,
+            ),
+            ("zoom100", "100%", "将文档显示比例重置为 100%", "", "zoom", self.zoom_reset, False),
+            (
+                "zoomOnePage",
+                "单页",
+                "缩放文档以在窗口中显示整页",
+                "",
+                "onePage",
+                self.zoom_one_page,
+                False,
+            ),
+            (
+                "zoomTwoPages",
+                "双页",
+                "缩放文档以在窗口中同时查看两页",
+                "",
+                "multiPage",
+                self.zoom_two_pages,
+                False,
+            ),
+            (
+                "zoomPageWidth",
+                "页宽",
+                "缩放文档以使页面宽度与窗口匹配",
+                "",
+                "autofit",
+                self.zoom_page_width,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        shortcut=shortcut,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
 
         # Paragraph alignment & indent
         self.action_registry.set_handler(
@@ -552,8 +714,6 @@ class QuireWindow(BaseOfficeWindow):
             "draw_nudge_down", lambda: self.nudge_selected_object(0, 1)
         )
         # The Draw menu adds these lazily; the drawing context pane needs them now.
-        from atboffice.ui.icons import get_office_icon
-
         for aid, label, tip, icon, handler in (
             (
                 "draw_align_left",
@@ -1958,7 +2118,10 @@ class QuireWindow(BaseOfficeWindow):
             self._fitting_zoom = False
 
     def _on_canvas_zoom_changed(self, zoom: float) -> None:
-        """Ctrl+wheel and Zoom In/Out: the zoom combo shows the new zoom."""
+        """Ctrl+wheel and Zoom In/Out: the zoom combo and status slider show the new zoom."""
+        sb = getattr(self, "status_bar", None)
+        if sb is not None and sb.zoom_control is not None:
+            sb.zoom_control.set_zoom(zoom)
         if not self._fitting_zoom:
             self._zoom_fit = None
         combo = getattr(self, "zoom_combo", None)
@@ -2739,6 +2902,14 @@ class QuireWindow(BaseOfficeWindow):
             if act_u:
                 act_u.setChecked(bool(r_pr and r_pr.u and r_pr.u != "none"))
 
+            act_strike = self.action_registry.get_action("strikethrough")
+            if act_strike:
+                act_strike.setChecked(bool(r_pr and r_pr.strike))
+
+            act_sup = self.action_registry.get_action("superscript")
+            if act_sup:
+                act_sup.setChecked(bool(r_pr and r_pr.vert == "superscript"))
+
             # 2. Paragraph alignment
             jc = eff_p.jc or "left"
             for aid, target_jc in [
@@ -2828,6 +2999,7 @@ class QuireWindow(BaseOfficeWindow):
 
             # 8. View modes radio sync
             vm = self.writer_view.view_mode
+            self._sync_status_view_buttons(vm)
             for act_name, target_vm in [
                 ("view_normal", ViewMode.NORMAL),
                 ("view_web", ViewMode.WEB),
@@ -2876,6 +3048,7 @@ class QuireWindow(BaseOfficeWindow):
         settings = canvas.doc.settings
         states: dict[str, bool] = {
             "showMarks": bool(canvas.show_formatting_marks),
+            "view_gridlines": bool(getattr(canvas, "show_gridlines", False)),
             "painter": canvas.format_painter_props is not None,
             "picCrop": bool(getattr(canvas, "crop_mode", False)),
             "hfShowText": bool(settings.get("hideBodyText", False)),
@@ -2927,6 +3100,47 @@ class QuireWindow(BaseOfficeWindow):
         self.writer_view.canvas_view.toggle_character_format("underline")
         self._sync_toolbar_states()
 
+    def _toggle_strikethrough(self) -> None:
+        """Toggle strikethrough formatting on selection."""
+        self.writer_view.canvas_view.toggle_character_format("strike")
+        self._sync_toolbar_states()
+
+    def _toggle_superscript(self) -> None:
+        """Toggle superscript formatting on selection."""
+        self.writer_view.canvas_view.toggle_character_format("superscript")
+        self._sync_toolbar_states()
+
+    def toggle_gridlines(self) -> None:
+        """Toggle document alignment gridlines visibility."""
+        self.writer_view.canvas_view.toggle_gridlines()
+        self._sync_toolbar_states()
+
+    def zoom_one_page(self) -> None:
+        """Fit a whole page inside the document viewport."""
+        self._zoom_fit = "whole_page"
+        self._reapply_zoom_fit()
+
+    def zoom_two_pages(self) -> None:
+        """Zoom out to fit two pages side-by-side vertically in the viewport."""
+        self._zoom_fit = None
+        canvas = self.writer_view.canvas_view
+        pages = getattr(canvas.pagination, "pages", None) or []
+        if pages:
+            vp = canvas.viewport()
+            ratio = canvas.pt_to_px_ratio
+            page = pages[0]
+            two_w = (vp.width() - 64) / max(1.0, page.width * 2.0 * ratio)
+            two_h = (vp.height() - 40) / max(1.0, page.height * ratio)
+            target = max(canvas._min_zoom, min(two_w, two_h, 0.85))
+            canvas.set_zoom(target)
+        else:
+            canvas.set_zoom(0.65)
+
+    def zoom_page_width(self) -> None:
+        """Fit page width inside the document viewport."""
+        self._zoom_fit = "page_width"
+        self._reapply_zoom_fit()
+
     def zoom_in(self) -> None:
         """Zoom in document canvas."""
         self.writer_view.canvas_view.zoom_in()
@@ -2938,6 +3152,36 @@ class QuireWindow(BaseOfficeWindow):
     def zoom_reset(self) -> None:
         """Reset document zoom level to 100%."""
         self.writer_view.canvas_view.set_zoom(1.0)
+
+    def show_zoom_dialog(self) -> None:
+        """Status bar % button: pick a document zoom percentage or page fit."""
+        from PySide6.QtWidgets import QInputDialog
+
+        canvas = self.writer_view.canvas_view
+        presets = ["200%", "150%", "100%", "75%", "50%", safe_tr("页宽"), safe_tr("整页")]
+        current = f"{round(float(canvas.zoom) * 100)}%"
+        if current not in presets:
+            presets.insert(0, current)
+        text, ok = QInputDialog.getItem(
+            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        )
+        if not ok or not text:
+            return
+        choice = text.strip()
+        if choice in ("页宽", safe_tr("页宽")):
+            self._zoom_fit = "page_width"
+            self._reapply_zoom_fit()
+            return
+        if choice in ("整页", safe_tr("整页")):
+            self._zoom_fit = "whole_page"
+            self._reapply_zoom_fit()
+            return
+        self._zoom_fit = None
+        clean = choice.replace("%", "").strip()
+        try:
+            canvas.set_zoom(float(clean) / 100.0)
+        except ValueError:
+            logger.debug("Ignoring invalid zoom input: %r", choice)
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""
@@ -3084,3 +3328,6 @@ class QuireWindow(BaseOfficeWindow):
             self.writer_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
+            self.update_status_fields()

@@ -28,6 +28,7 @@ TOOLBAR_SHORTCUTS: dict[str, str] = {
     "moveUp": "Alt+Shift+Up",
     "moveDown": "Alt+Shift+Down",
     "demoteBody": "Ctrl+Shift+N",
+    "insertComment": "Alt+Ctrl+M",
 }
 
 _RUN_KEEP = ("style", "link", "ins", "del_rev", "chg")

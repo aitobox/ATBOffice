@@ -64,10 +64,37 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
     canvas = window.writer_view.canvas_view
 
     icons: dict[str, str] = {
+        "recent_files": "open",
+        "file_exit": "exit",
         "save_as": "save",
         "tools_options": "options",
         "officeClipboard": "clipboard",
         "format_font": "font",
+        "wsFontLarger": "growFont",
+        "wsFontSmaller": "shrinkFont",
+        "changeCase": "changeCase",
+        "clearFormats": "eraser",
+        "wsSubscript": "subscript",
+        "superscript": "superscript",
+        "strikethrough": "strike",
+        "insert_blank_page": "new",
+        "view_gridlines": "grid",
+        "zoom100": "zoom",
+        "zoomOnePage": "onePage",
+        "zoomTwoPages": "multiPage",
+        "zoomPageWidth": "autofit",
+        "tbl_shade_yellow": "fillColor",
+        "bookmark": "bookmark",
+        "crossReference": "crossRef",
+        "dropCap": "dropCap",
+        "theme_selector": "themes",
+        "hyphenation": "hyphenation",
+        "watermark": "watermark",
+        "footnote": "footnote",
+        "caption": "caption",
+        "indexTables": "toc",
+        "envelopes": "envelope",
+        "insertCells": "insertCells",
         "format_paragraph": "paragraph",
         "format_borders": "tablesBorders",
         "format_tabs": "tabStops",
@@ -182,7 +209,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         )
 
     qat = (
+        "new",
+        "open",
         "save",
+        "printPreview",
         RibbonItemSpec(
             cmd="undo",
             size="small",
@@ -200,6 +230,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
     file_actions = (
         "new",
         "open",
+        "recent_files",
         "-",
         "save",
         "save_as",
@@ -217,6 +248,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "about",
         "-",
         "close",
+        "file_exit",
     )
 
     tabs = (
@@ -243,6 +275,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             row=(
                                 RibbonItemSpec(widget_factory=_font_combo),
                                 RibbonItemSpec(widget_factory=_size_combo),
+                                "wsFontLarger",
+                                "wsFontSmaller",
+                                "changeCase",
+                                "clearFormats",
                             )
                         ),
                         RibbonItemSpec(
@@ -250,6 +286,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "bold",
                                 "italic",
                                 "underline",
+                                "strikethrough",
+                                "wsSubscript",
+                                "superscript",
                                 "|",
                                 RibbonItemSpec(widget_factory=_highlight_btn),
                                 RibbonItemSpec(widget_factory=_font_color_btn),
@@ -280,6 +319,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                         window, "formatting", tooltip_src="行距"
                                     ),
                                 ),
+                                RibbonItemSpec(cmd="tbl_shade_yellow", label="底纹"),
                                 RibbonItemSpec(
                                     cmd="borderBtn",
                                     size="small",
@@ -312,7 +352,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="页",
-                    items=(RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),),
+                    items=(
+                        RibbonItemSpec(cmd="insert_blank_page", size="large", label="空白页"),
+                        RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="表格",
@@ -343,7 +386,11 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="链接",
-                    items=(RibbonItemSpec(cmd="hyperlink", size="large", label="超链接"),),
+                    items=(
+                        RibbonItemSpec(cmd="hyperlink", size="large", label="超链接"),
+                        "bookmark",
+                        "crossReference",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="批注",
@@ -357,6 +404,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="文本",
                     items=(
                         RibbonItemSpec(cmd="textBox", size="large", label="文本框"),
+                        "dropCap",
                         "insertWordArt",
                         "insert_date_time",
                     ),
@@ -375,6 +423,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             label="页面布局",
             groups=(
                 RibbonGroupSpec(
+                    label="主题",
+                    items=(RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),),
+                ),
+                RibbonGroupSpec(
                     label="页面设置",
                     launcher="pageSetup",
                     items=(
@@ -387,6 +439,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             menu_builder=_menu_from(window, "standard", tooltip_src="分栏"),
                         ),
                         "insert_page_break",
+                        "hyphenation",
                         "textDirection",
                     ),
                 ),
@@ -398,7 +451,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="页面背景",
-                    items=(RibbonItemSpec(cmd="format_borders", size="large", label="边框和底纹"),),
+                    items=(
+                        RibbonItemSpec(cmd="watermark", size="large", label="水印"),
+                        RibbonItemSpec(cmd="format_borders", size="large", label="边框和底纹"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="排列",
@@ -410,9 +466,38 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             ),
         ),
         RibbonTabSpec(
+            tab_id="references",
+            label="引用",
+            groups=(
+                RibbonGroupSpec(
+                    label="目录",
+                    items=(
+                        RibbonItemSpec(cmd="indexTables", size="large", label="目录"),
+                        "updateTOC",
+                        "gotoTOC",
+                    ),
+                ),
+                RibbonGroupSpec(
+                    label="脚注",
+                    items=(RibbonItemSpec(cmd="footnote", size="large", label="插入脚注"),),
+                ),
+                RibbonGroupSpec(
+                    label="题注",
+                    items=(
+                        RibbonItemSpec(cmd="caption", size="large", label="插入题注"),
+                        "crossReference",
+                    ),
+                ),
+            ),
+        ),
+        RibbonTabSpec(
             tab_id="mailings",
             label="邮件",
             groups=(
+                RibbonGroupSpec(
+                    label="创建",
+                    items=(RibbonItemSpec(cmd="envelopes", size="large", label="信封和标签"),),
+                ),
                 RibbonGroupSpec(
                     label="开始邮件合并",
                     items=(
@@ -522,12 +607,22 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="显示",
-                    items=("view_ruler", "view_doc_map", "view_thumbnails", "taskPane"),
+                    items=(
+                        "view_ruler",
+                        "view_gridlines",
+                        "view_doc_map",
+                        "view_thumbnails",
+                        "taskPane",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
                         RibbonItemSpec(cmd="window_zoom", size="large", label="显示比例"),
+                        "zoom100",
+                        "zoomOnePage",
+                        "zoomTwoPages",
+                        "zoomPageWidth",
                         RibbonItemSpec(widget_factory=_zoom_combo),
                         "view_fullscreen",
                     ),
@@ -612,6 +707,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "tbl_insert_row_below",
                                 "tbl_insert_col_left",
                                 "tbl_insert_col_right",
+                                "insertCells",
                                 "table_delete",
                             ),
                         ),
@@ -631,6 +727,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=_menu_from(window, "tables", tooltip_src="对齐"),
                                 ),
+                                "draw_align_center",
                                 "textDirection",
                             ),
                         ),

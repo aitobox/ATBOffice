@@ -1652,6 +1652,11 @@ def insert_page_break(canvas: Any) -> None:
     insert_items(canvas, [BreakItem("page")])
 
 
+def insert_blank_page(canvas: Any) -> None:
+    """Insert a blank page at the caret via two consecutive page breaks."""
+    insert_items(canvas, [BreakItem("page"), BreakItem("page")])
+
+
 def select_table(canvas: Any) -> bool:
     """Table → Select → Table: select from the first to the last cell paragraph."""
     ctx = canvas.get_current_table_context()

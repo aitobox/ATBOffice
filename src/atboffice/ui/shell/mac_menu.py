@@ -1109,7 +1109,13 @@ class MacMenuBar(QMenuBar):
                 _src("限制输入范围并设置错误警报提示"),
             ),
             "clearAll": (_src("全部(&A)"), _src("清除选定单元格的内容、格式和批注")),
-            "clearFormats": (_src("格式(&F)"), _src("仅清除选定单元格的格式")),
+            "clearFormats": (
+                _src("格式(&F)"),
+                {
+                    "quire": _src("清除字符格式"),
+                    "lectern": _src("清除字符格式"),
+                }.get(self.app_type, _src("仅清除选定单元格的格式")),
+            ),
             "clearContents": (_src("内容(&C)"), _src("仅清除选定单元格的内容 (Del)")),
             "clearComments": (_src("批注(&M)"), _src("删除选定单元格中的批注")),
             "headerFooter": (
