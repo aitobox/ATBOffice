@@ -59,6 +59,8 @@ def _ledger_in_list(window: Any) -> bool:
 def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     """Build the Paper 2016 RibbonSpec over ``LedgerWindow``'s live ``ActionRegistry``."""
     icons: dict[str, str] = {
+        "recent_files": "open",
+        "file_exit": "exit",
         "save_as": "save",
         "tools_options": "options",
         "officeClipboard": "clipboard",
@@ -162,7 +164,10 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         )
 
     qat = (
+        "new",
+        "open",
         "save",
+        "printPreview",
         RibbonItemSpec(
             cmd="undo",
             size="small",
@@ -180,6 +185,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
     file_actions = (
         "new",
         "open",
+        "recent_files",
         "-",
         "save",
         "save_as",
@@ -197,6 +203,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "about",
         "-",
         "close",
+        "file_exit",
     )
 
     tabs = (

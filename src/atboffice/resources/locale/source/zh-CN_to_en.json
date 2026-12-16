@@ -4253,6 +4253,7 @@
   "打开文档 (Ctrl+O)": "Open Document (Ctrl+O)",
   "打开智能图示窗格": "Open the diagram pane",
   "打开更改前保存的版本": "Open the version saved before the changes",
+  "打开最近使用的文档": "Open a recently used document",
   "打开未保存的版本": "Open the unsaved version",
   "打开本地文件...": "Open local file...",
   "打开权限密码(&O):": "Password to &open:",
@@ -5201,6 +5202,7 @@
   "无效的 {} 表达式。": "Invalid {} expression.",
   "无效的单元格引用错误": "Invalid Cell Reference Error",
   "无效的名称错误": "Invalid Name Error",
+  "无最近文档": "No Recent Documents",
   "无标题": "Untitled",
   "无标题行": "No header row",
   "无标题行(&w)": "No header ro&w",
@@ -6203,6 +6205,7 @@
   "此文档为只读。": "This document is read-only.",
   "此文档使用了 {0} 无法读取的加密方式。": "This document is encrypted in a way {0} cannot read.",
   "此文档包含 .md 文件无法容纳的图片。请保存为“包含图片的 Markdown”(.zip)，其中会包含 .md 文件及其图片？": "This document has pictures that a .md file cannot hold. Save it as Markdown with pictures (.zip), which holds the .md file and its pictures?",
+  "此文档受密码保护，需要输入密码才能打开。": "This document is password protected. A password is required to open it.",
   "此文档将不再标记拼写和语法错误。": "Spelling and grammar are no longer marked in this document.",
   "此文档已受保护，以防止意外编辑。": "This document is protected from unintentional editing.",
   "此文档已受保护：不允许更改（只读）": "This document is protected: no changes (read only)",
@@ -9526,6 +9529,5 @@
   "（降序排序）": "(Sort Descending)",
   "（非空白）": "(NonBlanks)",
   "（默认）": "(default)",
-  "🐶 Scout 助手": "🐶 Scout Assistant",
-  "此文档受密码保护，需要输入密码才能打开。": "This document is password protected. A password is required to open it."
+  "🐶 Scout 助手": "🐶 Scout Assistant"
 }

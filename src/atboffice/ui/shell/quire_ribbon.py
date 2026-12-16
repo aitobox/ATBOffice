@@ -64,6 +64,8 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
     canvas = window.writer_view.canvas_view
 
     icons: dict[str, str] = {
+        "recent_files": "open",
+        "file_exit": "exit",
         "save_as": "save",
         "tools_options": "options",
         "officeClipboard": "clipboard",
@@ -182,7 +184,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         )
 
     qat = (
+        "new",
+        "open",
         "save",
+        "printPreview",
         RibbonItemSpec(
             cmd="undo",
             size="small",
@@ -200,6 +205,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
     file_actions = (
         "new",
         "open",
+        "recent_files",
         "-",
         "save",
         "save_as",
@@ -217,6 +223,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "about",
         "-",
         "close",
+        "file_exit",
     )
 
     tabs = (

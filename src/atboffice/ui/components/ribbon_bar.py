@@ -652,6 +652,7 @@ class RibbonBar(QWidget):
         self._keytip_buf: str = ""
         self._alt_down_alone: bool = False
         self._event_filter_target: QObject | None = None
+        self._search_widget: QWidget | None = None
 
         self.setObjectName("Paper2016RibbonBar")
         self.setFont(ui_font())
@@ -893,6 +894,7 @@ class RibbonBar(QWidget):
         self._pin_btn.setMinimumSize(28, 28)
         self._pin_btn.clicked.connect(lambda _chk=False: self.collapse())
         top_layout.addWidget(self._pin_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._top_layout = top_layout
 
         root.addWidget(self._top_bar)
 
@@ -976,6 +978,18 @@ class RibbonBar(QWidget):
                 logger.debug("Failed to remove RibbonBar event filter", exc_info=True)
         self._event_filter_target = None
 
+    def set_search_widget(self, widget: QWidget | None) -> None:
+        """Mount or detach a command search box in the top-right Ribbon strip."""
+        if self._search_widget is not None and self._search_widget is not widget:
+            self._top_layout.removeWidget(self._search_widget)
+        self._search_widget = widget
+        if widget is not None:
+            if widget.parentWidget() is not self._top_bar:
+                widget.setParent(self._top_bar)
+            idx = max(0, self._top_layout.indexOf(self._pin_btn))
+            self._top_layout.insertWidget(idx, widget, 0, Qt.AlignmentFlag.AlignVCenter)
+            widget.show()
+
     def build_file_menu(self) -> QMenu:
         """Build the File dropdown menu from ``spec.file_actions`` via ActionRegistry."""
         menu = QMenu(self._file_btn)
@@ -986,12 +1000,46 @@ class RibbonBar(QWidget):
                     menu.addSeparator()
                     last_sep = True
                 continue
+            if aid == "recent_files":
+                recent_menu = menu.addMenu(
+                    self.resolve_icon("recent_files", "open", 16),
+                    safe_tr("最近使用的文件"),
+                )
+                self._populate_recent_files_menu(recent_menu)
+                last_sep = False
+                continue
             act = self.action_registry.get_action(aid)
             if act is None or not act.isVisible():
                 continue
             menu.addAction(act)
             last_sep = False
         return menu
+
+    def _populate_recent_files_menu(self, recent_menu: QMenu) -> None:
+        """Populate the File > Recent Files submenu from WindowManager."""
+        win = self.window()
+        app_id = self.spec.app_id
+        entries: list[Any] = []
+        try:
+            from atboffice.core.window_manager import WindowManager
+
+            wm = WindowManager.get_instance()
+            all_entries = wm.recent_files.get_entries()
+            entries = [e for e in all_entries if not e.app or e.app == app_id][:10]
+        except Exception:
+            logger.debug("Could not load recent files for Ribbon File menu", exc_info=True)
+
+        if not entries:
+            empty_act = recent_menu.addAction(safe_tr("无最近文档"))
+            empty_act.setEnabled(False)
+            return
+
+        for idx, entry in enumerate(entries, start=1):
+            label = f"&{idx} {entry.title or entry.path.name}"
+            act = recent_menu.addAction(label)
+            act.setToolTip(str(entry.path))
+            if win is not None and hasattr(win, "open_file"):
+                act.triggered.connect(lambda _chk=False, p=entry.path, w=win: w.open_file(p))
 
     def _open_file_menu(self) -> None:
         self.clear_keytips()
