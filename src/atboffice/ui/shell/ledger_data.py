@@ -671,7 +671,7 @@ class LedgerDataMixin:
         if grid and hasattr(grid, "paste_special"):
             grid.paste_special()
 
-    def open_function_wizard(self) -> None:
+    def open_function_wizard(self, default_fn: str | None = None) -> None:
         """Open formula function wizard dialog."""
         from atboffice.modules.spreadsheet.dialogs.function_wizard import (
             launch_function_wizard,
@@ -687,4 +687,5 @@ class LedgerDataMixin:
             active_r=r,
             active_c=c,
             editor_controller=getattr(self.spreadsheet_view, "editor_controller", None),
+            default_fn=default_fn,
         )

@@ -138,6 +138,17 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "window_bring_all": "arrangeAll",
         "window_minimize": "collapse",
         "chart_type_menu": "chart",
+        "chart_title": "textbox",
+        "chart_axis_titles": "editText",
+        "chart_data_labels": "labels",
+        "chart_data_table": "table",
+        "chart_gridlines": "grid",
+        "formula_cat_financial": "fx",
+        "formula_cat_logical": "fx",
+        "formula_cat_text": "fx",
+        "formula_cat_datetime": "fx",
+        "formula_cat_lookup": "fx",
+        "formula_cat_math": "fx",
         "draw_ungroup": "ungroup",
         "eraseBorder": "eraser",
     }
@@ -194,6 +205,29 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         return make_ribbon_color_button(
             "fill", "#CFE0FB", "填充颜色", window._apply_drawing_fill_color, parent
         )
+
+    def _formula_category_menu(category: str):
+        def _build() -> QMenu:
+            from atboffice.modules.spreadsheet.calc.fn_info import ALL_FUNCTIONS_CATALOG
+
+            menu = QMenu(window)
+            names = sorted(
+                name
+                for name, info in ALL_FUNCTIONS_CATALOG.items()
+                if (getattr(info, "category", None) or "") == category
+            )
+            for fn_name in names:
+                act = menu.addAction(fn_name)
+                info = ALL_FUNCTIONS_CATALOG.get(fn_name)
+                desc = getattr(info, "description", "") if info is not None else ""
+                if desc:
+                    act.setToolTip(desc)
+                act.triggered.connect(
+                    lambda _c=False, n=fn_name: window.open_function_wizard(default_fn=n)
+                )
+            return menu
+
+        return _build
 
     qat = (
         "new",
@@ -481,6 +515,42 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             split=True,
                             menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
                         ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_financial",
+                            label="财务",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Financial"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_logical",
+                            label="逻辑",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Logical"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_text",
+                            label="文本",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Text"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_datetime",
+                            label="日期和时间",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Date & Time"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_lookup",
+                            label="查找与引用",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Lookup & Reference"),
+                        ),
+                        RibbonItemSpec(
+                            cmd="formula_cat_math",
+                            label="数学和三角函数",
+                            drop=True,
+                            menu_builder=_formula_category_menu("Math & Trig"),
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -653,6 +723,30 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
                                 "chart_legend",
+                            ),
+                        ),
+                    ),
+                ),
+                RibbonTabSpec(
+                    tab_id="chartLayout",
+                    label="布局",
+                    groups=(
+                        RibbonGroupSpec(
+                            label="标签",
+                            items=(
+                                RibbonItemSpec(cmd="chart_title", size="large", label="图表标题"),
+                                RibbonItemSpec(
+                                    cmd="chart_axis_titles", size="large", label="坐标轴标题"
+                                ),
+                                "chart_legend",
+                                "chart_data_labels",
+                                "chart_data_table",
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="坐标轴",
+                            items=(
+                                RibbonItemSpec(cmd="chart_gridlines", size="large", label="网格线"),
                             ),
                         ),
                     ),
