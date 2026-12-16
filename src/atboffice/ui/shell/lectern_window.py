@@ -3377,7 +3377,7 @@ class LecternWindow(BaseOfficeWindow):
         try:
             self.set_zoom(float(clean) / 100.0)
         except ValueError:
-            pass
+            logger.debug("Ignoring invalid zoom input: %r", choice)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

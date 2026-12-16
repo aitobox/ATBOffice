@@ -3181,7 +3181,7 @@ class QuireWindow(BaseOfficeWindow):
         try:
             canvas.set_zoom(float(clean) / 100.0)
         except ValueError:
-            pass
+            logger.debug("Ignoring invalid zoom input: %r", choice)
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""

@@ -5561,6 +5561,11 @@
       "quire/js/dialogs3.js:332"
     ]
   },
+  "100%": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "100% Stacked Area": {
     "where": [
       "common/charts.js:23"
@@ -6917,6 +6922,11 @@
       "quire/js/dialogs.js:279"
     ]
   },
+  "After": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "After Previous": {
     "where": [
       "lectern/js/dialogs.js:1035",
@@ -7087,6 +7097,26 @@
   "Align objects: {0}": {
     "where": [
       "src/atboffice/ui/shell/quire_window.py:2299"
+    ]
+  },
+  "Align paragraph text to both left and right margins": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Align text so that it is centered between top and bottom": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Align text to the bottom of the cell": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Align text to the top of the cell": {
+    "where": [
+      "epic-659"
     ]
   },
   "Align the selected objects to the bottom": {
@@ -7518,6 +7548,11 @@
       "lectern/js/ribbon.js:55"
     ]
   },
+  "Animation Duration": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Animation Pane": {
     "where": [
       "lectern/js/ribbon.js:56"
@@ -7799,6 +7834,11 @@
       "lectern/js/panes.js:706",
       "lectern/js/panes.js:727",
       "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Apply to All": {
+    "where": [
+      "epic-659"
     ]
   },
   "Apply to All Slides": {
@@ -8537,6 +8577,11 @@
       "src/atboffice/modules/spreadsheet/dialogs/chart_wizard.py:611"
     ]
   },
+  "Axis Titles": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Azure Horizon": {
     "where": [
       "lectern/js/model.js:84"
@@ -8857,6 +8902,11 @@
     "where": [
       "common/suite.js:322",
       "quire/js/dialogs3.js:768"
+    ]
+  },
+  "Blank Page": {
+    "where": [
+      "epic-659"
     ]
   },
   "Blank Presentation": {
@@ -9398,6 +9448,36 @@
   "Browse &Files...": {
     "where": [
       "src/atboffice/modules/writer/dialogs/reference_dialogs.py:651"
+    ]
+  },
+  "Browse and insert Date & Time functions": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Browse and insert Financial functions": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Browse and insert Logical functions": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Browse and insert Lookup & Reference functions": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Browse and insert Math & Trig functions": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Browse and insert Text functions": {
+    "where": [
+      "epic-659"
     ]
   },
   "Browse by Comment": {
@@ -10199,6 +10279,11 @@
       "src/atboffice/modules/spreadsheet/dialogs/chart_wizard.py:616"
     ]
   },
+  "Category (X) axis title:": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Category Name": {
     "where": [
       "lectern"
@@ -10569,11 +10654,21 @@
       "runtime:QuireWindow:spec.tip"
     ]
   },
+  "Change selected text to uppercase, lowercase, or title case": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Change text font color": {
     "where": [
       "src/atboffice/ui/shell/lectern_toolbars.py:693",
       "src/atboffice/ui/shell/lectern_toolbars.py:1165",
       "src/atboffice/ui/shell/ledger_toolbars.py:529"
+    ]
+  },
+  "Change the direction or properties of the selected animation": {
+    "where": [
+      "epic-659"
     ]
   },
   "Change the fill color of the selected shape": {
@@ -10590,6 +10685,11 @@
   "Change the page size, orientation, margins, and headers and footers": {
     "where": [
       "src/atboffice/ui/printing/preview_panel.py:225"
+    ]
+  },
+  "Change the spacing between lines of text": {
+    "where": [
+      "epic-659"
     ]
   },
   "Changed object order: {0}": {
@@ -11233,6 +11333,11 @@
       "runtime:QuireWindow:spec.tip",
       "runtime:LedgerWindow:spec.tip",
       "runtime:LecternWindow:spec.tip"
+    ]
+  },
+  "Choose case transformation:": {
+    "where": [
+      "epic-659"
     ]
   },
   "Choose fields to add to report:": {
@@ -14608,6 +14713,11 @@
       "src/atboffice/modules/writer/views/reading_toolbar.py:121"
     ]
   },
+  "Decrease the font size of selected cells": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Decrease the left indent of the cell text": {
     "where": [
       "runtime:LedgerWindow:spec.tip"
@@ -14728,6 +14838,11 @@
   "Defines a calculated set of members or tuples by sending a set expression to the cube on the server.": {
     "where": [
       "ledger/js/fninfo.js:517"
+    ]
+  },
+  "Delay": {
+    "where": [
+      "epic-659"
     ]
   },
   "Delay:": {
@@ -14895,6 +15010,11 @@
   "Delete category column": {
     "where": [
       "src/atboffice/modules/presentation/dialogs/datasheet_dialog.py:218"
+    ]
+  },
+  "Delete cells, rows, or columns": {
+    "where": [
+      "epic-659"
     ]
   },
   "Delete columns": {
@@ -16196,6 +16316,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Draw a line through the middle of the selected text": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Draw a rectangle shape": {
     "where": [
       "runtime:LecternWindow:spec.tip"
@@ -16320,6 +16445,11 @@
   "Duplicate Slide": {
     "where": [
       "lectern/js/app.js:647"
+    ]
+  },
+  "Duration": {
+    "where": [
+      "epic-659"
     ]
   },
   "Dutch (Netherlands)": {
@@ -16584,6 +16714,11 @@
       "runtime:QuireWindow:spec.tip"
     ]
   },
+  "Edit category and value axis titles": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Edit directly in c&ell": {
     "where": [
       "ledger/js/dialogs.js:797"
@@ -16623,6 +16758,11 @@
   "Edit the active cell": {
     "where": [
       "ledger/js/panes.js:131"
+    ]
+  },
+  "Edit the selected chart title": {
+    "where": [
+      "epic-659"
     ]
   },
   "Edit ▸ Find (Ctrl+F), Replace (Ctrl+H) and Go To (Ctrl+G). More options: match case, whole words, wildcards (? any character, * any text, [abc], <word starts, word ends>), sounds like, all word forms, formatting and special characters (^p paragraph mark, ^t tab, ^m manual page break, ^l line break, ^? any character, ^# any digit, ^$ any letter).": {
@@ -17494,6 +17634,11 @@
     "where": [
       "src/atboffice/ui/components/fullscreen_bar.py:30",
       "src/atboffice/ui/components/fullscreen_bar.py:74"
+    ]
+  },
+  "Exit the application.": {
+    "where": [
+      "epic-659"
     ]
   },
   "Expand": {
@@ -19225,6 +19370,11 @@
   "Format text": {
     "where": [
       "lectern/js/panes.js:556"
+    ]
+  },
+  "Format the selected text as superscript": {
+    "where": [
+      "epic-659"
     ]
   },
   "Format the slide background and fill effects": {
@@ -21263,6 +21413,11 @@
       "src/atboffice/modules/writer/views/reading_toolbar.py:119"
     ]
   },
+  "Increase the font size of selected cells": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Increase the left indent of the cell text": {
     "where": [
       "runtime:LedgerWindow:spec.tip"
@@ -21924,6 +22079,11 @@
   "Insert a copy of the current slide after it": {
     "where": [
       "runtime:lectern"
+    ]
+  },
+  "Insert a new blank page at the cursor position": {
+    "where": [
+      "epic-659"
     ]
   },
   "Insert a new item after the current one (Enter)": {
@@ -23734,6 +23894,11 @@
       "src/atboffice/ui/shell/lectern_commands.py:906"
     ]
   },
+  "Line spacing multiplier:": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Line spacing set": {
     "where": [
       "src/atboffice/ui/shell/lectern_commands.py:913"
@@ -25314,6 +25479,11 @@
       "ledger/js/panes.js:133"
     ]
   },
+  "Move to the next slide after a certain number of seconds": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Move up": {
     "where": [
       "lectern/js/panes.js:835"
@@ -25920,6 +26090,11 @@
     "where": [
       "src/atboffice/ui/shell/base_window.py:1206",
       "src/atboffice/ui/shell/base_window.py:1208"
+    ]
+  },
+  "No Recent Documents": {
+    "where": [
+      "epic-659"
     ]
   },
   "No Scenarios defined. Choose Add to add scenarios.": {
@@ -27022,6 +27197,11 @@
   "Open a presentation (.pptx)...": {
     "where": [
       "lectern/js/panes.js:537"
+    ]
+  },
+  "Open a recently used document": {
+    "where": [
+      "epic-659"
     ]
   },
   "Open an existing document or file": {
@@ -29293,6 +29473,11 @@
       "ledger/js/csv.js:246"
     ]
   },
+  "Preview the transitions to this slide": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Preview your letters": {
     "where": [
       "quire/js/mailmerge.js:269",
@@ -30159,6 +30344,11 @@
     "where": [
       "src/atboffice/modules/writer/views/reading_toolbar.py:34",
       "src/atboffice/modules/writer/views/reading_toolbar.py:109"
+    ]
+  },
+  "Reading View": {
+    "where": [
+      "epic-659"
     ]
   },
   "Reading design template...": {
@@ -31054,6 +31244,11 @@
       "quire/js/commands.js:491"
     ]
   },
+  "Reset Slide": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Reset Timing": {
     "where": [
       "src/atboffice/modules/presentation/slideshow/presenter_view.py:392",
@@ -31070,6 +31265,11 @@
   "Reset all objective, variable, and constraint settings?": {
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/solver_dialog.py:1050"
+    ]
+  },
+  "Reset the position, size, and formatting of the slide placeholders to their default settings": {
+    "where": [
+      "epic-659"
     ]
   },
   "Resize": {
@@ -34858,6 +35058,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Set the transition between all slides in the presentation to be like the transition you have set up for the current slide": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Set, change or remove the password required to open this document": {
     "where": [
       "runtime:QuireWindow:spec.tip",
@@ -35429,9 +35634,24 @@
       "lectern/js/dialogs.js:842"
     ]
   },
+  "Show or hide data labels on chart series": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Show or hide major gridlines on the chart": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Show or hide paragraph marks and formatting": {
     "where": [
       "runtime:QuireWindow:spec.tip"
+    ]
+  },
+  "Show or hide row and column headings": {
+    "where": [
+      "epic-659"
     ]
   },
   "Show or hide text formatting in Outline view": {
@@ -35503,6 +35723,16 @@
   "Show or hide the comment of the selected cell": {
     "where": [
       "runtime:LedgerWindow:spec.tip"
+    ]
+  },
+  "Show or hide the formula bar": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Show or hide the lines between rows and columns in the sheet": {
+    "where": [
+      "epic-659"
     ]
   },
   "Show or hide the margin lines": {
@@ -36023,6 +36253,11 @@
   "Slide Number Placeholder": {
     "where": [
       "lectern/js/model.js:498"
+    ]
+  },
+  "Slide Orientation": {
+    "where": [
+      "epic-659"
     ]
   },
   "Slide Sho&w": {
@@ -37942,6 +38177,16 @@
       "src/atboffice/ui/printing/preview_panel.py:214"
     ]
   },
+  "Switch slides between portrait and landscape layouts": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Switch text orientation between horizontal and vertical": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Switch the WordArt to vertical text": {
     "where": [
       "runtime:LecternWindow:spec.tip"
@@ -37996,6 +38241,11 @@
       "runtime:QuireWindow:spec.tip",
       "runtime:LedgerWindow:spec.tip",
       "runtime:LecternWindow:spec.tip"
+    ]
+  },
+  "Switch to Page Layout view": {
+    "where": [
+      "epic-659"
     ]
   },
   "Switch to Paper colours with the tabbed Ribbon layout": {
@@ -40163,6 +40413,12 @@
       "quire/js/app.js:820"
     ]
   },
+  "This document is password protected. A password is required to open it.": {
+    "where": [
+      "src/atboffice/ui/shell/base_window.py:624",
+      "src/atboffice/ui/shell/ledger_window.py:731"
+    ]
+  },
   "This document is protected from unintentional editing.": {
     "where": [
       "quire/js/panes.js:540"
@@ -41109,6 +41365,11 @@
   "Turn change tracking on or off (Ctrl+Shift+E)": {
     "where": [
       "runtime:QuireWindow:spec.tip"
+    ]
+  },
+  "Turn on gridlines to align objects in the document": {
+    "where": [
+      "epic-659"
     ]
   },
   "Turn the bulleted list on or off": {
@@ -42096,6 +42357,11 @@
       "src/atboffice/modules/spreadsheet/dialogs/chart_wizard.py:617"
     ]
   },
+  "Value (Y) axis title:": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Value Field &Settings…": {
     "where": [
       "src/atboffice/modules/spreadsheet/panes/pivot_fields_pane.py:224"
@@ -42379,6 +42645,11 @@
       "lectern/js/panes.js:537"
     ]
   },
+  "View the slide show in the application window without switching to full screen": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "View ▸ Header and Footer (or double-click the top or bottom of a page). The Header and Footer toolbar inserts page numbers, the number of pages, date and time, switches between header and footer and links or unlinks sections. Insert ▸ Page Numbers adds a numbered frame for you.": {
     "where": [
       "quire/js/panes.js:98"
@@ -42414,6 +42685,11 @@
   "W&idth:": {
     "where": [
       "quire/js/dialogs.js:741"
+    ]
+  },
+  "Wait until mouse click to move to next slide": {
+    "where": [
+      "epic-659"
     ]
   },
   "Walnut": {
@@ -43171,6 +43447,11 @@
       "quire/js/ribbon.js:100"
     ]
   },
+  "Wrap extra-long text into multiple lines so you can see all of it": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Wrap text:": {
     "where": [
       "src/atboffice/modules/writer/dialogs/format_object_dialog.py:429"
@@ -43427,10 +43708,50 @@
       "runtime:LecternWindow:spec.label"
     ]
   },
+  "Zoom the document so an entire page fits in the window": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the document so the width of the page matches the window": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the document so two pages fit in the window": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the document to 100% of the normal size": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the presentation so that the slide fills the window": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the worksheet so that the currently selected range of cells fills the entire window": {
+    "where": [
+      "epic-659"
+    ]
+  },
+  "Zoom the worksheet to 100% of normal size": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "Zoom to": {
     "where": [
       "lectern/js/dialogs.js:922",
       "quire/js/dialogs3.js:684"
+    ]
+  },
+  "Zoom to Selection": {
+    "where": [
+      "epic-659"
     ]
   },
   "Zoom to:": {
@@ -44321,6 +44642,11 @@
       "common/search.js:100"
     ]
   },
+  "{0} words": {
+    "where": [
+      "epic-659"
+    ]
+  },
   "{0} x {1} Pages": {
     "where": [
       "quire/js/panes.js:673"
@@ -44591,12 +44917,6 @@
     "where": [
       "src/atboffice/modules/common/assistant_scout.py:78",
       "src/atboffice/modules/common/assistant_scout.py:136"
-    ]
-  },
-  "This document is password protected. A password is required to open it.": {
-    "where": [
-      "src/atboffice/ui/shell/base_window.py:624",
-      "src/atboffice/ui/shell/ledger_window.py:731"
     ]
   }
 }
