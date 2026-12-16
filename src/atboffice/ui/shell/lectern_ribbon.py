@@ -160,7 +160,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "font_combo", None),
             window._on_font_combo_changed,
-            126,
+            106,
             "字体",
             parent,
         )
@@ -169,7 +169,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "size_combo", None),
             window._on_size_combo_changed,
-            48,
+            42,
             "字号",
             parent,
         )
@@ -333,8 +333,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),
                         "slideLayout",
                         "resetSlide",
-                        "slideDesign",
-                        "hideSlide",
+                        RibbonItemSpec(row=("slideDesign", "hideSlide")),
                     ),
                 ),
                 RibbonGroupSpec(

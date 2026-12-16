@@ -157,7 +157,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "font_combo", None),
             window._apply_font_family,
-            126,
+            108,
             "字体",
             parent,
         )
@@ -166,7 +166,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         return make_mirrored_combo(
             getattr(window, "size_combo", None),
             window._apply_font_size,
-            48,
+            42,
             "字号",
             parent,
         )
@@ -184,7 +184,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         combo = make_mirrored_combo(
             getattr(window, "num_format_combo", None),
             window._apply_number_format_label,
-            108,
+            92,
             "数字格式",
             parent,
         )
@@ -331,6 +331,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignBottom",
                                 "|",
                                 "wrapText",
+                                "decIndent",
+                                "incIndent",
                             )
                         ),
                         RibbonItemSpec(
@@ -339,12 +341,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignCenter",
                                 "alignRight",
                                 "|",
-                                "decIndent",
-                                "incIndent",
-                                "|",
-                                RibbonItemSpec(
-                                    cmd="mergeCenter", size="medium", label="合并及居中"
-                                ),
+                                "mergeCenter",
                             )
                         ),
                     ),
@@ -353,7 +350,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="数字",
                     launcher="format_cells",
                     items=(
-                        RibbonItemSpec(widget_factory=_number_format_combo),
+                        RibbonItemSpec(row=(RibbonItemSpec(widget_factory=_number_format_combo),)),
                         RibbonItemSpec(
                             row=(
                                 "currencyStyle",
@@ -385,25 +382,39 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="编辑",
                     items=(
                         RibbonItemSpec(
-                            cmd="autoSum",
-                            label="自动求和",
-                            split=True,
-                            menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
+                            row=(
+                                RibbonItemSpec(
+                                    cmd="autoSum",
+                                    size="small",
+                                    label="求和",
+                                    split=True,
+                                    menu_builder=_menu_from(window, "standard", cmd_id="autoSum"),
+                                ),
+                                RibbonItemSpec(cmd="fillDown", size="small", label="填充"),
+                            )
                         ),
-                        "fillDown",
                         RibbonItemSpec(
-                            label="清除",
-                            icon="eraser",
-                            drop=True,
-                            menu_builder=_menu_actions(
-                                window,
-                                ("clearAll", "clearFormats", "clearContents", "clearComments"),
-                            ),
+                            row=(
+                                RibbonItemSpec(
+                                    label="清除",
+                                    icon="eraser",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=_menu_actions(
+                                        window,
+                                        (
+                                            "clearAll",
+                                            "clearFormats",
+                                            "clearContents",
+                                            "clearComments",
+                                        ),
+                                    ),
+                                ),
+                            )
                         ),
                         RibbonItemSpec(
                             label="排序和筛选",
                             icon="sortAsc",
-                            size="large",
                             drop=True,
                             menu_builder=_menu_actions(
                                 window,
@@ -421,7 +432,6 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(
                             label="查找和选择",
                             icon="find",
-                            size="large",
                             drop=True,
                             menu_builder=_menu_actions(window, ("find", "replace", "selectAll")),
                         ),

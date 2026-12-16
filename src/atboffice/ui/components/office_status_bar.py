@@ -18,6 +18,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QSlider,
     QStatusBar,
     QToolButton,
@@ -96,7 +97,7 @@ class StatusBarZoomControl(QWidget):
         self.slider.setSingleStep(self._step_pct)
         self.slider.setPageStep(self._step_pct * 2)
         self.slider.setValue(100)
-        self.slider.setFixedWidth(96)
+        self.slider.setFixedWidth(84)
         self.slider.setFixedHeight(18)
         self.slider.valueChanged.connect(self._on_slider_changed)
         layout.addWidget(self.slider)
@@ -161,12 +162,14 @@ class OfficeStatusBar(QStatusBar):
         super().__init__(parent)
         self.setSizeGripEnabled(False)
         self.setMinimumHeight(26)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.setStyleSheet(_FIELD_STYLE)
         self._fields: dict[str, QLabel] = {}
         self.view_buttons: dict[str, QToolButton] = {}
         self.view_group: QWidget | None = None
         self.zoom_control: StatusBarZoomControl | None = None
         self.lbl_message = QLabel(self)
+        self.lbl_message.setMinimumWidth(0)
         self.addWidget(self.lbl_message, 1)
 
     def add_field(
