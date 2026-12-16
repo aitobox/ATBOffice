@@ -67,6 +67,7 @@ from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
+from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
 from atboffice.ui.shell.quire_toolbars import (
@@ -459,6 +460,85 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("bold", self._toggle_bold)
         self.action_registry.set_handler("italic", self._toggle_italic)
         self.action_registry.set_handler("underline", self._toggle_underline)
+        for aid, label, tip, shortcut, icon, handler, checkable in (
+            (
+                "strikethrough",
+                "删除线",
+                "为选定文字添加删除线",
+                "",
+                "strike",
+                self._toggle_strikethrough,
+                True,
+            ),
+            (
+                "superscript",
+                "上标",
+                "将选定文字设为上标",
+                "Ctrl+Shift+=",
+                "superscript",
+                self._toggle_superscript,
+                True,
+            ),
+            (
+                "insert_blank_page",
+                "空白页",
+                "在文档中插入新的空白页",
+                "",
+                "new",
+                lambda: self._apply_dialog(lambda: doc_actions.insert_blank_page(canvas)),
+                False,
+            ),
+            (
+                "view_gridlines",
+                "网格线",
+                "显示或隐藏文档对齐网格线",
+                "",
+                "grid",
+                self.toggle_gridlines,
+                True,
+            ),
+            ("zoom100", "100%", "将文档显示比例重置为 100%", "", "zoom", self.zoom_reset, False),
+            (
+                "zoomOnePage",
+                "单页",
+                "缩放文档以在窗口中显示整页",
+                "",
+                "onePage",
+                self.zoom_one_page,
+                False,
+            ),
+            (
+                "zoomTwoPages",
+                "双页",
+                "缩放文档以在窗口中同时查看两页",
+                "",
+                "multiPage",
+                self.zoom_two_pages,
+                False,
+            ),
+            (
+                "zoomPageWidth",
+                "页宽",
+                "缩放文档以使页面宽度与窗口匹配",
+                "",
+                "autofit",
+                self.zoom_page_width,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        shortcut=shortcut,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
 
         # Paragraph alignment & indent
         self.action_registry.set_handler(
@@ -634,8 +714,6 @@ class QuireWindow(BaseOfficeWindow):
             "draw_nudge_down", lambda: self.nudge_selected_object(0, 1)
         )
         # The Draw menu adds these lazily; the drawing context pane needs them now.
-        from atboffice.ui.icons import get_office_icon
-
         for aid, label, tip, icon, handler in (
             (
                 "draw_align_left",
@@ -2824,6 +2902,14 @@ class QuireWindow(BaseOfficeWindow):
             if act_u:
                 act_u.setChecked(bool(r_pr and r_pr.u and r_pr.u != "none"))
 
+            act_strike = self.action_registry.get_action("strikethrough")
+            if act_strike:
+                act_strike.setChecked(bool(r_pr and r_pr.strike))
+
+            act_sup = self.action_registry.get_action("superscript")
+            if act_sup:
+                act_sup.setChecked(bool(r_pr and r_pr.vert == "superscript"))
+
             # 2. Paragraph alignment
             jc = eff_p.jc or "left"
             for aid, target_jc in [
@@ -2962,6 +3048,7 @@ class QuireWindow(BaseOfficeWindow):
         settings = canvas.doc.settings
         states: dict[str, bool] = {
             "showMarks": bool(canvas.show_formatting_marks),
+            "view_gridlines": bool(getattr(canvas, "show_gridlines", False)),
             "painter": canvas.format_painter_props is not None,
             "picCrop": bool(getattr(canvas, "crop_mode", False)),
             "hfShowText": bool(settings.get("hideBodyText", False)),
@@ -3012,6 +3099,47 @@ class QuireWindow(BaseOfficeWindow):
         """Toggle underline formatting on selection."""
         self.writer_view.canvas_view.toggle_character_format("underline")
         self._sync_toolbar_states()
+
+    def _toggle_strikethrough(self) -> None:
+        """Toggle strikethrough formatting on selection."""
+        self.writer_view.canvas_view.toggle_character_format("strike")
+        self._sync_toolbar_states()
+
+    def _toggle_superscript(self) -> None:
+        """Toggle superscript formatting on selection."""
+        self.writer_view.canvas_view.toggle_character_format("superscript")
+        self._sync_toolbar_states()
+
+    def toggle_gridlines(self) -> None:
+        """Toggle document alignment gridlines visibility."""
+        self.writer_view.canvas_view.toggle_gridlines()
+        self._sync_toolbar_states()
+
+    def zoom_one_page(self) -> None:
+        """Fit a whole page inside the document viewport."""
+        self._zoom_fit = "whole_page"
+        self._reapply_zoom_fit()
+
+    def zoom_two_pages(self) -> None:
+        """Zoom out to fit two pages side-by-side vertically in the viewport."""
+        self._zoom_fit = None
+        canvas = self.writer_view.canvas_view
+        pages = getattr(canvas.pagination, "pages", None) or []
+        if pages:
+            vp = canvas.viewport()
+            ratio = canvas.pt_to_px_ratio
+            page = pages[0]
+            two_w = (vp.width() - 64) / max(1.0, page.width * 2.0 * ratio)
+            two_h = (vp.height() - 40) / max(1.0, page.height * ratio)
+            target = max(canvas._min_zoom, min(two_w, two_h, 0.85))
+            canvas.set_zoom(target)
+        else:
+            canvas.set_zoom(0.65)
+
+    def zoom_page_width(self) -> None:
+        """Fit page width inside the document viewport."""
+        self._zoom_fit = "page_width"
+        self._reapply_zoom_fit()
 
     def zoom_in(self) -> None:
         """Zoom in document canvas."""

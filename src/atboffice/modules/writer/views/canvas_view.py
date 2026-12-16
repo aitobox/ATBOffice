@@ -126,6 +126,7 @@ class WriterCanvasView(
         # View options driven by the Standard / Reviewing toolbars (issue #443).
         self.show_formatting_marks: bool = False
         self.show_crop_marks: bool = True
+        self.show_gridlines: bool = False
         # Review display mode: final_markup | final | original_markup | original
         self.revision_view: str = "final_markup"
         self.show_comments: bool = True
@@ -817,6 +818,12 @@ class WriterCanvasView(
     # -----------------------------------------------------------------------
     # Mouse & Keyboard Event Handlers
     # -----------------------------------------------------------------------
+
+    def toggle_gridlines(self) -> bool:
+        """Toggle subtle drawing alignment gridlines on document pages."""
+        self.show_gridlines = not self.show_gridlines
+        self.viewport().update()
+        return self.show_gridlines
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Update scroll ranges and repaginate/repaint upon resize."""

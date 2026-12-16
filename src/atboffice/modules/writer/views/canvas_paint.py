@@ -187,6 +187,12 @@ class CanvasPaintMixin:
                     ):
                         self._paint_page_crop_marks(painter, rect_vp, page)
 
+                    # 3.2 Optional Drawing / Alignment Gridlines
+                    if getattr(self, "show_gridlines", False) and not getattr(
+                        self, "_printing", False
+                    ):
+                        self._paint_page_gridlines(painter, rect_vp, page)
+
                 # 4. Paint Selection Highlights on this page
                 self._paint_selection(painter, p_idx, rect_vp, page)
 
@@ -257,6 +263,32 @@ class CanvasPaintMixin:
             self._frame_spell_enabled = None
             if painter.isActive():
                 painter.end()
+
+    def _paint_page_gridlines(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        page: Page,
+    ) -> None:
+        """Draw subtle 18pt alignment gridlines inside the page's text area."""
+        step_px = max(8.0, self.pt_to_px(18.0))
+        left_x = page_rect.left() + self.pt_to_px(page.body_left)
+        right_x = left_x + self.pt_to_px(page.body_width)
+        top_y = page_rect.top() + self.pt_to_px(abs(page.body_top))
+        bottom_y = page_rect.bottom() - self.pt_to_px(abs(page.body_bottom_gap))
+        if right_x <= left_x or bottom_y <= top_y:
+            return
+        painter.save()
+        painter.setPen(QPen(QColor(210, 218, 232), 0.75, Qt.PenStyle.DotLine))
+        x = left_x + step_px
+        while x < right_x:
+            painter.drawLine(QPointF(x, top_y), QPointF(x, bottom_y))
+            x += step_px
+        y = top_y + step_px
+        while y < bottom_y:
+            painter.drawLine(QPointF(left_x, y), QPointF(right_x, y))
+            y += step_px
+        painter.restore()
 
     def _paint_page_crop_marks(
         self,

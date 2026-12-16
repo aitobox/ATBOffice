@@ -75,6 +75,14 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "changeCase": "changeCase",
         "clearFormats": "eraser",
         "wsSubscript": "subscript",
+        "superscript": "superscript",
+        "strikethrough": "strike",
+        "insert_blank_page": "new",
+        "view_gridlines": "grid",
+        "zoom100": "zoom",
+        "zoomOnePage": "onePage",
+        "zoomTwoPages": "multiPage",
+        "zoomPageWidth": "autofit",
         "tbl_shade_yellow": "fillColor",
         "bookmark": "bookmark",
         "crossReference": "crossRef",
@@ -278,7 +286,9 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "bold",
                                 "italic",
                                 "underline",
+                                "strikethrough",
                                 "wsSubscript",
+                                "superscript",
                                 "|",
                                 RibbonItemSpec(widget_factory=_highlight_btn),
                                 RibbonItemSpec(widget_factory=_font_color_btn),
@@ -342,7 +352,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="页",
-                    items=(RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),),
+                    items=(
+                        RibbonItemSpec(cmd="insert_blank_page", size="large", label="空白页"),
+                        RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="表格",
@@ -594,12 +607,22 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="显示",
-                    items=("view_ruler", "view_doc_map", "view_thumbnails", "taskPane"),
+                    items=(
+                        "view_ruler",
+                        "view_gridlines",
+                        "view_doc_map",
+                        "view_thumbnails",
+                        "taskPane",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
                         RibbonItemSpec(cmd="window_zoom", size="large", label="显示比例"),
+                        "zoom100",
+                        "zoomOnePage",
+                        "zoomTwoPages",
+                        "zoomPageWidth",
                         RibbonItemSpec(widget_factory=_zoom_combo),
                         "view_fullscreen",
                     ),
