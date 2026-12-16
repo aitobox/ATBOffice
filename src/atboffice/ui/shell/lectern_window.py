@@ -486,6 +486,84 @@ class LecternWindow(BaseOfficeWindow):
             "view_notes_master", lambda: self.set_view_mode("notes_master")
         )
         self.action_registry.set_handler("closeMaster", lambda: self.set_view_mode("normal"))
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "transitionPreview",
+                "预览",
+                "预览应用于当前幻灯片的切换效果",
+                "preview",
+                self.preview_current_transition,
+                False,
+            ),
+            (
+                "transitionApplyAll",
+                "全部应用",
+                "将当前幻灯片的切换效果设置应用到全部幻灯片",
+                "transition",
+                self.apply_transition_to_all,
+                False,
+            ),
+            (
+                "transitionOnClick",
+                "单击鼠标时",
+                "单击鼠标时换片",
+                "time",
+                self.toggle_transition_on_click,
+                True,
+            ),
+            (
+                "transitionAutoAfter",
+                "设置自动换片时间",
+                "按指定时间间隔自动换片",
+                "time",
+                self.toggle_transition_auto_after,
+                True,
+            ),
+            (
+                "animEffectOptions",
+                "效果选项",
+                "更改当前动画效果的方向或选项",
+                "animation",
+                self.cycle_animation_effect_option,
+                False,
+            ),
+            (
+                "slideOrientation",
+                "幻灯片方向",
+                "在横向与纵向之间切换幻灯片方向",
+                "orientation",
+                self.toggle_slide_orientation,
+                False,
+            ),
+            (
+                "viewReading",
+                "阅读视图",
+                "以阅读视图模式全窗预览幻灯片",
+                "read",
+                lambda: self.set_view_mode("reading"),
+                True,
+            ),
+            (
+                "zoomFit",
+                "适应窗口",
+                "缩放幻灯片使其正好适应当前窗口大小",
+                "autofit",
+                self.fit_to_window,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
 
         # 7. Drawing Tools & AutoShapes
         self.action_registry.set_handler(
@@ -2621,6 +2699,143 @@ class LecternWindow(BaseOfficeWindow):
     def _on_play_slide_animation(self) -> None:
         self.lectern_commands.play_slide_animation()
 
+    def _active_transition(self) -> Any:
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        return getattr(slide, "transition", None) if slide is not None else None
+
+    def preview_current_transition(self) -> None:
+        """Preview transition effect on the active slide."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and hasattr(ws, "preview_transition"):
+            ws.preview_transition()
+
+    def apply_transition_to_all(self) -> None:
+        """Copy current slide's transition settings to all slides in the presentation."""
+        import copy as _copy
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        if pres is None or slide is None:
+            return
+        for target in pres.slides:
+            if target is not slide:
+                target.transition = _copy.deepcopy(slide.transition)
+        if ws is not None:
+            if hasattr(ws, "_refresh_thumbnails"):
+                ws._refresh_thumbnails()
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+        self.show_status_message(safe_tr("已将切换效果应用于全部幻灯片"))
+
+    def toggle_transition_on_click(self) -> None:
+        """Toggle advance-on-mouse-click for the current slide's transition."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.click = not bool(getattr(tr, "click", True))
+        self.action_registry.set_checked("transitionOnClick", tr.click)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def toggle_transition_auto_after(self) -> None:
+        """Toggle automatic advance timer for the current slide's transition."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.after = None if tr.after is not None else 5.0
+        self.action_registry.set_checked("transitionAutoAfter", tr.after is not None)
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def set_transition_duration(self, seconds: float) -> None:
+        """Update transition duration in seconds on the current slide."""
+        tr = self._active_transition()
+        if tr is None:
+            return
+        tr.dur = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("transition")
+        self.set_modified(True)
+
+    def _active_animation(self) -> Any:
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        anims = getattr(slide, "animations", None) if slide is not None else None
+        return anims[0] if anims else None
+
+    def cycle_animation_effect_option(self) -> None:
+        """Cycle animation direction option on the active slide's animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        dirs = ("fromBottom", "fromLeft", "fromRight", "fromTop")
+        cur = getattr(anim, "dir", None)
+        nxt = dirs[(dirs.index(cur) + 1) % len(dirs)] if cur in dirs else dirs[0]
+        anim.dir = nxt
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            if hasattr(ws, "animation_pane"):
+                ws.animation_pane.set_slide(ws.current_slide)
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_start(self, start_mode: str) -> None:
+        """Update start trigger ('onClick', 'withPrev', 'afterPrev') on active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.start = start_mode
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_duration(self, seconds: float) -> None:
+        """Update duration in seconds on the active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.dur = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def set_animation_delay(self, seconds: float) -> None:
+        """Update start delay in seconds on the active animation."""
+        anim = self._active_animation()
+        if anim is None:
+            return
+        anim.delay = max(0.0, float(seconds))
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None:
+            ws.content_edited.emit("animation")
+        self.set_modified(True)
+
+    def toggle_slide_orientation(self) -> None:
+        """Swap slide width and height between Landscape and Portrait."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        pres = getattr(self.presentation_view, "presentation", None)
+        if pres is None:
+            return
+        pres.change_size(pres.h, pres.w, scale_content=True)
+        if ws is not None:
+            if getattr(ws, "scene", None) is not None:
+                ws.scene.set_slide_size(pres.w, pres.h)
+                if ws.current_slide is not None:
+                    ws.scene.load_slide(ws.current_slide)
+            if hasattr(ws, "_refresh_thumbnails"):
+                ws._refresh_thumbnails()
+            ws.fit_to_window()
+        self.set_modified(True)
+
     def open_slide_design_pane(self) -> None:
         self.show_status_message(safe_tr("打开幻灯片设计窗格"))
         if self.task_pane_dock is not None:
@@ -3277,6 +3492,11 @@ class LecternWindow(BaseOfficeWindow):
             return
 
         ws = getattr(self.presentation_view, "workspace", None)
+        tr = self._active_transition()
+        if tr is not None:
+            self.action_registry.set_checked("transitionOnClick", bool(getattr(tr, "click", True)))
+            self.action_registry.set_checked("transitionAutoAfter", tr.after is not None)
+
         if ws is None or not hasattr(ws, "scene") or ws.scene is None:
             return
 
@@ -4114,6 +4334,7 @@ class LecternWindow(BaseOfficeWindow):
             ("view_normal", "normal"),
             ("viewSorter", "sorter"),
             ("viewNotesPage", "notes"),
+            ("viewReading", "reading"),
             ("viewMaster", "master"),
             ("view_handout_master", "handout_master"),
             ("view_notes_master", "notes_master"),

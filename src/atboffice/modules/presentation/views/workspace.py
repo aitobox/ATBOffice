@@ -2114,8 +2114,16 @@ class LecternWorkspace(QWidget):
         return self._view_mode
 
     def set_view_mode(self, mode: str) -> None:
-        """Switch workspace view mode (normal, sorter, notes, master, handout/notes master)."""
-        if mode not in ("normal", "sorter", "notes", "master", "handout_master", "notes_master"):
+        """Switch workspace view mode (normal, sorter, notes, reading, master, handouts)."""
+        if mode not in (
+            "normal",
+            "sorter",
+            "notes",
+            "reading",
+            "master",
+            "handout_master",
+            "notes_master",
+        ):
             mode = "normal"
         # Sync slide master back before leaving 'master' mode via menu/action
         if self._view_mode == "master" and mode != "master" and self.master_view.master_slide:
@@ -2160,6 +2168,14 @@ class LecternWorkspace(QWidget):
             self.notes_pane.hide()
             self.notes_master_view.load_presentation(self.presentation)
             self.center_stack.setCurrentWidget(self.notes_master_view)
+        elif mode == "reading":
+            self.left_pane.hide()
+            self.task_pane.hide()
+            self.master_close_bar.hide()
+            self.notes_pane.hide()
+            self._refresh_active_slide()
+            self.center_stack.setCurrentWidget(self.center_normal_widget)
+            self.fit_to_window()
         else:  # "normal"
             self.left_pane.show()
             self.task_pane.setVisible(self.use_embedded_task_pane)
