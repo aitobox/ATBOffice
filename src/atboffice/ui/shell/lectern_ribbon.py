@@ -80,6 +80,16 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "start_slideshow": "slideshow",
         "start_slideshow_current": "slideshow",
         "officeClipboard": "clipboard",
+        "slideLayout": "layout",
+        "resetSlide": "resetGraphic",
+        "strikethrough": "strike",
+        "changeCase": "changeCase",
+        "clearFormats": "eraser",
+        "lineSpacing": "lineSpacing",
+        "justify": "justify",
+        "textDirection": "textDir",
+        "wa_spacing_normal": "charSpacing",
+        "wa_align_justify": "justify",
         "format_font": "font",
         "format_paragraph": "paragraph",
         "autoshapes_menu": "autoshapes",
@@ -241,6 +251,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     label="幻灯片",
                     items=(
                         RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),
+                        "slideLayout",
+                        "resetSlide",
                         "slideDesign",
                         "hideSlide",
                     ),
@@ -256,6 +268,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(widget_factory=_size_combo),
                                 "growFont",
                                 "shrinkFont",
+                                "clearFormats",
                             )
                         ),
                         RibbonItemSpec(
@@ -263,7 +276,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "bold",
                                 "italic",
                                 "underline",
+                                "strikethrough",
                                 "shadowText",
+                                "wa_spacing_normal",
+                                "changeCase",
                                 "|",
                                 RibbonItemSpec(widget_factory=_font_color_btn),
                             )
@@ -282,9 +298,19 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "|",
                                 "promote",
                                 "demote",
+                                "lineSpacing",
                             )
                         ),
-                        RibbonItemSpec(row=("alignLeft", "alignCenter", "alignRight")),
+                        RibbonItemSpec(
+                            row=(
+                                "alignLeft",
+                                "alignCenter",
+                                "alignRight",
+                                "justify",
+                                "wa_align_justify",
+                                "textDirection",
+                            )
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -765,6 +791,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             label="排列",
                             items=(
                                 "bringFront",
+                                "bringForward",
+                                "sendBackward",
                                 "sendBack",
                                 "group",
                                 "ungroup",
@@ -822,7 +850,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringFront", "sendBack", "rotateLeft"),
+                            items=(
+                                "bringFront",
+                                "bringForward",
+                                "sendBackward",
+                                "sendBack",
+                                "rotateLeft",
+                            ),
                         ),
                         RibbonGroupSpec(
                             label="大小",

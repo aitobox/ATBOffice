@@ -1665,7 +1665,11 @@ class SlideCanvasView(QGraphicsView):
         if target is None or scene is None:
             _command(safe_tr("粘贴"), "paste")
             menu.addSeparator()
+            _command(safe_tr("新建幻灯片"), "newSlide")
+            _command(safe_tr("复制幻灯片"), "duplicateSlide")
+            menu.addSeparator()
             _command(safe_tr("幻灯片版式(&L)..."), "slideLayout")
+            _command(safe_tr("重置幻灯片"), "resetSlide")
             _command(safe_tr("幻灯片设计(&D)..."), "slideDesign")
             act_bg = menu.addAction(safe_tr("背景(&K)..."))
             act_bg.triggered.connect(self._open_background_dialog)

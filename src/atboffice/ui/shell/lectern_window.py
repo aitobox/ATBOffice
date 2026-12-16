@@ -333,6 +333,69 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("alignLeft", self._handle_align_left)
         self.action_registry.set_handler("alignCenter", self._handle_align_center)
         self.action_registry.set_handler("alignRight", self._handle_align_right)
+        self.action_registry.set_handler("clearFormats", self._clear_text_formats)
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "resetSlide",
+                "重置",
+                "将当前幻灯片占位符的位置、大小和格式重置为默认设置",
+                "resetGraphic",
+                self.reset_current_slide,
+                False,
+            ),
+            (
+                "strikethrough",
+                "删除线",
+                "为选定文本添加删除线",
+                "strike",
+                self._toggle_strikethrough,
+                True,
+            ),
+            (
+                "changeCase",
+                "更改大小写",
+                "将选定文本更改为全部大写、全部小写或首字母大写",
+                "changeCase",
+                self._change_text_case,
+                False,
+            ),
+            (
+                "lineSpacing",
+                "行距",
+                "更改文本行与行之间的间距",
+                "lineSpacing",
+                self._change_line_spacing,
+                False,
+            ),
+            (
+                "justify",
+                "两端对齐",
+                "同时将段落文本向左右边距对齐",
+                "justify",
+                self._handle_align_justify,
+                True,
+            ),
+            (
+                "textDirection",
+                "文字方向",
+                "将文字方向切换为横排或竖排",
+                "textDir",
+                self._toggle_text_direction,
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
         self.action_registry.set_handler("slideDesign", self.open_slide_design_pane)
         self.action_registry.set_handler("slide_design", self.open_slide_design_pane)
         self.action_registry.set_handler("sorter_slideDesign", self.open_slide_design_pane)
@@ -1036,6 +1099,143 @@ class LecternWindow(BaseOfficeWindow):
                     touched = True
         self._finish_text_format(touched)
 
+    def _toggle_strikethrough(self) -> None:
+        """Toggle strikethrough formatting for active selection or table cells."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if getattr(item, "is_editing_text", False) and getattr(item, "_text_editor", None):
+                    cursor = item._text_editor.textCursor()
+                    fmt = cursor.charFormat()
+                    f = fmt.font()
+                    f.setStrikeOut(not f.strikeOut())
+                    fmt.setFont(f)
+                    cursor.mergeCharFormat(fmt)
+                    item._text_editor.setTextCursor(cursor)
+                    touched = True
+                elif bodies := self._selected_text_bodies(item):
+                    curr = any(
+                        getattr(r, "strike", False)
+                        for b in bodies
+                        for p in b.paragraphs
+                        for r in p.runs
+                    )
+                    for b in bodies:
+                        self._ensure_body_run(b)
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.strike = not curr
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _change_text_case(self) -> None:
+        """Transform text casing (UPPER, lower, Title, Sentence) on selected shapes."""
+        from PySide6.QtWidgets import QInputDialog
+
+        choices = ["全部大写", "全部小写", "每个单词首字母大写", "句首字母大写"]
+        choice, ok = QInputDialog.getItem(
+            self, safe_tr("更改大小写"), safe_tr("选择大小写模式:"), choices, 0, False
+        )
+        if not ok or not choice:
+            return
+
+        def transform(s: str) -> str:
+            if choice == "全部大写":
+                return s.upper()
+            if choice == "全部小写":
+                return s.lower()
+            if choice == "每个单词首字母大写":
+                return s.title()
+            return s[:1].upper() + s[1:].lower() if s else s
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                if r.text:
+                                    r.text = transform(r.text)
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _clear_text_formats(self) -> None:
+        """Reset direct run formatting on selected text shapes."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            for r in p.runs:
+                                r.bold = False
+                                r.italic = False
+                                r.underline = False
+                                r.strike = False
+                                r.shadow = False
+                                r.baseline = 0
+                                r.color = None
+                                r.size = None
+                                r.font = None
+                                r.font_ea = None
+                                r.cap = None
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _change_line_spacing(self) -> None:
+        """Apply line spacing multiplier preset to selected text paragraphs."""
+        from PySide6.QtWidgets import QInputDialog
+
+        presets = ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"]
+        choice, ok = QInputDialog.getItem(
+            self, safe_tr("行距"), safe_tr("行距倍数:"), presets, 0, True
+        )
+        if not ok or not choice:
+            return
+        try:
+            factor = max(0.5, min(10.0, float(choice.strip())))
+        except ValueError:
+            return
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        for p in b.paragraphs:
+                            p.props["lnSpc"] = {"pct": round(factor * 100.0, 1)}
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def _toggle_text_direction(self) -> None:
+        """Toggle text direction between horizontal and vertical on selected text shapes."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        touched = False
+        if ws and ws.scene:
+            for item in ws.scene.selectedItems():
+                if bodies := self._selected_text_bodies(item):
+                    for b in bodies:
+                        b.vert = None if b.vert == "vert" else "vert"
+                    item.update()
+                    touched = True
+        self._finish_text_format(touched)
+
+    def reset_current_slide(self) -> None:
+        """Reapply the active slide's layout template."""
+        ws = getattr(self.presentation_view, "workspace", None)
+        slide = getattr(ws, "current_slide", None) if ws is not None else None
+        if slide is None:
+            return
+        self._on_reapply_master_layout(slide.layout or "titleContent")
+
     def step_font_size(self, direction: int) -> None:
         """Step font size up (+1) or down (-1)."""
         ws = getattr(self.presentation_view, "workspace", None)
@@ -1220,6 +1420,9 @@ class LecternWindow(BaseOfficeWindow):
             self.set_paragraph_align("right")
             return
         self._align_shapes("R")
+
+    def _handle_align_justify(self) -> None:
+        self.set_paragraph_align("justify")
 
     def show_status_message(self, message: str, timeout: int | None = None) -> None:
         """Show temporary message on the status bar."""
@@ -3122,10 +3325,11 @@ class LecternWindow(BaseOfficeWindow):
             if target_shape is None and shape is not None:
                 target_shape = shape
 
-        # 1. Update text formatting states (bold, italic, underline, shadow, alignment)
+        # 1. Update text formatting states (bold, italic, underline, strike, shadow, alignment)
         is_bold = False
         is_italic = False
         is_underline = False
+        is_strike = False
         is_shadow = False
         align_code = "left"
 
@@ -3137,6 +3341,7 @@ class LecternWindow(BaseOfficeWindow):
             is_bold = fmt.fontWeight() == QFont.Weight.Bold or fmt.font().bold()
             is_italic = fmt.fontItalic()
             is_underline = fmt.fontUnderline()
+            is_strike = fmt.font().strikeOut()
             is_shadow = bool(fmt.property(PROP_TEXT_SHADOW))
             block_fmt = cursor.blockFormat()
             alignment = block_fmt.alignment()
@@ -3160,6 +3365,7 @@ class LecternWindow(BaseOfficeWindow):
                     is_bold = bool(r0.bold)
                     is_italic = bool(r0.italic)
                     is_underline = bool(r0.underline)
+                    is_strike = bool(getattr(r0, "strike", False))
                     is_shadow = bool(getattr(r0, "shadow", False))
                 algn = p0.props.get("algn", "l")
                 if algn in ("ctr", "center"):
@@ -3180,6 +3386,9 @@ class LecternWindow(BaseOfficeWindow):
         act_u = self.action_registry.get_action("underline")
         if act_u:
             act_u.setChecked(is_underline)
+        act_st = self.action_registry.get_action("strikethrough")
+        if act_st:
+            act_st.setChecked(is_strike)
         act_shd = self.action_registry.get_action("shadowText")
         if act_shd:
             act_shd.setChecked(is_shadow)
@@ -3188,6 +3397,7 @@ class LecternWindow(BaseOfficeWindow):
             ("alignLeft", "left"),
             ("alignCenter", "center"),
             ("alignRight", "right"),
+            ("justify", "justify"),
         ]:
             act_al = self.action_registry.get_action(aid)
             if act_al:
