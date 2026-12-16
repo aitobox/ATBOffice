@@ -110,6 +110,7 @@ class LedgerWindow(
         self.status_bar.add_view_buttons(
             [
                 ("normal", "normalGrid", "普通视图", self.set_normal_view, True),
+                ("page_layout", "printView", "页面布局", self.set_page_layout_view, True),
                 ("page_break", "pageBreakView", "分页预览", self.set_page_break_view, True),
             ]
         )
@@ -170,6 +171,15 @@ class LedgerWindow(
         self.ledger_menus = install_ledger_menus(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
+        for aid, shortcut in (
+            ("data_filter", "Ctrl+Shift+L"),
+            ("insertWorksheet", "Shift+F11"),
+        ):
+            act = self.action_registry.get_action(aid)
+            if act is not None:
+                act.setShortcut(shortcut)
+                self.addAction(act)
+        self._sync_view_option_actions()
         self._setup_ledger_context_pane()
         self.attach_undo_history()
         self.bind_undo_service()
@@ -485,6 +495,54 @@ class LedgerWindow(
                 "删除单元格、行或列",
                 "delete",
                 lambda: self.spreadsheet_view.grid.delete_cells_dialog(),
+                False,
+            ),
+            (
+                "view_page_layout",
+                "页面布局",
+                "切换到页面布局视图",
+                "printView",
+                self.set_page_layout_view,
+                True,
+            ),
+            (
+                "view_gridlines",
+                "网格线",
+                "显示或隐藏单元格网格线",
+                "grid",
+                self.toggle_gridlines,
+                True,
+            ),
+            (
+                "view_formula_bar",
+                "编辑栏",
+                "显示或隐藏编辑栏",
+                "fx",
+                self.toggle_formula_bar,
+                True,
+            ),
+            (
+                "view_headers",
+                "标题",
+                "显示或隐藏行号和列标",
+                "headingRows",
+                self.toggle_headers,
+                True,
+            ),
+            (
+                "zoom100",
+                "100%",
+                "将工作表显示比例重置为 100%",
+                "zoom",
+                lambda: self._apply_zoom("100%"),
+                False,
+            ),
+            (
+                "zoomSelection",
+                "缩放到选定区域",
+                "缩放工作表以使当前选定区域充满整个窗口",
+                "autofit",
+                lambda: self._apply_zoom("选定区域"),
                 False,
             ),
         ):
@@ -1247,12 +1305,13 @@ class LedgerWindow(
         return img
 
     def set_view_mode(self, mode: str, prompt_welcome: bool = False) -> None:
-        """Switch spreadsheet view mode ('normal' or 'page_break')."""
+        """Switch spreadsheet view mode ('normal', 'page_break', or 'page_layout')."""
         if hasattr(self, "spreadsheet_view") and hasattr(self.spreadsheet_view, "grid"):
             self.spreadsheet_view.grid.set_view_mode(mode, prompt_welcome=prompt_welcome)
         if hasattr(self, "action_registry") and self.action_registry:
             self.action_registry.set_checked("view_normal", mode == "normal")
             self.action_registry.set_checked("view_page_break", mode == "page_break")
+            self.action_registry.set_checked("view_page_layout", mode == "page_layout")
         self._sync_status_view_buttons(mode)
 
     def _sync_status_view_buttons(self, mode: str) -> None:
@@ -1264,6 +1323,25 @@ class LedgerWindow(
             if btn is not None:
                 btn.setChecked(mode == key)
 
+    def _sync_view_option_actions(self) -> None:
+        """Keep View tab checkable actions synced with active sheet and formula bar state."""
+        reg = getattr(self, "action_registry", None)
+        sv = getattr(self, "spreadsheet_view", None)
+        if reg is None or sv is None:
+            return
+        grid = getattr(sv, "grid", None)
+        if grid is not None:
+            reg.set_checked("view_gridlines", bool(grid.show_grid_lines))
+            reg.set_checked("view_headers", bool(grid.show_headers))
+            mode = getattr(grid, "view_mode", "normal")
+            reg.set_checked("view_normal", mode == "normal")
+            reg.set_checked("view_page_break", mode == "page_break")
+            reg.set_checked("view_page_layout", mode == "page_layout")
+            self._sync_status_view_buttons(mode)
+        fb = getattr(sv, "formula_bar", None)
+        if fb is not None:
+            reg.set_checked("view_formula_bar", not fb.isHidden())
+
     def set_normal_view(self) -> None:
         """Switch to Normal grid view."""
         self.set_view_mode("normal")
@@ -1271,6 +1349,42 @@ class LedgerWindow(
     def set_page_break_view(self) -> None:
         """Switch to Page Break Preview mode."""
         self.set_view_mode("page_break")
+
+    def set_page_layout_view(self) -> None:
+        """Switch to Page Layout view mode."""
+        self.set_view_mode("page_layout")
+
+    def toggle_gridlines(self) -> None:
+        """Toggle cell gridline visibility for the active worksheet."""
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None:
+            return
+        vs = getattr(grid.model, "view_state", None)
+        if vs is not None:
+            vs.show_grid_lines = not bool(vs.show_grid_lines)
+        grid.viewport().update()
+        self._sync_view_option_actions()
+
+    def toggle_formula_bar(self) -> None:
+        """Toggle formula bar visibility."""
+        fb = getattr(self.spreadsheet_view, "formula_bar", None)
+        if fb is None:
+            return
+        fb.setVisible(fb.isHidden())
+        self._sync_view_option_actions()
+
+    def toggle_headers(self) -> None:
+        """Toggle row and column header visibility for the active worksheet."""
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        if grid is None:
+            return
+        vs = getattr(grid.model, "view_state", None)
+        if vs is not None:
+            vs.show_headers = not bool(vs.show_headers)
+        if hasattr(grid, "_update_scrollbars"):
+            grid._update_scrollbars()
+        grid.viewport().update()
+        self._sync_view_option_actions()
 
     def toggle_fullscreen(self) -> None:
         """Toggle Full Screen mode."""
