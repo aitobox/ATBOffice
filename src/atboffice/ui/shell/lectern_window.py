@@ -272,6 +272,9 @@ class LecternWindow(BaseOfficeWindow):
         self.btn_view_show.clicked.connect(self.start_slideshow)
 
         sb.addPermanentWidget(self.status_view_group)
+        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        zc.zoom_changed.connect(self.set_zoom)
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
         view = self.presentation_view
         view.presentation_loaded.connect(lambda _p: self._on_slide_changed())
         view.workspace.content_edited.connect(self._on_workspace_content_edited)
@@ -2902,7 +2905,10 @@ class LecternWindow(BaseOfficeWindow):
                 ws.fit_to_window()
 
     def _on_canvas_zoom_changed(self, zoom: float) -> None:
-        """Synchronize zoom combobox when canvas zoom level changes."""
+        """Synchronize zoom combobox and status bar slider when canvas zoom level changes."""
+        sb = getattr(self, "status_bar", None)
+        if sb is not None and getattr(sb, "zoom_control", None) is not None:
+            sb.zoom_control.set_zoom(zoom)
         if getattr(self, "_syncing_toolbars", False):
             return
         if not hasattr(self, "zoom_combo") or not self.zoom_combo:
@@ -2929,6 +2935,31 @@ class LecternWindow(BaseOfficeWindow):
         ws = getattr(self.presentation_view, "workspace", None)
         if ws and hasattr(ws, "set_zoom"):
             ws.set_zoom(zoom)
+
+    def show_zoom_dialog(self) -> None:
+        """Status bar % button: pick a slide zoom percentage or Fit to Window."""
+        from PySide6.QtWidgets import QInputDialog
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        current_zoom = float(getattr(getattr(ws, "canvas_view", None), "zoom", 1.0) or 1.0)
+        presets = ["200%", "150%", "100%", "75%", "66%", "50%", "33%", safe_tr("适合比例")]
+        current = f"{round(current_zoom * 100)}%"
+        if current not in presets:
+            presets.insert(0, current)
+        text, ok = QInputDialog.getItem(
+            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        )
+        if not ok or not text:
+            return
+        choice = text.strip()
+        if choice in ("适合比例", safe_tr("适合比例")):
+            self.fit_to_window()
+            return
+        clean = choice.replace("%", "").strip()
+        try:
+            self.set_zoom(float(clean) / 100.0)
+        except ValueError:
+            pass
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -4016,6 +4047,8 @@ class LecternWindow(BaseOfficeWindow):
             self.presentation_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
         for name in ("btn_view_normal", "btn_view_sorter", "btn_view_notes", "btn_view_show"):
             btn = getattr(self, name, None)
             if btn is not None and btn.property("tr_tip"):

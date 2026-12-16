@@ -11,8 +11,21 @@ theme changes like the rest of the window.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QStatusBar, QWidget
+from collections.abc import Callable
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QSlider,
+    QStatusBar,
+    QToolButton,
+    QWidget,
+)
+
+from atboffice.core.i18n import safe_tr
+from atboffice.ui.icons import get_office_icon
 
 #: Raised field look of Office 2003: light edge on the left, shadow on the right.
 _FIELD_STYLE = (
@@ -22,8 +35,127 @@ _FIELD_STYLE = (
 )
 
 
+class _ClickableStatusLabel(QLabel):
+    """Status bar field label that triggers a callback on left-click."""
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._on_click: Callable[[], None] | None = None
+
+    def set_on_click(self, callback: Callable[[], None] | None) -> None:
+        self._on_click = callback
+        if callback is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._on_click is not None:
+            self._on_click()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class StatusBarZoomControl(QWidget):
+    """Office 2010 style status bar zoom slider with -, slider, +, and % button."""
+
+    zoom_changed = Signal(float)
+    zoom_dialog_requested = Signal()
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        min_pct: int = 10,
+        max_pct: int = 400,
+        step_pct: int = 10,
+    ) -> None:
+        super().__init__(parent)
+        self._min_pct = max(5, min_pct)
+        self._max_pct = max(self._min_pct, max_pct)
+        self._step_pct = max(1, step_pct)
+        self._syncing = False
+
+        self.setObjectName("statusZoomControl")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 0, 2, 0)
+        layout.setSpacing(2)
+
+        self.btn_zoom_out = QToolButton(self)
+        self.btn_zoom_out.setObjectName("statusZoomOut")
+        self.btn_zoom_out.setText("-")
+        self.btn_zoom_out.setAutoRaise(True)
+        self.btn_zoom_out.setFixedSize(18, 20)
+        self.btn_zoom_out.clicked.connect(lambda: self.step_zoom(-self._step_pct))
+        layout.addWidget(self.btn_zoom_out)
+
+        self.slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.slider.setObjectName("statusZoomSlider")
+        self.slider.setRange(self._min_pct, self._max_pct)
+        self.slider.setSingleStep(self._step_pct)
+        self.slider.setPageStep(self._step_pct * 2)
+        self.slider.setValue(100)
+        self.slider.setFixedWidth(96)
+        self.slider.setFixedHeight(18)
+        self.slider.valueChanged.connect(self._on_slider_changed)
+        layout.addWidget(self.slider)
+
+        self.btn_zoom_in = QToolButton(self)
+        self.btn_zoom_in.setObjectName("statusZoomIn")
+        self.btn_zoom_in.setText("+")
+        self.btn_zoom_in.setAutoRaise(True)
+        self.btn_zoom_in.setFixedSize(18, 20)
+        self.btn_zoom_in.clicked.connect(lambda: self.step_zoom(self._step_pct))
+        layout.addWidget(self.btn_zoom_in)
+
+        self.btn_percent = QToolButton(self)
+        self.btn_percent.setObjectName("statusZoomPercent")
+        self.btn_percent.setText("100%")
+        self.btn_percent.setAutoRaise(True)
+        self.btn_percent.setMinimumWidth(42)
+        self.btn_percent.setFixedHeight(20)
+        self.btn_percent.clicked.connect(self.zoom_dialog_requested.emit)
+        layout.addWidget(self.btn_percent)
+
+        self.retranslate_ui()
+
+    def zoom(self) -> float:
+        """Return the current zoom scale as a float (e.g. 1.0 == 100%)."""
+        return self.slider.value() / 100.0
+
+    def step_zoom(self, delta_pct: int) -> None:
+        """Adjust zoom by delta_pct percentage points."""
+        target = max(self._min_pct, min(self._max_pct, self.slider.value() + delta_pct))
+        self.slider.setValue(target)
+
+    def set_zoom(self, zoom: float) -> None:
+        """Update displayed slider and percentage without emitting zoom_changed."""
+        pct = max(self._min_pct, min(self._max_pct, int(round(zoom * 100))))
+        if self.slider.value() == pct and self.btn_percent.text() == f"{pct}%":
+            return
+        self._syncing = True
+        try:
+            self.slider.setValue(pct)
+            self.btn_percent.setText(f"{pct}%")
+        finally:
+            self._syncing = False
+
+    def _on_slider_changed(self, value: int) -> None:
+        self.btn_percent.setText(f"{value}%")
+        if not self._syncing:
+            self.zoom_changed.emit(value / 100.0)
+
+    def retranslate_ui(self) -> None:
+        """Refresh localized tooltips for the zoom buttons."""
+        self.btn_zoom_out.setToolTip(safe_tr("缩小"))
+        self.btn_zoom_in.setToolTip(safe_tr("放大"))
+        self.btn_percent.setToolTip(safe_tr("显示比例"))
+        self.slider.setToolTip(safe_tr("显示比例"))
+
+
 class OfficeStatusBar(QStatusBar):
-    """A message area plus named fields, in the order they are added."""
+    """A message area plus named fields, view switcher buttons, and zoom slider."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -31,6 +163,9 @@ class OfficeStatusBar(QStatusBar):
         self.setMinimumHeight(26)
         self.setStyleSheet(_FIELD_STYLE)
         self._fields: dict[str, QLabel] = {}
+        self.view_buttons: dict[str, QToolButton] = {}
+        self.view_group: QWidget | None = None
+        self.zoom_control: StatusBarZoomControl | None = None
         self.lbl_message = QLabel(self)
         self.addWidget(self.lbl_message, 1)
 
@@ -42,19 +177,66 @@ class OfficeStatusBar(QStatusBar):
         min_width: int = 0,
         permanent: bool = False,
         align: Qt.AlignmentFlag = Qt.AlignmentFlag.AlignLeft,
+        on_click: Callable[[], None] | None = None,
+        tooltip: str | None = None,
     ) -> QLabel:
         """Add a field; permanent fields sit at the right and survive messages."""
-        label = QLabel(text, self)
+        label = _ClickableStatusLabel(text, self)
         label.setProperty("statusField", True)
         label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
         if min_width:
             label.setMinimumWidth(min_width)
+        if on_click is not None:
+            label.set_on_click(on_click)
+        if tooltip:
+            label.setProperty("tr_tip", tooltip)
+            label.setToolTip(safe_tr(tooltip))
         if permanent:
             self.addPermanentWidget(label, 0)
         else:
             self.addWidget(label, 0)
         self._fields[key] = label
         return label
+
+    def add_view_buttons(
+        self,
+        buttons: list[tuple[str, str, str, Callable[[], None], bool]],
+    ) -> dict[str, QToolButton]:
+        """Add permanent compact view-mode buttons `(key, icon, tip, handler, checkable)`."""
+        container = QWidget(self)
+        container.setObjectName("statusViewButtons")
+        layout = QHBoxLayout(container)
+        layout.setContentsMargins(2, 0, 2, 0)
+        layout.setSpacing(2)
+        for key, icon_name, tip, handler, checkable in buttons:
+            btn = QToolButton(container)
+            btn.setObjectName(f"statusViewBtn_{key}")
+            btn.setIcon(get_office_icon(icon_name, size=16))
+            btn.setIconSize(QSize(16, 16))
+            btn.setFixedSize(24, 22)
+            btn.setProperty("tr_tip", tip)
+            btn.setToolTip(safe_tr(tip))
+            btn.setCheckable(checkable)
+            btn.setAutoRaise(True)
+            btn.clicked.connect(handler)
+            layout.addWidget(btn)
+            self.view_buttons[key] = btn
+        self.view_group = container
+        self.addPermanentWidget(container, 0)
+        return self.view_buttons
+
+    def add_zoom_control(
+        self,
+        *,
+        min_pct: int = 10,
+        max_pct: int = 400,
+        step_pct: int = 10,
+    ) -> StatusBarZoomControl:
+        """Add the permanent status-bar zoom slider and % dialog trigger."""
+        ctrl = StatusBarZoomControl(self, min_pct=min_pct, max_pct=max_pct, step_pct=step_pct)
+        self.zoom_control = ctrl
+        self.addPermanentWidget(ctrl, 0)
+        return ctrl
 
     def field(self, key: str) -> QLabel | None:
         return self._fields.get(key)
@@ -67,3 +249,16 @@ class OfficeStatusBar(QStatusBar):
     def set_message(self, message: str) -> None:
         """Set the lasting text of the message area (temporary messages use showMessage)."""
         self.lbl_message.setText(message)
+
+    def retranslate_ui(self) -> None:
+        """Refresh localized tooltips on view buttons, fields, and zoom controls."""
+        for label in self._fields.values():
+            tip = label.property("tr_tip")
+            if tip:
+                label.setToolTip(safe_tr(str(tip)))
+        for btn in self.view_buttons.values():
+            tip = btn.property("tr_tip")
+            if tip:
+                btn.setToolTip(safe_tr(str(tip)))
+        if self.zoom_control is not None:
+            self.zoom_control.retranslate_ui()

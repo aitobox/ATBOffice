@@ -104,9 +104,25 @@ class LedgerWindow(
         self.fullscreen_bar = CloseFullScreenBar(parent=self)
         self.fullscreen_bar.close_full_screen_requested.connect(self.exit_full_screen)
 
-        # 5.2 Setup AutoCalculate status bar
+        # 5.2 Setup AutoCalculate status bar, view buttons, and zoom slider
         self.status_bar = StatusBar(self)
         self.setStatusBar(self.status_bar)
+        self.status_bar.add_view_buttons(
+            [
+                ("normal", "normalGrid", "普通视图", self.set_normal_view, True),
+                ("page_break", "pageBreakView", "分页预览", self.set_page_break_view, True),
+            ]
+        )
+        grid = getattr(self.spreadsheet_view, "grid", None)
+        zc = self.status_bar.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        if grid is not None:
+            if hasattr(grid, "set_zoom"):
+                zc.zoom_changed.connect(grid.set_zoom)
+            if hasattr(grid, "zoom_changed"):
+                grid.zoom_changed.connect(zc.set_zoom)
+            zc.set_zoom(float(getattr(grid, "zoom", 1.0) or 1.0))
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        self._sync_status_view_buttons(getattr(grid, "view_mode", "normal"))
 
         # 6. Connect spreadsheet selection and mode signals to status bar & dirty hook
         self.spreadsheet_view.selection_changed.connect(self._update_spreadsheet_status)
@@ -1159,6 +1175,16 @@ class LedgerWindow(
         if hasattr(self, "action_registry") and self.action_registry:
             self.action_registry.set_checked("view_normal", mode == "normal")
             self.action_registry.set_checked("view_page_break", mode == "page_break")
+        self._sync_status_view_buttons(mode)
+
+    def _sync_status_view_buttons(self, mode: str) -> None:
+        sb = getattr(self, "status_bar", None)
+        if sb is None:
+            return
+        for key in ("normal", "page_break", "page_layout"):
+            btn = sb.view_buttons.get(key)
+            if btn is not None:
+                btn.setChecked(mode == key)
 
     def set_normal_view(self) -> None:
         """Switch to Normal grid view."""
@@ -1260,6 +1286,8 @@ class LedgerWindow(
             self.spreadsheet_view.retranslate_ui()
         if hasattr(self, "menu_bar") and self.menu_bar:
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
         if hasattr(self, "fullscreen_bar") and self.fullscreen_bar:
             self.fullscreen_bar.retranslate_ui()
         if hasattr(self, "watch_pane") and self.watch_pane:

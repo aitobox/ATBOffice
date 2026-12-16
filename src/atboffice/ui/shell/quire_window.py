@@ -245,7 +245,7 @@ class QuireWindow(BaseOfficeWindow):
     # -- status bar ------------------------------------------------------------
 
     def _setup_status_bar(self) -> None:
-        """Word 2003 status bar: page, section, position and column of the caret."""
+        """Word 2003/2010 status bar: page, section, words, language, view buttons and zoom."""
         sb = OfficeStatusBar(self)
         self.setStatusBar(sb)
         self.status_bar = sb
@@ -254,16 +254,67 @@ class QuireWindow(BaseOfficeWindow):
         sb.add_field("page_of", min_width=60)
         sb.add_field("at", min_width=80)
         sb.add_field("col", min_width=60)
+        sb.add_field(
+            "words",
+            min_width=70,
+            on_click=self.writer_view.open_word_count_dialog,
+            tooltip="单击查看字数统计",
+        )
+        sb.add_field(
+            "lang",
+            min_width=64,
+            on_click=self.open_language_dialog,
+            tooltip="单击选择语言",
+        )
         # Message area after the fields, as in Word.
         sb.removeWidget(sb.lbl_message)
         sb.addWidget(sb.lbl_message, 1)
         sb.lbl_message.show()
         sb.add_field("trk", "TRK", permanent=True)
+        sb.add_view_buttons(
+            [
+                (
+                    "print",
+                    "printView",
+                    "页面视图",
+                    lambda: self.switch_view_mode(ViewMode.PRINT),
+                    True,
+                ),
+                (
+                    "reading",
+                    "read",
+                    "阅读版式",
+                    lambda: self.switch_view_mode(ViewMode.READING),
+                    True,
+                ),
+                ("web", "webView", "Web 版式", lambda: self.switch_view_mode(ViewMode.WEB), True),
+                (
+                    "outline",
+                    "outlineView",
+                    "大纲视图",
+                    lambda: self.switch_view_mode(ViewMode.OUTLINE),
+                    True,
+                ),
+                (
+                    "normal",
+                    "normalView",
+                    "普通视图",
+                    lambda: self.switch_view_mode(ViewMode.NORMAL),
+                    True,
+                ),
+            ]
+        )
+        canvas = self.writer_view.canvas_view
+        zc = sb.add_zoom_control(min_pct=10, max_pct=500, step_pct=10)
+        zc.zoom_changed.connect(canvas.set_zoom)
+        zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        canvas.zoom_changed.connect(zc.set_zoom)
+        zc.set_zoom(canvas.zoom)
+
         self._status_timer = QTimer(self)
         self._status_timer.setSingleShot(True)
         self._status_timer.setInterval(30)
         self._status_timer.timeout.connect(self.update_status_fields)
-        canvas = self.writer_view.canvas_view
         canvas.caret_moved.connect(lambda *_: self._status_timer.start())
         canvas.controller.document_modified.connect(self._status_timer.start)
         self.update_status_fields()
@@ -284,9 +335,40 @@ class QuireWindow(BaseOfficeWindow):
         sb.set_field("page_of", f"{page_idx + 1}/{max(1, len(pages))}")
         sb.set_field("at", safe_tr("位置 {0} 厘米", f"{point.y() / 72 * 2.54:.1f}"))
         sb.set_field("col", safe_tr("列 {0}", ctl.pos.offset + 1))
+
+        from atboffice.modules.writer.dialogs.word_count_dlg import calculate_document_statistics
+
+        stats = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
+        sb.set_field("words", safe_tr("{0} 字", stats.words))
+
+        run_pr = self._selection_run_props()
+        lang_code = (
+            getattr(run_pr, "lang_ea", None)
+            or getattr(run_pr, "lang", None)
+            or get_i18n_manager().locale
+        )
+        sb.set_field("lang", str(lang_code))
+
         trk = sb.field("trk")
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
+        self._sync_status_view_buttons(self.writer_view.view_mode)
+
+    def _sync_status_view_buttons(self, vm: ViewMode) -> None:
+        sb = getattr(self, "status_bar", None)
+        if sb is None:
+            return
+        mapping = {
+            "print": ViewMode.PRINT,
+            "reading": ViewMode.READING,
+            "web": ViewMode.WEB,
+            "outline": ViewMode.OUTLINE,
+            "normal": ViewMode.NORMAL,
+        }
+        for key, target_vm in mapping.items():
+            btn = sb.view_buttons.get(key)
+            if btn is not None:
+                btn.setChecked(vm == target_vm)
 
     def _document_has_revisions(self) -> bool:
         """Tracked changes exist (cached per layout pass, which every edit replaces)."""
@@ -1958,7 +2040,10 @@ class QuireWindow(BaseOfficeWindow):
             self._fitting_zoom = False
 
     def _on_canvas_zoom_changed(self, zoom: float) -> None:
-        """Ctrl+wheel and Zoom In/Out: the zoom combo shows the new zoom."""
+        """Ctrl+wheel and Zoom In/Out: the zoom combo and status slider show the new zoom."""
+        sb = getattr(self, "status_bar", None)
+        if sb is not None and sb.zoom_control is not None:
+            sb.zoom_control.set_zoom(zoom)
         if not self._fitting_zoom:
             self._zoom_fit = None
         combo = getattr(self, "zoom_combo", None)
@@ -2828,6 +2913,7 @@ class QuireWindow(BaseOfficeWindow):
 
             # 8. View modes radio sync
             vm = self.writer_view.view_mode
+            self._sync_status_view_buttons(vm)
             for act_name, target_vm in [
                 ("view_normal", ViewMode.NORMAL),
                 ("view_web", ViewMode.WEB),
@@ -2938,6 +3024,36 @@ class QuireWindow(BaseOfficeWindow):
     def zoom_reset(self) -> None:
         """Reset document zoom level to 100%."""
         self.writer_view.canvas_view.set_zoom(1.0)
+
+    def show_zoom_dialog(self) -> None:
+        """Status bar % button: pick a document zoom percentage or page fit."""
+        from PySide6.QtWidgets import QInputDialog
+
+        canvas = self.writer_view.canvas_view
+        presets = ["200%", "150%", "100%", "75%", "50%", safe_tr("页宽"), safe_tr("整页")]
+        current = f"{round(float(canvas.zoom) * 100)}%"
+        if current not in presets:
+            presets.insert(0, current)
+        text, ok = QInputDialog.getItem(
+            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        )
+        if not ok or not text:
+            return
+        choice = text.strip()
+        if choice in ("页宽", safe_tr("页宽")):
+            self._zoom_fit = "page_width"
+            self._reapply_zoom_fit()
+            return
+        if choice in ("整页", safe_tr("整页")):
+            self._zoom_fit = "whole_page"
+            self._reapply_zoom_fit()
+            return
+        self._zoom_fit = None
+        clean = choice.replace("%", "").strip()
+        try:
+            canvas.set_zoom(float(clean) / 100.0)
+        except ValueError:
+            pass
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""
@@ -3084,3 +3200,6 @@ class QuireWindow(BaseOfficeWindow):
             self.writer_view.retranslate_ui()
         if hasattr(self, "menu_bar"):
             self.menu_bar.retranslate_ui()
+        if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
+            self.status_bar.retranslate_ui()
+            self.update_status_fields()
