@@ -42,6 +42,37 @@ def locale_currency_format(locale: str | None = None) -> str:
     return _CURRENCY_FORMATS.get(str(locale), "$#,##0.00")
 
 
+_FONT_SIZE_STEPS: tuple[float, ...] = (
+    8,
+    9,
+    10,
+    11,
+    12,
+    14,
+    16,
+    18,
+    20,
+    22,
+    24,
+    26,
+    28,
+    36,
+    48,
+    72,
+)
+
+NUMBER_FORMAT_PRESETS: tuple[tuple[str, str | None], ...] = (
+    ("常规", "General"),
+    ("数字", "0.00"),
+    ("货币", None),
+    ("会计专用", '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)'),
+    ("短日期", "yyyy-mm-dd"),
+    ("时间", "hh:mm:ss"),
+    ("百分比", "0.00%"),
+    ("文本", "@"),
+)
+
+
 def parse_font_size(text: str | None) -> float | int | None:
     """A typed font size: 1-409 pt in half points (10.5 is valid, like Excel)."""
     try:
@@ -114,6 +145,26 @@ class LedgerFormattingMixin:
         act_merge = self.action_registry.get_action("mergeCenter")
         if act_merge:
             act_merge.setChecked(model.is_merged(r, c))
+
+        eff_v = cell.get_effective_align_v()
+        for aid, target_v in (
+            ("alignTop", "top"),
+            ("alignMiddle", "center"),
+            ("alignBottom", "bottom"),
+        ):
+            act_v = self.action_registry.get_action(aid)
+            if act_v:
+                act_v.setChecked(eff_v == target_v)
+
+        act_wrap = self.action_registry.get_action("wrapText")
+        if act_wrap:
+            act_wrap.setChecked(bool(cell.wrap_text))
+
+        num_combo = getattr(self, "num_format_combo", None)
+        if num_combo is not None:
+            fmt_label = self._number_format_label_for_code(cell.format_code)
+            if num_combo.currentText() != fmt_label:
+                num_combo.setCurrentText(fmt_label)
 
         fmt_tb = self.toolbars.get("formatting")
         if fmt_tb:
@@ -242,6 +293,79 @@ class LedgerFormattingMixin:
         if self.act_underline:
             self.act_underline.setChecked(new_val)
         self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def step_font_size(self, direction: int) -> None:
+        """Increase (+1) or decrease (-1) font size of selected cells along Office steps."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+        sel_r, sel_c = self.spreadsheet_view.selection.active_cell
+        active = model.get_cell(sel_r, sel_c)
+        cur = float((active.font_size if active else None) or model.default_font_size or 10)
+        if direction > 0:
+            nxt = next((s for s in _FONT_SIZE_STEPS if s > cur + 1e-6), min(409.0, cur + 2.0))
+        else:
+            nxt = next(
+                (s for s in reversed(_FONT_SIZE_STEPS) if s < cur - 1e-6),
+                max(1.0, cur - 1.0),
+            )
+        val: int | float = int(nxt) if float(nxt).is_integer() else float(nxt)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "font_size", val))
+        self.spreadsheet_view.grid.viewport().update()
+        self._sync_formatting_toolbar_states()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def set_vertical_alignment(self, align: str) -> None:
+        """Set vertical text alignment ('top', 'center', 'bottom') for selected cells."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_v", align))
+        self.spreadsheet_view.grid.viewport().update()
+        self._sync_formatting_toolbar_states()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def toggle_wrap_text(self) -> None:
+        """Toggle line wrapping for selected cells."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+        r, c = self.spreadsheet_view.selection.active_cell
+        active = model.get_cell(r, c)
+        new_val = not bool(active and active.wrap_text)
+        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "wrap_text", new_val))
+        self.spreadsheet_view.grid.viewport().update()
+        self._sync_formatting_toolbar_states()
+        self.set_modified(True)
+
+    def _number_format_label_for_code(self, code: str | None) -> str:
+        """Return localized combo label matching an Excel number format code."""
+        if not code or code == "General":
+            return safe_tr("常规")
+        if code in (locale_currency_format(), "$#,##0.00"):
+            return safe_tr("货币")
+        for label, preset_code in NUMBER_FORMAT_PRESETS:
+            if preset_code == code:
+                return safe_tr(label)
+        if "%" in code:
+            return safe_tr("百分比")
+        if code == "@":
+            return safe_tr("文本")
+        return code
+
+    def _apply_number_format_label(self, label: str) -> None:
+        """Apply a number format chosen from the Ribbon Number Format combo."""
+        text = label.strip()
+        if not text:
+            return
+        for raw_label, code in NUMBER_FORMAT_PRESETS:
+            if text in (raw_label, safe_tr(raw_label)):
+                target_code = locale_currency_format() if code is None else code
+                self.apply_number_format(target_code)
+                self._sync_formatting_toolbar_states()
+                return
+        self.apply_number_format(text)
+        self._sync_formatting_toolbar_states()
 
     @_cell_edit("format", scope="selection")
     def set_horizontal_alignment(self, align: str) -> None:

@@ -430,6 +430,77 @@ class LedgerWindow(
             parent=self,
         )
 
+        for aid, label, tip, icon, handler, checkable in (
+            (
+                "increaseFont",
+                "增大字号",
+                "增大选定单元格的字体大小",
+                "growFont",
+                lambda: self.step_font_size(1),
+                False,
+            ),
+            (
+                "decreaseFont",
+                "减小字号",
+                "减小选定单元格的字体大小",
+                "shrinkFont",
+                lambda: self.step_font_size(-1),
+                False,
+            ),
+            (
+                "alignTop",
+                "顶端对齐",
+                "将文本对齐到单元格顶部",
+                "alignTop",
+                lambda: self.set_vertical_alignment("top"),
+                True,
+            ),
+            (
+                "alignMiddle",
+                "垂直居中",
+                "将文本垂直居中于单元格",
+                "alignMiddle",
+                lambda: self.set_vertical_alignment("center"),
+                True,
+            ),
+            (
+                "alignBottom",
+                "底端对齐",
+                "将文本对齐到单元格底部",
+                "alignBottom",
+                lambda: self.set_vertical_alignment("bottom"),
+                True,
+            ),
+            (
+                "wrapText",
+                "自动换行",
+                "将过长文本自动换到下一行显示",
+                "wrapText",
+                self.toggle_wrap_text,
+                True,
+            ),
+            (
+                "deleteCellsMenu",
+                "删除",
+                "删除单元格、行或列",
+                "delete",
+                lambda: self.spreadsheet_view.grid.delete_cells_dialog(),
+                False,
+            ),
+        ):
+            if self.action_registry.get_spec(aid) is None:
+                self.action_registry.register_action(
+                    ActionSpec(
+                        id=aid,
+                        label=label,
+                        tip=tip,
+                        checkable=checkable,
+                        icon=get_office_icon(icon),
+                    ),
+                    parent=self,
+                )
+            self.action_registry.set_handler(aid, handler)
+
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)
@@ -856,6 +927,13 @@ class LedgerWindow(
                 wire_toolbar_combo(
                     size_combo, self._apply_font_size, refocus_cb=self.focus_document
                 )
+
+        from atboffice.ui.shell.ledger_formatting import NUMBER_FORMAT_PRESETS
+
+        self.num_format_combo = QComboBox(self)
+        self.num_format_combo.setObjectName("Ledger_NumberFormatSourceCombo")
+        self.num_format_combo.hide()
+        self.num_format_combo.addItems([safe_tr(label) for label, _ in NUMBER_FORMAT_PRESETS])
 
         # Connect zoom combo on standard toolbar
         std_tb = self.toolbars.get("standard")
@@ -1288,6 +1366,14 @@ class LedgerWindow(
             self.menu_bar.retranslate_ui()
         if hasattr(self, "status_bar") and hasattr(self.status_bar, "retranslate_ui"):
             self.status_bar.retranslate_ui()
+        if hasattr(self, "num_format_combo") and self.num_format_combo is not None:
+            from atboffice.ui.shell.ledger_formatting import NUMBER_FORMAT_PRESETS
+
+            self.num_format_combo.blockSignals(True)
+            for idx, (raw_label, _) in enumerate(NUMBER_FORMAT_PRESETS):
+                if idx < self.num_format_combo.count():
+                    self.num_format_combo.setItemText(idx, safe_tr(raw_label))
+            self.num_format_combo.blockSignals(False)
         if hasattr(self, "fullscreen_bar") and self.fullscreen_bar:
             self.fullscreen_bar.retranslate_ui()
         if hasattr(self, "watch_pane") and self.watch_pane:
