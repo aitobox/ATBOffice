@@ -7379,6 +7379,7 @@
   "Toggle the Document Map": "切換文件引導模式",
   "Too&ls ▼": "工具(&L) ▼",
   "Tool&bars": "工具列(&b)",
+  "Toolbar Options": "工具列選項",
   "Toolbars": "工具列",
   "Tools": "工具",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "「工具 ▸ 公式稽核」可用箭頭追蹤參照儲存格和從屬儲存格，逐步對公式求值，並顯示監視視窗。Ctrl+` 可顯示公式而非結果。「錯誤檢查」會逐個檢查有錯誤的儲存格。",

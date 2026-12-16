@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMainWindow, QMessageBox, QW
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.undo import UndoService
+from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.styles.luna_2003 import (
     apply_luna_theme,
     read_saved_theme_and_style,
@@ -2004,6 +2005,8 @@ class BaseOfficeWindow(QMainWindow):
             self.clipboard_pane.retranslate_ui()
         if getattr(self, "_ribbon_bar", None) is not None:
             self._ribbon_bar.retranslate_ui()
+        for toolbar in self.findChildren(OfficeToolBar):
+            toolbar.retranslate_ui()
         reg = getattr(self, "action_registry", None)
         if reg is not None:
             for aid, src_lbl, src_tip in (

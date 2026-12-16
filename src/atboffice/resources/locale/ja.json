@@ -7324,6 +7324,7 @@
   "Toggle the Document Map": "見出しマップの表示を切り替えます",
   "Too&ls ▼": "ツール(&L) ▼",
   "Tool&bars": "ツール バー(&B)",
+  "Toolbar Options": "ツール バー オプション",
   "Toolbars": "ツール バー",
   "Tools": "ツール",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "[ツール] ▸ [ワークシート分析] では、参照元と参照先を矢印でトレースし、数式を 1 ステップずつ検証し、ウォッチ ウィンドウを表示します。Ctrl+` キーで計算結果の代わりに数式を表示します。[エラー チェック] では、エラーのあるセルを順に確認できます。",

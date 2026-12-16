@@ -401,8 +401,11 @@ class ColorPickerButton(QToolButton):
         super().mousePressEvent(event)
 
     def _show_popup(self) -> None:
-        pos = self.mapToGlobal(QPoint(0, self.height()))
-        self.popup.move(pos)
+        self.show_popup_at(self.mapToGlobal(QPoint(0, self.height())))
+
+    def show_popup_at(self, global_pos: QPoint) -> None:
+        """Open the color palette at ``global_pos`` (used by the toolbar overflow menu)."""
+        self.popup.move(global_pos)
         self.popup.show()
 
     def retranslate_ui(self, tr_func: Callable[[str], str] | None = None) -> None:

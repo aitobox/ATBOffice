@@ -26,6 +26,7 @@ from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
     OfficeSplitButton,
 )
+from atboffice.ui.components.toolbar_overflow import ToolBarOverflowController
 from atboffice.ui.styles.luna_2003 import (
     active_theme_and_style,
     format_mnemonic,
@@ -136,6 +137,9 @@ class OfficeToolBar(QToolBar):
         self.grip_handle = DottedGrip(self)
         self._grip_action = self.addWidget(self.grip_handle)
 
+        # Visible "Toolbar Options" chevron listing the items that do not fit (#671)
+        self.overflow = ToolBarOverflowController(self, lambda: {self._grip_action})
+
         self.orientationChanged.connect(self._on_orientation_changed)
 
     def _on_orientation_changed(self, orientation: Qt.Orientation) -> None:
@@ -227,6 +231,10 @@ class OfficeToolBar(QToolBar):
                     event.accept()
                 return handled
         return super().event(event)
+
+    def retranslate_ui(self) -> None:
+        """Refresh the overflow chevron's localized tooltip."""
+        self.overflow.retranslate_ui()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Notify the owning window when a floating toolbar is closed by the user."""
