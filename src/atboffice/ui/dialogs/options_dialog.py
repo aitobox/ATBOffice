@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QSpinBox,
@@ -46,6 +48,8 @@ from atboffice.core.settings import (
 from atboffice.core.window_manager import WindowManager
 from atboffice.ui.styles.luna_2003 import current_ui_colors
 from atboffice.utils.font_registry import scan_system_fonts
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     pass
@@ -178,7 +182,80 @@ class OptionsDialog(QDialog):
         grp_layout.addWidget(self.rb_start_center)
         grp_layout.addWidget(self.rb_start_new_doc)
         layout.addWidget(self.grp_startup)
+
+        layout.addWidget(self._build_agent_group(self.tab_general))
         layout.addStretch(1)
+
+    def _build_agent_group(self, parent: QWidget) -> QGroupBox:
+        """The opt-in switch for letting an AI agent edit open documents."""
+        self.grp_agent = QGroupBox(safe_tr("AI 助手（MCP）"), parent)
+        agent_layout = QVBoxLayout(self.grp_agent)
+        agent_layout.setSpacing(8)
+
+        self.chk_mcp_server = QCheckBox(safe_tr("允许 AI 助手在本机编辑打开的文档"), self.grp_agent)
+        self.chk_mcp_server.toggled.connect(self._on_mcp_toggled)
+        agent_layout.addWidget(self.chk_mcp_server)
+
+        port_box = QHBoxLayout()
+        port_box.setSpacing(8)
+        self.lbl_mcp_port = QLabel(safe_tr("端口："), self.grp_agent)
+        port_box.addWidget(self.lbl_mcp_port)
+        self.spin_mcp_port = QSpinBox(self.grp_agent)
+        self.spin_mcp_port.setRange(1024, 65535)
+        self.spin_mcp_port.setValue(int(DEFAULT_SETTINGS["mcp/port"]))
+        port_box.addWidget(self.spin_mcp_port)
+        self.btn_mcp_copy = QPushButton(safe_tr("复制连接信息"), self.grp_agent)
+        self.btn_mcp_copy.clicked.connect(self._on_copy_mcp_connection)
+        port_box.addWidget(self.btn_mcp_copy)
+        port_box.addStretch(1)
+        agent_layout.addLayout(port_box)
+
+        self.lbl_mcp_status = QLabel("", self.grp_agent)
+        self.lbl_mcp_status.setWordWrap(True)
+        agent_layout.addWidget(self.lbl_mcp_status)
+
+        self._refresh_mcp_status()
+        return self.grp_agent
+
+    def _on_mcp_toggled(self, enabled: bool) -> None:
+        """Enable the port and copy controls only while the server is wanted."""
+        for widget in (self.lbl_mcp_port, self.spin_mcp_port, self.btn_mcp_copy):
+            widget.setEnabled(enabled)
+        self._refresh_mcp_status()
+
+    def _refresh_mcp_status(self) -> None:
+        """Say whether anything is listening, and where."""
+        from atboffice.mcp.server import get_local_server, mcp_available
+
+        if not mcp_available():
+            self.lbl_mcp_status.setText(
+                safe_tr('未安装 MCP 组件，请运行 pip install "atboffice[mcp]"')
+            )
+            self.chk_mcp_server.setEnabled(False)
+            self._set_mcp_controls_enabled(False)
+            return
+        status = get_local_server().status()
+        if status.running:
+            self.lbl_mcp_status.setText(safe_tr("正在监听 {0}", status.url))
+        else:
+            self.lbl_mcp_status.setText(safe_tr("服务器未运行"))
+
+    def _set_mcp_controls_enabled(self, enabled: bool) -> None:
+        for widget in (self.lbl_mcp_port, self.spin_mcp_port, self.btn_mcp_copy):
+            widget.setEnabled(enabled)
+
+    def _on_copy_mcp_connection(self) -> None:
+        """Put the endpoint and this run's token on the clipboard for the agent."""
+        from atboffice.mcp.server import get_local_server
+
+        status = get_local_server().status()
+        if not status.running:
+            self.lbl_mcp_status.setText(safe_tr("服务器未运行"))
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(f"{status.url} Authorization: Bearer {status.token}")
+        self.lbl_mcp_status.setText(safe_tr("连接信息已复制到剪贴板"))
 
     def _build_view_tab(self) -> None:
         layout = QVBoxLayout(self.tab_view)
@@ -358,6 +435,12 @@ class OptionsDialog(QDialog):
         else:
             self.rb_start_center.setChecked(True)
 
+        self.chk_mcp_server.setChecked(
+            bool(self.settings.get_value("mcp/enable_local_server", False))
+        )
+        self.spin_mcp_port.setValue(int(self.settings.get_value("mcp/port", 7345)))
+        self._on_mcp_toggled(self.chk_mcp_server.isChecked())
+
         # View
         ui_scale = str(self.settings.get_value("view/ui_scale", "100%"))
         scale_idx = self.combo_ui_scale.findText(ui_scale)
@@ -415,6 +498,8 @@ class OptionsDialog(QDialog):
 
         start_beh = "new_doc" if self.rb_start_new_doc.isChecked() else "start_center"
         self.settings.set_value("general/start_behavior", start_beh)
+
+        self._apply_mcp_settings()
 
         # View
         old_scale = str(self.settings.get_value("view/ui_scale", "100%"))
@@ -516,6 +601,9 @@ class OptionsDialog(QDialog):
             )
             self._update_font_info_text()
 
+        self.chk_mcp_server.setChecked(bool(DEFAULT_SETTINGS["mcp/enable_local_server"]))
+        self.spin_mcp_port.setValue(int(DEFAULT_SETTINGS["mcp/port"]))
+
         self.spin_auto_save.setValue(int(DEFAULT_SETTINGS["save/auto_save_interval"]))
         for app_type, combo in self.combo_save_formats.items():
             fmt_idx = combo.findText(str(DEFAULT_SETTINGS[save_format_key(app_type)]))
@@ -527,6 +615,37 @@ class OptionsDialog(QDialog):
             if self.combo_language.itemData(i) == def_loc:
                 self.combo_language.setCurrentIndex(i)
                 break
+
+    def _apply_mcp_settings(self) -> None:
+        """Start or stop the in-app server to match the switch."""
+        wanted = self.chk_mcp_server.isChecked()
+        port = self.spin_mcp_port.value()
+        self.settings.set_value("mcp/enable_local_server", wanted)
+        self.settings.set_value("mcp/port", port)
+
+        from atboffice.mcp.server import McpUnavailableError, get_local_server, mcp_available
+
+        if not wanted and not mcp_available():
+            return
+        try:
+            server = get_local_server(port=port)
+            if wanted and (not server.running or server.port != port):
+                server.stop()
+                server = get_local_server(port=port)
+                server.start()
+            elif not wanted and server.running:
+                server.stop()
+        except McpUnavailableError:
+            logger.warning("The MCP SDK is not installed; the in-app server stays off")
+            self.chk_mcp_server.setChecked(False)
+        except Exception as exc:
+            logger.exception("Could not change the in-app MCP server")
+            QMessageBox.warning(
+                self,
+                safe_tr("AI 助手（MCP）"),
+                safe_tr("无法完成此操作：{0}", exc),
+            )
+        self._refresh_mcp_status()
 
     def _on_apply(self) -> None:
         self.save_to_settings()

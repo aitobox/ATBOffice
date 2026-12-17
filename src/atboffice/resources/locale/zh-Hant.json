@@ -8111,5 +8111,15 @@
   "文件“{name}”已存在。\n是否替换现有文件？": "檔案「{name}」已存在。\n是否取代現有檔案？",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "無法儲存檔案「{target}」：權限不足，無法寫入目標目錄或檔案。\n{exc}",
   "🐶 Scout Assistant": "🐶 Scout 助手",
-  "No document is open": "沒有開啟的文件"
+  "No document is open": "沒有開啟的文件",
+  "AI Assistant (MCP)": "AI 助理（MCP）",
+  "Let an AI assistant on this computer edit open documents": "允許 AI 助理在本機編輯已開啟的文件",
+  "Port:": "連接埠：",
+  "Copy Connection Details": "複製連線資訊",
+  "Connection details copied to the clipboard": "連線資訊已複製到剪貼簿",
+  "The server is not running": "伺服器未執行",
+  "Listening on {0}": "正在接聽 {0}",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "未安裝 MCP 元件，請執行 pip install \"atboffice[mcp]\"",
+  "AI assistant connected": "AI 助理已連線",
+  "AI assistant is editing": "AI 助理正在編輯"
 }

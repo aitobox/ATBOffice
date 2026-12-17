@@ -82,6 +82,21 @@ atboffice-ledger
 atboffice-lectern
 ```
 
+### 通过 AI 助手编辑文档（可选）
+
+ATBOffice 通过 [Model Context Protocol](https://modelcontextprotocol.io) 开放其编辑命令，
+助手可以打开、读取、编辑、撤销和保存文档：既可以在无界面模式下进行，也可以在你正在查看的
+窗口中实时协作编辑。该 SDK 是可选附加项：
+
+```bash
+python -m pip install -e ".[mcp]"
+atboffice-mcp            # stdio 传输，供命令行助手使用
+```
+
+应用内的服务器**默认关闭**。可在“选项”中开启；开启后仅监听 `127.0.0.1`，
+并为本次运行生成专用令牌，当助手连接或编辑时状态栏会显示提示。工具接口及
+命令编写方式参见 [docs/guide/mvc-architecture.md](guide/mvc-architecture.md)。
+
 ## 开发
 
 提交 Pull Request 前，请在本地运行与 CI 一致的完整检查：

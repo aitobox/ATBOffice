@@ -8054,5 +8054,15 @@
   "文件“{name}”已存在。\n是否替换现有文件？": "ファイル「{name}」は既に存在します。\n既存のファイルを置き換えますか？",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "ファイル「{target}」を保存できません：権限が不足しています。\n{exc}",
   "🐶 Scout Assistant": "🐶 Scout アシスタント",
-  "No document is open": "ドキュメントが開かれていません"
+  "No document is open": "ドキュメントが開かれていません",
+  "AI Assistant (MCP)": "AI アシスタント (MCP)",
+  "Let an AI assistant on this computer edit open documents": "このコンピューターの AI アシスタントが開いているドキュメントを編集できるようにする",
+  "Port:": "ポート:",
+  "Copy Connection Details": "接続情報をコピー",
+  "Connection details copied to the clipboard": "接続情報をクリップボードにコピーしました",
+  "The server is not running": "サーバーは実行されていません",
+  "Listening on {0}": "{0} で待機中",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "MCP コンポーネントが未インストールです。pip install \"atboffice[mcp]\" を実行してください",
+  "AI assistant connected": "AI アシスタントが接続しました",
+  "AI assistant is editing": "AI アシスタントが編集中"
 }

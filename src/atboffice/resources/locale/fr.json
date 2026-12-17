@@ -8054,5 +8054,15 @@
   "文件“{name}”已存在。\n是否替换现有文件？": "Un fichier nommé « {name} » existe déjà.\nVoulez-vous le remplacer ?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Impossible d enregistrer le fichier « {target} » : Permission refusée.\n{exc}",
   "🐶 Scout Assistant": "🐶 Compagnon Scout",
-  "No document is open": "Aucun document n'est ouvert"
+  "No document is open": "Aucun document n'est ouvert",
+  "AI Assistant (MCP)": "Assistant IA (MCP)",
+  "Let an AI assistant on this computer edit open documents": "Autoriser un assistant IA sur cet ordinateur à modifier les documents ouverts",
+  "Port:": "Port :",
+  "Copy Connection Details": "Copier les informations de connexion",
+  "Connection details copied to the clipboard": "Informations de connexion copiées dans le presse-papiers",
+  "The server is not running": "Le serveur n'est pas en cours d'exécution",
+  "Listening on {0}": "À l'écoute sur {0}",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "Le composant MCP n'est pas installé ; exécutez pip install \"atboffice[mcp]\"",
+  "AI assistant connected": "Assistant IA connecté",
+  "AI assistant is editing": "L'assistant IA est en train de modifier"
 }

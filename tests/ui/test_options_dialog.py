@@ -547,3 +547,126 @@ def test_options_dialog_wires_all_global_settings(qtbot, tmp_path, monkeypatch):
     finally:
         settings.reset_defaults()
         apply_theme_globally("blue", style="classic")
+
+
+# -- Issue #683: the AI agent (MCP) opt-in -------------------------------------
+
+
+def test_the_agent_server_is_off_by_default(qtbot) -> None:
+    """Nothing listens until the person says so."""
+    assert DEFAULT_SETTINGS["mcp/enable_local_server"] is False
+
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+
+    assert dlg.chk_mcp_server.isChecked() is False
+    assert dlg.spin_mcp_port.isEnabled() is False
+
+
+def test_the_port_controls_follow_the_switch(qtbot) -> None:
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+
+    dlg.chk_mcp_server.setChecked(True)
+    assert dlg.spin_mcp_port.isEnabled() is True
+    assert dlg.btn_mcp_copy.isEnabled() is True
+
+    dlg.chk_mcp_server.setChecked(False)
+    assert dlg.spin_mcp_port.isEnabled() is False
+
+
+def test_turning_the_server_on_starts_it(qtbot, monkeypatch) -> None:
+    """Applying the switch starts the loopback server and stores the choice."""
+    from atboffice.mcp import server as mcp_server
+
+    calls: list[str] = []
+
+    class FakeServer:
+        def __init__(self) -> None:
+            self.port = 7345
+            self.running = False
+
+        def start(self):
+            calls.append("start")
+            self.running = True
+            return mcp_server.LocalServerStatus(running=True, host="127.0.0.1", port=self.port)
+
+        def stop(self) -> None:
+            calls.append("stop")
+            self.running = False
+
+        def status(self):
+            return mcp_server.LocalServerStatus(
+                running=self.running,
+                host="127.0.0.1" if self.running else "",
+                port=self.port if self.running else 0,
+            )
+
+    fake = FakeServer()
+    monkeypatch.setattr(mcp_server, "get_local_server", lambda **kwargs: fake)
+    monkeypatch.setattr(mcp_server, "mcp_available", lambda: True)
+
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+    dlg.chk_mcp_server.setChecked(True)
+    dlg.spin_mcp_port.setValue(7399)
+    dlg.save_to_settings()
+
+    assert "start" in calls
+    assert bool(dlg.settings.get_value("mcp/enable_local_server", False)) is True
+    assert int(dlg.settings.get_value("mcp/port", 0)) == 7399
+
+
+def test_turning_the_server_off_stops_it(qtbot, monkeypatch) -> None:
+    from atboffice.mcp import server as mcp_server
+
+    calls: list[str] = []
+
+    class RunningServer:
+        port = 7345
+        running = True
+
+        def stop(self) -> None:
+            calls.append("stop")
+            self.running = False
+
+        def start(self):  # pragma: no cover - must not be reached
+            calls.append("start")
+            return self.status()
+
+        def status(self):
+            return mcp_server.LocalServerStatus(running=self.running)
+
+    monkeypatch.setattr(mcp_server, "get_local_server", lambda **kwargs: RunningServer())
+    monkeypatch.setattr(mcp_server, "mcp_available", lambda: True)
+
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+    dlg.chk_mcp_server.setChecked(False)
+    dlg.save_to_settings()
+
+    assert calls == ["stop"]
+
+
+def test_a_missing_sdk_is_explained_not_hidden(qtbot, monkeypatch) -> None:
+    """Without the optional extra the switch says what to install."""
+    from atboffice.mcp import server as mcp_server
+
+    monkeypatch.setattr(mcp_server, "mcp_available", lambda: False)
+
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+
+    assert dlg.chk_mcp_server.isEnabled() is False
+    assert "atboffice[mcp]" in dlg.lbl_mcp_status.text()
+
+
+def test_restore_defaults_turns_the_server_off(qtbot) -> None:
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+    dlg.chk_mcp_server.setChecked(True)
+
+    dlg._on_restore_defaults()
+
+    assert dlg.chk_mcp_server.isChecked() is False
+    assert dlg.spin_mcp_port.value() == int(DEFAULT_SETTINGS["mcp/port"])
