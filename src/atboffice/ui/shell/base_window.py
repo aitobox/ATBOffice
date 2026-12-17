@@ -99,6 +99,8 @@ class BaseOfficeWindow(QMainWindow):
         except Exception:
             self.current_theme = "apple"
             self.current_style = "classic"
+        self._session: Any | None = None
+        self._session_hook_remover: Any | None = None
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None
         self._classic_toolbar_visibility: dict[str, bool] = {}
@@ -934,6 +936,113 @@ class BaseOfficeWindow(QMainWindow):
         if current is None or not (current is target or target.isAncestorOf(current)):
             target.setFocus()
 
+    # -- Document session ------------------------------------------------------
+
+    #: Which document kind this window's app_type edits, for the Control layer.
+    DOCUMENT_KIND_BY_APP_TYPE: dict[str, str] = {
+        "quire": "writer",
+        "ledger": "spreadsheet",
+        "lectern": "presentation",
+    }
+
+    def document_model(self) -> Any | None:
+        """The document object this window edits (subclass hook)."""
+        return None
+
+    def adopt_document_model(self, model: Any) -> bool:
+        """Show ``model`` in this window instead of its own (subclass hook).
+
+        Returns whether the window took it. This is what lets a window attach to
+        a session an agent opened headlessly, rather than loading the file a
+        second time into a second model.
+        """
+        return False
+
+    @property
+    def document_kind(self) -> str:
+        """``"writer"``, ``"spreadsheet"``, ``"presentation"``, or ``""``."""
+        return self.DOCUMENT_KIND_BY_APP_TYPE.get(str(getattr(self, "app_type", "")), "")
+
+    @property
+    def session(self) -> Any | None:
+        """This window's document session, created on first use."""
+        return self.ensure_session()
+
+    @property
+    def session_id(self) -> str | None:
+        """The id command-bound actions run against, or ``None`` for a non-editor."""
+        session = self.ensure_session()
+        return None if session is None else session.session_id
+
+    def ensure_session(self) -> Any | None:
+        """The session for this window's document, kept in step with the window.
+
+        An editor window and an agent edit one document through one session: the
+        session carries the path, the model and the undo history the window
+        already owns, so an agent's edit lands in the window's own history and
+        the person's Ctrl+Z reverts it.
+
+        Returns ``None`` for a window that edits no document (the Start Center,
+        or an editor whose view has not been built yet).
+        """
+        if getattr(self, "_is_closed", False):
+            return None
+        kind = self.document_kind
+        if not kind:
+            return None
+
+        try:
+            from atboffice.control.session import get_session_manager
+        except Exception:
+            logger.exception("Could not reach the document session registry")
+            return None
+
+        session = self._session
+        if session is None or session.closed:
+            session = get_session_manager().create(
+                kind=kind,
+                model=self.document_model(),
+                path=self.current_file_path,
+                history=self.undo_service(),
+            )
+            self._session = session
+            try:
+                session.attach_window(self)
+            except Exception:
+                logger.exception("Could not attach %s to its document session", self.app_name)
+            # An agent command must not overwrite text the person is still typing
+            # into a cell or a shape, so flush it into the model first.
+            self._session_hook_remover = session.add_before_command_hook(
+                lambda _session: self.flush_pending_edits()
+            )
+        else:
+            session.set_path(self.current_file_path)
+            session.model = self.document_model()
+            history = self.undo_service()
+            if history is not None and session.history is not history:
+                session.history = history
+        return session
+
+    def _close_session(self) -> None:
+        """Let go of the document session when the window goes away."""
+        session = self._session
+        self._session = None
+        remover = self._session_hook_remover
+        self._session_hook_remover = None
+        if remover is not None:
+            try:
+                remover()
+            except Exception:
+                logger.debug("Could not remove the session flush hook", exc_info=True)
+        if session is None:
+            return
+        try:
+            from atboffice.control.session import get_session_manager
+
+            get_session_manager().close(session.session_id)
+        except Exception:
+            logger.exception("Could not close the document session")
+
     # -- Undo / Redo ---------------------------------------------------------
 
     def undo_service(self) -> UndoService | None:
@@ -1458,6 +1567,9 @@ class BaseOfficeWindow(QMainWindow):
         dangling references, deferred event loops from dispatching into dead widgets,
         or background threads from lingering.
         """
+        # 0. Let go of the document session, so an agent sees the file as closed
+        self._close_session()
+
         # 1. Stop recovery service autosave timer & background threads cleanly
         if hasattr(self, "recovery_service") and self.recovery_service is not None:
             try:

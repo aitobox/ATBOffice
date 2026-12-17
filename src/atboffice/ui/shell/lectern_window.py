@@ -3901,6 +3901,10 @@ class LecternWindow(BaseOfficeWindow):
         """Return the bound Presentation model."""
         return self.presentation_view.presentation
 
+    def document_model(self) -> Any | None:
+        """The Presentation this window edits, for its document session."""
+        return self.presentation
+
     # -- Undo / redo ------------------------------------------------------------
 
     _HISTORY_IGNORED_ACTIONS = frozenset({"undo", "redo", "edit_undo", "edit_redo"})

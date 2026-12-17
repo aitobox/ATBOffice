@@ -236,13 +236,87 @@ class WindowManager(QObject):
         app._main_window = replacement
 
     def find_window_for_path(self, path: str | Path) -> BaseOfficeWindow | None:
-        """Return the open document window already editing ``path``, if any."""
+        """Return the open document window already editing ``path``, if any.
+
+        The session registry answers first, because it knows about documents a
+        window has not been built for yet (one an agent opened headlessly has no
+        window at all, and opening it in the GUI attaches to that session rather
+        than reading the file twice).
+        """
+        session = self.find_session_for_path(path)
+        if session is not None:
+            attached = session.window
+            if attached is not None and not getattr(attached, "_is_closed", False):
+                return attached  # type: ignore[no-any-return]
+
         key = self._path_key(path)
         for win in list(self._active_windows):
             current = getattr(win, "current_file_path", None)
             if current is not None and self._path_key(current) == key:
                 return win
         return None
+
+    @staticmethod
+    def find_session_for_path(path: str | Path) -> Any | None:
+        """The open document session for ``path``, windowed or headless."""
+        try:
+            from atboffice.control.session import get_session_manager
+
+            return get_session_manager().find_by_path(Path(path))
+        except Exception:
+            logger.exception("Could not query the document sessions for %s", path)
+            return None
+
+    def open_session_window(self, session: Any, app_type: str | None = None) -> BaseOfficeWindow:
+        """Show an already-open document session in a window.
+
+        This is how an agent's ``show_document`` brings a headless session onto
+        the screen: the window adopts the session's own model, so the person and
+        the agent go on editing one document with one undo history, instead of
+        the file being read a second time.
+
+        Raises:
+            RuntimeError: The session already has a window, or this editor
+                cannot adopt a model built elsewhere.
+        """
+        existing = session.window
+        if existing is not None and not getattr(existing, "_is_closed", False):
+            self._activate_window(existing)
+            return existing  # type: ignore[no-any-return]
+
+        kind = str(getattr(session, "kind", "") or "")
+        resolved = app_type or self.APP_TYPE_BY_KIND.get(kind, "")
+        if not resolved:
+            raise RuntimeError(f"No editor window shows a {kind or 'unknown'} document")
+
+        win = self._create_window(resolved)
+        try:
+            if not win.adopt_document_model(session.model):
+                raise RuntimeError(
+                    f"The {resolved} window cannot yet show a document opened outside it"
+                )
+            win.current_file_path = session.path
+            win._session = session
+            session.attach_window(win)
+            win._session_hook_remover = session.add_before_command_hook(
+                lambda _session: win.flush_pending_edits()
+            )
+            history = win.undo_service()
+            if history is not None:
+                session.history = history
+            win.update_window_title()
+            win.set_modified(session.dirty)
+        except Exception:
+            win._session = None
+            win.close()
+            win.deleteLater()
+            raise
+
+        self.register_window(win)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        return win
 
     @staticmethod
     def _path_key(path: str | Path) -> str:

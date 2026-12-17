@@ -735,6 +735,39 @@ class LedgerWindow(
         """Access the active WorkbookModel bound to SpreadsheetView."""
         return getattr(self.spreadsheet_view, "workbook", None)
 
+    def document_model(self) -> Any | None:
+        """The WorkbookModel this window edits, for its document session."""
+        return self.workbook
+
+    def adopt_document_model(self, model: Any) -> bool:
+        """Show a workbook opened elsewhere — by an agent, headlessly — in this window."""
+        view = getattr(self, "spreadsheet_view", None)
+        if view is None or model is None:
+            return False
+        try:
+            view.workbook = model
+        except Exception:
+            logger.exception("Could not show the session's workbook in this window")
+            return False
+        tabs = self.sheet_tab_bar
+        if tabs is not None and hasattr(tabs, "set_workbook"):
+            try:
+                tabs.set_workbook(model)
+            except Exception:
+                logger.exception("Could not refresh the sheet tabs for the session's workbook")
+        self.refresh_after_external_change()
+        return True
+
+    def refresh_after_external_change(self) -> None:
+        """Repaint the grid after something other than this window edited the model."""
+        viewport = getattr(self.spreadsheet_view, "grid_viewport", None)
+        for target in (viewport, self.spreadsheet_view):
+            if target is not None and hasattr(target, "update"):
+                try:
+                    target.update()
+                except Exception:
+                    logger.debug("Could not repaint %r", target, exc_info=True)
+
     @property
     def sheet_tab_bar(self) -> Any:
         """Access the bottom SheetTabBar embedded in SpreadsheetView."""

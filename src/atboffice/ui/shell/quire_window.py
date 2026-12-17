@@ -1741,6 +1741,12 @@ class QuireWindow(BaseOfficeWindow):
     def document_widget(self) -> QWidget | None:
         return self.writer_view.canvas_view
 
+    def document_model(self) -> Any | None:
+        """The Document this window edits, for its document session."""
+        view = getattr(self, "writer_view", None)
+        canvas = getattr(view, "canvas_view", None)
+        return getattr(canvas, "doc", None)
+
     def undo_service(self) -> Any | None:
         view = getattr(self, "writer_view", None)
         canvas = getattr(view, "canvas_view", None)
