@@ -983,7 +983,7 @@ def test_get_command_bus_and_registry_are_singletons() -> None:
 
 def test_reset_command_bus_starts_from_an_empty_registry() -> None:
     """Tests register their own commands without leaking into the next test."""
-    get_command_registry().register(echo_spec())
+    get_command_registry().register(echo_spec(name="test.echo.leak"))
     bus = reset_command_bus()
     try:
         assert len(bus.registry) == 0

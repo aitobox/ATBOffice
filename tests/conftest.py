@@ -257,6 +257,20 @@ def _restore_default_locale() -> Generator[None, None, None]:
 
 
 @pytest.fixture(autouse=True)
+def _restore_builtin_commands() -> Generator[None, None, None]:
+    """Tests that call ``reset_command_bus`` leave an empty registry behind.
+
+    Drop the process-wide bus after each test so the next one gets a fresh
+    registry with every editor's built-in commands loaded.
+    """
+    yield
+    import atboffice.control.commands as commands
+
+    commands._registry = None
+    commands._bus = None
+
+
+@pytest.fixture(autouse=True)
 def _reset_ledger_options() -> Generator[None, None, None]:
     """Saved Tools > Options for Ledger do not leak into later tests on the worker."""
     yield
