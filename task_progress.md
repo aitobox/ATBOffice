@@ -11,7 +11,7 @@
 | 1 | L1 refactor(spreadsheet/io): FormatAdapter plugins + LedgerWindow open/save via registry | #688 | #677 | done (2cb9a8b) |
 | 2 | L2 feat(spreadsheet/control): LedgerSession + SpreadsheetDiffRecorder | #689 | #678,#681 | done (f8533d0) |
 | 3 | L3 refactor(spreadsheet/commands): Control command groups + protection guard | #690 | #679,#680,#689 | done |
-| 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | pending |
+| 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | done |
 | 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | pending |
 | 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | pending |
 | 7 | L7 chore(spreadsheet): layer boundary gate + slim LedgerWindow | #694 | #690,#692,#693 | pending |
