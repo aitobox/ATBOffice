@@ -8,3 +8,25 @@ Ledger view, so the same command runs from a window, a script or an agent.
 """
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from atboffice.control.commands import CommandSpec
+
+
+def ledger_commands() -> list[CommandSpec]:
+    """Every ``ledger.*`` command, for the process-wide command registry."""
+    from atboffice.modules.spreadsheet.commands import (
+        cells,
+        data,
+        formatting,
+        objects,
+        protection,
+        structure,
+    )
+
+    specs: list[CommandSpec] = []
+    for group in (cells, formatting, structure, data, objects, protection):
+        specs.extend(group.commands())
+    return specs

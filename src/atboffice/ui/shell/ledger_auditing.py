@@ -233,10 +233,14 @@ class LedgerAuditingMixin:
     def delete_comment(self) -> None:
         """Delete comment on the active cell."""
         sheet = self.spreadsheet_view.model
-        sel = self.spreadsheet_view.selection
-        r, c = sel.active_cell
-        deleted = self._record_comment_edit("删除批注", lambda: sheet.delete_comment(r, c))
-        if deleted:
+        r, c = self.spreadsheet_view.selection.active_cell
+        if sheet.get_comment(r, c) is None:
+            self.statusBar().showMessage(safe_tr("当前单元格没有批注。"), 3000)
+            return
+        result = self.run_ledger_command(
+            "ledger.comment.delete", {"sheet": sheet.name, "range": cell_name(r, c)}
+        )
+        if result is not None and result.data.get("deleted"):
             self.statusBar().showMessage(safe_tr("已删除单元格批注。"), 3000)
         else:
             self.statusBar().showMessage(safe_tr("当前单元格没有批注。"), 3000)

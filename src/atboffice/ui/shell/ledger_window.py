@@ -1363,8 +1363,19 @@ class LedgerWindow(
         session = super().ensure_session()
         bind = getattr(session, "bind_view", None)
         if bind is not None and getattr(self, "spreadsheet_view", None) is not None:
-            bind(selection=self._current_grid_selection, entry_sink=self._record_session_entry)
+            bind(
+                selection=self._current_grid_selection,
+                entry_sink=self._record_session_entry,
+                structure_sink=(self._capture_grid_structure, self._commit_grid_structure),
+            )
         return session
+
+    def _capture_grid_structure(self) -> Any:
+        return self.spreadsheet_view.grid.capture_structure()
+
+    def _commit_grid_structure(self, action: str, before: Any) -> bool:
+        """Record a structural command's change through the grid, as its own edits are."""
+        return bool(self.spreadsheet_view.grid.commit_structure(action, before))
 
     def _current_grid_selection(self) -> Any | None:
         grid = getattr(getattr(self, "spreadsheet_view", None), "grid", None)

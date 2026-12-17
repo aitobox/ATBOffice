@@ -1636,48 +1636,26 @@ class GridViewport(
     # Context Menu Actions & Guard Protection
     # -------------------------------------------------------------------------
     def guard_protect(self, allow_key: str | None = None, cell_edit: bool = False) -> bool:
-        """Check worksheet protection and alert if mutation is restricted."""
-        if getattr(self.model, "protected", False):
-            QMessageBox.information(
-                self,
-                safe_tr("工作表受保护"),
-                safe_tr(
-                    "您试图更改的单元格位于受保护的工作表中。\n"
-                    "若要修改受保护的单元格，请先撤消工作表保护。"
-                ),
-            )
-            return True
+        """Check worksheet protection and alert if mutation is restricted.
 
-        protection = getattr(self.model, "protection", None)
-        if not protection or not protection.get("enabled", False):
-            return False
-
-        attrs = protection.get("attrs", {})
-        if allow_key and attrs.get(allow_key) == "0":
-            return False
-
-        if cell_edit:
-            locked = False
-            for rg in self.selection.ranges:
-                for r in range(rg.min_r, min(rg.max_r + 1, rg.min_r + 500)):
-                    for c in range(rg.min_c, min(rg.max_c + 1, rg.min_c + 100)):
-                        cell = self.model.get_cell(r, c)
-                        if cell is None or getattr(cell, "locked", True):
-                            locked = True
-                            break
-                    if locked:
-                        break
-            if not locked:
-                return False
-
-        QMessageBox.warning(
-            self,
-            safe_tr("工作表受保护"),
-            safe_tr(
-                "您试图更改的单元格或图表受保护，因而是只读的。\n\n"
-                "若要修改受保护的单元格或图表，请先使用“撤消工作表保护”命令（在“工具”菜单的“保护”子菜单中）。"
-            ),
+        The rules are :func:`commands.protection.protection_error`'s, so an edit
+        made here and the same edit sent as a command are refused alike.
+        """
+        from atboffice.modules.spreadsheet.commands.protection import (
+            PROTECTED_TITLE,
+            protection_error,
         )
+
+        rects = None
+        if cell_edit:
+            rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
+        error = protection_error(self.model, allow_key, rects)
+        if error is None:
+            return False
+        if error.detail.get("reason") == "sheet":
+            QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
+        else:
+            QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), error.message)
         return True
 
     # -------------------------------------------------------------------------

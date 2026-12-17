@@ -146,8 +146,14 @@ def test_ledger_steps_store_only_changed_cells(ledger) -> None:
     ledger._toggle_bold()
     _type_into(ledger, 7, 7, "x")
     stack = grid.history.stack
+    # A command run through the bus is one macro step around the grid's record.
+    entries = []
     for i in range(stack.count()):
-        entry = stack.command(i).data
+        step = stack.command(i)
+        children = [step.child(j) for j in range(step.childCount())] or [step]
+        entries.extend(child.data for child in children)
+    assert len(entries) == 2
+    for entry in entries:
         assert len(entry["before_delta_cells"]) == 1
         assert len(entry["after_delta_cells"]) == 1
 

@@ -41,6 +41,10 @@ Scope = str | SelectionRange | list[SelectionRange] | None
 #: a window shows the session).
 EntrySink = Callable[[dict[str, Any]], None]
 
+#: ``(capture, commit)`` of a window's grid for structural edits: ``capture()``
+#: returns the state before, ``commit(action, before)`` records the undo step.
+StructureSink = tuple[Callable[[], Any], Callable[[str, Any], Any]]
+
 
 class SpreadsheetSelection:
     """Where the person (or agent) is in the workbook, as plain data.
@@ -297,6 +301,7 @@ class LedgerSession(DocumentSession):
         self.selection: SpreadsheetSelection = selection
         self.recorder = SpreadsheetDiffRecorder()
         self._entry_sink: EntrySink | None = None
+        self._structure_sink: StructureSink | None = None
         self._edit_depth = 0
 
     # -- the workbook ---------------------------------------------------------------
@@ -327,16 +332,19 @@ class LedgerSession(DocumentSession):
         *,
         selection: Callable[[], Any] | None = None,
         entry_sink: EntrySink | None = None,
+        structure_sink: StructureSink | None = None,
     ) -> None:
         """Let a window show this session: mirror its selection, record through its grid.
 
         ``selection`` returns the grid's current :class:`SelectionModel`.
         ``entry_sink`` receives each finished undo entry and records it, so the
-        step undoes through the grid and the window repaints. Pass nothing to
-        go back to headless.
+        step undoes through the grid and the window repaints; ``structure_sink``
+        does the same for structural edits (rows, columns, sheets). Pass
+        nothing to go back to headless.
         """
         self.selection.bind(provider=selection)
         self._entry_sink = entry_sink
+        self._structure_sink = structure_sink
 
     def detach_window(self, window: Any | None = None) -> None:
         if window is None or self.window is window:
@@ -379,6 +387,113 @@ class LedgerSession(DocumentSession):
         entry = self.recorder.diff(before, action, label, self.selection.snapshot())
         if entry is not None:
             self.record_entry(entry)
+
+    @contextmanager
+    def structure_edit(self, action: str, *, label: str | None = None) -> Iterator[WorkbookModel]:
+        """Record a structural edit of the workbook made inside the block as one undo step.
+
+        Rows, columns, sheets, defined names and everything that moves with them
+        are captured for the whole workbook (see :mod:`models.structure`), so
+        formulas on other sheets undo too. Yields the workbook. Nothing is
+        recorded when nothing changed; a :class:`~models.structure.StructureError`
+        raised inside the block puts everything back before it propagates.
+        """
+        from atboffice.modules.spreadsheet.models import structure
+
+        workbook = self.workbook
+        history = self.history
+        if self._edit_depth or not history.is_recording:
+            self._edit_depth += 1
+            try:
+                yield workbook
+            finally:
+                self._edit_depth -= 1
+            return
+        sink = self._structure_sink
+        sheets = list(workbook.sheets)
+        grid_before = sink[0]() if sink is not None else None
+        if isinstance(grid_before, dict) and "snap" in grid_before:
+            snap_before = grid_before["snap"]
+        else:
+            snap_before = structure.capture(workbook, sheets)
+        sel_before = self.selection.snapshot()
+        self._edit_depth += 1
+        try:
+            with history.paused():
+                yield workbook
+        except structure.StructureError:
+            structure.restore(workbook, snap_before)
+            raise
+        finally:
+            self._edit_depth -= 1
+        if sink is not None:
+            sink[1](action, grid_before)  # the grid recalculates and repaints
+            return
+        if hasattr(workbook, "recalculate"):
+            workbook.recalculate()
+        sheets += [sh for sh in workbook.sheets if sh not in sheets]
+        snap_after = structure.capture(workbook, sheets)
+        if repr(snap_after) == repr(snap_before):
+            return
+        sel_after = self.selection.snapshot()
+        workbook.dirty = True
+        from atboffice.core.i18n import safe_tr
+
+        def apply(snap: dict[str, Any], sel: dict[str, Any], undo: bool) -> None:
+            structure.restore(workbook, snap)
+            self.selection.restore_snapshot(sel)
+            if hasattr(workbook, "recalculate"):
+                workbook.recalculate()
+            workbook.dirty = True
+            self.commit(
+                "sheet",
+                detail={"undo" if undo else "redo": action},
+                origin=history.current_origin,
+            )
+
+        history.record(
+            label or safe_tr("编辑"),
+            lambda: apply(snap_before, sel_before, True),
+            lambda: apply(snap_after, sel_after, False),
+            data={"action": action},
+        )
+
+    def record_change(
+        self,
+        action: str,
+        undo: Callable[[], Any],
+        redo: Callable[[], Any],
+        *,
+        label: str | None = None,
+        scope: str = "sheet",
+    ) -> None:
+        """Record an already-made change that ``undo`` / ``redo`` put back and redo.
+
+        For changes neither the cell recorder nor :meth:`structure_edit` sees,
+        such as sheet protection or a tab colour.
+        """
+        from atboffice.core.i18n import safe_tr
+
+        history = self.history
+        self.workbook.dirty = True
+        if not history.is_recording or self._edit_depth:
+            return
+
+        def apply(fn: Callable[[], Any], is_undo: bool) -> None:
+            fn()
+            self.workbook.dirty = True
+            self.commit(
+                scope,
+                detail={"undo" if is_undo else "redo": action},
+                origin=history.current_origin,
+            )
+
+        history.record(
+            label or safe_tr("编辑"),
+            lambda: apply(undo, True),
+            lambda: apply(redo, False),
+            data={"action": action},
+        )
 
     def record_entry(self, entry: dict[str, Any]) -> None:
         """Push an already-applied change onto the history."""

@@ -756,9 +756,9 @@ class GridCellCommandsMixin:
 
     def hyperlink_color(self) -> str:
         """The theme's hyperlink colour (Hyperlink cell style)."""
-        wb = self._resolve_workbook()
-        colors = getattr(wb, "theme_colors", None) or []
-        return str(colors[10]) if len(colors) > 10 else "#0000FF"
+        from atboffice.modules.spreadsheet.commands.objects import hyperlink_color
+
+        return hyperlink_color(self._resolve_workbook())
 
     @_undoable("hyperlink")
     def apply_hyperlink(self, data: dict[str, Any]) -> int:
@@ -767,57 +767,16 @@ class GridCellCommandsMixin:
         ``data`` holds ``target`` / ``location`` / ``tooltip`` and an optional
         ``display`` text for cells that are empty or for a single cell.
         """
+        from atboffice.modules.spreadsheet.commands.objects import link_cells
+
         pr = self.selection.primary_range
         if (pr.max_r - pr.min_r + 1) * (pr.max_c - pr.min_c + 1) > 10_000:
             return 0
-        color = self.hyperlink_color()
-        single = (pr.min_r, pr.min_c) == (pr.max_r, pr.max_c)
-        keep = [
-            lk
-            for lk in getattr(self.model, "links", [])
-            if not (isinstance(lk, dict) and self._link_in(lk, pr))
-        ]
-        count = 0
-        for r in range(pr.min_r, pr.max_r + 1):
-            for c in range(pr.min_c, pr.max_c + 1):
-                cell = self.model.ensure_cell(r, c)
-                display = data.get("display")
-                if display and (single or cell.value in (None, "")):
-                    cell.value = display
-                styled = cell.fg_color in (None, color)
-                if styled:
-                    cell.fg_color = color
-                    cell.underline = True
-                keep.append(
-                    {
-                        "r": r,
-                        "c": c,
-                        "ref": cell_name(r, c),
-                        "target": data.get("target", ""),
-                        "location": data.get("location", ""),
-                        "display": display or "",
-                        "tooltip": data.get("tooltip", ""),
-                        "styled": styled,
-                    }
-                )
-                count += 1
-        self.model.links = keep
+        rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+        count = link_cells(self.model, rect, data, self.hyperlink_color())
         self.mark_dirty()
         self.viewport().update()
         return count
-
-    @staticmethod
-    def _link_in(link: dict[str, Any], rg: Any) -> bool:
-        from atboffice.modules.spreadsheet.calc.references import parse_cell
-
-        if link.get("r") is not None and link.get("c") is not None:
-            r, c = int(link["r"]), int(link["c"])
-        else:
-            ref = parse_cell(str(link.get("ref") or "").split(":")[0].replace("$", ""))
-            if ref is None:
-                return False
-            r, c = ref["r"], ref["c"]
-        return rg.min_r <= r <= rg.max_r and rg.min_c <= c <= rg.max_c
 
     @_undoable("hyperlink")
     def remove_hyperlink(self, r: int, c: int) -> None:
@@ -825,19 +784,11 @@ class GridCellCommandsMixin:
 
         The Hyperlink style goes too, unless the person recoloured the cell since.
         """
+        from atboffice.modules.spreadsheet.commands.objects import unlink_cells
+
         pr = self.selection.primary_range
         rg = pr if pr.contains(r, c) else SelectionRange(r, c, r, c)
-        color = self.hyperlink_color()
-        links = getattr(self.model, "links", [])
-        removed = [lk for lk in links if isinstance(lk, dict) and self._link_in(lk, rg)]
-        self.model.links = [
-            lk for lk in links if not (isinstance(lk, dict) and self._link_in(lk, rg))
-        ]
-        for lk in removed:
-            cell = self.model.get_cell(int(lk.get("r", r)), int(lk.get("c", c)))
-            if cell is not None and cell.fg_color in (color, "#0000FF"):
-                cell.fg_color = None
-                cell.underline = False
+        unlink_cells(self.model, (rg.min_r, rg.min_c, rg.max_r, rg.max_c), self.hyperlink_color())
         self.viewport().update()
 
     def open_format_object_dialog(self, obj: Any) -> None:

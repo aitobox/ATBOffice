@@ -8,9 +8,9 @@
 
 | # | Task | Issue | Depends On | Status |
 |---|------|-------|-----------|--------|
-| 1 | L1 refactor(spreadsheet/io): FormatAdapter plugins + LedgerWindow open/save via registry | #688 | #677 | in progress |
-| 2 | L2 feat(spreadsheet/control): LedgerSession + SpreadsheetDiffRecorder | #689 | #678,#681 | pending |
-| 3 | L3 refactor(spreadsheet/commands): Control command groups + protection guard | #690 | #679,#680,#689 | pending |
+| 1 | L1 refactor(spreadsheet/io): FormatAdapter plugins + LedgerWindow open/save via registry | #688 | #677 | done (2cb9a8b) |
+| 2 | L2 feat(spreadsheet/control): LedgerSession + SpreadsheetDiffRecorder | #689 | #678,#681 | done (f8533d0) |
+| 3 | L3 refactor(spreadsheet/commands): Control command groups + protection guard | #690 | #679,#680,#689 | done |
 | 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | pending |
 | 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | pending |
 | 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | pending |
@@ -28,3 +28,9 @@
   never written. The XMLSS adapter writes the text to the target (fixed in L1).
 - `modules/spreadsheet/io` imports `FloatingObject` & co. from `views/object_layer.py`
   (a QtWidgets module); the io boundary gate in L7 needs those data classes in `models/`.
+- L3 adds 36 `ledger.*` commands (cells, format, row/col/sheet, data/names, comments/links,
+  protection) loaded by `control.commands.COMMAND_PROVIDERS`. The window runs bold/italic/
+  underline, alignment, number format, insert/delete rows/columns and delete comment through
+  them; the other ~140 window handlers still edit the grid directly (follow-up).
+- `UndoService.macro` now drops the step of a block that raised, after undoing it, so a
+  command that fails half way leaves no edits and no empty step.

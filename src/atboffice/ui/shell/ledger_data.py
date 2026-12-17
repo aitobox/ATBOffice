@@ -158,21 +158,33 @@ class LedgerDataMixin:
         if grid is not None and getattr(grid, method)():
             self._refresh_after_cell_edit()
 
+    def _line_command(self, name: str, *, rows: bool) -> None:
+        """Run a ``ledger.row.*`` / ``ledger.col.*`` command on the selected rows or columns."""
+        from atboffice.modules.spreadsheet.calc.references import col_name
+
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        params: dict[str, Any] = {"sheet": self.spreadsheet_view.model.name}
+        if rows:
+            params.update(row=r1 + 1, count=r2 - r1 + 1)
+        else:
+            params.update(column=col_name(c1), count=c2 - c1 + 1)
+        self.run_ledger_command(name, params)
+
     def insert_rows(self) -> None:
         """Insert rows above current selection, shifting cells down."""
-        self._grid_structural("insert_selected_rows")
+        self._line_command("ledger.row.insert", rows=True)
 
     def insert_columns(self) -> None:
         """Insert columns to the left of current selection, shifting cells right."""
-        self._grid_structural("insert_selected_cols")
+        self._line_command("ledger.col.insert", rows=False)
 
     def delete_rows(self) -> None:
         """Delete rows in current selection, shifting remaining cells up."""
-        self._grid_structural("delete_selected_rows")
+        self._line_command("ledger.row.delete", rows=True)
 
     def delete_columns(self) -> None:
         """Delete columns in current selection, shifting remaining cells left."""
-        self._grid_structural("delete_selected_cols")
+        self._line_command("ledger.col.delete", rows=False)
 
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter for the active worksheet."""
@@ -266,6 +278,30 @@ class LedgerDataMixin:
         layer = getattr(self.spreadsheet_view, "object_layer", None)
         if layer is not None:
             layer.update()
+
+    def run_ledger_command(self, name: str, params: dict[str, Any]) -> Any | None:
+        """Run the ``ledger.*`` command ``name`` on this workbook as the person's own edit.
+
+        The command records one undo step through the grid. Protection and any
+        other refusal is shown in a message box; returns the result when the
+        command succeeded, else None.
+        """
+        from atboffice.control.commands import ERROR_PROTECTED, get_command_bus
+        from atboffice.modules.spreadsheet.commands.protection import PROTECTED_TITLE
+
+        session = self.ensure_session()
+        if session is None:
+            return None
+        result = get_command_bus().execute(session.session_id, name, params, origin="ui")
+        if not result.ok:
+            error = result.error
+            if error is not None:
+                title = PROTECTED_TITLE if error.code == ERROR_PROTECTED else "Ledger 电子表格"
+                QMessageBox.warning(self, safe_tr(title), error.message)
+            return None
+        self._refresh_after_cell_edit()
+        self.set_modified(True)
+        return result
 
     def run_cell_edit(
         self,

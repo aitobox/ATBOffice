@@ -244,23 +244,49 @@ class UndoService(QObject):
         """Group every step recorded inside the block into one undo step.
 
         ``origin`` attributes the whole group to one author; it defaults to
-        whoever :meth:`origin` says is editing.
+        whoever :meth:`origin` says is editing. A block that raises is undone
+        and dropped, so a command that fails half way leaves neither its
+        recorded edits nor a step behind.
         """
         if not self.is_recording:
             yield
             return
         author = origin or self._origin
         index_before = self.stack.index()
+        failed = False
         with self.origin(author):
             self.stack.beginMacro(label)
             self._macro_depth += 1
             try:
                 yield
+            except BaseException:
+                failed = True
+                raise
             finally:
                 self._macro_depth -= 1
                 self.stack.endMacro()
-                if self._macro_depth == 0:
+                if failed:
+                    if self._macro_depth == 0:
+                        self._discard_last_step()
+                elif self._macro_depth == 0:
                     self._note_origin(author, index_before)
+
+    def _discard_last_step(self) -> None:
+        """Undo the newest step and drop it, so it cannot be redone."""
+        index = self.stack.index()
+        if index <= 0:
+            return
+        command = self.stack.command(index - 1)
+        if command is None:
+            return
+        try:
+            self._replay(self.stack.undo)
+        except Exception:
+            logger.exception("Undoing a failed step raised")
+        # An obsolete command is deleted instead of being run when the stack
+        # next steps onto it, so this redo drops the step without redoing it.
+        command.setObsolete(True)
+        self._replay(self.stack.redo)
 
     # -- navigation ------------------------------------------------------------
 
