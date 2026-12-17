@@ -359,14 +359,54 @@ class PresentationFormatAdapter(BaseFormatAdapter):
     capabilities = _OOXML
 
 
+def _reads(adapter: FormatAdapter) -> bool:
+    """Whether ``adapter`` really reads files, not just routes them.
+
+    The routing adapters declare what their editor can do, but their own
+    :meth:`BaseFormatAdapter.read` only refuses.
+    """
+    if not adapter.capabilities.can_read:
+        return False
+    if isinstance(adapter, BaseFormatAdapter):
+        return type(adapter).read is not BaseFormatAdapter.read
+    return True
+
+
+#: Editor packages that ship real readers and writers as adapters, as
+#: ``"module:function"`` returning a list of adapters. Imported lazily: an
+#: editor's adapter module imports its readers only when a file is read.
+EDITOR_ADAPTER_PROVIDERS: tuple[str, ...] = (
+    "atboffice.modules.spreadsheet.io.adapters:spreadsheet_adapters",
+)
+
+
+def editor_adapters() -> list[FormatAdapter]:
+    """The adapters the editors provide; a provider that fails is logged and skipped."""
+    from importlib import import_module
+
+    found: list[FormatAdapter] = []
+    for provider in EDITOR_ADAPTER_PROVIDERS:
+        module_name, _, attr = provider.partition(":")
+        try:
+            found.extend(getattr(import_module(module_name), attr)())
+        except Exception:
+            logger.exception("Could not load the format adapters from %s", provider)
+    return found
+
+
 def builtin_adapters() -> list[FormatAdapter]:
-    """The adapters the suite ships, highest priority first."""
+    """The adapters the suite ships, highest priority first.
+
+    The routing adapters decide which editor a file opens in; the editors' own
+    adapters (:data:`EDITOR_ADAPTER_PROVIDERS`) actually read and write it.
+    """
     return [
         XmlSpreadsheetSniffAdapter(),
         MarkupWriterSniffAdapter(),
         WriterFormatAdapter(),
         SpreadsheetFormatAdapter(),
         PresentationFormatAdapter(),
+        *editor_adapters(),
     ]
 
 
@@ -481,7 +521,10 @@ class FormatRegistry:
         found: set[str] = set()
         for adapter in self.adapters:
             if getattr(adapter, "sniffs_content", False):
-                found.update(ext.lower() for ext in adapter.extensions)
+                # An adapter may also claim an unambiguous extension by name;
+                # ``sniffed_extensions`` names the ones that need the bytes.
+                sniffed = getattr(adapter, "sniffed_extensions", adapter.extensions)
+                found.update(ext.lower() for ext in sniffed)
         return frozenset(found)
 
     def extensions(self, kind: str | None = None) -> frozenset[str]:
@@ -506,14 +549,30 @@ class FormatRegistry:
         self,
         path: Path | None,
         head: bytes | None = None,
+        *,
+        kind: str | None = None,
+        readable: bool = False,
     ) -> FormatAdapter | None:
         """The highest-priority adapter that opens ``path``.
 
         ``head`` is read from the file only when a registered adapter needs it
         and the caller did not supply it, so routing a ``.docx`` by name still
         touches no bytes.
+
+        Args:
+            path: File to route.
+            head: Its first bytes, when the caller already has them.
+            kind: Only consider adapters for this document kind. An editor
+                asks this way, so Ledger finds its own ``.html`` table reader
+                even though a web page opens in Quire by default.
+            readable: Only consider adapters that can actually read, skipping
+                the routing-only ones.
         """
-        adapters = self.adapters
+        adapters = [
+            adapter
+            for adapter in self.adapters
+            if (kind is None or adapter.kind == kind) and (not readable or _reads(adapter))
+        ]
         if head is None:
             head = b""
             ext = path.suffix.lower() if path is not None else ""
@@ -547,14 +606,18 @@ class FormatRegistry:
         options: ReadOptions | None = None,
         *,
         head: bytes | None = None,
+        kind: str | None = None,
     ) -> ReadResult:
         """Read ``path`` with the adapter that claims it.
+
+        ``kind`` restricts the choice to one editor's adapters that can read,
+        so an editor opening a file it was handed reads it itself.
 
         Raises:
             UnsupportedFormatError: No registered adapter opens ``path``.
         """
         target = Path(path)
-        adapter = self.find_adapter(target, head)
+        adapter = self.find_adapter(target, head, kind=kind, readable=kind is not None)
         if adapter is None:
             raise UnsupportedFormatError(f"No format adapter opens {target.name}")
         opts = replace(options or ReadOptions(), path=target)

@@ -867,150 +867,120 @@ class LedgerWindow(
         return write
 
     def do_save(self, path: Path) -> bool:
-        """Serialize Ledger workbook to destination path."""
+        """Serialize the workbook through the Ledger format adapter for ``path``."""
+        from atboffice.model.formats import WriteOptions
+        from atboffice.modules.spreadsheet.io.adapters import (
+            CsvFormatAdapter,
+            XlsxFormatAdapter,
+            writer_for,
+        )
+
         path.parent.mkdir(parents=True, exist_ok=True)
         ext = path.suffix.lower()
         if ext in {".xls", ".xlt"}:
             return False
-        if ext in {".xlsx", ".xlsm", ".xltx"}:
-            from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
-
-            workbook = self.spreadsheet_view.workbook
+        adapter = writer_for(path)
+        if adapter is None:
+            raise UnsupportedSaveFormatError(ext)
+        workbook = self.spreadsheet_view.workbook
+        options = WriteOptions()
+        if isinstance(adapter, XlsxFormatAdapter):
             if not self.confirm_compatibility_losses(getattr(workbook, "losses", None)):
                 return False
-            write_xlsx(workbook, path)
-            return True
-        if ext in {".csv", ".tsv"}:
+        elif isinstance(adapter, CsvFormatAdapter):
             from atboffice.core.settings import get_app_settings
-            from atboffice.modules.spreadsheet.io.csv_io import write_csv
 
-            delimiter = "\t" if ext == ".tsv" else ","
             # UTF-8 with BOM keeps Chinese readable in Excel; default on Windows.
             bom = get_app_settings().get_value("ledger/csv_utf8_bom", None)
-            bom = None if bom in (None, "") else str(bom).lower() in ("1", "true")
-            write_csv(self.spreadsheet_view.model, path, delimiter=delimiter, bom=bom)
-            return True
-        if ext in {".xml", ".xmlss"}:
-            from atboffice.modules.spreadsheet.io.xmlss_io import write_xmlss
+            options.extras["bom"] = None if bom in (None, "") else str(bom).lower() in ("1", "true")
+            options.extras["sheet"] = self.spreadsheet_view.model
+        adapter.write(workbook, path, options)
+        return True
 
-            write_xmlss(self.spreadsheet_view.workbook, path)
-            return True
-        if ext in {".html", ".htm"}:
-            from atboffice.modules.spreadsheet.io.html_io import write_html
-
-            write_html(self.spreadsheet_view.workbook, path)
-            return True
-        raise UnsupportedSaveFormatError(ext)
+    def _xls_password_provider(self) -> Any:
+        """The ``.xls`` password prompt, or None when no dialog can be shown."""
+        if not self._can_prompt_password_interactively():
+            return None
+        return self.prompt_for_package_password
 
     def do_open(self, path: Path) -> bool:
-        """Parse and load Ledger workbook from disk with transactional rollback."""
-        if path.stat().st_size == 0:
-            from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
-            from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+        """Parse and load a workbook through the Ledger format adapters, with rollback.
 
-            candidate_wb = WorkbookModel(sheets=[SheetDataModel(name="Sheet1")])
-            self.spreadsheet_view.workbook = candidate_wb
-            self.spreadsheet_view.grid.viewport().update()
-            self.is_read_only_import = False
-            return True
-
-        ext = path.suffix.lower()
-
-        # Check if file has XML/HTML markup header (like XML Spreadsheet 2003)
-        is_xml_markup = False
-        try:
-            with open(path, "rb") as f:
-                raw_lead = f.read(64)
-                if raw_lead.startswith(b"\xef\xbb\xbf"):
-                    raw_lead = raw_lead[3:]
-                lead = raw_lead.lstrip()
-                if lead.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
-                    is_xml_markup = True
-        except Exception:
-            logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
-
-        from atboffice.modules.spreadsheet.io.xls_reader import is_xls_supported, read_xls
+        The adapters do the reading; this window supplies what only a window
+        can: the legacy-format and password dialogs, and binding the result.
+        """
+        from atboffice.model.crypto import PasswordCancelled
+        from atboffice.model.formats import ReadOptions, UnsupportedFormatError
+        from atboffice.modules.spreadsheet.io.adapters import XlsFormatAdapter, read_workbook
+        from atboffice.modules.spreadsheet.io.xls_reader import is_xls_supported
         from atboffice.ui.shell.base_window import FileOpenCancelled, FileOpenWarningHandled
 
-        is_binary_xls = (ext in {".xls", ".xlt"}) and not is_xml_markup
-        allow_excel97 = is_binary_xls and is_xls_supported()
+        is_empty = path.stat().st_size == 0
+        ext = path.suffix.lower()
+        is_xml_markup = False
+        if not is_empty:
+            try:
+                with open(path, "rb") as f:
+                    from atboffice.model.formats import looks_like_markup
 
-        # 1. Check if legacy or disguised binary workbook
-        self.check_legacy_or_disguised_file(path, "ledger", allow_excel97=allow_excel97)
+                    is_xml_markup = looks_like_markup(f.read(64))
+            except OSError:
+                logger.debug("Could not read %s to detect XML markup", path, exc_info=True)
 
-        # 2. Check for encrypted package
-        decrypted_bytes, is_enc = self.try_decrypt_if_encrypted(path)
-
-        # 3. Parse into candidate workbook
-        candidate_wb = None
-        if ext in {".xlsx", ".xlsm", ".xltx"} or is_enc:
-            from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
-
-            source = decrypted_bytes if is_enc and decrypted_bytes is not None else path
-            candidate_wb = read_xlsx(source)
-        elif ext in {".csv", ".tsv"}:
-            from atboffice.modules.spreadsheet.io.csv_io import read_csv
-            from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
-            from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
-
-            delimiter = "\t" if ext == ".tsv" else ","
-            new_sheet = SheetDataModel(name=path.stem or "Sheet1")
-            read_csv(path, model=new_sheet, delimiter=delimiter)
-            candidate_wb = WorkbookModel(sheets=[new_sheet])
-        elif ext in {".html", ".htm"}:
-            from atboffice.modules.spreadsheet.io.html_io import import_table, read_html_file
-            from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
-            from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
-
-            tables = read_html_file(path) or []
-            sheets = []
-            for n, table in enumerate(tables or [None], start=1):
-                sheet = SheetDataModel(name=f"Sheet{n}")
-                if table is not None:
-                    import_table(sheet, table)
-                sheets.append(sheet)
-            candidate_wb = WorkbookModel(sheets=sheets)
-        elif ext in {".xml", ".xmlss"} or (ext in {".xls", ".xlt"} and is_xml_markup):
-            from atboffice.modules.spreadsheet.io.xmlss_io import read_xmlss_workbook
-
-            candidate_wb = read_xmlss_workbook(path.read_bytes())
-        elif is_binary_xls:
-            if not is_xls_supported():
+        is_binary_xls = ext in {".xls", ".xlt"} and not is_xml_markup and not is_empty
+        decrypted_bytes: bytes | None = None
+        if not is_empty:
+            allow_excel97 = is_binary_xls and is_xls_supported()
+            # 1. Legacy or disguised binary workbook
+            self.check_legacy_or_disguised_file(path, "ledger", allow_excel97=allow_excel97)
+            # 2. Encrypted package
+            decrypted, is_enc = self.try_decrypt_if_encrypted(path)
+            decrypted_bytes = decrypted if is_enc else None
+            if is_binary_xls and not is_xls_supported():
                 self.check_legacy_or_disguised_file(path, "ledger", allow_excel97=False)
                 return False
-            try:
-                try:
-                    candidate_wb = read_xls(path)
-                except PermissionError:
-                    # Not openable with Excel's default password: ask for the real one.
-                    if not self._can_prompt_password_interactively():
-                        self._show_warning_dialog(
-                            safe_tr("打开失败"),
-                            safe_tr("此文档受密码保护，需要输入密码才能打开。"),
-                        )
-                        raise FileOpenWarningHandled(
-                            f"Encrypted XLS workbook: {path.name}"
-                        ) from None
-                    pwd = self.prompt_for_package_password(path.name)
-                    if pwd is None:
-                        raise FileOpenCancelled("User cancelled password prompt") from None
-                    candidate_wb = read_xls(path, password=pwd)
-            except InterruptedError:
-                self.status_bar.showMessage(safe_tr("已取消打开工作簿。"), 5000)
-                return False
-            except PermissionError as p_err:
+
+        # 3. Parse into a candidate workbook
+        prompted: list[str] = []
+        provider = self._xls_password_provider()
+
+        def ask(name: str) -> str | None:
+            prompted.append(name)
+            return provider(name) if provider is not None else None
+
+        options = ReadOptions(path=path)
+        if provider is not None:
+            options.extras["password_provider"] = ask
+        try:
+            result = read_workbook(path, options, source=decrypted_bytes)
+        except UnsupportedFormatError:
+            return False
+        except InterruptedError:
+            self.status_bar.showMessage(safe_tr("已取消打开工作簿。"), 5000)
+            return False
+        except PasswordCancelled as err:
+            raise FileOpenCancelled("User cancelled password prompt") from err
+        except PermissionError as p_err:
+            if not prompted:
+                self._show_warning_dialog(
+                    safe_tr("打开失败"),
+                    safe_tr("此文档受密码保护，需要输入密码才能打开。"),
+                )
+            else:
                 self._show_warning_dialog(
                     safe_tr("打开失败"),
                     safe_tr("密码不正确，无法打开文档。"),
                 )
-                raise FileOpenWarningHandled(f"Encrypted XLS workbook: {path.name}") from p_err
-            except Exception as exc:
+            raise FileOpenWarningHandled(f"Encrypted XLS workbook: {path.name}") from p_err
+        except Exception as exc:
+            if is_binary_xls:
                 raise ValueError(f"Corrupt or unreadable XLS workbook: {exc}") from exc
-        else:
-            return False
+            raise
 
+        candidate_wb = result.model
         if candidate_wb is None:
             return False
+        read_only_import = result.metadata.get("adapter") == XlsFormatAdapter.id
 
         # 4. Transactional UI binding with rollback
         old_wb = self.spreadsheet_view.workbook
@@ -1027,8 +997,8 @@ class LedgerWindow(
                 )
             raise bind_err
 
-        self.is_read_only_import = bool(is_binary_xls)
-        if is_binary_xls:
+        self.is_read_only_import = read_only_import
+        if read_only_import:
             self.status_bar.showMessage(
                 safe_tr(
                     "已成功导入 Excel 97–2003 (.xls) 工作簿（只读导入模式）。"
