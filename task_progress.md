@@ -14,7 +14,7 @@
 | 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | done |
 | 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | done |
 | 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | done |
-| 7 | L7 chore(spreadsheet): layer boundary gate + slim LedgerWindow | #694 | #690,#692,#693 | pending |
+| 7 | L7 chore(spreadsheet): layer boundary gate + slim LedgerWindow | #694 | #690,#692,#693 | done |
 
 ## Baseline
 - `ruff check .` -> All checks passed
@@ -38,3 +38,7 @@
   Workbook, Comment and Hyperlink dialogs: they return command parameters and the window runs
   the command. Conditional formatting, data validation, sort, goal seek, names, text import,
   function wizard and the other dialogs still edit the model directly (follow-up).
+- L7: `AnchorType`, `CellAnchorPoint` and `FloatingObject` moved to `models/floating_object.py`
+  (re-exported from `views/object_layer.py`); the architecture gate now enforces Ledger's
+  `commands` and `io` packages. Removing the remaining LedgerWindow delegate wrappers is left
+  for a follow-up because many dialogs and tests still call them.

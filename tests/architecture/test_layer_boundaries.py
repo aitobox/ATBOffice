@@ -50,9 +50,15 @@ def test_every_layer_rule_package_is_unique() -> None:
 def test_opted_out_rules_are_recorded_for_their_epic() -> None:
     """The opted-out rules stay listed so a later epic can switch them on."""
     opted_out = {rule.package for rule in OPTED_OUT_RULES}
-    assert "atboffice.modules.spreadsheet.commands" in opted_out
     assert "atboffice.modules.writer.commands" in opted_out
     assert "atboffice.modules.presentation.commands" in opted_out
+
+
+def test_ledger_commands_and_io_are_enforced() -> None:
+    """Epic #687 switched Ledger's Control commands and its file io on (#694)."""
+    enabled = {rule.package for rule in ENABLED_RULES}
+    assert "atboffice.modules.spreadsheet.commands" in enabled
+    assert "atboffice.modules.spreadsheet.io" in enabled
 
 
 # -- the checker itself ------------------------------------------------------
