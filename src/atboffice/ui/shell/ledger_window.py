@@ -1353,6 +1353,36 @@ class LedgerWindow(
         grid = getattr(view, "grid", None)
         return getattr(grid, "history", None)
 
+    def ensure_session(self) -> Any | None:
+        """The document session, with the grid's selection and undo recorder bound to it.
+
+        A Ledger command then sees the cell the person has selected, and its
+        undo step goes through the grid like a step the person made, so the
+        window repaints on undo and redo.
+        """
+        session = super().ensure_session()
+        bind = getattr(session, "bind_view", None)
+        if bind is not None and getattr(self, "spreadsheet_view", None) is not None:
+            bind(selection=self._current_grid_selection, entry_sink=self._record_session_entry)
+        return session
+
+    def _current_grid_selection(self) -> Any | None:
+        grid = getattr(getattr(self, "spreadsheet_view", None), "grid", None)
+        return getattr(grid, "selection", None)
+
+    def _record_session_entry(self, entry: dict[str, Any]) -> None:
+        """Record an edit a command made through the session, as the grid records its own."""
+        grid = self.spreadsheet_view.grid
+        grid._record_entry(entry)
+        grid.mark_dirty()
+        grid.viewport().update()
+
+    def flush_pending_edits(self) -> None:
+        """Commit a half-typed cell before a command reads or changes the workbook."""
+        controller = getattr(getattr(self, "spreadsheet_view", None), "editor_controller", None)
+        if controller is not None and getattr(controller, "is_active", False):
+            controller.commit()
+
     def after_undo_redo(self) -> None:
         super().after_undo_redo()
         self._refresh_after_cell_edit()

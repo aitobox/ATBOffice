@@ -9,12 +9,17 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
+from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
+    cell_delta,
+)
+from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
+    copy_comments as _copy_comments,
+)
+from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
+    copy_links as _copy_links,
+)
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
-)
-from atboffice.modules.spreadsheet.models.sheet_model import (
-    CellComment,
-    CellData,
 )
 
 if TYPE_CHECKING:
@@ -81,34 +86,3 @@ def page_bounds(breaks: list[int], total: int, per_page: int) -> list[int]:
         cur = nxt if nxt is not None and nxt <= cur + per_page else cur + per_page
         bounds.append(cur)
     return bounds
-
-
-def cell_delta(
-    before: dict[tuple[int, int], CellData], after: dict[tuple[int, int], CellData]
-) -> tuple[dict[tuple[int, int], CellData | None], dict[tuple[int, int], CellData | None]]:
-    """The cells that differ between two copies, as (old values, new values).
-
-    A missing cell is recorded as None on that side.
-    """
-    old: dict[tuple[int, int], CellData | None] = {}
-    new: dict[tuple[int, int], CellData | None] = {}
-    for key in before.keys() | after.keys():
-        a, b = before.get(key), after.get(key)
-        if a is None and b is None:
-            continue
-        if a is not None and b is not None and vars(a) == vars(b):
-            continue
-        old[key] = a
-        new[key] = b
-    return old, new
-
-
-def _copy_comments(model: Any) -> dict[Any, Any]:
-    comments = getattr(model, "comments", None)
-    if not comments:
-        return {}
-    return {k: CellComment(**v.__dict__) for k, v in comments.items()}
-
-
-def _copy_links(model: Any) -> list[Any]:
-    return [dict(lk) if isinstance(lk, dict) else lk for lk in getattr(model, "links", None) or []]

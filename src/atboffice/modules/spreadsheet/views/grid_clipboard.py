@@ -19,6 +19,7 @@ from atboffice.modules.spreadsheet.calc.references import (
     translate,
     transpose_formula,
 )
+from atboffice.modules.spreadsheet.models.cell_diff import clone_cells
 from atboffice.modules.spreadsheet.models.cell_format import copy_cell_format
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
@@ -198,23 +199,7 @@ class GridClipboardMixin:
         self, scope: list[SelectionRange] | None, model: Any = None
     ) -> dict[tuple[int, int], CellData]:
         """Clones of the cells inside ``scope`` (every cell when ``scope`` is None)."""
-        cells = (model or self.model).cells
-        if scope is None:
-            return {k: v.clone() for k, v in cells.items()}
-        out: dict[tuple[int, int], CellData] = {}
-        for rg in scope:
-            area = (rg.max_r - rg.min_r + 1) * (rg.max_c - rg.min_c + 1)
-            if area <= len(cells):
-                for r in range(rg.min_r, rg.max_r + 1):
-                    for c in range(rg.min_c, rg.max_c + 1):
-                        cell = cells.get((r, c))
-                        if cell is not None:
-                            out[(r, c)] = cell.clone()
-            else:
-                for (r, c), cell in cells.items():
-                    if rg.min_r <= r <= rg.max_r and rg.min_c <= c <= rg.max_c:
-                        out[(r, c)] = cell.clone()
-        return out
+        return clone_cells(model or self.model, scope)
 
     def paste(self) -> None:
         """Paste clipboard content to active cell with undo support."""
