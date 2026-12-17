@@ -161,13 +161,17 @@ class FormatAdapter(Protocol):
         ...
 
 
+class UnsupportedFormatError(ValueError):
+    """No registered adapter handles the requested file, or cannot do the IO asked of it."""
+
+
 class BaseFormatAdapter:
     """Convenience base for adapters: declares the data, leaves IO abstract.
 
     Subclasses that only exist to *route* a file to an editor (as the built-in
     ones do, because the per-editor readers still live in ``modules/*/io/``)
-    inherit ``read``/``write`` that raise :class:`NotImplementedError`, matching
-    their :class:`FormatCapabilities`.
+    inherit ``read``/``write`` that refuse with :class:`UnsupportedFormatError`,
+    which is what their :class:`FormatCapabilities` already advertise.
     """
 
     id: str = ""
@@ -184,12 +188,14 @@ class BaseFormatAdapter:
         return path.suffix.lower() in self.extensions
 
     def read(self, source: Path | bytes, options: ReadOptions) -> ReadResult:
-        """Not implemented: this adapter only routes files to an editor."""
-        raise NotImplementedError(f"{self.id} does not implement read()")
+        """Refuse: a routing-only adapter declares ``can_read=False``."""
+        raise UnsupportedFormatError(f"Adapter {self.id!r} cannot read; it only detects the format")
 
     def write(self, model: Any, target: Path | IO[bytes], options: WriteOptions) -> None:
-        """Not implemented: this adapter only routes files to an editor."""
-        raise NotImplementedError(f"{self.id} does not implement write()")
+        """Refuse: a routing-only adapter declares ``can_write=False``."""
+        raise UnsupportedFormatError(
+            f"Adapter {self.id!r} cannot write; it only detects the format"
+        )
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.id!r} kind={self.kind!r} priority={self.priority}>"
@@ -574,10 +580,6 @@ class FormatRegistry:
         if adapter is None:
             raise UnsupportedFormatError(f"No format adapter registered as {adapter_id!r}")
         adapter.write(model, target, options or WriteOptions())
-
-
-class UnsupportedFormatError(ValueError):
-    """No registered adapter handles the requested file or adapter id."""
 
 
 _registry: FormatRegistry | None = None

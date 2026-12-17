@@ -94,9 +94,9 @@ def test_builtin_adapter_ids_are_unique() -> None:
 def test_routing_only_adapters_refuse_to_read_or_write() -> None:
     """A routing adapter says so rather than pretending to parse."""
     adapter = next(a for a in builtin_adapters() if a.id == "atboffice.spreadsheet")
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(UnsupportedFormatError, match="cannot read"):
         adapter.read(Path("book.xlsx"), ReadOptions())
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(UnsupportedFormatError, match="cannot write"):
         adapter.write(object(), Path("book.xlsx"), WriteOptions())
 
 
