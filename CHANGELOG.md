@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
+### Added
+- **MS Office 2010 UI & Toolbar Parity**: Resolved UI, toolbar actions, and key items parity gaps against MS Office 2010 (Epic #659 / #670; `7bc95c3`).
+
+### Fixed
+- **MS Office 2010 Round-2 Rendering Parity**: Fixed round-2 rendering parity issues across Quire, Ledger, and Lectern (Epic #644, #645–#657 / #658; `a9b1262`).
+- **Toolbar Overflow Menu**: Showed overflow dropdown menu for hidden toolbar buttons (#671 / #673; `4e36627`).
+- **Status Bar Layout**: Kept status bar view switcher and zoom control anchored right (#672 / #674; `db00274`).
+
 ## [1.0.0] - 2026-12-14
 
 First 1.0.0 release of ATBOffice, completing Phase 14 full-suite parity, localization, auto-update, and performance optimization across Quire, Ledger, and Lectern.
@@ -271,7 +281,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/aitobox/ATBOffice/compare/v0.7.0...v0.8.0
