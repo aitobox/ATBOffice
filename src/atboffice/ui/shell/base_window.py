@@ -1034,6 +1034,9 @@ class BaseOfficeWindow(QMainWindow):
     def _on_session_change(self, event: Any) -> None:
         """An edit was committed to this document; show it."""
         origin = getattr(event, "origin", "ui")
+        if getattr(event, "scope", "") == "saved":
+            self._follow_session_save()
+            return
         if origin == "ui":
             return
         try:
@@ -1041,6 +1044,17 @@ class BaseOfficeWindow(QMainWindow):
         except Exception:
             logger.exception("Could not refresh %s after an agent edit", self.app_name)
         self._show_agent_activity()
+
+    def _follow_session_save(self) -> None:
+        """An agent or script saved this document; the window says so too."""
+        session = self._session
+        if session is None:
+            return
+        path = session.path
+        if path is not None and path != self.current_file_path:
+            self.current_file_path = path
+        self.set_modified(False)
+        self.update_window_title()
 
     # -- the AI agent indicator -------------------------------------------------
 

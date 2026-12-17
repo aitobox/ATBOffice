@@ -554,6 +554,17 @@ class CommandBus:
             )
             return CommandResult(ok=True, revision=event.revision, data=data, warnings=warnings)
 
+    def run_for_session(self, session: DocumentSession, fn: Callable[[], Any]) -> Any:
+        """Run ``fn`` where this session's document may be touched.
+
+        A session with a window attached is only safe to read or mutate on the
+        Qt GUI thread, so a caller outside the command path — saving, closing —
+        goes through this rather than touching the model where it stands.
+        """
+        if self._needs_marshalling(session):
+            return self._marshal(fn)
+        return fn()
+
     @staticmethod
     def _invoke(
         session: DocumentSession,

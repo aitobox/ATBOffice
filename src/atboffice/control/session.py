@@ -315,12 +315,26 @@ class DocumentSession:
                     "Change observer failed for session %s (scope %s)", self.session_id, event.scope
                 )
 
-    def mark_saved(self) -> None:
-        """The document on disk now matches the model."""
+    def mark_saved(self, *, origin: str = ORIGIN_UI) -> None:
+        """The document on disk now matches the model.
+
+        Observers are told, so an attached window can follow a Save As an agent
+        made and drop its modified mark. The revision does not move: saving is
+        not a change to the document.
+        """
         self.dirty = False
         history = self._history
         if history is not None:
             history.set_clean()
+        self.notify(
+            ChangeEvent(
+                scope="saved",
+                detail={"path": str(self.path) if self.path else ""},
+                origin=origin,
+                revision=self._revision,
+                session_id=self.session_id,
+            )
+        )
 
     # -- lifecycle ------------------------------------------------------------
 

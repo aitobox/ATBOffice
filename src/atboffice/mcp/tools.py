@@ -174,9 +174,14 @@ class ToolSurface:
 
         # A window showing this document may hold unflushed editor state.
         session.flush_before_command()
-        try:
+
+        def _save() -> Any:
             with session.lock:
-                written = save_session(session, path)
+                return save_session(session, path)
+
+        try:
+            # Reading a windowed document off the GUI thread is not safe.
+            written = self.bus.run_for_session(session, _save)
         except (HeadlessError, UnsupportedDocumentError) as err:
             return _error(ERROR_UNSUPPORTED, str(err), session_id=session_id)
         except OSError as err:

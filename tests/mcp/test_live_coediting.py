@@ -237,6 +237,60 @@ def test_saving_from_the_agent_marks_the_window_saved(live: Any) -> None:
     assert live.session.dirty is False
 
 
+def test_a_save_as_from_the_agent_moves_the_window(live: Any, tmp_path: Path) -> None:
+    """The window must not keep pointing at the old file after an agent saves elsewhere."""
+    target = tmp_path / "elsewhere.xlsx"
+    live.surface.execute_command(
+        live.session.session_id,
+        "ledger.cell.set_value",
+        {"row": 1, "column": 1, "value": "x"},
+    )
+
+    saved = live.surface.save_document(live.session.session_id, path=str(target))
+
+    assert saved["ok"] is True
+    assert live.window.current_file_path == target.resolve()
+    assert live.window.is_modified is False
+
+
+def test_a_windowed_save_runs_on_the_gui_thread(live: Any, qapp: Any) -> None:
+    """Reading a windowed document off-thread is not safe, so the save marshals."""
+    threads: list[int] = []
+    outcome: dict[str, Any] = {}
+
+    from atboffice.control import runtime as runtime_module
+
+    original_saver = runtime_module.get_loader("spreadsheet").save
+
+    def record_and_save(model: Any, target: Any, source: Any) -> Any:
+        threads.append(threading.get_ident())
+        return original_saver(model, target, source)
+
+    monkey = runtime_module.DocumentLoader(
+        kind="spreadsheet",
+        extensions=runtime_module.get_loader("spreadsheet").extensions,
+        load=runtime_module.get_loader("spreadsheet").load,
+        save=record_and_save,
+    )
+    runtime_module.register_loader(monkey)
+
+    def worker() -> None:
+        outcome["result"] = live.surface.save_document(live.session.session_id)
+
+    thread = threading.Thread(target=worker, name="agent-save")
+    thread.start()
+    while thread.is_alive():
+        qapp.processEvents()
+    thread.join(timeout=30)
+
+    try:
+        assert outcome["result"]["ok"] is True
+        assert threads, "the writer never ran"
+        assert set(threads) == {threading.get_ident()}
+    finally:
+        runtime_module.reset_loaders()
+
+
 def test_closing_a_document_with_a_window_is_refused(live: Any) -> None:
     """An agent must not close a window out from under the person."""
     refused = live.surface.close_document(live.session.session_id, discard=True)
