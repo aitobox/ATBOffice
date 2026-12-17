@@ -76,6 +76,10 @@ class BaseOfficeWindow(QMainWindow):
     """Universal office window base class with document lifecycle and dirty tracking."""
 
     window_closed = Signal(QMainWindow)
+    #: An MCP agent connected or disconnected. Emitted from the server's own
+    #: thread, so the slot is reached through Qt's queued connection and the
+    #: status bar is only ever touched on the GUI thread.
+    agent_status_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -99,6 +103,11 @@ class BaseOfficeWindow(QMainWindow):
         except Exception:
             self.current_theme = "apple"
             self.current_style = "classic"
+        self._session: Any | None = None
+        self._session_hook_remover: Any | None = None
+        self._session_observer_remover: Any | None = None
+        self._agent_indicator: Any | None = None
+        self._agent_status_remover: Any | None = None
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None
         self._classic_toolbar_visibility: dict[str, bool] = {}
@@ -629,7 +638,11 @@ class BaseOfficeWindow(QMainWindow):
     def try_decrypt_if_encrypted(self, path: Path) -> tuple[bytes | None, bool]:
         """Check if file is an encrypted package; decrypt with user password if so.
 
-        Tries Excel's built-in default password first before prompting interactively.
+        The decryption policy — Excel's built-in default password first, then an
+        interactive prompt — lives in :func:`atboffice.model.crypto.open_source`,
+        so headless and MCP callers unwrap a package the same way. This method
+        supplies the password dialog and maps the Model layer's typed errors
+        onto the open flow's exceptions.
 
         Returns:
             (bytes_data, is_encrypted)
@@ -641,62 +654,55 @@ class BaseOfficeWindow(QMainWindow):
             FileOpenWarningHandled: If password was invalid, unpromptable offscreen, or
                 the encrypted container is corrupted/unsupported.
         """
-        from atboffice.vfs.crypto import (
-            EXCEL_DEFAULT_PASSWORD,
-            InvalidPasswordError,
-            decrypt_package,
-            is_encrypted_package,
+        from atboffice.model.crypto import (
+            DecryptedSource,
+            EncryptedPackageError,
+            PasswordCancelled,
+            PasswordRequiredError,
+            open_source,
         )
+        from atboffice.vfs.crypto import InvalidPasswordError
 
-        if not is_encrypted_package(path):
-            return (None, False)
+        # The Model layer decides which password to try and in what order; this
+        # window only supplies the dialog and turns typed errors into the
+        # suite's open-flow exceptions.
+        provider: Callable[[str], str | None] | None = None
+        if self._can_prompt_password_interactively():
+            provider = self.prompt_for_package_password
 
-        # Try Excel's built-in default password first for Excel workbooks (e.g.
-        # write-protected workbooks encrypted with VelvetSweatshop that Excel opens
-        # without prompting). Never auto-unlock Word/PowerPoint packages with it.
-        if path.suffix.lower() in {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt"}:
-            try:
-                decrypted = decrypt_package(path, passcode=EXCEL_DEFAULT_PASSWORD)
-                self._pending_package_password = EXCEL_DEFAULT_PASSWORD
-                return (decrypted, True)
-            except InvalidPasswordError:
-                logger.debug(
-                    "Excel default password did not decrypt %s; falling back to user prompt",
-                    path,
-                )
-            except ValueError as err:
-                logger.warning("Cannot decrypt encrypted package %s: %s", path, err)
+        try:
+            decrypted: DecryptedSource = open_source(path, provider)
+        except EncryptedPackageError as err:
+            if err.stage == "default_password":
                 self._show_unreadable_file_error(path)
-                raise FileOpenWarningHandled(
-                    f"Corrupted or unsupported encrypted package: {path.name}"
-                ) from err
-
-        if not self._can_prompt_password_interactively():
+                raise FileOpenWarningHandled(str(err)) from err
+            # A password the person typed opened a container we cannot read:
+            # the raw parser diagnostic goes to open_file's logger, as before.
+            cause = err.__cause__
+            if isinstance(cause, Exception):
+                raise cause
+            raise
+        except InvalidPasswordError as err:
+            self._show_warning_dialog(
+                safe_tr("打开失败"),
+                safe_tr("密码不正确，无法打开文档。"),
+            )
+            raise FileOpenWarningHandled("Incorrect password") from err
+        except PasswordRequiredError as err:
             logger.warning("Cannot prompt for password on %s in offscreen mode", path)
             self._show_warning_dialog(
                 safe_tr("打开失败"),
                 safe_tr("此文档受密码保护，需要输入密码才能打开。"),
             )
-            raise FileOpenWarningHandled("Password required in offscreen mode")
+            raise FileOpenWarningHandled("Password required in offscreen mode") from err
+        except PasswordCancelled as err:
+            raise FileOpenCancelled("User cancelled password prompt") from err
 
-        pwd = self.prompt_for_package_password(path.name)
-        if pwd is None:
-            raise FileOpenCancelled("User cancelled password prompt")
-
-        try:
-            decrypted = decrypt_package(path, passcode=pwd)
-            # Committed by open_file only once the document has loaded successfully.
-            self._pending_package_password = pwd
-            return (decrypted, True)
-        except ValueError as err:
-            err_msg = str(err)
-            if "invalid password" in err_msg.lower():
-                self._show_warning_dialog(
-                    safe_tr("打开失败"),
-                    safe_tr("密码不正确，无法打开文档。"),
-                )
-                raise FileOpenWarningHandled("Incorrect password") from err
-            raise
+        if not decrypted.is_encrypted:
+            return (None, False)
+        # Committed by open_file only once the document has loaded successfully.
+        self._pending_package_password = decrypted.password
+        return (decrypted.data, True)
 
     def check_legacy_or_disguised_file(
         self, path: Path, app_name: str, allow_excel97: bool = False
@@ -936,6 +942,208 @@ class BaseOfficeWindow(QMainWindow):
         current = self.focusWidget()
         if current is None or not (current is target or target.isAncestorOf(current)):
             target.setFocus()
+
+    # -- Document session ------------------------------------------------------
+
+    #: Which document kind this window's app_type edits, for the Control layer.
+    DOCUMENT_KIND_BY_APP_TYPE: dict[str, str] = {
+        "quire": "writer",
+        "ledger": "spreadsheet",
+        "lectern": "presentation",
+    }
+
+    def document_model(self) -> Any | None:
+        """The document object this window edits (subclass hook)."""
+        return None
+
+    def adopt_document_model(self, model: Any) -> bool:
+        """Show ``model`` in this window instead of its own (subclass hook).
+
+        Returns whether the window took it. This is what lets a window attach to
+        a session an agent opened headlessly, rather than loading the file a
+        second time into a second model.
+        """
+        return False
+
+    @property
+    def document_kind(self) -> str:
+        """``"writer"``, ``"spreadsheet"``, ``"presentation"``, or ``""``."""
+        return self.DOCUMENT_KIND_BY_APP_TYPE.get(str(getattr(self, "app_type", "")), "")
+
+    @property
+    def session(self) -> Any | None:
+        """This window's document session, created on first use."""
+        return self.ensure_session()
+
+    @property
+    def session_id(self) -> str | None:
+        """The id command-bound actions run against, or ``None`` for a non-editor."""
+        session = self.ensure_session()
+        return None if session is None else session.session_id
+
+    def ensure_session(self) -> Any | None:
+        """The session for this window's document, kept in step with the window.
+
+        An editor window and an agent edit one document through one session: the
+        session carries the path, the model and the undo history the window
+        already owns, so an agent's edit lands in the window's own history and
+        the person's Ctrl+Z reverts it.
+
+        Returns ``None`` for a window that edits no document (the Start Center,
+        or an editor whose view has not been built yet).
+        """
+        if getattr(self, "_is_closed", False):
+            return None
+        kind = self.document_kind
+        if not kind:
+            return None
+
+        try:
+            from atboffice.control.session import get_session_manager
+        except Exception:
+            logger.exception("Could not reach the document session registry")
+            return None
+
+        session = self._session
+        if session is None or session.closed:
+            session = get_session_manager().create(
+                kind=kind,
+                model=self.document_model(),
+                path=self.current_file_path,
+                history=self.undo_service(),
+            )
+            self._session = session
+            try:
+                session.attach_window(self)
+            except Exception:
+                logger.exception("Could not attach %s to its document session", self.app_name)
+            # An agent command must not overwrite text the person is still typing
+            # into a cell or a shape, so flush it into the model first.
+            self._session_hook_remover = session.add_before_command_hook(
+                lambda _session: self.flush_pending_edits()
+            )
+            self._session_observer_remover = session.add_observer(self._on_session_change)
+            self._ensure_agent_indicator()
+        else:
+            session.set_path(self.current_file_path)
+            session.model = self.document_model()
+            history = self.undo_service()
+            if history is not None and (not session.has_history or session.history is not history):
+                session.history = history
+        return session
+
+    def refresh_after_external_change(self) -> None:
+        """Repaint after something other than this window edited the model (subclass hook)."""
+
+    def _on_session_change(self, event: Any) -> None:
+        """An edit was committed to this document; show it."""
+        origin = getattr(event, "origin", "ui")
+        if getattr(event, "scope", "") == "saved":
+            self._follow_session_save()
+            return
+        if origin == "ui":
+            return
+        try:
+            self.refresh_after_external_change()
+        except Exception:
+            logger.exception("Could not refresh %s after an agent edit", self.app_name)
+        self._show_agent_activity()
+
+    def _follow_session_save(self) -> None:
+        """An agent or script saved this document; the window says so too."""
+        session = self._session
+        if session is None:
+            return
+        path = session.path
+        if path is not None and path != self.current_file_path:
+            self.current_file_path = path
+        self.set_modified(False)
+        self.update_window_title()
+
+    # -- the AI agent indicator -------------------------------------------------
+
+    def _ensure_agent_indicator(self) -> None:
+        """Put a quiet marker in the status bar for when an agent is connected."""
+        if self._agent_indicator is not None:
+            return
+        bar = self.statusBar()
+        if bar is None or not hasattr(bar, "addPermanentWidget"):
+            return
+        from PySide6.QtWidgets import QLabel
+
+        label = QLabel("", self)
+        label.setObjectName("agentIndicator")
+        label.hide()
+        bar.addPermanentWidget(label)
+        self._agent_indicator = label
+
+        try:
+            from atboffice.mcp.server import get_local_server
+
+            server = get_local_server()
+            self.agent_status_changed.connect(self._on_agent_status)
+            self._agent_status_remover = server.add_status_listener(self.agent_status_changed.emit)
+            self._on_agent_status(server.status())
+        except Exception:
+            logger.debug("No in-app MCP server to watch", exc_info=True)
+
+    def _on_agent_status(self, status: Any) -> None:
+        """Show or hide the indicator as agents connect and disconnect."""
+        label = self._agent_indicator
+        if label is None or not is_alive(label):
+            return
+        connected = int(getattr(status, "agents_connected", 0) or 0)
+        if connected <= 0:
+            label.hide()
+            return
+        label.setText(safe_tr("AI 助手已连接"))
+        label.setToolTip(safe_tr("正在监听 {0}", getattr(status, "url", "")))
+        label.show()
+
+    def _show_agent_activity(self) -> None:
+        """Say that an agent is editing right now, then fall back to connected."""
+        label = self._agent_indicator
+        if label is None or not is_alive(label):
+            return
+        label.setText(safe_tr("AI 助手正在编辑"))
+        label.show()
+
+        def restore() -> None:
+            if not is_alive(label):
+                return
+            try:
+                from atboffice.mcp.server import get_local_server
+
+                self._on_agent_status(get_local_server().status())
+            except Exception:
+                label.hide()
+
+        QTimer.singleShot(2000, restore)
+
+    def _close_session(self) -> None:
+        """Let go of the document session when the window goes away."""
+        session = self._session
+        self._session = None
+        for attribute in (
+            "_session_hook_remover",
+            "_session_observer_remover",
+            "_agent_status_remover",
+        ):
+            remover = getattr(self, attribute, None)
+            setattr(self, attribute, None)
+            if remover is not None:
+                try:
+                    remover()
+                except Exception:
+                    logger.debug("Could not detach %s", attribute, exc_info=True)
+        if session is None:
+            return
+        try:
+            from atboffice.control.session import get_session_manager
+
+            get_session_manager().close(session.session_id)
+        except Exception:
+            logger.exception("Could not close the document session")
 
     # -- Undo / Redo ---------------------------------------------------------
 
@@ -1461,6 +1669,9 @@ class BaseOfficeWindow(QMainWindow):
         dangling references, deferred event loops from dispatching into dead widgets,
         or background threads from lingering.
         """
+        # 0. Let go of the document session, so an agent sees the file as closed
+        self._close_session()
+
         # 1. Stop recovery service autosave timer & background threads cleanly
         if hasattr(self, "recovery_service") and self.recovery_service is not None:
             try:

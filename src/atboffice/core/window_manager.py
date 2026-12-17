@@ -16,6 +16,11 @@ from PySide6.QtWidgets import QApplication
 
 from atboffice.core.app import ATBApplication
 from atboffice.core.recent_files import RecentFilesManager
+from atboffice.model.formats import (
+    PRESENTATION_EXTENSIONS,
+    SPREADSHEET_EXTENSIONS,
+    WRITER_EXTENSIONS,
+)
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.base_window import BaseOfficeWindow
@@ -28,29 +33,19 @@ class WindowManager(QObject):
 
     _instance: WindowManager | None = None
 
-    # Extension routing lookup tables
-    QUIRE_EXTENSIONS: frozenset[str] = frozenset(
-        {
-            ".docx",
-            ".docm",
-            ".dotx",
-            ".doc",
-            ".dot",
-            ".odt",
-            ".rtf",
-            ".txt",
-            ".md",
-            ".markdown",
-            ".html",
-            ".htm",
-        }
-    )
-    LEDGER_EXTENSIONS: frozenset[str] = frozenset(
-        {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt", ".csv", ".tsv", ".xml", ".xmlss", ".ods"}
-    )
-    LECTERN_EXTENSIONS: frozenset[str] = frozenset(
-        {".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps", ".pot", ".odp"}
-    )
+    # Extension routing lookup tables. The Model layer owns the built-in lists
+    # (``atboffice.model.formats``); these names stay as the shell's view of
+    # them so file dialogs and drop targets keep working unchanged.
+    QUIRE_EXTENSIONS: frozenset[str] = frozenset(WRITER_EXTENSIONS)
+    LEDGER_EXTENSIONS: frozenset[str] = frozenset(SPREADSHEET_EXTENSIONS)
+    LECTERN_EXTENSIONS: frozenset[str] = frozenset(PRESENTATION_EXTENSIONS)
+
+    # Maps a Model-layer document kind onto the editor that opens it.
+    APP_TYPE_BY_KIND: dict[str, str] = {
+        "writer": "quire",
+        "spreadsheet": "ledger",
+        "presentation": "lectern",
+    }
 
     # Open failures that mean the file itself is unusable, so its Recent Files entry
     # is dropped. A cancelled password prompt keeps the entry.
@@ -109,60 +104,39 @@ class WindowManager(QObject):
 
     @classmethod
     def document_extensions(cls) -> frozenset[str]:
-        """Every extension one of the editors opens."""
-        return cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+        """Every extension one of the editors opens, registered plugins included."""
+        from atboffice.model.formats import get_format_registry
+
+        registry = get_format_registry()
+        known = {
+            ext for kind, _app in cls.APP_TYPE_BY_KIND.items() for ext in registry.extensions(kind)
+        }
+        return (
+            frozenset(known) | cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+        )
 
     def detect_app_type(self, path: str | Path) -> str:
         """Determine module routing key from file extension and content header.
+
+        Asks the Model layer's :class:`~atboffice.model.formats.FormatRegistry`,
+        so a format adapter — including a third-party one registered under the
+        ``atboffice.formats`` entry-point group — decides what opens the file
+        instead of a hardcoded extension list here.
 
         Args:
             path: Target file path or filename.
 
         Returns:
-            One of 'quire', 'ledger', 'lectern', or 'generic'.
+            One of 'quire', 'ledger', 'lectern', or 'generic'. A kind a plugin
+            introduces that no editor claims routes to 'generic'.
         """
         if not path:
             return "generic"
 
-        p = Path(path)
-        ext = p.suffix.lower()
+        from atboffice.model.formats import get_format_registry
 
-        # Content sniffing for XML/HTML disguised files (.xml, .xls, .xlt, .doc, .dot)
-        if ext in {".xml", ".xls", ".xlt", ".doc", ".dot"} and p.exists() and p.is_file():
-            try:
-                with open(p, "rb") as f:
-                    head_bytes = f.read(512)
-                if head_bytes.startswith(b"\xef\xbb\xbf"):
-                    head_bytes = head_bytes[3:]
-                stripped = head_bytes.lstrip()
-                if stripped.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
-                    head_text = head_bytes.decode("utf-8", errors="ignore").lower()
-                    if (
-                        "urn:schemas-microsoft-com:office:spreadsheet" in head_text
-                        or "excel.sheet" in head_text
-                        or "<workbook" in head_text
-                        or "<ss:workbook" in head_text
-                    ):
-                        return "ledger"
-                    if (
-                        "word.document" in head_text
-                        or "<w:worddocument" in head_text
-                        or "<html" in head_text
-                        or "<!doctype html" in head_text
-                    ):
-                        return "quire"
-            except Exception:
-                logger.debug(
-                    "Could not read %s to detect its format; opening by extension", p, exc_info=True
-                )
-
-        if ext in self.QUIRE_EXTENSIONS:
-            return "quire"
-        if ext in self.LEDGER_EXTENSIONS:
-            return "ledger"
-        if ext in self.LECTERN_EXTENSIONS:
-            return "lectern"
-        return "generic"
+        kind = get_format_registry().detect_kind(path)
+        return self.APP_TYPE_BY_KIND.get(kind or "", "generic")
 
     def show_start_center(self) -> BaseOfficeWindow:
         """Create or reveal and raise the Start Center window."""
@@ -262,13 +236,112 @@ class WindowManager(QObject):
         app._main_window = replacement
 
     def find_window_for_path(self, path: str | Path) -> BaseOfficeWindow | None:
-        """Return the open document window already editing ``path``, if any."""
+        """Return the open document window already editing ``path``, if any.
+
+        The session registry answers first, because it knows about documents a
+        window has not been built for yet (one an agent opened headlessly has no
+        window at all, and opening it in the GUI attaches to that session rather
+        than reading the file twice).
+        """
+        session = self.find_session_for_path(path)
+        attached = self._live_window(session)
+        if attached is not None:
+            return attached
+
         key = self._path_key(path)
         for win in list(self._active_windows):
+            if not shiboken6.isValid(win) or getattr(win, "_is_closed", False):
+                continue
             current = getattr(win, "current_file_path", None)
             if current is not None and self._path_key(current) == key:
                 return win
         return None
+
+    @staticmethod
+    def _live_window(session: Any | None) -> BaseOfficeWindow | None:
+        """The session's window, when it is still a usable one.
+
+        A window whose C++ side is gone, or one that is already closing, is not
+        somewhere a document can be shown, so it reads as no window at all.
+        """
+        if session is None:
+            return None
+        try:
+            window = session.window
+            if window is None or not shiboken6.isValid(window):
+                return None
+            if getattr(window, "_is_closed", False):
+                return None
+        except Exception:
+            logger.debug("Could not read a session's window", exc_info=True)
+            return None
+        return window  # type: ignore[no-any-return]
+
+    @staticmethod
+    def find_session_for_path(path: str | Path) -> Any | None:
+        """The open document session for ``path``, windowed or headless."""
+        try:
+            from atboffice.control.session import get_session_manager
+
+            return get_session_manager().find_by_path(Path(path))
+        except Exception:
+            logger.exception("Could not query the document sessions for %s", path)
+            return None
+
+    def open_session_window(self, session: Any, app_type: str | None = None) -> BaseOfficeWindow:
+        """Show an already-open document session in a window.
+
+        This is how an agent's ``show_document`` brings a headless session onto
+        the screen: the window adopts the session's own model, so the person and
+        the agent go on editing one document with one undo history, instead of
+        the file being read a second time.
+
+        Raises:
+            RuntimeError: The session already has a window, or this editor
+                cannot adopt a model built elsewhere.
+        """
+        existing = self._live_window(session)
+        if existing is not None:
+            self._activate_window(existing)
+            return existing
+        if session.has_window:
+            # The window is gone but the session still points at it; a document
+            # whose window was destroyed can be shown again.
+            session.detach_window()
+
+        kind = str(getattr(session, "kind", "") or "")
+        resolved = app_type or self.APP_TYPE_BY_KIND.get(kind, "")
+        if not resolved:
+            raise RuntimeError(f"No editor window shows a {kind or 'unknown'} document")
+
+        win = self._create_window(resolved)
+        try:
+            if not win.adopt_document_model(session.model):
+                raise RuntimeError(
+                    f"The {resolved} window cannot yet show a document opened outside it"
+                )
+            win.current_file_path = session.path
+            win._session = session
+            session.attach_window(win)
+            win._session_hook_remover = session.add_before_command_hook(
+                lambda _session: win.flush_pending_edits()
+            )
+            history = win.undo_service()
+            if history is not None:
+                session.history = history
+            win.update_window_title()
+            win.set_modified(session.dirty)
+        except Exception:
+            win._session = None
+            win.close()
+            win.deleteLater()
+            raise
+
+        self.register_window(win)
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        return win
 
     @staticmethod
     def _path_key(path: str | Path) -> str:

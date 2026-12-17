@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import sys
 from typing import Any
 
@@ -116,6 +117,38 @@ class ATBApplication(QApplication):
                 return True
 
         return super().event(event)
+
+
+def ensure_gui_application(
+    argv: list[str] | None = None,
+    *,
+    platform: str | None = None,
+) -> QGuiApplication:
+    """Return a ``QGuiApplication`` for GUI-free work, creating one if needed.
+
+    Headless Control and Model code needs ``QFontMetrics`` (writer layout and
+    slide rendering both measure text), which a bare ``QCoreApplication`` cannot
+    provide, but it must not bring the widget layer with its Start Center,
+    recovery prompts and autosave timers. ``QGuiApplication`` is the middle
+    ground.
+
+    An application the caller already made is returned untouched, whatever its
+    class: a real GUI session and pytest's own application both satisfy a
+    headless caller, and ``platform`` is only honoured when this function is the
+    one creating the application, because the platform plugin cannot be changed
+    once Qt has chosen it.
+    """
+    existing = QGuiApplication.instance()
+    if existing is not None:
+        if isinstance(existing, QGuiApplication):
+            return existing
+        raise RuntimeError(
+            "A QCoreApplication without GUI support already exists; font metrics "
+            "are unavailable in this process."
+        )
+    if platform:
+        os.environ.setdefault("QT_QPA_PLATFORM", platform)
+    return QGuiApplication(argv if argv is not None else [])
 
 
 def create_application(argv: list[str] | None = None) -> ATBApplication:

@@ -1,0 +1,393 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Open, edit and save documents with no window and no display.
+
+Writer layout and slide rendering need ``QFontMetrics``, so "headless" does not
+mean "no Qt": it means a :class:`~PySide6.QtGui.QGuiApplication` on the
+``offscreen`` platform, with none of the things a desktop session starts — no
+Start Center, no crash-recovery prompt, no autosave timer. An MCP server, a
+script or a test can then open a file, run commands through the
+:class:`~atboffice.control.commands.CommandBus`, save, and exit without leaving
+a recovery draft behind.
+
+Loading and saving a document is per-editor work, so it goes through a loader
+table rather than being written out here. The built-in loaders call the OOXML
+readers and writers the suite already has; an editor epic replaces its entry
+with a :class:`~atboffice.model.formats.FormatAdapter` without this module
+changing.
+
+``QGuiApplication`` lives in ``QtGui``: this is the one Control module that
+needs more than ``QtCore``, and the architecture gate exempts it by name.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtGui import QGuiApplication
+
+from atboffice.control.session import DocumentSession, SessionManager, get_session_manager
+from atboffice.model.crypto import DecryptedSource, open_source
+from atboffice.model.formats import PRESENTATION, SPREADSHEET, WRITER, get_format_registry
+
+logger = logging.getLogger(__name__)
+
+#: Qt platform plugin used when there is no display.
+OFFSCREEN_PLATFORM = "offscreen"
+
+
+class HeadlessError(RuntimeError):
+    """A headless document could not be opened or saved."""
+
+
+class UnsupportedDocumentError(HeadlessError):
+    """No loader knows how to open or save this document kind or extension."""
+
+
+@dataclass(frozen=True)
+class DocumentLoader:
+    """How to read and write one document kind without a GUI.
+
+    Attributes:
+        kind: ``"writer"``, ``"spreadsheet"`` or ``"presentation"``.
+        extensions: Extensions this loader handles.
+        load: ``load(source, path) -> model``, where ``source`` is a path or
+            already-decrypted bytes.
+        save: ``save(model, target, original) -> None``. ``original`` is the
+            package the model was read from — a path, or the decrypted bytes of
+            a protected file — so a writer that patches package XML in place can
+            carry over the parts the suite does not model.
+    """
+
+    kind: str
+    extensions: tuple[str, ...]
+    load: Callable[[Path | bytes, Path | None], Any]
+    save: Callable[[Any, Path, Path | bytes | None], None]
+
+
+def _load_docx(source: Path | bytes, path: Path | None) -> Any:
+    from atboffice.modules.writer.io.docx_reader import read_docx
+
+    return read_docx(source)
+
+
+def _save_docx(model: Any, target: Path, original: Path | bytes | None) -> None:
+    from atboffice.modules.writer.io.docx_writer import write_docx
+
+    write_docx(model, target)
+
+
+def _load_xlsx(source: Path | bytes, path: Path | None) -> Any:
+    from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
+
+    return read_xlsx(source)
+
+
+def _save_xlsx(model: Any, target: Path, original: Path | bytes | None) -> None:
+    from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+
+    # The original package is the starting point, so parts the model does not
+    # own survive the round trip exactly as they do when a window saves.
+    source_opc: Path | bytes | None = original
+    if isinstance(original, Path) and not original.exists():
+        source_opc = None
+    write_xlsx(model, target, source_opc=source_opc)
+
+
+def _load_pptx(source: Path | bytes, path: Path | None) -> Any:
+    from atboffice.modules.presentation.io.pptx_reader import read_pptx
+
+    return read_pptx(source)
+
+
+def _save_pptx(model: Any, target: Path, original: Path | bytes | None) -> None:
+    from atboffice.modules.presentation.io.pptx_writer import write_pptx
+
+    suffix = target.suffix.lower().lstrip(".") or "pptx"
+    write_pptx(model, target, format=suffix if suffix in {"pptx", "ppsx", "potx"} else "pptx")
+
+
+def builtin_loaders() -> list[DocumentLoader]:
+    """Loaders for the OOXML families, which every editor already round-trips."""
+    return [
+        DocumentLoader(
+            kind=WRITER,
+            extensions=(".docx", ".docm", ".dotx"),
+            load=_load_docx,
+            save=_save_docx,
+        ),
+        DocumentLoader(
+            kind=SPREADSHEET,
+            extensions=(".xlsx", ".xlsm", ".xltx"),
+            load=_load_xlsx,
+            save=_save_xlsx,
+        ),
+        DocumentLoader(
+            kind=PRESENTATION,
+            extensions=(".pptx", ".pptm", ".ppsx", ".potx"),
+            load=_load_pptx,
+            save=_save_pptx,
+        ),
+    ]
+
+
+_loaders: dict[str, DocumentLoader] = {}
+
+
+def register_loader(loader: DocumentLoader) -> None:
+    """Teach the headless runtime a document kind, replacing any earlier loader."""
+    _ensure_loaders()
+    _loaders[loader.kind] = loader
+
+
+def get_loader(kind: str) -> DocumentLoader | None:
+    """The loader for ``kind``, if one is registered."""
+    _ensure_loaders()
+    return _loaders.get(kind)
+
+
+def reset_loaders() -> None:
+    """Put the built-in loaders back; for tests."""
+    _loaders.clear()
+    _ensure_loaders()
+
+
+def _ensure_loaders() -> None:
+    if not _loaders:
+        for loader in builtin_loaders():
+            _loaders[loader.kind] = loader
+
+
+def _require_loader(kind: str | None, path: Path) -> DocumentLoader:
+    """The loader for ``path``.
+
+    Raises:
+        UnsupportedDocumentError: Nothing opens this kind, or this extension.
+    """
+    if kind is None:
+        raise UnsupportedDocumentError(f"No format adapter opens {path.name}")
+    loader = get_loader(kind)
+    if loader is None:
+        raise UnsupportedDocumentError(f"No headless loader for {kind} documents")
+    suffix = path.suffix.lower()
+    if suffix not in loader.extensions:
+        raise UnsupportedDocumentError(
+            f"The headless {kind} loader does not handle {suffix or path.name}; "
+            f"it handles {', '.join(loader.extensions)}"
+        )
+    return loader
+
+
+# -- the application ----------------------------------------------------------
+
+
+def ensure_headless_application(argv: list[str] | None = None) -> QGuiApplication:
+    """Return a ``QGuiApplication`` suitable for offscreen work, creating one if needed.
+
+    An application the caller already made — a real GUI session, or pytest's —
+    is returned untouched, so attaching a window to a headless session later is
+    just a matter of creating one. Only when this function has to create the
+    application does it force the ``offscreen`` platform.
+    """
+    from atboffice.core.app import ensure_gui_application
+
+    return ensure_gui_application(argv, platform=OFFSCREEN_PLATFORM)
+
+
+@contextmanager
+def headless_application(argv: list[str] | None = None) -> Iterator[QGuiApplication]:
+    """Run a block with an offscreen application available."""
+    yield ensure_headless_application(argv)
+
+
+# -- sessions ------------------------------------------------------------------
+
+
+def open_headless_session(
+    path: str | Path,
+    *,
+    password: str | None = None,
+    sessions: SessionManager | None = None,
+    read_only: bool = False,
+) -> DocumentSession:
+    """Open ``path`` into a session with no window attached.
+
+    Opening a file that is already open returns the session that holds it, so a
+    headless caller and a GUI window converge on one document rather than two.
+
+    Args:
+        path: Document to open.
+        password: Password for an encrypted package. Without one, an encrypted
+            file raises ``PasswordRequiredError``: a headless caller has no
+            dialog to answer.
+        sessions: Registry to open into; the process-wide one by default.
+        read_only: Record that the caller will not save.
+
+    Raises:
+        FileNotFoundError: ``path`` does not exist.
+        UnsupportedDocumentError: No loader opens it.
+        HeadlessError: The loader produced no model.
+    """
+    target = Path(path).expanduser()
+    try:
+        target = target.resolve()
+    except OSError:
+        target = target.absolute()
+    if not target.is_file():
+        raise FileNotFoundError(f"No such document: {target}")
+
+    registry = sessions if sessions is not None else get_session_manager()
+    existing = registry.find_by_path(target)
+    if existing is not None and not existing.closed:
+        return existing
+
+    ensure_headless_application()
+
+    kind = get_format_registry().detect_kind(target)
+    loader = _require_loader(kind, target)
+
+    # Encrypted packages are unwrapped by the same Model-layer pre-stage a
+    # window uses; with no dialog to answer, the password must be given.
+    decrypted: DecryptedSource = open_source(target, None, password=password)
+
+    from atboffice.core.undo import UndoService
+
+    model = loader.load(decrypted.source, target)
+    if model is None:
+        raise HeadlessError(f"Could not read {target.name}")
+
+    session = registry.create(
+        kind=loader.kind,
+        model=model,
+        path=target,
+        history=UndoService(),
+    )
+    session.read_only = read_only
+    session.package_password = decrypted.password
+    return session
+
+
+def new_headless_session(
+    kind: str,
+    model: Any,
+    *,
+    sessions: SessionManager | None = None,
+) -> DocumentSession:
+    """Open a session over a model built in memory, with no file behind it."""
+    ensure_headless_application()
+    from atboffice.core.undo import UndoService
+
+    registry = sessions if sessions is not None else get_session_manager()
+    return registry.create(kind=kind, model=model, path=None, history=UndoService())
+
+
+def save_session(
+    session: DocumentSession,
+    target: str | Path | None = None,
+    *,
+    password: str | None = None,
+) -> Path:
+    """Write ``session``'s document to disk and mark it saved.
+
+    Args:
+        session: Session to save.
+        target: Where to write; the session's own path by default.
+        password: Re-encrypt the saved package with this password. Defaults to
+            the password the file was opened with, so saving a protected
+            document keeps it protected.
+
+    Returns:
+        The path written.
+
+    Raises:
+        HeadlessError: The session has no path and none was given.
+        UnsupportedDocumentError: No loader writes this document.
+    """
+    destination = Path(target).expanduser() if target is not None else session.path
+    if destination is None:
+        raise HeadlessError("This document has never been saved; pass a target path")
+    destination = destination.absolute()
+
+    loader = _require_loader(session.kind, destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    passcode = password if password is not None else session.package_password
+
+    # Write beside the target and move it into place, so a failed write — a full
+    # disk, a writer that raises, encryption that fails — leaves the file that
+    # was already there untouched, and a protected document is never left in
+    # plain text on disk.
+    scratch = destination.with_name(f".{destination.name}.atbsave")
+    try:
+        loader.save(session.model, scratch, _original_source(session, passcode))
+        if passcode:
+            _encrypt_in_place(scratch, passcode)
+        os.replace(scratch, destination)
+    finally:
+        if scratch.exists():
+            try:
+                scratch.unlink()
+            except OSError:
+                logger.warning("Could not remove the temporary file %s", scratch, exc_info=True)
+
+    session.set_path(destination)
+    session.mark_saved()
+    return destination
+
+
+def _original_source(session: DocumentSession, password: str | None) -> Path | bytes | None:
+    """The package a lossless writer should start from.
+
+    A protected file on disk is an encrypted container, not a ZIP, so the
+    writer has to see the decrypted bytes instead of the path; otherwise the
+    carry-over of unmodelled parts fails and a save of a protected document
+    would drop them.
+    """
+    path = session.path
+    if path is None or not path.exists():
+        return None
+    if password is None:
+        return path
+    from atboffice.model.crypto import open_source
+
+    try:
+        decrypted = open_source(path, password=password)
+    except Exception:
+        logger.exception("Could not re-read %s to carry over unmodelled parts", path)
+        return None
+    if decrypted.is_encrypted and decrypted.data is not None:
+        return decrypted.data
+    return path
+
+
+def _encrypt_in_place(target: Path, password: str) -> None:
+    """Encrypt a just-written package, as saving a protected document does."""
+    from atboffice.vfs.crypto import encrypt_package
+
+    target.write_bytes(encrypt_package(target.read_bytes(), passcode=password))
+
+
+def close_session(
+    session: DocumentSession | str,
+    *,
+    sessions: SessionManager | None = None,
+) -> bool:
+    """Close a session and forget it; returns whether one was open."""
+    registry = sessions if sessions is not None else get_session_manager()
+    session_id = session if isinstance(session, str) else session.session_id
+    return registry.close(session_id)
+
+
+def is_offscreen() -> bool:
+    """Whether the current application is running on the offscreen platform."""
+    app = QGuiApplication.instance()
+    if not isinstance(app, QGuiApplication):
+        # No GUI application yet: the environment says what one would get.
+        return os.environ.get("QT_QPA_PLATFORM", "") == OFFSCREEN_PLATFORM
+    return bool(app.platformName() == OFFSCREEN_PLATFORM)

@@ -8053,5 +8053,16 @@
   "打开失败": "打开失败",
   "文件“{name}”已存在。\n是否替换现有文件？": "文件“{name}”已存在。\n是否替换现有文件？",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}",
-  "🐶 Scout Assistant": "🐶 Помощник Scout"
+  "🐶 Scout Assistant": "🐶 Помощник Scout",
+  "No document is open": "Нет открытого документа",
+  "AI Assistant (MCP)": "ИИ-ассистент (MCP)",
+  "Let an AI assistant on this computer edit open documents": "Разрешить ИИ-ассистенту на этом компьютере редактировать открытые документы",
+  "Port:": "Порт:",
+  "Copy Connection Details": "Копировать данные подключения",
+  "Connection details copied to the clipboard": "Данные подключения скопированы в буфер обмена",
+  "The server is not running": "Сервер не запущен",
+  "Listening on {0}": "Прослушивается {0}",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "Компонент MCP не установлен; выполните pip install \"atboffice[mcp]\"",
+  "AI assistant connected": "ИИ-ассистент подключён",
+  "AI assistant is editing": "ИИ-ассистент редактирует"
 }

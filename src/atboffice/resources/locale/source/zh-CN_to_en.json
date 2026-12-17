@@ -9599,5 +9599,16 @@
   "（降序排序）": "(Sort Descending)",
   "（非空白）": "(NonBlanks)",
   "（默认）": "(default)",
-  "🐶 Scout 助手": "🐶 Scout Assistant"
+  "🐶 Scout 助手": "🐶 Scout Assistant",
+  "没有打开的文档": "No document is open",
+  "AI 助手（MCP）": "AI Assistant (MCP)",
+  "允许 AI 助手在本机编辑打开的文档": "Let an AI assistant on this computer edit open documents",
+  "端口：": "Port:",
+  "复制连接信息": "Copy Connection Details",
+  "连接信息已复制到剪贴板": "Connection details copied to the clipboard",
+  "服务器未运行": "The server is not running",
+  "正在监听 {0}": "Listening on {0}",
+  "未安装 MCP 组件，请运行 pip install \"atboffice[mcp]\"": "The MCP component is not installed; run pip install \"atboffice[mcp]\"",
+  "AI 助手已连接": "AI assistant connected",
+  "AI 助手正在编辑": "AI assistant is editing"
 }

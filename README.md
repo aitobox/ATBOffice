@@ -82,6 +82,23 @@ atboffice-ledger
 atboffice-lectern
 ```
 
+### Editing documents from an AI agent (optional)
+
+ATBOffice exposes its editing commands over the [Model Context Protocol](https://modelcontextprotocol.io),
+so an agent can open, read, edit, undo and save documents — either headlessly or
+live inside a window you are looking at. The SDK is an optional extra:
+
+```bash
+python -m pip install -e ".[mcp]"
+atboffice-mcp            # stdio transport, for a command-line agent
+```
+
+Inside the app the server is **off by default**. Turn it on in Options; it then
+listens on `127.0.0.1` only, with a bearer token minted for that run, and the
+status bar shows an indicator whenever an agent is connected or editing. See
+[docs/guide/mvc-architecture.md](docs/guide/mvc-architecture.md) for the tool
+surface and for how to add a command.
+
 ## Development
 
 Run the full CI check suite locally before opening a Pull Request:

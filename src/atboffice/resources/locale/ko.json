@@ -8053,5 +8053,16 @@
   "打开失败": "열기 실패",
   "文件“{name}”已存在。\n是否替换现有文件？": "“{name}” 파일이 이미 존재합니다.\n기존 파일을 바꾸시겠습니까?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "“{target}” 파일을 저장할 수 없습니다: 권한이 부족합니다.\n{exc}",
-  "🐶 Scout Assistant": "🐶 Scout 길잡이"
+  "🐶 Scout Assistant": "🐶 Scout 길잡이",
+  "No document is open": "열려 있는 문서가 없습니다",
+  "AI Assistant (MCP)": "AI 어시스턴트(MCP)",
+  "Let an AI assistant on this computer edit open documents": "이 컴퓨터의 AI 어시스턴트가 열려 있는 문서를 편집하도록 허용",
+  "Port:": "포트:",
+  "Copy Connection Details": "연결 정보 복사",
+  "Connection details copied to the clipboard": "연결 정보를 클립보드에 복사했습니다",
+  "The server is not running": "서버가 실행 중이 아닙니다",
+  "Listening on {0}": "{0}에서 수신 중",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "MCP 구성 요소가 설치되지 않았습니다. pip install \"atboffice[mcp]\"를 실행하세요",
+  "AI assistant connected": "AI 어시스턴트 연결됨",
+  "AI assistant is editing": "AI 어시스턴트가 편집 중"
 }

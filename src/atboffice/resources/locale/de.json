@@ -8053,5 +8053,16 @@
   "打开失败": "Öffnen fehlgeschlagen",
   "文件“{name}”已存在。\n是否替换现有文件？": "Eine Datei namens „{name}“ ist bereits vorhanden.\nMöchten Sie sie ersetzen?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Datei „{target}“ kann nicht gespeichert werden: Zugriff verweigert.\n{exc}",
-  "🐶 Scout Assistant": "🐶 Scout-Assistent"
+  "🐶 Scout Assistant": "🐶 Scout-Assistent",
+  "No document is open": "Kein Dokument geöffnet",
+  "AI Assistant (MCP)": "KI-Assistent (MCP)",
+  "Let an AI assistant on this computer edit open documents": "Einem KI-Assistenten auf diesem Computer erlauben, geöffnete Dokumente zu bearbeiten",
+  "Port:": "Port:",
+  "Copy Connection Details": "Verbindungsdaten kopieren",
+  "Connection details copied to the clipboard": "Verbindungsdaten in die Zwischenablage kopiert",
+  "The server is not running": "Der Server läuft nicht",
+  "Listening on {0}": "Lauscht auf {0}",
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "Die MCP-Komponente ist nicht installiert; führen Sie pip install \"atboffice[mcp]\" aus",
+  "AI assistant connected": "KI-Assistent verbunden",
+  "AI assistant is editing": "KI-Assistent bearbeitet gerade"
 }

@@ -38,6 +38,14 @@ class ActionSpec:
     is_drop: bool = False
     handler: Callable[[], Any] | None = None
     disabled_reason: str = ""
+    #: Control-layer command this action runs, e.g. ``"ledger.cell.set_values"``.
+    #: A spec with a command needs no ``handler``: triggering it goes through
+    #: the CommandBus with ``origin="ui"``, so the UI and an agent share one
+    #: implementation and one undo step.
+    command: str | None = None
+    #: Builds the command's parameters when the action is triggered, reading
+    #: the live caret or selection. Called with no arguments.
+    params: Callable[[], dict[str, Any]] | None = None
 
 
 class ActionRegistry(QObject):
@@ -57,6 +65,7 @@ class ActionRegistry(QObject):
         self._handlers: dict[str, Callable[[], Any]] = {}
         self._aliases: dict[str, str] = {}
         self._whitelist_actions: dict[str, dict[str, str]] = {}
+        self._session_provider: Callable[[], str | None] | None = None
 
     def register_whitelist_action(
         self,
@@ -228,16 +237,21 @@ class ActionRegistry(QObject):
     def has_command(self, action_id: str) -> bool:
         """Whether triggering ``action_id`` does something.
 
-        True for a registered handler, a drop/split container, a whitelisted abstract
-        action, or a QAction owning a popup QMenu. Does not count passive QToolBar/QMenu
-        host slot bindings as command handlers.
+        True for a registered handler, a bound Control command, a drop/split container,
+        a whitelisted abstract action, or a QAction owning a popup QMenu. Does not count
+        passive QToolBar/QMenu host slot bindings as command handlers.
         """
         canonical = self.resolve_id(action_id)
         if canonical in self._handlers:
             return True
         for aid in {action_id, canonical}:
             spec = self._specs.get(aid)
-            if spec is not None and (spec.handler is not None or spec.is_drop or spec.is_split):
+            if spec is not None and (
+                spec.handler is not None
+                or spec.command is not None
+                or spec.is_drop
+                or spec.is_split
+            ):
                 return True
         if canonical in self._whitelist_actions or action_id in self._whitelist_actions:
             return True
@@ -319,16 +333,83 @@ class ActionRegistry(QObject):
             canonical = self._specs.get(self.resolve_id(action_id))
             if canonical is not None and canonical is not spec:
                 handler = canonical.handler
+        command_spec = spec if spec.command is not None else None
+        if command_spec is None:
+            canonical = self._specs.get(self.resolve_id(action_id))
+            if canonical is not None and canonical.command is not None:
+                command_spec = canonical
+
         if handler is not None:
             try:
                 handler()
             except Exception as exc:
                 logger.exception("Error executing handler for action %s", action_id)
                 self._report_failure(spec, exc)
+        elif command_spec is not None:
+            self._dispatch_command(action_id, command_spec)
         else:
             self._show_fallback_toast(action_id)
 
         self.action_triggered.emit(action_id)
+
+    def set_session_provider(self, provider: Callable[[], str | None] | None) -> None:
+        """Say which document session command-bound actions act on.
+
+        A window sets this once; without it the registry falls back to its
+        parent's ``session_id`` attribute.
+        """
+        self._session_provider = provider
+
+    def current_session_id(self) -> str | None:
+        """The session command-bound actions run against, or ``None``."""
+        if self._session_provider is not None:
+            return self._session_provider()
+        return getattr(self.parent(), "session_id", None)
+
+    def _dispatch_command(self, action_id: str, spec: ActionSpec) -> None:
+        """Run a command-bound action through the Control layer."""
+        from atboffice.control.commands import get_command_bus
+
+        name = spec.command
+        if name is None:  # pragma: no cover - guarded by the caller
+            return
+        session_id = self.current_session_id()
+        if not session_id:
+            logger.error(
+                "Action %s is bound to command %s but no document session is active",
+                action_id,
+                name,
+            )
+            self._report_command_failure(spec, safe_tr("没有打开的文档"))
+            return
+
+        try:
+            params = spec.params() if spec.params is not None else {}
+        except Exception as exc:
+            logger.exception("Could not build parameters for action %s", action_id)
+            self._report_failure(spec, exc)
+            return
+
+        result = get_command_bus().execute(session_id, name, params, origin="ui")
+        if not result.ok and result.error is not None:
+            logger.error(
+                "Command %s for action %s failed: %s",
+                name,
+                action_id,
+                result.error.message,
+            )
+            self._report_command_failure(spec, result.error.message)
+
+    def _report_command_failure(self, spec: ActionSpec, message: str) -> None:
+        """Tell the person a command-bound action did not run."""
+        win = self.parent()
+        parent = win if isinstance(win, QWidget) else None
+        label = safe_tr(spec.label).replace("&", "")
+        QMessageBox.warning(
+            parent,
+            safe_tr("命令失败"),
+            safe_tr("无法完成“{0}”：\n{1}", label, message),
+        )
 
     def _report_failure(self, spec: ActionSpec, exc: Exception) -> None:
         """Tell the person that a command failed, instead of doing nothing."""

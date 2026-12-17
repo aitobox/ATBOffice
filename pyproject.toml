@@ -23,6 +23,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The MCP server is opt-in: ATBOffice runs, and its suite passes, without it.
+mcp = [
+    "mcp>=1.0",
+]
 dev = [
     "pytest>=8.0",
     "pytest-qt>=4.4",
@@ -37,6 +41,7 @@ atboffice = "atboffice.__main__:main"
 atboffice-quire = "atboffice.__main__:main_quire"
 atboffice-ledger = "atboffice.__main__:main_ledger"
 atboffice-lectern = "atboffice.__main__:main_lectern"
+atboffice-mcp = "atboffice.mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

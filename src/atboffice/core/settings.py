@@ -53,6 +53,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "autocorrect/dashes": True,
     "autocorrect/fractions": True,
     "autocorrect/auto_lists": True,
+    # AI agents (MCP). Off by default: nothing listens until the person says so.
+    "mcp/enable_local_server": False,
+    "mcp/port": 7345,
 }
 
 

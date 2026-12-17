@@ -44918,5 +44918,60 @@
       "src/atboffice/modules/common/assistant_scout.py:78",
       "src/atboffice/modules/common/assistant_scout.py:136"
     ]
+  },
+  "No document is open": {
+    "where": [
+      "src/atboffice/core/action_registry.py"
+    ]
+  },
+  "AI Assistant (MCP)": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Let an AI assistant on this computer edit open documents": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Port:": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Copy Connection Details": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Connection details copied to the clipboard": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "The server is not running": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "Listening on {0}": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "The MCP component is not installed; run pip install \"atboffice[mcp]\"": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "AI assistant connected": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
+  },
+  "AI assistant is editing": {
+    "where": [
+      "src/atboffice/ui/dialogs/options_dialog.py"
+    ]
   }
 }
