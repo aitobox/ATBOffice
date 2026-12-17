@@ -101,6 +101,9 @@ class BaseOfficeWindow(QMainWindow):
             self.current_style = "classic"
         self._session: Any | None = None
         self._session_hook_remover: Any | None = None
+        self._session_observer_remover: Any | None = None
+        self._agent_indicator: Any | None = None
+        self._agent_status_remover: Any | None = None
         self._ribbon_bar: Any | None = None
         self._ribbon_toolbar_host: Any | None = None
         self._classic_toolbar_visibility: dict[str, bool] = {}
@@ -1015,6 +1018,8 @@ class BaseOfficeWindow(QMainWindow):
             self._session_hook_remover = session.add_before_command_hook(
                 lambda _session: self.flush_pending_edits()
             )
+            self._session_observer_remover = session.add_observer(self._on_session_change)
+            self._ensure_agent_indicator()
         else:
             session.set_path(self.current_file_path)
             session.model = self.document_model()
@@ -1023,17 +1028,95 @@ class BaseOfficeWindow(QMainWindow):
                 session.history = history
         return session
 
+    def refresh_after_external_change(self) -> None:
+        """Repaint after something other than this window edited the model (subclass hook)."""
+
+    def _on_session_change(self, event: Any) -> None:
+        """An edit was committed to this document; show it."""
+        origin = getattr(event, "origin", "ui")
+        if origin == "ui":
+            return
+        try:
+            self.refresh_after_external_change()
+        except Exception:
+            logger.exception("Could not refresh %s after an agent edit", self.app_name)
+        self._show_agent_activity()
+
+    # -- the AI agent indicator -------------------------------------------------
+
+    def _ensure_agent_indicator(self) -> None:
+        """Put a quiet marker in the status bar for when an agent is connected."""
+        if self._agent_indicator is not None:
+            return
+        bar = self.statusBar()
+        if bar is None or not hasattr(bar, "addPermanentWidget"):
+            return
+        from PySide6.QtWidgets import QLabel
+
+        label = QLabel("", self)
+        label.setObjectName("agentIndicator")
+        label.hide()
+        bar.addPermanentWidget(label)
+        self._agent_indicator = label
+
+        try:
+            from atboffice.mcp.server import get_local_server
+
+            server = get_local_server()
+            self._agent_status_remover = server.add_status_listener(self._on_agent_status)
+            self._on_agent_status(server.status())
+        except Exception:
+            logger.debug("No in-app MCP server to watch", exc_info=True)
+
+    def _on_agent_status(self, status: Any) -> None:
+        """Show or hide the indicator as agents connect and disconnect."""
+        label = self._agent_indicator
+        if label is None or not is_alive(label):
+            return
+        connected = int(getattr(status, "agents_connected", 0) or 0)
+        if connected <= 0:
+            label.hide()
+            return
+        label.setText(safe_tr("AI 助手已连接"))
+        label.setToolTip(safe_tr("正在监听 {0}", getattr(status, "url", "")))
+        label.show()
+
+    def _show_agent_activity(self) -> None:
+        """Say that an agent is editing right now, then fall back to connected."""
+        label = self._agent_indicator
+        if label is None or not is_alive(label):
+            return
+        label.setText(safe_tr("AI 助手正在编辑"))
+        label.show()
+
+        def restore() -> None:
+            if not is_alive(label):
+                return
+            try:
+                from atboffice.mcp.server import get_local_server
+
+                self._on_agent_status(get_local_server().status())
+            except Exception:
+                label.hide()
+
+        QTimer.singleShot(2000, restore)
+
     def _close_session(self) -> None:
         """Let go of the document session when the window goes away."""
         session = self._session
         self._session = None
-        remover = self._session_hook_remover
-        self._session_hook_remover = None
-        if remover is not None:
-            try:
-                remover()
-            except Exception:
-                logger.debug("Could not remove the session flush hook", exc_info=True)
+        for attribute in (
+            "_session_hook_remover",
+            "_session_observer_remover",
+            "_agent_status_remover",
+        ):
+            remover = getattr(self, attribute, None)
+            setattr(self, attribute, None)
+            if remover is not None:
+                try:
+                    remover()
+                except Exception:
+                    logger.debug("Could not detach %s", attribute, exc_info=True)
         if session is None:
             return
         try:
