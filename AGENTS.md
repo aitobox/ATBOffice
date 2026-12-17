@@ -40,6 +40,9 @@ pytest -n auto
 ```
 src/atboffice/
 ├── core/          app, i18n, settings, action registry, undo, recovery, updater, window manager
+├── model/         format adapters, the format registry, the decryption pre-stage (no Qt)
+├── control/       document sessions, the command bus and its schemas, headless runtime
+├── mcp/           the AI-agent tool surface: stdio server and opt-in localhost server
 ├── modules/       writer, spreadsheet, presentation, common: models, views, file I/O
 ├── drawing/       shapes and drawing objects shared by the editors
 ├── ui/            shell windows, menus, toolbars, dialogs, panes, styles (Luna 2003), icons
@@ -73,15 +76,24 @@ format change.
    `ActionSpec` and bind it with `action_registry.set_handler()`. Each editor hides
    the commands it has no handler for, so a menu item without a handler does not
    appear. A handler that raises shows the person a warning.
-3. **Edits are undoable.** Document changes go through the window's undo service
-   (`core/undo.py`), one bounded history per document.
-4. **Use the theme.** Colours come from `ThemeTokens` and the Luna palette in
+3. **New commands live in the Control layer.** Write the logic as a `CommandSpec`
+   under `control/` or `modules/<editor>/commands/`, taking the session and a typed
+   parameter dataclass, and bind the UI with `ActionSpec(command="...")` rather than
+   `set_handler()`. The UI and an AI agent then run one implementation with one undo
+   step; the parameter dataclass is also the schema an agent discovers. A Control
+   module must not import `PySide6.QtWidgets`, `atboffice.ui`, or an editor's
+   `views`/`dialogs`/`panes` — `tests/architecture/` enforces that. See
+   `docs/guide/mvc-architecture.md`.
+4. **Edits are undoable.** Document changes go through the document session's undo
+   service (`core/undo.py`), one bounded history per document, and each step records
+   who made it (`"ui"`, `"agent"`, `"script"`).
+5. **Use the theme.** Colours come from `ThemeTokens` and the Luna palette in
    `ui/styles/luna_2003.py`; fonts from `ui_font()`. Do not hard-code colours or
    font families in widgets.
-5. **No test-only code paths.** Product code never checks `PYTEST_CURRENT_TEST`.
+6. **No test-only code paths.** Product code never checks `PYTEST_CURRENT_TEST`.
    Tests stub dialogs and file pickers in `tests/conftest.py` or with `monkeypatch`.
-6. **Errors are visible or logged.** Do not swallow an exception silently; log it with
+7. **Errors are visible or logged.** Do not swallow an exception silently; log it with
    `logger.exception` or tell the person.
-7. **Think about the edge cases first:** existing targets, permissions, full disks,
+8. **Think about the edge cases first:** existing targets, permissions, full disks,
    cancelled operations, long work that would freeze the UI (use a worker thread).
-8. Add tests with every change, and keep the suite green.
+9. Add tests with every change, and keep the suite green.
