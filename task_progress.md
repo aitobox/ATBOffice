@@ -57,3 +57,27 @@ See `docs/testing/mvc-refactor-baseline.md`. At `main@87ed3ae`:
   `src/atboffice/control` in CI, which also installs the `mcp` extra so the MCP
   end-to-end tests run rather than skip. `src/atboffice/mcp` type-checks clean
   locally but is left out of CI because it needs that optional SDK.
+
+## Auto-Reviewer pass (`atb-github-code-reviewer`)
+Reviewed the whole branch diff (55 files, +11,331/−141) against `main`. Six
+findings, all fixed with tests on this branch:
+1. `fix(#678) 389efe2` — `find_window_for_path` trusted a session's attached
+   window after Qt had destroyed it; a destroyed or closing window now counts as
+   no window (`shiboken6.isValid`), so reopening a file makes a fresh window.
+2. `test(#684) c2440a5` — only `mcp/windows.py` may reach the shell; the
+   architecture gate now names it as the single exemption and a test asserts the
+   boundary for the rest of the package.
+3. `fix(#684) d65c2c6` — an agent's `save_document` read a windowed model off the
+   GUI thread, and a Save As left the window on the old path. The save goes
+   through `CommandBus.run_for_session` and `mark_saved` emits a `"saved"` event
+   the window follows.
+4. `fix(#683) ad64a1d` — `TokenGuard` waved through every non-HTTP ASGI scope, so
+   a websocket route would have bypassed the bearer token; only `lifespan`
+   passes now, a websocket must authorise or is closed 1008, unknown kinds are
+   dropped. Status updates from the server thread now cross to the GUI thread
+   through a Qt signal instead of touching a `QLabel` directly.
+5. `fix(#682) b61a724` — a headless save overwrote the target and then encrypted
+   in place, so a failure could destroy an existing file or leave a protected
+   document as plain text. Saves write a scratch file and `os.replace` it.
+6. `fix(#683) a7c66b0` — the Options dialog never retranslated the AI-assistant
+   group (rule 1), so a language change left it in the previous locale.

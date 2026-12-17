@@ -71,7 +71,7 @@ def _load_server_class() -> Any:
 
         return MCPServer
     except ImportError:
-        pass
+        logger.debug("mcp.server.mcpserver is absent; trying the 1.x FastMCP module")
     try:
         # mcp 1.x; the installed SDK may be 2.x, where this module is a stub.
         from mcp.server.fastmcp import FastMCP  # type: ignore[attr-defined]
