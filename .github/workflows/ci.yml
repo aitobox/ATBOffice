@@ -89,5 +89,8 @@ jobs:
       - name: Type-check core
         run: mypy src/atboffice/core
 
+      - name: Type-check model layer
+        run: mypy src/atboffice/model
+
       - name: Run tests with pytest
         run: pytest -n auto

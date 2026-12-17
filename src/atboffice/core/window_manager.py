@@ -16,6 +16,11 @@ from PySide6.QtWidgets import QApplication
 
 from atboffice.core.app import ATBApplication
 from atboffice.core.recent_files import RecentFilesManager
+from atboffice.model.formats import (
+    PRESENTATION_EXTENSIONS,
+    SPREADSHEET_EXTENSIONS,
+    WRITER_EXTENSIONS,
+)
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.base_window import BaseOfficeWindow
@@ -28,29 +33,19 @@ class WindowManager(QObject):
 
     _instance: WindowManager | None = None
 
-    # Extension routing lookup tables
-    QUIRE_EXTENSIONS: frozenset[str] = frozenset(
-        {
-            ".docx",
-            ".docm",
-            ".dotx",
-            ".doc",
-            ".dot",
-            ".odt",
-            ".rtf",
-            ".txt",
-            ".md",
-            ".markdown",
-            ".html",
-            ".htm",
-        }
-    )
-    LEDGER_EXTENSIONS: frozenset[str] = frozenset(
-        {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt", ".csv", ".tsv", ".xml", ".xmlss", ".ods"}
-    )
-    LECTERN_EXTENSIONS: frozenset[str] = frozenset(
-        {".pptx", ".pptm", ".ppsx", ".potx", ".ppt", ".pps", ".pot", ".odp"}
-    )
+    # Extension routing lookup tables. The Model layer owns the built-in lists
+    # (``atboffice.model.formats``); these names stay as the shell's view of
+    # them so file dialogs and drop targets keep working unchanged.
+    QUIRE_EXTENSIONS: frozenset[str] = frozenset(WRITER_EXTENSIONS)
+    LEDGER_EXTENSIONS: frozenset[str] = frozenset(SPREADSHEET_EXTENSIONS)
+    LECTERN_EXTENSIONS: frozenset[str] = frozenset(PRESENTATION_EXTENSIONS)
+
+    # Maps a Model-layer document kind onto the editor that opens it.
+    APP_TYPE_BY_KIND: dict[str, str] = {
+        "writer": "quire",
+        "spreadsheet": "ledger",
+        "presentation": "lectern",
+    }
 
     # Open failures that mean the file itself is unusable, so its Recent Files entry
     # is dropped. A cancelled password prompt keeps the entry.
@@ -109,60 +104,39 @@ class WindowManager(QObject):
 
     @classmethod
     def document_extensions(cls) -> frozenset[str]:
-        """Every extension one of the editors opens."""
-        return cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+        """Every extension one of the editors opens, registered plugins included."""
+        from atboffice.model.formats import get_format_registry
+
+        registry = get_format_registry()
+        known = {
+            ext for kind, _app in cls.APP_TYPE_BY_KIND.items() for ext in registry.extensions(kind)
+        }
+        return (
+            frozenset(known) | cls.QUIRE_EXTENSIONS | cls.LEDGER_EXTENSIONS | cls.LECTERN_EXTENSIONS
+        )
 
     def detect_app_type(self, path: str | Path) -> str:
         """Determine module routing key from file extension and content header.
+
+        Asks the Model layer's :class:`~atboffice.model.formats.FormatRegistry`,
+        so a format adapter — including a third-party one registered under the
+        ``atboffice.formats`` entry-point group — decides what opens the file
+        instead of a hardcoded extension list here.
 
         Args:
             path: Target file path or filename.
 
         Returns:
-            One of 'quire', 'ledger', 'lectern', or 'generic'.
+            One of 'quire', 'ledger', 'lectern', or 'generic'. A kind a plugin
+            introduces that no editor claims routes to 'generic'.
         """
         if not path:
             return "generic"
 
-        p = Path(path)
-        ext = p.suffix.lower()
+        from atboffice.model.formats import get_format_registry
 
-        # Content sniffing for XML/HTML disguised files (.xml, .xls, .xlt, .doc, .dot)
-        if ext in {".xml", ".xls", ".xlt", ".doc", ".dot"} and p.exists() and p.is_file():
-            try:
-                with open(p, "rb") as f:
-                    head_bytes = f.read(512)
-                if head_bytes.startswith(b"\xef\xbb\xbf"):
-                    head_bytes = head_bytes[3:]
-                stripped = head_bytes.lstrip()
-                if stripped.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
-                    head_text = head_bytes.decode("utf-8", errors="ignore").lower()
-                    if (
-                        "urn:schemas-microsoft-com:office:spreadsheet" in head_text
-                        or "excel.sheet" in head_text
-                        or "<workbook" in head_text
-                        or "<ss:workbook" in head_text
-                    ):
-                        return "ledger"
-                    if (
-                        "word.document" in head_text
-                        or "<w:worddocument" in head_text
-                        or "<html" in head_text
-                        or "<!doctype html" in head_text
-                    ):
-                        return "quire"
-            except Exception:
-                logger.debug(
-                    "Could not read %s to detect its format; opening by extension", p, exc_info=True
-                )
-
-        if ext in self.QUIRE_EXTENSIONS:
-            return "quire"
-        if ext in self.LEDGER_EXTENSIONS:
-            return "ledger"
-        if ext in self.LECTERN_EXTENSIONS:
-            return "lectern"
-        return "generic"
+        kind = get_format_registry().detect_kind(path)
+        return self.APP_TYPE_BY_KIND.get(kind or "", "generic")
 
     def show_start_center(self) -> BaseOfficeWindow:
         """Create or reveal and raise the Start Center window."""

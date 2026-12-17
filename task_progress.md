@@ -9,7 +9,7 @@
 | # | Task | Issue | Depends On | Status |
 |---|------|-------|-----------|--------|
 | 1 | C0 test(arch): zero-regression baseline + layer boundary skeleton | #676 | — | **done** |
-| 2 | C1 feat(model): FormatAdapter, FormatRegistry, crypto pre-stage | #677 | #676 | pending |
+| 2 | C1 feat(model): FormatAdapter, FormatRegistry, crypto pre-stage | #677 | #676 | **done** |
 | 3 | C2 feat(control): DocumentSession, SessionManager, ChangeEvent | #678 | #677 | pending |
 | 4 | C3 feat(control): CommandSpec/Registry/Bus, errors, JSON Schema | #679 | #678 | pending |
 | 5 | C4 feat(core): ActionSpec -> CommandBus bridge | #680 | #679 | pending |

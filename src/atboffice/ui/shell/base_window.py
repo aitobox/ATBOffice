@@ -629,7 +629,11 @@ class BaseOfficeWindow(QMainWindow):
     def try_decrypt_if_encrypted(self, path: Path) -> tuple[bytes | None, bool]:
         """Check if file is an encrypted package; decrypt with user password if so.
 
-        Tries Excel's built-in default password first before prompting interactively.
+        The decryption policy — Excel's built-in default password first, then an
+        interactive prompt — lives in :func:`atboffice.model.crypto.open_source`,
+        so headless and MCP callers unwrap a package the same way. This method
+        supplies the password dialog and maps the Model layer's typed errors
+        onto the open flow's exceptions.
 
         Returns:
             (bytes_data, is_encrypted)
@@ -641,62 +645,55 @@ class BaseOfficeWindow(QMainWindow):
             FileOpenWarningHandled: If password was invalid, unpromptable offscreen, or
                 the encrypted container is corrupted/unsupported.
         """
-        from atboffice.vfs.crypto import (
-            EXCEL_DEFAULT_PASSWORD,
-            InvalidPasswordError,
-            decrypt_package,
-            is_encrypted_package,
+        from atboffice.model.crypto import (
+            DecryptedSource,
+            EncryptedPackageError,
+            PasswordCancelled,
+            PasswordRequiredError,
+            open_source,
         )
+        from atboffice.vfs.crypto import InvalidPasswordError
 
-        if not is_encrypted_package(path):
-            return (None, False)
+        # The Model layer decides which password to try and in what order; this
+        # window only supplies the dialog and turns typed errors into the
+        # suite's open-flow exceptions.
+        provider: Callable[[str], str | None] | None = None
+        if self._can_prompt_password_interactively():
+            provider = self.prompt_for_package_password
 
-        # Try Excel's built-in default password first for Excel workbooks (e.g.
-        # write-protected workbooks encrypted with VelvetSweatshop that Excel opens
-        # without prompting). Never auto-unlock Word/PowerPoint packages with it.
-        if path.suffix.lower() in {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt"}:
-            try:
-                decrypted = decrypt_package(path, passcode=EXCEL_DEFAULT_PASSWORD)
-                self._pending_package_password = EXCEL_DEFAULT_PASSWORD
-                return (decrypted, True)
-            except InvalidPasswordError:
-                logger.debug(
-                    "Excel default password did not decrypt %s; falling back to user prompt",
-                    path,
-                )
-            except ValueError as err:
-                logger.warning("Cannot decrypt encrypted package %s: %s", path, err)
+        try:
+            decrypted: DecryptedSource = open_source(path, provider)
+        except EncryptedPackageError as err:
+            if err.stage == "default_password":
                 self._show_unreadable_file_error(path)
-                raise FileOpenWarningHandled(
-                    f"Corrupted or unsupported encrypted package: {path.name}"
-                ) from err
-
-        if not self._can_prompt_password_interactively():
+                raise FileOpenWarningHandled(str(err)) from err
+            # A password the person typed opened a container we cannot read:
+            # the raw parser diagnostic goes to open_file's logger, as before.
+            cause = err.__cause__
+            if isinstance(cause, Exception):
+                raise cause
+            raise
+        except InvalidPasswordError as err:
+            self._show_warning_dialog(
+                safe_tr("打开失败"),
+                safe_tr("密码不正确，无法打开文档。"),
+            )
+            raise FileOpenWarningHandled("Incorrect password") from err
+        except PasswordRequiredError as err:
             logger.warning("Cannot prompt for password on %s in offscreen mode", path)
             self._show_warning_dialog(
                 safe_tr("打开失败"),
                 safe_tr("此文档受密码保护，需要输入密码才能打开。"),
             )
-            raise FileOpenWarningHandled("Password required in offscreen mode")
+            raise FileOpenWarningHandled("Password required in offscreen mode") from err
+        except PasswordCancelled as err:
+            raise FileOpenCancelled("User cancelled password prompt") from err
 
-        pwd = self.prompt_for_package_password(path.name)
-        if pwd is None:
-            raise FileOpenCancelled("User cancelled password prompt")
-
-        try:
-            decrypted = decrypt_package(path, passcode=pwd)
-            # Committed by open_file only once the document has loaded successfully.
-            self._pending_package_password = pwd
-            return (decrypted, True)
-        except ValueError as err:
-            err_msg = str(err)
-            if "invalid password" in err_msg.lower():
-                self._show_warning_dialog(
-                    safe_tr("打开失败"),
-                    safe_tr("密码不正确，无法打开文档。"),
-                )
-                raise FileOpenWarningHandled("Incorrect password") from err
-            raise
+        if not decrypted.is_encrypted:
+            return (None, False)
+        # Committed by open_file only once the document has loaded successfully.
+        self._pending_package_password = decrypted.password
+        return (decrypted.data, True)
 
     def check_legacy_or_disguised_file(
         self, path: Path, app_name: str, allow_excel97: bool = False
