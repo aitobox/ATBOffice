@@ -7324,6 +7324,7 @@
   "Toggle the Document Map": "Afficher/Masquer l'Explorateur de documents",
   "Too&ls ▼": "&Outils ▼",
   "Tool&bars": "&Barres d'outils",
+  "Toolbar Options": "Options de la barre d'outils",
   "Toolbars": "Barres d'outils",
   "Tools": "Outils",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "Outils ▸ Audit de formules repère les antécédents et les dépendants à l'aide de flèches, évalue une formule pas à pas et affiche une fenêtre Espions. Ctrl+` affiche les formules au lieu des résultats. Vérification des erreurs parcourt les cellules contenant des erreurs.",

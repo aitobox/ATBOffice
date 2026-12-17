@@ -7324,6 +7324,7 @@
   "Toggle the Document Map": "Показать или скрыть схему документа",
   "Too&ls ▼": "Сер&вис ▼",
   "Tool&bars": "Toolbars",
+  "Toolbar Options": "Параметры панели инструментов",
   "Toolbars": "Панели инструментов",
   "Tools": "Сервис",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "«Сервис ▸ Зависимости формул» отслеживает влияющие и зависимые ячейки с помощью стрелок, вычисляет формулу по шагам и открывает окно контрольного значения. Ctrl+` отображает формулы вместо значений. «Проверка ошибок» поочерёдно находит ячейки с ошибками.",

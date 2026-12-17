@@ -7324,6 +7324,7 @@
   "Toggle the Document Map": "문서 구조 전환",
   "Too&ls ▼": "도구(&L) ▼",
   "Tool&bars": "도구 모음(&B)",
+  "Toolbar Options": "도구 모음 옵션",
   "Toolbars": "도구 모음",
   "Tools": "도구",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "도구 ▸ 수식 분석은 참조되는 셀과 참조하는 셀을 화살표로 추적하고, 수식을 단계별로 계산하며, 조사식 창을 표시합니다. Ctrl+` 키를 누르면 결과 대신 수식이 표시됩니다. 오류 검사는 오류가 있는 셀을 차례로 검사합니다.",

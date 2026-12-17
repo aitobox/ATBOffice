@@ -7379,6 +7379,7 @@
   "Toggle the Document Map": "切换文档结构图导航",
   "Too&ls ▼": "工具(&L) ▼",
   "Tool&bars": "工具栏(&b)",
+  "Toolbar Options": "工具栏选项",
   "Toolbars": "工具栏",
   "Tools": "工具",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "“工具 ▸ 公式审核”可用箭头追踪引用单元格和从属单元格，逐步对公式求值，并显示监视窗口。Ctrl+` 可显示公式而非结果。“错误检查”会逐个检查有错误的单元格。",

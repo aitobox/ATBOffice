@@ -7324,6 +7324,7 @@
   "Toggle the Document Map": "Dokumentstruktur ein-/ausblenden",
   "Too&ls ▼": "Extra&s ▼",
   "Tool&bars": "&Symbolleisten",
+  "Toolbar Options": "Symbolleistenoptionen",
   "Toolbars": "Symbolleisten",
   "Tools": "Extras",
   "Tools ▸ Formula Auditing traces precedents and dependents with arrows, evaluates a formula step by step and shows a Watch Window. Ctrl+` shows formulas instead of results. Error Checking walks through cells with errors.": "Extras ▸ Formelüberwachung zeigt Spuren zu Vorgängern und Nachfolgern mit Pfeilen, wertet eine Formel schrittweise aus und zeigt ein Überwachungsfenster. Strg+` zeigt Formeln statt Ergebnissen. Die Fehlerüberprüfung geht Zellen mit Fehlern der Reihe nach durch.",

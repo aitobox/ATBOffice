@@ -290,6 +290,16 @@ def get_luna_stylesheet(theme: str = "apple", style: str | None = None) -> str:
         height: 0px;
     }}
 
+    /* "Toolbar Options" overflow chevron (painted by ToolBarOverflowController, #671) */
+    QToolBar[officeToolBar="true"] QToolButton#qt_toolbar_ext_button {{
+        padding: 0px;
+        margin: 0px;
+        min-width: 0px;
+        min-height: 0px;
+        border: none;
+        background: transparent;
+    }}
+
     /* Modern Soft Menus */
     QMenu {{
         background-color: {menu_face};
@@ -480,6 +490,16 @@ def get_luna_stylesheet(theme: str = "apple", style: str | None = None) -> str:
         image: none;
         width: 0px;
         height: 0px;
+    }}
+
+    /* "Toolbar Options" overflow chevron (painted by ToolBarOverflowController, #671) */
+    QToolBar[officeToolBar="true"] QToolButton#qt_toolbar_ext_button {{
+        padding: 0px;
+        margin: 0px;
+        min-width: 0px;
+        min-height: 0px;
+        border: none;
+        background: transparent;
     }}
 
     /* Classic Menus */
