@@ -81,6 +81,9 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         layer="MCP",
         package="atboffice.mcp",
         forbidden=QT_WIDGETS + EDITOR_VIEWS,
+        # show_document is the one tool that needs a window, and windows.py is
+        # the one module that may reach the shell for it (epic design, §1).
+        exempt_modules=("atboffice.mcp.windows",),
     ),
     # --- Opted out until the owning epic migrates the package ----------------
     LayerRule(

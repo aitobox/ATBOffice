@@ -286,6 +286,19 @@ def test_show_document_is_idempotent(live: Any) -> None:
     assert live.session.window is live.window
 
 
+def test_only_windows_py_reaches_the_shell(qapp: Any) -> None:
+    """The MCP package stays GUI-free apart from the one window-attach module."""
+    from tests.architecture.layer_rules import LayerRule, check_rule
+
+    rule = LayerRule(
+        layer="MCP",
+        package="atboffice.mcp",
+        forbidden=("PySide6.QtWidgets", "atboffice.ui"),
+        exempt_modules=("atboffice.mcp.windows",),
+    )
+    assert check_rule(rule) == []
+
+
 def test_gui_is_available_in_a_widget_process(qapp: Any) -> None:
     assert gui_is_available() is True
 
