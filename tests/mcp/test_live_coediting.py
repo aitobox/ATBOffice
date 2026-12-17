@@ -414,6 +414,33 @@ def test_the_status_bar_says_when_an_agent_is_connected(live: Any) -> None:
         server.agent_disconnected()
 
 
+def test_a_status_change_from_the_server_thread_reaches_the_window(live: Any, qapp: Any) -> None:
+    """The server runs in its own thread; the status bar may only be touched on the GUI one."""
+    from atboffice.mcp.server import get_local_server
+
+    label = live.window._agent_indicator
+    assert label is not None
+    server = get_local_server()
+
+    def connect_from_another_thread() -> None:
+        server.agent_connected()
+
+    worker = threading.Thread(target=connect_from_another_thread, name="mcp-server")
+    worker.start()
+    worker.join(timeout=10)
+    # Nothing has reached the label yet: the signal is queued, not called.
+    for _ in range(20):
+        qapp.processEvents()
+        if label.text():
+            break
+
+    try:
+        assert label.text() != ""
+    finally:
+        server.agent_disconnected()
+        qapp.processEvents()
+
+
 def test_the_status_bar_says_when_an_agent_is_editing(live: Any) -> None:
     """An agent's edit is announced, not silent."""
     label = live.window._agent_indicator

@@ -76,6 +76,10 @@ class BaseOfficeWindow(QMainWindow):
     """Universal office window base class with document lifecycle and dirty tracking."""
 
     window_closed = Signal(QMainWindow)
+    #: An MCP agent connected or disconnected. Emitted from the server's own
+    #: thread, so the slot is reached through Qt's queued connection and the
+    #: status bar is only ever touched on the GUI thread.
+    agent_status_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1024,7 +1028,7 @@ class BaseOfficeWindow(QMainWindow):
             session.set_path(self.current_file_path)
             session.model = self.document_model()
             history = self.undo_service()
-            if history is not None and session.history is not history:
+            if history is not None and (not session.has_history or session.history is not history):
                 session.history = history
         return session
 
@@ -1077,7 +1081,8 @@ class BaseOfficeWindow(QMainWindow):
             from atboffice.mcp.server import get_local_server
 
             server = get_local_server()
-            self._agent_status_remover = server.add_status_listener(self._on_agent_status)
+            self.agent_status_changed.connect(self._on_agent_status)
+            self._agent_status_remover = server.add_status_listener(self.agent_status_changed.emit)
             self._on_agent_status(server.status())
         except Exception:
             logger.debug("No in-app MCP server to watch", exc_info=True)

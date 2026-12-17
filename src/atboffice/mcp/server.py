@@ -449,12 +449,25 @@ class TokenGuard:
         self.server = server
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        """Check the token on an HTTP request, then hand over to the MCP app."""
-        if scope.get("type") != "http":
+        """Check the token, then hand over to the MCP app.
+
+        Only the ASGI lifespan passes unchecked: it carries no request from
+        anyone. Every other kind of connection must present the token, and one
+        this middleware does not know how to refuse is dropped rather than
+        waved through.
+        """
+        kind = scope.get("type")
+        if kind == "lifespan":
             await self.app(scope, receive, send)
             return
+        if kind not in ("http", "websocket"):
+            logger.warning("Refusing an MCP connection of unknown kind %r", kind)
+            return
         if not self._authorised(scope):
-            await self._refuse(send)
+            if kind == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await self._refuse(send)
             return
         self.server.agent_connected()
         try:

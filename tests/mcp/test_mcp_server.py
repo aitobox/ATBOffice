@@ -723,6 +723,93 @@ def test_requests_are_refused_while_the_server_has_no_token() -> None:
     assert _run_guard(guard, [(b"authorization", b"Bearer anything")]) == 401
 
 
+def test_a_websocket_without_the_token_is_closed() -> None:
+    """A transport the HTTP check does not cover must not be a way in."""
+    import anyio
+
+    server = LocalMcpServer()
+    server._token = "the-token"
+    app = _FakeApp()
+    guard = TokenGuard(app, server)
+    messages: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        messages.append(message)
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "websocket.connect"}
+
+    anyio.run(guard, {"type": "websocket", "headers": []}, receive, send)
+
+    assert messages == [{"type": "websocket.close", "code": 1008}]
+    assert app.calls == 0
+
+
+def test_a_websocket_with_the_token_is_let_through() -> None:
+    import anyio
+
+    server = LocalMcpServer()
+    server._token = "the-token"
+    app = _FakeApp()
+    guard = TokenGuard(app, server)
+
+    async def send(message: dict[str, Any]) -> None:
+        return None
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "websocket.connect"}
+
+    anyio.run(
+        guard,
+        {"type": "websocket", "headers": [(b"authorization", b"Bearer the-token")]},
+        receive,
+        send,
+    )
+
+    assert app.calls == 1
+
+
+def test_an_unknown_transport_is_dropped() -> None:
+    """Neither passed through nor answered: nothing happens."""
+    import anyio
+
+    server = LocalMcpServer()
+    server._token = "the-token"
+    app = _FakeApp()
+    guard = TokenGuard(app, server)
+    messages: list[dict[str, Any]] = []
+
+    async def send(message: dict[str, Any]) -> None:
+        messages.append(message)
+
+    async def receive() -> dict[str, Any]:
+        return {}
+
+    anyio.run(guard, {"type": "something-else", "headers": []}, receive, send)
+
+    assert messages == []
+    assert app.calls == 0
+
+
+def test_the_asgi_lifespan_is_not_blocked() -> None:
+    """Startup and shutdown carry no request, so they pass unchecked."""
+    import anyio
+
+    server = LocalMcpServer()
+    app = _FakeApp()
+    guard = TokenGuard(app, server)
+
+    async def send(message: dict[str, Any]) -> None:
+        return None
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "lifespan.startup"}
+
+    anyio.run(guard, {"type": "lifespan"}, receive, send)
+
+    assert app.calls == 1
+
+
 @requires_mcp
 def test_starting_the_in_app_server_generates_a_fresh_token() -> None:
     """The token is per-run and never written to disk."""
