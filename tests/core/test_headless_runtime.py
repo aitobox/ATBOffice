@@ -363,6 +363,65 @@ def test_unmodelled_package_parts_survive_a_headless_round_trip(
         assert package.read("customXml/item1.xml") == b"<custom>kept</custom>"
 
 
+def test_a_failed_save_leaves_the_file_that_was_there(
+    qapp: Any, sessions: SessionManager, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A full disk or a writer that raises must not destroy the saved document."""
+    from atboffice.control import runtime as runtime_module
+
+    target = _workbook(tmp_path)
+    original = target.read_bytes()
+    session = open_headless_session(target, sessions=sessions)
+    session.model.sheets[0].set_cell_value(0, 1, "lost")
+
+    loader = runtime_module.get_loader("spreadsheet")
+    assert loader is not None
+
+    def explode(model: Any, path: Path, source: Any) -> None:
+        path.write_bytes(b"half written")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(
+        runtime_module,
+        "get_loader",
+        lambda kind: runtime_module.DocumentLoader(
+            kind=loader.kind, extensions=loader.extensions, load=loader.load, save=explode
+        ),
+    )
+
+    with pytest.raises(OSError):
+        save_session(session)
+
+    assert target.read_bytes() == original
+    assert list(tmp_path.glob(".*.atbsave")) == []
+
+
+def test_a_failed_encryption_never_leaves_plain_text(
+    qapp: Any, sessions: SessionManager, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A protected document stays protected, or the save fails without writing."""
+    from atboffice.control import runtime as runtime_module
+    from atboffice.vfs.crypto import encrypt_package, is_encrypted_package
+
+    plain = _workbook(tmp_path, "plain.xlsx")
+    target = tmp_path / "secret.xlsx"
+    target.write_bytes(encrypt_package(plain.read_bytes(), passcode="hunter2"))
+
+    session = open_headless_session(target, password="hunter2", sessions=sessions)
+    session.model.sheets[0].set_cell_value(0, 1, "x")
+
+    def refuse(path: Path, password: str) -> None:
+        raise RuntimeError("encryption unavailable")
+
+    monkeypatch.setattr(runtime_module, "_encrypt_in_place", refuse)
+
+    with pytest.raises(RuntimeError):
+        save_session(session)
+
+    assert is_encrypted_package(target) is True
+    assert list(tmp_path.glob(".*.atbsave")) == []
+
+
 # -- closing -------------------------------------------------------------------
 
 

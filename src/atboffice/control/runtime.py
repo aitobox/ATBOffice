@@ -318,10 +318,23 @@ def save_session(
     loader = _require_loader(session.kind, destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     passcode = password if password is not None else session.package_password
-    loader.save(session.model, destination, _original_source(session, passcode))
 
-    if passcode:
-        _encrypt_in_place(destination, passcode)
+    # Write beside the target and move it into place, so a failed write — a full
+    # disk, a writer that raises, encryption that fails — leaves the file that
+    # was already there untouched, and a protected document is never left in
+    # plain text on disk.
+    scratch = destination.with_name(f".{destination.name}.atbsave")
+    try:
+        loader.save(session.model, scratch, _original_source(session, passcode))
+        if passcode:
+            _encrypt_in_place(scratch, passcode)
+        os.replace(scratch, destination)
+    finally:
+        if scratch.exists():
+            try:
+                scratch.unlink()
+            except OSError:
+                logger.warning("Could not remove the temporary file %s", scratch, exc_info=True)
 
     session.set_path(destination)
     session.mark_saved()
@@ -354,7 +367,7 @@ def _original_source(session: DocumentSession, password: str | None) -> Path | b
 
 
 def _encrypt_in_place(target: Path, password: str) -> None:
-    """Re-encrypt a just-written package, as saving a protected document does."""
+    """Encrypt a just-written package, as saving a protected document does."""
     from atboffice.vfs.crypto import encrypt_package
 
     target.write_bytes(encrypt_package(target.read_bytes(), passcode=password))
