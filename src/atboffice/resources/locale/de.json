@@ -8053,5 +8053,6 @@
   "打开失败": "Öffnen fehlgeschlagen",
   "文件“{name}”已存在。\n是否替换现有文件？": "Eine Datei namens „{name}“ ist bereits vorhanden.\nMöchten Sie sie ersetzen?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Datei „{target}“ kann nicht gespeichert werden: Zugriff verweigert.\n{exc}",
-  "🐶 Scout Assistant": "🐶 Scout-Assistent"
+  "🐶 Scout Assistant": "🐶 Scout-Assistent",
+  "No document is open": "Kein Dokument geöffnet"
 }

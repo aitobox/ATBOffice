@@ -44918,5 +44918,10 @@
       "src/atboffice/modules/common/assistant_scout.py:78",
       "src/atboffice/modules/common/assistant_scout.py:136"
     ]
+  },
+  "No document is open": {
+    "where": [
+      "src/atboffice/core/action_registry.py"
+    ]
   }
 }

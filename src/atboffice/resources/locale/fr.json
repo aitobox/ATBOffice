@@ -8053,5 +8053,6 @@
   "打开失败": "Échec de l ouverture",
   "文件“{name}”已存在。\n是否替换现有文件？": "Un fichier nommé « {name} » existe déjà.\nVoulez-vous le remplacer ?",
   "无法保存文件“{target}”：权限不足，无法写入目标目录或文件。\n{exc}": "Impossible d enregistrer le fichier « {target} » : Permission refusée.\n{exc}",
-  "🐶 Scout Assistant": "🐶 Compagnon Scout"
+  "🐶 Scout Assistant": "🐶 Compagnon Scout",
+  "No document is open": "Aucun document n'est ouvert"
 }
