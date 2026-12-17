@@ -85,9 +85,14 @@ class CommandError(Exception):
         self.detail = dict(detail or {})
         self.current_revision = current_revision
 
+    @property
+    def message(self) -> str:
+        """What went wrong, in words, for a dialog or a log line."""
+        return str(self)
+
     def as_dict(self) -> dict[str, Any]:
         """The error as a plain object, for an MCP response."""
-        payload: dict[str, Any] = {"code": self.code, "message": str(self)}
+        payload: dict[str, Any] = {"code": self.code, "message": self.message}
         if self.detail:
             payload["detail"] = self.detail
         if self.current_revision is not None:
@@ -513,7 +518,7 @@ class CommandBus:
             session.flush_before_command()
 
             try:
-                data = self._invoke(session, spec, params)
+                data = self._invoke(session, spec, params, origin)
             except ProtectedError as err:
                 err.current_revision = session.revision
                 return CommandResult.failure(err, revision=session.revision)
@@ -550,25 +555,39 @@ class CommandBus:
             return CommandResult(ok=True, revision=event.revision, data=data, warnings=warnings)
 
     @staticmethod
-    def _invoke(session: DocumentSession, spec: CommandSpec, params: Any) -> Any:
-        """Call the command's body, inside one undo step when it records undo."""
-        history = session.history
-        if not spec.records_undo or history is None:
+    def _invoke(
+        session: DocumentSession,
+        spec: CommandSpec,
+        params: Any,
+        origin: str = ORIGIN_UI,
+    ) -> Any:
+        """Call the command's body, inside one undo step when it records undo.
+
+        The step is tagged with ``origin``, so the window's history can say that
+        an agent made it while still letting the person undo it.
+        """
+        if not spec.records_undo:
             return spec.run(session, params)
-        with history.macro(safe_tr(spec.label)):
+        with session.history.macro(safe_tr(spec.label), origin=origin):
             return spec.run(session, params)
 
     # -- undo / redo -----------------------------------------------------------
 
-    def undo(self, session_id: str, steps: int = 1) -> CommandResult:
-        """Undo ``steps`` steps of a session's history."""
-        return self._history_move(session_id, "undo", steps)
+    def undo(self, session_id: str, steps: int = 1, *, origin: str = ORIGIN_AGENT) -> CommandResult:
+        """Undo ``steps`` steps of a session's history, whoever made them."""
+        return self._history_move(session_id, "undo", steps, origin)
 
-    def redo(self, session_id: str, steps: int = 1) -> CommandResult:
-        """Redo ``steps`` steps of a session's history."""
-        return self._history_move(session_id, "redo", steps)
+    def redo(self, session_id: str, steps: int = 1, *, origin: str = ORIGIN_AGENT) -> CommandResult:
+        """Redo ``steps`` steps of a session's history, whoever made them."""
+        return self._history_move(session_id, "redo", steps, origin)
 
-    def _history_move(self, session_id: str, kind: str, steps: int) -> CommandResult:
+    def _history_move(
+        self,
+        session_id: str,
+        kind: str,
+        steps: int,
+        origin: str = ORIGIN_AGENT,
+    ) -> CommandResult:
         session = self.sessions.get(session_id)
         if session is None or session.closed:
             return CommandResult.failure(
@@ -580,23 +599,13 @@ class CommandBus:
                 revision=0,
             )
         history = session.history
-        if history is None:
-            return CommandResult.failure(
-                CommandError(
-                    ERROR_FAILED,
-                    "This document has no undo history",
-                    detail={"session_id": session_id},
-                    current_revision=session.revision,
-                ),
-                revision=session.revision,
-            )
 
         def body() -> CommandResult:
             with session.lock:
                 session.flush_before_command()
                 done = history.undo_steps(kind, steps)
                 event = session.commit(
-                    "history", detail={"action": kind, "steps": done}, origin=ORIGIN_AGENT
+                    "history", detail={"action": kind, "steps": done}, origin=origin
                 )
                 return CommandResult(ok=True, revision=event.revision, data={"steps": done})
 

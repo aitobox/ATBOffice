@@ -111,6 +111,11 @@ class DocumentSession:
         self.path: Path | None = path
         self.selection: Any = selection
         self.dirty: bool = False
+        #: The caller will not save this document.
+        self.read_only: bool = False
+        #: Password of the encrypted package this document came from, so a save
+        #: can re-protect it. Held in memory only, never written anywhere.
+        self.package_password: str | None = None
         self._revision: int = 0
         self._history: UndoService | None = history
         self._window: Any | None = None
@@ -151,13 +156,29 @@ class DocumentSession:
     # -- history --------------------------------------------------------------
 
     @property
-    def history(self) -> UndoService | None:
-        """The document's undo history, when it has one."""
+    def history(self) -> UndoService:
+        """The document's undo history.
+
+        The session owns it: one bounded history per document, shared by the
+        attached window and by any agent editing the same session, so a person's
+        Ctrl+Z reverts an agent's edit and the window's Undo list shows it.
+        Created on first use, because a session over a model built in memory
+        needs no history until something edits it.
+        """
+        if self._history is None:
+            from atboffice.core.undo import UndoService as _UndoService
+
+            self._history = _UndoService()
         return self._history
 
     @history.setter
     def history(self, service: UndoService | None) -> None:
         self._history = service
+
+    @property
+    def has_history(self) -> bool:
+        """Whether a history has been created yet, without creating one."""
+        return self._history is not None
 
     # -- window attachment -----------------------------------------------------
 

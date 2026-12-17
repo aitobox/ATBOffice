@@ -17,6 +17,12 @@ Two helpers cover the common cases:
 
 While an undo or redo is being replayed, recording is suppressed, so restore
 code that reuses normal editing paths can't push new steps onto the stack.
+
+Every step carries an *origin* saying who made the edit — the person at the
+keyboard (``"ui"``), an external agent over MCP (``"agent"``), or a script
+(``"script"``). The history itself treats them alike, so a person's Ctrl+Z
+reverts an agent's edit and an agent's undo reverts the person's; the tag is
+there so the window and the MCP ``history`` tool can say where a step came from.
 """
 
 from __future__ import annotations
@@ -35,6 +41,9 @@ T = TypeVar("T")
 
 #: Steps kept per document. Older steps are dropped first.
 DEFAULT_UNDO_LIMIT = 100
+
+#: Who made an edit, when nothing says otherwise: the person at the keyboard.
+DEFAULT_ORIGIN = "ui"
 
 
 def _run(fn: Callable[[], Any], kind: str, label: str) -> None:
@@ -55,6 +64,9 @@ class AppliedCommand(QUndoCommand):
     ``merge_id`` (when not -1) and ``merge`` allow consecutive commands to be
     coalesced, as typing is: ``merge(self, other)`` returns True after folding
     ``other`` into ``self``.
+
+    ``origin`` records who asked for the change (``"ui"``, ``"agent"``,
+    ``"script"``).
     """
 
     def __init__(
@@ -66,11 +78,13 @@ class AppliedCommand(QUndoCommand):
         merge_id: int = -1,
         merge: Callable[[AppliedCommand, AppliedCommand], bool] | None = None,
         data: Any = None,
+        origin: str = DEFAULT_ORIGIN,
     ) -> None:
         super().__init__(label)
         self.undo_fn = undo
         self.redo_fn = redo
         self.data = data
+        self.origin = origin
         self._merge_id = merge_id
         self._merge = merge
         self._applied = True
@@ -109,6 +123,9 @@ class UndoService(QObject):
         self.stack.indexChanged.connect(self.changed)
         self._replaying = 0
         self._paused = 0
+        self._origin = DEFAULT_ORIGIN
+        self._macro_depth = 0
+        self._origins: list[str] = []
 
     # -- recording -------------------------------------------------------------
 
@@ -131,12 +148,46 @@ class UndoService(QObject):
         finally:
             self._paused -= 1
 
+    @property
+    def current_origin(self) -> str:
+        """Who the steps recorded right now are attributed to."""
+        return self._origin
+
+    @contextmanager
+    def origin(self, origin: str) -> Iterator[None]:
+        """Attribute every step recorded inside the block to ``origin``."""
+        previous = self._origin
+        self._origin = origin or DEFAULT_ORIGIN
+        try:
+            yield
+        finally:
+            self._origin = previous
+
     def push(self, command: QUndoCommand) -> bool:
         """Push an already-applied command; returns False while not recording."""
         if not self.is_recording:
             return False
+        origin = getattr(command, "origin", None) or self._origin
+        index_before = self.stack.index()
         self.stack.push(command)
+        if self._macro_depth == 0:
+            self._note_origin(origin, index_before)
         return True
+
+    def _note_origin(self, origin: str, index_before: int) -> None:
+        """Remember who made the top-level step that was just pushed.
+
+        Pushing drops whatever could have been redone, and drops the oldest step
+        once the limit is reached, so the tags are realigned the same way: cut
+        back to where the stack was, add the new author, then drop from the
+        front until the list is no longer than the stack.
+        """
+        kept = self._origins[: max(0, index_before)]
+        kept.append(origin)
+        count = self.stack.count()
+        if len(kept) > count:
+            kept = kept[len(kept) - count :]
+        self._origins = kept
 
     def record(
         self,
@@ -147,10 +198,19 @@ class UndoService(QObject):
         merge_id: int = -1,
         merge: Callable[[AppliedCommand, AppliedCommand], bool] | None = None,
         data: Any = None,
+        origin: str | None = None,
     ) -> bool:
         """Record a change that has already been applied."""
         return self.push(
-            AppliedCommand(label, undo, redo, merge_id=merge_id, merge=merge, data=data)
+            AppliedCommand(
+                label,
+                undo,
+                redo,
+                merge_id=merge_id,
+                merge=merge,
+                data=data,
+                origin=origin or self._origin,
+            )
         )
 
     def record_states(self, label: str, before: T, after: T, restore: Callable[[T], Any]) -> bool:
@@ -180,16 +240,27 @@ class UndoService(QObject):
         return result
 
     @contextmanager
-    def macro(self, label: str) -> Iterator[None]:
-        """Group every step recorded inside the block into one undo step."""
+    def macro(self, label: str, origin: str | None = None) -> Iterator[None]:
+        """Group every step recorded inside the block into one undo step.
+
+        ``origin`` attributes the whole group to one author; it defaults to
+        whoever :meth:`origin` says is editing.
+        """
         if not self.is_recording:
             yield
             return
-        self.stack.beginMacro(label)
-        try:
-            yield
-        finally:
-            self.stack.endMacro()
+        author = origin or self._origin
+        index_before = self.stack.index()
+        with self.origin(author):
+            self.stack.beginMacro(label)
+            self._macro_depth += 1
+            try:
+                yield
+            finally:
+                self._macro_depth -= 1
+                self.stack.endMacro()
+                if self._macro_depth == 0:
+                    self._note_origin(author, index_before)
 
     # -- navigation ------------------------------------------------------------
 
@@ -240,12 +311,45 @@ class UndoService(QObject):
             return [stack.text(i) for i in range(index - 1, -1, -1)]
         return [stack.text(i) for i in range(index, stack.count())]
 
+    def origins(self, kind: str = "all") -> list[str]:
+        """Who made each step: ``"all"`` oldest first, or ``"undo"``/``"redo"``.
+
+        ``"undo"`` and ``"redo"`` are ordered like :meth:`labels`, the next step
+        to run first.
+        """
+        index = self.stack.index()
+        if kind == "undo":
+            return [self.origin_at(i) for i in range(index - 1, -1, -1)]
+        if kind == "redo":
+            return [self.origin_at(i) for i in range(index, self.stack.count())]
+        return [self.origin_at(i) for i in range(self.stack.count())]
+
+    def origin_at(self, index: int) -> str:
+        """Who made the step at ``index``, counted from the oldest."""
+        if 0 <= index < len(self._origins):
+            return self._origins[index]
+        return DEFAULT_ORIGIN
+
+    def steps(self, kind: str = "all") -> list[dict[str, Any]]:
+        """Each step as ``{"label": ..., "origin": ..., "index": ...}``."""
+        index = self.stack.index()
+        if kind == "undo":
+            indexes = list(range(index - 1, -1, -1))
+        elif kind == "redo":
+            indexes = list(range(index, self.stack.count()))
+        else:
+            indexes = list(range(self.stack.count()))
+        return [
+            {"index": i, "label": self.stack.text(i), "origin": self.origin_at(i)} for i in indexes
+        ]
+
     def __len__(self) -> int:
         return self.stack.count()
 
     def clear(self) -> None:
         """Forget the whole history (a new document was loaded)."""
         self.stack.clear()
+        self._origins = []
         self.changed.emit()
 
     def set_clean(self) -> None:

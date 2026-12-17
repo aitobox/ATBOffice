@@ -809,15 +809,15 @@ def test_undo_emits_a_change_event(bus: CommandBus, session: DocumentSession) ->
     assert seen[-1].detail == {"action": "undo", "steps": 1}
 
 
-def test_undo_on_a_session_without_history_is_reported(
+def test_undo_on_a_session_that_has_never_edited_reports_no_steps(
     bus: CommandBus, sessions: SessionManager
 ) -> None:
-    """An editor with no shared history says so rather than silently doing nothing."""
+    """The session owns its history, so undo answers "nothing to undo", not an error."""
     plain = sessions.create(kind="spreadsheet")
+    assert plain.has_history is False
     result = bus.undo(plain.session_id)
-    assert result.ok is False
-    assert result.error is not None
-    assert result.error.code == ERROR_FAILED
+    assert result.ok is True
+    assert result.data == {"steps": 0}
 
 
 def test_undo_on_an_unknown_session_is_reported(bus: CommandBus) -> None:
@@ -1013,6 +1013,8 @@ def test_the_command_bus_uses_qtcore_only() -> None:
         layer="Control",
         package="atboffice.control",
         forbidden=("PySide6.QtWidgets", "PySide6.QtGui", "atboffice.ui"),
+        # The offscreen bootstrap creates the QGuiApplication itself.
+        exempt_modules=("atboffice.control.runtime",),
     )
     violations = check_rule(rule)
     assert violations == [], "\n".join(str(v) for v in violations)

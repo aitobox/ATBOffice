@@ -347,12 +347,20 @@ def test_mark_saved_works_without_a_history() -> None:
     assert session.dirty is False
 
 
+def test_the_session_owns_a_history_of_its_own() -> None:
+    """One bounded history per document, created when something first needs it."""
+    session = DocumentSession(kind="writer")
+    assert session.has_history is False
+    history = session.history
+    assert session.has_history is True
+    assert session.history is history
+
+
 def test_history_can_be_assigned_after_the_session_exists() -> None:
-    """A window creates its history after its view; the session takes it then."""
+    """A window that already built a history hands it to the session."""
     from atboffice.core.undo import UndoService
 
     session = DocumentSession(kind="writer")
-    assert session.history is None
     history = UndoService()
     session.history = history
     assert session.history is history
