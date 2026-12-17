@@ -244,17 +244,38 @@ class WindowManager(QObject):
         than reading the file twice).
         """
         session = self.find_session_for_path(path)
-        if session is not None:
-            attached = session.window
-            if attached is not None and not getattr(attached, "_is_closed", False):
-                return attached  # type: ignore[no-any-return]
+        attached = self._live_window(session)
+        if attached is not None:
+            return attached
 
         key = self._path_key(path)
         for win in list(self._active_windows):
+            if not shiboken6.isValid(win) or getattr(win, "_is_closed", False):
+                continue
             current = getattr(win, "current_file_path", None)
             if current is not None and self._path_key(current) == key:
                 return win
         return None
+
+    @staticmethod
+    def _live_window(session: Any | None) -> BaseOfficeWindow | None:
+        """The session's window, when it is still a usable one.
+
+        A window whose C++ side is gone, or one that is already closing, is not
+        somewhere a document can be shown, so it reads as no window at all.
+        """
+        if session is None:
+            return None
+        try:
+            window = session.window
+            if window is None or not shiboken6.isValid(window):
+                return None
+            if getattr(window, "_is_closed", False):
+                return None
+        except Exception:
+            logger.debug("Could not read a session's window", exc_info=True)
+            return None
+        return window  # type: ignore[no-any-return]
 
     @staticmethod
     def find_session_for_path(path: str | Path) -> Any | None:
@@ -279,10 +300,14 @@ class WindowManager(QObject):
             RuntimeError: The session already has a window, or this editor
                 cannot adopt a model built elsewhere.
         """
-        existing = session.window
-        if existing is not None and not getattr(existing, "_is_closed", False):
+        existing = self._live_window(session)
+        if existing is not None:
             self._activate_window(existing)
-            return existing  # type: ignore[no-any-return]
+            return existing
+        if session.has_window:
+            # The window is gone but the session still points at it; a document
+            # whose window was destroyed can be shown again.
+            session.detach_window()
 
         kind = str(getattr(session, "kind", "") or "")
         resolved = app_type or self.APP_TYPE_BY_KIND.get(kind, "")

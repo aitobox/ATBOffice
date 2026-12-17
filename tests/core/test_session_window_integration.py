@@ -264,3 +264,29 @@ def test_a_second_session_manager_does_not_see_the_window(ledger: Any) -> None:
     """Sessions live in one registry; a private one is empty by construction."""
     ledger.ensure_session()
     assert len(SessionManager()) == 0
+
+
+def test_a_destroyed_window_does_not_block_showing_the_session(qtbot: Any, tmp_path: Path) -> None:
+    """A window that went away without closing must not strand the document."""
+    import shiboken6
+    from PySide6.QtWidgets import QWidget
+
+    from atboffice.control.runtime import open_headless_session
+    from atboffice.control.session import get_session_manager
+
+    session = open_headless_session(_workbook(tmp_path), sessions=get_session_manager())
+    ghost = QWidget()
+    session.attach_window(ghost)
+    shiboken6.delete(ghost)
+
+    manager = WindowManager()
+    assert manager.find_window_for_path(session.path) is None
+
+    window = manager.open_session_window(session)
+    qtbot.addWidget(window)
+    try:
+        assert window.workbook is session.model
+        assert session.window is window
+    finally:
+        window.set_modified(False)
+        window.close()
