@@ -489,11 +489,13 @@ class LedgerDataMixin:
 
         sheet = getattr(self.spreadsheet_view, "model", None)
         if sheet and getattr(sheet, "protection", None):
-            dlg = UnprotectSheetDialog(sheet_model=sheet, parent=self)
+            dlg: Any = UnprotectSheetDialog(sheet_model=sheet, parent=self, apply_on_accept=False)
+            name = "ledger.protect.unprotect_sheet"
         else:
-            dlg = ProtectSheetDialog(sheet_model=sheet, parent=self)
+            dlg = ProtectSheetDialog(sheet_model=sheet, parent=self, apply_on_accept=False)
+            name = "ledger.protect.sheet"
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.set_modified(True)
+            self.run_ledger_command(name, dlg.command_params())
 
     def open_protect_workbook_dialog(self) -> None:
         """Open Excel 2003 classic Protect Workbook dialog."""
@@ -505,11 +507,13 @@ class LedgerDataMixin:
 
         workbook = getattr(self.spreadsheet_view, "workbook", None)
         if workbook is not None and workbook_is_protected(workbook):
-            dlg: QDialog = UnprotectWorkbookDialog(workbook, parent=self)
+            dlg: Any = UnprotectWorkbookDialog(workbook, parent=self, apply_on_accept=False)
+            name = "ledger.protect.unprotect_workbook"
         else:
-            dlg = ProtectWorkbookDialog(workbook_model=workbook, parent=self)
+            dlg = ProtectWorkbookDialog(workbook_model=workbook, parent=self, apply_on_accept=False)
+            name = "ledger.protect.workbook"
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.set_modified(True)
+            self.run_ledger_command(name, dlg.command_params())
 
     def open_advanced_filter_dialog(self) -> None:
         """Open Excel 2003 classic Advanced Filter (高级筛选) dialog."""

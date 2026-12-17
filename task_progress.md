@@ -12,7 +12,7 @@
 | 2 | L2 feat(spreadsheet/control): LedgerSession + SpreadsheetDiffRecorder | #689 | #678,#681 | done (f8533d0) |
 | 3 | L3 refactor(spreadsheet/commands): Control command groups + protection guard | #690 | #679,#680,#689 | done |
 | 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | done |
-| 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | pending |
+| 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | done |
 | 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | pending |
 | 7 | L7 chore(spreadsheet): layer boundary gate + slim LedgerWindow | #694 | #690,#692,#693 | pending |
 
@@ -34,3 +34,7 @@
   them; the other ~140 window handlers still edit the grid directly (follow-up).
 - `UndoService.macro` now drops the step of a block that raised, after undoing it, so a
   command that fails half way leaves no edits and no empty step.
+- L5 converts Format Cells (new `ledger.format.cells`), Protect/Unprotect Sheet and
+  Workbook, Comment and Hyperlink dialogs: they return command parameters and the window runs
+  the command. Conditional formatting, data validation, sort, goal seek, names, text import,
+  function wizard and the other dialogs still edit the model directly (follow-up).

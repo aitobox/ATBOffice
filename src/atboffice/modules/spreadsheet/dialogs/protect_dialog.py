@@ -126,7 +126,11 @@ class ConfirmPasswordDialog(QDialog):
 
 
 class ProtectSheetDialog(QDialog):
-    """Excel 2003 classic Protect Sheet Dialog."""
+    """Excel 2003 classic Protect Sheet Dialog.
+
+    With ``apply_on_accept`` False the dialog changes nothing: the caller reads
+    :meth:`command_params` and runs ``ledger.protect.sheet`` with them.
+    """
 
     sheet_protected = Signal(dict)
 
@@ -134,9 +138,12 @@ class ProtectSheetDialog(QDialog):
         self,
         sheet_model: SheetDataModel | None = None,
         parent: QWidget | None = None,
+        *,
+        apply_on_accept: bool = True,
     ) -> None:
         super().__init__(parent)
         self.sheet_model = sheet_model
+        self.apply_on_accept = apply_on_accept
 
         self._init_ui()
 
@@ -186,18 +193,31 @@ class ProtectSheetDialog(QDialog):
         btn_layout.addWidget(self.btn_cancel)
         main_layout.addLayout(btn_layout)
 
-    def get_protection_data(self) -> dict[str, Any]:
+    def _permissions(self) -> dict[str, bool]:
         perms = {}
         for idx in range(self.list_permissions.count()):
             item = self.list_permissions.item(idx)
             perm_id = item.data(Qt.ItemDataRole.UserRole)
             perms[perm_id] = item.checkState() == Qt.CheckState.Checked
+        return perms
 
+    def get_protection_data(self) -> dict[str, Any]:
         return sheet_protection_payload(
-            perms,
+            self._permissions(),
             self.edit_password.text(),
             protect_contents=self.check_protect_contents.isChecked(),
         )
+
+    def command_params(self) -> dict[str, Any]:
+        """The ``ledger.protect.sheet`` parameters the dialog stands for."""
+        params: dict[str, Any] = {
+            "password": self.edit_password.text(),
+            "permissions": self._permissions(),
+            "protect_contents": self.check_protect_contents.isChecked(),
+        }
+        if self.sheet_model is not None:
+            params["sheet"] = self.sheet_model.name
+        return params
 
     def _on_ok(self) -> None:
         pwd = self.edit_password.text()
@@ -207,7 +227,7 @@ class ProtectSheetDialog(QDialog):
                 return
 
         prot_data = self.get_protection_data()
-        if self.sheet_model is not None:
+        if self.apply_on_accept and self.sheet_model is not None:
             self.sheet_model.protection = prot_data
             self.sheet_model.dirty = True
 
@@ -238,9 +258,12 @@ class UnprotectSheetDialog(QDialog):
         self,
         sheet_model: SheetDataModel | None = None,
         parent: QWidget | None = None,
+        *,
+        apply_on_accept: bool = True,
     ) -> None:
         super().__init__(parent)
         self.sheet_model = sheet_model
+        self.apply_on_accept = apply_on_accept
 
         self.setWindowTitle(safe_tr("撤消工作表保护"))
         self.setFixedWidth(320)
@@ -273,13 +296,21 @@ class UnprotectSheetDialog(QDialog):
         self.btn_ok.setText(safe_tr("确定"))
         self.btn_cancel.setText(safe_tr("取消"))
 
+    def command_params(self) -> dict[str, Any]:
+        """The ``ledger.protect.unprotect_sheet`` parameters the dialog stands for."""
+        params: dict[str, Any] = {"password": self.edit_password.text()}
+        if self.sheet_model is not None:
+            params["sheet"] = self.sheet_model.name
+        return params
+
     def _on_ok(self) -> None:
         if self.sheet_model is not None and getattr(self.sheet_model, "protection", None):
             if not sheet_password_matches(self.sheet_model, self.edit_password.text()):
                 QMessageBox.critical(self, safe_tr("错误"), safe_tr("密码不正确。"))
                 return
-            self.sheet_model.protection = None
-            self.sheet_model.dirty = True
+            if self.apply_on_accept:
+                self.sheet_model.protection = None
+                self.sheet_model.dirty = True
 
         self.sheet_unprotected.emit()
         self.accept()
@@ -294,9 +325,12 @@ class ProtectWorkbookDialog(QDialog):
         self,
         workbook_model: WorkbookModel | None = None,
         parent: QWidget | None = None,
+        *,
+        apply_on_accept: bool = True,
     ) -> None:
         super().__init__(parent)
         self.workbook_model = workbook_model
+        self.apply_on_accept = apply_on_accept
 
         self.setWindowTitle(safe_tr("保护工作簿"))
         self.setFixedWidth(320)
@@ -340,6 +374,14 @@ class ProtectWorkbookDialog(QDialog):
             password=self.edit_password.text(),
         )
 
+    def command_params(self) -> dict[str, Any]:
+        """The ``ledger.protect.workbook`` parameters the dialog stands for."""
+        return {
+            "structure": self.chk_structure.isChecked(),
+            "windows": self.chk_windows.isChecked(),
+            "password": self.edit_password.text(),
+        }
+
     def _on_ok(self) -> None:
         pwd = self.edit_password.text()
         if pwd:
@@ -348,7 +390,7 @@ class ProtectWorkbookDialog(QDialog):
                 return
 
         prot_data = self.get_protection_data()
-        if self.workbook_model is not None:
+        if self.apply_on_accept and self.workbook_model is not None:
             self.workbook_model.protection = prot_data
             wb_attrs = workbook_protection_attrs(prot_data)
             if wb_attrs:
@@ -369,9 +411,16 @@ class ProtectWorkbookDialog(QDialog):
 class UnprotectWorkbookDialog(QDialog):
     """Excel 2003 classic Unprotect Workbook dialog (asks for the password when one is set)."""
 
-    def __init__(self, workbook_model: WorkbookModel, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        workbook_model: WorkbookModel,
+        parent: QWidget | None = None,
+        *,
+        apply_on_accept: bool = True,
+    ) -> None:
         super().__init__(parent)
         self.workbook_model = workbook_model
+        self.apply_on_accept = apply_on_accept
         self.setWindowTitle(safe_tr("撤消工作簿保护"))
         self.setFixedWidth(320)
         layout = QVBoxLayout(self)
@@ -403,7 +452,12 @@ class UnprotectWorkbookDialog(QDialog):
         if not workbook_password_matches(self.workbook_model, self.edit_password.text()):
             QMessageBox.critical(self, safe_tr("错误"), safe_tr("密码不正确。"))
             return
-        self.workbook_model.extra.pop("protection", None)
-        self.workbook_model.protection = None
-        self.workbook_model.dirty = True
+        if self.apply_on_accept:
+            self.workbook_model.extra.pop("protection", None)
+            self.workbook_model.protection = None
+            self.workbook_model.dirty = True
         self.accept()
+
+    def command_params(self) -> dict[str, Any]:
+        """The ``ledger.protect.unprotect_workbook`` parameters the dialog stands for."""
+        return {"password": self.edit_password.text()}

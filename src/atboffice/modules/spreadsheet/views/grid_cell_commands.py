@@ -808,32 +808,58 @@ class GridCellCommandsMixin:
             return
         r, c = self.selection.active_cell
         target = self.model.get_cell(r, c)
+        top = self.window()
+        run = getattr(top, "run_ledger_command", None)
         dlg = FormatCellsDialog(
             target_cell=target,
             model=self.model,
             selection=self.selection,
             initial_tab=initial_tab,
             parent=self,
+            apply_on_accept=run is None,
         )
         pr = self.selection.primary_range
-        with self.undoable_edit("format", scope="selection"):
-            accepted = dlg.exec()
+
+        def autofit_wrapped() -> None:
+            # Wrapped text grows rows that have no fixed height.
+            rows = sorted(
+                {
+                    r
+                    for (r, c), cell in self.model.cells.items()
+                    if cell.wrap_text and pr.min_r <= r <= pr.max_r and pr.min_c <= c <= pr.max_c
+                }
+            )
+            if rows:
+                self.autofit_rows(rows, only_auto=True)
+
+        if run is None:
+            with self.undoable_edit("format", scope="selection"):
+                accepted = dlg.exec()
+                if accepted:
+                    autofit_wrapped()
+        else:
+            accepted = bool(dlg.exec())
             if accepted:
-                # Wrapped text grows rows that have no fixed height.
-                rows = sorted(
-                    {
-                        r
-                        for (r, c), cell in self.model.cells.items()
-                        if cell.wrap_text
-                        and pr.min_r <= r <= pr.max_r
-                        and pr.min_c <= c <= pr.max_c
-                    }
-                )
-                if rows:
-                    self.autofit_rows(rows, only_auto=True)
+                accepted = self._run_format_cells(run, dlg.command_params(), autofit_wrapped)
         if accepted:
             self.viewport().update()
             # If top-level window has set_modified, flag it
-            top = self.window()
             if hasattr(top, "set_modified"):
                 top.set_modified(True)
+
+    def _run_format_cells(
+        self, run: Any, params: dict[str, Any], after: Callable[[], None]
+    ) -> bool:
+        """Run ``ledger.format.cells`` and the row AutoFit it causes as one undo step."""
+
+        class _Refused(Exception):
+            pass
+
+        try:
+            with self.history.macro(safe_tr("设置单元格格式")):
+                if run("ledger.format.cells", params) is None:
+                    raise _Refused  # drops the empty step; the window said why
+                after()
+        except _Refused:
+            return False
+        return True

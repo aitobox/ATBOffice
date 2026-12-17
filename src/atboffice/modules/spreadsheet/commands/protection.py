@@ -235,11 +235,15 @@ class ProtectSheetParams:
         permissions: Protect Sheet permission ids (``format_cells``,
             ``insert_rows``, ``sort``, ``use_autofilter``...) mapped to whether
             everyone may still do that.
+        protect_contents: Protect the locked cells' contents too (the Protect
+            Sheet dialog's first box). Off leaves the sheet editable and only
+            records the permissions.
     """
 
     sheet: str | None = None
     password: str = ""
     permissions: dict[str, bool] = field(default_factory=dict)
+    protect_contents: bool = True
 
 
 @dataclass
@@ -312,7 +316,9 @@ def protect_sheet(session: DocumentSession, params: ProtectSheetParams) -> dict[
             safe_tr("工作表已受保护。请先撤消工作表保护。"),
             detail={"sheet": current.name, "reason": "already_protected"},
         )
-    payload = sheet_protection_payload(params.permissions, params.password)
+    payload = sheet_protection_payload(
+        params.permissions, params.password, protect_contents=params.protect_contents
+    )
     _set_sheet_protection(session, params.sheet, payload, "protect_sheet", "保护工作表")
     sheet = sheet_of(session, params.sheet)
     return {"sheet": sheet.name, "protected": True, "has_password": bool(params.password)}

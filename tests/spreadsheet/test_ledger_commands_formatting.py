@@ -69,3 +69,43 @@ def test_formatting_a_protected_sheet_is_refused() -> None:
     assert error["code"] == "protected"
     cell = book.cell("A1")
     assert cell is None or not cell.bold
+
+
+def test_format_cells_applies_a_delta_borders_and_merge_as_one_step() -> None:
+    book = Book()
+    steps = book.steps
+    book.ok(
+        "ledger.format.cells",
+        range="B2:C3,E5",
+        delta={"bold": True, "format_code": "0.00", "align_h": "center", "locked": False},
+        borders={"top": {"style": "thick", "color": "#000000"}, "inside_h": {"style": "thin"}},
+        merge=True,
+    )
+    assert book.steps == steps + 1
+    for ref in ("B2", "C3", "E5"):
+        cell = book.cell(ref)
+        assert cell.bold and cell.format_code == "0.00" and cell.align_h == "center"
+        assert not cell.locked
+    assert book.cell("B2").border_top.style == "thick"
+    assert book.cell("B3").border_top.style == "thin"  # line between the range's rows
+    assert book.cell("B2").border_bottom.style == "thin"
+    assert book.cell("E5").border_top.style == "thick"
+    assert (1, 1, 2, 2) in [tuple(m) for m in book.sheet().merges]
+    book.undo()
+    assert not book.sheet().merges
+    cell = book.cell("B2")
+    assert cell is None or not cell.bold
+
+
+def test_format_cells_refuses_unknown_attributes_and_border_positions() -> None:
+    book = Book()
+    assert book.error("ledger.format.cells", range="A1", delta={"colour": "red"})["code"] == (
+        "invalid_params"
+    )
+    assert book.error("ledger.format.cells", range="A1", delta={"bold": "yes"})["code"] == (
+        "invalid_params"
+    )
+    assert book.error("ledger.format.cells", range="A1", borders={"middle": None})["code"] == (
+        "invalid_params"
+    )
+    assert book.steps == 0

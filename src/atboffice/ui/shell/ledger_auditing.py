@@ -198,22 +198,19 @@ class LedgerAuditingMixin:
         )
         if dlg.exec():
             new_text = dlg.get_text()
-            new_author = dlg.get_author()
-
-            def _apply_comment() -> None:
-                if new_text:
-                    sheet.set_comment(
-                        r,
-                        c,
-                        text=new_text,
-                        author=new_author,
-                        visible=cm.visible if cm else False,
-                    )
-                else:
-                    sheet.delete_comment(r, c)
-
-            label = "编辑批注" if cm is not None else "插入批注"
-            self._record_comment_edit(label, _apply_comment)
+            if new_text:
+                params = {
+                    "cell": cell_ref,
+                    "text": new_text,
+                    "author": dlg.get_author(),
+                    "visible": cm.visible if cm else False,
+                    "sheet": sheet.name,
+                }
+                self.run_ledger_command("ledger.comment.set", params)
+            elif cm is not None:
+                self.run_ledger_command(
+                    "ledger.comment.delete", {"range": cell_ref, "sheet": sheet.name}
+                )
 
     def show_hide_comment(self) -> None:
         """Toggle visibility of comment for the active cell."""
