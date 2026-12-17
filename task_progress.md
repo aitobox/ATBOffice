@@ -13,7 +13,7 @@
 | 3 | L3 refactor(spreadsheet/commands): Control command groups + protection guard | #690 | #679,#680,#689 | done |
 | 4 | L4 feat(spreadsheet/commands): read/query commands + headless recalculation | #691 | #689,#690 | done |
 | 5 | L5 refactor(ledger/dialogs): dialogs emit command payloads | #692 | #690 | done |
-| 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | pending |
+| 6 | L6 test(spreadsheet): headless e2e round-trip suite | #693 | #682,#688,#691,#692 | done |
 | 7 | L7 chore(spreadsheet): layer boundary gate + slim LedgerWindow | #694 | #690,#692,#693 | pending |
 
 ## Baseline
