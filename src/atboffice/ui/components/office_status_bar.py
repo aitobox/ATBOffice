@@ -79,6 +79,10 @@ class StatusBarZoomControl(QWidget):
         self._syncing = False
 
         self.setObjectName("statusZoomControl")
+        # Fixed width: when a temporary message hides the stretching message
+        # area, a Preferred control would soak up the spare width and drift
+        # toward the centre of the bar (issue #672).
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 0, 2, 0)
         layout.setSpacing(2)
@@ -224,9 +228,19 @@ class OfficeStatusBar(QStatusBar):
             btn.clicked.connect(handler)
             layout.addWidget(btn)
             self.view_buttons[key] = btn
+        self.set_view_group(container)
+        return self.view_buttons
+
+    def set_view_group(self, container: QWidget) -> None:
+        """Add `container` as the permanent, fixed-width view switcher at the right.
+
+        Editors that build their own view buttons pass their container here so it
+        stays anchored next to the zoom control while messages come and go.
+        """
+        container.setObjectName("statusViewButtons")
+        container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
         self.view_group = container
         self.addPermanentWidget(container, 0)
-        return self.view_buttons
 
     def add_zoom_control(
         self,

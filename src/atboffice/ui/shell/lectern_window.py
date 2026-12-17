@@ -271,7 +271,7 @@ class LecternWindow(BaseOfficeWindow):
         self.btn_view_show = view_button("slideshow", "幻灯片放映", checkable=False)
         self.btn_view_show.clicked.connect(self.start_slideshow)
 
-        sb.addPermanentWidget(self.status_view_group)
+        sb.set_view_group(self.status_view_group)
         zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
         zc.zoom_changed.connect(self.set_zoom)
         zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
