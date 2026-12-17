@@ -673,6 +673,11 @@ class OptionsDialog(QDialog):
         self.grp_startup.setTitle(safe_tr("启动行为"))
         self.rb_start_center.setText(safe_tr("显示启动中心（推荐）"))
         self.rb_start_new_doc.setText(safe_tr("直接新建空白文档"))
+        self.grp_agent.setTitle(safe_tr("AI 助手（MCP）"))
+        self.chk_mcp_server.setText(safe_tr("允许 AI 助手在本机编辑打开的文档"))
+        self.lbl_mcp_port.setText(safe_tr("端口："))
+        self.btn_mcp_copy.setText(safe_tr("复制连接信息"))
+        self._refresh_mcp_status()
 
         # View
         self.lbl_ui_scale.setText(safe_tr("界面缩放比率："))

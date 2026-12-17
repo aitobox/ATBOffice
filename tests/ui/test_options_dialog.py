@@ -670,3 +670,19 @@ def test_restore_defaults_turns_the_server_off(qtbot) -> None:
 
     assert dlg.chk_mcp_server.isChecked() is False
     assert dlg.spin_mcp_port.value() == int(DEFAULT_SETTINGS["mcp/port"])
+
+
+def test_the_agent_group_follows_a_language_change(qtbot, monkeypatch) -> None:
+    """Rule 1: every visible string is retranslated, the agent group included."""
+    from atboffice.ui.dialogs import options_dialog as module
+
+    dlg = OptionsDialog()
+    qtbot.addWidget(dlg)
+
+    monkeypatch.setattr(module, "safe_tr", lambda text, *args: f"<{text}>")
+    dlg.retranslate_ui()
+
+    assert dlg.grp_agent.title() == "<AI 助手（MCP）>"
+    assert dlg.chk_mcp_server.text() == "<允许 AI 助手在本机编辑打开的文档>"
+    assert dlg.lbl_mcp_port.text() == "<端口：>"
+    assert dlg.btn_mcp_copy.text() == "<复制连接信息>"
