@@ -1000,7 +1000,7 @@ class DocxWriter:
             return
 
         if getattr(item, "t", "") == "textbox" and not isinstance(item, PictureItem):
-            from atboffice.modules.writer.views.shape_painter import shape_view
+            from atboffice.modules.writer.layout.shape_text import shape_view
 
             r_elem = ET.SubElement(parent, _w("r"))
             r_elem.append(self._build_shape_drawing_elem(shape_view(item)))
@@ -2292,7 +2292,7 @@ class DocxWriter:
 
     def _write_blip_effects(self, blip: Any, item: Any) -> None:
         """Brightness, contrast and colour mode as ``a:blip`` effects (#514)."""
-        from atboffice.modules.writer.views.picture_effects import picture_adjustments
+        from atboffice.modules.writer.models.picture_style import picture_adjustments
 
         bright, contrast, mode = picture_adjustments(item)
         if mode == "gray":
@@ -2472,7 +2472,7 @@ class DocxWriter:
 
     def _write_shadow(self, sp_pr: Any, item: Any) -> None:
         """Drop shadow (``a:outerShdw``) and glow (``a:glow``) in ``a:effectLst``."""
-        from atboffice.modules.writer.views.picture_effects import shadow_spec
+        from atboffice.modules.writer.models.picture_style import shadow_spec
 
         spec = shadow_spec(item)
         raw = getattr(item, "raw_data", None)

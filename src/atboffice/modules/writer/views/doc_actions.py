@@ -24,7 +24,6 @@ from atboffice.modules.writer.commands.insert import (
     bookmark_names,
     field_items,
     hyperlink_props,
-    new_bookmark_id,
     remove_bookmark,
     split_runs_at,
 )
@@ -57,26 +56,12 @@ def current_paragraph(canvas: Any) -> Paragraph | None:
     return canvas.controller._paragraph_by_id(canvas.controller.pos.para_id)
 
 
-def _story_blocks_of(canvas: Any, para: Paragraph) -> list[Any]:
-    """The block list (body, table cell, header...) that directly holds ``para``."""
-    return story_blocks_of(canvas.doc, para)
-
-
-def _split_runs_at(p: Paragraph, offset: int) -> int:
-    """Split ``p``'s runs so a run boundary falls at ``offset``; return its run index."""
-    return split_runs_at(p, offset)
-
-
-def _caret_r_pr(p: Paragraph, offset: int) -> RunProperties:
-    return run_props_at(p, offset)
-
-
 def selection_run_props(canvas: Any) -> list[RunProperties]:
     """The formatting of every text run the selection covers (the caret run when collapsed)."""
     ctrl = canvas.controller
     if ctrl.selection.is_collapsed:
         p = current_paragraph(canvas)
-        return [] if p is None else [_caret_r_pr(p, ctrl.pos.offset)]
+        return [] if p is None else [run_props_at(p, ctrl.pos.offset)]
     start, end = ctrl.selection.ordered_range(canvas.doc)
     out: list[RunProperties] = []
     for p in canvas._get_selected_paragraphs():
@@ -197,7 +182,7 @@ def insert_items(canvas: Any, items: list[Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    idx = _split_runs_at(p, ctrl.pos.offset)
+    idx = split_runs_at(p, ctrl.pos.offset)
     for k, item in enumerate(items):
         p.runs.insert(idx + k, item)
     advance = sum(ilen(it) for it in items)
@@ -209,7 +194,7 @@ def insert_plain_text(canvas: Any, text: str) -> None:
     p = current_paragraph(canvas)
     if p is None or not text:
         return
-    insert_items(canvas, [TextItem(text, _caret_r_pr(p, canvas.controller.pos.offset))])
+    insert_items(canvas, [TextItem(text, run_props_at(p, canvas.controller.pos.offset))])
 
 
 def insert_field(canvas: Any, code: str, result: str, field_type: str = "") -> None:
@@ -217,7 +202,7 @@ def insert_field(canvas: Any, code: str, result: str, field_type: str = "") -> N
     p = current_paragraph(canvas)
     if p is None:
         return
-    r_pr = _caret_r_pr(p, canvas.controller.pos.offset)
+    r_pr = run_props_at(p, canvas.controller.pos.offset)
     insert_items(canvas, field_items(code, result, r_pr, field_type))
 
 
@@ -248,7 +233,7 @@ def insert_break(canvas: Any, kind: str, value: str) -> None:
     if p is None:
         return
     tail = split_paragraph(p, ctrl.pos.offset)
-    blocks = _story_blocks_of(canvas, p)
+    blocks = story_blocks_of(canvas.doc, p)
     idx = blocks.index(p) + 1 if p in blocks else len(blocks)
     blocks.insert(idx, tail)
     sect = copy.deepcopy(canvas.doc.sect)
@@ -332,10 +317,6 @@ def insert_field_from_dialog(canvas: Any, data: dict[str, str]) -> None:
     insert_field(canvas, code, results.get(name, f"«{name}»"), name)
 
 
-def _new_bookmark_id(doc: Any) -> int:
-    return new_bookmark_id(doc)
-
-
 def document_bookmarks(doc: Any) -> list[str]:
     return bookmark_names(doc)
 
@@ -366,7 +347,7 @@ def insert_hyperlink(canvas: Any, data: dict[str, Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    base = _caret_r_pr(p, canvas.controller.pos.offset)
+    base = run_props_at(p, canvas.controller.pos.offset)
     r_pr = hyperlink_props(base, target, data.get("kind") or "", data.get("screentip", ""))
     insert_items(canvas, [TextItem(text, r_pr)])
 
@@ -381,7 +362,7 @@ def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    r_pr = _caret_r_pr(p, canvas.controller.pos.offset)
+    r_pr = run_props_at(p, canvas.controller.pos.offset)
     r_pr.vert = "superscript"
     insert_items(canvas, [NoteRefItem(kind=kind, note_id=note_id, custom_mark=mark, r_pr=r_pr)])
     style = "EndnoteText" if kind == "en" else "FootnoteText"
@@ -410,7 +391,7 @@ def insert_caption(canvas: Any, data: dict[str, Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    blocks = _story_blocks_of(canvas, p)
+    blocks = story_blocks_of(canvas.doc, p)
     cap = Paragraph()
     cap.p_pr.style = "Caption"
     cap.runs.append(TextItem(text, copy.deepcopy(p.r_pr)))
@@ -669,7 +650,7 @@ def insert_table_of_contents(canvas: Any, data: dict[str, Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    blocks = _story_blocks_of(canvas, p)
+    blocks = story_blocks_of(canvas.doc, p)
     idx = blocks.index(p) + 1 if p in blocks else len(blocks)
     title = Paragraph()
     title.p_pr.style = "TOCHeading"
@@ -851,7 +832,7 @@ def apply_drop_cap(canvas: Any, data: dict[str, Any]) -> None:
     p = current_paragraph(canvas)
     if p is None:
         return
-    blocks = _story_blocks_of(canvas, p)
+    blocks = story_blocks_of(canvas.doc, p)
     idx = blocks.index(p) if p in blocks else -1
     # Re-applying or removing: fold an existing drop cap back into its paragraph.
     if _is_drop_cap(p) and idx + 1 < len(blocks) and isinstance(blocks[idx + 1], Paragraph):
@@ -873,7 +854,7 @@ def apply_drop_cap(canvas: Any, data: dict[str, Any]) -> None:
         return
     first_off = len(text) - len(text.lstrip())
     letter = text[first_off]
-    src_pr = _caret_r_pr(p, first_off + 1)
+    src_pr = run_props_at(p, first_off + 1)
     lines = max(1, int(data.get("lines", 3)))
     base_sz = float(src_pr.sz or 12.0)
     line_h = base_sz * 1.15
@@ -1622,7 +1603,7 @@ def convert_text_to_table(canvas: Any) -> bool:
     paras = canvas._get_selected_paragraphs()
     if not paras:
         return False
-    blocks = _story_blocks_of(canvas, paras[0])
+    blocks = story_blocks_of(canvas.doc, paras[0])
     if any(p not in blocks for p in paras):
         return False
     lines = [ptext(p) for p in paras]
@@ -1654,7 +1635,7 @@ def convert_table_to_text(canvas: Any) -> bool:
     if ctx is None:
         return False
     tbl = ctx["tbl"]
-    holder = _story_blocks_of(canvas, current_paragraph(canvas))
+    holder = story_blocks_of(canvas.doc, current_paragraph(canvas))
     blocks = next(
         (b for b in (holder, canvas.doc.main.blocks) if any(x is tbl for x in b)),
         None,

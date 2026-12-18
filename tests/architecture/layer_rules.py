@@ -65,7 +65,8 @@ EDITOR_VIEWS = (
 #: ``atboffice.model`` and ``atboffice.control`` are enabled from the start
 #: (C0): they are created empty by C1/C2 and must never regress. The per-editor
 #: model/io/commands packages stay opted out until their editor epic migrates
-#: them (#695 Quire, #705 Lectern); Ledger's commands and io are on (#694).
+#: them (#705 Lectern); Ledger's commands and io are on (#694), and Quire's
+#: models, io and commands are on (#704).
 LAYER_RULES: tuple[LayerRule, ...] = (
     LayerRule(
         layer="Model",
@@ -85,12 +86,10 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         # the one module that may reach the shell for it (epic design, §1).
         exempt_modules=("atboffice.mcp.windows",),
     ),
-    # --- Opted out until the owning epic migrates the package ----------------
     LayerRule(
         layer="Model (writer)",
         package="atboffice.modules.writer.models",
         forbidden=QT_WIDGETS + UI_PACKAGE + ("atboffice.control",) + EDITOR_VIEWS,
-        enabled=False,
     ),
     LayerRule(
         layer="Model (spreadsheet)",
@@ -118,7 +117,11 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         layer="Control (quire commands)",
         package="atboffice.modules.writer.commands",
         forbidden=QT_WIDGETS + UI_PACKAGE + EDITOR_VIEWS,
-        enabled=False,
+    ),
+    LayerRule(
+        layer="Model (quire io)",
+        package="atboffice.modules.writer.io",
+        forbidden=QT_WIDGETS + UI_PACKAGE + ("atboffice.control",) + EDITOR_VIEWS,
     ),
     LayerRule(
         layer="Control (lectern commands)",

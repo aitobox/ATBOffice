@@ -19,6 +19,7 @@ from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.search import SearchController, WriterSearchAdapter
+from atboffice.modules.writer.commands._common import run_props_at
 from atboffice.modules.writer.dialogs import (
     AutoCorrectDialog,
     AutoSummarizeDialog,
@@ -979,7 +980,7 @@ class QuireWindow(BaseOfficeWindow):
         p = doc_actions.current_paragraph(self.writer_view.canvas_view)
         if p is None:
             return RunProperties()
-        return doc_actions._caret_r_pr(p, self.writer_view.canvas_view.controller.pos.offset)
+        return run_props_at(p, self.writer_view.canvas_view.controller.pos.offset)
 
     def open_font_dialog(self) -> Any:
         from atboffice.modules.writer.dialogs.font_dialog import FontDialog

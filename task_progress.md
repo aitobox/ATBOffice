@@ -16,7 +16,7 @@
 | 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | done |
 | 7 | Q7 refactor(writer/dialogs): dialogs return command payloads | #702 | #699 | done |
 | 8 | Q8 test(writer): headless round-trip suite | #703 | #682,#696,#700,#701,#702 | done — tests/writer/test_quire_headless_e2e.py: open .docx, outline/find, edit, table/bookmark/field, undo/redo, save, reopen, custom part kept, no widgets |
-| 9 | Q9 chore(writer): layer boundary gate + slim QuireWindow | #704 | #699,#702,#703 | pending |
+| 9 | Q9 chore(writer): layer boundary gate + slim QuireWindow | #704 | #699,#702,#703 | done — writer models, io and commands gated; shape text layout moved to layout/shape_text.py and picture adjustments to models/picture_style.py (views re-export); io uses models.editing; dead doc_actions wrappers removed. imgdiff/run_action_suites not run here |
 
 Foundation issues #677–#682 (Epic #675) are merged on main.
 

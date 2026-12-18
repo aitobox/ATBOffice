@@ -11,58 +11,28 @@ they are ``a:lum bright/contrast`` (thousandths of a percent), ``a:grayscl`` and
 
 from __future__ import annotations
 
-from typing import Any
-
 from PySide6.QtGui import QImage
 
+# Re-exported: these live with the model so DOCX IO can read them (#704).
+from atboffice.modules.writer.models.picture_style import (
+    DEFAULT_SHADOW,
+    color_mode,
+    has_adjustments,
+    picture_adjustments,
+    shadow_spec,
+)
+
 WASHOUT = (0.7, -0.7)
-DEFAULT_SHADOW: dict[str, Any] = {
-    "blur": 2.0,
-    "dist": 4.0,
-    "alpha": 0.35,
-    "color": "#000000",
-    "angle": 45.0,
-}
 
-
-def color_mode(item: Any) -> str:
-    """Effective colour mode of a picture: ``auto``, ``gray``, ``bw`` or ``washout``."""
-    raw = getattr(item, "raw_data", None)
-    mode = raw.get("color_mode") if isinstance(raw, dict) else None
-    if mode in ("gray", "bw", "washout", "auto"):
-        return str(mode)
-    if getattr(item, "bw", False):
-        return "bw"
-    if getattr(item, "washout", False):
-        return "washout"
-    if getattr(item, "grayscale", False):
-        return "gray"
-    return "auto"
-
-
-def shadow_spec(item: Any) -> dict[str, Any] | None:
-    """The drop shadow of an object, or None when it has none."""
-    raw = getattr(item, "raw_data", None)
-    spec = raw.get("shadow") if isinstance(raw, dict) else None
-    if isinstance(spec, dict):
-        return {**DEFAULT_SHADOW, **spec}
-    if getattr(item, "shadow", False):
-        return dict(DEFAULT_SHADOW)
-    return None
-
-
-def picture_adjustments(item: Any) -> tuple[float, float, str]:
-    """``(brightness, contrast, mode)`` to apply to the picture's pixels."""
-    return (
-        float(getattr(item, "brightness", 0.0) or 0.0),
-        float(getattr(item, "contrast", 0.0) or 0.0),
-        color_mode(item),
-    )
-
-
-def has_adjustments(item: Any) -> bool:
-    b, c, mode = picture_adjustments(item)
-    return abs(b) > 1e-6 or abs(c) > 1e-6 or mode != "auto"
+__all__ = [
+    "DEFAULT_SHADOW",
+    "WASHOUT",
+    "apply_adjustments",
+    "color_mode",
+    "has_adjustments",
+    "picture_adjustments",
+    "shadow_spec",
+]
 
 
 def _lut(brightness: float, contrast: float) -> bytes:
