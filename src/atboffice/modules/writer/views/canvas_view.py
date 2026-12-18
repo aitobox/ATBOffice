@@ -28,9 +28,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.control.commands import ERROR_INVALID_PARAMS, get_command_bus
+from atboffice.control.session import ORIGIN_UI
 from atboffice.core.i18n import safe_tr
 from atboffice.core.i18n import safe_tr as core_safe_tr
 from atboffice.core.undo import UndoService
+from atboffice.modules.writer.commands.text_history import Caret, TextEditRecorder
 from atboffice.modules.writer.layout.pagination import (
     Page,
     PaginationResult,
@@ -39,11 +42,19 @@ from atboffice.modules.writer.layout.pagination import (
 from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
+    info,
+    plen,
     reindex,
 )
+from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     RunProperties,
+)
+from atboffice.modules.writer.models.snapshot import (
+    SNAPSHOT_PARTS,
+    restore_document,
+    snapshot_document,
 )
 from atboffice.modules.writer.spell import SpellEngine
 from atboffice.modules.writer.views.canvas_common import (  # noqa: F401  re-exported
@@ -68,8 +79,8 @@ from atboffice.modules.writer.views.canvas_paint import CanvasPaintMixin
 from atboffice.modules.writer.views.canvas_paint_objects import CanvasObjectPaintMixin
 from atboffice.modules.writer.views.caret_controller import (
     CaretController,
+    Selection,
 )
-from atboffice.modules.writer.views.text_history import TextEditRecorder
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 logger = logging.getLogger(__name__)
@@ -169,6 +180,7 @@ class WriterCanvasView(
         # Undo / redo history; typing and deleting are recorded by the controller.
         self.history = UndoService(self)
         self.controller.edit_recorder = TextEditRecorder(self)
+        self._typing_session: Any | None = None
 
         # Inline & floating picture raster pixmap cache
         self._pixmap_cache: dict[str, QPixmap] = {}
@@ -279,21 +291,103 @@ class WriterCanvasView(
     # -----------------------------------------------------------------------
 
     # Document parts a dialog-driven edit may change; snapshotted for undo/redo.
-    _SNAPSHOT_PARTS: tuple[str, ...] = (
-        "main",
-        "sect",
-        "hf",
-        "fn",
-        "en",
-        "comments",
-        "settings",
-        "styles",
-        "numbering",
-    )
+    _SNAPSHOT_PARTS: tuple[str, ...] = SNAPSHOT_PARTS
 
     def _snapshot_doc(self) -> dict[str, Any]:
+        return snapshot_document(self.doc, self._SNAPSHOT_PARTS)
 
-        return {attr: copy.deepcopy(getattr(self.doc, attr)) for attr in self._SNAPSHOT_PARTS}
+    # -- TextEditHost (the text undo recorder's view of this canvas) -----------
+
+    def snapshot_doc(self) -> dict[str, Any]:
+        return self._snapshot_doc()
+
+    def text_caret(self) -> Caret:
+        ctl = self.controller
+        return Caret(ctl.selection.anchor, ctl.selection.focus, ctl.pos)
+
+    def show_text_caret(self, caret: Caret) -> None:
+        """Move the caret and selection without an edit (a session or agent set them)."""
+        ctl = self.controller
+        ctl.pos = caret.pos
+        ctl.selection = Selection(caret.anchor, caret.focus)
+        self._clamp_selection()
+        ctl.preferred_x = None
+        ctl.caret_changed.emit()
+        ctl.selection_changed.emit()
+        self.viewport().update()
+
+    def _clamp_selection(self) -> None:
+        """Pull both selection ends and the caret back inside the document."""
+        ctl = self.controller
+
+        def clamp(pos: DocPos) -> DocPos:
+            inf = info(self.doc, pos.para_id)
+            para = inf.get("p") if inf else None
+            if para is None:
+                return ctl.pos
+            return DocPos(para.id, max(0, min(pos.offset, plen(para))))
+
+        ctl._ensure_valid_pos()
+        sel = ctl.selection
+        ctl.selection = Selection(clamp(sel.anchor), clamp(sel.focus))
+
+    def sync_after_external_edit(self) -> None:
+        """Show a change something other than this canvas made to the document.
+
+        An agent's command may have removed the paragraph the caret was in or
+        shortened it; the caret and both selection ends are pulled back inside
+        the document before the relayout, so painting never meets a stale one.
+        """
+        if not self.doc.main.blocks:
+            self.doc.main.blocks.append(Paragraph())
+        reindex(self.doc)
+        self.controller.doc = self.doc
+        self._clamp_selection()
+        self.refresh_layout()
+
+    # -- typing through the command bus (#700) ----------------------------------
+
+    def attach_session(self, session: Any | None) -> None:
+        """Send typed text through ``quire.text.insert`` on ``session``, or type directly."""
+        self._typing_session = session
+        self.controller.text_sink = self._type_through_command if session is not None else None
+
+    def type_text(self, text: str) -> None:
+        """Type ``text`` at the caret: what ``quire.text.insert`` does with a window bound."""
+        self.controller.insert_text(text)
+
+    def _type_through_command(self, text: str) -> None:
+        session = self._typing_session
+        if session is None:
+            self.controller.insert_text(text)
+            return
+        result = get_command_bus().execute(
+            session.session_id, "quire.text.insert", {"text": text}, origin=ORIGIN_UI
+        )
+        if not result.ok and result.error is not None:
+            if result.error.code == ERROR_INVALID_PARAMS:
+                # Text typing cannot carry (a line break from an IME): type it as before.
+                self.controller.insert_text(text)
+            else:
+                logger.warning("Typing failed: %s", result.error.message)
+
+    def apply_text_caret(
+        self,
+        caret: Caret,
+        *,
+        dirty_para_ids: set[int] | None = None,
+        structural: bool = True,
+    ) -> None:
+        ctl = self.controller
+        ctl.doc = self.doc
+        ctl.pos = caret.pos
+        ctl.selection = Selection(caret.anchor, caret.focus)
+        ctl._ensure_valid_pos()
+        ctl.preferred_x = None
+        ctl.repaginate_and_refresh(dirty_para_ids=dirty_para_ids, structural=structural)
+        self.pagination = ctl.pagination
+        self._update_scroll_ranges()
+        self.viewport().update()
 
     def run_undoable(self, mutate: Any, label: str | None = None) -> Any:
         """Run ``mutate()`` on the document as one undoable step and relayout.
@@ -367,9 +461,7 @@ class WriterCanvasView(
             if p:
                 p.p_pr.tabs = copy.deepcopy(state)
         elif cmd_type == "doc_snapshot":
-            for attr, value in state.items():
-                setattr(self.doc, attr, copy.deepcopy(value))
-            reindex(self.doc)
+            restore_document(self.doc, state)
             self.controller.doc = self.doc
             self.controller._ensure_valid_pos()
         elif cmd_type == "section_margins":

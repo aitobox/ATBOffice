@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.layout.merge_pdf import export_merged_pdf
 from atboffice.modules.writer.models.document import Document, Paragraph
 from atboffice.modules.writer.models.mailmerge import (
     ADDRESS_FIELDS,
@@ -794,7 +795,7 @@ class MailMergeWizardDialog(QDialog):
         )
         if path:
             try:
-                self.engine.export_merged_pdf(self.doc, path)
+                export_merged_pdf(self.engine, self.doc, path)
                 QMessageBox.information(
                     self, safe_tr("成功"), safe_tr("已成功导出 PDF: {0}").format(path)
                 )

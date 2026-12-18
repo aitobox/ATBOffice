@@ -37,7 +37,7 @@ OBJECT_CHAR = "￼"  # the character drawings and fields occupy in ``ptext``
 
 def _trim(p: Paragraph, start: int, end: int | None) -> Paragraph:
     """A copy of ``p`` holding only characters [start, end)."""
-    from atboffice.modules.writer.views.caret_controller import delete_range_in_paragraph
+    from atboffice.modules.writer.models.editing import delete_range_in_paragraph
 
     out = copy.deepcopy(p)
     total = plen(out)

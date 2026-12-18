@@ -352,6 +352,7 @@ class DocumentSession:
 #: on first use, so creating a session for one editor never loads another.
 SESSION_CLASSES: dict[str, str] = {
     "spreadsheet": "atboffice.modules.spreadsheet.commands.session:LedgerSession",
+    "writer": "atboffice.modules.writer.commands.session:QuireSession",
 }
 
 

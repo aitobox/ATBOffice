@@ -644,7 +644,10 @@ _bus: CommandBus | None = None
 #: ``"module:function"`` providers of each editor's commands. The process-wide
 #: registry loads them when it is first created; a provider that fails to load
 #: is logged and skipped, so one broken editor does not take the others down.
-COMMAND_PROVIDERS: tuple[str, ...] = ("atboffice.modules.spreadsheet.commands:ledger_commands",)
+COMMAND_PROVIDERS: tuple[str, ...] = (
+    "atboffice.modules.spreadsheet.commands:ledger_commands",
+    "atboffice.modules.writer.commands:quire_commands",
+)
 
 
 def load_builtin_commands(registry: CommandRegistry) -> int:

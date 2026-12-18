@@ -19,6 +19,7 @@ from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.search import SearchController, WriterSearchAdapter
+from atboffice.modules.writer.commands._common import run_props_at
 from atboffice.modules.writer.dialogs import (
     AutoCorrectDialog,
     AutoSummarizeDialog,
@@ -76,32 +77,6 @@ from atboffice.ui.shell.quire_toolbars import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _document_plain_text(doc: Any) -> str:
-    """Flatten a Quire document to plain text: one line per paragraph, tab-separated cells."""
-    from atboffice.modules.writer.models.document import Paragraph, Table, plain_text
-
-    lines: list[str] = []
-
-    def walk(blocks: Any) -> None:
-        for block in blocks or []:
-            if isinstance(block, Paragraph):
-                lines.append(plain_text(block))
-            elif isinstance(block, Table):
-                for row in block.rows:
-                    cell_texts = []
-                    for cell in row.cells:
-                        cell_lines: list[str] = []
-                        for inner in cell.blocks or []:
-                            if isinstance(inner, Paragraph):
-                                cell_lines.append(plain_text(inner))
-                        cell_texts.append(" ".join(t for t in cell_lines if t))
-                    lines.append("\t".join(cell_texts))
-
-    main = getattr(doc, "main", None)
-    walk(getattr(main, "blocks", None))
-    return "\n".join(lines) + ("\n" if lines else "")
 
 
 class QuireWindow(BaseOfficeWindow):
@@ -1005,7 +980,7 @@ class QuireWindow(BaseOfficeWindow):
         p = doc_actions.current_paragraph(self.writer_view.canvas_view)
         if p is None:
             return RunProperties()
-        return doc_actions._caret_r_pr(p, self.writer_view.canvas_view.controller.pos.offset)
+        return run_props_at(p, self.writer_view.canvas_view.controller.pos.offset)
 
     def open_font_dialog(self) -> Any:
         from atboffice.modules.writer.dialogs.font_dialog import FontDialog
@@ -1284,23 +1259,44 @@ class QuireWindow(BaseOfficeWindow):
         else:
             self._apply_dialog(lambda: doc_actions.insert_field(canvas, "INDEX", "", "INDEX"))
 
+    def run_command(self, name: str, params: dict[str, Any] | None = None) -> Any:
+        """Run a ``quire.*`` command on this window's document, as the person's edit.
+
+        The dialogs return parameters and the window sends them through the
+        command bus, the same path an agent's edit takes. A refused command
+        shows its reason in the status bar. Returns the ``CommandResult``, or
+        ``None`` when the window has no document session (it is closing).
+        """
+        from atboffice.control.commands import get_command_bus
+        from atboffice.control.session import ORIGIN_UI
+
+        session = self.ensure_session()
+        if session is None:
+            return None
+        result = get_command_bus().execute(
+            session.session_id, name, dict(params or {}), origin=ORIGIN_UI
+        )
+        if result.ok:
+            self.set_modified(True)
+            self._sync_toolbar_states()
+        elif result.error is not None:
+            self.statusBar().showMessage(result.error.message, 5000)
+        return result
+
     def _apply_bookmarks(self, dlg: Any) -> None:
         canvas = self.writer_view.canvas_view
         wanted = dlg.get_bookmarks()
         existing = doc_actions.document_bookmarks(canvas.doc)
 
-        def sync() -> bool:
-            changed = False
-            for name in existing:
-                if name not in wanted:
-                    changed = doc_actions.delete_bookmark(canvas, name) or changed
-            for name in wanted:
-                if name not in existing:
-                    changed = doc_actions.add_bookmark(canvas, name) or changed
-            return changed
-
-        if wanted != existing:
-            self._apply_dialog(sync)
+        session = self.ensure_session()
+        if wanted != existing and session is not None:
+            with session.history.macro(safe_tr("书签")):
+                for name in existing:
+                    if name not in wanted:
+                        self.run_command("quire.insert.delete_bookmark", {"name": name})
+                for name in wanted:
+                    if name not in existing and name.strip():
+                        self.run_command("quire.insert.bookmark", {"name": name})
         target = dlg.get_selected_bookmark()
         if target and target in doc_actions.document_bookmarks(canvas.doc):
             canvas.jump_to_bookmark(target)
@@ -1494,12 +1490,24 @@ class QuireWindow(BaseOfficeWindow):
 
     def open_hyperlink_dialog(self) -> HyperlinkDialog:
         dlg = HyperlinkDialog(parent=self)
-        canvas = self.writer_view.canvas_view
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._apply_dialog(
-                lambda: doc_actions.insert_hyperlink(canvas, dlg.get_hyperlink_data())
-            )
+            self._insert_hyperlink(dlg.get_hyperlink_data())
         return dlg
+
+    def _insert_hyperlink(self, data: dict[str, Any]) -> None:
+        """Send the Hyperlink dialog's result to ``quire.insert.hyperlink``."""
+        target = (data.get("target") or "").strip()
+        if not target:
+            return
+        self.run_command(
+            "quire.insert.hyperlink",
+            {
+                "target": target,
+                "text": (data.get("text") or "").strip(),
+                "kind": "email" if data.get("kind") == "email" else "url",
+                "tooltip": data.get("screentip") or "",
+            },
+        )
 
     def open_date_time_dialog(self) -> DateTimeDialog:
         dlg = DateTimeDialog(self)
@@ -1752,6 +1760,40 @@ class QuireWindow(BaseOfficeWindow):
         canvas = getattr(view, "canvas_view", None)
         return getattr(canvas, "history", None)
 
+    def ensure_session(self) -> Any | None:
+        """The document session, with the canvas bound to it.
+
+        A Quire command then sees the caret the person has placed, its edits are
+        recorded by the canvas like the person's own, and the page relays out.
+        """
+        session = super().ensure_session()
+        canvas = getattr(getattr(self, "writer_view", None), "canvas_view", None)
+        bind = getattr(session, "bind_view", None)
+        if (
+            bind is not None
+            and canvas is not None
+            and getattr(session, "view_host", None) is not canvas
+        ):
+            bind(canvas)
+        return session
+
+    def _on_session_change(self, event: Any) -> None:
+        detail = getattr(event, "detail", None) or {}
+        if detail.get("shown") and getattr(event, "origin", "ui") != "ui":
+            # The canvas already relaid out while recording the edit.
+            self._sync_toolbar_states()
+            self._show_agent_activity()
+            return
+        super()._on_session_change(event)
+
+    def refresh_after_external_change(self) -> None:
+        """Relayout and clamp the caret after an agent or script edited the document."""
+        canvas = getattr(getattr(self, "writer_view", None), "canvas_view", None)
+        if canvas is None:
+            return
+        canvas.sync_after_external_edit()
+        self._sync_toolbar_states()
+
     def new_web_page(self) -> None:
         """New Document pane > Blank Web page: a new document in Web Layout view."""
         if self.new_file():
@@ -1769,71 +1811,38 @@ class QuireWindow(BaseOfficeWindow):
         return write
 
     def do_save(self, path: Path) -> bool:
-        """Serialize Quire document to destination path."""
+        """Serialize the document through the Quire format adapter for ``path``."""
+        from atboffice.model.formats import WriteOptions
+        from atboffice.modules.writer.io.adapters import DOCX_ADAPTER_ID, writer_for
+
         path.parent.mkdir(parents=True, exist_ok=True)
         ext = path.suffix.lower()
         if ext in {".doc", ".dot"}:
             return False
-        if ext in {".html", ".htm"}:
-            from atboffice.modules.writer.io.html_io import write_html
-
-            write_html(self.writer_view.canvas_view.doc, path)
-            return True
+        adapter = writer_for(path)
+        if adapter is None:
+            raise UnsupportedSaveFormatError(ext)
         doc = self.writer_view.canvas_view.doc
-        if ext in {".docx", ".docm", ".dotx"}:
-            from atboffice.modules.writer.io.docx_writer import write_docx
-
-            if not self.confirm_compatibility_losses(getattr(doc, "losses", None)):
-                return False
-            write_docx(doc, path)
-            return True
-        if ext == ".rtf":
-            from atboffice.modules.writer.io.rtf_io import write_rtf
-
-            path.write_bytes(write_rtf(doc))
-            return True
-        if ext in {".md", ".markdown"}:
-            from atboffice.modules.writer.io.markdown_io import write_markdown
-
-            md_text, _images = write_markdown(doc)
-            path.write_text(md_text, encoding="utf-8")
-            return True
-        if ext == ".zip":
-            from atboffice.modules.writer.io.markdown_io import write_markdown_zip
-
-            path.write_bytes(write_markdown_zip(doc))
-            return True
-        if ext == ".txt":
-            path.write_text(_document_plain_text(doc), encoding="utf-8")
-            return True
-        raise UnsupportedSaveFormatError(ext)
+        if adapter.id == DOCX_ADAPTER_ID and not self.confirm_compatibility_losses(
+            getattr(doc, "losses", None)
+        ):
+            return False
+        adapter.write(doc, path, WriteOptions())
+        return True
 
     def do_open(self, path: Path) -> bool:
-        """Parse and load Quire document from disk with transactional rollback."""
+        """Parse and load a document through the Quire format adapters, with rollback.
+
+        The adapters do the reading; this window keeps what only a window does:
+        the legacy-file check, the password prompt for an encrypted package and
+        the message box for a warning the reader returns.
+        """
+        from atboffice.model.formats import UnsupportedFormatError
+        from atboffice.modules.writer.io.adapters import read_document
+
         if path.stat().st_size == 0:
-            from atboffice.modules.writer.models.document import Document, Paragraph
-
-            candidate_doc = Document()
-            candidate_doc.main.blocks.append(Paragraph())
-            self.writer_view.canvas_view.set_document(candidate_doc)
+            self.writer_view.canvas_view.set_document(read_document(path).model)
             return True
-
-        ext = path.suffix.lower()
-
-        is_xml_or_html = False
-        is_rtf_header = False
-        try:
-            with open(path, "rb") as f:
-                raw_lead = f.read(64)
-                if raw_lead.startswith(b"\xef\xbb\xbf"):
-                    raw_lead = raw_lead[3:]
-                lead = raw_lead.lstrip()
-                if lead.startswith((b"<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
-                    is_xml_or_html = True
-                elif lead.startswith(b"{\\rtf"):
-                    is_rtf_header = True
-        except Exception:
-            logger.warning("Could not read %s to detect XML markup", path, exc_info=True)
 
         # 1. Check if legacy or disguised binary document
         self.check_legacy_or_disguised_file(path, "quire")
@@ -1842,53 +1851,15 @@ class QuireWindow(BaseOfficeWindow):
         decrypted_bytes, is_enc = self.try_decrypt_if_encrypted(path)
 
         # 3. Parse candidate document
-        candidate_doc = None
-        if ext in {".html", ".htm"} or (ext in {".doc", ".dot", ".xml"} and is_xml_or_html):
-            from atboffice.modules.writer.io.html_io import read_html
-
-            candidate_doc = read_html(path)
-        elif ext == ".rtf" or (ext in {".doc", ".dot"} and is_rtf_header):
-            from atboffice.modules.writer.io.rtf_io import RtfReader
-
-            candidate_doc = RtfReader().read(path.read_bytes())
-        elif ext in {".md", ".markdown"}:
-            from atboffice.modules.writer.io.markdown_io import MarkdownReader
-
-            candidate_doc = MarkdownReader().read(path.read_text(encoding="utf-8"))
-        elif ext == ".txt":
-            from atboffice.modules.writer.io.text_io import decode_text
-            from atboffice.modules.writer.models.document import (
-                Document,
-                Paragraph,
-                Story,
-                TextItem,
-            )
-
-            candidate_doc = Document()
-            candidate_doc.main = Story(kind="main", blocks=[])
-            decoded = decode_text(path.read_bytes())
-            if decoded.lossy:  # say so rather than silently replace the bytes (#575)
-                logger.warning("Undecodable bytes in %s replaced with U+FFFD", path)
-                QMessageBox.warning(
-                    self,
-                    safe_tr("文本编码"),
-                    safe_tr("“{0}”中有无法识别的字符，已显示为 �。保存前请检查文本。", path.name),
-                )
-            lines = decoded.text.splitlines()
-            if not lines:
-                lines = [""]
-            for line in lines:
-                p = Paragraph()
-                p.runs.append(TextItem(text=line))
-                candidate_doc.main.blocks.append(p)
-        elif ext in {".docx", ".docm", ".dotx"} or is_enc:
-            from atboffice.modules.writer.io.docx_reader import read_docx
-
-            source = decrypted_bytes if is_enc and decrypted_bytes is not None else path
-            candidate_doc = read_docx(source)
-        else:
+        source = decrypted_bytes if is_enc and decrypted_bytes is not None else None
+        try:
+            result = read_document(path, source=source)
+        except UnsupportedFormatError:
             return False
-
+        for warning in result.warnings:
+            # A warning names the file as {0} where it names it at all.
+            QMessageBox.warning(self, safe_tr("文本编码"), safe_tr(warning, path.name))
+        candidate_doc = result.model
         if candidate_doc is None:
             return False
 

@@ -13,7 +13,6 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
@@ -41,6 +40,15 @@ from atboffice.modules.writer.models.document import (
     ptext,
     reindex,
 )
+from atboffice.modules.writer.models.editing import (  # noqa: F401  re-exported
+    delete_range_in_paragraph,
+    delete_span,
+    insert_text_in_paragraph,
+    split_paragraph,
+    track_delete_in_paragraph,
+    track_delete_span,
+)
+from atboffice.modules.writer.models.position import DocPos, Selection
 from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
@@ -95,229 +103,9 @@ _CARET_MOVE_KEYS = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class DocPos:
-    """Document position addressing a specific paragraph and character offset."""
-
-    para_id: int
-    offset: int
-
-    def __repr__(self) -> str:
-        return f"DocPos(para_id={self.para_id}, offset={self.offset})"
-
-
-@dataclass
-class Selection:
-    """Selection model holding anchor and focus document positions."""
-
-    anchor: DocPos
-    focus: DocPos
-
-    @property
-    def is_collapsed(self) -> bool:
-        """Return True if anchor and focus point to the same document location."""
-        return self.anchor.para_id == self.focus.para_id and self.anchor.offset == self.focus.offset
-
-    def ordered_range(self, doc: Document) -> tuple[DocPos, DocPos]:
-        """Return (start, end) where start <= end in document reading order."""
-        if self.anchor.para_id == self.focus.para_id:
-            if self.anchor.offset <= self.focus.offset:
-                return self.anchor, self.focus
-            return self.focus, self.anchor
-
-        ia = info(doc, self.anchor.para_id)
-        ib = info(doc, self.focus.para_id)
-        idx_a = ia["p"]._o if ia and "p" in ia else 0
-        idx_b = ib["p"]._o if ib and "p" in ib else 0
-
-        if idx_a < idx_b:
-            return self.anchor, self.focus
-        if idx_a > idx_b:
-            return self.focus, self.anchor
-        if self.anchor.offset <= self.focus.offset:
-            return self.anchor, self.focus
-        return self.focus, self.anchor
-
-
 # ---------------------------------------------------------------------------
 # Paragraph Editing Helper Functions
 # ---------------------------------------------------------------------------
-
-
-def insert_text_in_paragraph(
-    p: Paragraph,
-    offset: int,
-    text: str,
-    r_pr: RunProperties | None = None,
-) -> None:
-    """Insert text at the specified character offset within paragraph runs."""
-    if not text:
-        return
-
-    if not p.runs:
-        chosen_pr = copy.deepcopy(r_pr if r_pr is not None else p.r_pr)
-        p.runs.append(TextItem(text, chosen_pr))
-        return
-
-    cur_offset = 0
-    inserted = False
-    for i, it in enumerate(p.runs):
-        item_len = ilen(it)
-        if cur_offset <= offset <= cur_offset + item_len:
-            if it.t == "text":
-                local_off = offset - cur_offset
-                txt = getattr(it, "text", "")
-                if r_pr is not None and it.r_pr != r_pr:
-                    new_item = TextItem(text, copy.deepcopy(r_pr))
-                    if local_off == 0:
-                        p.runs.insert(i, new_item)
-                    elif local_off == len(txt):
-                        p.runs.insert(i + 1, new_item)
-                    else:
-                        left = TextItem(txt[:local_off], copy.deepcopy(it.r_pr))
-                        right = TextItem(txt[local_off:], copy.deepcopy(it.r_pr))
-                        p.runs[i : i + 1] = [left, new_item, right]
-                else:
-                    it.text = txt[:local_off] + text + txt[local_off:]
-                inserted = True
-                break
-            if offset == cur_offset:
-                # Insert before non-text run
-                chosen_pr = copy.deepcopy(r_pr if r_pr is not None else it.r_pr)
-                p.runs.insert(i, TextItem(text, chosen_pr))
-                inserted = True
-                break
-        cur_offset += item_len
-
-    if not inserted:
-        # Append to the end
-        if p.runs and p.runs[-1].t == "text" and (r_pr is None or p.runs[-1].r_pr == r_pr):
-            p.runs[-1].text += text
-        else:
-            chosen_pr = copy.deepcopy(
-                r_pr if r_pr is not None else (p.runs[-1].r_pr if p.runs else p.r_pr)
-            )
-            p.runs.append(TextItem(text, chosen_pr))
-
-
-def delete_range_in_paragraph(p: Paragraph, start_off: int, end_off: int) -> None:
-    """Delete characters from start_off to end_off in a paragraph."""
-    if start_off >= end_off:
-        return
-
-    cur_offset = 0
-    new_runs = []
-    for it in p.runs:
-        item_len = ilen(it)
-        item_start = cur_offset
-        item_end = cur_offset + item_len
-
-        # Check overlap with [start_off, end_off]
-        if item_end <= start_off or item_start >= end_off:
-            new_runs.append(it)
-        else:
-            if it.t == "text":
-                txt = getattr(it, "text", "")
-                # Retain portions outside [start_off, end_off]
-                left_cut = max(0, start_off - item_start)
-                right_cut = max(0, min(item_len, end_off - item_start))
-                remaining = txt[:left_cut] + txt[right_cut:]
-                if remaining:
-                    it.text = remaining
-                    new_runs.append(it)
-            else:
-                # Non-text run falling within delete range is deleted
-                pass
-        cur_offset += item_len
-
-    p.runs = new_runs
-
-
-def track_delete_in_paragraph(
-    p: Paragraph, start_off: int, end_off: int, stamp: RevisionStamp
-) -> int:
-    """Delete ``[start_off, end_off)`` with Track Changes on; return characters removed.
-
-    Text the same author inserted is removed for real (as in Word); everything else
-    stays in the paragraph marked ``del_rev`` so it shows struck through and can be
-    accepted or rejected.
-    """
-    if start_off >= end_off:
-        return 0
-    out: list[Any] = []
-    removed = 0
-    pos = 0
-    for it in p.runs:
-        n = ilen(it)
-        s, e = pos, pos + n
-        pos = e
-        if n == 0 or e <= start_off or s >= end_off:
-            out.append(it)
-            continue
-        a, b = max(s, start_off) - s, min(e, end_off) - s
-        pieces: list[tuple[Any, bool]] = []
-        if it.t == "text":
-            text = it.text
-            if a > 0:
-                pieces.append((TextItem(text[:a], copy.deepcopy(it.r_pr)), False))
-            pieces.append((TextItem(text[a:b], copy.deepcopy(it.r_pr)), True))
-            if b < len(text):
-                pieces.append((TextItem(text[b:], copy.deepcopy(it.r_pr)), False))
-        else:
-            pieces.append((it, True))
-        for piece, inside in pieces:
-            if not inside:
-                out.append(piece)
-                continue
-            rp = piece.r_pr
-            if rp is not None and rp.ins is not None and rp.ins.author == stamp.author:
-                removed += ilen(piece)  # undoing one's own insertion
-                continue
-            if rp is None:
-                rp = piece.r_pr = RunProperties()
-            if rp.del_rev is None:
-                rp.del_rev = copy.deepcopy(stamp)
-            out.append(piece)
-    p.runs = out
-    return removed
-
-
-def split_paragraph(p: Paragraph, offset: int) -> Paragraph:
-    """Split a paragraph at character offset, returning the new second paragraph."""
-    p2 = Paragraph(p_pr=copy.deepcopy(p.p_pr), r_pr=copy.deepcopy(p.r_pr))
-    cur_offset = 0
-    p1_runs = []
-    p2_runs = []
-
-    for it in p.runs:
-        item_len = ilen(it)
-        item_start = cur_offset
-        item_end = cur_offset + item_len
-
-        if item_end <= offset:
-            p1_runs.append(it)
-        elif item_start >= offset:
-            p2_runs.append(it)
-        else:
-            # Boundary falls inside item
-            if it.t == "text":
-                txt = getattr(it, "text", "")
-                split_at = offset - item_start
-                it1 = copy.deepcopy(it)
-                it1.text = txt[:split_at]
-                it2 = copy.deepcopy(it)
-                it2.text = txt[split_at:]
-                if it1.text:
-                    p1_runs.append(it1)
-                if it2.text:
-                    p2_runs.append(it2)
-            else:
-                p2_runs.append(it)
-        cur_offset += item_len
-
-    p.runs = p1_runs
-    p2.runs = p2_runs
-    return p2
 
 
 # ---------------------------------------------------------------------------
@@ -374,6 +162,8 @@ class CaretController(QObject):
         # PageUp/PageDown distance (points); the canvas keeps it at one screen.
         self.page_step_pt: float = 600.0
         self.overtype = False  # Insert key: typed text replaces the next character
+        # Where typed text goes; the canvas points it at ``quire.text.insert`` (#700).
+        self.text_sink: Callable[[str], None] | None = None
         self.extend_mode = False  # F8: caret moves extend the selection until Esc
         self.pending_r_pr: RunProperties | None = None
         self.autocorrect: AutoCorrectEngine = AutoCorrectEngine()
@@ -1496,64 +1286,12 @@ class CaretController(QObject):
 
         same_para = start.para_id == end.para_id
         if self.tracking():
-            stamp = self.revision_stamp()
-            paras = self._story_paras(p_start.id)
-            span = paras[p_start._o : p_end._o + 1] if p_start._o <= p_end._o else [p_start]
-            for para in span:
-                s = start.offset if para is p_start else 0
-                e = end.offset if para is p_end else plen(para)
-                track_delete_in_paragraph(para, s, e, stamp)
-                if para is not p_end:
-                    para.mark_del = copy.deepcopy(stamp)
+            track_delete_span(self.doc, start, end, self.revision_stamp())
             self.pos = start
             self.selection = Selection(start, start)
             self.repaginate_and_refresh()
             return True
-        if same_para:
-            delete_range_in_paragraph(p_start, start.offset, end.offset)
-        else:
-            delete_range_in_paragraph(p_start, start.offset, plen(p_start))
-            delete_range_in_paragraph(p_end, 0, end.offset)
-
-            inf_s = info(self.doc, p_start.id)
-            inf_e = info(self.doc, p_end.id)
-            paras = self._story_paras(p_start.id)
-            idx_s = p_start._o
-            idx_e = p_end._o
-
-            if inf_s is not None and inf_e is not None and inf_s.get("cont") is inf_e.get("cont"):
-                p_start.runs.extend(p_end.runs)
-                cont = inf_s["cont"]
-                blocks = cont.blocks
-                i_s = next((i for i, b in enumerate(blocks) if b is p_start), None)
-                i_e = next((i for i, b in enumerate(blocks) if b is p_end), None)
-                if i_s is not None and i_e is not None and i_s < i_e:
-                    # Tables between the two paragraphs are inside the selection (#573).
-                    cont.blocks = blocks[: i_s + 1] + blocks[i_e + 1 :]
-                else:
-                    remove_ids = {paras[k].id for k in range(min(idx_s + 1, idx_e), idx_e + 1)}
-                    cont.blocks = [
-                        b
-                        for b in cont.blocks
-                        if not (isinstance(b, Paragraph) and b.id in remove_ids)
-                    ]
-            else:
-                # Cross-container (e.g. table boundary or cross-cell): clear intermediate cells
-                # without removing cell paragraphs; remove spanned main-story paragraphs.
-                main_remove_ids: set[int] = set()
-                for k in range(idx_s + 1, idx_e):
-                    mid_p = paras[k]
-                    mid_inf = info(self.doc, mid_p.id)
-                    if mid_inf and mid_inf.get("cont") is self.doc.main:
-                        main_remove_ids.add(mid_p.id)
-                    else:
-                        mid_p.runs = []
-                if main_remove_ids:
-                    self.doc.main.blocks = [
-                        b
-                        for b in self.doc.main.blocks
-                        if not (isinstance(b, Paragraph) and b.id in main_remove_ids)
-                    ]
+        delete_span(self.doc, start, end)
 
         self.pos = start
         self.selection = Selection(start, start)
@@ -1562,6 +1300,14 @@ class CaretController(QObject):
         else:
             self.repaginate_and_refresh()
         return True
+
+    def type_text(self, text: str) -> None:
+        """Type ``text`` from the keyboard or the IME, through :attr:`text_sink` when set."""
+        sink = self.text_sink
+        if sink is not None:
+            sink(text)
+        else:
+            self.insert_text(text)
 
     @_text_edit("键入", in_place=True)
     def insert_text(self, text: str, *, r_pr_override: RunProperties | None = None) -> None:
@@ -2122,7 +1868,7 @@ class CaretController(QObject):
                 if end > self.pos.offset:
                     self.selection = Selection(self.pos, DocPos(p.id, end))
                     self.pos = DocPos(p.id, end)
-            self.insert_text(text)
+            self.type_text(text)
             return True
 
         return False

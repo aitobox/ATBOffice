@@ -1227,7 +1227,7 @@ class CanvasInputMixin:
             self._ime_preedit = ""
             self._ime_cursor = 0
             self._ime_target_range = None
-            self.controller.insert_text(commit_str)
+            self.controller.type_text(commit_str)
 
         self._ime_preedit = preedit_str
         self._ime_cursor = len(preedit_str)

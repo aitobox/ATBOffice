@@ -213,7 +213,8 @@ def test_a_plugin_cannot_shadow_a_builtin_format(
     write_docx(Document(), target)
     adapter = plugin_registry.find_adapter(target)
     assert adapter is not None
-    assert adapter.id == "atboffice.writer"
+    # Quire's own .docx adapter (#696), which sits above the routing one.
+    assert adapter.id == "atboffice.writer.docx"
 
 
 # -- reading and writing ---------------------------------------------------------

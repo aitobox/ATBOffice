@@ -1249,7 +1249,7 @@ class DocxReader:
     def _fit_shapes_to_text(self) -> None:
         """Give each ``mso-fit-shape-to-text`` VML shape the height of its text, as Word
         does when it lays the document out; the stored height is only a starting size."""
-        from atboffice.modules.writer.views.shape_painter import (
+        from atboffice.modules.writer.layout.shape_text import (
             fitted_height,
             invalidate_shape_text,
         )
