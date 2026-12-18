@@ -20,6 +20,7 @@ def lectern_commands() -> list[CommandSpec]:
     from atboffice.modules.presentation.commands import (
         effects,
         notes_comments,
+        read,
         shapes,
         slides,
         tables,
@@ -28,6 +29,6 @@ def lectern_commands() -> list[CommandSpec]:
     )
 
     specs: list[CommandSpec] = []
-    for group in (slides, shapes, text, tables, visuals, effects, notes_comments):
+    for group in (slides, shapes, text, tables, visuals, effects, notes_comments, read):
         specs.extend(group.commands())
     return specs
