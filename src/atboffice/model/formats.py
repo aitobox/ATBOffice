@@ -378,6 +378,7 @@ def _reads(adapter: FormatAdapter) -> bool:
 EDITOR_ADAPTER_PROVIDERS: tuple[str, ...] = (
     "atboffice.modules.spreadsheet.io.adapters:spreadsheet_adapters",
     "atboffice.modules.writer.io.adapters:writer_adapters",
+    "atboffice.modules.presentation.io.adapters:presentation_adapters",
 )
 
 

@@ -4019,8 +4019,12 @@ class LecternWindow(BaseOfficeWindow):
 
     def recovery_snapshot(self) -> Callable[[Path], None] | None:
         """Copy the presentation so its autosave draft is written off the UI thread."""
-        from atboffice.modules.presentation.io.pptx_writer import write_pptx
+        from atboffice.model.formats import WriteOptions, get_format_registry
+        from atboffice.modules.presentation.io.adapters import PPTX_ADAPTER_ID
 
+        adapter = get_format_registry().get(PPTX_ADAPTER_ID)
+        if adapter is None:
+            return None
         # Text typed into an open in-place editor belongs in the draft.
         ws = getattr(self.presentation_view, "workspace", None)
         scene = getattr(ws, "scene", None)
@@ -4030,7 +4034,8 @@ class LecternWindow(BaseOfficeWindow):
         presentation = copy.deepcopy(self.presentation)
 
         def write(path: Path) -> None:
-            write_pptx(presentation, path)
+            # Drafts are plain .pptx packages whatever the draft file is called.
+            adapter.write(presentation, path, WriteOptions(extras={"format": "pptx"}))
 
         return write
 
@@ -4043,13 +4048,15 @@ class LecternWindow(BaseOfficeWindow):
 
     def do_save(self, path: Path) -> bool:
         """Serialize Lectern presentation to destination path."""
+        from atboffice.model.formats import WriteOptions
+        from atboffice.modules.presentation.io.adapters import writer_for
+
         path.parent.mkdir(parents=True, exist_ok=True)
         ext = path.suffix.lower()
-        # PowerPoint 97-2003 (.ppt/.pps/.pot) cannot be written: UnsupportedSaveFormatError
+        # PowerPoint 97-2003 (.ppt/.pps/.pot) has no writer: UnsupportedSaveFormatError
         # below tells the person so and which formats to use instead.
-        if ext in {".pptx", ".pptm", ".ppsx", ".potx"}:
-            from atboffice.modules.presentation.io.pptx_writer import write_pptx
-
+        adapter = writer_for(path)
+        if adapter is not None:
             # Text typed into an open in-place editor must reach the file (and drafts)
             # without ending the user's editing session.
             ws = getattr(self.presentation_view, "workspace", None)
@@ -4060,7 +4067,7 @@ class LecternWindow(BaseOfficeWindow):
 
             if not self.confirm_compatibility_losses(getattr(self.presentation, "losses", None)):
                 return False
-            write_pptx(self.presentation, path, format=ext.lstrip("."))
+            adapter.write(self.presentation, path, WriteOptions(extras={"format": ext}))
             return True
         raise UnsupportedSaveFormatError(ext)
 
@@ -4075,8 +4082,6 @@ class LecternWindow(BaseOfficeWindow):
             self.presentation_view.load_presentation(candidate_pres)
             return True
 
-        ext = path.suffix.lower()
-
         # 1. Check if legacy or disguised binary presentation
         self.check_legacy_or_disguised_file(path, "lectern")
 
@@ -4084,12 +4089,12 @@ class LecternWindow(BaseOfficeWindow):
         decrypted_bytes, is_enc = self.try_decrypt_if_encrypted(path)
 
         # 3. Parse into candidate presentation
-        candidate_pres = None
-        if ext in {".pptx", ".pptm", ".ppsx", ".potx"} or is_enc:
-            from atboffice.modules.presentation.io.pptx_reader import read_pptx
+        from atboffice.modules.presentation.io.adapters import read_presentation, reader_for
 
-            source = decrypted_bytes if is_enc and decrypted_bytes is not None else path
-            candidate_pres = read_pptx(source)
+        candidate_pres = None
+        if is_enc or reader_for(path) is not None:
+            source = decrypted_bytes if is_enc and decrypted_bytes is not None else None
+            candidate_pres = read_presentation(path, source=source).model
         else:
             return False
 
@@ -4516,10 +4521,11 @@ class _DesignFileReader(QThread):
         self.path = path
 
     def run(self) -> None:
-        from atboffice.modules.presentation.io.pptx_reader import read_pptx
+        # The adapter is resolved and read here, on the worker thread.
+        from atboffice.modules.presentation.io.adapters import read_presentation
 
         try:
-            self.loaded.emit(read_pptx(self.path))
+            self.loaded.emit(read_presentation(self.path).model)
         except Exception as exc:
             logger.exception("Could not read design template %s", self.path)
             self.failed.emit(safe_tr("无法读取“{0}”：{1}").format(self.path.name, exc))
