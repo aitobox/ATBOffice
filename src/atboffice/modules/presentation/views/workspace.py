@@ -1646,7 +1646,7 @@ class LecternWorkspace(QWidget):
             self.degraded_banner.set_warnings(getattr(presentation, "load_warnings", []))
 
     def refresh_from_model(self, slide_index: int | None = None) -> None:
-        """Redraw every pane from the deck after it changed outside the view (#707).
+        """Redraw every pane from the deck after it changed outside the view (issue 707).
 
         The deck object stays the same, so the window's history is not reset;
         the current slide is kept, or moved to ``slide_index`` when given.

@@ -3978,8 +3978,28 @@ class LecternWindow(BaseOfficeWindow):
         return history.service if history is not None else None
 
     def flush_pending_edits(self) -> None:
+        """Put text still being typed into the deck and record pending edits (#708).
+
+        Runs before every command, so a command never overwrites or loses the
+        text of a shape or table cell that is open for editing.
+        """
+        scene = getattr(
+            getattr(getattr(self, "presentation_view", None), "workspace", None), "scene", None
+        )
+        editing = bool(
+            scene is not None
+            and hasattr(scene, "has_active_text_editing")
+            and scene.has_active_text_editing()
+        )
+        if editing:
+            try:
+                scene.sync_active_text_editing()
+            except Exception:
+                logger.exception("Could not write in-progress shape text into the deck")
         history = getattr(self, "history", None)
         if history is not None:
+            if editing and not history._pending:
+                history.note_edit("canvas")
             history.flush()
         self._sync_session_selection()
 

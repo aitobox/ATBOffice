@@ -57,7 +57,13 @@ from atboffice.modules.presentation.models.placeholder_resolver import (
     apply_cascading_placeholder_styles,
     resolve_unoverridden_placeholders,
 )
-from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+from atboffice.modules.presentation.models.shape import (
+    Fill,
+    Line,
+    Shape,
+    ensure_unique_shape_ids,
+    iter_shapes,
+)
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import TextBody
 from atboffice.modules.presentation.tools.pictures import picture_shape_from_bytes
@@ -264,8 +270,12 @@ class SlideScene(QGraphicsScene):
                     d_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
                     self.addItem(d_item)
 
+            # Slide shapes keep their own ids (made unique in the model, #708);
+            # only the inherited placeholder copies drawn here are renamed.
+            ensure_unique_shape_ids(slide.shapes)
+            seen_ids: set[str] = {sh.id for sh in iter_shapes(slide.shapes)}
+
             # 1. Unoverridden layout and master placeholders
-            seen_ids: set[str] = set()
             if self.presentation and design:
                 unoverridden = resolve_unoverridden_placeholders(slide, self.presentation)
                 for u_idx, u_sh in enumerate(unoverridden):
@@ -283,9 +293,6 @@ class SlideScene(QGraphicsScene):
             for idx, sh in enumerate(slide.shapes):
                 if sh.placeholder and design:
                     apply_cascading_placeholder_styles(sh, design)
-                if not sh.id or sh.id in seen_ids:
-                    sh.id = f"{sh.id or 'shape'}_{idx}_{uuid.uuid4().hex[:6]}"
-                seen_ids.add(sh.id)
 
                 if sh.is_chart:
                     from atboffice.modules.presentation.views.chart_item import ChartGraphicsItem

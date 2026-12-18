@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 1 | P1 refactor(presentation/io): FormatAdapter plugins + window/DesignFileReader | #706 | #677 | done: PptxFormatAdapter registered; window save/open/recovery/design reader use registry |
 | 2 | P2 feat(presentation/control): LecternSession + synchronous diff undo | #707 | #678,#681 | done: LecternSession + DeckRecorder, window history shares the recorder, refresh_after_external_change |
-| 3 | P3 fix(presentation): unique Shape IDs, flush inline editors, scene sync | #708 | #707 | pending |
+| 3 | P3 fix(presentation): unique Shape IDs, flush inline editors, scene sync | #708 | #707 | done: ensure_unique_shape_ids in reader, canvas and session edits (slide shapes keep their ids; only inherited placeholder copies are renamed); flush_pending_edits commits open text editors. Audit: the inline editor text and load-time id renames were the only view-only state |
 | 4 | P4 refactor(presentation/commands): command groups | #709 | #679,#680,#707,#708 | pending |
 | 5 | P5 feat(presentation/commands): read tools | #710 | #679,#707,#708 | pending |
 | 6 | P6 refactor(presentation/dialogs): dialogs/panes emit commands | #711 | #709 | pending |

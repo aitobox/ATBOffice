@@ -468,3 +468,36 @@ class Shape:
                 bool(data["lock_aspect"]) if data.get("lock_aspect") is not None else None
             ),
         )
+
+
+def iter_shapes(shapes: Any) -> Any:
+    """Every shape in ``shapes``, group members included, in document order."""
+    for shape in shapes or []:
+        yield shape
+        yield from iter_shapes(getattr(shape, "kids", None))
+
+
+def ensure_unique_shape_ids(shapes: Any, used: set[str] | None = None) -> int:
+    """Give every shape (group members included) an id no other shape has (#708).
+
+    The first shape with an id keeps it; a later shape with the same id, or a
+    shape without one, gets ``<id or type>_<n>`` with the smallest free ``n``,
+    so a command can address each shape by id and repeated loads of one file
+    give the same ids. ``used`` holds ids already taken elsewhere and gains
+    every id in ``shapes``. Returns how many shapes were renamed.
+    """
+    taken = used if used is not None else set()
+    renamed = 0
+    for shape in iter_shapes(shapes):
+        current = str(getattr(shape, "id", "") or "")
+        if current and current not in taken:
+            taken.add(current)
+            continue
+        base = current or str(getattr(shape, "type", "") or "shape")
+        n = 2 if current else 1
+        while f"{base}_{n}" in taken:
+            n += 1
+        shape.id = f"{base}_{n}"
+        taken.add(shape.id)
+        renamed += 1
+    return renamed

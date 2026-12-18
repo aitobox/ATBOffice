@@ -30,6 +30,7 @@ from atboffice.control.session import DocumentSession
 from atboffice.core.undo import UndoService
 from atboffice.modules.presentation.commands.history import DeckRecorder, snapshot_presentation
 from atboffice.modules.presentation.models.presentation import Presentation
+from atboffice.modules.presentation.models.shape import ensure_unique_shape_ids
 
 PRESENTATION = "presentation"
 
@@ -170,6 +171,8 @@ class LecternSession(DocumentSession):
             if recorder.baseline is not None and not recorder.restoring:
                 recorder.restore(recorder.baseline)
             raise
+        for slide in pres.slides:
+            ensure_unique_shape_ids(slide.shapes)
         self.record_step(kind=kind, label=label)
 
     def _restore_headless(self, state: Any) -> Any:
