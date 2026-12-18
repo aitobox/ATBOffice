@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from PySide6.QtWidgets import (
@@ -27,14 +26,9 @@ from atboffice.modules.writer.models.document import (
     all_paragraphs,
     ptext,
 )
+from atboffice.modules.writer.models.editing import replace_in_paragraph, replace_word_everywhere
 from atboffice.modules.writer.spell import SpellEngine
-from atboffice.modules.writer.views.caret_controller import (
-    CaretController,
-    DocPos,
-    Selection,
-    delete_range_in_paragraph,
-    insert_text_in_paragraph,
-)
+from atboffice.modules.writer.views.caret_controller import CaretController, DocPos, Selection
 
 
 class SpellingGrammarDialog(QDialog):
@@ -264,12 +258,7 @@ class SpellingGrammarDialog(QDialog):
         start = issue["start"]
         end = issue["end"]
 
-        def change() -> bool:
-            delete_range_in_paragraph(p, start, end)
-            insert_text_in_paragraph(p, start, rep)
-            return True
-
-        self._run_edit(change, safe_tr("更改"))
+        self._run_edit(lambda: replace_in_paragraph(p, start, end, rep), safe_tr("更改"))
         # Later issues in this paragraph moved by the length difference.
         delta = len(rep) - (end - start)
         for later in self.issues[self.current_idx + 1 :]:
@@ -295,18 +284,10 @@ class SpellingGrammarDialog(QDialog):
             return
 
         target_word = self.issues[self.current_idx]["word"]
-        pattern = re.compile(rf"(?<!\w){re.escape(target_word)}(?!\w)")
+        doc = self.doc
 
         def change_all() -> bool:
-            changed = False
-            for p in all_paragraphs(self.doc):
-                # Replace right to left so earlier offsets stay valid, and never rescan
-                # the replacement (it may contain the word itself: no endless loop).
-                for m in reversed(list(pattern.finditer(ptext(p)))):
-                    delete_range_in_paragraph(p, m.start(), m.end())
-                    insert_text_in_paragraph(p, m.start(), rep)
-                    changed = True
-            return changed
+            return replace_word_everywhere(doc, target_word, rep)
 
         self._run_edit(change_all, safe_tr("全部更改"))
         self.spell_engine.ignore_all(target_word)

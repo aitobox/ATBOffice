@@ -10,6 +10,7 @@ records undo and relays out.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from atboffice.modules.writer.models.document import (
@@ -20,6 +21,7 @@ from atboffice.modules.writer.models.document import (
     ilen,
     info,
     plen,
+    ptext,
 )
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import RevisionStamp, RunProperties
@@ -297,3 +299,25 @@ def track_delete_span(doc: Document, start: DocPos, end: DocPos, stamp: Revision
         if para is not p_end:
             para.mark_del = copy.deepcopy(stamp)
     return True
+
+
+def replace_in_paragraph(p: Paragraph, start: int, end: int, text: str) -> bool:
+    """Replace ``start``..``end`` of ``p`` with ``text`` in the formatting there."""
+    delete_range_in_paragraph(p, start, end)
+    insert_text_in_paragraph(p, start, text)
+    return True
+
+
+def replace_word_everywhere(doc: Document, word: str, replacement: str) -> bool:
+    """Replace every whole-word ``word`` in the main text; True if any was replaced.
+
+    Replaces right to left in each paragraph so earlier offsets stay valid, and
+    never rescans a replacement (it may contain the word itself).
+    """
+    pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)")
+    changed = False
+    for p in all_paragraphs(doc):
+        for m in reversed(list(pattern.finditer(ptext(p)))):
+            replace_in_paragraph(p, m.start(), m.end(), replacement)
+            changed = True
+    return changed

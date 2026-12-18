@@ -34,7 +34,7 @@ from atboffice.modules.writer.models.properties import (
     RowProperties,
     TableProperties,
 )
-from atboffice.modules.writer.models.table import cell_at
+from atboffice.modules.writer.models.table import apply_table_properties, cell_at
 
 
 class TableOptionsDialog(QDialog):
@@ -731,45 +731,5 @@ class TablePropertiesDialog(QDialog):
         }
 
     def apply_to_table(self, table: Table) -> None:
-        """Atomically apply configured properties to a Table instance."""
-        props = self.get_properties()
-        tp: TableProperties = props["table_props"]
-        rp: RowProperties = props["row_props"]
-        cp: CellProperties = props["cell_props"]
-        cw: float | None = props["col_width"]
-
-        # Table level
-        table.tbl_pr.jc = tp.jc
-        table.tbl_pr.ind = tp.ind
-        table.tbl_pr.cell_spacing = tp.cell_spacing
-        table.tbl_pr.layout = tp.layout
-        table.tbl_pr.w = tp.w
-        table.tbl_pr.w_type = tp.w_type
-        table.tbl_pr.borders = tp.borders
-        table.tbl_pr.shd = tp.shd
-        table.tbl_pr.cell_mar = tp.cell_mar
-
-        # Row level
-        r_idx = min(self._row_idx, len(table.rows) - 1) if table.rows else 0
-        if 0 <= r_idx < len(table.rows):
-            row = table.rows[r_idx]
-            row.tr_pr.h = rp.h
-            row.tr_pr.h_rule = rp.h_rule
-            row.tr_pr.cant_split = rp.cant_split
-            row.tr_pr.tbl_header = rp.tbl_header
-
-            # Cell level: the cell covering the grid column, merged cells included
-            cell = cell_at(table, r_idx, self._col_idx)
-            if cell is not None:
-                cell.tc_pr.v_align = cp.v_align
-                cell.tc_pr.v_align_explicit = True
-                if cp.w > 0:
-                    cell.tc_pr.w = cp.w
-                cell.tc_pr.tc_mar = cp.tc_mar
-
-        # Column level grid adjustment
-        if cw is not None and table.grid:
-            c_idx = min(self._col_idx, len(table.grid) - 1)
-            if 0 <= c_idx < len(table.grid):
-                table.grid[c_idx] = round(cw, 2)
-                table.tbl_pr.w = sum(table.grid)
+        """Apply the configured properties to ``table`` (see ``apply_table_properties``)."""
+        apply_table_properties(table, self.get_properties(), self._row_idx, self._col_idx)

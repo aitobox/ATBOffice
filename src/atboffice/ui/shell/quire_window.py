@@ -1258,23 +1258,40 @@ class QuireWindow(BaseOfficeWindow):
         else:
             self._apply_dialog(lambda: doc_actions.insert_field(canvas, "INDEX", "", "INDEX"))
 
+    def run_command(self, name: str, params: dict[str, Any] | None = None) -> Any:
+        """Run a ``quire.*`` command on this window's document, as the person's edit.
+
+        The dialogs return parameters and the window sends them through the
+        command bus, the same path an agent's edit takes. A refused command
+        shows its reason in the status bar.
+        """
+        from atboffice.control.commands import get_command_bus
+        from atboffice.control.session import ORIGIN_UI
+
+        session = self.ensure_session()
+        result = get_command_bus().execute(
+            session.session_id, name, dict(params or {}), origin=ORIGIN_UI
+        )
+        if result.ok:
+            self.set_modified(True)
+            self._sync_toolbar_states()
+        elif result.error is not None:
+            self.statusBar().showMessage(result.error.message, 5000)
+        return result
+
     def _apply_bookmarks(self, dlg: Any) -> None:
         canvas = self.writer_view.canvas_view
         wanted = dlg.get_bookmarks()
         existing = doc_actions.document_bookmarks(canvas.doc)
 
-        def sync() -> bool:
-            changed = False
-            for name in existing:
-                if name not in wanted:
-                    changed = doc_actions.delete_bookmark(canvas, name) or changed
-            for name in wanted:
-                if name not in existing:
-                    changed = doc_actions.add_bookmark(canvas, name) or changed
-            return changed
-
         if wanted != existing:
-            self._apply_dialog(sync)
+            with self.ensure_session().history.macro(safe_tr("书签")):
+                for name in existing:
+                    if name not in wanted:
+                        self.run_command("quire.insert.delete_bookmark", {"name": name})
+                for name in wanted:
+                    if name not in existing and name.strip():
+                        self.run_command("quire.insert.bookmark", {"name": name})
         target = dlg.get_selected_bookmark()
         if target and target in doc_actions.document_bookmarks(canvas.doc):
             canvas.jump_to_bookmark(target)
@@ -1468,12 +1485,24 @@ class QuireWindow(BaseOfficeWindow):
 
     def open_hyperlink_dialog(self) -> HyperlinkDialog:
         dlg = HyperlinkDialog(parent=self)
-        canvas = self.writer_view.canvas_view
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._apply_dialog(
-                lambda: doc_actions.insert_hyperlink(canvas, dlg.get_hyperlink_data())
-            )
+            self._insert_hyperlink(dlg.get_hyperlink_data())
         return dlg
+
+    def _insert_hyperlink(self, data: dict[str, Any]) -> None:
+        """Send the Hyperlink dialog's result to ``quire.insert.hyperlink``."""
+        target = (data.get("target") or "").strip()
+        if not target:
+            return
+        self.run_command(
+            "quire.insert.hyperlink",
+            {
+                "target": target,
+                "text": (data.get("text") or "").strip(),
+                "kind": "email" if data.get("kind") == "email" else "url",
+                "tooltip": data.get("screentip") or "",
+            },
+        )
 
     def open_date_time_dialog(self) -> DateTimeDialog:
         dlg = DateTimeDialog(self)
