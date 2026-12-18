@@ -183,15 +183,23 @@ class QuireSession(DocumentSession):
         are recorded by the canvas's recorder and snapshot edits run through
         ``host.run_undoable``, so the window relays out and its undo steps are
         the ones a person's edit makes. The layout service reads the canvas's
-        live pagination. On unbinding the last caret is kept.
+        live pagination. On unbinding the last caret is kept. A host with an
+        ``attach_session(session | None)`` method is told when it is bound and
+        unbound, so it can send typing through ``quire.text.insert``.
         """
         old = self._host
-        if old is not None and host is None:
+        if old is not None and old is not host:
             caret = old.text_caret()
             self._selection = Selection(caret.anchor, caret.focus)
             self._pos = caret.pos
+            notify = getattr(old, "attach_session", None)
+            if notify is not None:
+                notify(None)
         self._host = host
         if host is not None:
+            notify = getattr(host, "attach_session", None)
+            if notify is not None:
+                notify(self)
             self.model = host.doc
             self.layout.set_provider(lambda: getattr(host, "pagination", None))
         else:
@@ -309,6 +317,27 @@ class QuireSession(DocumentSession):
     # -- recording edits --------------------------------------------------------------
 
     @contextmanager
+    def record_text(
+        self, label: str = "键入", parts: tuple[str, ...] = (), *, in_place: bool = False
+    ) -> Iterator[Document]:
+        """Record the text edit made inside the block as one sliced undo step, quietly.
+
+        For command bodies, which the bus commits: observers are not told and
+        the layout is not refreshed. Steps labelled "键入" merge by word, as
+        typing in the canvas does. Use :meth:`text_edit` elsewhere.
+        """
+        host = self._host
+        recorder = host.controller.edit_recorder if host is not None else self.recorder
+        if recorder is None:
+            recorder = self.recorder
+        recorder.begin(label, parts, in_place=in_place)
+        try:
+            yield self.document
+        finally:
+            recorder.end()
+            self.layout.invalidate()
+
+    @contextmanager
     def text_edit(
         self,
         label: str = "键入",
@@ -324,20 +353,13 @@ class QuireSession(DocumentSession):
         parts (such as ``"numbering"``) the edit may also change. Move the caret
         to where the edit leaves it before the block ends.
         """
-        host = self._host
-        recorder = host.controller.edit_recorder if host is not None else self.recorder
-        if recorder is None:
-            recorder = self.recorder
-        recorder.begin(label, parts, in_place=in_place)
-        try:
-            yield self.document
-        finally:
-            recorder.end()
+        with self.record_text(label, parts, in_place=in_place) as doc:
+            yield doc
         detail: dict[str, Any] = {"label": label}
+        host = self._host
         if host is not None:
             host.refresh_layout()
             detail[SHOWN] = True
-        self.layout.invalidate()
         self.commit("blocks", detail=detail, origin=origin)
 
     def edit(

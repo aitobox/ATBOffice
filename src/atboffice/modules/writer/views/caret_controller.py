@@ -162,6 +162,8 @@ class CaretController(QObject):
         # PageUp/PageDown distance (points); the canvas keeps it at one screen.
         self.page_step_pt: float = 600.0
         self.overtype = False  # Insert key: typed text replaces the next character
+        # Where typed text goes; the canvas points it at ``quire.text.insert`` (#700).
+        self.text_sink: Callable[[str], None] | None = None
         self.extend_mode = False  # F8: caret moves extend the selection until Esc
         self.pending_r_pr: RunProperties | None = None
         self.autocorrect: AutoCorrectEngine = AutoCorrectEngine()
@@ -1299,6 +1301,14 @@ class CaretController(QObject):
             self.repaginate_and_refresh()
         return True
 
+    def type_text(self, text: str) -> None:
+        """Type ``text`` from the keyboard or the IME, through :attr:`text_sink` when set."""
+        sink = self.text_sink
+        if sink is not None:
+            sink(text)
+        else:
+            self.insert_text(text)
+
     @_text_edit("键入", in_place=True)
     def insert_text(self, text: str, *, r_pr_override: RunProperties | None = None) -> None:
         """Insert text at caret position, advancing caret."""
@@ -1858,7 +1868,7 @@ class CaretController(QObject):
                 if end > self.pos.offset:
                     self.selection = Selection(self.pos, DocPos(p.id, end))
                     self.pos = DocPos(p.id, end)
-            self.insert_text(text)
+            self.type_text(text)
             return True
 
         return False

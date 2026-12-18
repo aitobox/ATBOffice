@@ -28,6 +28,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from atboffice.control.commands import ERROR_INVALID_PARAMS, get_command_bus
+from atboffice.control.session import ORIGIN_UI
 from atboffice.core.i18n import safe_tr
 from atboffice.core.i18n import safe_tr as core_safe_tr
 from atboffice.core.undo import UndoService
@@ -178,6 +180,7 @@ class WriterCanvasView(
         # Undo / redo history; typing and deleting are recorded by the controller.
         self.history = UndoService(self)
         self.controller.edit_recorder = TextEditRecorder(self)
+        self._typing_session: Any | None = None
 
         # Inline & floating picture raster pixmap cache
         self._pixmap_cache: dict[str, QPixmap] = {}
@@ -341,6 +344,32 @@ class WriterCanvasView(
         self.controller.doc = self.doc
         self._clamp_selection()
         self.refresh_layout()
+
+    # -- typing through the command bus (#700) ----------------------------------
+
+    def attach_session(self, session: Any | None) -> None:
+        """Send typed text through ``quire.text.insert`` on ``session``, or type directly."""
+        self._typing_session = session
+        self.controller.text_sink = self._type_through_command if session is not None else None
+
+    def type_text(self, text: str) -> None:
+        """Type ``text`` at the caret: what ``quire.text.insert`` does with a window bound."""
+        self.controller.insert_text(text)
+
+    def _type_through_command(self, text: str) -> None:
+        session = self._typing_session
+        if session is None:
+            self.controller.insert_text(text)
+            return
+        result = get_command_bus().execute(
+            session.session_id, "quire.text.insert", {"text": text}, origin=ORIGIN_UI
+        )
+        if not result.ok and result.error is not None:
+            if result.error.code == ERROR_INVALID_PARAMS:
+                # Text typing cannot carry (a line break from an IME): type it as before.
+                self.controller.insert_text(text)
+            else:
+                logger.warning("Typing failed: %s", result.error.message)
 
     def apply_text_caret(
         self,

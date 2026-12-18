@@ -12,7 +12,7 @@
 | 2 | Q2 refactor(writer/models): DocPos/Selection to models, mailmerge print out of models, QuireSession | #697 | #678,#681 | done |
 | 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | done |
 | 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | done |
-| 5 | Q5 refactor(writer/input): typing/IME through quire.text.insert | #700 | #697,#699 | pending |
+| 5 | Q5 refactor(writer/input): typing/IME through quire.text.insert | #700 | #697,#699 | done |
 | 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | pending |
 | 7 | Q7 refactor(writer/dialogs): dialogs return command payloads | #702 | #699 | pending |
 | 8 | Q8 test(writer): headless round-trip suite | #703 | #682,#696,#700,#701,#702 | pending |
@@ -47,3 +47,10 @@ Foundation issues #677–#682 (Epic #675) are merged on main.
   watermark, columns and the other dialog-only actions stay view-side (Q7 covers dialogs).
   A command that changes nothing still leaves an empty undo step (core bus behaviour,
   also true for Ledger).
+- Q5: `quire.text.insert` (`writer/commands/text.py`, `undoable=False` so the bus adds no
+  macro and the "键入" steps still merge by word). Keyboard typing and IME commits go through
+  `CaretController.type_text` → `text_sink`, which the canvas points at the bus while a
+  session is bound (`attach_session`); the command calls back `canvas.type_text`, so smart
+  quotes, AutoCorrect and overtype are unchanged. Headless it types at the caret with the
+  caret formatting. Measured about 2.2 ms vs 2.0 ms per key offscreen; the test allows 50%
+  or 2 ms. `QuireSession.record_text` records quietly for command bodies.
