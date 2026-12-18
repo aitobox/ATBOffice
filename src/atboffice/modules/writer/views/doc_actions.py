@@ -17,9 +17,18 @@ import uuid
 from typing import Any
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.commands._common import run_props_at, story_blocks_of
+from atboffice.modules.writer.commands.insert import (
+    add_bookmark_range,
+    add_paragraphs_after,
+    bookmark_names,
+    field_items,
+    hyperlink_props,
+    new_bookmark_id,
+    remove_bookmark,
+    split_runs_at,
+)
 from atboffice.modules.writer.models.document import (
-    BookmarkEndItem,
-    BookmarkStartItem,
     BreakItem,
     FieldBeginItem,
     FieldEndItem,
@@ -50,42 +59,16 @@ def current_paragraph(canvas: Any) -> Paragraph | None:
 
 def _story_blocks_of(canvas: Any, para: Paragraph) -> list[Any]:
     """The block list (body, table cell, header...) that directly holds ``para``."""
-    from atboffice.modules.writer.models.document import info
-
-    inf = info(canvas.doc, para.id)
-    parents = (inf or {}).get("parents") or []
-    for parent in reversed(parents):
-        if isinstance(parent, dict) and parent.get("cell") is not None:
-            return parent["cell"].blocks
-    story = (inf or {}).get("story")
-    return story.blocks if story is not None else canvas.doc.main.blocks
+    return story_blocks_of(canvas.doc, para)
 
 
 def _split_runs_at(p: Paragraph, offset: int) -> int:
     """Split ``p``'s runs so a run boundary falls at ``offset``; return its run index."""
-    cur = 0
-    for i, it in enumerate(p.runs):
-        n = ilen(it)
-        if offset == cur:
-            return i
-        if it.t == "text" and cur < offset < cur + n:
-            local = offset - cur
-            tail = TextItem(it.text[local:], copy.deepcopy(it.r_pr))
-            it.text = it.text[:local]
-            p.runs.insert(i + 1, tail)
-            return i + 1
-        cur += n
-    return len(p.runs)
+    return split_runs_at(p, offset)
 
 
 def _caret_r_pr(p: Paragraph, offset: int) -> RunProperties:
-    cur = 0
-    for it in p.runs:
-        n = ilen(it)
-        if cur <= offset <= cur + n and it.t == "text":
-            return copy.deepcopy(it.r_pr)
-        cur += n
-    return copy.deepcopy(p.runs[-1].r_pr if p.runs else p.r_pr)
+    return run_props_at(p, offset)
 
 
 def selection_run_props(canvas: Any) -> list[RunProperties]:
@@ -235,16 +218,7 @@ def insert_field(canvas: Any, code: str, result: str, field_type: str = "") -> N
     if p is None:
         return
     r_pr = _caret_r_pr(p, canvas.controller.pos.offset)
-    name = field_type or (code.strip().split() or [""])[0].upper()
-    insert_items(
-        canvas,
-        [
-            FieldBeginItem(field_type=name, instr=f" {code.strip()} ", r_pr=copy.deepcopy(r_pr)),
-            FieldSeparateItem(r_pr=copy.deepcopy(r_pr)),
-            TextItem(result, copy.deepcopy(r_pr)),
-            FieldEndItem(r_pr=copy.deepcopy(r_pr)),
-        ],
-    )
+    insert_items(canvas, field_items(code, result, r_pr, field_type))
 
 
 def insert_paragraphs_after(canvas: Any, texts: list[str], style: str | None = None) -> None:
@@ -252,19 +226,7 @@ def insert_paragraphs_after(canvas: Any, texts: list[str], style: str | None = N
     p = current_paragraph(canvas)
     if p is None:
         return
-    blocks = _story_blocks_of(canvas, p)
-    idx = blocks.index(p) + 1 if p in blocks else len(blocks)
-    last = p
-    for k, text in enumerate(texts):
-        np = Paragraph(p_pr=copy.deepcopy(p.p_pr), r_pr=copy.deepcopy(p.r_pr))
-        np.p_pr.num = None
-        if style:
-            np.p_pr.style = style
-        if text:
-            np.runs.append(TextItem(text, copy.deepcopy(p.r_pr)))
-        blocks.insert(idx + k, np)
-        last = np
-    reindex(canvas.doc)
+    last = add_paragraphs_after(canvas.doc, p, texts, style)
     canvas.controller.pos = DocPos(last.id, sum(ilen(it) for it in last.runs))
     canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
 
@@ -371,76 +333,28 @@ def insert_field_from_dialog(canvas: Any, data: dict[str, str]) -> None:
 
 
 def _new_bookmark_id(doc: Any) -> int:
-    ids = [
-        getattr(it, "bookmark_id", 0)
-        for p in doc.all_paras()
-        for it in p.runs
-        if getattr(it, "t", "") == "bs"
-    ]
-    return (max(ids) + 1) if ids else 1
+    return new_bookmark_id(doc)
 
 
 def document_bookmarks(doc: Any) -> list[str]:
-    return [
-        it.name
-        for p in doc.all_paras()
-        for it in p.runs
-        if getattr(it, "t", "") == "bs" and getattr(it, "name", "")
-    ]
+    return bookmark_names(doc)
 
 
 def add_bookmark(canvas: Any, name: str) -> bool:
     """Insert → Bookmark → Add: wrap the selection (or mark the caret) with a bookmark."""
-    name = re.sub(r"\s+", "_", name.strip())
-    if not name or name in document_bookmarks(canvas.doc):
-        return False
     ctrl = canvas.controller
-    bid = _new_bookmark_id(canvas.doc)
     start, end = (
         ctrl.selection.ordered_range(canvas.doc)
         if not ctrl.selection.is_collapsed
         else (ctrl.pos, ctrl.pos)
     )
-    if start.para_id == end.para_id:
-        p = (
-            current_paragraph(canvas)
-            if ctrl.pos.para_id == start.para_id
-            else (ctrl._paragraph_by_id(start.para_id))
-        )
-        if p is None:
-            return False
-        e_idx = _split_runs_at(p, end.offset)
-        p.runs.insert(e_idx, BookmarkEndItem(bookmark_id=bid))
-        s_idx = _split_runs_at(p, start.offset)
-        p.runs.insert(s_idx, BookmarkStartItem(name=name, bookmark_id=bid))
-        return True
-    p_start = ctrl._paragraph_by_id(start.para_id)
-    p_end = ctrl._paragraph_by_id(end.para_id)
-    if p_start is None or p_end is None:
+    if ctrl._paragraph_by_id(start.para_id) is None or ctrl._paragraph_by_id(end.para_id) is None:
         return False
-    p_end.runs.insert(_split_runs_at(p_end, end.offset), BookmarkEndItem(bookmark_id=bid))
-    p_start.runs.insert(
-        _split_runs_at(p_start, start.offset), BookmarkStartItem(name=name, bookmark_id=bid)
-    )
-    return True
+    return add_bookmark_range(canvas.doc, start, end, name)
 
 
 def delete_bookmark(canvas: Any, name: str) -> bool:
-    bid = None
-    for p in canvas.doc.all_paras():
-        for it in list(p.runs):
-            if getattr(it, "t", "") == "bs" and getattr(it, "name", "") == name:
-                bid = it.bookmark_id
-                p.runs.remove(it)
-    if bid is None:
-        return False
-    for p in canvas.doc.all_paras():
-        p.runs[:] = [
-            it
-            for it in p.runs
-            if not (getattr(it, "t", "") == "be" and getattr(it, "bookmark_id", None) == bid)
-        ]
-    return True
+    return remove_bookmark(canvas.doc, name)
 
 
 def insert_hyperlink(canvas: Any, data: dict[str, Any]) -> None:
@@ -449,21 +363,11 @@ def insert_hyperlink(canvas: Any, data: dict[str, Any]) -> None:
     if not target:
         return
     text = (data.get("text") or "").strip() or target
-    link: dict[str, Any] = {"tooltip": data.get("screentip", "")}
-    if data.get("kind") == "bookmark" or target.startswith("#"):
-        link["anchor"] = target.lstrip("#")
-    else:
-        if data.get("kind") == "email" and not target.lower().startswith("mailto:"):
-            target = f"mailto:{target}"
-        link["url"] = target
-    ctrl = canvas.controller
     p = current_paragraph(canvas)
     if p is None:
         return
-    r_pr = _caret_r_pr(p, ctrl.pos.offset)
-    r_pr.link = link
-    r_pr.color = "0563C1"
-    r_pr.u = "single"
+    base = _caret_r_pr(p, canvas.controller.pos.offset)
+    r_pr = hyperlink_props(base, target, data.get("kind") or "", data.get("screentip", ""))
     insert_items(canvas, [TextItem(text, r_pr)])
 
 

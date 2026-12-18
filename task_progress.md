@@ -11,7 +11,7 @@
 | 1 | Q1 refactor(writer/io): FormatAdapter plugins + QuireWindow open/save via registry | #696 | #677 | done |
 | 2 | Q2 refactor(writer/models): DocPos/Selection to models, mailmerge print out of models, QuireSession | #697 | #678,#681 | done |
 | 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | done |
-| 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | pending |
+| 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | done |
 | 5 | Q5 refactor(writer/input): typing/IME through quire.text.insert | #700 | #697,#699 | pending |
 | 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | pending |
 | 7 | Q7 refactor(writer/dialogs): dialogs return command payloads | #702 | #699 | pending |
@@ -38,3 +38,12 @@ Foundation issues #677–#682 (Epic #675) are merged on main.
   `canvas.run_undoable`; the layout service reads the live pagination. `QuireWindow`
   binds in `ensure_session`; agent ChangeEvents call `canvas.sync_after_external_edit()`
   (clamps both selection ends, relayout) unless the event says the canvas already showed it.
+- Q4: 20 commands in `writer/commands/{format,insert,tables,review,sections}.py`, listed by
+  `quire_commands()` and added to `COMMAND_PROVIDERS`. Ranges are `TextRange` (story +
+  `[paragraph, offset]` pairs; the selection when left out). Bodies record through
+  `QuireSession.edit` (one step inside the bus macro; the bus commits). Shared model edits
+  moved to `models/editing.py`; `views/doc_actions.py` insert/bookmark/hyperlink helpers now
+  call the command-layer functions. Not done here: footnotes, captions, TOC, cross-refs,
+  watermark, columns and the other dialog-only actions stay view-side (Q7 covers dialogs).
+  A command that changes nothing still leaves an empty undo step (core bus behaviour,
+  also true for Ledger).

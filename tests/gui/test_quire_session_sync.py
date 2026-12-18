@@ -128,3 +128,32 @@ def test_closing_the_window_leaves_a_headless_session(quire: QuireWindow) -> Non
     session.detach_window()
     assert session.view_host is None
     assert session.pos == DocPos(para.id, 3)
+
+
+def test_a_command_through_the_bus_edits_the_open_window(quire: QuireWindow) -> None:
+    from atboffice.control.commands import get_command_bus
+
+    session = _session(quire, "Hello world")
+    canvas = quire.writer_view.canvas_view
+    bus = get_command_bus()
+    result = bus.execute(
+        session.session_id,
+        "quire.insert.text",
+        {"text": "there", "range": {"start": [0, 6], "end": [0, 11]}},
+        origin=ORIGIN_AGENT,
+    )
+    assert result.ok, result.error
+    assert plain_text(canvas.doc.main.blocks[0]) == "Hello there"
+    assert session.revision == 1
+    result = bus.execute(
+        session.session_id,
+        "quire.format.run",
+        {"bold": True, "range": {"start": [0, 0], "end": [0, 5]}},
+        origin=ORIGIN_AGENT,
+    )
+    assert result.ok, result.error
+    canvas.grab()
+    session.history.undo()
+    session.history.undo()
+    assert plain_text(canvas.doc.main.blocks[0]) == "Hello world"
+    assert not any(getattr(r.r_pr, "b", False) for r in canvas.doc.main.blocks[0].runs)

@@ -340,6 +340,21 @@ class QuireSession(DocumentSession):
         self.layout.invalidate()
         self.commit("blocks", detail=detail, origin=origin)
 
+    def edit(
+        self,
+        mutate: Callable[[], Any],
+        label: str | None = None,
+        *,
+        scope: str = "document",
+    ) -> Any:
+        """Run ``mutate()`` as one undo step without telling observers.
+
+        For command bodies: the :class:`~atboffice.control.commands.CommandBus`
+        wraps them in a macro and commits the change once they return. Use
+        :meth:`run_undoable` elsewhere.
+        """
+        return self._record(mutate, label, scope, self.history.current_origin or ORIGIN_UI)[0]
+
     def run_undoable(
         self,
         mutate: Callable[[], Any],
@@ -349,12 +364,24 @@ class QuireSession(DocumentSession):
         origin: str = ORIGIN_UI,
         detail: dict[str, Any] | None = None,
     ) -> Any:
-        """Run ``mutate()`` on the document as one undoable step.
+        """Run ``mutate()`` on the document as one undoable step and tell observers.
 
         Like the canvas's ``run_undoable``: the whole document is snapshotted
         before and after, and nothing is recorded when ``mutate`` returns
         ``False`` or changed nothing.
         """
+        result, changed, shown = self._record(mutate, label, scope, origin)
+        if changed:
+            info_detail = dict(detail or {})
+            if shown:
+                info_detail[SHOWN] = True
+            self._changed(scope, info_detail or None, origin)
+        return result
+
+    def _record(
+        self, mutate: Callable[[], Any], label: str | None, scope: str, origin: str
+    ) -> tuple[Any, bool, bool]:
+        """Run and record ``mutate``; returns (result, whether it changed, shown by a canvas)."""
         history = self.history
         host = self._host
         if host is not None:
@@ -363,32 +390,32 @@ class QuireSession(DocumentSession):
             changed = not history.is_recording or (
                 (history.stack.count(), history.stack.index()) != steps
             )
-            if result is not False and changed:
-                self._changed(scope, {**(detail or {}), SHOWN: True}, origin)
-            return result
+            return result, result is not False and changed, True
         if not history.is_recording:
             result = mutate()
             if result is not False:
-                self._changed(scope, detail, origin)
-            return result
+                self.clamp_selection()
+                self.layout.invalidate()
+            return result, result is not False, False
         before = self.snapshot_doc()
+        caret_before = self.text_caret()
         with history.paused():
             result = mutate()
         if result is False:
-            return result
+            return result, False, False
         after = self.snapshot_doc()
-        if after != before:
-            caret_before = self.text_caret()
-            self.clamp_selection()
-            caret_after = self.text_caret()
-            history.record(
-                label or safe_tr("编辑"),
-                lambda: self._restore(before, caret_before, scope),
-                lambda: self._restore(after, caret_after, scope),
-                origin=origin,
-            )
-            self._changed(scope, detail, origin)
-        return result
+        if after == before:
+            return result, False, False
+        self.clamp_selection()
+        self.layout.invalidate()
+        caret_after = self.text_caret()
+        history.record(
+            label or safe_tr("编辑"),
+            lambda: self._restore(before, caret_before, scope),
+            lambda: self._restore(after, caret_after, scope),
+            origin=origin,
+        )
+        return result, True, False
 
     def _restore(self, state: dict[str, Any], caret: Caret, scope: str) -> None:
         restore_document(self.document, state)
