@@ -13,7 +13,7 @@
 | 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | done |
 | 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | done |
 | 5 | Q5 refactor(writer/input): typing/IME through quire.text.insert | #700 | #697,#699 | done |
-| 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | pending |
+| 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | done |
 | 7 | Q7 refactor(writer/dialogs): dialogs return command payloads | #702 | #699 | pending |
 | 8 | Q8 test(writer): headless round-trip suite | #703 | #682,#696,#700,#701,#702 | pending |
 | 9 | Q9 chore(writer): layer boundary gate + slim QuireWindow | #704 | #699,#702,#703 | pending |
@@ -54,3 +54,7 @@ Foundation issues #677–#682 (Epic #675) are merged on main.
   quotes, AutoCorrect and overtype are unchanged. Headless it types at the caret with the
   caret formatting. Measured about 2.2 ms vs 2.0 ms per key offscreen; the test allows 50%
   or 2 ms. `QuireSession.record_text` records quietly for command bodies.
+- Q6: `quire.read.outline` (headings, sections, bookmarks, tables, comments, stories),
+  `quire.read.text` (paragraphs of a story, a range, or a table's cells), `quire.read.find`
+  (text/regex, case, whole word; offsets mapped across tabs and objects) and
+  `quire.read.selection`, all `read_only`; every reported range feeds the Q4 commands.

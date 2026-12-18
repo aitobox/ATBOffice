@@ -20,6 +20,7 @@ def quire_commands() -> list[CommandSpec]:
     from atboffice.modules.writer.commands import (
         format,
         insert,
+        read,
         review,
         sections,
         tables,
@@ -27,6 +28,6 @@ def quire_commands() -> list[CommandSpec]:
     )
 
     specs: list[CommandSpec] = []
-    for group in (text, format, insert, tables, review, sections):
+    for group in (read, text, format, insert, tables, review, sections):
         specs.extend(group.commands())
     return specs
