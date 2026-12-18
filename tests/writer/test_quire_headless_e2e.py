@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from atboffice.control.commands import CommandBus, CommandRegistry
 from atboffice.control.runtime import open_headless_session, save_session
@@ -30,6 +29,7 @@ from atboffice.modules.writer.models.document import (
     TextItem,
     plain_text,
 )
+from tests.qt_widget_census import live_widgets, widgets_created_since
 
 CUSTOM_PART = "customXml/item1.xml"
 CUSTOM_BYTES = b'<?xml version="1.0" encoding="UTF-8"?><keep-me xmlns="urn:atb:test"/>'
@@ -103,13 +103,8 @@ def source(tmp_path: Path) -> Path:
     return path
 
 
-def _widget_count() -> int:
-    app = QApplication.instance()
-    return len(app.allWidgets()) if isinstance(app, QApplication) else 0
-
-
 def test_open_edit_undo_save_and_reopen_without_a_window(source: Path, tmp_path: Path) -> None:
-    widgets_before = _widget_count()
+    widgets_before = live_widgets()
     agent = Agent()
     agent.open(source)
     assert agent.session is not None and agent.session.kind == "writer"
@@ -202,4 +197,4 @@ def test_open_edit_undo_save_and_reopen_without_a_window(source: Path, tmp_path:
     with zipfile.ZipFile(out) as package:
         assert package.read(CUSTOM_PART) == CUSTOM_BYTES
 
-    assert _widget_count() == widgets_before
+    assert widgets_created_since(widgets_before) == []

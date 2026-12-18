@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import time
 import zipfile
@@ -349,10 +350,17 @@ def test_is_merged_cell_fast_with_many_merges(qapp) -> None:
         r = i * 2
         sheet.merges.append((r, 0, r, 3))
     grid = GridViewport(model=sheet)
-    t0 = time.perf_counter()
-    hits = sum(1 for r in range(0, 13000, 2) if grid._is_merged_cell(r, 2))
-    misses = sum(1 for r in range(1, 13000, 2) if grid._is_merged_cell(r, 2))
-    elapsed = time.perf_counter() - t0
+    # Time the lookups alone: a collection pause that frees earlier tests' objects
+    # on this worker is not part of _is_merged_cell's cost.
+    gc.collect()
+    gc.disable()
+    try:
+        t0 = time.perf_counter()
+        hits = sum(1 for r in range(0, 13000, 2) if grid._is_merged_cell(r, 2))
+        misses = sum(1 for r in range(1, 13000, 2) if grid._is_merged_cell(r, 2))
+        elapsed = time.perf_counter() - t0
+    finally:
+        gc.enable()
     assert hits == 6500 and misses == 0
     assert elapsed < 0.5
 
