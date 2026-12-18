@@ -5,7 +5,7 @@
 | # | Subtask | Issue | Depends on | Status |
 |---|---|---|---|---|
 | 1 | P1 refactor(presentation/io): FormatAdapter plugins + window/DesignFileReader | #706 | #677 | done: PptxFormatAdapter registered; window save/open/recovery/design reader use registry |
-| 2 | P2 feat(presentation/control): LecternSession + synchronous diff undo | #707 | #678,#681 | pending |
+| 2 | P2 feat(presentation/control): LecternSession + synchronous diff undo | #707 | #678,#681 | done: LecternSession + DeckRecorder, window history shares the recorder, refresh_after_external_change |
 | 3 | P3 fix(presentation): unique Shape IDs, flush inline editors, scene sync | #708 | #707 | pending |
 | 4 | P4 refactor(presentation/commands): command groups | #709 | #679,#680,#707,#708 | pending |
 | 5 | P5 feat(presentation/commands): read tools | #710 | #679,#707,#708 | pending |

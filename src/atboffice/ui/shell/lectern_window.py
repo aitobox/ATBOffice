@@ -3981,6 +3981,51 @@ class LecternWindow(BaseOfficeWindow):
         history = getattr(self, "history", None)
         if history is not None:
             history.flush()
+        self._sync_session_selection()
+
+    # -- Document session (#707) --------------------------------------------------
+
+    def ensure_session(self) -> Any | None:
+        """The document session, bound to this window's history.
+
+        A Lectern command then edits the deck shown here, its undo step lands in
+        this window's history next to the person's own, and undoing it reloads
+        the view.
+        """
+        session = super().ensure_session()
+        history = getattr(self, "history", None)
+        bind = getattr(session, "bind_view", None)
+        if (
+            bind is not None
+            and history is not None
+            and getattr(session, "view_host", None) is not history
+        ):
+            bind(history)
+            self._sync_session_selection()
+        return session
+
+    def _sync_session_selection(self) -> None:
+        """Copy the current slide and selected shapes into the session's selection."""
+        session = getattr(self, "_session", None)
+        selection = getattr(session, "selection", None)
+        ws = getattr(getattr(self, "presentation_view", None), "workspace", None)
+        if selection is None or ws is None or not hasattr(selection, "slide_index"):
+            return
+        selection.slide_index = int(getattr(ws, "current_slide_index", 0) or 0)
+        scene = getattr(ws, "scene", None)
+        items = scene.selected_shape_items() if hasattr(scene, "selected_shape_items") else []
+        selection.shape_ids = [
+            str(item.model.id) for item in items if getattr(item, "model", None) is not None
+        ]
+
+    def refresh_after_external_change(self) -> None:
+        """Redraw every pane after an agent or script changed the deck."""
+        ws = getattr(getattr(self, "presentation_view", None), "workspace", None)
+        if ws is None:
+            return
+        selection = getattr(getattr(self, "_session", None), "selection", None)
+        index = getattr(selection, "slide_index", None)
+        ws.refresh_from_model(index if isinstance(index, int) else None)
 
     def set_modified(self, modified: bool) -> None:
         super().set_modified(modified)

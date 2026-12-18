@@ -353,6 +353,7 @@ class DocumentSession:
 SESSION_CLASSES: dict[str, str] = {
     "spreadsheet": "atboffice.modules.spreadsheet.commands.session:LedgerSession",
     "writer": "atboffice.modules.writer.commands.session:QuireSession",
+    "presentation": "atboffice.modules.presentation.commands.session:LecternSession",
 }
 
 

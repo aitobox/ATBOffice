@@ -1,16 +1,14 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Undo for Lectern: each step is the difference between two copies of the deck.
+"""The undo history of a Lectern window: end-of-turn recording of interactive edits.
 
-Lectern edits its model from many places (toolbar commands, task panes,
-dialogs, direct manipulation on the canvas, the notes and outline panes). Rather
-than teach every one of them to describe its own inverse, the history keeps a
-copy of the presentation as it was after the last recorded step. Whenever
-something reports an edit, it compares the deck with that copy at the end of
-the event-loop turn and records the change as one step. A copy of a typical
-deck takes a few milliseconds: images and other binary payloads are shared,
-not copied.
+The diff recording itself lives in
+:mod:`atboffice.modules.presentation.commands.history` (#707), shared with the
+document session so a command run through the bus and an interactive edit land
+in one history. This class adds what only a window needs: it collects edit
+reports during an event-loop turn and records them once at its end, merging
+consecutive typing in the notes and outline panes.
 
 Edits are reported by:
 
@@ -21,49 +19,19 @@ Edits are reported by:
 
 from __future__ import annotations
 
-import copy
 import logging
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer
 
 from atboffice.core.fault_guard import is_alive, safe_single_shot
-from atboffice.core.i18n import safe_tr
-from atboffice.core.undo import AppliedCommand, UndoService
+from atboffice.core.undo import UndoService
+from atboffice.modules.presentation.commands.history import DeckRecorder
+from atboffice.modules.presentation.commands.history import (
+    snapshot_presentation as snapshot_presentation,
+)
 
 logger = logging.getLogger(__name__)
-
-#: Edit kinds whose consecutive steps merge (typing in a pane).
-_MERGEABLE_KINDS = {"notes": 0x4C45_0001, "outline": 0x4C45_0002, "nudge": 0x4C45_0003}
-
-_KIND_LABELS = {
-    "canvas": "编辑",
-    "nudge": "微移对象",
-    "notes": "键入备注",
-    "outline": "编辑大纲",
-    "move_slide": "移动幻灯片",
-    "new_slide": "新幻灯片",
-    "duplicate_slide": "复制幻灯片",
-    "delete_slide": "删除幻灯片",
-    "hide_slide": "隐藏幻灯片",
-    "paste_slide": "粘贴幻灯片",
-    "animation": "编辑动画",
-    "transition": "编辑切换效果",
-    "ink": "保留墨迹",
-    "photo_album": "插入相册",
-    "handout_master": "编辑讲义母版",
-    "notes_master": "编辑备注母版",
-}
-
-
-def snapshot_presentation(pres: Any) -> Any:
-    """Deep copy of ``pres`` that shares the read-only source package."""
-    memo: dict[int, Any] = {}
-    props = getattr(pres, "props", None) or {}
-    source = props.get("_source_package")
-    if source is not None:
-        memo[id(source)] = source
-    return copy.deepcopy(pres, memo)
 
 
 class PresentationHistory(QObject):
@@ -73,20 +41,27 @@ class PresentationHistory(QObject):
         super().__init__(window)
         self.window = window
         self.service = UndoService(self)
-        self._source: Any = None
-        self._baseline: Any = None
+        self.recorder = DeckRecorder(self._restore)
         self._pending = False
         self._label: str | None = None
         self._kind: str | None = None
-        self._restoring = False
         self._flush_timer: QTimer | None = None
         self._undo_limit: int | None = None
         self.reset()
 
     # -- state -----------------------------------------------------------------
 
+    @property
+    def _restoring(self) -> bool:
+        return self.recorder.restoring
+
     def _presentation(self) -> Any:
         return self.window.presentation_view.presentation
+
+    @property
+    def presentation(self) -> Any:
+        """The deck the window shows (what a bound document session edits)."""
+        return self._presentation()
 
     def cancel_pending(self) -> None:
         """Cancel any scheduled end-of-turn flush safely."""
@@ -105,10 +80,7 @@ class PresentationHistory(QObject):
         self.cancel_pending()
         if self._restoring:
             return
-        self._source = self._presentation()
-        self._baseline = snapshot_presentation(self._source)
-        self._pending = False
-        self._label = self._kind = None
+        self.recorder.reset(self._presentation())
         self.service.clear()
         if self._undo_limit is not None:
             self.service.stack.setUndoLimit(self._undo_limit)
@@ -153,48 +125,19 @@ class PresentationHistory(QObject):
         label, kind = self._label, self._kind
         self._label = self._kind = None
         pres = self._presentation()
-        if pres is not self._source:
+        if pres is not self.recorder.source:
             self.reset()
             return
-        try:
-            after = snapshot_presentation(pres)
-        except Exception:
-            logger.exception("Failed to snapshot presentation during undo recording")
-            return
-        if after == self._baseline:
-            return
-        before, self._baseline = self._baseline, after
-        text = label or safe_tr(_KIND_LABELS.get(kind or "", "编辑"))
-        merge_id = _MERGEABLE_KINDS.get(kind or "", -1)
-        self.service.record(
-            text,
-            lambda: self._restore(before),
-            lambda: self._restore(after),
-            merge_id=merge_id,
-            merge=_merge_steps if merge_id != -1 else None,
-            data=kind,
-        )
+        self.recorder.record(self.service, pres, kind=kind, label=label)
 
     # -- replay ----------------------------------------------------------------
 
-    def _restore(self, state: Any) -> None:
+    def _restore(self, state: Any) -> Any:
         view = self.window.presentation_view
         ws = view.workspace
         index = ws.current_slide_index
         pres = snapshot_presentation(state)
-        self._restoring = True
-        try:
-            view.load_presentation(pres)
-        finally:
-            self._restoring = False
+        view.load_presentation(pres)
         if pres.slides:
             ws.set_current_slide_index(max(0, min(index, len(pres.slides) - 1)))
-        self._source = pres
-        self._baseline = state
-
-
-def _merge_steps(first: AppliedCommand, second: AppliedCommand) -> bool:
-    if first.data != second.data:
-        return False
-    first.redo_fn = second.redo_fn
-    return True
+        return pres

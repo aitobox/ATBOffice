@@ -1645,6 +1645,17 @@ class LecternWorkspace(QWidget):
         if hasattr(self, "degraded_banner"):
             self.degraded_banner.set_warnings(getattr(presentation, "load_warnings", []))
 
+    def refresh_from_model(self, slide_index: int | None = None) -> None:
+        """Redraw every pane from the deck after it changed outside the view (#707).
+
+        The deck object stays the same, so the window's history is not reset;
+        the current slide is kept, or moved to ``slide_index`` when given.
+        """
+        index = self.current_slide_index if slide_index is None else slide_index
+        self.load_presentation(self.presentation)
+        if self.presentation.slides:
+            self.set_current_slide_index(index)
+
     def set_current_slide_index(self, index: int) -> None:
         """Switch active slide shown in canvas and notes."""
         if not self.presentation.slides:
