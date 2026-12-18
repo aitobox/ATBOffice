@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from atboffice.control.commands import CommandSpec
+from atboffice.control.commands import ERROR_FAILED, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.modules.presentation.commands._common import (
     container_of,
@@ -23,7 +23,7 @@ from atboffice.modules.presentation.commands._common import (
     spec_factory,
 )
 from atboffice.modules.presentation.commands.session import SCOPE_SHAPES
-from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.shape import Shape, iter_shapes
 from atboffice.modules.presentation.models.text import TextBody
 from atboffice.modules.presentation.tools import arrange
 
@@ -186,15 +186,15 @@ def _shapes(s: Any, params: ShapesParams) -> tuple[Any, list[Shape]]:
 def delete_shapes(session: DocumentSession, params: ShapesParams) -> dict[str, Any]:
     s = lectern(session)
     slide, shapes = _shapes(s, params)
-    gone = {sh.id for sh in shapes}
+    gone = {sh.id for sh in iter_shapes(shapes)}  # group members go too
     with s.edit(kind="canvas"):
         for sh in shapes:
             holder = container_of(slide, sh)
             holder[:] = [x for x in holder if x is not sh]
-        # Animations of a deleted shape go with it.
+        # Animations of a deleted shape (or of a deleted group's members) go with it.
         slide.animations = [a for a in slide.animations if a.sid not in gone]
     s.selection.shape_ids = [i for i in s.selection.shape_ids if i not in gone]
-    return {"deleted": sorted(gone)}
+    return {"deleted": sorted(sh.id for sh in shapes)}
 
 
 @dataclass
@@ -223,7 +223,8 @@ def group_shapes(session: DocumentSession, params: ShapesParams) -> dict[str, An
         raise invalid("group at least two top-level shapes that are not placeholders")
     with s.edit(kind="canvas"):
         group = arrange.group_shapes(slide, shapes, arrange.next_group_id(slide))
-    assert group is not None
+    if group is None:  # groupable() said yes, so this does not happen
+        raise CommandError(ERROR_FAILED, "the shapes could not be grouped")
     s.selection.shape_ids = [group.id]
     return {**shape_summary(group), "kids": [k.id for k in group.kids]}
 

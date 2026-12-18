@@ -119,3 +119,13 @@ def test_notes_and_comments(qapp) -> None:
     assert deck.pres.slides[0].comments == []
     deck.undo()
     assert deck.pres.slides[0].comments[0].replies[0].text == "Done"
+
+
+def test_deleting_a_group_drops_its_members_animations(qapp) -> None:
+    deck = Lectern()
+    a = deck.ok("lectern.shape.insert", slide=0, x=0)["shape_id"]
+    b = deck.ok("lectern.shape.insert", slide=0, x=50)["shape_id"]
+    deck.ok("lectern.animation.add", slide=0, shape_id=a)
+    group = deck.ok("lectern.shape.group", slide=0, shape_ids=[a, b])["shape_id"]
+    assert deck.ok("lectern.shape.delete", slide=0, shape_ids=[group])["deleted"] == [group]
+    assert deck.pres.slides[0].animations == []
