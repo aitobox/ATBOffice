@@ -10,7 +10,7 @@
 |---|------|-------|-----------|--------|
 | 1 | Q1 refactor(writer/io): FormatAdapter plugins + QuireWindow open/save via registry | #696 | #677 | done |
 | 2 | Q2 refactor(writer/models): DocPos/Selection to models, mailmerge print out of models, QuireSession | #697 | #678,#681 | done |
-| 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | pending |
+| 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | done |
 | 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | pending |
 | 5 | Q5 refactor(writer/input): typing/IME through quire.text.insert | #700 | #697,#699 | pending |
 | 6 | Q6 feat(writer/commands): quire.read.* commands | #701 | #679,#697 | pending |
@@ -33,3 +33,8 @@ Foundation issues #677–#682 (Epic #675) are merged on main.
   `views/text_history.py` re-exports. `QuireSession` (`writer/commands/session.py`,
   registered for kind "writer") with `text_edit`, `run_undoable`, caret clamping and a
   `LayoutService` (`pagination`, `page_of`, `pages_of`).
+- Q3: `QuireSession.bind_view(canvas)` — while bound, caret/selection are the canvas's,
+  `text_edit` uses the canvas's recorder and `run_undoable` runs through
+  `canvas.run_undoable`; the layout service reads the live pagination. `QuireWindow`
+  binds in `ensure_session`; agent ChangeEvents call `canvas.sync_after_external_edit()`
+  (clamps both selection ends, relayout) unless the event says the canvas already showed it.

@@ -38,7 +38,7 @@ from atboffice.modules.writer.models.document import (
     ptext,
     reindex,
 )
-from atboffice.modules.writer.models.position import DocPos
+from atboffice.modules.writer.models.position import DocPos, Selection
 
 #: QUndoCommand id shared by mergeable typing steps.
 TYPING_MERGE_ID = 0x5157_0001
@@ -58,6 +58,10 @@ class Caret:
     anchor: DocPos
     focus: DocPos
     pos: DocPos
+
+    @property
+    def selection(self) -> Selection:
+        return Selection(self.anchor, self.focus)
 
 
 @dataclass

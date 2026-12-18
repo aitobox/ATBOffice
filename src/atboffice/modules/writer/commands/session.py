@@ -41,6 +41,10 @@ from atboffice.modules.writer.models.snapshot import (
 
 WRITER = "writer"
 
+#: ``ChangeEvent.detail`` key: the bound canvas has already relaid out for this
+#: change, so the window need not do it again.
+SHOWN = "shown"
+
 
 class LayoutService:
     """Pagination of a session's document, computed when first asked for.
@@ -133,6 +137,7 @@ class QuireSession(DocumentSession):
         selection: Any = None,
     ) -> None:
         doc = model if model is not None else Document()
+        self._host: Any | None = None
         if not isinstance(selection, Selection):
             start = DocPos(_first_paragraph_id(doc), 0)
             selection = Selection(start, start)
@@ -144,8 +149,8 @@ class QuireSession(DocumentSession):
             history=history,
             selection=selection,
         )
-        self.selection: Selection = selection
-        self.pos: DocPos = selection.focus
+        self._selection: Selection = selection
+        self._pos: DocPos = selection.focus
         self.recorder = TextEditRecorder(self)
         self.layout = LayoutService(self)
 
@@ -153,13 +158,49 @@ class QuireSession(DocumentSession):
 
     @property
     def document(self) -> Document:
-        """The document this session edits."""
+        """The document this session edits (the canvas's, while a window shows it)."""
+        host = self._host
+        if host is not None:
+            self.model = host.doc
         return self.model  # type: ignore[no-any-return]
 
     @property
     def doc(self) -> Document:
         """The document, under the name the text recorder expects."""
-        return self.model  # type: ignore[no-any-return]
+        return self.document
+
+    # -- the window ---------------------------------------------------------------
+
+    @property
+    def view_host(self) -> Any | None:
+        """The canvas this session is bound to, or None while headless."""
+        return self._host
+
+    def bind_view(self, host: Any | None = None) -> None:
+        """Let a window's canvas show this session, or go back to headless with None.
+
+        While bound, the caret and selection are the canvas's own, text edits
+        are recorded by the canvas's recorder and snapshot edits run through
+        ``host.run_undoable``, so the window relays out and its undo steps are
+        the ones a person's edit makes. The layout service reads the canvas's
+        live pagination. On unbinding the last caret is kept.
+        """
+        old = self._host
+        if old is not None and host is None:
+            caret = old.text_caret()
+            self._selection = Selection(caret.anchor, caret.focus)
+            self._pos = caret.pos
+        self._host = host
+        if host is not None:
+            self.model = host.doc
+            self.layout.set_provider(lambda: getattr(host, "pagination", None))
+        else:
+            self.layout.set_provider(None)
+
+    def detach_window(self, window: Any | None = None) -> None:
+        if window is None or self.window is window:
+            self.bind_view(None)
+        super().detach_window(window)
 
     def paragraph(self, para_id: int) -> Paragraph | None:
         """The paragraph with ``para_id`` in any story, or None."""
@@ -170,19 +211,65 @@ class QuireSession(DocumentSession):
 
     # -- caret and selection -----------------------------------------------------
 
+    @property
+    def selection(self) -> Selection:  # type: ignore[override]
+        """The selection (anchor to focus); the canvas's while one is bound."""
+        host = self._host
+        if host is not None:
+            return host.text_caret().selection
+        return self._selection
+
+    @selection.setter
+    def selection(self, value: Any) -> None:
+        if not isinstance(value, Selection):
+            return  # the base class stores whatever it is given; Quire keeps its own
+        host = self._host
+        if host is not None:
+            caret = host.text_caret()
+            host.show_text_caret(Caret(value.anchor, value.focus, caret.pos))
+            return
+        self._selection = value
+
+    @property
+    def pos(self) -> DocPos:
+        """Where the caret is; the canvas's while one is bound."""
+        host = self._host
+        if host is not None:
+            return host.text_caret().pos
+        return self._pos
+
+    @pos.setter
+    def pos(self, value: DocPos) -> None:
+        host = self._host
+        if host is not None:
+            caret = host.text_caret()
+            host.show_text_caret(Caret(caret.anchor, caret.focus, value))
+            return
+        self._pos = value
+
     def set_selection(self, anchor: DocPos, focus: DocPos | None = None) -> None:
         """Select from ``anchor`` to ``focus`` (a caret at ``anchor`` when omitted)."""
         focus = anchor if focus is None else focus
-        self.selection = Selection(anchor, focus)
-        self.pos = focus
-        self.clamp_selection()
+        caret = Caret(self._clamp(anchor), self._clamp(focus), self._clamp(focus))
+        host = self._host
+        if host is not None:
+            host.show_text_caret(caret)
+            return
+        self._selection = Selection(caret.anchor, caret.focus)
+        self._pos = caret.pos
 
     def clamp_selection(self) -> None:
         """Move a caret that points past the end of, or at a vanished, paragraph."""
-        self.selection = Selection(
-            self._clamp(self.selection.anchor), self._clamp(self.selection.focus)
-        )
-        self.pos = self._clamp(self.pos)
+        caret = self.text_caret()
+        clamped = Caret(self._clamp(caret.anchor), self._clamp(caret.focus), self._clamp(caret.pos))
+        if clamped == caret:
+            return
+        host = self._host
+        if host is not None:
+            host.show_text_caret(clamped)
+            return
+        self._selection = Selection(clamped.anchor, clamped.focus)
+        self._pos = clamped.pos
 
     def _clamp(self, pos: DocPos) -> DocPos:
         if not isinstance(self.model, Document):
@@ -195,7 +282,10 @@ class QuireSession(DocumentSession):
     # -- TextEditHost --------------------------------------------------------------
 
     def text_caret(self) -> Caret:
-        return Caret(self.selection.anchor, self.selection.focus, self.pos)
+        host = self._host
+        if host is not None:
+            return host.text_caret()  # type: ignore[no-any-return]
+        return Caret(self._selection.anchor, self._selection.focus, self._pos)
 
     def snapshot_doc(self) -> dict[str, Any]:
         return snapshot_document(self.document, SNAPSHOT_PARTS)
@@ -207,8 +297,8 @@ class QuireSession(DocumentSession):
         dirty_para_ids: set[int] | None = None,
         structural: bool = True,
     ) -> None:
-        self.selection = Selection(caret.anchor, caret.focus)
-        self.pos = caret.pos
+        self._selection = Selection(caret.anchor, caret.focus)
+        self._pos = caret.pos
         self.clamp_selection()
         self.layout.invalidate()
         detail: dict[str, Any] = {"structural": structural}
@@ -234,13 +324,21 @@ class QuireSession(DocumentSession):
         parts (such as ``"numbering"``) the edit may also change. Move the caret
         to where the edit leaves it before the block ends.
         """
-        self.recorder.begin(label, parts, in_place=in_place)
+        host = self._host
+        recorder = host.controller.edit_recorder if host is not None else self.recorder
+        if recorder is None:
+            recorder = self.recorder
+        recorder.begin(label, parts, in_place=in_place)
         try:
             yield self.document
         finally:
-            self.recorder.end()
+            recorder.end()
+        detail: dict[str, Any] = {"label": label}
+        if host is not None:
+            host.refresh_layout()
+            detail[SHOWN] = True
         self.layout.invalidate()
-        self.commit("blocks", detail={"label": label}, origin=origin)
+        self.commit("blocks", detail=detail, origin=origin)
 
     def run_undoable(
         self,
@@ -258,6 +356,16 @@ class QuireSession(DocumentSession):
         ``False`` or changed nothing.
         """
         history = self.history
+        host = self._host
+        if host is not None:
+            steps = history.stack.count(), history.stack.index()
+            result = host.run_undoable(mutate, label)
+            changed = not history.is_recording or (
+                (history.stack.count(), history.stack.index()) != steps
+            )
+            if result is not False and changed:
+                self._changed(scope, {**(detail or {}), SHOWN: True}, origin)
+            return result
         if not history.is_recording:
             result = mutate()
             if result is not False:
@@ -284,8 +392,8 @@ class QuireSession(DocumentSession):
 
     def _restore(self, state: dict[str, Any], caret: Caret, scope: str) -> None:
         restore_document(self.document, state)
-        self.selection = Selection(caret.anchor, caret.focus)
-        self.pos = caret.pos
+        self._selection = Selection(caret.anchor, caret.focus)
+        self._pos = caret.pos
         self.clamp_selection()
         self._changed(scope, None, self.history.current_origin or ORIGIN_UI)
 

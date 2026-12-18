@@ -1726,6 +1726,40 @@ class QuireWindow(BaseOfficeWindow):
         canvas = getattr(view, "canvas_view", None)
         return getattr(canvas, "history", None)
 
+    def ensure_session(self) -> Any | None:
+        """The document session, with the canvas bound to it.
+
+        A Quire command then sees the caret the person has placed, its edits are
+        recorded by the canvas like the person's own, and the page relays out.
+        """
+        session = super().ensure_session()
+        canvas = getattr(getattr(self, "writer_view", None), "canvas_view", None)
+        bind = getattr(session, "bind_view", None)
+        if (
+            bind is not None
+            and canvas is not None
+            and getattr(session, "view_host", None) is not canvas
+        ):
+            bind(canvas)
+        return session
+
+    def _on_session_change(self, event: Any) -> None:
+        detail = getattr(event, "detail", None) or {}
+        if detail.get("shown") and getattr(event, "origin", "ui") != "ui":
+            # The canvas already relaid out while recording the edit.
+            self._sync_toolbar_states()
+            self._show_agent_activity()
+            return
+        super()._on_session_change(event)
+
+    def refresh_after_external_change(self) -> None:
+        """Relayout and clamp the caret after an agent or script edited the document."""
+        canvas = getattr(getattr(self, "writer_view", None), "canvas_view", None)
+        if canvas is None:
+            return
+        canvas.sync_after_external_edit()
+        self._sync_toolbar_states()
+
     def new_web_page(self) -> None:
         """New Document pane > Blank Web page: a new document in Web Layout view."""
         if self.new_file():

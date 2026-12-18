@@ -40,8 +40,11 @@ from atboffice.modules.writer.layout.pagination import (
 from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
+    info,
+    plen,
     reindex,
 )
+from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     RunProperties,
@@ -298,6 +301,46 @@ class WriterCanvasView(
     def text_caret(self) -> Caret:
         ctl = self.controller
         return Caret(ctl.selection.anchor, ctl.selection.focus, ctl.pos)
+
+    def show_text_caret(self, caret: Caret) -> None:
+        """Move the caret and selection without an edit (a session or agent set them)."""
+        ctl = self.controller
+        ctl.pos = caret.pos
+        ctl.selection = Selection(caret.anchor, caret.focus)
+        self._clamp_selection()
+        ctl.preferred_x = None
+        ctl.caret_changed.emit()
+        ctl.selection_changed.emit()
+        self.viewport().update()
+
+    def _clamp_selection(self) -> None:
+        """Pull both selection ends and the caret back inside the document."""
+        ctl = self.controller
+
+        def clamp(pos: DocPos) -> DocPos:
+            inf = info(self.doc, pos.para_id)
+            para = inf.get("p") if inf else None
+            if para is None:
+                return ctl.pos
+            return DocPos(para.id, max(0, min(pos.offset, plen(para))))
+
+        ctl._ensure_valid_pos()
+        sel = ctl.selection
+        ctl.selection = Selection(clamp(sel.anchor), clamp(sel.focus))
+
+    def sync_after_external_edit(self) -> None:
+        """Show a change something other than this canvas made to the document.
+
+        An agent's command may have removed the paragraph the caret was in or
+        shortened it; the caret and both selection ends are pulled back inside
+        the document before the relayout, so painting never meets a stale one.
+        """
+        if not self.doc.main.blocks:
+            self.doc.main.blocks.append(Paragraph())
+        reindex(self.doc)
+        self.controller.doc = self.doc
+        self._clamp_selection()
+        self.refresh_layout()
 
     def apply_text_caret(
         self,
