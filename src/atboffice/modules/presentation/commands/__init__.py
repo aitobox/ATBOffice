@@ -6,3 +6,28 @@
 Nothing in this package imports ``PySide6.QtWidgets``, ``atboffice.ui`` or a
 Lectern view, so a deck can be edited headless through the command bus.
 """
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from atboffice.control.commands import CommandSpec
+
+
+def lectern_commands() -> list[CommandSpec]:
+    """Every ``lectern.*`` command, for the process-wide command registry."""
+    from atboffice.modules.presentation.commands import (
+        effects,
+        notes_comments,
+        shapes,
+        slides,
+        tables,
+        text,
+        visuals,
+    )
+
+    specs: list[CommandSpec] = []
+    for group in (slides, shapes, text, tables, visuals, effects, notes_comments):
+        specs.extend(group.commands())
+    return specs

@@ -647,6 +647,7 @@ _bus: CommandBus | None = None
 COMMAND_PROVIDERS: tuple[str, ...] = (
     "atboffice.modules.spreadsheet.commands:ledger_commands",
     "atboffice.modules.writer.commands:quire_commands",
+    "atboffice.modules.presentation.commands:lectern_commands",
 )
 
 

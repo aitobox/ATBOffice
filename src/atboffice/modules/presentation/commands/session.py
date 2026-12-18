@@ -158,8 +158,10 @@ class LecternSession(DocumentSession):
     def edit(self, *, kind: str | None = None, label: str | None = None) -> Iterator[Presentation]:
         """Change the deck inside the block; it becomes one undo step when the block ends.
 
-        A block that raises records nothing: the deck is put back as it was
-        before the block, so a failed command leaves no half-made change.
+        A block that raises records nothing: when it changed the deck, the deck
+        is put back as it was before the block, so a failed command leaves no
+        half-made change. A block that raises before changing anything leaves
+        the deck object alone.
         """
         recorder = self.recorder
         pres = self.presentation
@@ -168,8 +170,10 @@ class LecternSession(DocumentSession):
         try:
             yield pres
         except BaseException:
-            if recorder.baseline is not None and not recorder.restoring:
-                recorder.restore(recorder.baseline)
+            baseline = recorder.baseline
+            if baseline is not None and not recorder.restoring:
+                if snapshot_presentation(pres) != baseline:
+                    recorder.restore(baseline)
             raise
         for slide in pres.slides:
             ensure_unique_shape_ids(slide.shapes)
