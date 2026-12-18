@@ -1264,12 +1264,15 @@ class QuireWindow(BaseOfficeWindow):
 
         The dialogs return parameters and the window sends them through the
         command bus, the same path an agent's edit takes. A refused command
-        shows its reason in the status bar.
+        shows its reason in the status bar. Returns the ``CommandResult``, or
+        ``None`` when the window has no document session (it is closing).
         """
         from atboffice.control.commands import get_command_bus
         from atboffice.control.session import ORIGIN_UI
 
         session = self.ensure_session()
+        if session is None:
+            return None
         result = get_command_bus().execute(
             session.session_id, name, dict(params or {}), origin=ORIGIN_UI
         )
@@ -1285,8 +1288,9 @@ class QuireWindow(BaseOfficeWindow):
         wanted = dlg.get_bookmarks()
         existing = doc_actions.document_bookmarks(canvas.doc)
 
-        if wanted != existing:
-            with self.ensure_session().history.macro(safe_tr("书签")):
+        session = self.ensure_session()
+        if wanted != existing and session is not None:
+            with session.history.macro(safe_tr("书签")):
                 for name in existing:
                     if name not in wanted:
                         self.run_command("quire.insert.delete_bookmark", {"name": name})
