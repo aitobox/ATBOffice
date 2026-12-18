@@ -63,6 +63,7 @@ class LecternWindow(BaseOfficeWindow):
 
         # 2. Embed PresentationView
         self.presentation_view = PresentationView(parent=self)
+        self.presentation_view.workspace.command_runner = self.run_command
         self.setCentralWidget(self.presentation_view)
         self._init_history()
         self.thumbnail_list = self.presentation_view.workspace.thumbnail_list
@@ -1604,7 +1605,17 @@ class LecternWindow(BaseOfficeWindow):
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         new_data = dlg.get_chart_data()
-        chart_shape.chart = new_data.to_dict()
+        slide_index = self._slide_index_holding(chart_shape)
+        if slide_index is not None:
+            result = self.run_command(
+                "lectern.chart.update_data",
+                {"slide": slide_index, "shape_id": chart_shape.id, "chart": new_data.to_dict()},
+                refresh=False,
+            )
+            if result is None or not result.ok:
+                return False
+        else:
+            chart_shape.chart = new_data.to_dict()
         ws = self.presentation_view.workspace
         item = ws.scene.get_shape_item(chart_shape.id) if ws and ws.scene else None
         if item is not None:
@@ -4037,6 +4048,47 @@ class LecternWindow(BaseOfficeWindow):
         selection.shape_ids = [
             str(item.model.id) for item in items if getattr(item, "model", None) is not None
         ]
+
+    def run_command(
+        self, name: str, params: dict[str, Any] | None = None, *, refresh: bool = True
+    ) -> Any:
+        """Run a ``lectern.*`` command on this window's deck, as the person's edit (#711).
+
+        Dialogs and panes hand over parameters and the window sends them through
+        the command bus, the path an agent's edit takes: one undo step in this
+        window's history, then the panes are redrawn from the deck (a caller
+        that redraws just what changed passes ``refresh=False``). A refused
+        command shows its reason in the status bar. Returns the
+        ``CommandResult``, or ``None`` when the window has no session.
+        """
+        from atboffice.control.commands import get_command_bus
+        from atboffice.control.session import ORIGIN_UI
+
+        session = self.ensure_session()
+        if session is None:
+            return None
+        result = get_command_bus().execute(
+            session.session_id, name, dict(params or {}), origin=ORIGIN_UI
+        )
+        if result.ok:
+            if refresh:
+                self.refresh_after_external_change()
+            self.set_modified(True)
+        elif result.error is not None:
+            self.show_status_message(result.error.message)
+        return result
+
+    def _slide_index_holding(self, shape: Any) -> int | None:
+        """The index of the slide whose shapes (group members included) hold ``shape``."""
+        from atboffice.modules.presentation.models.shape import iter_shapes
+
+        ws = getattr(self.presentation_view, "workspace", None)
+        if ws is not None and getattr(ws, "view_mode", "normal") == "master":
+            return None
+        for index, slide in enumerate(self.presentation.slides):
+            if any(sh is shape for sh in iter_shapes(slide.shapes)):
+                return index
+        return None
 
     def refresh_after_external_change(self) -> None:
         """Redraw every pane after an agent or script changed the deck."""

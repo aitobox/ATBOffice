@@ -113,10 +113,16 @@ def insert_chart(session: DocumentSession, params: InsertChartParams) -> dict[st
 
 @dataclass
 class UpdateChartParams:
-    """Replace a chart's ``categories`` and/or ``series``, ``title`` or ``kind``."""
+    """Replace a chart's ``categories`` and/or ``series``, ``title`` or ``kind``.
+
+    ``chart`` replaces the whole chart with a saved chart dictionary (what the
+    Datasheet returns, colours and options included) before the other fields
+    are applied.
+    """
 
     slide: int
     shape_id: str
+    chart: dict[str, Any] | None = None
     categories: list[str] | None = None
     series: list[dict[str, Any]] | None = None
     title: str | None = None
@@ -130,8 +136,15 @@ def update_chart(session: DocumentSession, params: UpdateChartParams) -> dict[st
         raise invalid(f"shape {shape.id!r} is not a chart", type=shape.type)
     if params.kind is not None and params.kind not in CHART_KINDS:
         raise invalid(f"unknown chart kind {params.kind!r}", kinds=list(CHART_KINDS))
-    source = shape.chart.to_dict() if isinstance(shape.chart, ChartData) else shape.chart
-    chart = ChartData.from_dict(copy.deepcopy(source))
+    source = params.chart if params.chart is not None else shape.chart
+    if isinstance(source, ChartData):
+        source = source.to_dict()
+    if not isinstance(source, dict):
+        raise invalid("chart must be a chart dictionary")
+    try:
+        chart = ChartData.from_dict(copy.deepcopy(source))
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        raise invalid(f"chart could not be read: {exc}") from exc
     _apply_data(chart, params.categories, params.series, params.title)
     if params.kind is not None:
         chart.kind = params.kind
