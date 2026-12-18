@@ -50,7 +50,7 @@ def test_every_layer_rule_package_is_unique() -> None:
 def test_opted_out_rules_are_recorded_for_their_epic() -> None:
     """The opted-out rules stay listed so a later epic can switch them on."""
     opted_out = {rule.package for rule in OPTED_OUT_RULES}
-    assert "atboffice.modules.presentation.commands" in opted_out
+    assert "atboffice.modules.spreadsheet.models" in opted_out
 
 
 def test_ledger_commands_and_io_are_enforced() -> None:
@@ -65,6 +65,13 @@ def test_quire_models_io_and_commands_are_enforced() -> None:
     enabled = {rule.package for rule in ENABLED_RULES}
     quire = "atboffice.modules.writer"
     assert {f"{quire}.models", f"{quire}.io", f"{quire}.commands"} <= enabled
+
+
+def test_lectern_models_io_and_commands_are_enforced() -> None:
+    """Epic #705 switched Lectern's models, file io and commands on (#713)."""
+    enabled = {rule.package for rule in ENABLED_RULES}
+    lectern = "atboffice.modules.presentation"
+    assert {f"{lectern}.models", f"{lectern}.io", f"{lectern}.commands"} <= enabled
 
 
 # -- the checker itself ------------------------------------------------------
