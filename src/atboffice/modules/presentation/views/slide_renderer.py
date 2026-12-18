@@ -233,3 +233,34 @@ def render_slide_high_fidelity(
         scene.deleteLater()
 
     return img
+
+
+def slide_png(presentation: Presentation, index: int, width: int = 960) -> tuple[bytes, int, int]:
+    """One slide as PNG bytes, ``width`` pixels wide; returns ``(png, width, height)``.
+
+    The slide is drawn from a copy, so drawing it (which resolves inherited
+    placeholder styles) never changes the deck. Needs a running
+    ``QApplication``; raises :class:`RuntimeError` without one.
+    """
+    import copy
+
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtWidgets import QApplication
+
+    if QApplication.instance() is None:
+        raise RuntimeError("drawing a slide needs a running QApplication")
+    pres_w = max(100.0, float(getattr(presentation, "w", 960.0) or 960.0))
+    pres_h = max(100.0, float(getattr(presentation, "h", 540.0) or 540.0))
+    out_w = max(16, min(4096, int(width)))
+    out_h = max(1, round(out_w * pres_h / pres_w))
+    slide = copy.deepcopy(presentation.slides[index])
+    image = render_slide_high_fidelity(slide, presentation, out_w, out_h)
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    try:
+        if not image.save(buffer, "PNG"):
+            raise RuntimeError("the slide could not be encoded as PNG")
+    finally:
+        buffer.close()
+    return bytes(data.data()), out_w, out_h

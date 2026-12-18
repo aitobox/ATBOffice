@@ -13,6 +13,7 @@ Provides:
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from typing import Any
 
 import shiboken6
@@ -1398,6 +1399,9 @@ class LecternWorkspace(QWidget):
     #: of edit ("canvas", "notes", "outline", "move_slide", "handout_master", "notes_master").
     content_edited = Signal(str)
     view_mode_changed = Signal(str)
+    #: Sends a ``lectern.*`` command for the hosting window (issue 711); set by the
+    #: window so pane edits take the same path as an agent's edit.
+    command_runner: Callable[[str, dict[str, Any]], Any] | None = None
 
     def __init__(
         self,
@@ -1644,6 +1648,17 @@ class LecternWorkspace(QWidget):
             self.notes_master_view.load_presentation(presentation)
         if hasattr(self, "degraded_banner"):
             self.degraded_banner.set_warnings(getattr(presentation, "load_warnings", []))
+
+    def refresh_from_model(self, slide_index: int | None = None) -> None:
+        """Redraw every pane from the deck after it changed outside the view (issue 707).
+
+        The deck object stays the same, so the window's history is not reset;
+        the current slide is kept, or moved to ``slide_index`` when given.
+        """
+        index = self.current_slide_index if slide_index is None else slide_index
+        self.load_presentation(self.presentation)
+        if self.presentation.slides:
+            self.set_current_slide_index(index)
 
     def set_current_slide_index(self, index: int) -> None:
         """Switch active slide shown in canvas and notes."""
@@ -1956,6 +1971,12 @@ class LecternWorkspace(QWidget):
     def apply_layout(self, layout_key: str) -> None:
         """Apply layout to the currently active slide."""
         if not self.presentation.slides:
+            return
+        if self.command_runner is not None and self.view_mode != "master":
+            self.command_runner(
+                "lectern.slide.set_layout",
+                {"layout": layout_key, "slides": [self.current_slide_index]},
+            )
             return
         cur = self.current_slide
         self.presentation.apply_layout(cur, layout_key)

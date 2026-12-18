@@ -409,6 +409,8 @@ def test_adapter_without_an_id_is_refused() -> None:
 def test_unregister_removes_an_adapter(registry: FormatRegistry) -> None:
     """Removing an adapter takes its extensions with it."""
     assert registry.unregister("atboffice.presentation") is True
+    # Lectern's own PPTX adapter (#706) still claims the extension until it goes too.
+    assert registry.unregister("atboffice.presentation.pptx") is True
     assert registry.detect_kind(Path("deck.pptx")) is None
     assert registry.unregister("atboffice.presentation") is False
 

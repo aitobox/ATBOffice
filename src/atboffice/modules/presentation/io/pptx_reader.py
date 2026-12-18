@@ -74,6 +74,7 @@ from atboffice.modules.presentation.models.presentation import (
 from atboffice.modules.presentation.models.shape import (
     Fill,
     Shape,
+    ensure_unique_shape_ids,
 )
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
@@ -219,6 +220,7 @@ class PptxReader(
                                 layout="blank",
                                 design_id=fallback_design.id,
                             )
+                        ensure_unique_shape_ids(slide.shapes)
                         for sh in slide.shapes:
                             if sh.alt_content is not None:
                                 sh.alt_content.fingerprint = mce.shape_fingerprint(sh)

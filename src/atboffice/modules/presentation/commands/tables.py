@@ -1,0 +1,301 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""``lectern.table.*``: insert tables, fill cells, add and remove rows and columns (#709).
+
+A table is a shape (``lectern.read.get_slide`` lists it with its id). Rows
+and columns are counted from 0.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from atboffice.control.commands import CommandSpec
+from atboffice.control.session import DocumentSession
+from atboffice.modules.presentation.commands._common import (
+    invalid,
+    lectern,
+    new_shape_id,
+    shape_of,
+    shape_summary,
+    slide_of,
+    spec_factory,
+)
+from atboffice.modules.presentation.commands.session import SCOPE_SHAPES
+from atboffice.modules.presentation.models.shape import Shape
+from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.tools import table_ops
+
+MAX_ROWS = 75  # PowerPoint's Insert Table limits
+MAX_COLS = 75
+#: Table-wide options (PowerPoint's Table Style Options).
+TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
+_GUID = re.compile(r"^\{[0-9A-Fa-f-]{36}\}$")
+
+
+def table_of(slide: Any, shape_id: str) -> Shape:
+    shape = shape_of(slide, shape_id)
+    if shape.type != "table" or not isinstance(shape.tbl, dict):
+        raise invalid(f"shape {shape_id!r} is not a table", shape_id=shape_id, type=shape.type)
+    table_ops.normalize(shape.tbl)
+    return shape
+
+
+def set_cell_text(tbl: dict[str, Any], row: int, col: int, text: str) -> None:
+    """Replace the text of a cell, keeping its first run's formatting."""
+    cell = table_ops.cell(tbl, row, col)
+    body = table_ops.ensure_tx(cell)
+    first = next((r for p in body.paragraphs for r in p.runs), None)
+    new = TextBody.from_plain_text(str(text), anchor=body.anchor)
+    new.insets = body.insets
+    if first is not None:
+        for para in new.paragraphs:
+            for run in para.runs:
+                for key in ("font", "size", "color", "bold", "italic", "underline"):
+                    setattr(run, key, getattr(first, key))
+    cell["tx"] = new
+    cell["text"] = new.plain_text
+
+
+@dataclass
+class InsertTableParams:
+    """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text)."""
+
+    slide: int
+    rows: int = 2
+    cols: int = 2
+    data: list[list[str]] = field(default_factory=list)
+    x: float | None = None
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+
+
+def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[str, Any]:
+    s = lectern(session)
+    rows = max(params.rows, len(params.data))
+    cols = max([params.cols, *(len(r) for r in params.data)])
+    if not (1 <= rows <= MAX_ROWS and 1 <= cols <= MAX_COLS):
+        raise invalid(
+            f"a table has 1..{MAX_ROWS} rows and 1..{MAX_COLS} columns, not {rows} x {cols}",
+            rows=rows,
+            cols=cols,
+        )
+    pres = s.presentation
+    slide = slide_of(pres, params.slide)
+    w = params.w if params.w is not None else pres.w * 0.8
+    h = params.h if params.h is not None else min(pres.h * 0.7, 30.0 * rows)
+    with s.edit(kind="canvas"):
+        tbl = table_ops.new_table(rows, cols, w, h)
+        for r, values in enumerate(params.data):
+            for c, value in enumerate(values):
+                set_cell_text(tbl, r, c, value)
+        shape = Shape(
+            id=new_shape_id(slide, "tbl"),
+            type="table",
+            name=f"Table {len(slide.shapes) + 1}",
+            x=params.x if params.x is not None else (pres.w - w) / 2.0,
+            y=params.y if params.y is not None else (pres.h - h) / 2.0,
+            w=w,
+            h=h,
+            tbl=tbl,
+        )
+        slide.shapes.append(shape)
+    s.selection.slide_index = params.slide
+    s.selection.shape_ids = [shape.id]
+    return {**shape_summary(shape), "rows": rows, "cols": cols}
+
+
+@dataclass
+class SetCellsParams:
+    """Write ``values`` (rows of text) into a table from (``row``, ``col``) on."""
+
+    slide: int
+    shape_id: str
+    values: list[list[str]]
+    row: int = 0
+    col: int = 0
+
+
+def set_cells(session: DocumentSession, params: SetCellsParams) -> dict[str, Any]:
+    s = lectern(session)
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    n_rows, n_cols = table_ops.dims(tbl)
+    last_row = params.row + len(params.values) - 1
+    last_col = params.col + max((len(v) for v in params.values), default=1) - 1
+    if params.row < 0 or params.col < 0 or last_row >= n_rows or last_col >= n_cols:
+        raise invalid(
+            f"the values do not fit in the table ({n_rows} x {n_cols})", rows=n_rows, cols=n_cols
+        )
+    written = 0
+    with s.edit(kind="canvas"):
+        for r, values in enumerate(params.values):
+            for c, value in enumerate(values):
+                set_cell_text(tbl, params.row + r, params.col + c, value)
+                written += 1
+    return {"shape_id": shape.id, "cells": written}
+
+
+@dataclass
+class TableLinesParams:
+    """Insert ``count`` rows or columns before ``index``, or delete ``count`` from ``index``.
+
+    For an insert, ``index`` equal to the number of rows (or columns) appends.
+    """
+
+    slide: int
+    shape_id: str
+    index: int
+    count: int = 1
+
+
+def _grow_height(shape: Shape) -> None:
+    assert shape.tbl is not None
+    shape.h = max(shape.h, table_ops.table_height(shape.tbl))
+
+
+def _lines(kind: str, insert: bool):  # type: ignore[no-untyped-def]
+    def run(session: DocumentSession, params: TableLinesParams) -> dict[str, Any]:
+        s = lectern(session)
+        shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+        tbl = shape.tbl
+        assert tbl is not None
+        n_rows, n_cols = table_ops.dims(tbl)
+        total = n_rows if kind == "rows" else n_cols
+        last = total if insert else total - 1
+        if params.count < 1 or not 0 <= params.index <= last:
+            raise invalid(
+                f"the table has {total} {kind}; index {params.index} is out of range",
+                **{kind: total},
+            )
+        if not insert and params.index + params.count > total:
+            raise invalid(f"cannot delete {params.count} {kind} from {params.index}")
+        if not insert and params.count >= total:
+            raise invalid(f"a table keeps at least one of its {kind}")
+        with s.edit(kind="canvas"):
+            if insert:
+                for _ in range(params.count):
+                    if kind == "rows":
+                        table_ops.insert_row(tbl, params.index)
+                    else:
+                        table_ops.insert_col(tbl, params.index)
+                if kind == "rows":
+                    _grow_height(shape)
+                else:
+                    shape.w = sum(float(c) for c in tbl["cols"])
+            else:
+                end = params.index + params.count - 1
+                if kind == "rows":
+                    table_ops.delete_rows(tbl, params.index, end)
+                    shape.h = table_ops.table_height(tbl)
+                else:
+                    table_ops.delete_cols(tbl, params.index, end)
+                    shape.w = sum(float(c) for c in tbl["cols"])
+        rows, cols = table_ops.dims(tbl)
+        return {"shape_id": shape.id, "rows": rows, "cols": cols}
+
+    return run
+
+
+@dataclass
+class SetTableStyleParams:
+    """Apply table style ``style_id`` (a ``{GUID}``; empty clears it) and style options.
+
+    ``options`` sets any of firstRow, lastRow, firstCol, lastCol, bandRow, bandCol.
+    """
+
+    slide: int
+    shape_id: str
+    style_id: str | None = None
+    options: dict[str, bool] = field(default_factory=dict)
+
+
+def set_style(session: DocumentSession, params: SetTableStyleParams) -> dict[str, Any]:
+    s = lectern(session)
+    if params.style_id and not _GUID.match(params.style_id):
+        raise invalid(
+            "style_id is a table style GUID such as {5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"
+        )
+    unknown = sorted(set(params.options) - set(TABLE_FLAGS))
+    if unknown:
+        raise invalid(f"unknown table option(s) {', '.join(unknown)}", allowed=list(TABLE_FLAGS))
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    with s.edit(kind="canvas"):
+        if params.style_id is not None:
+            if params.style_id:
+                tbl["style_id"] = params.style_id
+            else:
+                tbl.pop("style_id", None)
+        if params.options:
+            current = {f: bool(tbl.get(f)) for f in TABLE_FLAGS}
+            if not any(f in tbl for f in TABLE_FLAGS):
+                current.update(firstRow=True, bandRow=True)  # what a new table shows
+            current.update({k: bool(v) for k, v in params.options.items()})
+            tbl.update(current)
+    return {
+        "shape_id": shape.id,
+        "style_id": tbl.get("style_id", ""),
+        "options": {f: bool(tbl.get(f)) for f in TABLE_FLAGS if f in tbl},
+    }
+
+
+def commands() -> list[CommandSpec]:
+    spec = spec_factory(SCOPE_SHAPES)
+    return [
+        spec(
+            "lectern.table.insert",
+            "插入表格",
+            insert_table,
+            InsertTableParams,
+            "Insert a table, optionally filled with text.",
+        ),
+        spec(
+            "lectern.table.set_cell",
+            "编辑表格",
+            set_cells,
+            SetCellsParams,
+            "Replace the text of a block of cells.",
+        ),
+        spec(
+            "lectern.table.add_row",
+            "插入行",
+            _lines("rows", True),
+            TableLinesParams,
+            "Insert rows before a row (or at the end).",
+        ),
+        spec(
+            "lectern.table.add_col",
+            "插入列",
+            _lines("cols", True),
+            TableLinesParams,
+            "Insert columns before a column (or at the end).",
+        ),
+        spec(
+            "lectern.table.delete_row",
+            "删除行",
+            _lines("rows", False),
+            TableLinesParams,
+            "Delete rows.",
+        ),
+        spec(
+            "lectern.table.delete_col",
+            "删除列",
+            _lines("cols", False),
+            TableLinesParams,
+            "Delete columns.",
+        ),
+        spec(
+            "lectern.table.set_style",
+            "表格样式",
+            set_style,
+            SetTableStyleParams,
+            "Apply a table style and its options (header row, banded rows, ...).",
+        ),
+    ]

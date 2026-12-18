@@ -57,9 +57,16 @@ from atboffice.modules.presentation.models.placeholder_resolver import (
     apply_cascading_placeholder_styles,
     resolve_unoverridden_placeholders,
 )
-from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+from atboffice.modules.presentation.models.shape import (
+    Fill,
+    Line,
+    Shape,
+    ensure_unique_shape_ids,
+    iter_shapes,
+)
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.tools import arrange
 from atboffice.modules.presentation.tools.pictures import picture_shape_from_bytes
 from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
 from atboffice.modules.presentation.views.comment_overlay import (
@@ -264,8 +271,12 @@ class SlideScene(QGraphicsScene):
                     d_item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, False)
                     self.addItem(d_item)
 
+            # Slide shapes keep their own ids (made unique in the model, #708);
+            # only the inherited placeholder copies drawn here are renamed.
+            ensure_unique_shape_ids(slide.shapes)
+            seen_ids: set[str] = {sh.id for sh in iter_shapes(slide.shapes)}
+
             # 1. Unoverridden layout and master placeholders
-            seen_ids: set[str] = set()
             if self.presentation and design:
                 unoverridden = resolve_unoverridden_placeholders(slide, self.presentation)
                 for u_idx, u_sh in enumerate(unoverridden):
@@ -283,9 +294,6 @@ class SlideScene(QGraphicsScene):
             for idx, sh in enumerate(slide.shapes):
                 if sh.placeholder and design:
                     apply_cascading_placeholder_styles(sh, design)
-                if not sh.id or sh.id in seen_ids:
-                    sh.id = f"{sh.id or 'shape'}_{idx}_{uuid.uuid4().hex[:6]}"
-                seen_ids.add(sh.id)
 
                 if sh.is_chart:
                     from atboffice.modules.presentation.views.chart_item import ChartGraphicsItem
@@ -907,53 +915,22 @@ class SlideScene(QGraphicsScene):
     # Z-Order Operations
     # ------------------------------------------------------------------
     def bring_to_front(self) -> None:
-        selected = self.selected_shape_items()
-        if not selected:
-            return
-        for item in selected:
-            if item.model in self.slide.shapes:
-                self.slide.shapes.remove(item.model)
-                self.slide.shapes.append(item.model)
-        self._sync_z_values()
+        self._reorder_selected("front")
 
     def send_to_back(self) -> None:
-        selected = self.selected_shape_items()
-        if not selected:
-            return
-        for item in reversed(selected):
-            if item.model in self.slide.shapes:
-                self.slide.shapes.remove(item.model)
-                self.slide.shapes.insert(0, item.model)
-        self._sync_z_values()
+        self._reorder_selected("back")
 
     def bring_forward(self) -> None:
-        selected = self.selected_shape_items()
-        if not selected:
-            return
-        for item in reversed(selected):
-            sh = item.model
-            if sh in self.slide.shapes:
-                idx = self.slide.shapes.index(sh)
-                if idx < len(self.slide.shapes) - 1:
-                    self.slide.shapes[idx], self.slide.shapes[idx + 1] = (
-                        self.slide.shapes[idx + 1],
-                        self.slide.shapes[idx],
-                    )
-        self._sync_z_values()
+        self._reorder_selected("forward")
 
     def send_backward(self) -> None:
+        self._reorder_selected("backward")
+
+    def _reorder_selected(self, where: str) -> None:
         selected = self.selected_shape_items()
         if not selected:
             return
-        for item in selected:
-            sh = item.model
-            if sh in self.slide.shapes:
-                idx = self.slide.shapes.index(sh)
-                if idx > 0:
-                    self.slide.shapes[idx], self.slide.shapes[idx - 1] = (
-                        self.slide.shapes[idx - 1],
-                        self.slide.shapes[idx],
-                    )
+        arrange.reorder(self.slide, [item.model for item in selected], where)
         self._sync_z_values()
 
     def _sync_z_values(self) -> None:
@@ -1056,38 +1033,13 @@ class SlideScene(QGraphicsScene):
         The group takes the stacking position of its topmost member, its members keep
         their order, and its box is the union of the members' unrotated boxes.
         """
-        on_slide = {id(sh): i for i, sh in enumerate(self.slide.shapes)}
-        members = sorted(
-            (
-                it.model
-                for it in self.selected_shape_items()
-                if id(it.model) in on_slide and it.model.placeholder is None
-            ),
-            key=lambda sh: on_slide[id(sh)],
+        group_shape = arrange.group_shapes(
+            self.slide,
+            [it.model for it in self.selected_shape_items()],
+            f"grp_{uuid.uuid4().hex[:8]}",
         )
-        if len(members) < 2:
+        if group_shape is None:
             return None
-
-        union_rect = QRectF(members[0].x, members[0].y, members[0].w, members[0].h)
-        for sh in members[1:]:
-            union_rect = union_rect.united(QRectF(sh.x, sh.y, sh.w, sh.h))
-
-        group_shape = Shape(
-            id=f"grp_{uuid.uuid4().hex[:8]}",
-            type="group",
-            name=f"Group {len(self.slide.shapes) + 1}",
-            x=round(union_rect.x(), 2),
-            y=round(union_rect.y(), 2),
-            w=round(union_rect.width(), 2),
-            h=round(union_rect.height(), 2),
-            kids=members,
-        )
-
-        top_index = on_slide[id(members[-1])]
-        member_ids = {id(sh) for sh in members}
-        insert_at = top_index - (len(members) - 1)
-        self.slide.shapes[:] = [sh for sh in self.slide.shapes if id(sh) not in member_ids]
-        self.slide.shapes.insert(insert_at, group_shape)
 
         self.load_slide(self.slide)
         new_item = self.get_shape_item(group_shape.id)
@@ -1117,32 +1069,7 @@ class SlideScene(QGraphicsScene):
 
         for it in selected:
             if it.model.type == "group" and it.model.kids:
-                grp = it.model
-                gx = grp.x + grp.w / 2.0
-                gy = grp.y + grp.h / 2.0
-                rad = math.radians(grp.rot)
-                cos_a, sin_a = math.cos(rad), math.sin(rad)
-                self.slide.remove_shape(grp.id)
-                for kid in grp.kids:
-                    kid.sa = None
-                    kx = kid.x + kid.w / 2.0 - gx
-                    ky = kid.y + kid.h / 2.0 - gy
-                    if grp.flip_h:
-                        kx = -kx
-                        kid.flip_h = not kid.flip_h
-                    if grp.flip_v:
-                        ky = -ky
-                        kid.flip_v = not kid.flip_v
-                    rx = kx * cos_a - ky * sin_a
-                    ry = kx * sin_a + ky * cos_a
-                    ncx = gx + rx
-                    ncy = gy + ry
-                    dx = ncx - kid.w / 2.0 - kid.x
-                    dy = ncy - kid.h / 2.0 - kid.y
-                    kid.translate(dx, dy)
-                    kid.rot = (kid.rot + grp.rot) % 360.0
-                    self.slide.add_shape(kid)
-                    kids_ids.append(kid.id)
+                kids_ids.extend(kid.id for kid in arrange.ungroup_shape(self.slide, it.model))
 
         self.load_slide(self.slide)
         for kid_id in kids_ids:

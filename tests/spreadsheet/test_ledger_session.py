@@ -54,7 +54,7 @@ def test_the_session_manager_makes_ledger_sessions_for_spreadsheets() -> None:
     assert isinstance(session, LedgerSession)
     assert isinstance(session.model, WorkbookModel)
     assert isinstance(session.selection, SpreadsheetSelection)
-    assert session_class_for("presentation") is DocumentSession
+    assert session_class_for("drawing") is DocumentSession
     assert session_class_for("spreadsheet") is LedgerSession
 
 

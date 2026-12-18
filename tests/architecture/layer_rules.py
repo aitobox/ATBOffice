@@ -63,10 +63,10 @@ EDITOR_VIEWS = (
 #: Every layer rule the architecture gate knows about.
 #:
 #: ``atboffice.model`` and ``atboffice.control`` are enabled from the start
-#: (C0): they are created empty by C1/C2 and must never regress. The per-editor
-#: model/io/commands packages stay opted out until their editor epic migrates
-#: them (#705 Lectern); Ledger's commands and io are on (#694), and Quire's
-#: models, io and commands are on (#704).
+#: (C0): they are created empty by C1/C2 and must never regress. A per-editor
+#: model/io/commands package stays opted out until its editor epic migrates it:
+#: Ledger's commands and io are on (#694), Quire's models, io and commands are
+#: on (#704), and Lectern's models, io and commands are on (#713).
 LAYER_RULES: tuple[LayerRule, ...] = (
     LayerRule(
         layer="Model",
@@ -101,7 +101,11 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         layer="Model (presentation)",
         package="atboffice.modules.presentation.models",
         forbidden=QT_WIDGETS + UI_PACKAGE + ("atboffice.control",) + EDITOR_VIEWS,
-        enabled=False,
+    ),
+    LayerRule(
+        layer="Model (lectern io)",
+        package="atboffice.modules.presentation.io",
+        forbidden=QT_WIDGETS + UI_PACKAGE + ("atboffice.control",) + EDITOR_VIEWS,
     ),
     LayerRule(
         layer="Control (ledger commands)",
@@ -127,7 +131,6 @@ LAYER_RULES: tuple[LayerRule, ...] = (
         layer="Control (lectern commands)",
         package="atboffice.modules.presentation.commands",
         forbidden=QT_WIDGETS + UI_PACKAGE + EDITOR_VIEWS,
-        enabled=False,
     ),
 )
 
