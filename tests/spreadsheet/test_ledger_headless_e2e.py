@@ -13,7 +13,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-import openpyxl
 import pytest
 from PySide6.QtWidgets import QApplication
 
@@ -57,21 +56,71 @@ class Agent:
         assert self.bus.redo(self.session.session_id).ok
 
 
+_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+
+
+def _cell(ref: str, value: object) -> str:
+    if isinstance(value, str) and value.startswith("="):
+        return f'<c r="{ref}"><f>{value[1:]}</f></c>'
+    if isinstance(value, str):
+        return f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>'
+    return f'<c r="{ref}"><v>{value}</v></c>'
+
+
+def _sheet_xml(rows: list[list[object]]) -> str:
+    body = "".join(
+        f'<row r="{r}">' + "".join(_cell(f"{'ABC'[c]}{r}", v) for c, v in enumerate(row)) + "</row>"
+        for r, row in enumerate(rows, start=1)
+    )
+    return f'<worksheet xmlns="{_NS}"><sheetData>{body}</sheetData></worksheet>'
+
+
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
-    """An .xlsx written by another program, with a part Ledger does not model."""
-    book = openpyxl.Workbook()
-    data = book.active
-    data.title = "Data"
-    for row in (["Item", "Qty", "Price"], ["pear", 3, 2.0], ["apple", 5, 1.5], ["fig", 1, 4.0]):
-        data.append(row)
-    summary = book.create_sheet("Summary")
-    summary["A1"] = "Total qty"
-    summary["B1"] = "=SUM(Data!B2:B4)"
+    """A minimal .xlsx written by hand, with a part Ledger does not model."""
+    sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    parts = {
+        "[Content_Types].xml": (
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            f'<Override PartName="/xl/workbook.xml" ContentType="{sheet}.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" '
+            f'ContentType="{sheet}.worksheet+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet2.xml" '
+            f'ContentType="{sheet}.worksheet+xml"/>'
+            "</Types>"
+        ),
+        "_rels/.rels": (
+            f'<Relationships xmlns="{_PKG_REL}"><Relationship Id="rId1" '
+            f'Type="{_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+        ),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{_NS}" xmlns:r="{_REL}"><sheets>'
+            '<sheet name="Data" sheetId="1" r:id="rId1"/>'
+            '<sheet name="Summary" sheetId="2" r:id="rId2"/>'
+            "</sheets></workbook>"
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            f'<Relationships xmlns="{_PKG_REL}">'
+            f'<Relationship Id="rId1" Type="{_REL}/worksheet" Target="worksheets/sheet1.xml"/>'
+            f'<Relationship Id="rId2" Type="{_REL}/worksheet" Target="worksheets/sheet2.xml"/>'
+            "</Relationships>"
+        ),
+        "xl/worksheets/sheet1.xml": _sheet_xml(
+            [["Item", "Qty", "Price"], ["pear", 3, 2.0], ["apple", 5, 1.5], ["fig", 1, 4.0]]
+        ),
+        "xl/worksheets/sheet2.xml": _sheet_xml([["Total qty", "=SUM(Data!B2:B4)"]]),
+        CUSTOM_PART: "<keep-me/>",
+    }
     path = tmp_path / "source.xlsx"
-    book.save(path)
-    with zipfile.ZipFile(path, "a") as package:
-        package.writestr(CUSTOM_PART, "<keep-me/>")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as package:
+        for name, text in parts.items():
+            prolog = "" if name == CUSTOM_PART else '<?xml version="1.0" encoding="UTF-8"?>'
+            package.writestr(name, prolog + text)
     return path
 
 
