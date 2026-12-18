@@ -377,6 +377,7 @@ def _reads(adapter: FormatAdapter) -> bool:
 #: editor's adapter module imports its readers only when a file is read.
 EDITOR_ADAPTER_PROVIDERS: tuple[str, ...] = (
     "atboffice.modules.spreadsheet.io.adapters:spreadsheet_adapters",
+    "atboffice.modules.writer.io.adapters:writer_adapters",
 )
 
 

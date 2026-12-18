@@ -8,7 +8,7 @@
 
 | # | Task | Issue | Depends On | Status |
 |---|------|-------|-----------|--------|
-| 1 | Q1 refactor(writer/io): FormatAdapter plugins + QuireWindow open/save via registry | #696 | #677 | pending |
+| 1 | Q1 refactor(writer/io): FormatAdapter plugins + QuireWindow open/save via registry | #696 | #677 | done |
 | 2 | Q2 refactor(writer/models): DocPos/Selection to models, mailmerge print out of models, QuireSession | #697 | #678,#681 | pending |
 | 3 | Q3 feat(writer/views): CanvasView relayout + caret sync on QuireSession ChangeEvents | #698 | #697 | pending |
 | 4 | Q4 refactor(writer/commands): Quire command groups in Control | #699 | #679,#680,#697,#698 | pending |
@@ -21,3 +21,8 @@
 Foundation issues #677–#682 (Epic #675) are merged on main.
 
 ## Notes
+- Q1: six writer adapters (`writer/io/adapters.py`) registered through
+  `EDITOR_ADAPTER_PROVIDERS`; `QuireWindow.do_open/do_save` go through `read_document` /
+  `writer_for`. The lossy TXT warning is returned in `ReadResult.warnings` and the window
+  shows it; the `.docx` compatibility prompt stays in the window. `.zip` Markdown bundles
+  are saved but not claimed on open (as before).
