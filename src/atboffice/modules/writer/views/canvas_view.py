@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import safe_tr
 from atboffice.core.i18n import safe_tr as core_safe_tr
 from atboffice.core.undo import UndoService
+from atboffice.modules.writer.commands.text_history import Caret, TextEditRecorder
 from atboffice.modules.writer.layout.pagination import (
     Page,
     PaginationResult,
@@ -44,6 +45,11 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     RunProperties,
+)
+from atboffice.modules.writer.models.snapshot import (
+    SNAPSHOT_PARTS,
+    restore_document,
+    snapshot_document,
 )
 from atboffice.modules.writer.spell import SpellEngine
 from atboffice.modules.writer.views.canvas_common import (  # noqa: F401  re-exported
@@ -68,8 +74,8 @@ from atboffice.modules.writer.views.canvas_paint import CanvasPaintMixin
 from atboffice.modules.writer.views.canvas_paint_objects import CanvasObjectPaintMixin
 from atboffice.modules.writer.views.caret_controller import (
     CaretController,
+    Selection,
 )
-from atboffice.modules.writer.views.text_history import TextEditRecorder
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 logger = logging.getLogger(__name__)
@@ -279,21 +285,37 @@ class WriterCanvasView(
     # -----------------------------------------------------------------------
 
     # Document parts a dialog-driven edit may change; snapshotted for undo/redo.
-    _SNAPSHOT_PARTS: tuple[str, ...] = (
-        "main",
-        "sect",
-        "hf",
-        "fn",
-        "en",
-        "comments",
-        "settings",
-        "styles",
-        "numbering",
-    )
+    _SNAPSHOT_PARTS: tuple[str, ...] = SNAPSHOT_PARTS
 
     def _snapshot_doc(self) -> dict[str, Any]:
+        return snapshot_document(self.doc, self._SNAPSHOT_PARTS)
 
-        return {attr: copy.deepcopy(getattr(self.doc, attr)) for attr in self._SNAPSHOT_PARTS}
+    # -- TextEditHost (the text undo recorder's view of this canvas) -----------
+
+    def snapshot_doc(self) -> dict[str, Any]:
+        return self._snapshot_doc()
+
+    def text_caret(self) -> Caret:
+        ctl = self.controller
+        return Caret(ctl.selection.anchor, ctl.selection.focus, ctl.pos)
+
+    def apply_text_caret(
+        self,
+        caret: Caret,
+        *,
+        dirty_para_ids: set[int] | None = None,
+        structural: bool = True,
+    ) -> None:
+        ctl = self.controller
+        ctl.doc = self.doc
+        ctl.pos = caret.pos
+        ctl.selection = Selection(caret.anchor, caret.focus)
+        ctl._ensure_valid_pos()
+        ctl.preferred_x = None
+        ctl.repaginate_and_refresh(dirty_para_ids=dirty_para_ids, structural=structural)
+        self.pagination = ctl.pagination
+        self._update_scroll_ranges()
+        self.viewport().update()
 
     def run_undoable(self, mutate: Any, label: str | None = None) -> Any:
         """Run ``mutate()`` on the document as one undoable step and relayout.
@@ -367,9 +389,7 @@ class WriterCanvasView(
             if p:
                 p.p_pr.tabs = copy.deepcopy(state)
         elif cmd_type == "doc_snapshot":
-            for attr, value in state.items():
-                setattr(self.doc, attr, copy.deepcopy(value))
-            reindex(self.doc)
+            restore_document(self.doc, state)
             self.controller.doc = self.doc
             self.controller._ensure_valid_pos()
         elif cmd_type == "section_margins":

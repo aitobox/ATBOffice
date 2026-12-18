@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from atboffice.modules.writer.layout.merge_pdf import export_merged_pdf
 from atboffice.modules.writer.models.document import (
     Document,
     FieldBeginItem,
@@ -459,7 +460,7 @@ def test_export_merged_pdf(tmp_path: Path) -> None:
     engine = MailMergeEngine(data_source=ds)
 
     pdf_out = tmp_path / "output_test.pdf"
-    success = engine.export_merged_pdf(doc, pdf_out)
+    success = export_merged_pdf(engine, doc, pdf_out)
     assert success is True
     assert pdf_out.exists()
     assert pdf_out.stat().st_size > 0

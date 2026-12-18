@@ -13,7 +13,6 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
@@ -41,6 +40,7 @@ from atboffice.modules.writer.models.document import (
     ptext,
     reindex,
 )
+from atboffice.modules.writer.models.position import DocPos, Selection
 from atboffice.modules.writer.models.properties import (
     NumberingRef,
     ParagraphProperties,
@@ -93,50 +93,6 @@ _CARET_MOVE_KEYS = frozenset(
         Qt.Key.Key_PageDown,
     }
 )
-
-
-@dataclass(frozen=True)
-class DocPos:
-    """Document position addressing a specific paragraph and character offset."""
-
-    para_id: int
-    offset: int
-
-    def __repr__(self) -> str:
-        return f"DocPos(para_id={self.para_id}, offset={self.offset})"
-
-
-@dataclass
-class Selection:
-    """Selection model holding anchor and focus document positions."""
-
-    anchor: DocPos
-    focus: DocPos
-
-    @property
-    def is_collapsed(self) -> bool:
-        """Return True if anchor and focus point to the same document location."""
-        return self.anchor.para_id == self.focus.para_id and self.anchor.offset == self.focus.offset
-
-    def ordered_range(self, doc: Document) -> tuple[DocPos, DocPos]:
-        """Return (start, end) where start <= end in document reading order."""
-        if self.anchor.para_id == self.focus.para_id:
-            if self.anchor.offset <= self.focus.offset:
-                return self.anchor, self.focus
-            return self.focus, self.anchor
-
-        ia = info(doc, self.anchor.para_id)
-        ib = info(doc, self.focus.para_id)
-        idx_a = ia["p"]._o if ia and "p" in ia else 0
-        idx_b = ib["p"]._o if ib and "p" in ib else 0
-
-        if idx_a < idx_b:
-            return self.anchor, self.focus
-        if idx_a > idx_b:
-            return self.focus, self.anchor
-        if self.anchor.offset <= self.focus.offset:
-            return self.anchor, self.focus
-        return self.focus, self.anchor
 
 
 # ---------------------------------------------------------------------------
