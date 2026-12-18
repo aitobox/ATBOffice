@@ -1,0 +1,33 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Ledger's Control layer: its document session and the commands that edit it.
+
+Nothing in this package imports ``PySide6.QtWidgets``, ``atboffice.ui`` or a
+Ledger view, so the same command runs from a window, a script or an agent.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from atboffice.control.commands import CommandSpec
+
+
+def ledger_commands() -> list[CommandSpec]:
+    """Every ``ledger.*`` command, for the process-wide command registry."""
+    from atboffice.modules.spreadsheet.commands import (
+        cells,
+        data,
+        formatting,
+        objects,
+        protection,
+        read,
+        structure,
+    )
+
+    specs: list[CommandSpec] = []
+    for group in (cells, formatting, structure, data, objects, protection, read):
+        specs.extend(group.commands())
+    return specs

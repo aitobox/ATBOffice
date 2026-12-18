@@ -84,21 +84,36 @@ def _save_docx(model: Any, target: Path, original: Path | bytes | None) -> None:
     write_docx(model, target)
 
 
-def _load_xlsx(source: Path | bytes, path: Path | None) -> Any:
-    from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
+def _load_workbook(source: Path | bytes, path: Path | None) -> Any:
+    """Read any Ledger format through its format adapter, as a window does."""
+    from atboffice.model.formats import ReadOptions
+    from atboffice.modules.spreadsheet.io.adapters import read_workbook
 
-    return read_xlsx(source)
+    target = path if path is not None else (source if isinstance(source, Path) else None)
+    if target is None:
+        raise UnsupportedDocumentError("A workbook read from bytes needs its file name")
+    payload = source if isinstance(source, bytes) else None
+    return read_workbook(target, ReadOptions(path=target), source=payload).model
 
 
-def _save_xlsx(model: Any, target: Path, original: Path | bytes | None) -> None:
-    from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+def _save_workbook(model: Any, target: Path, original: Path | bytes | None) -> None:
+    """Write a workbook through the adapter for ``target``'s extension.
 
-    # The original package is the starting point, so parts the model does not
-    # own survive the round trip exactly as they do when a window saves.
-    source_opc: Path | bytes | None = original
-    if isinstance(original, Path) and not original.exists():
-        source_opc = None
-    write_xlsx(model, target, source_opc=source_opc)
+    The original package is the ``.xlsx`` writer's starting point, so parts the
+    model does not own survive the round trip exactly as they do when a window
+    saves.
+    """
+    from atboffice.model.formats import UnsupportedFormatError, WriteOptions
+    from atboffice.modules.spreadsheet.io.adapters import writer_for
+
+    adapter = writer_for(target)
+    if adapter is None:
+        raise UnsupportedDocumentError(f"Ledger cannot save {target.suffix or target.name}")
+    options = WriteOptions(extras={"source_opc": original})
+    try:
+        adapter.write(model, target, options)
+    except UnsupportedFormatError as err:
+        raise UnsupportedDocumentError(str(err)) from err
 
 
 def _load_pptx(source: Path | bytes, path: Path | None) -> Any:
@@ -114,6 +129,18 @@ def _save_pptx(model: Any, target: Path, original: Path | bytes | None) -> None:
     write_pptx(model, target, format=suffix if suffix in {"pptx", "ppsx", "potx"} else "pptx")
 
 
+def _spreadsheet_extensions() -> tuple[str, ...]:
+    """Every extension a Ledger format adapter reads."""
+    from atboffice.modules.spreadsheet.io.adapters import spreadsheet_adapters
+
+    found: list[str] = []
+    for adapter in spreadsheet_adapters():
+        for ext in adapter.extensions:
+            if ext not in found:
+                found.append(ext)
+    return tuple(found)
+
+
 def builtin_loaders() -> list[DocumentLoader]:
     """Loaders for the OOXML families, which every editor already round-trips."""
     return [
@@ -125,9 +152,9 @@ def builtin_loaders() -> list[DocumentLoader]:
         ),
         DocumentLoader(
             kind=SPREADSHEET,
-            extensions=(".xlsx", ".xlsm", ".xltx"),
-            load=_load_xlsx,
-            save=_save_xlsx,
+            extensions=_spreadsheet_extensions(),
+            load=_load_workbook,
+            save=_save_workbook,
         ),
         DocumentLoader(
             kind=PRESENTATION,
@@ -323,7 +350,9 @@ def save_session(
     # disk, a writer that raises, encryption that fails — leaves the file that
     # was already there untouched, and a protected document is never left in
     # plain text on disk.
-    scratch = destination.with_name(f".{destination.name}.atbsave")
+    # The scratch name keeps the real extension last, because a format adapter
+    # chooses how to write by the extension it is handed.
+    scratch = destination.with_name(f".{destination.stem}.atbsave{destination.suffix}")
     try:
         loader.save(session.model, scratch, _original_source(session, passcode))
         if passcode:

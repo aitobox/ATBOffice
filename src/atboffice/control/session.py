@@ -348,6 +348,36 @@ class DocumentSession:
         self._before_command.clear()
 
 
+#: Session classes the editors provide, as ``kind -> "module:Class"``. Imported
+#: on first use, so creating a session for one editor never loads another.
+SESSION_CLASSES: dict[str, str] = {
+    "spreadsheet": "atboffice.modules.spreadsheet.commands.session:LedgerSession",
+}
+
+
+def session_class_for(kind: str) -> type[DocumentSession]:
+    """The session class for documents of ``kind``; :class:`DocumentSession` by default.
+
+    An editor whose session class cannot be imported falls back to the plain
+    session, logged, so a document still opens.
+    """
+    provider = SESSION_CLASSES.get(kind)
+    if not provider:
+        return DocumentSession
+    from importlib import import_module
+
+    module_name, _, attr = provider.partition(":")
+    try:
+        cls = getattr(import_module(module_name), attr)
+    except Exception:
+        logger.exception("Could not load the %s session class %s", kind, provider)
+        return DocumentSession
+    if not (isinstance(cls, type) and issubclass(cls, DocumentSession)):
+        logger.error("%s is not a DocumentSession subclass; using the plain session", provider)
+        return DocumentSession
+    return cls
+
+
 class SessionManager:
     """Every open document in this process, headless and windowed alike.
 
@@ -380,8 +410,8 @@ class SessionManager:
         history: UndoService | None = None,
         selection: Any = None,
     ) -> DocumentSession:
-        """Open a new session and register it."""
-        session = DocumentSession(
+        """Open a new session of the class registered for ``kind``, and register it."""
+        session = session_class_for(kind)(
             kind=kind,
             model=model,
             path=path,

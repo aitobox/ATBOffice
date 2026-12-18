@@ -21,9 +21,6 @@ from atboffice.modules.spreadsheet.views.object_layer import (
     CellAnchorPoint,
     FloatingObject,
 )
-from atboffice.ui.shell.ledger_common import (
-    _cell_edit,
-)
 
 
 class LedgerObjectsMixin:
@@ -547,7 +544,6 @@ class LedgerObjectsMixin:
         self.set_modified(True)
         return True
 
-    @_cell_edit("hyperlink")
     def insert_hyperlink(self) -> None:
         """Open insert or edit hyperlink dialog."""
         r1, c1, r2, c2 = self._get_selected_cell_range()
@@ -597,12 +593,16 @@ class LedgerObjectsMixin:
             return
 
         data = dlg.get_data()
-        grid = self.spreadsheet_view.grid
-        # The whole selection is linked or unlinked as one undo step (issue 607, L36).
+        # The whole selection is linked or unlinked as one undo step (issue 607, L36),
+        # through the same command an agent runs (#692).
+        rng = cname if (r1, c1) == (r2, c2) else f"{cname}:{cell_name(r2, c2)}"
+        sheet_name = getattr(model, "name", None)
         if data.get("is_removed"):
-            grid.remove_hyperlink(r1, c1)
-        else:
-            grid.apply_hyperlink(data)
-
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
+            self.run_ledger_command("ledger.hyperlink.delete", {"range": rng, "sheet": sheet_name})
+        elif data.get("target") or data.get("location"):
+            params = {
+                key: data.get(key, "") for key in ("target", "location", "display", "tooltip")
+            }
+            self.run_ledger_command(
+                "ledger.hyperlink.set", {"range": rng, "sheet": sheet_name, **params}
+            )

@@ -641,11 +641,35 @@ _registry: CommandRegistry | None = None
 _bus: CommandBus | None = None
 
 
+#: ``"module:function"`` providers of each editor's commands. The process-wide
+#: registry loads them when it is first created; a provider that fails to load
+#: is logged and skipped, so one broken editor does not take the others down.
+COMMAND_PROVIDERS: tuple[str, ...] = ("atboffice.modules.spreadsheet.commands:ledger_commands",)
+
+
+def load_builtin_commands(registry: CommandRegistry) -> int:
+    """Register every :data:`COMMAND_PROVIDERS` command in ``registry``; returns how many."""
+    import importlib
+
+    count = 0
+    for provider in COMMAND_PROVIDERS:
+        module_name, _, func_name = provider.partition(":")
+        try:
+            specs = getattr(importlib.import_module(module_name), func_name)()
+            registry.register_all(specs)
+        except Exception:
+            logger.exception("Could not load commands from %s", provider)
+            continue
+        count += len(specs)
+    return count
+
+
 def get_command_registry() -> CommandRegistry:
-    """The process-wide command registry."""
+    """The process-wide command registry, with every editor's commands."""
     global _registry
     if _registry is None:
         _registry = CommandRegistry()
+        load_builtin_commands(_registry)
     return _registry
 
 

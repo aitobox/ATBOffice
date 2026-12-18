@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from PySide6.QtWidgets import QComboBox, QMessageBox
 
@@ -103,6 +104,15 @@ class LedgerFormattingMixin:
             return (box.top, box.left, box.bottom, box.right)
         r, c = sel.active_cell
         return (r, c, r, c)
+
+    def selection_params(self) -> dict[str, Any]:
+        """The selected cells as a command's ``sheet`` and ``range`` parameters."""
+        from atboffice.modules.spreadsheet.commands._common import a1
+
+        return {
+            "sheet": self.spreadsheet_view.model.name,
+            "range": a1(self._get_selected_cell_range()),
+        }
 
     def _sync_formatting_toolbar_states(self) -> None:
         """Synchronize toolbar toggle buttons, combos, and status to the active cell format."""
@@ -255,44 +265,38 @@ class LedgerFormattingMixin:
         except (ValueError, TypeError):
             pass  # Not a percentage: the zoom stays as it is.
 
-    @_cell_edit("format", scope="selection")
     def _toggle_bold(self) -> None:
-        """Toggle bold formatting on selected cells."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
+        """Toggle bold formatting on selected cells (``ledger.format.font``)."""
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.bold
-        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "bold", new_val))
-        self.spreadsheet_view.grid.viewport().update()
-        if self.act_bold:
-            self.act_bold.setChecked(new_val)
-        self.set_modified(True)
+        if self.run_ledger_command(
+            "ledger.format.font", {**self.selection_params(), "bold": new_val}
+        ):
+            if self.act_bold:
+                self.act_bold.setChecked(new_val)
 
-    @_cell_edit("format", scope="selection")
     def _toggle_italic(self) -> None:
-        """Toggle italic formatting on selected cells."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
+        """Toggle italic formatting on selected cells (``ledger.format.font``)."""
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.italic
-        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "italic", new_val))
-        self.spreadsheet_view.grid.viewport().update()
-        if self.act_italic:
-            self.act_italic.setChecked(new_val)
-        self.set_modified(True)
+        if self.run_ledger_command(
+            "ledger.format.font", {**self.selection_params(), "italic": new_val}
+        ):
+            if self.act_italic:
+                self.act_italic.setChecked(new_val)
 
-    @_cell_edit("format", scope="selection")
     def _toggle_underline(self) -> None:
-        """Toggle underline formatting on selected cells."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
+        """Toggle underline formatting on selected cells (``ledger.format.font``)."""
         model = self.spreadsheet_view.model
         active_cell = model.get_cell(*self.spreadsheet_view.selection.active_cell) or CellData()
         new_val = not active_cell.underline
-        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "underline", new_val))
-        self.spreadsheet_view.grid.viewport().update()
-        if self.act_underline:
-            self.act_underline.setChecked(new_val)
-        self.set_modified(True)
+        if self.run_ledger_command(
+            "ledger.format.font", {**self.selection_params(), "underline": new_val}
+        ):
+            if self.act_underline:
+                self.act_underline.setChecked(new_val)
 
     @_cell_edit("format", scope="selection")
     def step_font_size(self, direction: int) -> None:
@@ -367,15 +371,12 @@ class LedgerFormattingMixin:
         self.apply_number_format(text)
         self._sync_formatting_toolbar_states()
 
-    @_cell_edit("format", scope="selection")
     def set_horizontal_alignment(self, align: str) -> None:
-        """Set horizontal text alignment for selected cells."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        model = self.spreadsheet_view.model
-        model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "align_h", align))
-        self.spreadsheet_view.grid.viewport().update()
-        self._sync_formatting_toolbar_states()
-        self.set_modified(True)
+        """Set horizontal text alignment for selected cells (``ledger.format.alignment``)."""
+        if self.run_ledger_command(
+            "ledger.format.alignment", {**self.selection_params(), "horizontal": align}
+        ):
+            self._sync_formatting_toolbar_states()
 
     @_cell_edit("format", scope="selection")
     def change_cell_indent(self, delta: int) -> None:
@@ -444,16 +445,11 @@ class LedgerFormattingMixin:
         self._sync_formatting_toolbar_states()
         self.set_modified(True)
 
-    @_cell_edit("format", scope="selection")
     def apply_number_format(self, format_code: str) -> None:
-        """Apply number formatting code to selected cells."""
-        r1, c1, r2, c2 = self._get_selected_cell_range()
-        model = self.spreadsheet_view.model
-        model.format_range(
-            r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "format_code", format_code)
+        """Apply number formatting code to selected cells (``ledger.format.number_format``)."""
+        self.run_ledger_command(
+            "ledger.format.number_format", {**self.selection_params(), "format_code": format_code}
         )
-        self.spreadsheet_view.grid.viewport().update()
-        self.set_modified(True)
 
     @staticmethod
     def _adjust_format_decimals(fmt: str | None, delta: int) -> str:

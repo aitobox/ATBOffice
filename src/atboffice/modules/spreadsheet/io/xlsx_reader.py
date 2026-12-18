@@ -61,6 +61,11 @@ from atboffice.modules.spreadsheet.models.excel_units import (
     font_row_pt,
     width_to_px,
 )
+from atboffice.modules.spreadsheet.models.floating_object import (
+    AnchorType,
+    CellAnchorPoint,
+    FloatingObject,
+)
 from atboffice.modules.spreadsheet.models.pivot_model import read_pivots_from_zip
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
@@ -71,11 +76,6 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 )
 from atboffice.modules.spreadsheet.models.validation import DataValidation
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
-from atboffice.modules.spreadsheet.views.object_layer import (
-    AnchorType,
-    CellAnchorPoint,
-    FloatingObject,
-)
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import OleCompoundFileError, SourcePackage
 from atboffice.vfs.xml_tree import find_all_local, find_local, parse_lxml

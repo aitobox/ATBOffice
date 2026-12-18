@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 import weakref
@@ -42,12 +41,18 @@ from PySide6.QtWidgets import (
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
 from atboffice.core.undo import UndoService
+from atboffice.modules.spreadsheet.commands.session import SpreadsheetDiffRecorder
+from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
+    copy_styles as _copy_styles,
+)
+from atboffice.modules.spreadsheet.models.cell_diff import (  # noqa: F401  re-exported
+    geometry_state as _geometry_state,
+)
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionModel,
     SelectionRange,
 )
 from atboffice.modules.spreadsheet.models.sheet_model import (
-    CellComment,
     CellData,
     SheetDataModel,
 )
@@ -76,6 +81,9 @@ from atboffice.modules.spreadsheet.views.grid_types import (  # noqa: F401  re-e
 )
 
 logger = logging.getLogger(__name__)
+
+#: The diff engine shared with ``LedgerSession``; it holds no state.
+_RECORDER = SpreadsheetDiffRecorder()
 
 
 class GridViewport(
@@ -1628,48 +1636,26 @@ class GridViewport(
     # Context Menu Actions & Guard Protection
     # -------------------------------------------------------------------------
     def guard_protect(self, allow_key: str | None = None, cell_edit: bool = False) -> bool:
-        """Check worksheet protection and alert if mutation is restricted."""
-        if getattr(self.model, "protected", False):
-            QMessageBox.information(
-                self,
-                safe_tr("工作表受保护"),
-                safe_tr(
-                    "您试图更改的单元格位于受保护的工作表中。\n"
-                    "若要修改受保护的单元格，请先撤消工作表保护。"
-                ),
-            )
-            return True
+        """Check worksheet protection and alert if mutation is restricted.
 
-        protection = getattr(self.model, "protection", None)
-        if not protection or not protection.get("enabled", False):
-            return False
-
-        attrs = protection.get("attrs", {})
-        if allow_key and attrs.get(allow_key) == "0":
-            return False
-
-        if cell_edit:
-            locked = False
-            for rg in self.selection.ranges:
-                for r in range(rg.min_r, min(rg.max_r + 1, rg.min_r + 500)):
-                    for c in range(rg.min_c, min(rg.max_c + 1, rg.min_c + 100)):
-                        cell = self.model.get_cell(r, c)
-                        if cell is None or getattr(cell, "locked", True):
-                            locked = True
-                            break
-                    if locked:
-                        break
-            if not locked:
-                return False
-
-        QMessageBox.warning(
-            self,
-            safe_tr("工作表受保护"),
-            safe_tr(
-                "您试图更改的单元格或图表受保护，因而是只读的。\n\n"
-                "若要修改受保护的单元格或图表，请先使用“撤消工作表保护”命令（在“工具”菜单的“保护”子菜单中）。"
-            ),
+        The rules are :func:`commands.protection.protection_error`'s, so an edit
+        made here and the same edit sent as a command are refused alike.
+        """
+        from atboffice.modules.spreadsheet.commands.protection import (
+            PROTECTED_TITLE,
+            protection_error,
         )
+
+        rects = None
+        if cell_edit:
+            rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
+        error = protection_error(self.model, allow_key, rects)
+        if error is None:
+            return False
+        if error.detail.get("reason") == "sheet":
+            QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
+        else:
+            QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), error.message)
         return True
 
     # -------------------------------------------------------------------------
@@ -1731,26 +1717,11 @@ class GridViewport(
 
         ``scope`` limits the cells copied to the ranges the edit touches; with
         None every cell of the sheet is copied. Merges, comments and links are
-        small and always copied.
+        small and always copied. The work is the shared
+        :class:`SpreadsheetDiffRecorder`'s, so a grid edit and a Ledger command
+        record identical steps.
         """
-        if isinstance(scope, SelectionRange):
-            scope = [scope]
-        scope = [SelectionRange(rg.r1, rg.c1, rg.r2, rg.c2) for rg in scope] if scope else None
-        model = self.model
-        return {
-            "sheet": model,
-            "scope": scope,
-            "before_cells": self._clone_cells(scope, model),
-            "before_merges": list(model.merges),
-            "before_comments": _copy_comments(model),
-            "before_links": _copy_links(model),
-            "before_data_validations": copy.deepcopy(model.data_validations),
-            "before_conditional_formats": copy.deepcopy(model.conditional_formats),
-            "before_row_heights": dict(model.geometry.custom_row_heights),
-            "before_geometry": _geometry_state(model.geometry),
-            "before_styles": _copy_styles(model),
-            "before_sel": self.selection.snapshot(),
-        }
+        return _RECORDER.snapshot(self.model, scope, self.selection.snapshot())
 
     def _commit_undo(
         self, before_state: dict[str, Any], action: str = "edit", label: str | None = None
@@ -1759,35 +1730,10 @@ class GridViewport(
 
         Returns False, and records nothing, when nothing changed.
         """
-        model = before_state.get("sheet") or self.model
-        after_cells = self._clone_cells(before_state.get("scope"), model)
-        entry: dict[str, Any] = {"action": action, "sheet": model}
-        if label:
-            entry["label"] = label
-        delta_before, delta_after = cell_delta(before_state["before_cells"], after_cells)
-        changed = bool(delta_before or delta_after)
-        if changed:
-            entry["before_delta_cells"] = delta_before
-            entry["after_delta_cells"] = delta_after
-        for key, now in (
-            ("merges", list(model.merges)),
-            ("comments", _copy_comments(model)),
-            ("links", _copy_links(model)),
-            ("data_validations", copy.deepcopy(model.data_validations)),
-            ("conditional_formats", copy.deepcopy(model.conditional_formats)),
-            ("row_heights", dict(model.geometry.custom_row_heights)),
-            ("geometry", _geometry_state(model.geometry)),
-            ("styles", _copy_styles(model)),
-        ):
-            was = before_state.get(f"before_{key}")
-            if was is not None and was != now:
-                entry[f"before_{key}"] = was
-                entry[f"after_{key}"] = now
-                changed = True
-        if not changed:
+        before_state.setdefault("sheet", self.model)
+        entry = _RECORDER.diff(before_state, action, label, self.selection.snapshot())
+        if entry is None:
             return False
-        entry["before_sel"] = before_state.get("before_sel")
-        entry["after_sel"] = self.selection.snapshot()
         self._record_entry(entry)
         self.mark_dirty()
         self.viewport().update()
@@ -1802,25 +1748,7 @@ class GridViewport(
         from atboffice.ui.components.undo_history import entry_label
 
         entry.setdefault("sheet", self.model)
-        if "before_cells" in entry and "after_cells" in entry:
-            delta_before, delta_after = cell_delta(
-                entry.pop("before_cells"), entry.pop("after_cells")
-            )
-            entry["before_delta_cells"] = delta_before
-            entry["after_delta_cells"] = delta_after
-            for key in (
-                "merges",
-                "comments",
-                "links",
-                "data_validations",
-                "conditional_formats",
-                "row_heights",
-                "geometry",
-                "styles",
-            ):
-                if entry.get(f"before_{key}") == entry.get(f"after_{key}"):
-                    entry.pop(f"before_{key}", None)
-                    entry.pop(f"after_{key}", None)
+        _RECORDER.compact(entry)
         self.history.record(
             entry_label(entry),
             lambda: self._apply_entry(entry, undo=True),
@@ -1933,40 +1861,9 @@ class GridViewport(
             return
 
         cells = cmd.get(f"{side}_delta_cells")
-        if cells is not None:
-            for key, cell in cells.items():
-                if cell is None:
-                    self.model.cells.pop(key, None)
-                else:
-                    self.model.cells[key] = cell.clone()
-        if f"{side}_merges" in cmd:
-            self.model.merges = list(cmd[f"{side}_merges"])
-        if hasattr(self.model, "links") and f"{side}_links" in cmd:
-            self.model.links = [
-                dict(lk) if isinstance(lk, dict) else lk for lk in cmd[f"{side}_links"]
-            ]
-        for key in ("data_validations", "conditional_formats"):
-            if f"{side}_{key}" in cmd:
-                setattr(self.model, key, copy.deepcopy(cmd[f"{side}_{key}"]))
-        if f"{side}_geometry" in cmd:
-            widths, default_w, hidden_r, hidden_c = cmd[f"{side}_geometry"]
-            geo = self.model.geometry
-            geo.custom_col_widths = dict(widths)
-            geo.default_col_width = default_w
-            geo.hidden_rows = set(hidden_r)
-            geo.hidden_cols = set(hidden_c)
+        restored = _RECORDER.apply(self.model, cmd, undo=undo)
+        if restored & {"geometry", "row_heights"}:
             self._update_scrollbars()
-        if f"{side}_styles" in cmd:
-            rows, cols = cmd[f"{side}_styles"]
-            self.model.row_styles = {k: v.clone() for k, v in rows.items()}
-            self.model.col_styles = {k: v.clone() for k, v in cols.items()}
-        if f"{side}_row_heights" in cmd:
-            self.model.geometry.custom_row_heights = dict(cmd[f"{side}_row_heights"])
-            self._update_scrollbars()
-        if hasattr(self.model, "comments") and f"{side}_comments" in cmd:
-            self.model.comments = {
-                k: CellComment(**v.__dict__) for k, v in cmd[f"{side}_comments"].items()
-            }
         if action == "total_row":
             win = self.window()
             if hasattr(win, "_total_row_active"):
@@ -1980,21 +1877,3 @@ class GridViewport(
             self._recalculate()
         self.mark_dirty()
         self.viewport().update()
-
-
-def _copy_styles(model: Any) -> tuple[dict[int, CellData], dict[int, CellData]]:
-    """Row and column styles (whole-row/column formatting), for undo."""
-    return (
-        {k: v.clone() for k, v in getattr(model, "row_styles", {}).items()},
-        {k: v.clone() for k, v in getattr(model, "col_styles", {}).items()},
-    )
-
-
-def _geometry_state(geo: Any) -> tuple[dict[int, int], int, frozenset[int], frozenset[int]]:
-    """Column widths, standard width and hidden rows/columns, for undo."""
-    return (
-        dict(geo.custom_col_widths),
-        geo.default_col_width,
-        frozenset(geo.hidden_rows),
-        frozenset(geo.hidden_cols),
-    )

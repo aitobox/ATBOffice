@@ -8121,5 +8121,8 @@
   "Listening on {0}": "正在接聽 {0}",
   "The MCP component is not installed; run pip install \"atboffice[mcp]\"": "未安裝 MCP 元件，請執行 pip install \"atboffice[mcp]\"",
   "AI assistant connected": "AI 助理已連線",
-  "AI assistant is editing": "AI 助理正在編輯"
+  "AI assistant is editing": "AI 助理正在編輯",
+  "Delete Name": "刪除名稱",
+  "The sheet is already protected. Unprotect the sheet first.": "工作表已受保護。請先取消保護工作表。",
+  "The workbook is already protected. Unprotect the workbook first.": "活頁簿已受保護。請先取消保護活頁簿。"
 }

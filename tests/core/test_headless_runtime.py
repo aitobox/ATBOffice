@@ -179,11 +179,32 @@ def test_opening_an_unsupported_format_raises(
 def test_opening_a_format_without_a_headless_loader_raises(
     qapp: Any, sessions: SessionManager, tmp_path: Path
 ) -> None:
-    """A .csv routes to the spreadsheet editor but has no headless loader yet."""
-    target = tmp_path / "data.csv"
-    target.write_text("a,b\n1,2\n", encoding="utf-8")
+    """An .ods routes to the spreadsheet editor, but no Ledger adapter reads it."""
+    target = tmp_path / "data.ods"
+    target.write_bytes(b"PK\x03\x04not really")
     with pytest.raises(UnsupportedDocumentError, match="does not handle"):
         open_headless_session(target, sessions=sessions)
+
+
+def test_a_csv_opens_headlessly_through_its_format_adapter(
+    qapp: Any, sessions: SessionManager, tmp_path: Path
+) -> None:
+    """Every Ledger format a window opens, a headless caller opens too (#688)."""
+    target = tmp_path / "data.csv"
+    target.write_text("a,b\n1,2\n", encoding="utf-8")
+    session = open_headless_session(target, sessions=sessions)
+    sheet = session.model.sheets[0]
+    assert sheet.name == "data"
+    assert sheet.get_cell_value(1, 1) == 2
+
+
+def test_a_csv_saves_headlessly_through_its_format_adapter(
+    qapp: Any, sessions: SessionManager, tmp_path: Path
+) -> None:
+    """Saving goes through the adapter for the target's extension."""
+    session = open_headless_session(_workbook(tmp_path), sessions=sessions)
+    written = save_session(session, tmp_path / "out.csv")
+    assert written.read_text(encoding="utf-8").splitlines()[0].startswith("hello")
 
 
 def test_an_encrypted_document_needs_its_password_up_front(
@@ -393,7 +414,7 @@ def test_a_failed_save_leaves_the_file_that_was_there(
         save_session(session)
 
     assert target.read_bytes() == original
-    assert list(tmp_path.glob(".*.atbsave")) == []
+    assert list(tmp_path.glob(".*.atbsave*")) == []
 
 
 def test_a_failed_encryption_never_leaves_plain_text(
@@ -419,7 +440,7 @@ def test_a_failed_encryption_never_leaves_plain_text(
         save_session(session)
 
     assert is_encrypted_package(target) is True
-    assert list(tmp_path.glob(".*.atbsave")) == []
+    assert list(tmp_path.glob(".*.atbsave*")) == []
 
 
 # -- closing -------------------------------------------------------------------

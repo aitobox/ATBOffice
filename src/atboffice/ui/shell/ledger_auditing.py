@@ -198,22 +198,19 @@ class LedgerAuditingMixin:
         )
         if dlg.exec():
             new_text = dlg.get_text()
-            new_author = dlg.get_author()
-
-            def _apply_comment() -> None:
-                if new_text:
-                    sheet.set_comment(
-                        r,
-                        c,
-                        text=new_text,
-                        author=new_author,
-                        visible=cm.visible if cm else False,
-                    )
-                else:
-                    sheet.delete_comment(r, c)
-
-            label = "编辑批注" if cm is not None else "插入批注"
-            self._record_comment_edit(label, _apply_comment)
+            if new_text:
+                params = {
+                    "cell": cell_ref,
+                    "text": new_text,
+                    "author": dlg.get_author(),
+                    "visible": cm.visible if cm else False,
+                    "sheet": sheet.name,
+                }
+                self.run_ledger_command("ledger.comment.set", params)
+            elif cm is not None:
+                self.run_ledger_command(
+                    "ledger.comment.delete", {"range": cell_ref, "sheet": sheet.name}
+                )
 
     def show_hide_comment(self) -> None:
         """Toggle visibility of comment for the active cell."""
@@ -233,10 +230,14 @@ class LedgerAuditingMixin:
     def delete_comment(self) -> None:
         """Delete comment on the active cell."""
         sheet = self.spreadsheet_view.model
-        sel = self.spreadsheet_view.selection
-        r, c = sel.active_cell
-        deleted = self._record_comment_edit("删除批注", lambda: sheet.delete_comment(r, c))
-        if deleted:
+        r, c = self.spreadsheet_view.selection.active_cell
+        if sheet.get_comment(r, c) is None:
+            self.statusBar().showMessage(safe_tr("当前单元格没有批注。"), 3000)
+            return
+        result = self.run_ledger_command(
+            "ledger.comment.delete", {"sheet": sheet.name, "range": cell_name(r, c)}
+        )
+        if result is not None and result.data.get("deleted"):
             self.statusBar().showMessage(safe_tr("已删除单元格批注。"), 3000)
         else:
             self.statusBar().showMessage(safe_tr("当前单元格没有批注。"), 3000)

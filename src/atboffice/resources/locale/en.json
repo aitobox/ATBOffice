@@ -44973,5 +44973,20 @@
     "where": [
       "src/atboffice/ui/dialogs/options_dialog.py"
     ]
+  },
+  "Delete Name": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/data.py:196"
+    ]
+  },
+  "The sheet is already protected. Unprotect the sheet first.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/protection.py:312"
+    ]
+  },
+  "The workbook is already protected. Unprotect the workbook first.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/protection.py:336"
+    ]
   }
 }

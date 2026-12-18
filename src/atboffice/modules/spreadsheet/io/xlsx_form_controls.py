@@ -20,7 +20,7 @@ import re
 import zipfile
 from typing import Any
 
-from atboffice.modules.spreadsheet.views.object_layer import (
+from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
     CellAnchorPoint,
     FloatingObject,

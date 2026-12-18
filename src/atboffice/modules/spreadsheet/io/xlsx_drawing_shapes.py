@@ -27,7 +27,7 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
-from atboffice.modules.spreadsheet.views.object_layer import FloatingObject
+from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
 from atboffice.vfs import etree as ET
 
 EMU_PER_PX = 9525

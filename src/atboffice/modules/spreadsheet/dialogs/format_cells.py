@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -17,6 +18,15 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.calc.references import cell_name
+from atboffice.modules.spreadsheet.commands.formatting import (
+    apply_format_cells,
+    borders_from_params,
+    borders_to_params,
+    delta_from_params,
+    delta_to_params,
+    parse_rects,
+)
 from atboffice.modules.spreadsheet.dialogs.tab_alignment import AlignmentTab
 from atboffice.modules.spreadsheet.dialogs.tab_border import BorderTab
 from atboffice.modules.spreadsheet.dialogs.tab_font import FontTab
@@ -30,18 +40,15 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
 )
 
-_SIDES = {
-    "top": "border_top",
-    "bottom": "border_bottom",
-    "left": "border_left",
-    "right": "border_right",
-    "diag_up": "border_diag_up",
-    "diag_down": "border_diag_down",
-}
-
 
 class FormatCellsDialog(QDialog):
-    """Excel 2003 Classic 6-Tab Format Cells Dialog."""
+    """Excel 2003 Classic 6-Tab Format Cells Dialog.
+
+    :meth:`command_params` is what the dialog sets, as ``ledger.format.cells``
+    parameters. With ``apply_on_accept`` False, OK changes nothing and the
+    caller runs that command; otherwise OK applies the same parameters to
+    ``model`` directly.
+    """
 
     def __init__(
         self,
@@ -50,6 +57,8 @@ class FormatCellsDialog(QDialog):
         selection: SelectionModel | None = None,
         initial_tab: int = 0,
         parent: QWidget | None = None,
+        *,
+        apply_on_accept: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(safe_tr("设置单元格格式"))
@@ -58,6 +67,7 @@ class FormatCellsDialog(QDialog):
         self.target_cell = target_cell or CellData()
         self.model = model
         self.selection = selection
+        self.apply_on_accept = apply_on_accept
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -167,7 +177,7 @@ class FormatCellsDialog(QDialog):
         return False if touching == 0 else None
 
     def _on_accept(self) -> None:
-        if self.model and self.selection:
+        if self.apply_on_accept and self.model and self.selection:
             self.apply_to_selection()
         self.accept()
 
@@ -233,49 +243,49 @@ class FormatCellsDialog(QDialog):
         out.clear_fill = bool(getattr(self.tab_patterns, "fill_cleared", False))
         return out
 
+    def _merge_choice(self) -> bool | None:
+        state = self.tab_alignment.check_merge.checkState()
+        if state == self._initial_merge:
+            return None  # Merge untouched: leave existing merges alone
+        if state == Qt.CheckState.Checked:
+            return True
+        if state == Qt.CheckState.Unchecked:
+            return False
+        return None
+
+    def command_params(self) -> dict[str, Any]:
+        """The ``ledger.format.cells`` parameters for what the person changed."""
+        ranges = self.selection.ranges if self.selection is not None else []
+        text = ",".join(
+            cell_name(rg.min_r, rg.min_c)
+            if (rg.min_r, rg.min_c) == (rg.max_r, rg.max_c)
+            else f"{cell_name(rg.min_r, rg.min_c)}:{cell_name(rg.max_r, rg.max_c)}"
+            for rg in ranges
+        )
+        params: dict[str, Any] = {
+            "range": text,
+            "delta": delta_to_params(self.changed_delta()),
+            "borders": borders_to_params(self.tab_border.changed_borders()),
+            "clear_borders": bool(self.tab_border.borders_cleared),
+            "merge": self._merge_choice(),
+        }
+        if self.model is not None and getattr(self.model, "name", ""):
+            params["sheet"] = self.model.name
+        return params
+
     def apply_to_selection(self) -> None:
         """Apply the changed formatting to every selected cell in SheetDataModel."""
-        if not self.model or not self.selection:
+        if not self.model or not self.selection or not self.selection.ranges:
             return
-
-        delta = self.changed_delta()
-        changed = self.tab_border.changed_borders()
-        clear_borders = self.tab_border.borders_cleared
-        merge_state = self.tab_alignment.check_merge.checkState()
-        model = self.model
-
-        for rg in self.selection.ranges:
-            r1, c1, r2, c2 = rg.min_r, rg.min_c, rg.max_r, rg.max_c
-
-            def apply(cell: CellData, r: int, c: int) -> None:
-                model.apply_delta_to(cell, delta)
-                if clear_borders:
-                    for side in _SIDES.values():
-                        setattr(cell, side, None)
-                # Outer edges on the range boundary, inside lines between its cells.
-                edges = {
-                    "border_top": "top" if r == r1 else "inside_h",
-                    "border_bottom": "bottom" if r == r2 else "inside_h",
-                    "border_left": "left" if c == c1 else "inside_v",
-                    "border_right": "right" if c == c2 else "inside_v",
-                    "border_diag_up": "diag_up",
-                    "border_diag_down": "diag_down",
-                }
-                for side, key in edges.items():
-                    if key in changed:
-                        value = changed[key]
-                        setattr(cell, side, value.clone() if value is not None else None)
-
-            model.format_range(r1, c1, r2, c2, apply)
-
-            if merge_state == self._initial_merge:
-                continue  # Merge untouched: leave existing merges alone
-            if merge_state == Qt.CheckState.Checked and (r1 != r2 or c1 != c2):
-                model.add_merge(r1, c1, r2, c2)
-            elif merge_state == Qt.CheckState.Unchecked:
-                model.merges = [
-                    m for m in model.merges if m[2] < r1 or m[0] > r2 or m[3] < c1 or m[1] > c2
-                ]
+        params = self.command_params()
+        apply_format_cells(
+            self.model,
+            parse_rects(params["range"]),
+            delta_from_params(params["delta"]),
+            borders_from_params(params["borders"]),
+            clear_borders=params["clear_borders"],
+            merge=params["merge"],
+        )
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(safe_tr("设置单元格格式"))
