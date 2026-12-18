@@ -57,8 +57,8 @@ def test_opted_out_rules_are_recorded_for_their_epic() -> None:
 def test_ledger_commands_and_io_are_enforced() -> None:
     """Epic #687 switched Ledger's Control commands and its file io on (#694)."""
     enabled = {rule.package for rule in ENABLED_RULES}
-    assert "atboffice.modules.spreadsheet.commands" in enabled
-    assert "atboffice.modules.spreadsheet.io" in enabled
+    ledger = "atboffice.modules.spreadsheet"
+    assert {f"{ledger}.commands", f"{ledger}.io"} <= enabled
 
 
 # -- the checker itself ------------------------------------------------------
