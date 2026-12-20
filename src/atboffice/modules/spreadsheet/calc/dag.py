@@ -9,9 +9,14 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from enum import IntEnum
+from functools import lru_cache
 from typing import Any
 
-from atboffice.modules.spreadsheet.calc.parser import ParseError, parse
+from atboffice.modules.spreadsheet.calc.parser import (
+    ParseError,
+    _formula_body,
+    _parse_body_cached,
+)
 from atboffice.modules.spreadsheet.calc.references import cell_name, walk
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
@@ -179,6 +184,24 @@ def extract_precedents(ast: ASTNode, default_sheet: str = "Sheet1") -> Precedent
     return out
 
 
+def _formula_precedents(
+    formula: str, default_sheet: str
+) -> tuple[tuple[CellAddress | CellRange, ...], bool]:
+    """Precedents and volatility of formula text on ``default_sheet``, kept per text.
+
+    Raises :class:`ParseError` like :func:`parse` for text that does not parse.
+    """
+    return _body_precedents(_formula_body(formula), default_sheet)
+
+
+@lru_cache(maxsize=1 << 16)
+def _body_precedents(
+    body: str, default_sheet: str
+) -> tuple[tuple[CellAddress | CellRange, ...], bool]:
+    precs = extract_precedents(_parse_body_cached(body), default_sheet=default_sheet)
+    return tuple(precs.refs), precs.volatile
+
+
 def _keeps_cached(cell: Any, result: Any) -> bool:
     """Whether an error ``result`` should keep showing the value cached from the file.
 
@@ -246,21 +269,23 @@ class DependencyGraph:
         addr = CellAddress(sheet, r, c)
         self.remove_cell(sheet, r, c)
 
-        ast = parse(formula) if isinstance(formula, str) else formula
-        if ast is None:
-            return
-
-        precs = extract_precedents(ast, default_sheet=sheet)
+        if isinstance(formula, str):
+            refs, volatile = _formula_precedents(formula, sheet)
+        else:
+            if formula is None:
+                return
+            precs = extract_precedents(formula, default_sheet=sheet)
+            refs, volatile = tuple(precs.refs), precs.volatile
 
         self._formula_cells.add(addr)
-        self._precedents[addr] = set(precs.refs)
+        self._precedents[addr] = set(refs)
         self._direct_precedents[addr] = set()
         self._node_range_entries[addr] = []
 
-        if precs.volatile:
+        if volatile:
             self._volatile_cells.add(addr)
 
-        for ref in precs.refs:
+        for ref in refs:
             if isinstance(ref, CellAddress):
                 if ref not in self._cell_dependents:
                     self._cell_dependents[ref] = set()
@@ -369,9 +394,41 @@ class DependencyGraph:
     def get_range_dependents(self, rng: CellRange) -> set[CellAddress]:
         """Query all formula cells that depend on any cell in a given range."""
         dependents: set[CellAddress] = set()
-        for r in range(rng.r1, rng.r2 + 1):
-            for c in range(rng.c1, rng.c2 + 1):
-                dependents.update(self.get_dependents(rng.sheet, r, c))
+        sheet = rng.sheet
+        r1, c1, r2, c2 = rng.r1, rng.c1, rng.r2, rng.c2
+        if r1 > r2 or c1 > c2:
+            return dependents
+
+        # Direct cell dependents: walk whichever is smaller, the range or the index.
+        area = (r2 - r1 + 1) * (c2 - c1 + 1)
+        if area <= len(self._cell_dependents):
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    deps = self._cell_dependents.get(CellAddress(sheet, r, c))
+                    if deps:
+                        dependents.update(deps)
+        else:
+            for addr, deps in self._cell_dependents.items():
+                if addr.sheet == sheet and r1 <= addr.r <= r2 and c1 <= addr.c <= c2:
+                    dependents.update(deps)
+
+        # Range entries that overlap the range in at least one cell.
+        col_map = self._col_buckets.get(sheet)
+        if col_map:
+            for col, entries in col_map.items():
+                if c1 <= col <= c2:
+                    for entry in entries:
+                        if not entry.dead and entry.r1 <= r2 and r1 <= entry.r2:
+                            dependents.add(entry.dependent)
+        for entry in self._wide_buckets.get(sheet, ()):
+            if (
+                not entry.dead
+                and entry.r1 <= r2
+                and r1 <= entry.r2
+                and entry.c1 <= c2
+                and c1 <= entry.c2
+            ):
+                dependents.add(entry.dependent)
         return dependents
 
     def get_precedents(self, sheet: str, r: int, c: int) -> set[CellAddress | CellRange]:
@@ -441,39 +498,48 @@ class DependencyGraph:
         cycles: list[list[CellAddress]] = []
         circular_cells: set[CellAddress] = set()
         stack: list[CellAddress] = []
+        on_stack: dict[CellAddress, int] = {}  # node -> its index in ``stack``
 
-        def dfs(u: CellAddress) -> None:
-            colors[u] = Color.GRAY
-            stack.append(u)
-
-            # Check neighbors: cells that depend on u or cells u depends on?
-            # In Excel dependency terms, A depends on B (B -> A).
-            # If B depends on A, then A -> B and B -> A forms a cycle.
-            # We traverse along downstream dependents within the target set.
-            deps = self.get_dependents(u.sheet, u.r, u.c)
-            for v in deps:
-                if v not in target_nodes:
-                    continue
-                v_color = colors.get(v, Color.WHITE)
-                if v_color == Color.GRAY:
-                    # Back-edge detected!
-                    if v in stack:
-                        idx = stack.index(v)
-                        cycle_path = stack[idx:] + [v]
-                        cycles.append(cycle_path)
-                        circular_cells.update(cycle_path)
-                    else:
-                        circular_cells.add(u)
-                        circular_cells.add(v)
-                elif v_color == Color.WHITE:
-                    dfs(v)
-
-            stack.pop()
-            colors[u] = Color.BLACK
-
-        for node in target_nodes:
-            if colors[node] == Color.WHITE:
-                dfs(node)
+        # Depth-first search along downstream dependents within the target set
+        # (A depends on B means the edge B -> A; a back edge closes a cycle). It is
+        # iterative, with an explicit stack of dependent iterators, so a chain of
+        # thousands of formulas (a running total) cannot overflow Python's stack.
+        for root in target_nodes:
+            if colors[root] != Color.WHITE:
+                continue
+            colors[root] = Color.GRAY
+            on_stack[root] = 0
+            stack.append(root)
+            frames = [(root, iter(self.get_dependents(root.sheet, root.r, root.c)))]
+            while frames:
+                u, deps = frames[-1]
+                descended = False
+                for v in deps:
+                    if v not in target_nodes:
+                        continue
+                    v_color = colors.get(v, Color.WHITE)
+                    if v_color == Color.GRAY:
+                        # Back-edge detected!
+                        idx = on_stack.get(v)
+                        if idx is not None:
+                            cycle_path = stack[idx:] + [v]
+                            cycles.append(cycle_path)
+                            circular_cells.update(cycle_path)
+                        else:
+                            circular_cells.add(u)
+                            circular_cells.add(v)
+                    elif v_color == Color.WHITE:
+                        colors[v] = Color.GRAY
+                        on_stack[v] = len(stack)
+                        stack.append(v)
+                        frames.append((v, iter(self.get_dependents(v.sheet, v.r, v.c))))
+                        descended = True
+                        break
+                if not descended:
+                    frames.pop()
+                    stack.pop()
+                    del on_stack[u]
+                    colors[u] = Color.BLACK
 
         return CycleReport(
             has_cycle=len(circular_cells) > 0,
@@ -518,7 +584,8 @@ class DependencyGraph:
 
         # If circular references exist, some nodes remain with in_degree > 0
         if len(order) < len(dirty_nodes):
-            remaining = [node for node in dirty_nodes if node not in set(order)]
+            ordered = set(order)
+            remaining = [node for node in dirty_nodes if node not in ordered]
             remaining.sort(key=lambda a: (a.sheet, a.r, a.c))
             order.extend(remaining)
 

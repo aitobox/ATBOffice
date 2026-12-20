@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from atboffice.modules.spreadsheet.calc.coercion import (
@@ -84,9 +84,8 @@ def iterate_values(
     """
     for arg in args:
         if isinstance(arg, Ref):
-            for r in range(arg.r1, arg.r2 + 1):
-                for c in range(arg.c1, arg.c2 + 1):
-                    yield (arg.cell_value(r, c), False)
+            for val in arg.iter_values():
+                yield (val, False)
         elif isinstance(arg, Arr):
             for row in arg.data:
                 for item in row:
@@ -96,6 +95,78 @@ def iterate_values(
                 yield from iterate_values([item], ctx)
         else:
             yield (arg, True)
+
+
+# Below this many cells a range is read cell by cell; above it, a range over a worksheet
+# reads only the cells the sheet holds (all others are empty), so whole-column
+# references such as A:A cost what the data costs, not a million reads.
+_SPARSE_MIN_AREA = 4096
+
+
+def _sparse_offsets(rg: Any, rows: int, cols: int) -> list[tuple[int, int]] | None:
+    """Offsets of ``rg``'s non-empty cells in a ``rows`` x ``cols`` window, or None."""
+    if not isinstance(rg, Ref) or rows * cols < _SPARSE_MIN_AREA:
+        return None
+    return rg.present_offsets(rows, cols)
+
+
+def _range_values(arg: Any) -> Iterator[tuple[Any, bool]] | None:
+    """Values of a large worksheet range's held cells in row-major order, or None.
+
+    Cells the sheet does not hold read as ``None``; they are left out, so only use
+    this where an empty cell inside a range is ignored.
+    """
+    offs = _sparse_offsets(arg, arg.rows, arg.cols) if isinstance(arg, Ref) else None
+    if offs is None:
+        return None
+    r1, c1, cell_value = arg.r1, arg.c1, arg.cell_value
+    return ((cell_value(r1 + dr, c1 + dc), False) for dr, dc in offs)
+
+
+def _merged_offsets(*parts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Sorted union of row-major offset lists."""
+    if len(parts) == 1:
+        return parts[0]
+    return sorted(set().union(*parts))
+
+
+def _iterate_skipping_empty_ranges(
+    args: tuple[Any, ...] | list[Any], ctx: EvalContext | None = None
+) -> Iterator[tuple[Any, bool]]:
+    """Like :func:`iterate_values`, but large worksheet ranges skip cells nobody filled."""
+    for arg in args:
+        fast = _range_values(arg)
+        if fast is not None:
+            yield from fast
+        else:
+            yield from iterate_values([arg], ctx)
+
+
+def _criteria_positions(
+    rows: int,
+    cols: int,
+    conds: list[tuple[Any, Callable[[Any], bool]]],
+    value_rg: Any,
+) -> Iterable[tuple[int, int]]:
+    """Row-major offsets a SUMIF/COUNTIFS-style scan must visit, in order.
+
+    Over large worksheet ranges an offset where every criteria range is empty matters
+    only when every criterion accepts an empty cell, and then only if ``value_rg``
+    holds a value there; so only held cells are visited (a ``list`` is returned).
+    Otherwise every offset is visited, as a ``range``-backed generator.
+    """
+    parts: list[list[tuple[int, int]]] = []
+    for cr_rg, _ in conds:
+        offs = _sparse_offsets(cr_rg, rows, cols)
+        if offs is None:
+            return ((r, c) for r in range(rows) for c in range(cols))
+        parts.append(offs)
+    if value_rg is not None and all(pred(None) for _, pred in conds):
+        offs = _sparse_offsets(value_rg, rows, cols)
+        if offs is None:
+            return ((r, c) for r in range(rows) for c in range(cols))
+        parts.append(offs)
+    return _merged_offsets(*parts)
 
 
 def collect_numbers(
@@ -111,7 +182,7 @@ def collect_numbers(
     Any encountered ExcelError is propagated immediately.
     """
     nums: list[float | int] = []
-    for val, is_direct in iterate_values(args, ctx):
+    for val, is_direct in _iterate_skipping_empty_ranges(args, ctx):
         if is_error(val):
             return val
         if is_direct:
@@ -209,17 +280,16 @@ def fn_sumif(
     total: float = 0.0
     rg_rows, rg_cols = (rg.rows, rg.cols) if isinstance(rg, (Ref, Arr)) else (1, 1)
 
-    for r in range(rg_rows):
-        for c in range(rg_cols):
-            val = get_table_cell(rg, r, c)
-            if is_error(val):
-                return val
-            if pred(val):
-                s_val = get_table_cell(s_rg, r, c)
-                if is_error(s_val):
-                    return s_val
-                if isinstance(s_val, (int, float)) and not isinstance(s_val, bool):
-                    total += s_val
+    for r, c in _criteria_positions(rg_rows, rg_cols, [(rg, pred)], s_rg):
+        val = get_table_cell(rg, r, c)
+        if is_error(val):
+            return val
+        if pred(val):
+            s_val = get_table_cell(s_rg, r, c)
+            if is_error(s_val):
+                return s_val
+            if isinstance(s_val, (int, float)) and not isinstance(s_val, bool):
+                total += s_val
     return round_15(total)
 
 
@@ -246,22 +316,21 @@ def fn_sumifs(
         conds.append((cr_rg, build_criteria_matcher(cr_val, ctx)))
 
     total: float = 0.0
-    for r in range(sum_rg.rows):
-        for c in range(sum_rg.cols):
-            match = True
-            for cr_rg, pred in conds:
-                v = get_table_cell(cr_rg, r, c)
-                if is_error(v):
-                    return v
-                if not pred(v):
-                    match = False
-                    break
-            if match:
-                s_val = get_table_cell(sum_rg, r, c)
-                if is_error(s_val):
-                    return s_val
-                if isinstance(s_val, (int, float)) and not isinstance(s_val, bool):
-                    total += s_val
+    for r, c in _criteria_positions(sum_rg.rows, sum_rg.cols, conds, sum_rg):
+        match = True
+        for cr_rg, pred in conds:
+            v = get_table_cell(cr_rg, r, c)
+            if is_error(v):
+                return v
+            if not pred(v):
+                match = False
+                break
+        if match:
+            s_val = get_table_cell(sum_rg, r, c)
+            if is_error(s_val):
+                return s_val
+            if isinstance(s_val, (int, float)) and not isinstance(s_val, bool):
+                total += s_val
     return round_15(total)
 
 
@@ -484,18 +553,17 @@ def fn_averageif(
     count: int = 0
     rg_rows, rg_cols = (rg.rows, rg.cols) if isinstance(rg, (Ref, Arr)) else (1, 1)
 
-    for r in range(rg_rows):
-        for c in range(rg_cols):
-            val = get_table_cell(rg, r, c)
-            if is_error(val):
-                return val
-            if pred(val):
-                a_val = get_table_cell(a_rg, r, c)
-                if is_error(a_val):
-                    return a_val
-                if isinstance(a_val, (int, float)) and not isinstance(a_val, bool):
-                    total += a_val
-                    count += 1
+    for r, c in _criteria_positions(rg_rows, rg_cols, [(rg, pred)], a_rg):
+        val = get_table_cell(rg, r, c)
+        if is_error(val):
+            return val
+        if pred(val):
+            a_val = get_table_cell(a_rg, r, c)
+            if is_error(a_val):
+                return a_val
+            if isinstance(a_val, (int, float)) and not isinstance(a_val, bool):
+                total += a_val
+                count += 1
     return round_15(total / count) if count > 0 else DIV0
 
 
@@ -523,30 +591,29 @@ def fn_averageifs(
 
     total: float = 0.0
     count: int = 0
-    for r in range(avg_rg.rows):
-        for c in range(avg_rg.cols):
-            match = True
-            for cr_rg, pred in conds:
-                v = get_table_cell(cr_rg, r, c)
-                if is_error(v):
-                    return v
-                if not pred(v):
-                    match = False
-                    break
-            if match:
-                a_val = get_table_cell(avg_rg, r, c)
-                if is_error(a_val):
-                    return a_val
-                if isinstance(a_val, (int, float)) and not isinstance(a_val, bool):
-                    total += a_val
-                    count += 1
+    for r, c in _criteria_positions(avg_rg.rows, avg_rg.cols, conds, avg_rg):
+        match = True
+        for cr_rg, pred in conds:
+            v = get_table_cell(cr_rg, r, c)
+            if is_error(v):
+                return v
+            if not pred(v):
+                match = False
+                break
+        if match:
+            a_val = get_table_cell(avg_rg, r, c)
+            if is_error(a_val):
+                return a_val
+            if isinstance(a_val, (int, float)) and not isinstance(a_val, bool):
+                total += a_val
+                count += 1
     return round_15(total / count) if count > 0 else DIV0
 
 
 @register_function("COUNT")
 def fn_count(*args: Any, ctx: EvalContext | None = None) -> int:
     cnt = 0
-    for val, is_direct in iterate_values(args, ctx):
+    for val, is_direct in _iterate_skipping_empty_ranges(args, ctx):
         if is_direct:
             if isinstance(val, (int, float)) and not isinstance(val, bool):
                 cnt += 1
@@ -562,7 +629,7 @@ def fn_count(*args: Any, ctx: EvalContext | None = None) -> int:
 @register_function("COUNTA")
 def fn_counta(*args: Any, ctx: EvalContext | None = None) -> int:
     cnt = 0
-    for val, _ in iterate_values(args, ctx):
+    for val, _ in _iterate_skipping_empty_ranges(args, ctx):
         if val is not None and val != "":
             cnt += 1
     return cnt
@@ -573,6 +640,14 @@ def fn_countblank(rg: Any, ctx: EvalContext | None = None) -> int | ExcelError:
     if is_error(rg):
         return rg
     cnt = 0
+    fast = _range_values(rg)
+    if fast is not None:
+        held = 0
+        for val, _ in fast:
+            held += 1
+            if val is None or val == "":
+                cnt += 1
+        return cnt + rg.rows * rg.cols - held
     for val, _ in iterate_values([rg], ctx):
         if val is None or val == "":
             cnt += 1
@@ -587,6 +662,15 @@ def fn_countif(rg: Any, criteria: Any, ctx: EvalContext | None = None) -> int | 
         return criteria
     pred = build_criteria_matcher(criteria, ctx)
     cnt = 0
+    fast = _range_values(rg)
+    if fast is not None:
+        held = 0
+        for val, _ in fast:
+            held += 1
+            if pred(val):
+                cnt += 1
+        empty = rg.rows * rg.cols - held
+        return cnt + empty if empty and pred(None) else cnt
     for val, _ in iterate_values([rg], ctx):
         if pred(val):
             cnt += 1
@@ -613,16 +697,21 @@ def fn_countifs(*criteria_pairs: Any, ctx: EvalContext | None = None) -> int | E
         conds.append((cr_rg, build_criteria_matcher(cr_val, ctx)))
 
     cnt = 0
-    for r in range(base_rg.rows):
-        for c in range(base_rg.cols):
-            match = True
-            for cr_rg, pred in conds:
-                v = get_table_cell(cr_rg, r, c)
-                if not pred(v):
-                    match = False
-                    break
-            if match:
-                cnt += 1
+    positions = _criteria_positions(base_rg.rows, base_rg.cols, conds, None)
+    for r, c in positions:
+        match = True
+        for cr_rg, pred in conds:
+            v = get_table_cell(cr_rg, r, c)
+            if not pred(v):
+                match = False
+                break
+        if match:
+            cnt += 1
+    if isinstance(positions, list):
+        # Positions left out are empty in every criteria range.
+        empty = base_rg.rows * base_rg.cols - len(positions)
+        if empty and all(pred(None) for _, pred in conds):
+            cnt += empty
     return cnt
 
 

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any, Final
 
 from atboffice.modules.spreadsheet.calc.references import (
@@ -499,12 +500,21 @@ def tokenize(src: str) -> list[Token]:
 # ---------------------------------------------------------------- Pratt Parser
 
 
-def parse(text: str, opts: dict[str, Any] | None = None) -> ASTNode:
-    """Parse Excel formula text (with or without leading '=') into an ASTNode."""
+def _formula_body(text: str) -> str:
+    """The text :func:`parse` tokenizes: stripped, without one leading '='."""
     formula_text = str(text).strip()
     if formula_text.startswith("="):
         formula_text = formula_text[1:]
+    return formula_text
 
+
+def parse(text: str, opts: dict[str, Any] | None = None) -> ASTNode:
+    """Parse Excel formula text (with or without leading '=') into an ASTNode."""
+    return _parse_body(_formula_body(text))
+
+
+def _parse_body(formula_text: str) -> ASTNode:
+    """Parse formula text that :func:`_formula_body` has already prepared."""
     toks = tokenize(formula_text)
     sig_toks = [t for t in toks if t.t != "ws"]
     if not sig_toks:
@@ -811,6 +821,21 @@ def parse(text: str, opts: dict[str, Any] | None = None) -> ASTNode:
 
     mark_params(ast)
     return ast
+
+
+def parse_cached(text: str) -> ASTNode:
+    """Parse ``text`` like :func:`parse`, reusing the tree of an identical earlier formula.
+
+    The calculation engine parses the same formula text on every recalculation, so it
+    keeps the trees, keyed by the text :func:`parse` would read (so ``=A1`` and ``A1``
+    share one). The returned tree is shared: callers must treat it as read-only (the
+    rewriting helpers in ``references`` copy the nodes they change). A formula that
+    fails to parse raises every time; errors are not cached.
+    """
+    return _parse_body_cached(_formula_body(text))
+
+
+_parse_body_cached = lru_cache(maxsize=1 << 16)(_parse_body)
 
 
 def mark_params(ast: ASTNode) -> None:

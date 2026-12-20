@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -41,7 +41,7 @@ class Arr:
 class Ref:
     """A rectangular cell range reference on a worksheet."""
 
-    __slots__ = ("sheet", "r1", "c1", "r2", "c2", "getter")
+    __slots__ = ("sheet", "r1", "c1", "r2", "c2", "getter", "_reader")
 
     def __init__(
         self,
@@ -58,6 +58,8 @@ class Ref:
         self.r2: int = max(r1, r1 if r2 is None else r2)
         self.c2: int = max(c1, c1 if c2 is None else c2)
         self.getter: Callable[[str, int, int], Any] | None = getter
+        # Direct reader of the worksheet's cells, made on first read (False: none).
+        self._reader: Callable[[int, int], Any] | bool | None = None
 
     @property
     def rows(self) -> int:
@@ -72,18 +74,98 @@ class Ref:
         return self.r1 == self.r2 and self.c1 == self.c2
 
     def cell_value(self, r: int, c: int) -> Any:
+        reader = self._reader
+        if reader is None:
+            reader = self._reader = self._make_reader()
+        if reader is not False:
+            return reader(r, c)  # type: ignore[operator]
         if self.getter is not None:
             return self.getter(self.sheet, r, c)
         return None
 
-    def to_array(self) -> Arr:
-        out: list[list[Any]] = []
+    def _make_reader(self) -> Callable[[int, int], Any] | bool:
+        """A reader that gives what the getter would, straight from the sheet's cells.
+
+        Only a formula cell not yet calculated goes through the getter (which
+        evaluates it, guarding against cycles). False when reads cannot be direct.
+        """
+        cells = self._sheet_cells()
+        if cells is None:
+            return False
+        getter = self.getter
+        sheet = self.sheet
+        cells_get = cells.get
+
+        def read(r: int, c: int) -> Any:
+            cell = cells_get((r, c))
+            if cell is None:
+                return None
+            value = cell.value
+            if value is None and cell.formula:
+                return getter(sheet, r, c)  # type: ignore[misc]
+            return value
+
+        return read
+
+    def iter_values(self) -> Iterator[Any]:
+        """Every cell's value in row-major order, as :meth:`cell_value` reads it."""
+        cell_value = self.cell_value
         for r in range(self.r1, self.r2 + 1):
-            row: list[Any] = []
             for c in range(self.c1, self.c2 + 1):
-                row.append(self.cell_value(r, c))
-            out.append(row)
-        return Arr(out)
+                yield cell_value(r, c)
+
+    def present_offsets(
+        self, rows: int | None = None, cols: int | None = None
+    ) -> list[tuple[int, int]] | None:
+        """Row-major ``(dr, dc)`` offsets of the cells the sheet actually holds.
+
+        The window starts at ``(r1, c1)`` and spans ``rows`` x ``cols`` (the reference's
+        own size by default). Every offset left out reads as an empty cell (``None``),
+        so a function can skip the empty part of a whole-column reference. Returns
+        ``None`` when that cannot be known (a custom cell getter or sheet type); the
+        caller then reads every cell as before.
+        """
+        cells = self._sheet_cells()
+        if cells is None:
+            return None
+        rows = self.rows if rows is None else rows
+        cols = self.cols if cols is None else cols
+        r1, c1 = self.r1, self.c1
+        r_end, c_end = r1 + rows, c1 + cols
+        if rows * cols <= len(cells):
+            return [
+                (r - r1, c - c1)
+                for r in range(r1, r_end)
+                for c in range(c1, c_end)
+                if (r, c) in cells
+            ]
+        return sorted((r - r1, c - c1) for (r, c) in cells if r1 <= r < r_end and c1 <= c < c_end)
+
+    def _sheet_cells(self) -> dict[tuple[int, int], Any] | None:
+        """The cell dict behind this reference when reads go straight to a worksheet."""
+        getter = self.getter
+        ctx = getattr(getter, "__self__", None)
+        if not isinstance(ctx, EvalContext):
+            return None
+        if getattr(getter, "__func__", None) is not EvalContext.get_cell_value:
+            return None
+        wb = ctx.workbook
+        if ctx.cell_getter is not None or wb is None or not hasattr(wb, "get_sheet_by_name"):
+            return None
+        sh = wb.get_sheet_by_name(self.sheet or ctx.current_sheet)
+        if sh is None:
+            return None
+        from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+
+        if getattr(type(sh), "get_cell", None) is not SheetDataModel.get_cell:
+            return None
+        cells = getattr(sh, "cells", None)
+        return cells if isinstance(cells, dict) else None
+
+    def to_array(self) -> Arr:
+        cell_value = self.cell_value
+        cols = range(self.c1, self.c2 + 1)
+        return Arr([[cell_value(r, c) for c in cols] for r in range(self.r1, self.r2 + 1)])
 
     def __repr__(self) -> str:
         return f"Ref(sheet={self.sheet!r}, r1={self.r1}, c1={self.c1}, r2={self.r2}, c2={self.c2})"
