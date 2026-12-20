@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+### Added
+- **MVC Architecture & MCP Agent Surface**:
+  - Shared Model/Control foundation, document session, command bus, and MCP stdio/localhost agent surface (Epic #675 / #714; `b223640`).
+  - Migrated Ledger (Epic #687 / #715; `be366e5`), Quire (Epic #695 / #716; `d2b63ef`), and Lectern (Epic #705 / #717; `6cbaa61`) commands to the Control layer.
+
+### Performance
+- **Ledger (spreadsheets)**: Sped up formula recalculation and fixed crash on long running totals (#719; `654f5e8`).
+
+### Fixed
+- **Tests & CI**: Fixed flaky widget and timing checks on `main` (#718; `6b7970b`).
+
+### Documentation
+- Added MVC architecture design docs (`87ed3ae`).
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
@@ -281,7 +297,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/aitobox/ATBOffice/compare/v0.8.0...v0.9.0
