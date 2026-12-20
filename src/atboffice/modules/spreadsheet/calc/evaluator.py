@@ -30,7 +30,7 @@ from atboffice.modules.spreadsheet.calc.errors import (
     to_error,
 )
 from atboffice.modules.spreadsheet.calc.functions import call_function
-from atboffice.modules.spreadsheet.calc.parser import parse
+from atboffice.modules.spreadsheet.calc.parser import parse_cached
 from atboffice.modules.spreadsheet.calc.tokens import (
     AreaRefNode,
     ArrayNode,
@@ -113,7 +113,7 @@ def _eval_defined_name(node: NameNode, ctx: EvalContext) -> Any:
     if guard in ctx.visiting:
         return CYCLE
     try:
-        ast = parse(dn.ref)
+        ast = parse_cached(dn.ref)
     except Exception:
         return NAME
     ctx.visiting.add(guard)  # type: ignore[arg-type]
@@ -170,7 +170,7 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
         if isinstance(val, str) and val.startswith("="):
             ctx.visiting.add(key)
             try:
-                nested_ast = parse(val[1:])
+                nested_ast = parse_cached(val[1:])
                 return evaluate_ast(nested_ast, ctx)
             finally:
                 ctx.visiting.discard(key)
@@ -190,7 +190,7 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
         if isinstance(val, str) and val.startswith("="):
             ctx.visiting.add(key)
             try:
-                nested_ast = parse(val[1:])
+                nested_ast = parse_cached(val[1:])
                 return evaluate_ast(nested_ast, ctx)
             finally:
                 ctx.visiting.discard(key)
@@ -399,5 +399,5 @@ def evaluate(formula: str, ctx: EvalContext | None = None, workbook: Any | None 
     clean_formula = formula.strip()
     if clean_formula.startswith("="):
         clean_formula = clean_formula[1:].strip()
-    ast = parse(clean_formula)
+    ast = parse_cached(clean_formula)
     return evaluate_ast(ast, ctx)
