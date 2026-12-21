@@ -1,0 +1,380 @@
+{
+  "app": "word",
+  "atb_app": "Quire",
+  "office_exe": "WINWORD.EXE",
+  "generated_at": "2026-12-21T17:20:45+0800",
+  "verdict": "NOT SHIPPABLE",
+  "verdict_reasons": [
+    "15 P0 UI/toolbar must-have blocker(s)",
+    "UI parity score 70.60% < 80.0%",
+    "1 Tier-2 BROKEN visual render(s)",
+    "3 edit-reopen repair/failure(s) in WINWORD.EXE",
+    "1 Tier-1 file(s) dropped critical OOXML parts"
+  ],
+  "ui_parity": {
+    "total_extracted": 341,
+    "scored_controls": 307,
+    "out_of_scope": 34,
+    "score_pct": 70.6,
+    "verdict": "NOT SHIPPABLE",
+    "by_status": {
+      "MATCH": 199,
+      "MISSING": 107,
+      "OUT_OF_SCOPE": 34,
+      "PARTIAL": 1
+    },
+    "p0_blockers": [
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "字体",
+        "control_name": "字符边框",
+        "normalized_name": "字符边框",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "字体",
+        "control_name": "文本效果",
+        "normalized_name": "文本效果",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "字体",
+        "control_name": "字符底纹",
+        "normalized_name": "字符底纹",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "段落",
+        "control_name": "多级列表",
+        "normalized_name": "多级列表",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "段落",
+        "control_name": "分散对齐",
+        "normalized_name": "分散对齐",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "插入",
+        "group": "插图",
+        "control_name": "图表...",
+        "normalized_name": "图表",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "页面布局",
+        "group": "页面设置",
+        "control_name": "行号",
+        "normalized_name": "行号",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "新建窗口",
+        "normalized_name": "新建窗口",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "全部重排",
+        "normalized_name": "全部重排",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "拆分",
+        "normalized_name": "拆分",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "并排查看",
+        "normalized_name": "并排查看",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "同步滚动",
+        "normalized_name": "同步滚动",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "重设窗口位置",
+        "normalized_name": "重设窗口位置",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "切换窗口",
+        "normalized_name": "切换窗口",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "word",
+        "section": "backstage",
+        "tab": "File",
+        "group": "Backstage",
+        "control_name": "保存并发送",
+        "normalized_name": "保存并发送",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      }
+    ],
+    "p0_ribbon_gaps": [
+      {
+        "app": "word",
+        "section": "status_bar",
+        "tab": "StatusBar",
+        "group": "StatusBar",
+        "control_name": "改写 插入",
+        "normalized_name": "改写 插入",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "status:trk",
+        "surface": "status_bar",
+        "status": "PARTIAL",
+        "credit": 0.5,
+        "notes": ""
+      }
+    ]
+  },
+  "ui_audit_live": {
+    "app": "word",
+    "atb_app": "quire",
+    "office_exe": "d:\\backup\\program\\office2010\\Office14\\WINWORD.EXE",
+    "captures": {
+      "word": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx - Microsoft Word\" (1247×786) after 20 s."
+      },
+      "quire_ribbon": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx — ATBOffice Quire \" (2713×1737) after 17 s."
+      },
+      "quire_classic": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx — ATBOffice Quire \" (2713×1737) after 18 s."
+      }
+    },
+    "walkthroughs": {
+      "quire_ribbon": {
+        "ok": true,
+        "summary": "Ran 6 of 7 UI step(s) against pid 11176."
+      },
+      "quire_classic": {
+        "ok": true,
+        "summary": "Ran 4 of 5 UI step(s) against pid 11544."
+      },
+      "word": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 11800."
+      }
+    },
+    "sample_doc": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__00028a1beb24__tdf123389.docx",
+    "extract_atboffice_ui_rc": 0,
+    "extract_atboffice_ui_tail": "Wrote D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\ui_evidence\\atboffice_quire.json\n\n",
+    "diff_msoffice_ui_rc": 0,
+    "diff_msoffice_ui_tail": "Overall: 67.12% | Verdict: NOT SHIPPABLE | Scored: 899 (OOS: 124) | P0 blockers: 61\n\n",
+    "edit_actions_rc": 0,
+    "edit_actions_tail": "bl_border_outside', 'tbl_border_right', 'tbl_border_top', 'tbl_color_auto', 'tbl_color_black', 'tbl_color_red', 'tbl_line_dash', 'tbl_line_dot', 'tbl_line_single', 'tbl_shade_blue', 'tbl_shade_gray25', 'tbl_shade_gray50', 'tbl_shade_green', 'tbl_shade_lavender', 'tbl_shade_lightyellow', 'tbl_shade_none', 'tbl_shade_rose', 'tbl_shade_tan', 'tbl_shade_turquoise', 'tbl_shade_yellow', 'tbl_weight_05', 'tbl_weight_075', 'tbl_weight_10', 'tbl_weight_225', 'tbl_weight_30', 'theme_apple', 'theme_paper', 'theme_style_classic', 'theme_style_paper', 'theme_style_ribbon', 'tools_options', 'view_gridlines', 'wa_insert', 'wa_wrap_mode', 'wordartGallery', 'wrap_through', 'wrap_top_bottom', 'wsClearCharFormat', 'wsClearParaFormat', 'wsCopyFormat', 'wsDoubleSpace', 'wsExtendSelection', 'wsFontLarger', 'wsFontSmaller', 'wsListBullet', 'wsOneHalfSpace', 'wsOvertype', 'wsPasteFormat', 'wsRepeat', 'wsSingleSpace', 'wsSubscript', 'wsUpdateFields', 'zoom100', 'zoomOnePage', 'zoomPageWidth', 'zoomTwoPages']\n\n"
+  },
+  "edit_actions_suite": {
+    "ok": true,
+    "steps_passed": null,
+    "steps_total": null,
+    "roundtrip_passed": null,
+    "roundtrip_total": null,
+    "fallback_toasts": []
+  },
+  "corpus": {
+    "app": "word",
+    "total_files": 2907,
+    "elapsed_secs": 155.78,
+    "archive_compare_mode": "all",
+    "status_counts": {
+      "ok": 2863,
+      "corrupt_or_invalid": 27,
+      "unsupported_ext": 6,
+      "open_error": 2,
+      "encrypted": 9
+    },
+    "roundtrip_ok": 2863,
+    "archive_compare_ok": 2863,
+    "archive_compare_failed": 0,
+    "xml_valid": 2844,
+    "critical_drop_files": 1,
+    "critical_drop_prefixes": {
+      "word/activeX": 2
+    },
+    "by_ext": {
+      ".doc": {
+        "unsupported_ext": 1,
+        "total": 1
+      },
+      ".docm": {
+        "ok": 22,
+        "total": 23,
+        "roundtrip_ok": 22,
+        "corrupt_or_invalid": 1
+      },
+      ".docx": {
+        "ok": 2753,
+        "total": 2790,
+        "roundtrip_ok": 2753,
+        "corrupt_or_invalid": 26,
+        "open_error": 2,
+        "critical_drop_files": 1,
+        "encrypted": 9
+      },
+      ".dot": {
+        "unsupported_ext": 1,
+        "total": 1
+      },
+      ".dotm": {
+        "unsupported_ext": 4,
+        "total": 4
+      },
+      ".dotx": {
+        "ok": 88,
+        "total": 88,
+        "roundtrip_ok": 88
+      }
+    },
+    "csv_path": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\word_craft_corpus_2907.csv"
+  },
+  "tier2_visual_count": 55,
+  "tier2_edit_reopen_summary": {
+    "com_error": 3,
+    "clean_open": 8
+  }
+}
