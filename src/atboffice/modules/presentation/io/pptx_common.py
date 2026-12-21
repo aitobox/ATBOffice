@@ -280,6 +280,29 @@ def _get_attr(elem: ET.Element | None, name: str, default: str | None = None) ->
     return default
 
 
+def _map_into_group(
+    shape: Shape,
+    gx: float,
+    gy: float,
+    chx: float,
+    chy: float,
+    sx: float,
+    sy: float,
+) -> None:
+    """Map a group member from the group's child space onto the slide (absolute points).
+
+    Members of a nested group are already in that group's parent space, which is
+    this group's child space, so they recurse through the same mapping. Mapping
+    only the nested group's own box left its members at the wrong place (#724).
+    """
+    shape.x = round(gx + (shape.x - chx) * sx, 2)
+    shape.y = round(gy + (shape.y - chy) * sy, 2)
+    shape.w = round(shape.w * sx, 2)
+    shape.h = round(shape.h * sy, 2)
+    for kid in getattr(shape, "kids", None) or []:
+        _map_into_group(kid, gx, gy, chx, chy, sx, sy)
+
+
 def _mirror_in_group(
     shape: Shape,
     gx: float,

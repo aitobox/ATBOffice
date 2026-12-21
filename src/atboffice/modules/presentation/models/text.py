@@ -178,6 +178,8 @@ class TextRun:
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
     grad: dict[str, Any] | None = None
+    # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}.
+    outline: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
@@ -216,6 +218,8 @@ class TextRun:
                 "stops": [list(st) for st in self.grad.get("stops", [])],
                 "ang": self.grad.get("ang", 0.0),
             }
+        if self.outline:
+            d["ln"] = dict(self.outline)
         if self.shadow:
             d["shd"] = True
             if self.shadow_fx is not None:
@@ -243,8 +247,20 @@ class TextRun:
             lang=str(data["lang"]) if data.get("lang") else None,
             cap=str(data["cap"]) if data.get("cap") in ("all", "small", "none") else None,
             grad=grad_from_dict(data.get("grad")),
+            outline=outline_from_dict(data.get("ln")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
         )
+
+
+def outline_from_dict(data: Any) -> dict[str, Any] | None:
+    """Validate a run outline dict (``{"w": pt, "color": str}``), or None."""
+    if not isinstance(data, dict) or not data.get("color"):
+        return None
+    try:
+        width = float(data.get("w", 0.75) or 0.75)
+    except (TypeError, ValueError):
+        width = 0.75
+    return {"w": max(0.0, width), "color": str(data["color"])}
 
 
 def grad_from_dict(data: Any) -> dict[str, Any] | None:

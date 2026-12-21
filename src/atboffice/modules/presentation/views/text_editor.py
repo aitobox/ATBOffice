@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QLinearGradient,
     QPainter,
+    QPen,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -52,6 +53,7 @@ from atboffice.modules.presentation.models.text import (
     TextRun,
     grad_from_dict,
     grad_mid_color,
+    outline_from_dict,
 )
 from atboffice.utils.font_registry import font_style_hint, text_font_families
 
@@ -80,6 +82,7 @@ PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
 PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
+PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -601,8 +604,10 @@ def _text_gradient_brush(grad: dict[str, Any], color_resolver: Any) -> QLinearGr
     return brush
 
 
-def _apply_run_cap_and_grad(char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any) -> None:
-    """Show a run's capitals setting and gradient text fill."""
+def _apply_run_cap_and_grad(
+    char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any, font_scale: float = 1.0
+) -> None:
+    """Show a run's capitals setting, gradient text fill and glyph outline."""
     if run.cap == "all":
         char_fmt.setFontCapitalization(QFont.Capitalization.AllUppercase)
     elif run.cap == "small":
@@ -612,6 +617,24 @@ def _apply_run_cap_and_grad(char_fmt: QTextCharFormat, run: TextRun, color_resol
     if run.grad and not run.link:
         char_fmt.setForeground(_text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
+    if run.outline:
+        width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
+        pen = QPen(color_resolver(str(run.outline.get("color"))), width)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        char_fmt.setTextOutline(pen)
+        char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
+
+
+def _outline_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
+    """Read back the run outline stored on a character format."""
+    raw = str(cf.property(PROP_TEXT_OUTLINE)) if cf.hasProperty(PROP_TEXT_OUTLINE) else ""
+    if not raw:
+        return None
+    try:
+        return outline_from_dict(json.loads(raw))
+    except ValueError:
+        logger.debug("Ignoring unreadable text outline", exc_info=True)
+        return None
 
 
 def _grad_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
@@ -1037,7 +1060,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
                     char_fmt.setForeground(color_resolver(run.color))
-                _apply_run_cap_and_grad(char_fmt, run, color_resolver)
+                _apply_run_cap_and_grad(char_fmt, run, color_resolver, font_scale)
 
                 prefix = ""
                 if r_idx == 0 and has_bullet:
@@ -1471,7 +1494,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
                 c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
-                _apply_run_cap_and_grad(char_fmt, run, resolve_color)
+                _apply_run_cap_and_grad(char_fmt, run, resolve_color, font_scale)
 
                 if run.text:
                     cursor.insertText(run.text, char_fmt)
@@ -1673,6 +1696,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             math=math_obj,
                             cap=_cap_from_format(cf),
                             grad=grad_val,
+                            outline=_outline_from_prop(cf),
                         )
                     )
                 it += 1

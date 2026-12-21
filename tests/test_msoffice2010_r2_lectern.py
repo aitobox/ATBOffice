@@ -582,3 +582,140 @@ def test_brownbag_title_slide_background_is_dark_brown(qapp) -> None:
     img = render_slide_high_fidelity(slide=slide, presentation=pres, width=320, height=240)
     assert _is_dark_brown(img.pixelColor(8, 120)), img.pixelColor(8, 120).name()
 
+
+# ----------------------------------------------------------------------------
+# Issue #724: picture-filled text, white glyph outlines, nested group geometry
+# ----------------------------------------------------------------------------
+
+_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def _two_band_png() -> bytes:
+    img = QImage(4, 10, QImage.Format.Format_ARGB32)
+    for y in range(10):
+        for x in range(4):
+            img.setPixelColor(x, y, QColor("#FFD700" if y < 5 else "#8B6508"))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(buf.data())
+
+
+def test_picture_filled_text_becomes_gradient_from_the_picture(qapp) -> None:
+    from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
+
+    grad = picture_text_gradient(_two_band_png())
+    assert grad is not None and grad["ang"] == 90.0
+    first, last = QColor(grad["stops"][0][1]), QColor(grad["stops"][-1][1])
+    assert first.name().upper() == "#FFD700"
+    assert last.name().upper() == "#8B6508"
+    assert picture_text_gradient(b"not an image") is None
+    assert picture_text_gradient(None) is None
+
+
+def test_run_reads_picture_fill_and_outline(qapp) -> None:
+    from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
+    from atboffice.modules.presentation.io.pptx_theme_parser import PptxThemeParserMixin
+    from atboffice.vfs.opc import Relationship
+
+    class _Parser(PptxTextParserMixin, PptxThemeParserMixin):
+        def _read_media_part(self, part_path: str) -> bytes | None:
+            return _two_band_png() if part_path == "ppt/media/image7.png" else None
+
+    r_elem = ET.fromstring(
+        f'<a:r xmlns:a="{_A}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/'
+        '2006/relationships"><a:rPr lang="zh-CN" sz="3200">'
+        '<a:ln w="50800"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln>'
+        '<a:blipFill><a:blip r:embed="rId7"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>'
+        "</a:rPr><a:t>中秋快乐</a:t></a:r>".encode()
+    )
+    rels = {"rId7": Relationship(id="rId7", type="image", target="../media/image7.png")}
+    run = _Parser()._parse_run(r_elem, default_color="#000000", rel_map=rels)
+    assert run.grad is not None
+    assert QColor(run.grad["stops"][0][1]).name().upper() == "#FFD700"
+    assert run.color != "#000000"  # legible on a dark slide, not the black default
+    assert run.outline == {"w": 4.0, "color": "#FFFFFF"}
+
+
+def test_run_outline_round_trips(tmp_path) -> None:
+    from atboffice.modules.presentation.models.shape import Shape
+    from atboffice.modules.presentation.models.slide import Slide
+    from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
+
+    run = TextRun(text="幼", size=60.0, color="#F05745", outline={"w": 4.0, "color": "#FFFFFF"})
+    shape = Shape(id="t1", type="text", x=10, y=10, w=200, h=100)
+    shape.text = TextBody(paragraphs=[Paragraph(runs=[run])])
+    pres = Presentation()
+    pres.slides = [Slide(id="s1", shapes=[shape])]
+    target = tmp_path / "outline.pptx"
+    write_pptx(pres, target)
+    xml = zipfile.ZipFile(target).read("ppt/slides/slide1.xml").decode()
+    assert '<a:ln w="50800"><a:solidFill><a:srgbClr val="FFFFFF"/>' in xml
+    assert xml.index("<a:ln ") < xml.index('<a:solidFill><a:srgbClr val="F05745"')
+    back = read_pptx(target).slides[0].shapes[0].text.paragraphs[0].runs[0]
+    assert back.outline == {"w": 4.0, "color": "#FFFFFF"}
+    assert TextRun.from_dict(run.to_dict()).outline == run.outline
+
+
+def test_editor_draws_run_outline(qapp) -> None:
+    from PySide6.QtGui import QTextCharFormat
+
+    from atboffice.modules.presentation.models.text import TextRun
+    from atboffice.modules.presentation.views.text_editor import (
+        _apply_run_cap_and_grad,
+        _outline_from_prop,
+        resolve_color,
+    )
+
+    fmt = QTextCharFormat()
+    run = TextRun(text="x", outline={"w": 4.0, "color": "#FFFFFF"})
+    _apply_run_cap_and_grad(fmt, run, resolve_color)
+    assert fmt.textOutline().color().name().upper() == "#FFFFFF"
+    assert fmt.textOutline().widthF() > 0
+    assert _outline_from_prop(fmt) == run.outline
+
+
+def test_nested_group_members_follow_the_outer_group_transform(tmp_path) -> None:
+    """A group inside a moved group: its members move with it (red 中秋 title)."""
+    from atboffice.modules.presentation.models.slide import Slide
+
+    pres = Presentation()
+    pres.slides = [Slide(id="s1")]
+    target = tmp_path / "groups.pptx"
+    write_pptx(pres, target)
+
+    def sp(sid: int, x: int, y: int) -> str:
+        return (
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{sid}" name="r{sid}"/><p:cNvSpPr/><p:nvPr/>'
+            f'</p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="100" cy="100"/>'
+            '</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp>'
+        )
+
+    # Outer group moves its child space by (+12700, -127000) EMU = (+1 pt, -10 pt).
+    # Inner group maps child units 0..100 onto 127000 EMU (10 pt).
+    group = (
+        '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="90" name="outer"/><p:cNvGrpSpPr/><p:nvPr/>'
+        '</p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="1282700" y="1143000"/>'
+        '<a:ext cx="1270000" cy="1270000"/><a:chOff x="1270000" y="1270000"/>'
+        '<a:chExt cx="1270000" cy="1270000"/></a:xfrm></p:grpSpPr>'
+        '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="91" name="inner"/><p:cNvGrpSpPr/><p:nvPr/>'
+        '</p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="1270000" y="1270000"/>'
+        '<a:ext cx="127000" cy="127000"/><a:chOff x="0" y="0"/>'
+        '<a:chExt cx="100" cy="100"/></a:xfrm></p:grpSpPr>'
+        f"{sp(92, 0, 0)}</p:grpSp></p:grpSp>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(target) as src, zipfile.ZipFile(buf, "w") as dst:
+        for item in src.infolist():
+            data = src.read(item.filename)
+            if item.filename == "ppt/slides/slide1.xml":
+                data = data.replace(b"</p:spTree>", group.encode() + b"</p:spTree>")
+            dst.writestr(item, data)
+    target.write_bytes(buf.getvalue())
+
+    outer = read_pptx(target).slides[0].shapes[-1]
+    inner = outer.kids[0]
+    leaf = inner.kids[0]
+    assert (inner.x, inner.y) == pytest.approx((101.0, 90.0))
+    assert (leaf.x, leaf.y) == pytest.approx((inner.x, inner.y))
+    assert (leaf.w, leaf.h) == pytest.approx((10.0, 10.0))

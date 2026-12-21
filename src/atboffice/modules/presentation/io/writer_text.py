@@ -101,6 +101,13 @@ def run_props_to_xml(
         c_xml = color_to_xml(color, design=design)
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
+    outline = run.outline if isinstance(run, TextRun) else run.get("ln")
+    if isinstance(outline, dict) and outline.get("color"):
+        # CT_TextCharacterProperties puts a:ln before the fill.
+        ln_w = int(round(max(0.0, float(outline.get("w", 0.75) or 0.0)) * 12700))
+        ln_clr = color_to_xml(str(outline["color"]), design=design)
+        inner_xml = f'<a:ln w="{ln_w}"><a:solidFill>{ln_clr}</a:solidFill></a:ln>' + inner_xml
+
     shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
     shadow_fx = run.shadow_fx if isinstance(run, TextRun) else None
     if shadow and shadow_fx is not None:

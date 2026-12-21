@@ -25,6 +25,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     _get_children,
     _guide_env,
     _local_tag,
+    _map_into_group,
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
@@ -1400,10 +1401,7 @@ class PptxShapeParserMixin:
                 )
                 if kid_shape:
                     if ch_off is not None or ch_ext is not None:
-                        kid_shape.x = round(x + (kid_shape.x - chx) * sx, 2)
-                        kid_shape.y = round(y + (kid_shape.y - chy) * sy, 2)
-                        kid_shape.w = round(kid_shape.w * sx, 2)
-                        kid_shape.h = round(kid_shape.h * sy, 2)
+                        _map_into_group(kid_shape, x, y, chx, chy, sx, sy)
                     if grp_flip_h or grp_flip_v:
                         _mirror_in_group(kid_shape, x, y, w, h, grp_flip_h, grp_flip_v)
                     kids.append(kid_shape)

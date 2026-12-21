@@ -27,6 +27,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
 from atboffice.modules.presentation.models.shape import (
     Fill,
     PlaceholderInfo,
@@ -1101,6 +1102,34 @@ class PptxTextParserMixin:
         ang = safe_float(_get_attr(lin, "ang", "0"), 0.0) / 60000.0 if lin is not None else 90.0
         return {"stops": stops, "ang": ang}
 
+    def _run_outline(self, ln: ET.Element | None) -> dict[str, Any] | None:
+        """Read an a:rPr a:ln with a solid fill into a run outline, or None."""
+        if ln is None:
+            return None
+        solid = _get_child(ln, "solidFill")
+        clr = self._extract_color(solid) if solid is not None else None
+        if not clr:
+            return None
+        width = safe_float(_get_attr(ln, "w", "9525"), 9525.0) / 12700.0
+        return {"w": round(width, 3), "color": clr}
+
+    def _run_picture_fill(
+        self, blip_fill: ET.Element | None, rel_map: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Approximate an a:rPr a:blipFill (picture-filled text) as a run gradient."""
+        if blip_fill is None or not rel_map:
+            return None
+        blip = _get_child(blip_fill, "blip")
+        r_id = _get_attr(blip, "embed") if blip is not None else None
+        rel = rel_map.get(r_id) if r_id else None
+        if rel is None or rel.is_external:
+            return None
+        # Slides, layouts and masters all sit one folder below ppt/.
+        media_path = _resolve_path("ppt/slides/_.xml", rel.target)
+        read_media = getattr(self, "_read_media_part", None)
+        data = read_media(media_path) if read_media is not None else None
+        return picture_text_gradient(data)
+
     def _parse_run(
         self,
         r_elem: ET.Element,
@@ -1128,6 +1157,7 @@ class PptxTextParserMixin:
         lang: str | None = None
         cap: str | None = None
         grad: dict[str, Any] | None = None
+        outline: dict[str, Any] | None = None
 
         if r_pr is not None:
             lang = _get_attr(r_pr, "lang") or None
@@ -1173,8 +1203,11 @@ class PptxTextParserMixin:
                 color = self._extract_color(solid_fill)
             else:
                 grad = self._run_gradient(_get_child(r_pr, "gradFill"))
+                if grad is None:
+                    grad = self._run_picture_fill(_get_child(r_pr, "blipFill"), rel_map)
                 if grad is not None:
                     color = grad_mid_color(grad)
+            outline = self._run_outline(_get_child(r_pr, "ln"))
 
             eff_lst = _get_child(r_pr, "effectLst")
             if eff_lst is not None and _get_child(eff_lst, "outerShdw") is not None:
@@ -1219,4 +1252,5 @@ class PptxTextParserMixin:
             lang=lang,
             cap=cap,
             grad=grad,
+            outline=outline,
         )
