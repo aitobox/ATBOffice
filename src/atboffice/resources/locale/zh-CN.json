@@ -8188,5 +8188,6 @@
   "Reset the window position of the documents being compared side by side so they share the screen equally": "重置正在并排比较的文档的窗口位置，使它们平分屏幕",
   "Switch to a different currently open window": "切换到另一个当前打开的窗口",
   "Save the document as a PDF or another file type": "将文档另存为 PDF 或其他文件类型",
-  "Click to switch between Insert and Overtype mode": "单击在插入和改写模式之间切换"
+  "Click to switch between Insert and Overtype mode": "单击在插入和改写模式之间切换",
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": "所有支持的格式 (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word 文档 (*.docx *.docm *.dotx *.dotm);;HTML 网页 (*.html *.htm);;富文本格式 (*.rtf);;Markdown 文档 (*.md *.markdown);;纯文本文件 (*.txt);;Word 97-2003 文档 (*.doc *.dot);;所有文件 (*.*)"
 }

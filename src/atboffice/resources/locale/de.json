@@ -8131,5 +8131,6 @@
   "Reset the window position of the documents being compared side by side so they share the screen equally": "Die Fensterposition der nebeneinander verglichenen Dokumente zurücksetzen, damit sie den Bildschirm teilen",
   "Switch to a different currently open window": "Zu einem anderen geöffneten Fenster wechseln",
   "Save the document as a PDF or another file type": "Das Dokument als PDF oder in einem anderen Dateityp speichern",
-  "Click to switch between Insert and Overtype mode": "Klicken, um zwischen Einfügen und Überschreiben zu wechseln"
+  "Click to switch between Insert and Overtype mode": "Klicken, um zwischen Einfügen und Überschreiben zu wechseln",
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": "Alle unterstützten Formate (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word-Dokumente (*.docx *.docm *.dotx *.dotm);;Webseiten (*.html *.htm);;Rich-Text-Format (*.rtf);;Markdown-Dokumente (*.md *.markdown);;Nur-Text (*.txt);;Word 97-2003-Dokumente (*.doc *.dot);;Alle Dateien (*.*)"
 }

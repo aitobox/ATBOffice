@@ -61,7 +61,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 #: Formats each editor can save to by default, its own native format first.
 SAVE_FORMAT_CHOICES: dict[str, tuple[str, ...]] = {
-    "quire": ("docx", "docm", "dotx", "rtf", "html", "md", "txt"),
+    "quire": ("docx", "docm", "dotx", "dotm", "rtf", "html", "md", "txt"),
     "ledger": ("xlsx", "xlsm", "csv", "tsv", "xml", "html"),
     "lectern": ("pptx", "ppsx", "potx"),
 }

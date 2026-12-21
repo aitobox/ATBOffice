@@ -1708,8 +1708,8 @@ class QuireWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Quire save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.docx *.docm *.dotx *.html *.htm *.rtf *.md *.markdown *.txt);;"
-            "Word 文档 (*.docx *.docm *.dotx);;"
+            "所有支持的格式 (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;"
+            "Word 文档 (*.docx *.docm *.dotx *.dotm);;"
             "HTML 网页 (*.html *.htm);;"
             "富文本格式 (*.rtf);;"
             "Markdown 文档 (*.md *.markdown);;"

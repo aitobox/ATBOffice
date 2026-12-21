@@ -8131,5 +8131,6 @@
   "Reset the window position of the documents being compared side by side so they share the screen equally": "Восстановить расположение окон сравниваемых документов, чтобы они делили экран поровну",
   "Switch to a different currently open window": "Перейти в другое открытое окно",
   "Save the document as a PDF or another file type": "Сохранить документ в PDF или другом формате",
-  "Click to switch between Insert and Overtype mode": "Щелкните, чтобы переключить режимы вставки и замены"
+  "Click to switch between Insert and Overtype mode": "Щелкните, чтобы переключить режимы вставки и замены",
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": "Все поддерживаемые форматы (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Документы Word (*.docx *.docm *.dotx *.dotm);;Веб-страницы (*.html *.htm);;Текст в формате RTF (*.rtf);;Документы Markdown (*.md *.markdown);;Обычный текст (*.txt);;Документы Word 97-2003 (*.doc *.dot);;Все файлы (*.*)"
 }

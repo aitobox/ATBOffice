@@ -163,6 +163,7 @@ PIC_NAMESPACES = {
 CT_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 CT_DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
 CT_DOTX = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+CT_DOTM = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"
 
 STRICT_TO_TRANSITIONAL: dict[str, str] = {
     "http://purl.oclc.org/ooxml/wordprocessingml/main": NS_W,
@@ -1272,7 +1273,9 @@ class DocxReader:
 
         self.doc.keep["main_part"] = self.main_path
         ct = self.pkg.get_content_type(self.main_path)
-        if ct == CT_DOCM or self.pkg.has_part("word/vbaProject.bin"):
+        if ct == CT_DOTM:
+            self.doc_format = "dotm"
+        elif ct == CT_DOCM or self.pkg.has_part("word/vbaProject.bin"):
             self.doc_format = "docm"
         elif ct == CT_DOTX:
             self.doc_format = "dotx"

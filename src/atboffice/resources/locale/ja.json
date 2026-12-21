@@ -8131,5 +8131,6 @@
   "Reset the window position of the documents being compared side by side so they share the screen equally": "並べて比較している文書のウィンドウ位置をリセットして画面を均等に分けます",
   "Switch to a different currently open window": "現在開いている別のウィンドウに切り替えます",
   "Save the document as a PDF or another file type": "文書を PDF または別のファイル形式で保存します",
-  "Click to switch between Insert and Overtype mode": "クリックして挿入モードと上書きモードを切り替えます"
+  "Click to switch between Insert and Overtype mode": "クリックして挿入モードと上書きモードを切り替えます",
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": "サポートされるすべての形式 (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word 文書 (*.docx *.docm *.dotx *.dotm);;Web ページ (*.html *.htm);;リッチ テキスト形式 (*.rtf);;Markdown 文書 (*.md *.markdown);;テキスト ファイル (*.txt);;Word 97-2003 文書 (*.doc *.dot);;すべてのファイル (*.*)"
 }

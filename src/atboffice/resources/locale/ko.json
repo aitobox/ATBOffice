@@ -8131,5 +8131,6 @@
   "Reset the window position of the documents being compared side by side so they share the screen equally": "나란히 비교 중인 문서의 창 위치를 다시 설정하여 화면을 똑같이 나눕니다",
   "Switch to a different currently open window": "현재 열려 있는 다른 창으로 전환합니다",
   "Save the document as a PDF or another file type": "문서를 PDF 또는 다른 파일 형식으로 저장합니다",
-  "Click to switch between Insert and Overtype mode": "클릭하여 삽입 모드와 겹쳐쓰기 모드 사이를 전환합니다"
+  "Click to switch between Insert and Overtype mode": "클릭하여 삽입 모드와 겹쳐쓰기 모드 사이를 전환합니다",
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": "지원되는 모든 형식 (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word 문서 (*.docx *.docm *.dotx *.dotm);;웹 페이지 (*.html *.htm);;서식 있는 텍스트 형식 (*.rtf);;Markdown 문서 (*.md *.markdown);;일반 텍스트 (*.txt);;Word 97-2003 문서 (*.doc *.dot);;모든 파일 (*.*)"
 }

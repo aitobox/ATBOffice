@@ -82,6 +82,12 @@ NS_XML = "http://www.w3.org/XML/1998/namespace"
 
 CT_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 CT_DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
+CT_DOTX = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+CT_DOTM = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"
+#: Main document content type for each package format.
+MAIN_CONTENT_TYPES = {"docm": CT_DOCM, "dotx": CT_DOTX, "dotm": CT_DOTM}
+#: Package format a target extension asks for (.docx keeps what the source was).
+_EXT_FORMATS = {".docm": "docm", ".dotx": "dotx", ".dotm": "dotm"}
 CT_STYLES = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"
 CT_SETTINGS = "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"
 CT_FONTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"
@@ -367,6 +373,12 @@ class DocxWriter:
 
     def write(self, target: str | Path | io.BytesIO | None = None) -> bytes:
         """Serialize Document and write to file path, BytesIO, or return bytes."""
+        if isinstance(target, (str, Path)):
+            # Saving as a template or macro-enabled file sets its main content type
+            # (#755); vbaProject.bin and other untouched parts are carried as they are.
+            wanted = _EXT_FORMATS.get(Path(target).suffix.lower())
+            if wanted is not None:
+                self.doc_format = wanted
         if self.source_pkg is not None:
             data = self._write_incremental()
         else:
@@ -390,7 +402,7 @@ class DocxWriter:
         main_path = self._main_path
         main_rels_path = get_rels_path(main_path)
 
-        ct = CT_DOCM if self.doc_format == "docm" else CT_DOCX
+        ct = MAIN_CONTENT_TYPES.get(self.doc_format, CT_DOCX)
         writer.replace_part(main_path, doc_xml, ct)
         writer.replace_part(main_rels_path, doc_rels, CT_RELS)
 
@@ -467,7 +479,7 @@ class DocxWriter:
         # Build document and relationships
         doc_xml, doc_rels, hf_id_map = self._build_document_and_rels()
 
-        main_ct = CT_DOCM if self.doc_format == "docm" else CT_DOCX
+        main_ct = MAIN_CONTENT_TYPES.get(self.doc_format, CT_DOCX)
         writer.add_part("word/document.xml", doc_xml, main_ct)
         writer.add_part("word/_rels/document.xml.rels", doc_rels, CT_RELS)
 

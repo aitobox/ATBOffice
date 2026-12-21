@@ -395,7 +395,7 @@ def inspect_file_format(
     guidance_msg = None
 
     # Modern OOXML extensions
-    ooxml_word_exts = {".docx", ".docm", ".dotx"}
+    ooxml_word_exts = {".docx", ".docm", ".dotx", ".dotm"}
     ooxml_excel_exts = {".xlsx", ".xlsm", ".xltx", ".xltm"}
     ooxml_ppt_exts = {".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
 
