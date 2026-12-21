@@ -140,3 +140,149 @@ def test_edited_and_deleted_comments_update_package() -> None:
         rels_xml = zf.read("word/_rels/document.xml.rels").decode("utf-8")
         assert "relationships/comments" not in rels_xml
     assert len(read_docx(cleared_bytes).comments) == 0
+
+
+# --- #752: parts Word refuses to open -------------------------------------------
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+
+
+def _xml(data: bytes, name: str):
+    from lxml import etree
+
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return etree.fromstring(z.read(name))
+
+
+def _rels(data: bytes) -> dict[str, tuple[str, str]]:
+    root = _xml(data, "word/_rels/document.xml.rels")
+    return {
+        r.get("Id"): (r.get("Type").rsplit("/", 1)[1], r.get("Target")) for r in root.iter(PKG_REL)
+    }
+
+
+def test_editor_made_header_is_saved_as_a_header_part() -> None:
+    """A header the editor adds (story kind ``hdr``) is not saved as a footer."""
+    from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+    from atboffice.modules.writer.views.doc_actions import _hf_story
+
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem(text="Body")])]
+    _hf_story(doc, "hdr").blocks[0].runs.append(TextItem(text="Head"))
+    _hf_story(doc, "ftr").blocks[0].runs.append(TextItem(text="Foot"))
+    out = write_docx(doc)
+
+    rels = _rels(out)
+    sect = _xml(out, "word/document.xml").find(f".//{W}body/{W}sectPr")
+    hdr = sect.find(f"{W}headerReference")
+    ftr = sect.find(f"{W}footerReference")
+    assert rels[hdr.get(f"{R}id")][0] == "header"
+    assert rels[ftr.get(f"{R}id")][0] == "footer"
+    hdr_part = "word/" + rels[hdr.get(f"{R}id")][1]
+    assert _xml(out, hdr_part).tag == f"{W}hdr"
+    assert "Head" in "".join(_xml(out, hdr_part).itertext())
+
+    # A second save keeps the mapping.
+    again = write_docx(read_docx(io.BytesIO(out)))
+    rels2 = _rels(again)
+    sect2 = _xml(again, "word/document.xml").find(f".//{W}body/{W}sectPr")
+    assert rels2[sect2.find(f"{W}headerReference").get(f"{R}id")][0] == "header"
+    assert rels2[sect2.find(f"{W}footerReference").get(f"{R}id")][0] == "footer"
+
+
+def test_table_properties_follow_schema_order() -> None:
+    """``tblBorders`` comes before ``shd``, ``tblLayout`` and ``tblCellMar`` (CT_TblPrBase)."""
+    from atboffice.modules.writer.models.document import (
+        Cell,
+        Document,
+        Paragraph,
+        Row,
+        Table,
+        TextItem,
+    )
+    from atboffice.modules.writer.models.properties import BorderProperties, TableProperties
+
+    tbl = Table(
+        grid=[100.0],
+        tbl_pr=TableProperties(
+            cell_mar={"l": 5.0, "r": 5.0},
+            borders={"top": BorderProperties(val="single", sz=0.5)},
+            layout="fixed",
+            w=100.0,
+            w_type="dxa",
+            row_band=2,
+        ),
+    )
+    tbl.rows.append(Row(cells=[Cell(blocks=[Paragraph(runs=[TextItem(text="x")])])]))
+    doc = Document()
+    doc.main.blocks = [tbl, Paragraph()]
+    out = write_docx(doc)
+    tbl_pr = _xml(out, "word/document.xml").find(f".//{W}tblPr")
+    order = [c.tag.split("}")[1] for c in tbl_pr]
+    expected = [
+        "tblStyleRowBandSize",
+        "tblW",
+        "tblBorders",
+        "tblLayout",
+        "tblCellMar",
+    ]
+    assert [name for name in order if name in expected] == expected
+
+
+def test_builtin_list_styles_save_numeric_num_ids() -> None:
+    """The List Bullet / List Number placeholders are never saved as ``w:numId``."""
+    from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem(text="x")])]
+    out = write_docx(doc)
+    for part in ("word/styles.xml", "word/document.xml"):
+        for el in _xml(out, part).iter(f"{W}numId"):
+            assert el.get(f"{W}val").isdigit(), part
+
+
+def test_saved_placeholder_num_ids_are_repaired_on_resave() -> None:
+    """A file an earlier Quire saved with ``numId="__bul"`` is repaired on the next save."""
+    from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[TextItem(text="x")])]
+    data = write_docx(doc)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zin, zipfile.ZipFile(buf, "w") as zout:
+        for info in zin.infolist():
+            body = zin.read(info.filename)
+            if info.filename == "word/styles.xml":
+                body = body.replace(
+                    b"</w:style>",
+                    b'<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="__bul"/>'
+                    b"</w:numPr></w:pPr></w:style>",
+                    1,
+                )
+            zout.writestr(info, body)
+    broken = buf.getvalue()
+    assert b'w:val="__bul"' in _part(broken, "word/styles.xml").encode()
+    fixed = write_docx(read_docx(broken))
+    assert b"__bul" not in _part(fixed, "word/styles.xml").encode()
+
+
+def test_resave_does_not_duplicate_hyperlink_relationships() -> None:
+    """Each save reuses the link's relationship instead of adding another one."""
+    from atboffice.modules.writer.models.document import Document, Paragraph, TextItem
+    from atboffice.modules.writer.models.properties import RunProperties
+
+    doc = Document()
+    link = {"url": "https://example.org/x"}
+    doc.main.blocks = [
+        Paragraph(runs=[TextItem(text="a", r_pr=RunProperties(link=link))]),
+        Paragraph(runs=[TextItem(text="b", r_pr=RunProperties(link=dict(link)))]),
+    ]
+    out = write_docx(doc)
+    for _ in range(2):
+        out = write_docx(read_docx(out))
+    hyperlinks = [v for v in _rels(out).values() if v[0] == "hyperlink"]
+    assert hyperlinks == [("hyperlink", "https://example.org/x")]
+    ids = {h.get(f"{R}id") for h in _xml(out, "word/document.xml").iter(f"{W}hyperlink")}
+    assert len(ids) == 1 and ids <= set(_rels(out))

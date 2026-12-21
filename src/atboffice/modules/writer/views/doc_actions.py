@@ -1022,6 +1022,15 @@ def apply_watermark(canvas: Any, data: dict[str, Any]) -> None:
     first.runs.insert(0, item)
 
 
+def _story_kind(kind: str) -> str:
+    """The story kind (``header``/``footer``) for a section reference kind (``hdr``/``ftr``).
+
+    The reader names header stories ``header`` and the writer saves a story by that
+    name, so a header made here must not be saved as a footer (#752).
+    """
+    return "header" if kind == "hdr" else "footer"
+
+
 def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
     """The default header (``hdr``) or footer (``ftr``) story, created when missing."""
     refs = doc.sect.refs.setdefault(kind, {})
@@ -1032,7 +1041,7 @@ def _hf_story(doc: Any, kind: str, create: bool = True) -> Story | None:
         return None
     rid = f"rId_{kind}_{uuid.uuid4().hex[:8]}"
     refs["default"] = rid
-    story = Story(kind=kind, blocks=[Paragraph()], id=rid)
+    story = Story(kind=_story_kind(kind), blocks=[Paragraph()], id=rid)
     story.blocks[0].p_pr.style = "Header" if kind == "hdr" else "Footer"
     doc.hf[rid] = story
     return story
@@ -1054,7 +1063,7 @@ def new_hf_story(doc: Any, sect: Any, kind: str, source: Story | None = None) ->
                 para.id = Paragraph().id  # fresh ids: the copy is a separate story
         story.id = rid
     else:
-        story = Story(kind=kind, blocks=[Paragraph()], id=rid)
+        story = Story(kind=_story_kind(kind), blocks=[Paragraph()], id=rid)
         story.blocks[0].p_pr.style = "Header" if kind == "hdr" else "Footer"
     sect.refs.setdefault(kind, {})["default"] = rid
     doc.hf[rid] = story

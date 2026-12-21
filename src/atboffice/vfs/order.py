@@ -89,6 +89,27 @@ SCHEMA_ORDERS: dict[str, list[str]] = {
         "colors",
         "extLst",
     ],
+    # WordprocessingML Table Properties: w:CT_TblPr (CT_TblPrBase + tblPrChange)
+    "wordprocessingml_tblpr": [
+        "tblStyle",
+        "tblpPr",
+        "tblOverlap",
+        "bidiVisual",
+        "tblStyleRowBandSize",
+        "tblStyleColBandSize",
+        "tblW",
+        "jc",
+        "tblCellSpacing",
+        "tblInd",
+        "tblBorders",
+        "shd",
+        "tblLayout",
+        "tblCellMar",
+        "tblLook",
+        "tblCaption",
+        "tblDescription",
+        "tblPrChange",
+    ],
     # Common WordprocessingML Paragraph Properties: w:CT_PPr
     "wordprocessingml_ppr": [
         "pStyle",
