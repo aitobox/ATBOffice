@@ -261,7 +261,6 @@ class GridMouseMixin:
 
     @guard_qt_event("spreadsheet_grid", "mouse_press")
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        self._initial_active_reveal = None
         if event.button() == Qt.MouseButton.LeftButton and self._view_mode == "page_break":
             gx, gy = self.map_from_device(event.position().x(), event.position().y())
             hit = self._page_break_hit(gx, gy)

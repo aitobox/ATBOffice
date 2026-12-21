@@ -192,8 +192,6 @@ class GridViewport(
         self._page_break_drag: dict[str, Any] | None = None
         self._view_state_applied: weakref.WeakSet[SheetDataModel] = weakref.WeakSet()
         # (sheet, active cell) to scroll into view at the next paint (see _apply_sheet_view_state)
-        self._reveal_on_paint: tuple[Any, tuple[int, int]] | None = None
-        self._initial_active_reveal: tuple[Any, tuple[int, int]] | None = None
         self._merge_row_cache: (
             tuple[
                 int,
@@ -514,7 +512,6 @@ class GridViewport(
         # Hover state refers to the previous sheet's cells; never carry it over.
         self._hover_comment_cell = None
         self._merge_row_cache = None
-        self._initial_active_reveal = None
         QToolTip.hideText()
         self.model = model
         self.selection = selection
@@ -687,13 +684,8 @@ class GridViewport(
         # the sheet view's topLeftCell is then the corner of the frozen panes.
         pane_tl = vs.pane_top_left_rc() if (fz_r > 0 or fz_c > 0) else None
         if top_left is None and pane_tl is None:
-            # Without a saved scroll origin Excel opens with the active cell in view
-            # (Page Layout view opens on the first page instead); done at the first
-            # paint, when the viewport has its real size.
-            active = vs.active_cell_rc()
-            if active is not None and active != (0, 0) and mode != "page_layout":
-                self._reveal_on_paint = (weakref.ref(model), active)
-                self._initial_active_reveal = self._reveal_on_paint
+            # Without a saved scroll origin (topLeftCell defaults to A1) Excel opens at
+            # the top-left of the sheet, even when the active cell is out of view.
             return
         r, c = top_left or (0, 0)
         if pane_tl is not None:
@@ -729,7 +721,6 @@ class GridViewport(
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
         if not getattr(self, "_updating_scrollbars", False):
-            self._initial_active_reveal = None
             self._update_scrollbars()
         self._sync_object_layer_offset()
         self.viewport().update()
@@ -743,10 +734,6 @@ class GridViewport(
         if gutter is not None:
             gutter.relayout()
         self._update_scrollbars()
-        if self._initial_active_reveal is not None and (
-            self.verticalScrollBar().value() == 0 or self.horizontalScrollBar().value() == 0
-        ):
-            self._reveal_on_paint = self._initial_active_reveal
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
 
@@ -1195,15 +1182,6 @@ class GridViewport(
 
         return (left_c, right_c)
 
-    def consume_pending_reveal(self) -> None:
-        """Scroll the opened sheet's active cell into view once (first paint after load)."""
-        pending, self._reveal_on_paint = self._reveal_on_paint, None
-        if pending is None:
-            return
-        model_ref, (r, c) = pending
-        if model_ref() is self.model:
-            self.reveal(r, c)
-
     def reveal(self, r: int, c: int) -> None:
         """Ensure cell (r, c) is visible in the viewport by scrolling if needed."""
         scroll_x = self.horizontalScrollBar().value()
@@ -1386,7 +1364,6 @@ class GridViewport(
         return table.get(key)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        self._initial_active_reveal = None
         key = event.key()
         modifiers = event.modifiers()
         r, c = self.selection.active_cell

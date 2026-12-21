@@ -452,3 +452,63 @@ def test_page_break_preview_watermark_scales_with_the_page(make_view, monkeypatc
     finally:
         painter.end()
     assert sizes and max(sizes) >= 100  # Excel's page number fills a good part of the page
+
+
+# ---------------------------------------------------------------------------
+# Opening scroll position and padded numbers (issue #746)
+# ---------------------------------------------------------------------------
+def test_sheet_without_top_left_cell_opens_at_a1(make_view, qtbot) -> None:
+    # stress020.xlsx and coffeeSalesProject's Dashboard keep a far active cell and no
+    # topLeftCell; Excel opens them at A1 with the active cell out of view.
+    data = _xlsx_with_sheet_view(
+        '<sheetViews><sheetView workbookViewId="0"><selection activeCell="I46" sqref="I46"/>'
+        "</sheetView></sheetViews>"
+    )
+    view = make_view(read_xlsx(data))
+    view.show()
+    qtbot.waitExposed(view)
+    qtbot.wait(300)  # first paints, at the viewport's real size
+    assert view.selection.active_cell == (45, 8)
+    assert view.grid.verticalScrollBar().value() == 0
+    assert view.grid.horizontalScrollBar().value() == 0
+
+
+def _ink_left_of(x: int, squeeze: bool) -> bool:
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
+
+    from atboffice.drawing.numfmt import format_value
+    from atboffice.modules.spreadsheet.views.grid_paint import GridPaintMixin
+
+    res = format_value(6679.651919251, "0.00_ ")
+    assert any(seg.kind == "pad" for seg in res.segments)
+    font = QFont("Arial")
+    font.setPixelSize(13)
+    font.setBold(True)
+    fm = QFontMetricsF(font)
+    width = int(fm.horizontalAdvance(res.text) * 0.75)  # narrower than the bold text
+    image = QImage(300, 30, QImage.Format.Format_ARGB32)
+    image.fill(QColor("white"))
+    painter = QPainter(image)
+    painter.setFont(font)
+    painter.setPen(QColor("black"))
+    GridPaintMixin._paint_formatted_segments(
+        painter,
+        res.segments,
+        fm,
+        QRect(x, 2, width, 24),
+        Qt.AlignmentFlag.AlignVCenter,
+        "right",
+        squeeze=squeeze,
+    )
+    painter.end()
+    return any(
+        QColor(image.pixel(px, py)).lightness() < 128 for px in range(x - 1) for py in range(30)
+    )
+
+
+def test_padded_bold_number_is_narrowed_not_clipped(qapp) -> None:
+    # "6679.65" in "0.00_ " with a bold substitute font is wider than the column:
+    # without narrowing its leading digit fell outside the cell and was clipped.
+    assert _ink_left_of(100, squeeze=False)
+    assert not _ink_left_of(100, squeeze=True)

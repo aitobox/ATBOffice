@@ -137,9 +137,6 @@ class GridPaintMixin:
         # (ledger/js/render.js multiplies the same geometry by the zoom).
         if self.zoom != 1.0:
             painter.scale(self.zoom, self.zoom)
-        consume = getattr(self, "consume_pending_reveal", None)
-        if consume is not None:
-            consume()
 
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
@@ -960,11 +957,32 @@ class GridPaintMixin:
         text_rect: QRect,
         v_flag: Qt.AlignmentFlag,
         eff_h: str,
+        squeeze: bool = False,
     ) -> None:
-        """Render formatted segments with exact `_x` padding and `*x` fill expansion."""
+        """Render formatted segments with exact `_x` padding and `*x` fill expansion.
+
+        ``squeeze`` narrows text that is wider than the cell to fit it: a number that
+        Excel's metrics fit (else it shows ####) but a substitute or bold font widens.
+        """
         avail = max(0.0, float(text_rect.width()))
         fixed_w = sum(cell_fm.horizontalAdvance(s.value) for s in segments if s.kind != "fill")
         fill_count = sum(1 for s in segments if s.kind == "fill")
+        if squeeze and fill_count == 0 and 0.0 < avail < fixed_w:
+            painter.save()
+            painter.translate(float(text_rect.left()), 0.0)
+            painter.scale(avail / fixed_w, 1.0)
+            try:
+                GridPaintMixin._paint_formatted_segments(
+                    painter,
+                    segments,
+                    cell_fm,
+                    QRect(0, text_rect.top(), math.ceil(fixed_w), text_rect.height()),
+                    v_flag,
+                    "left",
+                )
+            finally:
+                painter.restore()
+            return
         spare = max(0.0, avail - fixed_w)
 
         if fill_count > 0:
@@ -1494,6 +1512,7 @@ class GridPaintMixin:
                 text_rect,
                 v_flag,
                 eff_h,
+                squeeze=fmt_res.is_numeric and not fmt_res.is_error and not cell.wrap_text,
             )
         elif (
             fmt_res.is_numeric
