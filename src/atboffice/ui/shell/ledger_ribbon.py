@@ -21,6 +21,13 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.ledger_ribbon_commands import (
+    cell_styles_menu,
+    open_function,
+    orientation_menu,
+    recent_functions_menu,
+    switch_windows_menu,
+)
 
 
 def _menu_actions(window: Any, action_ids: tuple[str, ...]):
@@ -222,9 +229,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 desc = getattr(info, "description", "") if info is not None else ""
                 if desc:
                     act.setToolTip(desc)
-                act.triggered.connect(
-                    lambda _c=False, n=fn_name: window.open_function_wizard(default_fn=n)
-                )
+                act.triggered.connect(lambda _c=False, n=fn_name: open_function(window, n))
             return menu
 
         return _build
@@ -342,6 +347,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignRight",
                                 "|",
                                 "mergeCenter",
+                                RibbonItemSpec(
+                                    cmd="orientationMenu",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=orientation_menu(window),
+                                ),
                             )
                         ),
                     ),
@@ -368,7 +379,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     en_label="Styles",
                     items=(
                         RibbonItemSpec(cmd="condFormat", size="large", label="条件格式"),
-                        RibbonItemSpec(cmd="autoFormat", size="large", label="自动套用格式"),
+                        RibbonItemSpec(cmd="autoFormat", label="自动套用格式"),
+                        RibbonItemSpec(
+                            cmd="cellStylesMenu",
+                            label="单元格样式",
+                            drop=True,
+                            menu_builder=cell_styles_menu(window),
+                        ),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -450,6 +467,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="表格",
                     items=(
                         RibbonItemSpec(cmd="data_pivottable", size="large", label="数据透视表"),
+                        RibbonItemSpec(cmd="insertTable", size="large", label="表格"),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -501,6 +519,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="pageSetup", size="large", label="页面设置"),
                         "setPrintArea",
                         RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
+                        "printTitles",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -521,6 +540,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="函数库",
                     items=(
                         RibbonItemSpec(cmd="insert_function", size="large", label="插入函数"),
+                        RibbonItemSpec(
+                            cmd="recentFunctions",
+                            label="最近使用的函数",
+                            drop=True,
+                            menu_builder=recent_functions_menu(window),
+                        ),
                         RibbonItemSpec(
                             cmd="autoSum",
                             size="large",
@@ -701,6 +726,15 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "rowUnhide",
                         "window_bring_all",
                         "window_minimize",
+                        "arrangeAll",
+                        "viewSideBySide",
+                        "synchronousScrolling",
+                        "resetWindowPosition",
+                        RibbonItemSpec(
+                            cmd="switchWindows",
+                            drop=True,
+                            menu_builder=switch_windows_menu(window),
+                        ),
                     ),
                 ),
             ),

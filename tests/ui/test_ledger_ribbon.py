@@ -204,3 +204,76 @@ def test_ribbon_font_combo_follows_the_cell_font(qapp: QApplication) -> None:
         assert all(m.currentText() == "Calibri" for m in mirrors)
     finally:
         win.close()
+
+
+def test_excel_p0_ribbon_controls_are_wired(qapp: QApplication) -> None:
+    """#742: Excel 2010 Ribbon controls Ledger lacked are on the Ribbon with handlers."""
+    win = LedgerWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        cmds = _collect_spec_cmds(win.ribbon_bar.spec)
+        wired = {
+            "orientationMenu",
+            "cellStylesMenu",
+            "insertTable",
+            "printTitles",
+            "recentFunctions",
+            "arrangeAll",
+            "viewSideBySide",
+            "synchronousScrolling",
+            "resetWindowPosition",
+            "switchWindows",
+        }
+        assert wired <= cmds, sorted(wired - cmds)
+        for aid in wired:
+            assert win.action_registry.get_action(aid) is not None, aid
+
+        model = win.spreadsheet_view.model
+        win.spreadsheet_view.selection.set_active_cell(0, 0)
+        win.action_registry.get_action("orientRotateUp").trigger()
+        assert model.get_cell(0, 0).text_rotation == 90
+        win.action_registry.get_action("orientVertical").trigger()
+        assert model.get_cell(0, 0).text_rotation == 255
+        win.action_registry.get_action("cellStyleBad").trigger()
+        cell = model.get_cell(0, 0)
+        assert (cell.bg_color, cell.fg_color) == ("#FFC7CE", "#9C0006")
+    finally:
+        win.close()
+
+
+def test_recently_used_functions_put_the_last_one_first() -> None:
+    from atboffice.ui.shell import ledger_ribbon_commands as rc
+
+    before = rc.recent_functions()
+    try:
+        rc.note_function_used("vlookup")
+        assert rc.recent_functions()[0] == "VLOOKUP"
+        assert len(rc.recent_functions()) <= 10
+    finally:
+        rc._recent_functions[:] = before
+
+
+def test_side_by_side_tiles_two_windows_and_syncs_scrolling(qapp: QApplication) -> None:
+    from atboffice.core.window_manager import WindowManager
+
+    first, second = LedgerWindow(), LedgerWindow()
+    try:
+        for w in (first, second):
+            WindowManager.get_instance().register_window(w)
+            w.show()
+        first.action_registry.get_action("viewSideBySide").trigger()
+        assert first.side_by_side.partner is second
+        assert first.geometry().top() != second.geometry().top()  # stacked
+        bar_a = first.spreadsheet_view.grid.verticalScrollBar()
+        bar_b = second.spreadsheet_view.grid.verticalScrollBar()
+        bar_a.setMaximum(1000)
+        bar_b.setMaximum(1000)
+        bar_a.setValue(250)
+        assert bar_b.value() == 250
+        first.action_registry.get_action("viewSideBySide").trigger()
+        assert first.side_by_side.partner is None
+        bar_a.setValue(10)
+        assert bar_b.value() == 250
+    finally:
+        for w in (first, second):
+            w.close()

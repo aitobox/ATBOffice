@@ -587,6 +587,31 @@ class LedgerFormattingMixin:
         self.set_modified(True)
 
     @_cell_edit("format", scope="selection")
+    def _apply_text_rotation(self, rotation: int) -> None:
+        """Home > Alignment > Orientation: Excel's ``textRotation`` (0-180, 255 vertical)."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+        model.format_range(
+            r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "text_rotation", rotation)
+        )
+        self.spreadsheet_view.grid.viewport().update()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def _apply_cell_style(self, changes: dict[str, Any]) -> None:
+        """Home > Styles > Cell Styles: set the style's font and fill on the selection."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+
+        def apply(cell: Any, _r: int, _c: int) -> None:
+            for name, value in changes.items():
+                setattr(cell, name, value)
+
+        model.format_range(r1, c1, r2, c2, apply)
+        self.spreadsheet_view.grid.viewport().update()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
     def _apply_fill_color(self, color: str) -> None:
         """Apply fill background color to selected cells."""
         r1, c1, r2, c2 = self._get_selected_cell_range()

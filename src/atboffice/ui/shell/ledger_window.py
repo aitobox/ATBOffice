@@ -169,6 +169,9 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_menus import install_ledger_menus
 
         self.ledger_menus = install_ledger_menus(self)
+        from atboffice.ui.shell.ledger_ribbon_commands import install_ledger_ribbon_commands
+
+        self.side_by_side = install_ledger_ribbon_commands(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
         for aid, shortcut in (
@@ -1286,8 +1289,11 @@ class LedgerWindow(
             painter.end()
             wb.set_active_sheet_index(active)
 
-    def open_page_setup(self) -> bool:
-        """File > Page Setup for the active sheet; returns True when settings changed."""
+    def open_page_setup(self, tab: int | None = None) -> bool:
+        """File > Page Setup for the active sheet; returns True when settings changed.
+
+        ``tab`` opens the dialog on that page (3 is Sheet, for Print Titles).
+        """
         from atboffice.modules.spreadsheet.dialogs.page_setup_dialog import (
             LedgerPageSetupDialog,
         )
@@ -1299,6 +1305,8 @@ class LedgerWindow(
         sheet = self.spreadsheet_view.grid.model
         before = get_print_setup(sheet)
         dlg = LedgerPageSetupDialog(before, parent=self)
+        if tab is not None and 0 <= tab < dlg.tabs.count():
+            dlg.tabs.setCurrentIndex(tab)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         if dlg.setup == before:

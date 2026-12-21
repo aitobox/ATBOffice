@@ -8126,7 +8126,6 @@
   "Delete Name": "刪除名稱",
   "The sheet is already protected. Unprotect the sheet first.": "工作表已受保護。請先取消保護工作表。",
   "The workbook is already protected. Unprotect the workbook first.": "活頁簿已受保護。請先取消保護活頁簿。",
-  "Review": "校閱",
   "Align Text": "對齊文字",
   "Convert to SmartArt": "轉換成 SmartArt",
   "Use Timings": "使用計時",
@@ -8151,5 +8150,18 @@
   "Open Presenter View when the show starts.": "開始放映時開啟簡報者檢視畫面。",
   "Show all open windows side by side.": "並排顯示所有開啟的視窗。",
   "Cascade all open windows.": "重疊顯示所有開啟的視窗。",
-  "Switch to another open window.": "切換到另一個開啟的視窗。"
+  "Switch to another open window.": "切換到另一個開啟的視窗。",
+  "Angle Counterclockwise": "逆時針角度",
+  "Angle Clockwise": "順時針角度",
+  "Vertical Text": "垂直文字",
+  "Rotate Text Up": "文字向上旋轉",
+  "Rotate Text Down": "文字向下旋轉",
+  "Format Cell Alignment": "儲存格對齊格式",
+  "Good": "好",
+  "Bad": "壞",
+  "Neutral": "中等",
+  "Recently Used": "最近使用過的函數",
+  "View Side by Side": "並排顯示",
+  "Synchronous Scrolling": "同步捲動",
+  "Reset Window Position": "重設視窗位置"
 }

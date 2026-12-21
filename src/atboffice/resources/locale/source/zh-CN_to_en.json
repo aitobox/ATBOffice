@@ -9637,5 +9637,18 @@
   "放映时同时打开演示者视图": "Open Presenter View when the show starts.",
   "并排显示所有打开的窗口": "Show all open windows side by side.",
   "层叠排列所有打开的窗口": "Cascade all open windows.",
-  "切换到另一个打开的窗口": "Switch to another open window."
+  "切换到另一个打开的窗口": "Switch to another open window.",
+  "逆时针角度": "Angle Counterclockwise",
+  "顺时针角度": "Angle Clockwise",
+  "竖排文字": "Vertical Text",
+  "向上旋转文字": "Rotate Text Up",
+  "向下旋转文字": "Rotate Text Down",
+  "设置单元格对齐方式": "Format Cell Alignment",
+  "好": "Good",
+  "差": "Bad",
+  "适中": "Neutral",
+  "最近使用的函数": "Recently Used",
+  "并排查看": "View Side by Side",
+  "同步滚动": "Synchronous Scrolling",
+  "重设窗口位置": "Reset Window Position"
 }

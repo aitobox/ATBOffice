@@ -8069,7 +8069,6 @@
   "Delete Name": "Supprimer le nom",
   "The sheet is already protected. Unprotect the sheet first.": "La feuille est déjà protégée. Ôtez d'abord la protection de la feuille.",
   "The workbook is already protected. Unprotect the workbook first.": "Le classeur est déjà protégé. Ôtez d'abord la protection du classeur.",
-  "Review": "Révision",
   "Align Text": "Aligner le texte",
   "Convert to SmartArt": "Convertir en SmartArt",
   "Use Timings": "Utiliser le minutage",
@@ -8094,5 +8093,18 @@
   "Open Presenter View when the show starts.": "Ouvrir le mode Présentateur au début du diaporama.",
   "Show all open windows side by side.": "Afficher toutes les fenêtres ouvertes côte à côte.",
   "Cascade all open windows.": "Afficher toutes les fenêtres ouvertes en cascade.",
-  "Switch to another open window.": "Basculer vers une autre fenêtre ouverte."
+  "Switch to another open window.": "Basculer vers une autre fenêtre ouverte.",
+  "Angle Counterclockwise": "Rotation dans le sens inverse des aiguilles d'une montre",
+  "Angle Clockwise": "Rotation dans le sens des aiguilles d'une montre",
+  "Vertical Text": "Texte vertical",
+  "Rotate Text Up": "Rotation du texte vers le haut",
+  "Rotate Text Down": "Rotation du texte vers le bas",
+  "Format Cell Alignment": "Format d'alignement de cellule",
+  "Good": "Satisfaisant",
+  "Bad": "Insatisfaisant",
+  "Neutral": "Neutre",
+  "Recently Used": "Récemment utilisée",
+  "View Side by Side": "Afficher côte à côte",
+  "Synchronous Scrolling": "Défilement synchrone",
+  "Reset Window Position": "Rétablir la position de la fenêtre"
 }

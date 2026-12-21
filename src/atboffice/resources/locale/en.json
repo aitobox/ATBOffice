@@ -44989,14 +44989,6 @@
       "src/atboffice/modules/spreadsheet/commands/protection.py:336"
     ]
   },
-  "Review": {
-    "where": [
-      "ledger/js/app.js:599",
-      "ledger/js/dialogs.js:989",
-      "quire/js/app.js:293",
-      "quire/js/commands.js:266"
-    ]
-  },
   "Align Text": {
     "where": [
       "src/atboffice/ui/shell/lectern_ribbon_actions.py"
@@ -45024,7 +45016,8 @@
   },
   "Switch Windows": {
     "where": [
-      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py",
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Fit slide to current window": {
@@ -45039,7 +45032,8 @@
   },
   "Arrange All": {
     "where": [
-      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py",
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Select a text box first.": {
@@ -45115,6 +45109,71 @@
   "Switch to another open window.": {
     "where": [
       "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Angle Counterclockwise": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Angle Clockwise": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Vertical Text": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Rotate Text Up": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Rotate Text Down": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Format Cell Alignment": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Good": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Bad": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Neutral": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Recently Used": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "View Side by Side": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Synchronous Scrolling": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Reset Window Position": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   }
 }

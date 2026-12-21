@@ -8069,7 +8069,6 @@
   "Delete Name": "名前の削除",
   "The sheet is already protected. Unprotect the sheet first.": "シートは既に保護されています。先にシート保護を解除してください。",
   "The workbook is already protected. Unprotect the workbook first.": "ブックは既に保護されています。先にブック保護を解除してください。",
-  "Review": "校閲",
   "Align Text": "文字の配置",
   "Convert to SmartArt": "SmartArt に変換",
   "Use Timings": "タイミングを使用",
@@ -8094,5 +8093,18 @@
   "Open Presenter View when the show starts.": "スライド ショーの開始時に発表者ツールを開きます。",
   "Show all open windows side by side.": "開いているすべてのウィンドウを並べて表示します。",
   "Cascade all open windows.": "開いているすべてのウィンドウを重ねて表示します。",
-  "Switch to another open window.": "別の開いているウィンドウに切り替えます。"
+  "Switch to another open window.": "別の開いているウィンドウに切り替えます。",
+  "Angle Counterclockwise": "左回りに回転",
+  "Angle Clockwise": "右回りに回転",
+  "Vertical Text": "縦書き",
+  "Rotate Text Up": "左へ90度回転",
+  "Rotate Text Down": "右へ90度回転",
+  "Format Cell Alignment": "セルの配置の書式設定",
+  "Good": "良い",
+  "Bad": "悪い",
+  "Neutral": "どちらでもない",
+  "Recently Used": "最近使用した関数",
+  "View Side by Side": "並べて比較",
+  "Synchronous Scrolling": "同時にスクロール",
+  "Reset Window Position": "ウィンドウの位置を元に戻す"
 }
