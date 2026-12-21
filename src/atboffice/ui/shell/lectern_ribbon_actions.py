@@ -218,15 +218,52 @@ def build_shape_effects_menu(window: LecternWindow) -> QMenu:
     return menu
 
 
-def build_arrange_menu(window: LecternWindow) -> QMenu:
-    """Home > Drawing > Arrange: the Draw menu's order, group and align commands."""
-    from atboffice.ui.components.ribbon_bar import find_toolbar_menu
+#: Home > Drawing > Arrange, as PowerPoint 2010 groups it: order, group, then the
+#: Align or Distribute submenu. ``None`` is a separator. The commands are the Draw
+#: menu's, registered by the classic Drawing toolbar in both toolbar and ribbon mode.
+_ARRANGE_ORDER: tuple[str | None, ...] = (
+    "bringFront",
+    "sendBack",
+    "bringForward",
+    "sendBackward",
+    None,
+    "group",
+    "ungroup",
+    "regroup",
+)
+_ARRANGE_ALIGN: tuple[str | None, ...] = (
+    "draw_align_left",
+    "draw_align_center",
+    "draw_align_right",
+    None,
+    "alignTop",
+    "alignMiddle",
+    "alignBottom",
+    None,
+    "distributeH",
+    "distributeV",
+)
 
-    found = find_toolbar_menu(window, "drawing", cmd_id="draw_menu")
-    menu = QMenu(window)
-    if found is not None:
-        for act in found.actions():
+
+def _add_actions(menu: QMenu, window: LecternWindow, ids: tuple[str | None, ...]) -> None:
+    reg = window.action_registry
+    for aid in ids:
+        if aid is None:
+            if menu.actions() and not menu.actions()[-1].isSeparator():
+                menu.addSeparator()
+            continue
+        act = reg.get_action(aid)
+        if act is not None:
             menu.addAction(act)
+
+
+def build_arrange_menu(window: LecternWindow) -> QMenu:
+    """Home > Drawing > Arrange: order, group, and align or distribute objects."""
+    menu = QMenu(window)
+    _add_actions(menu, window, _ARRANGE_ORDER)
+    menu.addSeparator()
+    align = menu.addMenu(safe_tr("对齐或分布(&A)"))
+    _add_actions(align, window, _ARRANGE_ALIGN)
     return menu
 
 

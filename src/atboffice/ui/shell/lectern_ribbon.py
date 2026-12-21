@@ -177,9 +177,16 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "window_switch": "arrangeAll",
     }
 
-    def _drop(cmd: str, label: str, builder: Any, size: str = "medium") -> RibbonItemSpec:
+    def _drop(
+        cmd: str, label: str, builder: Any, size: str = "medium", compact: bool = False
+    ) -> RibbonItemSpec:
         return RibbonItemSpec(
-            cmd=cmd, size=size, label=label, drop=True, menu_builder=lambda: builder(window)
+            cmd=cmd,
+            size=size,
+            label=label,
+            drop=True,
+            menu_builder=lambda: builder(window),
+            compact=compact,
         )
 
     def _font_combo(parent: QWidget) -> QWidget:
@@ -396,9 +403,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     icon="paragraph",
                     launcher="format_paragraph",
                     items=(
-                        # Two rows, as wide as before: a third row would start a new
-                        # column and push the Drawing and Editing groups into folding at
-                        # the default window size.
+                        # Two rows of icon-wide buttons: a third row starts a new column
+                        # and pushes Drawing and Editing into folding at the default
+                        # window size.
                         RibbonItemSpec(
                             row=(
                                 "bullets",
@@ -407,7 +414,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "promote",
                                 "demote",
                                 "lineSpacing",
-                                _drop("textColumnsMenu", "分栏", build_columns_menu, "small"),
+                                _drop("textColumnsMenu", "分栏", build_columns_menu, "small", True),
                                 "convertToSmartArt",
                             )
                         ),
@@ -419,7 +426,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "justify",
                                 "alignDistributed",
                                 "textDirection",
-                                _drop("alignTextMenu", "对齐文本", build_align_text_menu, "small"),
+                                _drop(
+                                    "alignTextMenu",
+                                    "对齐文本",
+                                    build_align_text_menu,
+                                    "small",
+                                    True,
+                                ),
                             )
                         ),
                     ),
@@ -438,8 +451,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         "drawRect",
                         "drawOval",
                         "textBox",
-                        "bringFront",
-                        "sendBack",
                         _drop("arrangeMenu", "排列", build_arrange_menu, "small"),
                         RibbonItemSpec(widget_factory=_draw_fill_btn),
                         RibbonItemSpec(widget_factory=_draw_line_btn),

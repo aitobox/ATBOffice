@@ -106,6 +106,9 @@ class RibbonItemSpec:
     drop: bool = False
     menu_builder: Callable[[], QMenu] | None = None
     widget_factory: Callable[[QWidget], QWidget] | None = None
+    # A small drop button as narrow as a plain icon button; Qt draws its menu arrow
+    # in the corner. For rows that must not grow wider than the group allows.
+    compact: bool = False
 
 
 @dataclass(frozen=True)
@@ -436,7 +439,7 @@ class RibbonGroupWidget(QWidget):
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             small_h = max(28, row_h)
             btn.setFixedHeight(small_h)
-            btn.setMinimumWidth(36 if (item.split or item.drop) else 28)
+            btn.setMinimumWidth(36 if (item.split or (item.drop and not item.compact)) else 28)
         else:
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             btn.setFixedHeight(row_h)

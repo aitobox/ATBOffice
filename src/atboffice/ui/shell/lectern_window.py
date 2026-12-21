@@ -133,6 +133,9 @@ class LecternWindow(BaseOfficeWindow):
         self.set_modified(False)
         self._setup_status_bar_view_buttons()
         self.menu_bar.retranslate_ui()
+        # Register the #727 commands before the unhandled ones are hidden and the
+        # ribbon is built, or their Home tab buttons start hidden and stay so.
+        self._register_ribbon_actions()
         # Menus and toolbars offer only the commands this window implements.
         self.action_registry.hide_unhandled_actions()
         if self.is_ribbon_mode():
@@ -140,7 +143,6 @@ class LecternWindow(BaseOfficeWindow):
         self._apply_startup_options()
         self._sync_view_mode_ui(self.presentation_view.view_mode)
         self._sync_ruler_check()
-        self._register_ribbon_actions()
 
     def _register_ribbon_actions(self) -> None:
         """PowerPoint 2010 Ribbon commands added for parity (#727)."""
