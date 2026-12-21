@@ -13,10 +13,10 @@
 | 7 | fix(ledger/grid): distributed alignment, text overflow | #743 | — | done: fill repeats the text across the cell; distributed spreads words across the cell (single line) |
 | 8 | fix(ledger/scaling): row/col DPI scaling, shape label wrap | #744 | — | done: merged cells no longer grow rows; Calibri MDW 7px; shape labels keep wrap="none" |
 | 9 | fix(ledger/view): Page Layout, Odd Footer, PBP watermark | #745 | — | done: full-size pages, first/even headers and footers, empty-header prompt, topLeftCell keeps margins, watermark sized to the page. poi__45540_form_Header had no attached fixture |
-| 10 | fix(ledger/viewport): topLeftCell, bold numeric clipping | #746 | — | done: no topLeftCell opens at A1 (the reveal on first paint is removed); padded numbers narrowed to fit. coffeeSalesProject opens at row 1 (Excel showed row 8) |
+| 10 | fix(ledger/viewport): topLeftCell, bold numeric clipping | #746 | — | partial: padded bold numbers narrowed to fit. The opening scroll still reveals the active cell (Excel does so for 49156 and coffeeSalesProject); stress020 opens at A1 in Excel, which stays different |
 | 11 | fix(ledger/objects): slicers, fills, 3D bars, multi-level labels | #747 | — | partial: slicer buttons/styles/clear-filter icon, table slicers, 00RRGGBB palette fills, bar category order, multi-level year labels. 3-D bars stay oblique (no perspective); 5ba20 colour mismatch not reproduced without its Excel image; 5c39bbfe had no fixture |
 | 12 | fix(ledger/calc): nested IF/VLOOKUP array constants | #748 | — | done: unquoted CJK sheet names parse; array IF; approximate lookups skip other types. 5b7ae: 0 unparseable, all values match the cached ones |
 | 13 | fix(ledger/tables): table/pivot styles, filter icons, dates | #749 | — | partial: hiddenButton, funnel on filtered columns, total row menu, pivot header buttons only on captions. Not done: locale short dates (numFmt 14 follows the OS in Excel), PivotStyleLight banding, sort-arrow icons, cell-level red text over header, outer-only border |
-| 14 | fix(ledger/polish): font fallback, WordArt, UIA roles, scorer alias | #750 | — | todo |
+| 14 | fix(ledger/polish): font fallback, WordArt, UIA roles, scorer alias | #750 | — | partial: serif/mono substitutes kept in fallback lists, Ribbon tabs are PageTab with ids, 底纹 matches 填充颜色. Not done: WordArt gradient/outline, glow, title shadow and underline |
 
 Rules: one branch, one PR; issue-scoped commits; no per-subtask PR.
