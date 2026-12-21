@@ -1,3 +1,6 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
 """Strict OOXML (ISO/IEC 29500 Strict) support for the xlsx writer.
 
 The writer builds Transitional SpreadsheetML. A Strict package (``purl.oclc.org``
