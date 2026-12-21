@@ -8067,5 +8067,6 @@
   "AI assistant is editing": "ИИ-ассистент редактирует",
   "Delete Name": "Удалить имя",
   "The sheet is already protected. Unprotect the sheet first.": "Лист уже защищен. Сначала снимите защиту листа.",
-  "The workbook is already protected. Unprotect the workbook first.": "Книга уже защищена. Сначала снимите защиту книги."
+  "The workbook is already protected. Unprotect the workbook first.": "Книга уже защищена. Сначала снимите защиту книги.",
+  "Review": "Рецензирование"
 }

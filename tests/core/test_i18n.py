@@ -347,3 +347,24 @@ def test_resolve_and_load_system_locale(monkeypatch, qapp):
     assert manager.current_locale == "fr"
     assert manager.current_locale != SYSTEM_LOCALE_OPTION
     assert "Fichier" in safe_tr("&File")
+
+
+def test_lectern_ribbon_tab_labels_match_powerpoint_2010():
+    """Issue #726: Office 2010 says Transitions / Animations / Review / Format / Paragraph."""
+    expected = {
+        "切换": "Transitions",
+        "动画": "Animations",
+        "审阅": "Review",
+        "格式": "Format",
+        "段落": "Paragraph",
+    }
+    try:
+        load_locale("en")
+        for zh, en in expected.items():
+            assert safe_tr(zh) == en
+        load_locale("de")
+        # "Review" is a new English key: every catalog must carry it, not fall back.
+        assert safe_tr("审阅") not in ("审阅", "Review")
+        assert safe_tr("切换") == "Übergänge"
+    finally:
+        load_locale("zh-CN")

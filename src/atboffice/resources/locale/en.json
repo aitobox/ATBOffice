@@ -44988,5 +44988,13 @@
     "where": [
       "src/atboffice/modules/spreadsheet/commands/protection.py:336"
     ]
+  },
+  "Review": {
+    "where": [
+      "ledger/js/app.js:599",
+      "ledger/js/dialogs.js:989",
+      "quire/js/app.js:293",
+      "quire/js/commands.js:266"
+    ]
   }
 }

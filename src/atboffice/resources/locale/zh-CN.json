@@ -8124,5 +8124,6 @@
   "AI assistant is editing": "AI 助手正在编辑",
   "Delete Name": "删除名称",
   "The sheet is already protected. Unprotect the sheet first.": "工作表已受保护。请先撤消工作表保护。",
-  "The workbook is already protected. Unprotect the workbook first.": "工作簿已受保护。请先撤消工作簿保护。"
+  "The workbook is already protected. Unprotect the workbook first.": "工作簿已受保护。请先撤消工作簿保护。",
+  "Review": "审阅"
 }

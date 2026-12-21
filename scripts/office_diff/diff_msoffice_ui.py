@@ -364,6 +364,7 @@ SEMANTIC_ALIASES: dict[str, list[str]] = {
     # PowerPoint specific
     "新建幻灯片": ["newSlide", "sorter_newSlide"],
     "重置": ["resetSlide"],
+    "重设": ["resetSlide"],
     "版式": ["slideLayout", "diagram_layout_menu"],
     "幻灯片方向": ["slideOrientation"],
     "阅读视图": ["viewReading"],

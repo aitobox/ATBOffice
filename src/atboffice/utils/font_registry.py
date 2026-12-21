@@ -363,6 +363,27 @@ def toolbar_font_families() -> list[str]:
     return sorted(families, key=str.casefold)
 
 
+#: Font box fallbacks, in order, when the document gives no font (issue #726).
+DEFAULT_TOOLBAR_FONTS: tuple[str, ...] = ("Arial", "Calibri", "Tahoma", "Microsoft YaHei")
+
+
+def default_toolbar_font(families: list[str]) -> str:
+    """The font a font box shows before any text is selected.
+
+    The installed list is sorted, so on Windows its first entry is the bitmap
+    font ``8514oem``. Prefer a common text font; otherwise the first family
+    whose name starts with a letter.
+    """
+    present = {f.casefold(): f for f in families}
+    for name in DEFAULT_TOOLBAR_FONTS:
+        if name.casefold() in present:
+            return present[name.casefold()]
+    for fam in families:
+        if fam[:1].isalpha():
+            return fam
+    return families[0] if families else DEFAULT_TOOLBAR_FONTS[0]
+
+
 def register_bundled_fonts() -> bool:
     """Load the bundled fonts and install substitutions once per process.
 

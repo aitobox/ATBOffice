@@ -2932,7 +2932,7 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _create_photo_album_slides(self, spec: dict[str, Any]) -> None:
-        from atboffice.modules.presentation.models.shape import Line, Shadow, Shape
+        from atboffice.modules.presentation.models.shape import Fill, Line, Shadow, Shape
         from atboffice.modules.presentation.models.slide import Slide
         from atboffice.modules.presentation.models.text import TextBody
         from atboffice.modules.presentation.tools.pictures import picture_shape_from_file
@@ -2984,6 +2984,8 @@ class LecternWindow(BaseOfficeWindow):
                     w=avail_w,
                     h=52.0,
                     text=TextBody.from_plain_text(safe_tr("相册")),
+                    fill=Fill.none(),
+                    line=Line.none(),
                 )
                 slide.shapes.append(title_sh)
 
@@ -3025,6 +3027,8 @@ class LecternWindow(BaseOfficeWindow):
                         w=cell_w,
                         h=caption_h - 2.0,
                         text=TextBody.from_plain_text(Path(pic_path).stem),
+                        fill=Fill.none(),
+                        line=Line.none(),
                     )
                     slide.shapes.append(cap_sh)
                 added_on_slide = True
