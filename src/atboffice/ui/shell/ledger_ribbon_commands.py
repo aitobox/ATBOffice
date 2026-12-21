@@ -12,6 +12,7 @@ same command.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,8 @@ from atboffice.ui.icons import get_office_icon
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.ledger_window import LedgerWindow
+
+logger = logging.getLogger(__name__)
 
 #: Orientation menu: action id, label, Excel ``textRotation``.
 ROTATIONS: tuple[tuple[str, str, int], ...] = (
@@ -186,7 +189,8 @@ class SideBySide:
                 try:
                     src.valueChanged.disconnect(dst.setValue)
                 except (RuntimeError, TypeError):
-                    pass  # already gone with its window
+                    # Already gone with its window
+                    logger.debug("Side by side link already disconnected", exc_info=True)
         self._links.clear()
 
     def _set_checked(self, on: bool) -> None:
