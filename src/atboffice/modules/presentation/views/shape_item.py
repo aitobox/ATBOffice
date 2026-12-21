@@ -510,6 +510,15 @@ class ShapeGraphicsItem(QGraphicsObject):
                     create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
                 )
             painter.save()
+            pic_s3d = getattr(self.model, "scene3d", None)
+            if pic_s3d:
+                # A picture can sit on a 3D shape too: extrude its outline, then
+                # draw it through the camera's projection.
+                s3_xf = scene3d_transform(w, h, pic_s3d)
+                outline = create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
+                if pic_s3d.get("extrusion_h"):
+                    self._paint_3d_extrusion(painter, s3_xf.map(outline), pic_s3d, None)
+                painter.setTransform(s3_xf, True)
             if clip_path is not None and not clip_path.isEmpty():
                 painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
             self._paint_media_or_image(painter, w, h)

@@ -363,6 +363,9 @@ class TextBody:
     # The shape's own bodyPr sets numCol, so a layout's columns are not inherited
     # (numCol="1" on a slide over a two-column layout).
     has_explicit_cols: bool = False
+    # a:prstTxWarp: preset name ("textArchUp", ...) and its guide values.
+    warp: str | None = None
+    warp_adj: dict[str, float] = field(default_factory=dict)
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -433,6 +436,10 @@ class TextBody:
             d["rtlCol"] = True
         if self.has_explicit_cols:
             d["explicitCols"] = True
+        if self.warp:
+            d["warp"] = self.warp
+            if self.warp_adj:
+                d["warpAdj"] = dict(self.warp_adj)
         return d
 
     @classmethod
@@ -462,4 +469,6 @@ class TextBody:
             col_gap=col_gap,
             rtl_col=rtl_col,
             has_explicit_cols=bool(data.get("explicitCols", False)),
+            warp=data.get("warp") or None,
+            warp_adj={str(k): float(v) for k, v in (data.get("warpAdj") or {}).items()},
         )

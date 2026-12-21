@@ -76,6 +76,7 @@ from .constants import (
     EMR_STRETCHDIBITS,
     EMR_STROKEANDFILLPATH,
     EMR_STROKEPATH,
+    ETO_OPAQUE,
     STOCK_OBJECTS,
 )
 from .dib import decode_dib_to_image
@@ -591,6 +592,10 @@ class EMFParser:
                         struct.unpack_from("<I", data, em + 16)[0],
                         struct.unpack_from("<I", data, em + 36)[0],
                     )
+                    if opts & ETO_OPAQUE:
+                        # EmrText.Rectangle: left, top, right, bottom in logical units.
+                        left, top, right, bottom = struct.unpack_from("<iiii", data, em + 20)
+                        player.fill_opaque_rect(left, top, right, bottom)
                     if rec_type == EMR_EXTTEXTOUTW:
                         txt_chars = []
                         for i in range(cnt):
@@ -609,7 +614,8 @@ class EMFParser:
                     if off_dx > 0 and off_dx + cnt * step <= rec_size:
                         for i in range(cnt):
                             dxs.append(struct.unpack_from("<i", data, p + off_dx + i * step)[0])
-                    player.draw_text(tx, ty, txt, dxs=dxs if len(dxs) == cnt else None)
+                    if cnt > 0:
+                        player.draw_text(tx, ty, txt, dxs=dxs if len(dxs) == cnt else None)
                 elif rec_type == EMR_STRETCHDIBITS:
                     (
                         x_dst,

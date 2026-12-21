@@ -869,6 +869,21 @@ class MetafilePlayer:
 
         p.restore()
 
+    def fill_opaque_rect(self, left: float, top: float, right: float, bottom: float) -> None:
+        """ExtTextOut's ETO_OPAQUE: fill the rectangle with the background colour.
+
+        Form controls use it with no characters to paint their background.
+        """
+        keep_pen = self.state.pen
+        keep_brush = self.state.brush
+        self.state.brush = GdiBrush("brush", 0, self.state.bk)
+        self.state.pen = GdiPen("pen", 5)  # NULL_PEN
+        try:
+            self.draw_rect(left, top, right, bottom)
+        finally:
+            self.state.pen = keep_pen
+            self.state.brush = keep_brush
+
     def pat_blt(self, rop: int, x: float, y: float, w: float, h: float) -> None:
         keep_pen = self.state.pen
         keep_brush = self.state.brush

@@ -291,8 +291,17 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         attrs.append(f'vert="{escape_xml(str(vert))}"')
 
     inner = ""
+    warp = getattr(text_body, "warp", None)
+    if warp:
+        gds = "".join(
+            f'<a:gd name="{escape_xml(str(k))}" fmla="val {int(round(v))}"/>'
+            for k, v in (getattr(text_body, "warp_adj", None) or {}).items()
+        )
+        inner += (
+            f'<a:prstTxWarp prst="{escape_xml(str(warp))}"><a:avLst>{gds}</a:avLst></a:prstTxWarp>'
+        )
     if text_body.autofit == "shape":
-        inner = "<a:spAutoFit/>"
+        inner += "<a:spAutoFit/>"
     elif text_body.autofit == "norm":
         na_attrs: list[str] = []
         if abs(getattr(text_body, "font_scale", 1.0) - 1.0) > 0.001:
@@ -300,7 +309,7 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         if getattr(text_body, "ln_spc_reduction", 0.0) > 0.001:
             na_attrs.append(f'lnSpcReduction="{int(round(text_body.ln_spc_reduction * 100000))}"')
         attrs_str = f" {' '.join(na_attrs)}" if na_attrs else ""
-        inner = f"<a:normAutofit{attrs_str}/>"
+        inner += f"<a:normAutofit{attrs_str}/>"
 
     return f"<a:bodyPr {' '.join(attrs)}>{inner}</a:bodyPr>"
 

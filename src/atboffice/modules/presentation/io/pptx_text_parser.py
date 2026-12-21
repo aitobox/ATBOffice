@@ -757,6 +757,8 @@ class PptxTextParserMixin:
         cols = 1
         col_gap = 0.0
         rtl_col = False
+        warp: str | None = None
+        warp_adj: dict[str, float] = {}
         has_explicit_cols = False
         vert: str | None = None
         if body_pr is not None:
@@ -803,6 +805,18 @@ class PptxTextParserMixin:
             rtl_col_attr = _get_attr(body_pr, "rtlCol")
             if rtl_col_attr in ("1", "true", "True"):
                 rtl_col = True
+
+            warp_el = _get_child(body_pr, "prstTxWarp")
+            if warp_el is not None:
+                prst = _get_attr(warp_el, "prst")
+                if prst and prst != "textNoShape":
+                    warp = prst
+                    av_lst = _get_child(warp_el, "avLst")
+                    for gd in _get_children(av_lst, "gd") if av_lst is not None else []:
+                        name = _get_attr(gd, "name")
+                        fmla = _get_attr(gd, "fmla") or ""
+                        if name and fmla.startswith("val "):
+                            warp_adj[name] = safe_float(fmla[4:], 0.0)
 
             norm_elem = _get_child(body_pr, "normAutofit")
             if norm_elem is not None:
@@ -866,6 +880,8 @@ class PptxTextParserMixin:
             col_gap=col_gap,
             rtl_col=rtl_col,
             has_explicit_cols=has_explicit_cols,
+            warp=warp,
+            warp_adj=warp_adj,
             vert=vert,
         )
 

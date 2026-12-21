@@ -55,6 +55,7 @@ from atboffice.modules.presentation.models.text import (
     grad_mid_color,
     outline_from_dict,
 )
+from atboffice.modules.presentation.views.text_warp import paint_warped_text
 from atboffice.modules.presentation.views.vertical_text import vertical_glyph
 from atboffice.utils.font_registry import font_style_hint, text_font_families
 
@@ -910,6 +911,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 pass  # Another QApplication is starting; QTextDocument works without one.
 
         vert = getattr(text_body, "vert", None)
+        if paint_warped_text(painter, text_body, text_rect, color_resolver):
+            return
         if vert in ("eaVert", "wordArtVert"):
             ShapeTextEditorItem._render_vertical_ea_text(
                 painter,

@@ -129,6 +129,20 @@ class SmartArtEngine:
         return {"layout": lay["id"], "shapes": shapes}
 
 
+def mirror_shapes(shapes: list[dict[str, Any]], box: dict[str, float]) -> None:
+    """Mirror a laid-out diagram left to right, for a right-to-left (``dir="rev"``) one.
+
+    Each shape moves to the mirrored spot and is flipped, so arrows point the other
+    way; text stays readable because a flip does not mirror a shape's text.
+    """
+    left, width = float(box["x"]), float(box["w"])
+    for s in shapes:
+        s["x"] = 2.0 * left + width - float(s["x"]) - float(s["w"])
+        s["flipH"] = not s.get("flipH", False)
+        if s.get("rot"):
+            s["rot"] = -float(s["rot"])
+
+
 def relayout(group_shape: Shape, design: Any = None) -> None:
     """Recompute all child shapes of a SmartArt diagram group based on sa metadata."""
     if not group_shape.sa:
@@ -142,6 +156,8 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
     eng = SmartArtEngine()
     res = eng.layout(layout_id, items, box)
     shapes = res["shapes"]
+    if sa.get("rtl"):
+        mirror_shapes(shapes, box)
 
     seen: dict[str, int] = {}
     id_map: dict[str, str] = {}
@@ -246,6 +262,7 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             geom=geom,
             x=s["x"],
             y=s["y"],
+            flip_h=bool(s.get("flipH", False)),
             w=max(0.01, s["w"]),
             h=max(0.01, s["h"]),
             rot=float(s.get("rot", 0.0)),

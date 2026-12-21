@@ -10,6 +10,7 @@ import struct
 from typing import TYPE_CHECKING, Any
 
 from .constants import (
+    ETO_OPAQUE,
     WMF_PLACEABLE_KEY,
     WMF_RECORD_ARC,
     WMF_RECORD_CHORD,
@@ -341,6 +342,11 @@ class WMFParser:
                     player.draw_text(tx, ty, txt)
                 elif fn == WMF_RECORD_EXTTEXTOUT:
                     ty, tx, cnt, opts = struct.unpack_from("<hhhh", data, payload_off)
+                    if opts & ETO_OPAQUE and payload_off + 16 <= p + size:
+                        left, top, right, bottom = struct.unpack_from(
+                            "<hhhh", data, payload_off + 8
+                        )
+                        player.fill_opaque_rect(left, top, right, bottom)
                     off = payload_off + 8 + (8 if (opts & 6) else 0)
                     text_bytes = data[off : off + cnt]
                     txt = decode_gdi_text(text_bytes, charset=s.font.charset, face=s.font.face)
@@ -349,7 +355,8 @@ class WMFParser:
                     if off + cnt * 2 <= p + size:
                         for i in range(cnt):
                             dxs.append(struct.unpack_from("<h", data, off + i * 2)[0])
-                    player.draw_text(tx, ty, txt, dxs=dxs if len(dxs) == cnt else None)
+                    if cnt > 0:
+                        player.draw_text(tx, ty, txt, dxs=dxs if len(dxs) == cnt else None)
                 elif fn == WMF_RECORD_STRETCHDIB:
                     usage = struct.unpack_from("<H", data, payload_off + 4)[0]
                     img = decode_dib_to_image(

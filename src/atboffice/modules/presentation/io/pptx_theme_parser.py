@@ -317,7 +317,14 @@ class PptxThemeParserMixin:
             return None
         bg_pr = _get_child(bg_elem, "bgPr")
         if bg_pr is not None:
-            return self._parse_fill(bg_pr, part_path=part_path, rel_map=rel_map)  # type: ignore[attr-defined]
+            # Gradient stops are resolved here, so they need this master's theme;
+            # without it accent1 would come from the app's default palette.
+            return self._parse_fill(  # type: ignore[attr-defined]
+                bg_pr,
+                theme_colors=self._get_theme_colors(theme_path),
+                part_path=part_path,
+                rel_map=rel_map,
+            )
         bg_ref = _get_child(bg_elem, "bgRef")
         if bg_ref is None:
             return None
