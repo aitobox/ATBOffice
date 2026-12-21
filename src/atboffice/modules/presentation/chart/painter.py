@@ -39,7 +39,7 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_stock,
     draw_surface,
 )
-from atboffice.modules.presentation.chart.renderers.scatter_bubble import xy_scales
+from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
     depth_grid_segments,
     depth_offset,
@@ -156,7 +156,7 @@ class ChartPainter:
             rem_rect.setTop(rem_rect.top() + th + 6.0)
 
         # 4. Legend items
-        legend_items: list[tuple[str, QColor]] = []
+        legend_items: list[tuple[str, QColor] | tuple[str, QColor, str]] = []
         cats = [str(c) if c is not None else "" for c in (chart.cats or [])]
         if chart.kind in ("pie", "doughnut"):
             # Slices are the categories
@@ -169,7 +169,12 @@ class ChartPainter:
         else:
             for si, s in enumerate(chart.series):
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"
-                legend_items.append((s_name, get_series_color(s, si)))
+                col = get_series_color(s, si)
+                if chart.kind == "scatter":
+                    # A scatter legend shows the series' marker, as PowerPoint does.
+                    legend_items.append((s_name, col, scatter_marker(s, si)))
+                else:
+                    legend_items.append((s_name, col))
 
         leg_text_col = resolve_color((chart.ax or {}).get("legendColor"), default_text_hex)
         plot_area = draw_legend(
@@ -560,11 +565,13 @@ class ChartPainter:
             "#6E6E6E" if dark_bg else "#868686",
         )
 
-        bottom_margin = 0.0 if hide_x else fm.height() + 8.0
+        x_tick_out = (_tick_span(str(c_ax.get("tick", "none"))) or (0.0, 0.0))[0]
+        y_tick_out = (_tick_span(str(v_ax.get("tick", "none"))) or (0.0, 0.0))[0]
+        bottom_margin = 0.0 if hide_x else fm.height() + 8.0 + x_tick_out
         scales = xy_scales(chart, QRectF(area.left(), area.top(), area.width(), area.height()))
         y_labels = [] if scales is None or hide_y else [format_val(t) for t in scales[1]["ticks"]]
         left_margin = 8.0 if hide_y else max([fm.horizontalAdvance(t) for t in y_labels] + [24.0])
-        left_margin += 0.0 if hide_y else 6.0
+        left_margin += 0.0 if hide_y else 6.0 + y_tick_out
         plot_rect = QRectF(
             area.left() + left_margin,
             area.top(),
@@ -589,7 +596,12 @@ class ChartPainter:
                 if not hide_y:
                     painter.setPen(QPen(y_lbl_col))
                     painter.drawText(
-                        QRectF(area.left(), y - fm.height() / 2.0, left_margin - 4, fm.height()),
+                        QRectF(
+                            area.left(),
+                            y - fm.height() / 2.0,
+                            left_margin - 4 - y_tick_out,
+                            fm.height(),
+                        ),
                         int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
                         format_val(tick),
                     )
@@ -600,7 +612,7 @@ class ChartPainter:
                     text = format_val(tick)
                     w = max(fm.horizontalAdvance(text) + 4.0, 24.0)
                     painter.drawText(
-                        QRectF(x - w / 2.0, plot_rect.bottom() + 3, w, bottom_margin),
+                        QRectF(x - w / 2.0, plot_rect.bottom() + 3 + x_tick_out, w, bottom_margin),
                         int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
                         text,
                     )
@@ -608,4 +620,51 @@ class ChartPainter:
         painter.setPen(QPen(axis_line_col, 1.0))
         painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
         painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
+        if scales is not None:
+            _draw_tick_marks(painter, plot_rect, scales, c_ax, v_ax, hide_x, hide_y)
         return plot_rect
+
+
+TICK_LEN = 4.0  # points; PowerPoint's major tick marks are about this long
+
+
+def _tick_span(kind: str) -> tuple[float, float] | None:
+    """Extent of a tick mark (outside, inside) of the axis line, or None for none."""
+    if kind == "out":
+        return TICK_LEN, 0.0
+    if kind == "in":
+        return 0.0, TICK_LEN
+    if kind == "cross":
+        return TICK_LEN, TICK_LEN
+    return None
+
+
+def _draw_tick_marks(
+    painter: QPainter,
+    plot_rect: QRectF,
+    scales: tuple[dict[str, Any], dict[str, Any]],
+    c_ax: dict[str, Any],
+    v_ax: dict[str, Any],
+    hide_x: bool,
+    hide_y: bool,
+) -> None:
+    """Draw the major tick marks of a scatter or bubble chart's X and Y axes."""
+    sc_x, sc_y = scales
+    x_span = _tick_span(str(c_ax.get("tick", "none"))) if not hide_x else None
+    if x_span is not None:
+        out, inside = x_span
+        width = (sc_x["max"] - sc_x["min"]) or 1.0
+        for tick in sc_x["ticks"]:
+            x = plot_rect.left() + (tick - sc_x["min"]) / width * plot_rect.width()
+            painter.drawLine(
+                QPointF(x, plot_rect.bottom() - inside), QPointF(x, plot_rect.bottom() + out)
+            )
+    y_span = _tick_span(str(v_ax.get("tick", "none"))) if not hide_y else None
+    if y_span is not None:
+        out, inside = y_span
+        height = (sc_y["max"] - sc_y["min"]) or 1.0
+        for tick in sc_y["ticks"]:
+            y = plot_rect.bottom() - (tick - sc_y["min"]) / height * plot_rect.height()
+            painter.drawLine(
+                QPointF(plot_rect.left() - out, y), QPointF(plot_rect.left() + inside, y)
+            )

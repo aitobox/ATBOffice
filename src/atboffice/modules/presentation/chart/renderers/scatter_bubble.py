@@ -22,6 +22,12 @@ from atboffice.modules.presentation.chart.scale import scale
 AUTO_MARKERS: tuple[str, ...] = ("diamond", "square", "triangle", "x", "star", "circle", "plus")
 
 
+def scatter_marker(s: Any, index: int) -> str:
+    """The marker symbol a scatter series draws: its own, else Office's automatic one."""
+    sym = s.marker.get("sym") if getattr(s, "marker", None) else None
+    return str(sym or AUTO_MARKERS[index % len(AUTO_MARKERS)])
+
+
 def series_xs(s: Any) -> list[float]:
     """X values of a series; points without X values are plotted at 1, 2, 3, ..."""
     return list(s.xs) or [float(i + 1) for i in range(len(s.vals))]
@@ -39,6 +45,7 @@ def xy_scales(chart: ChartData, plot_rect: QRectF) -> tuple[dict[str, Any], dict
         chart.ax.get("c"),
         length=plot_rect.width(),
         label_sz=chart.fsz,
+        opts={"horizontal": True},
     )
     sc_y = scale(
         min(all_ys),
@@ -108,8 +115,6 @@ def draw_scatter_bubble(
                     for pi in range(len(pts) - 1):
                         painter.drawLine(pts[pi], pts[pi + 1])
 
-            sym = (s.marker.get("sym") if s.marker else None) or AUTO_MARKERS[
-                si % len(AUTO_MARKERS)
-            ]
+            sym = scatter_marker(s, si)
             for pt in pts:
                 draw_marker(painter, sym, pt.x(), pt.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))

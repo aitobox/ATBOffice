@@ -876,6 +876,7 @@ def parse_chart_xml(
         val_ln_spec = _color_of(val_ln, ns, dml_theme) if val_ln is not None else None
         if val_ln_spec is not None:
             ax_styles.setdefault("v", {})["line"] = val_ln_spec
+    _read_tick_marks(plot_elem, ns, ax_styles, xy=kind in ("scatter", "bubble"))
     if legend_elem is not None:
         leg_tx = legend_elem.find(".//a:defRPr/a:solidFill", ns)
         leg_spec = _color_of(leg_tx, ns, dml_theme) if leg_tx is not None else None
@@ -909,6 +910,27 @@ def parse_chart_xml(
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
     return chart
+
+
+def _read_tick_marks(
+    plot_elem: Any, ns: dict[str, str], ax_styles: dict[str, Any], *, xy: bool
+) -> None:
+    """Record each axis's ``c:majorTickMark`` (out, in, cross or none) as its "tick".
+
+    In a scatter or bubble chart both axes are value axes; the one along the bottom
+    (or top) is the X axis, stored under "c" like a category axis.
+    """
+    for ax_el in plot_elem:
+        tag = ax_el.tag.rsplit("}", 1)[-1]
+        if tag not in ("catAx", "valAx", "dateAx"):
+            continue
+        tick_el = ax_el.find("c:majorTickMark", ns)
+        if tick_el is None:
+            continue
+        pos_el = ax_el.find("c:axPos", ns)
+        pos = pos_el.get("val", "l") if pos_el is not None else "l"
+        key = "c" if tag != "valAx" or (xy and pos in ("b", "t")) else "v"
+        ax_styles.setdefault(key, {}).setdefault("tick", tick_el.get("val", "cross"))
 
 
 def create_embedded_workbook(chart: ChartData) -> bytes:
