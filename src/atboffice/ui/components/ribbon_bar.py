@@ -17,8 +17,6 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt
 from PySide6.QtGui import (
-    QAccessible,
-    QAccessibleInterface,
     QAction,
     QColor,
     QFontMetrics,
@@ -29,7 +27,6 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import (
-    QAccessibleWidget,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -646,46 +643,6 @@ class RibbonGroupWidget(QWidget):
             self._sync_button(btn, action, item, fallback_icon)
 
 
-class _RibbonTabAccessible(QAccessibleWidget):
-    """A Ribbon tab button as screen readers and UI Automation see Office's: a tab item
-    (not a check box), selected when its tab shows, identified by its tab id."""
-
-    def __init__(self, button: QToolButton) -> None:
-        super().__init__(button, QAccessible.Role.PageTab, button.text())
-        self._button = button
-
-    def text(self, t: QAccessible.Text) -> str:
-        if t == QAccessible.Text.Name:
-            return _clean_ribbon_label(self._button.text())
-        if t == QAccessible.Text.Identifier:
-            return f"RibbonTab_{self._button.property('ribbonTabId') or ''}"
-        return super().text(t)
-
-    def state(self) -> Any:
-        st = super().state()
-        st.selectable = True
-        st.selected = self._button.isChecked()
-        st.checkable = False
-        st.checked = False
-        return st
-
-
-def _ribbon_tab_accessible(_class_name: str, obj: QObject) -> QAccessibleInterface | None:
-    if isinstance(obj, QToolButton) and obj.objectName() == "RibbonTabButton":
-        return _RibbonTabAccessible(obj)
-    return None
-
-
-_TAB_ACCESSIBLE_INSTALLED = False
-
-
-def _install_tab_accessibility() -> None:
-    global _TAB_ACCESSIBLE_INSTALLED
-    if not _TAB_ACCESSIBLE_INSTALLED:
-        QAccessible.installFactory(_ribbon_tab_accessible)
-        _TAB_ACCESSIBLE_INSTALLED = True
-
-
 class RibbonBar(QWidget):
     """Paper 2016 tabbed Ribbon host with QAT, File menu, lazy tab panels, and KeyTips."""
 
@@ -697,7 +654,6 @@ class RibbonBar(QWidget):
         theme: str = "paper",
     ) -> None:
         super().__init__(parent)
-        _install_tab_accessibility()
         self.spec = spec
         self.action_registry = action_registry
         self._theme_color: str = normalize_color_theme(theme)
