@@ -13,7 +13,7 @@
 | 7 | fix(quire/revisions): tracked-change styling, list numbers, bars, balloons | #758 | — | done |
 | 8 | fix(quire/layout): 1.5x line spacing, CJK/ASCII spacing | #759 | — | done |
 | 9 | fix(quire/math): centered display OMML, n-ary/subscript overlap | #760 | — | done |
-| 10 | fix(quire/comments): comment-range shading, textbox clamp | #761 | — | todo |
+| 10 | fix(quire/comments): comment-range shading, textbox clamp | #761 | — | done |
 | 11 | fix(quire/tables): borderless header table, divider, hyphen breaks, bullets, bookmark underline | #762 | — | todo |
 | 12 | fix(quire/paint): dim headers, aqua gradient, 3D border, floating table fill, field colour | #763 | — | todo |
 | 13 | fix(quire/polish): status bar word count/language, legacy checkboxes | #764 | — | todo |

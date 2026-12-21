@@ -196,6 +196,80 @@ def _is_ideograph_em(code: int) -> bool:
     )
 
 
+def _comment_marker(item: Any) -> tuple[str, str] | None:
+    t = getattr(item, "t", "")
+    if t in ("cs", "ce"):
+        return t, str(getattr(item, "comment_id", ""))
+    return None
+
+
+def _comments_open_at(doc: Any, p: Paragraph) -> frozenset[str]:
+    """Comment ranges already open where ``p`` starts (a range may span paragraphs).
+
+    Cached on the document; rebuilt when its paragraphs or comments change in number.
+    """
+    comments = getattr(doc, "comments", None) or {}
+    if not comments:
+        return frozenset()
+    from atboffice.modules.writer.models.document import all_paragraphs
+
+    paras = all_paragraphs(doc, all_stories=True)
+    stamp = (len(paras), len(comments))
+    cache = getattr(doc, "_comment_open_cache", None)
+    if cache is None or cache[0] != stamp:
+        open_at: dict[int, frozenset[str]] = {}
+        stories = [doc.main, *doc.hf.values(), *doc.fn.values(), *doc.en.values()]
+        for story in stories:
+            active: set[str] = set()
+            for para in story.paras:
+                open_at[id(para)] = frozenset(active)
+                for item in para.runs:
+                    marker = _comment_marker(item)
+                    if marker is None:
+                        continue
+                    kind, cid = marker
+                    if kind == "cs":
+                        active.add(cid)
+                    else:
+                        active.discard(cid)
+        cache = (stamp, open_at)
+        doc._comment_open_cache = cache
+    return cache[1].get(id(p), frozenset())
+
+
+def _mark_comment_ranges(portions: list[Portion], p: Paragraph, doc: Any) -> None:
+    """Tag portions inside a comment's range so markup view can shade them (#761)."""
+    active = set(_comments_open_at(doc, p))
+    has_markers = any(_comment_marker(item) for item in p.runs)
+    if not active and not has_markers:
+        return
+    spans: list[tuple[int, int, tuple[str, ...]]] = []
+    offset = 0
+    for item in p.runs:
+        marker = _comment_marker(item)
+        if marker is not None:
+            kind, cid = marker
+            if kind == "cs":
+                active.add(cid)
+            else:
+                active.discard(cid)
+            continue
+        length = ilen(item)
+        if active and length:
+            spans.append((offset, offset + length, tuple(sorted(active))))
+        offset += length
+    if not spans:
+        return
+    span_i = 0
+    for pt in portions:
+        if pt.type not in (PortionType.TEXT, PortionType.BLANK, PortionType.GRAPHIC):
+            continue
+        while span_i < len(spans) and spans[span_i][1] <= pt.char_offset:
+            span_i += 1
+        if span_i < len(spans) and spans[span_i][0] <= pt.char_offset:
+            pt.comment_ids = spans[span_i][2]
+
+
 # Word puts about a quarter em between ideographs and adjacent Latin text or digits.
 AUTOSPACE_EM = 0.25
 
@@ -836,6 +910,8 @@ class Portion:
     border: tuple[str, float, str] | None = None
     # Gap added after the portion by w:autoSpaceDE / w:autoSpaceDN (already in ``width``).
     autospace: float = 0.0
+    # Comments whose commentRangeStart/End span covers the portion (shaded in markup).
+    comment_ids: tuple[str, ...] = ()
     # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
     h_scale: float = 1.0
     # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
@@ -2040,6 +2116,7 @@ def decompose_paragraph_to_portions(
             for pt in portions[start:end]:
                 pt.revised = True
 
+    _mark_comment_ranges(portions, p, d)
     _apply_east_asian_autospace(
         portions,
         latin=getattr(p_pr, "auto_space_de", None) is not False,

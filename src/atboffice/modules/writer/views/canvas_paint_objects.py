@@ -631,11 +631,7 @@ class CanvasObjectPaintMixin:
             entries, tops, strict=True
         ):
             border_col = self._author_comment_color(author)
-            bg_col = QColor(
-                int(border_col.red() * 0.15 + 255 * 0.85),
-                int(border_col.green() * 0.15 + 255 * 0.85),
-                int(border_col.blue() * 0.15 + 255 * 0.85),
-            )
+            bg_col = self._comment_fill_color(author)
 
             # Dashed connector from the anchor line in the right margin to the balloon
             connector_pen = QPen(border_col, 1.0, Qt.PenStyle.DashLine)

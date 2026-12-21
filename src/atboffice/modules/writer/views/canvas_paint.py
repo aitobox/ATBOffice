@@ -631,6 +631,34 @@ class CanvasPaintMixin:
             self._resolve_color(po.shading),
         )
 
+    def _paint_comment_range(
+        self, painter: QPainter, po: Any, x_px: float, adv_px: float, baseline_px: float
+    ) -> None:
+        """Shade commented text in its author's pale balloon colour, as Word's markup does."""
+        paper = self.view_mode in (ViewMode.PRINT, ViewMode.READING)
+        if adv_px <= 0 or not self.show_comments or not paper:
+            return
+        if getattr(self, "_printing", False):
+            return
+        comments = getattr(self.doc, "comments", None) or {}
+        story = comments.get(po.comment_ids[-1])
+        if story is None:
+            return
+        _font, fm, _col = self._get_portion_font_and_metrics(po)
+        painter.fillRect(
+            QRectF(x_px, baseline_px - fm.ascent(), adv_px, fm.ascent() + fm.descent()),
+            self._comment_fill_color(getattr(story, "author", "")),
+        )
+
+    def _comment_fill_color(self, author: str) -> QColor:
+        """The pale tint of an author's comment colour used for balloons and ranges."""
+        border = self._author_comment_color(author)
+        return QColor(
+            int(border.red() * 0.15 + 255 * 0.85),
+            int(border.green() * 0.15 + 255 * 0.85),
+            int(border.blue() * 0.15 + 255 * 0.85),
+        )
+
     def _paint_run_border(
         self,
         painter: QPainter,
@@ -884,6 +912,8 @@ class CanvasPaintMixin:
                     open_left=prev_box == box,
                     open_right=next_box == box,
                 )
+            if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
+                self._paint_comment_range(painter, po, cur_px, adv_px, baseline_px)
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
