@@ -108,6 +108,13 @@ def parse_table_part(
         has_auto_filter=root.find("{*}autoFilter") is not None,
         part=part,
     )
+    af_el = root.find("{*}autoFilter")
+    for fc in af_el.findall("{*}filterColumn") if af_el is not None else ():
+        col_id = _int(fc, "colId", -1)
+        if fc.get("hiddenButton") in ("1", "true") or fc.get("showButton") in ("0", "false"):
+            table.hidden_buttons.add(col_id)
+        if len(fc):  # <filters>, <customFilters>, <top10>, <dynamicFilter>, …
+            table.filtered_columns.add(col_id)
     cols_el = root.find("{*}tableColumns")
     if cols_el is not None:
         for i, col in enumerate(cols_el.findall("{*}tableColumn"), start=1):

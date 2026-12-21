@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.spreadsheet.calc.references import cell_name
+from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
 if TYPE_CHECKING:
     pass
@@ -24,11 +26,69 @@ if TYPE_CHECKING:
 class GridDataMixin:
     """AutoFilter, sort, tables, PivotTables, charts and validation drop-downs."""
 
+    # Total row functions Excel offers, by SUBTOTAL code (None clears the cell).
+    TOTAL_FUNCTIONS: tuple[tuple[str, int | None], ...] = (
+        ("无", None),
+        ("平均值", 101),
+        ("计数", 103),
+        ("数值计数", 102),
+        ("最大值", 104),
+        ("最小值 (Min)", 105),
+        ("求和", 109),
+        ("标准偏差", 107),
+        ("方差", 110),
+    )
+
+    def totals_row_table(self, r: int, c: int) -> Any | None:
+        """The table whose shown total row holds cell (r, c), or None."""
+        for tbl in getattr(self.model, "tables", None) or ():
+            if getattr(tbl, "totals_row_count", 0) > 0 and r == tbl.r2 and tbl.c1 <= c <= tbl.c2:
+                return tbl
+        return None
+
+    def _open_totals_dropdown(self, tbl: Any, ar: int, ac: int) -> None:
+        """Excel's total row menu: put a SUBTOTAL of the column's data in the cell."""
+        menu = self._totals_menu(tbl, ar, ac)
+        if self._dv_dropdown_rect is not None:
+            menu.exec(self._global_pos(self._dv_dropdown_rect.bottomLeft()))
+
+    def _totals_menu(self, tbl: Any, ar: int, ac: int) -> QMenu:
+        """The total functions for total row cell (ar, ac) of ``tbl``."""
+        first = tbl.r1 + tbl.header_row_count
+        last = tbl.r2 - 1
+        menu = QMenu(self)
+        for label, code in self.TOTAL_FUNCTIONS:
+            action = menu.addAction(safe_tr(label))
+
+            def on_triggered(checked: bool = False, code: int | None = code) -> None:
+                formula = (
+                    f"SUBTOTAL({code},{cell_name(first, ac)}:{cell_name(last, ac)})"
+                    if code is not None and last >= first
+                    else None
+                )
+                with self.undoable_edit("edit"):
+                    cell = self.model.get_cell(ar, ac)
+                    cell = cell.clone() if cell is not None else CellData()
+                    cell.formula = formula
+                    cell.value = None
+                    self.model.set_cell(ar, ac, cell)
+                    self._recalculate_workbook()
+                if hasattr(self, "mark_dirty"):
+                    self.mark_dirty()
+                self.viewport().update()
+
+            action.triggered.connect(on_triggered)
+        return menu
+
     def _open_dv_dropdown(self) -> None:
-        """Open the List Data Validation dropdown popup for the active cell."""
+        """Open the List Data Validation dropdown popup for the active cell, or the
+        total row menu when the active cell sits in a table's total row."""
         ar, ac = self.selection.active_cell
         dv = self.model.get_validation_at(ar, ac)
         if dv is None or dv.type != "list":
+            tbl = self.totals_row_table(ar, ac)
+            if tbl is not None:
+                self._open_totals_dropdown(tbl, ar, ac)
             return
         from atboffice.modules.spreadsheet.models.validation import get_list_items
 

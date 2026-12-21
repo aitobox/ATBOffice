@@ -1039,6 +1039,11 @@ class GridOverlayPaintMixin:
             for r, c in view.filter_cells:
                 if not (pr_start <= r <= pr_end and pc_start <= c <= pc_end):
                     continue
+                cell = self.model.cells.get((r, c))
+                if cell is None or cell.value in (None, ""):
+                    # Excel writes each field's caption in its header cell; an empty
+                    # header cell (Row Labels over outline columns) shows no button.
+                    continue
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
                 btn = min(16, max(12, row_h - 2))
                 if col_w <= btn or row_h <= 0:

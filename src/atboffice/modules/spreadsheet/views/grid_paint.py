@@ -563,9 +563,12 @@ class GridPaintMixin:
             painter.fillRect(fx - 1, fy - 1, 7, 7, Qt.GlobalColor.white)
             painter.fillRect(fx, fy, 5, 5, self.COLOR_FILL_HANDLE)
 
-            # Dropdown arrow indicator if active cell has list validation
+            # Dropdown arrow indicator if active cell has list validation, or sits in a
+            # table's total row (Excel offers the total functions there)
             active_dv = self.model.get_validation_at(ar, ac)
-            if active_dv is not None and active_dv.type == "list" and active_dv.show_dropdown:
+            if (
+                active_dv is not None and active_dv.type == "list" and active_dv.show_dropdown
+            ) or self.totals_row_table(ar, ac) is not None:
                 btn_w = 16
                 btn_h = ah - 2
                 btn_x = ax + aw - btn_w - 1
@@ -616,14 +619,16 @@ class GridPaintMixin:
 
         # 5.6 Draw AutoFilter Buttons (sheet AutoFilter + table header rows,
         # ledger/js/grid.js syncWidgets)
-        filter_bands: list[tuple[int, int, int, Any]] = []
+        filter_bands: list[tuple[int, int, int, Any, set[int]]] = []
         af = getattr(self.model, "auto_filter", None)
         if af is not None and hasattr(af, "r1") and hasattr(af, "c1") and hasattr(af, "c2"):
-            filter_bands.append((af.r1, af.c1, af.c2, getattr(af, "cols", {})))
+            filter_bands.append((af.r1, af.c1, af.c2, getattr(af, "cols", {}), set()))
         for tbl in getattr(self.model, "tables", None) or ():
             if tbl.has_auto_filter and tbl.has_header:
-                filter_bands.append((tbl.r1, tbl.c1, tbl.c2, {}))
-        for r1, band_c1, band_c2, cols in filter_bands:
+                filter_bands.append(
+                    (tbl.r1, tbl.c1, tbl.c2, _table_filter_cols(tbl), tbl.hidden_buttons)
+                )
+        for r1, band_c1, band_c2, cols, hidden in filter_bands:
             if pr_start <= r1 <= pr_end:
                 painter.save()
                 painter.setClipRect(pane_clip)
@@ -634,7 +639,7 @@ class GridPaintMixin:
                 for c in range(max(pc_start, band_c1), min(pc_end, band_c2) + 1):
                     col_x = self.row_header_width + self.geometry_mapper.col_pos(c) - psx
                     col_w = self.geometry_mapper.col_size(c)
-                    if col_w <= btn_size:
+                    if col_w <= btn_size or c - band_c1 in hidden:
                         continue
 
                     bx = col_x + col_w - btn_size - 1
@@ -654,12 +659,20 @@ class GridPaintMixin:
                     # Downward arrow triangle
                     col_offset = c - band_c1
                     has_active_crit = (
-                        isinstance(cols, dict)
-                        and col_offset in cols
-                        and hasattr(cols[col_offset], "has_criteria")
-                        and cols[col_offset].has_criteria()
+                        col_offset in cols
+                        if isinstance(cols, set)
+                        else (
+                            isinstance(cols, dict)
+                            and col_offset in cols
+                            and hasattr(cols[col_offset], "has_criteria")
+                            and cols[col_offset].has_criteria()
+                        )
                     )
-                    arrow_color = QColor(0, 0, 255) if has_active_crit else QColor(0, 0, 0)
+                    if has_active_crit:
+                        # Excel marks a filtered column with a funnel beside a small arrow
+                        paint_filter_funnel(painter, bx, by, btn_size)
+                        continue
+                    arrow_color = QColor(0, 0, 0)
                     painter.setBrush(QBrush(arrow_color))
                     painter.setPen(QPen(arrow_color, 1))
 
@@ -1918,3 +1931,42 @@ def _draw_border_line(
     pen.setStyle(style)
     painter.setPen(pen)
     painter.drawLine(x1, y1, x2, y2)
+
+
+def _table_filter_cols(tbl: Any) -> Any:
+    """Filtered column offsets of a table: its live AutoFilter's criteria, else the
+    columns its saved <autoFilter> filters."""
+    live = getattr(tbl, "auto_filter", None)
+    cols = getattr(live, "cols", None)
+    if isinstance(cols, dict) and cols:
+        return cols
+    return set(getattr(tbl, "filtered_columns", ()) or ())
+
+
+def paint_filter_funnel(painter: QPainter, bx: int, by: int, size: int) -> None:
+    """An AutoFilter button of a filtered column: Excel's funnel beside a small arrow."""
+    painter.save()
+    painter.fillRect(bx, by, size, size, QColor(236, 233, 216))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(128, 128, 128), 1))
+    painter.drawRect(bx, by, size - 1, size - 1)
+    color = QColor(0, 0, 0)
+    painter.setPen(QPen(color, 1))
+    painter.setBrush(QBrush(color))
+    # Small arrow on the left
+    ax, ay = bx + 3, by + size // 2 - 1
+    painter.drawPolygon([QPoint(ax, ay), QPoint(ax + 4, ay), QPoint(ax + 2, ay + 2)])
+    # Funnel on the right: a wide top narrowing to a short stem
+    fx, fy = bx + size // 2 - 1, by + 3
+    w = size // 2 - 1
+    painter.drawPolygon(
+        [
+            QPoint(fx, fy),
+            QPoint(fx + w, fy),
+            QPoint(fx + w // 2 + 1, fy + w // 2 + 1),
+            QPoint(fx + w // 2 + 1, by + size - 4),
+            QPoint(fx + w // 2 - 1, by + size - 4),
+            QPoint(fx + w // 2 - 1, fy + w // 2 + 1),
+        ]
+    )
+    painter.restore()
