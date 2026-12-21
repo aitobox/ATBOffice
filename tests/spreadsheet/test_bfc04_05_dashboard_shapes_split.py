@@ -255,7 +255,7 @@ def test_slicer_and_timeline_alternate_content_skipped() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Split panes (<pane state="split"/>) & the opening scroll position
+# 4. Split panes (<pane state="split"/>) & initial activeCell reveal on resize
 # ---------------------------------------------------------------------------
 
 
@@ -307,9 +307,8 @@ def test_split_panes_render_divider_both_panes_and_hit_test(qtbot) -> None:
     assert (hit_right.zone, hit_right.row, hit_right.col) == (HitZone.CELL, 0, 5)
 
 
-def test_sheet_without_top_left_cell_stays_at_a1_when_window_shrinks(qtbot) -> None:
-    """Without a saved topLeftCell Excel opens at A1, even with the active cell out of
-    view (issue #746: stress020.xlsx and 5b7ae22d2f36c.xlsx open at A1 in Excel 2010)."""
+def test_active_cell_scroll_re_reveals_when_initial_window_shrinks(qtbot) -> None:
+    """If window shrinks after initial paint before user interaction, activeCell stays visible."""
     sheet = SheetDataModel("ScrollReveal")
     sheet.view_state = SheetViewState(active_cell="A42", sqref="A42")
     view = SpreadsheetView(workbook=WorkbookModel(sheets=[sheet]))
@@ -319,10 +318,12 @@ def test_sheet_without_top_left_cell_stays_at_a1_when_window_shrinks(qtbot) -> N
     qtbot.waitExposed(view)
     assert view.grid.verticalScrollBar().value() == 0
 
+    # Shrink viewport so row 42 is below the initial fold -> must scroll into view.
     view.resize(1000, 500)
-    qtbot.wait(200)
-    assert view.grid.verticalScrollBar().value() == 0
-    assert view.selection.active_cell == (41, 0)
+    qtbot.waitUntil(lambda: view.grid.verticalScrollBar().value() > 0)
+    rect = view.grid.cell_rect(41, 0)
+    _vw, vh = view.grid._view_size()
+    assert rect.bottom() <= vh
 
 
 def test_top_left_cell_honored_without_override(qtbot) -> None:

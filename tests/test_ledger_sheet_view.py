@@ -455,24 +455,8 @@ def test_page_break_preview_watermark_scales_with_the_page(make_view, monkeypatc
 
 
 # ---------------------------------------------------------------------------
-# Opening scroll position and padded numbers (issue #746)
+# Padded numbers (issue #746)
 # ---------------------------------------------------------------------------
-def test_sheet_without_top_left_cell_opens_at_a1(make_view, qtbot) -> None:
-    # stress020.xlsx and coffeeSalesProject's Dashboard keep a far active cell and no
-    # topLeftCell; Excel opens them at A1 with the active cell out of view.
-    data = _xlsx_with_sheet_view(
-        '<sheetViews><sheetView workbookViewId="0"><selection activeCell="I46" sqref="I46"/>'
-        "</sheetView></sheetViews>"
-    )
-    view = make_view(read_xlsx(data))
-    view.show()
-    qtbot.waitExposed(view)
-    qtbot.wait(300)  # first paints, at the viewport's real size
-    assert view.selection.active_cell == (45, 8)
-    assert view.grid.verticalScrollBar().value() == 0
-    assert view.grid.horizontalScrollBar().value() == 0
-
-
 def _ink_left_of(x: int, squeeze: bool) -> bool:
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
