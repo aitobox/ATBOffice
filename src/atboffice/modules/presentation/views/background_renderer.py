@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
+from atboffice.modules.presentation.models.designs import resolve_color
 from atboffice.modules.presentation.models.shape import Fill
 from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
     create_pattern_brush,
@@ -171,14 +172,27 @@ def resolve_fill_color(
     color_val: str | None,
     design: DesignTemplate | None = None,
     default: str = "#FFFFFF",
+    clr_map_ovr: dict[str, str] | None = None,
 ) -> QColor:
-    """Resolve theme tokens, standard names, or hex strings to QColor."""
+    """Resolve theme tokens, standard names, or hex strings to QColor.
+
+    With a design, scheme tokens go through the slide's ``clrMapOvr`` and the
+    master's ``clrMap`` first (issue #723): a layout that maps ``bg2`` to ``dk2``
+    paints a dark background, not the master's light ``lt2``.
+    """
     if not color_val:
         return QColor(default)
 
     c_str = str(color_val).strip()
     if c_str.startswith("#") or c_str.startswith("rgb"):
         return QColor(c_str)
+
+    if design is not None and hasattr(design, "colors"):
+        resolved = resolve_color(c_str, design, fallback="", clr_map_ovr=clr_map_ovr)
+        if resolved:
+            return QColor(resolved)
+    elif clr_map_ovr and c_str in clr_map_ovr:
+        c_str = clr_map_ovr[c_str]
 
     # Check design template color palette if provided
     if design and hasattr(design, "colors"):
@@ -448,6 +462,7 @@ def paint_fill_rect(
     rect: QRectF,
     fill: Fill | None,
     design: DesignTemplate | None = None,
+    clr_map_ovr: dict[str, str] | None = None,
 ) -> None:
     """Render any fill type (solid, grad, patt, img) onto a target rectangle using QPainter."""
     if rect.width() <= 0 or rect.height() <= 0:
@@ -456,7 +471,7 @@ def paint_fill_rect(
     # 1. Fallback or None Fill -> inherit from design or pure white
     if fill is None or fill.type == "none":
         if design and hasattr(design, "bg") and design.bg and design.bg.type != "none":
-            paint_fill_rect(painter, rect, design.bg, design=None)
+            paint_fill_rect(painter, rect, design.bg, design=design, clr_map_ovr=clr_map_ovr)
         else:
             default_color = (
                 design.colors.lt1 if (design and hasattr(design, "colors")) else "#FFFFFF"
@@ -466,7 +481,7 @@ def paint_fill_rect(
 
     # 2. Solid Fill
     if fill.type == "solid":
-        col = resolve_fill_color(fill.color, design, default="#FFFFFF")
+        col = resolve_fill_color(fill.color, design, "#FFFFFF", clr_map_ovr)
         alpha = max(0.0, min(1.0, float(getattr(fill, "alpha", 1.0))))
         col.setAlphaF(alpha)
         painter.fillRect(rect, col)
@@ -527,7 +542,7 @@ def paint_fill_rect(
 
         for s in stops:
             pos = max(0.0, min(1.0, float(s.get("p", 0.0))))
-            scol = resolve_fill_color(s.get("c"), design, "#FFFFFF")
+            scol = resolve_fill_color(s.get("c"), design, "#FFFFFF", clr_map_ovr)
             salpha = max(0.0, min(1.0, float(s.get("a", 1.0))))
             scol.setAlphaF(salpha)
             gradient.setColorAt(pos, scol)
@@ -538,8 +553,8 @@ def paint_fill_rect(
     # 4. Pattern Fill
     if fill.type == "patt":
         prst = fill.pattern or "pct50"
-        fg_col = resolve_fill_color(fill.fg or "#000000", design)
-        bg_col = resolve_fill_color(fill.bg or "#FFFFFF", design)
+        fg_col = resolve_fill_color(fill.fg or "#000000", design, "#000000", clr_map_ovr)
+        bg_col = resolve_fill_color(fill.bg or "#FFFFFF", design, "#FFFFFF", clr_map_ovr)
         bg_alpha = max(0.0, min(1.0, float(getattr(fill, "bg_alpha", 1.0))))
         bg_col.setAlphaF(bg_alpha)
         brush = create_pattern_brush(prst, fg_col, bg_col)

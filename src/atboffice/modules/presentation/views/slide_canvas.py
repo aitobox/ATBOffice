@@ -530,7 +530,9 @@ class SlideScene(QGraphicsScene):
             fill_to_paint = design.bg
 
         if self.export_mode:
-            paint_fill_rect(painter, slide_rect, fill_to_paint, design)
+            paint_fill_rect(
+                painter, slide_rect, fill_to_paint, design, getattr(self.slide, "clr_map_ovr", None)
+            )
             return
 
         # Fill whole canvas workspace with workspace color (matching .vibeoffice --work: #B7C6E2)
@@ -540,7 +542,9 @@ class SlideScene(QGraphicsScene):
         shadow_rect = slide_rect.translated(3.0, 3.0)
         painter.fillRect(shadow_rect, QColor("#59657C"))
 
-        paint_fill_rect(painter, slide_rect, fill_to_paint, design)
+        paint_fill_rect(
+            painter, slide_rect, fill_to_paint, design, getattr(self.slide, "clr_map_ovr", None)
+        )
 
         # Thin border around slide
         border_pen = QPen(QColor(180, 180, 180), 1.0)

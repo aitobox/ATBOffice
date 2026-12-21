@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice, QRectF
@@ -520,3 +521,64 @@ def test_end_of_paragraph_font_size_is_read() -> None:
     )
     para = PptxTextParserMixin._parse_paragraph(PptxTextParserMixin(), p_elem)
     assert para.end_props == {"sz": 40.0}
+
+
+# ----------------------------------------------------------------------------
+# Issue #723: a layout's clrMapOvr decides the scheme colour of its background
+# (Bug571679_Brownbag.pptx: bgRef bg2 with bg2 -> dk2 is dark brown, not beige)
+# ----------------------------------------------------------------------------
+
+_BROWNBAG = (
+    Path(__file__).parent
+    / "docs/full_corpus/full_corpus/powerpoint/openxml-sdk__9046d9ac166e__Bug571679_Brownbag.pptx"
+)
+
+
+def _is_dark_brown(color: QColor) -> bool:
+    return color.lightness() < 110 and color.red() > color.blue()
+
+
+def test_background_scheme_token_honours_slide_colour_map_override(qapp) -> None:
+    from atboffice.modules.presentation.models.shape import Fill
+    from atboffice.modules.presentation.models.slide import Slide
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    pres = Presentation()
+    design = pres.get_design_for_slide(None)
+    design.colors.dk2 = "#775F55"
+    design.colors.lt2 = "#EBDDC3"
+    slide = Slide(id="s1", bg=Fill(type="solid", color="bg2"))
+    slide.clr_map_ovr = {"bg1": "dk1", "tx1": "lt1", "bg2": "dk2", "tx2": "lt2"}
+    pres.slides = [slide]
+
+    img = render_slide_high_fidelity(slide=slide, presentation=pres, width=160, height=90)
+    assert img.pixelColor(80, 45).name().upper() == "#775F55"
+
+    slide.clr_map_ovr = {}
+    img = render_slide_high_fidelity(slide=slide, presentation=pres, width=160, height=90)
+    assert img.pixelColor(80, 45).name().upper() == "#EBDDC3"
+
+
+def test_resolve_fill_color_uses_master_colour_map(qapp) -> None:
+    from atboffice.modules.presentation.views.background_renderer import resolve_fill_color
+
+    design = Presentation().get_design_for_slide(None)
+    design.colors.dk1 = "#101010"
+    design.colors.lt1 = "#FAFAFA"
+    design.clr_map = {"bg1": "dk1", "tx1": "lt1"}
+    assert resolve_fill_color("bg1", design).name().upper() == "#101010"
+    assert resolve_fill_color("bg1", design, clr_map_ovr={"bg1": "lt1"}).name().upper() == (
+        "#FAFAFA"
+    )
+    assert resolve_fill_color("bg2", None, clr_map_ovr={"bg2": "dk2"}).name().upper() == ("#1E1E1E")
+
+
+@pytest.mark.skipif(not _BROWNBAG.exists(), reason="full corpus not checked out")
+def test_brownbag_title_slide_background_is_dark_brown(qapp) -> None:
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    pres = read_pptx(_BROWNBAG)
+    slide = pres.slides[0]
+    img = render_slide_high_fidelity(slide=slide, presentation=pres, width=320, height=240)
+    assert _is_dark_brown(img.pixelColor(8, 120)), img.pixelColor(8, 120).name()
+
