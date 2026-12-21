@@ -807,7 +807,7 @@ def parse_chart_xml(
                         try:
                             groups.append((int(pt.get("idx", "0")), pt.findtext("c:v", "", ns)))
                         except ValueError:
-                            continue
+                            logger.debug("Ignoring malformed category level point", exc_info=True)
                     cat_groups.append(sorted(groups))
                 leaf_lvl = levels[0] if levels else None
                 cat_nodes = (
