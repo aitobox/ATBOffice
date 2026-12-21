@@ -631,6 +631,44 @@ class CanvasPaintMixin:
             self._resolve_color(po.shading),
         )
 
+    def _paint_run_border(
+        self,
+        painter: QPainter,
+        po: Any,
+        x_px: float,
+        adv_px: float,
+        baseline_px: float,
+        *,
+        open_left: bool,
+        open_right: bool,
+    ) -> None:
+        """Box a run with its character border (w:rPr/w:bdr, Home > Font > Character Border).
+
+        Neighbouring portions with the same border share one box, so the sides between
+        them stay open, as in Word.
+        """
+        if adv_px <= 0:
+            return
+        style, width_pt, color = po.border
+        pen = QPen(self._resolve_color(None if color == "auto" else color))
+        pen.setWidthF(max(1.0, self.pt_to_px(width_pt)))
+        if style in ("dotted", "dashed", "dotDash"):
+            pen.setStyle(Qt.PenStyle.DotLine if style == "dotted" else Qt.PenStyle.DashLine)
+        top = baseline_px - self.pt_to_px(po.ascent)
+        bottom = baseline_px + self.pt_to_px(po.descent)
+        left, right = x_px, x_px + adv_px
+        painter.save()
+        try:
+            painter.setPen(pen)
+            painter.drawLine(QPointF(left, top), QPointF(right, top))
+            painter.drawLine(QPointF(left, bottom), QPointF(right, bottom))
+            if not open_left:
+                painter.drawLine(QPointF(left, top), QPointF(left, bottom))
+            if not open_right:
+                painter.drawLine(QPointF(right, top), QPointF(right, bottom))
+        finally:
+            painter.restore()
+
     def _paint_paragraph_frames(
         self,
         painter: QPainter,
@@ -833,6 +871,19 @@ class CanvasPaintMixin:
             po = slot.portion
             cur_px = line_left_px + slot.x
             adv_px = slot.advance
+            box = getattr(po, "border", None)
+            if box is not None and po.type in (PortionType.TEXT, PortionType.BLANK):
+                prev_box = drawn[po_idx - 1].portion.border if po_idx > 0 else None
+                next_box = drawn[po_idx + 1].portion.border if po_idx + 1 < len(drawn) else None
+                self._paint_run_border(
+                    painter,
+                    po,
+                    cur_px,
+                    adv_px,
+                    baseline_px - self.pt_to_px(po.baseline_shift),
+                    open_left=prev_box == box,
+                    open_right=next_box == box,
+                )
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
@@ -1030,6 +1081,7 @@ class CanvasPaintMixin:
                 self._paint_float_box(painter, page_rect, page, fb)
 
         # 2. Render Page Regions and Paragraphs/Tables
+        line_no = self._first_line_number(page)
         for reg in page.regions:
             for col in reg.columns:
                 self._paint_paragraph_frames(
@@ -1058,6 +1110,11 @@ class CanvasPaintMixin:
                         )
                         if any(pt.revised for pt in line.portions):
                             self._paint_change_bar(painter, page_rect, page, line, line_y)
+                        if line_no is not None:
+                            self._paint_line_number(
+                                painter, page_rect, page, line, line_y, col.left, line_no
+                            )
+                            line_no += 1
 
         # 2.5. Render foreground floating shapes (behind == False)
         for fb in boxes:
@@ -1078,6 +1135,78 @@ class CanvasPaintMixin:
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+
+    def _first_line_number(self, page: Page) -> int | None:
+        """Line number of ``page``'s first body line (Page Layout > Line Numbers), or None.
+
+        Counts the body lines of the earlier pages that share the numbering: all of them
+        for ``continuous``, the section's for ``newSection``; ``newPage`` starts again.
+        """
+        ln = getattr(page.section, "ln_num", None)
+        if ln is None:
+            return None
+        try:
+            first = int(ln.get("start") or 0) + 1
+        except ValueError:
+            first = 1
+        restart = ln.get("restart") or "newPage"
+        if restart == "newPage":
+            return first
+        pages = getattr(getattr(self, "pagination", None), "pages", None) or []
+        count = 0
+        for other in pages:
+            if other is page or other.index >= page.index:
+                break
+            if restart == "newSection" and other.section_index != page.section_index:
+                count = 0
+                continue
+            if getattr(other.section, "ln_num", None) is None:
+                continue
+            count += sum(
+                len(frag.lines)
+                for reg in other.regions
+                for col in reg.columns
+                for frag in col.fragments
+                if frag.table_layout is None
+            )
+        return first + count
+
+    def _paint_line_number(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        page: Page,
+        line: Any,
+        line_y: float,
+        col_left: float,
+        number: int,
+    ) -> None:
+        """Draw ``number`` in the margin left of a body line, every ``countBy`` lines."""
+        ln = page.section.ln_num or {}
+        try:
+            count_by = max(1, int(ln.get("countBy") or 1))
+        except ValueError:
+            count_by = 1
+        if number % count_by:
+            return
+        try:
+            distance = float(ln["distance"]) / 20.0 if ln.get("distance") else 18.0
+        except ValueError:
+            distance = 18.0
+        text_po = next((po for po in line.portions if po.type == PortionType.TEXT), None)
+        size = text_po.font_size if text_po is not None else 10.5
+        family = text_po.font_family if text_po is not None else "Calibri"
+        font, fm = self._get_font_and_metrics(family, size)
+        label = str(number)
+        right_px = page_rect.left() + self.pt_to_px(page.body_left + col_left - distance)
+        base_px = page_rect.top() + self.pt_to_px(line_y + line.ascent)
+        painter.save()
+        try:
+            painter.setFont(font)
+            painter.setPen(QPen(QColor(0, 0, 0)))
+            painter.drawText(QPointF(right_px - fm.horizontalAdvance(label), base_px), label)
+        finally:
+            painter.restore()
 
     def _paint_change_bar(
         self, painter: QPainter, page_rect: QRectF, page: Page, line: Any, line_y: float

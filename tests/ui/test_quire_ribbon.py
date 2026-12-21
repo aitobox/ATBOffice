@@ -101,3 +101,143 @@ def test_quire_references_tab_and_classic_promotions(qapp: QApplication) -> None
             assert not rb.resolve_icon(cmd).isNull(), f"Missing Ribbon icon for {cmd}"
     finally:
         win.close()
+
+
+# -- #754: Word 2010 P0 Ribbon, Backstage and status bar controls --------------------
+
+P0_COMMANDS = {
+    "charBorder",
+    "textEffects",
+    "charShading",
+    "multilevelList",
+    "alignDistribute",
+    "insertChart",
+    "lineNumbers",
+    "arrangeAll",
+    "viewSideBySide",
+    "synchronousScrolling",
+    "resetWindowPosition",
+    "switchWindows",
+}
+
+
+def test_word_p0_controls_are_on_the_ribbon_and_handled(qapp: QApplication) -> None:
+    win = QuireWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        spec = win.ribbon_bar.spec
+        assert P0_COMMANDS <= _collect_spec_cmds(spec)
+        assert "saveAndSend" in spec.file_actions
+        reg = win.action_registry
+        for aid in P0_COMMANDS | {"saveAndSend"}:
+            assert reg.has_command(aid), aid
+            assert reg.get_action(aid).isVisible(), aid
+        menu = reg.get_action("saveAndSend").menu()
+        assert menu is not None
+        assert {a.objectName() or a.text() for a in menu.actions()}
+    finally:
+        win.close()
+
+
+def _first_text_run(win: QuireWindow):
+    from atboffice.modules.writer.models.document import Paragraph, TextItem
+
+    para = next(b for b in win.writer_view.canvas_view.doc.main.blocks if isinstance(b, Paragraph))
+    return next(r for r in para.runs if isinstance(r, TextItem))
+
+
+def _doc_with_text(win: QuireWindow, text: str = "Hello world") -> None:
+    canvas = win.writer_view.canvas_view
+    canvas.controller.insert_text(text)
+    canvas.controller.select_all()
+
+
+def test_character_border_and_shading_toggle_and_save(qapp: QApplication, tmp_path) -> None:
+    import io
+    import zipfile
+
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.io.docx_writer import write_docx
+
+    win = QuireWindow()
+    try:
+        _doc_with_text(win)
+        reg = win.action_registry
+        reg.get_action("charBorder").trigger()
+        reg.get_action("charShading").trigger()
+        run = _first_text_run(win)
+        assert run.r_pr.bdr is not None and run.r_pr.bdr.val == "single"
+        assert run.r_pr.shd is not None and run.r_pr.shd.val == "pct15"
+
+        data = write_docx(win.writer_view.canvas_view.doc)
+        xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode()
+        assert '<w:bdr w:val="single"' in xml
+        assert 'w:val="pct15"' in xml
+        again = read_docx(data)
+        runs = [r for b in again.main.blocks for r in getattr(b, "runs", [])]
+        assert any(getattr(r.r_pr, "bdr", None) is not None for r in runs)
+
+        reg.get_action("charBorder").trigger()
+        assert _first_text_run(win).r_pr.bdr is None
+    finally:
+        win.close()
+
+
+def test_distributed_alignment_and_line_numbers(qapp: QApplication) -> None:
+    from atboffice.modules.writer.io.docx_writer import write_docx
+
+    win = QuireWindow()
+    try:
+        _doc_with_text(win)
+        reg = win.action_registry
+        reg.get_action("alignDistribute").trigger()
+        canvas = win.writer_view.canvas_view
+        para = next(b for b in canvas.doc.main.blocks if getattr(b, "runs", None))
+        assert para.p_pr.jc == "distribute"
+
+        reg.get_action("lineNumbersRestartSection").trigger()
+        assert canvas.doc.sect.ln_num == {"countBy": "1", "restart": "newSection"}
+        assert reg.get_action("lineNumbersRestartSection").isChecked()
+        assert b'<w:lnNumType w:countBy="1" w:restart="newSection"/>' in __import__(
+            "zipfile"
+        ).ZipFile(__import__("io").BytesIO(write_docx(canvas.doc))).read("word/document.xml")
+        canvas.undo()
+        assert canvas.doc.sect.ln_num is None
+        reg.get_action("lineNumbersContinuous").trigger()
+        reg.get_action("lineNumbersNone").trigger()
+        assert canvas.doc.sect.ln_num is None
+    finally:
+        win.close()
+
+
+def test_insert_chart_places_a_chart_picture(qapp: QApplication) -> None:
+    from atboffice.modules.writer.models.drawing import PictureItem
+    from atboffice.ui.shell.quire_ribbon_commands import insert_chart
+
+    win = QuireWindow()
+    try:
+        assert insert_chart(win, edit_data=False)
+        canvas = win.writer_view.canvas_view
+        pics = [
+            r
+            for b in canvas.doc.main.blocks
+            for r in getattr(b, "runs", [])
+            if isinstance(r, PictureItem)
+        ]
+        assert len(pics) == 1
+    finally:
+        win.close()
+
+
+def test_status_bar_shows_insert_and_overtype(qapp: QApplication) -> None:
+    win = QuireWindow()
+    try:
+        win.update_status_fields()
+        field = win.status_bar.field("ovr")
+        assert field is not None
+        before = field.text()
+        win._toggle_overtype_from_status()
+        assert win.writer_view.canvas_view.controller.overtype
+        assert field.text() != before
+    finally:
+        win.close()

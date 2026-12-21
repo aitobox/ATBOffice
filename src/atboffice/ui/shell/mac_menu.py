@@ -55,7 +55,7 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "view_ruler": frozenset({"quire", "lectern"}),
     # Spreadsheet items (some shared with the editor that has the same Office command)
     "headerFooter": frozenset({"ledger", "quire", "lectern"}),
-    "insertChart": frozenset({"ledger", "lectern"}),
+    "insertChart": frozenset({"ledger", "lectern", "quire"}),
     "insertComment": frozenset({"ledger", "quire", "lectern"}),
     "condFormat": frozenset({"ledger"}),
     "autoFormat": frozenset({"ledger"}),

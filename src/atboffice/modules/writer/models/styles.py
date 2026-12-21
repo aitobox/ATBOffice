@@ -459,6 +459,8 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["highlight"] = over.highlight
     if over.shd is not None:
         res_d["shd"] = over.shd
+    if getattr(over, "bdr", None) is not None:
+        res_d["bdr"] = over.bdr
     if over.strike:
         res_d["strike"] = True
         res_d["strike_off"] = False

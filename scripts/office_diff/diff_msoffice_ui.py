@@ -753,6 +753,14 @@ def _match_status_bar_item(
             "matched_action_id": "status:lang",
             "surface": "status_bar",
         }
+    if norm.startswith("改写") and "ovr" in fields:
+        return {
+            **base_row,
+            "status": "MATCH",
+            "credit": 1.0,
+            "matched_action_id": "status:ovr",
+            "surface": "status_bar",
+        }
     if norm.startswith("改写") and "trk" in fields:
         return {
             **base_row,

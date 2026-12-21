@@ -45185,5 +45185,27 @@
     "where": [
       "src/atboffice/modules/spreadsheet/views/grid_paint_overlays.py"
     ]
-  }
+  },
+  "Character Border": "Character Border",
+  "Character Shading": "Character Shading",
+  "Text Effects": "Text Effects",
+  "Multilevel List": "Multilevel List",
+  "Define New Multilevel List...": "Define New Multilevel List...",
+  "Restart Each Page": "Restart Each Page",
+  "Restart Each Section": "Restart Each Section",
+  "Save & Send": "Save & Send",
+  "Apply a border around a set of characters or sentence": "Apply a border around a set of characters or sentence",
+  "Add background shading behind the selected text": "Add background shading behind the selected text",
+  "Apply a visual effect to the selected text": "Apply a visual effect to the selected text",
+  "Start a multilevel list": "Start a multilevel list",
+  "Align text to both margins, adding space between characters as needed": "Align text to both margins, adding space between characters as needed",
+  "Insert a chart to illustrate and compare data": "Insert a chart to illustrate and compare data",
+  "Add line numbers in the margin beside each line of the document": "Add line numbers in the margin beside each line of the document",
+  "Tile all open program windows side by side on the screen": "Tile all open program windows side by side on the screen",
+  "View two documents side by side to compare their contents": "View two documents side by side to compare their contents",
+  "Synchronize the scrolling of two documents so they scroll together": "Synchronize the scrolling of two documents so they scroll together",
+  "Reset the window position of the documents being compared side by side so they share the screen equally": "Reset the window position of the documents being compared side by side so they share the screen equally",
+  "Switch to a different currently open window": "Switch to a different currently open window",
+  "Save the document as a PDF or another file type": "Save the document as a PDF or another file type",
+  "Click to switch between Insert and Overtype mode": "Click to switch between Insert and Overtype mode"
 }

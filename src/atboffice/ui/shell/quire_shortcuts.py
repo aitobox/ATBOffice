@@ -106,6 +106,7 @@ class QuireShortcuts:
         ctl = self.canvas.controller
         ctl.overtype = not ctl.overtype
         self.window.show_status_message(safe_tr("改写") if ctl.overtype else safe_tr("插入"))
+        self.window.update_status_fields()
 
 
 def bind_word_shortcuts(window: QuireWindow) -> QuireShortcuts:

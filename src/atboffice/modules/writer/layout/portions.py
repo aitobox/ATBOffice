@@ -760,6 +760,8 @@ class Portion:
     letter_spacing: float = 0.0
     # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
     shading: str | None = None
+    # Character border (w:rPr/w:bdr): (line style, width pt, #RRGGBB or "auto").
+    border: tuple[str, float, str] | None = None
     # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
     h_scale: float = 1.0
     # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
@@ -1614,6 +1616,15 @@ def decompose_paragraph_to_portions(
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.h_scale = h_scale
                         po.width *= h_scale
+            run_bdr = getattr(r_pr, "bdr", None)
+            if run_bdr is not None and run_bdr.val not in ("none", "nil"):
+                bdr_color = str(run_bdr.color or "auto")
+                if len(bdr_color) == 6 and all(c in "0123456789abcdefABCDEF" for c in bdr_color):
+                    bdr_color = f"#{bdr_color}"
+                box = (run_bdr.val, float(run_bdr.sz or 0.5), bdr_color)
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        po.border = box
             run_bg = r_pr.shd.effective_fill() if r_pr.shd is not None else None
             # Automatic text colour turns white on a dark run or paragraph background.
             auto_white = r_pr.color in (None, "", "auto") and is_dark_color(run_bg or para_bg)
@@ -2739,6 +2750,7 @@ def layout_paragraph(
                 length=len(head_text),
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
+                border=pt.border,
             )
             tail_pt = Portion(
                 type=pt.type,
@@ -2766,6 +2778,7 @@ def layout_paragraph(
                 length=len(tail_text),
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
+                border=pt.border,
             )
             current_portions.append(head_pt)
             current_width += sub_w

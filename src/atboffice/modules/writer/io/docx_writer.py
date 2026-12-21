@@ -1354,6 +1354,13 @@ class DocxWriter:
             hl_elem = ET.SubElement(r_pr_elem, _w("highlight"))
             hl_elem.set(_w("val"), r_pr.highlight)
 
+        if r_pr.bdr is not None and r_pr.bdr.val not in ("none", "nil"):
+            bdr_elem = ET.SubElement(r_pr_elem, _w("bdr"))
+            bdr_elem.set(_w("val"), r_pr.bdr.val)
+            bdr_elem.set(_w("sz"), str(int(round(r_pr.bdr.sz * 8.0))))
+            bdr_elem.set(_w("space"), str(int(round(r_pr.bdr.space or 0.0))))
+            bdr_elem.set(_w("color"), _clean_hex(r_pr.bdr.color) or "auto")
+
         if r_pr.u and r_pr.u != "none":
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
@@ -1736,6 +1743,14 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), str(int(round(bp.space))))
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
+        # Line numbers (w:lnNumType, after pgBorders)
+        ln_num = getattr(sect, "ln_num", None)
+        if ln_num is not None:
+            ln_elem = ET.SubElement(sect_elem, _w("lnNumType"))
+            for key in ("countBy", "start", "distance", "restart"):
+                if ln_num.get(key) not in (None, ""):
+                    ln_elem.set(_w(key), str(ln_num[key]))
 
         # Columns
         cols = sect.cols

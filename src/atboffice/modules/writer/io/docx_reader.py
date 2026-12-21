@@ -2629,6 +2629,24 @@ class DocxReader:
         )
         return p_pr, r_pr_elem, sect_elem
 
+    @staticmethod
+    def _parse_run_border(elem: ET.Element) -> BorderProperties | None:
+        """``w:rPr/w:bdr`` as a border, ``None`` for ``nil``/``none`` (no box)."""
+        attrs = _local_attrs(elem)
+        val = attrs.get("val") or "none"
+        if val in ("nil", "none"):
+            return None
+        try:
+            space = float(attrs.get("space") or 0.0)
+        except ValueError:
+            space = 0.0
+        return BorderProperties(
+            val=val,
+            sz=_eighths_to_pt(attrs.get("sz", "4")),
+            color=attrs.get("color") or "auto",
+            space=space,
+        )
+
     def _parse_r_pr(self, r_pr_elem: ET.Element) -> RunProperties:
         """Parse <w:rPr> element into RunProperties."""
         return self._parse_r_pr_inner(r_pr_elem, False)[0]
@@ -2733,6 +2751,10 @@ class DocxReader:
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":
                 d["shd"] = _parse_shd(child, self.theme_colors)
+            elif tag == "bdr":
+                bdr = self._parse_run_border(child)
+                if bdr is not None:
+                    d["bdr"] = bdr
             elif tag == "strike":
                 s_val = _bool_val(child, True)
                 d["strike"] = s_val
@@ -3188,6 +3210,13 @@ class DocxReader:
                 pg_num_elem = child
             elif local == "pgBorders":
                 sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
+            elif local == "lnNumType":
+                ln_attrs = {
+                    k: v
+                    for k, v in _local_attrs(child).items()
+                    if k in ("countBy", "start", "distance", "restart")
+                }
+                sect.ln_num = ln_attrs
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)

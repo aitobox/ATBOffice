@@ -36,10 +36,12 @@ from atboffice.modules.writer.models.drawing import (
     WrapMode,
 )
 from atboffice.modules.writer.models.properties import (
+    BorderProperties,
     IndentProperties,
     NumberingRef,
     ParagraphProperties,
     RunProperties,
+    ShadingProperties,
     SpacingProperties,
 )
 from atboffice.modules.writer.models.revision import (
@@ -276,6 +278,10 @@ class CanvasEditingMixin:
                 curr_val = bool(r_pr.vert == "superscript")
             elif attr == "subscript":
                 curr_val = bool(r_pr.vert == "subscript")
+            elif attr == "border":
+                curr_val = r_pr.bdr is not None and r_pr.bdr.val not in ("none", "nil")
+            elif attr == "shading":
+                curr_val = r_pr.shd is not None and r_pr.shd.effective_fill() is not None
 
         def _apply(r: RunProperties) -> None:
             if attr == "bold":
@@ -293,6 +299,12 @@ class CanvasEditingMixin:
                 r.vert = "baseline" if curr_val else "superscript"
             elif attr == "subscript":
                 r.vert = "baseline" if curr_val else "subscript"
+            elif attr == "border":
+                # Home > Font > Character Border: Word's single 1/2 pt automatic box.
+                r.bdr = None if curr_val else BorderProperties(val="single", sz=0.5)
+            elif attr == "shading":
+                # Home > Font > Character Shading: Word's 15% grey pattern.
+                r.shd = None if curr_val else ShadingProperties(val="pct15", fill="FFFFFF")
 
         self.format_range(_apply)
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMenu, QWidget
 
 from atboffice.ui.components.ribbon_bar import (
     RibbonContextSetSpec,
@@ -21,6 +21,12 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.quire_ribbon_commands import (
+    LINE_NUMBER_CHOICES,
+    multilevel_list_menu,
+    text_effects_menu,
+)
+from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
 def _quire_is_picture(window: Any) -> bool:
@@ -239,6 +245,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "printPreview",
         "print",
         "export_pdf",
+        "saveAndSend",
         "-",
         "security_options",
         "properties",
@@ -250,6 +257,17 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "close",
         "file_exit",
     )
+
+    def _line_numbers_menu() -> QMenu:
+        from atboffice.ui.shell.quire_ribbon_commands import sync_line_number_checks
+
+        menu = QMenu(window)
+        sync_line_number_checks(window)
+        for aid, _label, _restart in LINE_NUMBER_CHOICES:
+            act = window.action_registry.get_action(aid)
+            if act is not None:
+                menu.addAction(act)
+        return menu
 
     tabs = (
         RibbonTabSpec(
@@ -290,8 +308,16 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "wsSubscript",
                                 "superscript",
                                 "|",
+                                RibbonItemSpec(
+                                    cmd="textEffects",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=text_effects_menu(window),
+                                ),
                                 RibbonItemSpec(widget_factory=_highlight_btn),
                                 RibbonItemSpec(widget_factory=_font_color_btn),
+                                "charShading",
+                                "charBorder",
                             )
                         ),
                     ),
@@ -302,7 +328,20 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     launcher="format_paragraph",
                     items=(
                         RibbonItemSpec(
-                            row=("bullets", "numbering", "decIndent", "incIndent", "|", "showMarks")
+                            row=(
+                                "bullets",
+                                "numbering",
+                                RibbonItemSpec(
+                                    cmd="multilevelList",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=multilevel_list_menu(window),
+                                ),
+                                "decIndent",
+                                "incIndent",
+                                "|",
+                                "showMarks",
+                            )
                         ),
                         RibbonItemSpec(
                             row=(
@@ -310,6 +349,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignCenter",
                                 "alignRight",
                                 "justify",
+                                "alignDistribute",
                                 "|",
                                 RibbonItemSpec(
                                     cmd="lineSpacing_menu",
@@ -374,6 +414,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="insertPicture", size="large", label="图片"),
                         "insertClipArt",
+                        RibbonItemSpec(cmd="insertChart", size="large", label="图表"),
                         RibbonItemSpec(
                             cmd="autoshapes_menu",
                             drop=True,
@@ -439,6 +480,11 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             menu_builder=_menu_from(window, "standard", tooltip_src="分栏"),
                         ),
                         "insert_page_break",
+                        RibbonItemSpec(
+                            cmd="lineNumbers",
+                            drop=True,
+                            menu_builder=_line_numbers_menu,
+                        ),
                         "hyphenation",
                         "textDirection",
                     ),
@@ -629,7 +675,19 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="窗口",
-                    items=("window_bring_all", "window_minimize"),
+                    items=(
+                        "window_bring_all",
+                        "window_minimize",
+                        "arrangeAll",
+                        "viewSideBySide",
+                        "synchronousScrolling",
+                        "resetWindowPosition",
+                        RibbonItemSpec(
+                            cmd="switchWindows",
+                            drop=True,
+                            menu_builder=switch_windows_menu(window),
+                        ),
+                    ),
                 ),
             ),
         ),

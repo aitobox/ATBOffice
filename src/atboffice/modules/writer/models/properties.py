@@ -131,6 +131,9 @@ class SectionProperties:
     sect_type: str = "nextPage"  # "nextPage", "continuous", "oddPage", "evenPage"
     # w:pgBorders: side -> border, drawn ``space`` points outside the text area (#520).
     pg_borders: dict[str, BorderProperties] = field(default_factory=dict)
+    # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
+    # restart (newPage / newSection / continuous) as written; None for no numbers.
+    ln_num: dict[str, str] | None = None
 
 
 @dataclass
@@ -297,6 +300,8 @@ class RunProperties:
     vert: str = "baseline"  # "baseline", "superscript", "subscript"
     highlight: str | None = None
     shd: ShadingProperties | None = None
+    # w:rPr/w:bdr: the box Word draws around the text (Home > Font > Character Border).
+    bdr: BorderProperties | None = None
     strike: bool = False
     dstrike: bool = False
     caps: bool = False

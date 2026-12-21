@@ -155,6 +155,10 @@ class QuireWindow(BaseOfficeWindow):
         # 5. Setup Office 2003 Luna toolbars
         self._setup_toolbars()
         self._bind_action_handlers()
+        # Word 2010 Ribbon commands Quire had no control for (#754).
+        from atboffice.ui.shell.quire_ribbon_commands import install_quire_ribbon_commands
+
+        self.side_by_side = install_quire_ribbon_commands(self)
         self._setup_quire_context_pane()
 
         # 5. Connect document modifications and caret/selection to listeners
@@ -247,6 +251,14 @@ class QuireWindow(BaseOfficeWindow):
         sb.addWidget(sb.lbl_message, 1)
         sb.lbl_message.show()
         sb.add_field("trk", "TRK", permanent=True)
+        # Word 2010's Insert/Overtype indicator; a click toggles it like the Insert key.
+        sb.add_field(
+            "ovr",
+            min_width=40,
+            permanent=True,
+            on_click=self._toggle_overtype_from_status,
+            tooltip="单击在插入和改写模式之间切换",
+        )
         sb.add_view_buttons(
             [
                 (
@@ -328,7 +340,13 @@ class QuireWindow(BaseOfficeWindow):
         trk = sb.field("trk")
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
+        sb.set_field("ovr", safe_tr("改写") if getattr(ctl, "overtype", False) else safe_tr("插入"))
         self._sync_status_view_buttons(self.writer_view.view_mode)
+
+    def _toggle_overtype_from_status(self) -> None:
+        ctl = self.writer_view.canvas_view.controller
+        ctl.overtype = not ctl.overtype
+        self.update_status_fields()
 
     def _sync_status_view_buttons(self, vm: ViewMode) -> None:
         sb = getattr(self, "status_bar", None)
@@ -1382,13 +1400,15 @@ class QuireWindow(BaseOfficeWindow):
             self.set_modified(True)
         return dlg
 
-    def open_bullets_numbering_dialog(self) -> Any:
-        """Format > Bullets and Numbering (#520)."""
+    def open_bullets_numbering_dialog(self, tab: int | None = None) -> Any:
+        """Format > Bullets and Numbering (#520); ``tab`` 2 opens Outline Numbered."""
         from atboffice.modules.writer.dialogs.bullets_numbering import BulletsNumberingDialog
 
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         dlg = BulletsNumberingDialog(num_ref=p.p_pr.num if p is not None else None, parent=self)
+        if tab is not None:
+            dlg.tab_widget.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             result = dlg.get_result()
             self._apply_dialog(lambda: doc_actions.apply_bullets_numbering(canvas, result))
@@ -2886,6 +2906,14 @@ class QuireWindow(BaseOfficeWindow):
             act_sup = self.action_registry.get_action("superscript")
             if act_sup:
                 act_sup.setChecked(bool(r_pr and r_pr.vert == "superscript"))
+            act_bdr = self.action_registry.get_action("charBorder")
+            if act_bdr:
+                bdr = getattr(r_pr, "bdr", None) if r_pr else None
+                act_bdr.setChecked(bdr is not None and bdr.val not in ("none", "nil"))
+            act_shd = self.action_registry.get_action("charShading")
+            if act_shd:
+                shd = getattr(r_pr, "shd", None) if r_pr else None
+                act_shd.setChecked(shd is not None and shd.effective_fill() is not None)
 
             # 2. Paragraph alignment
             jc = eff_p.jc or "left"
@@ -2894,6 +2922,7 @@ class QuireWindow(BaseOfficeWindow):
                 ("alignCenter", "center"),
                 ("alignRight", "right"),
                 ("justify", "both"),
+                ("alignDistribute", "distribute"),
             ]:
                 act = self.action_registry.get_action(aid)
                 if act:
