@@ -121,6 +121,9 @@ class PptxTextParserMixin:
             indent = _get_attr(lvl_elem, "indent")
             if indent is not None:
                 props["indent"] = emu_to_pt(indent)
+            def_tab = _get_attr(lvl_elem, "defTabSz")
+            if def_tab is not None:
+                props["defTabSz"] = emu_to_pt(def_tab)
 
             def _parse_spacing(spc_elem: ET.Element | None) -> dict[str, float] | None:
                 if spc_elem is None:
@@ -591,6 +594,12 @@ class PptxTextParserMixin:
                 elif "indent" in lvl_style:
                     p.props["indent"] = lvl_style["indent"]
 
+            if "defTabSz" not in p.props:
+                for src_props in (lp_props, mp_props, lvl_style):
+                    if "defTabSz" in src_props:
+                        p.props["defTabSz"] = src_props["defTabSz"]
+                        break
+
             # Spacing
             if "lnSpc" not in p.props:
                 if "lnSpc" in lp_props:
@@ -706,7 +715,7 @@ class PptxTextParserMixin:
             font = base_s.get("font") or default_font
             color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
-            for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
+            for k in ("algn", "marL", "indent", "defTabSz", "bu", "lnSpc", "spcBef", "spcAft"):
                 if k not in p.props and k in base_s:
                     p.props[k] = copy.deepcopy(base_s[k])
 
@@ -874,6 +883,7 @@ class PptxTextParserMixin:
         bullet = BulletInfo(type="none")
         mar_l_val = None
         indent_val = None
+        def_tab_val = None
         ln_spc = None
         spc_bef = None
         spc_aft = None
@@ -891,6 +901,10 @@ class PptxTextParserMixin:
             mar_l_str = _get_attr(p_pr, "marL")
             if mar_l_str is not None:
                 mar_l_val = emu_to_pt(mar_l_str)
+
+            def_tab_str = _get_attr(p_pr, "defTabSz")
+            if def_tab_str is not None:
+                def_tab_val = emu_to_pt(def_tab_str)
 
             indent_str = _get_attr(p_pr, "indent")
             if indent_str is not None:
@@ -1034,6 +1048,8 @@ class PptxTextParserMixin:
             props["marL"] = mar_l_val
         if indent_val is not None:
             props["indent"] = indent_val
+        if def_tab_val is not None:
+            props["defTabSz"] = def_tab_val
         if ln_spc:
             props["lnSpc"] = ln_spc
         if spc_bef:

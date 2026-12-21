@@ -819,3 +819,113 @@ def test_information_action_button_draws_its_i_glyph(qapp) -> None:
     assert corner.name().upper() == "#5B9BD5"
     assert ring.lightness() < corner.lightness()
     assert stem.lightness() > corner.lightness()
+
+
+# ----------------------------------------------------------------------------
+# Issue #729: default tab stops, one-glyph bullets, centred unwrapped text
+# ----------------------------------------------------------------------------
+
+_PPT_CORPUS = Path(__file__).parent / "docs/full_corpus/full_corpus/powerpoint"
+_DEFTAB = _PPT_CORPUS / "libreoffice__64ada23dae5b__tdf96389_deftabstopISO29500.potx"
+
+
+def _dark_columns(img: QImage, y0: int, y1: int) -> list[int]:
+    return [
+        x
+        for x in range(img.width())
+        if any(img.pixelColor(x, y).lightness() < 100 for y in range(y0, y1))
+    ]
+
+
+def test_default_tab_stop_follows_def_tab_sz(qapp) -> None:
+    from PySide6.QtGui import QTextDocument
+
+    from atboffice.modules.presentation.models.text import Paragraph
+    from atboffice.modules.presentation.views.text_editor import (
+        DEFAULT_TAB_STOP_PT,
+        apply_default_tab_stop,
+        default_tab_stop,
+    )
+
+    assert DEFAULT_TAB_STOP_PT == 72.0
+    assert default_tab_stop([Paragraph(props={"defTabSz": 108.5})]) == 108.5
+    assert default_tab_stop([Paragraph(props={"defTabSz": 0})]) == 72.0
+    doc = QTextDocument()
+    apply_default_tab_stop(doc, [])
+    assert doc.defaultTextOption().tabStopDistance() == 72.0
+
+
+def test_def_tab_sz_is_parsed_and_written() -> None:
+    from atboffice.modules.presentation.io.writer_text import paragraph_to_xml
+    from atboffice.modules.presentation.models.text import Paragraph, Run
+
+    xml = paragraph_to_xml(Paragraph(runs=[Run(text="a")], props={"defTabSz": 84.0}))
+    assert 'defTabSz="1066800"' in xml
+
+
+@pytest.mark.skipif(not _DEFTAB.exists(), reason="full corpus not checked out")
+def test_tabs_keep_text_on_one_line_at_72pt_stops(qapp) -> None:
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    pres = read_pptx(_DEFTAB)
+    para = pres.slides[0].shapes[0].text.paragraphs[0]
+    assert para.props.get("defTabSz") == pytest.approx(72.0)
+    img = render_slide_high_fidelity(slide=pres.slides[0], presentation=pres, width=960, height=540)
+    cols = _dark_columns(img, 128, 152)
+    # "XXX" at the left inset, then twelve 72 pt tabs put "YYY" at 864 pt.
+    assert cols and cols[0] < 20
+    assert any(860 <= x <= 880 for x in cols)
+    assert not _dark_columns(img, 155, 175)  # nothing wrapped onto a second line
+
+
+def test_only_the_first_bullet_character_is_drawn() -> None:
+    from atboffice.modules.presentation.io.writer_text import bullet_to_xml
+    from atboffice.modules.presentation.models.text import Paragraph
+    from atboffice.modules.presentation.views.text_editor import (
+        bullet_glyph,
+        compute_paragraph_prefixes,
+    )
+
+    assert bullet_glyph("••") == "•"
+    assert bullet_glyph("") == ""
+    paras = [Paragraph(props={"bu": {"t": "char", "ch": "••"}})]
+    assert compute_paragraph_prefixes(paras) == [("char", "•")]
+    # The file's own text is kept on save.
+    assert 'char="••"' in bullet_to_xml({"t": "char", "ch": "••"})
+
+
+def test_unwrapped_centred_text_overflows_both_sides_of_its_shape(qapp) -> None:
+    from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+    from atboffice.modules.presentation.models.slide import Slide
+    from atboffice.modules.presentation.models.text import TextBody
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    body = TextBody.from_text("Awesome text in center", anchor="ctr", wrap=False)
+    for para in body.paragraphs:
+        para.props["algn"] = "ctr"
+        for run in para.runs:
+            run.size = 18.0
+            run.color = "#000000"
+    oval = Shape(
+        id="o1",
+        type="shape",
+        geom="ellipse",
+        x=200,
+        y=100,
+        w=60,
+        h=200,
+        fill=Fill.none(),
+        line=Line.none(),
+        text=body,
+    )
+    pres = Presentation()
+    slide = Slide(id="s1", shapes=[oval])
+    pres.slides = [slide]
+    img = render_slide_high_fidelity(
+        slide=slide, presentation=pres, width=int(pres.w), height=int(pres.h)
+    )
+    cols = _dark_columns(img, 185, 215)
+    assert cols
+    middle = (cols[0] + cols[-1]) / 2.0
+    assert middle == pytest.approx(230.0, abs=4.0)
+    assert cols[0] < 200 and cols[-1] > 260

@@ -206,6 +206,8 @@ def paragraph_to_xml(
         p_attrs.append(f'marL="{pt_to_emu(props["marL"])}"')
     if "indent" in props:
         p_attrs.append(f'indent="{pt_to_emu(props["indent"])}"')
+    if "defTabSz" in props:
+        p_attrs.append(f'defTabSz="{pt_to_emu(props["defTabSz"])}"')
 
     p_attr_str = f" {' '.join(p_attrs)}" if p_attrs else ""
     bu_xml = bullet_to_xml(props.get("bu"), design=design)

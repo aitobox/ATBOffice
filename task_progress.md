@@ -4,8 +4,8 @@ Branch: agent/epic-721-ppt-craft-diff
 
 ## Status Overview
 - Total Chunks: 14
-- Completed Chunks: 7
-- Current Chunk: #729
+- Completed Chunks: 8
+- Current Chunk: #730
 
 ## Roadmap & Milestones
 - [x] #722: fix(lectern/io): give synthesized notesMaster1.xml its own theme part and fix CT_Presentation element ordering
@@ -15,7 +15,7 @@ Branch: agent/epic-721-ppt-craft-diff
 - [x] #726: fix(lectern/ui): align English Ribbon/menu labels, fix 8514oem font combo default, remove default black placeholder borders, and add resetSlide alias
 - [x] #727: feat(lectern/ribbon): close highest-impact P0 MISSING PowerPoint 2010 Ribbon & Status Bar controls
 - [x] #728: fix(lectern/connectors): fix orthogonal bent connector routing and actionButtonInformation preset glyph (NEW-01, NEW-03)
-- [ ] #729: fix(lectern/text): fix defTabSz default tab stops, duplicate bullets, oval centering, and placeholder positioning (NEW-02, P-03, P-07, P-13)
+- [x] #729: fix(lectern/text): fix defTabSz default tab stops, duplicate bullets, oval centering, and placeholder positioning (NEW-02, P-03, P-07, P-13)
 - [ ] #730: fix(lectern/cjk): fix East-Asian vertical text (eaVert) clipping, punctuation rotation, and panel gradient angle (P-05, P-09)
 - [ ] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
 - [ ] #732: fix(lectern/footer): restore footer horizontal divider line and fix stray glyph beside slide number (P-15, P-14, P-17)
@@ -62,5 +62,11 @@ Branch: agent/epic-721-ppt-craft-diff
 ### #728: Connector routes and the Information action button
 - Executed: bent/curved connector presets follow adj1..adj3 per ECMA-376 (values outside 0..100000 route around shapes); new `drawing/preset_geometries/action_buttons.py` draws the Information icon in darken/lightenLess shades of the fill.
 - Verification: tests/test_msoffice2010_r2_lectern.py (3 new tests), connector/preset test files (267 passed), connector adj round trip.
+- Status: Completed
+
+### #729: Tab stops, bullets, unwrapped alignment
+- Executed: `defTabSz` parsed, inherited, written and used as the text layout's default tab distance (72 pt default, not Qt's 80 px); only the first `buChar` character is drawn (file text kept); non-wrapping text wider than its box stays centred/right-aligned on the box like PowerPoint.
+- Not changed: tdf143129's subtitle bullet comes from the master bodyStyle via PowerPoint's own inheritance (the LibreOffice-written layout has no buNone).
+- Verification: tests/test_msoffice2010_r2_lectern.py (5 new tests); 94 text/bullet/placeholder test files (only environmental print-preview failures and segfaults, same on main).
 - Status: Completed
 

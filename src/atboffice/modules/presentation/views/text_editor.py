@@ -267,6 +267,16 @@ def format_bullet_number(index: int, scheme: str | None = None) -> str:
     return f"{index}."
 
 
+def bullet_glyph(char: Any) -> str:
+    """The glyph PowerPoint draws for a ``buChar``: only its first character.
+
+    ``<a:buChar char="••"/>`` shows a single bullet. The model keeps the
+    file's text so saving does not change it.
+    """
+    text = str(char or "")
+    return text[:1]
+
+
 def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
     """Compute (bu_type, prefix_text) for each paragraph, numbering per outline level."""
     counters: dict[int, int] = {}
@@ -281,7 +291,7 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
             bu_char = bu_info.get("ch", BODY_BULLETS[level]) if isinstance(bu_info, dict) else "•"
             for lv in [k for k in counters if k >= level]:
                 del counters[lv]
-            results.append(("char", str(bu_char or "")))
+            results.append(("char", bullet_glyph(bu_char)))
         elif bu_type in ("num", "auto"):
             for lv in [k for k in counters if k > level]:
                 del counters[lv]
@@ -408,6 +418,7 @@ def measure_text_body_height(
     doc = QTextDocument()
     doc.setDocumentMargin(0.0)
     doc.setTextWidth(max(10.0, avail_w))
+    apply_default_tab_stop(doc, text_body.paragraphs)
 
     cursor = QTextCursor(doc)
     cursor.beginEditBlock()
@@ -688,6 +699,60 @@ def resolve_color(color_name: str | None) -> QColor:
     return QColor(apply_color_mods(hex_val, mods) if mods else hex_val)
 
 
+DEFAULT_TAB_STOP_PT = 72.0  # DrawingML defTabSz default (914400 EMU)
+
+
+def default_tab_stop(paragraphs: list[Paragraph] | None) -> float:
+    """The default tab stop distance of a text body, in points.
+
+    PowerPoint keeps ``defTabSz`` per paragraph; Qt has one distance per
+    document, so the first paragraph that sets it wins.
+    """
+    for para in paragraphs or []:
+        raw = para.props.get("defTabSz")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            if math.isfinite(raw) and raw > 0:
+                return float(raw)
+    return DEFAULT_TAB_STOP_PT
+
+
+def apply_default_tab_stop(doc: QTextDocument, paragraphs: list[Paragraph] | None) -> None:
+    """Give ``doc`` PowerPoint's tab spacing instead of Qt's 80 px default."""
+    opt = doc.defaultTextOption()
+    opt.setTabStopDistance(default_tab_stop(paragraphs))
+    doc.setDefaultTextOption(opt)
+
+
+def center_unwrapped_lines(doc: QTextDocument, box_w: float) -> float:
+    """Lay out non-wrapping text wider than its box the way PowerPoint does.
+
+    Qt pins a line that overflows its text width to the left edge, whatever its
+    alignment. PowerPoint keeps a centred line centred on the box and lets it run
+    out on both sides (a right-aligned line runs out on the left). The document is
+    widened to its longest line, and the returned x shift puts the box's centre
+    back under the document's centre; left- and right-aligned blocks get margins
+    that keep them on the box's own edges.
+    """
+    ideal = doc.idealWidth()
+    if ideal <= box_w + 0.01:
+        return 0.0
+    shift = (ideal - box_w) / 2.0
+    block = doc.begin()
+    while block.isValid():
+        fmt = block.blockFormat()
+        align = fmt.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask
+        if align & Qt.AlignmentFlag.AlignHCenter:
+            pass
+        elif align & Qt.AlignmentFlag.AlignRight:
+            fmt.setRightMargin(fmt.rightMargin() + shift)
+        else:
+            fmt.setLeftMargin(fmt.leftMargin() + shift)
+        QTextCursor(block).setBlockFormat(fmt)
+        block = block.next()
+    doc.setTextWidth(ideal)
+    return -shift
+
+
 def balance_column_height(doc: QTextDocument, col_w: float, max_h: float, num_cols: int) -> float:
     """Return the balanced column height for a multi-column text body.
 
@@ -832,6 +897,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         col_gap = getattr(text_body, "col_gap", 0.0)
         rtl_col = getattr(text_body, "rtl_col", False)
 
+        apply_default_tab_stop(doc, text_body.paragraphs)
         if not text_body.wrap:
             opt = doc.defaultTextOption()
             opt.setWrapMode(QTextOption.WrapMode.NoWrap)
@@ -1082,6 +1148,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         for _fx, _ldoc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
 
+        x_shift = 0.0
+        if not text_body.wrap and not rotated_vert and num_cols <= 1:
+            x_shift = center_unwrapped_lines(doc, layout_w)
+            for _fx, layer_doc, _lc in shadow_layers.values():
+                center_unwrapped_lines(layer_doc, layout_w)
+
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
         ) -> None:
@@ -1131,7 +1203,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 elif text_body.anchor == "b":
                     dy = max(0.0, avail_h - doc_h)
 
-                painter.translate(text_rect.x() + dx, text_rect.y() + dy + dy_off)
+                painter.translate(text_rect.x() + dx + x_shift, text_rect.y() + dy + dy_off)
                 # drawContents() replaces the clip with this rect; let no-wrap
                 # lines keep their full width so they overflow the box like Office.
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
@@ -1153,7 +1225,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             painter.save()
             if text_body.wrap:
                 painter.setClipRect(text_rect)
-            painter.translate(text_rect.x(), text_rect.y() + off_y)
+            painter.translate(text_rect.x() + x_shift, text_rect.y() + off_y)
             block = target_doc.begin()
             while block.isValid():
                 layout = block.layout()
@@ -1310,6 +1382,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc = self.document()
         doc.setDocumentMargin(0.0)
         doc.clear()
+        apply_default_tab_stop(doc, tb.paragraphs if tb else None)
 
         cursor = QTextCursor(doc)
         cursor.beginEditBlock()
@@ -2259,7 +2332,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             if bu_type == "char":
                 for lv in [k for k in counters if k >= level]:
                     del counters[lv]
-                prefix = str(bf.property(PROP_BULLET_CHAR) or BODY_BULLETS[level])
+                prefix = bullet_glyph(bf.property(PROP_BULLET_CHAR) or BODY_BULLETS[level])
             elif bu_type in ("num", "auto"):
                 for lv in [k for k in counters if k > level]:
                     del counters[lv]
