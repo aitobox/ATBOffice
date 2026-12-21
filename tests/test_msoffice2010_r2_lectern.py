@@ -929,3 +929,97 @@ def test_unwrapped_centred_text_overflows_both_sides_of_its_shape(qapp) -> None:
     middle = (cols[0] + cols[-1]) / 2.0
     assert middle == pytest.approx(230.0, abs=4.0)
     assert cols[0] < 200 and cols[-1] > 260
+
+
+# ----------------------------------------------------------------------------
+# Issue #730: a:lin angles, vertical CJK punctuation, glyphs wider than the box
+# ----------------------------------------------------------------------------
+
+
+def test_linear_gradient_line_uses_drawingml_angles() -> None:
+    from atboffice.modules.presentation.views.background_renderer import linear_gradient_line
+
+    rect = QRectF(0, 0, 100, 200)
+    p1, p2 = linear_gradient_line(rect, 90.0)  # a:lin ang="5400000": top to bottom
+    assert (p1.x(), p1.y(), p2.x(), p2.y()) == pytest.approx((50, 0, 50, 200))
+    p1, p2 = linear_gradient_line(rect, 0.0)  # left to right
+    assert (p1.x(), p1.y(), p2.x(), p2.y()) == pytest.approx((0, 100, 100, 100))
+    p1, p2 = linear_gradient_line(rect, 135.0)  # top-right towards bottom-left
+    assert p1.x() > p2.x() and p1.y() < p2.y()
+
+
+def test_vertical_gradient_fill_runs_top_to_bottom(qapp) -> None:
+    from atboffice.modules.presentation.models.shape import Fill
+    from atboffice.modules.presentation.views.background_renderer import paint_fill_rect
+
+    fill = Fill.gradient(
+        [{"p": 0.0, "c": "#FF8000", "a": 1.0}, {"p": 1.0, "c": "#A00000", "a": 1.0}], angle=90.0
+    )
+    img = QImage(40, 100, QImage.Format.Format_ARGB32)
+    img.fill(QColor("white"))
+    painter = QPainter(img)
+    paint_fill_rect(painter, QRectF(0, 0, 40, 100), fill)
+    painter.end()
+    top, bottom = img.pixelColor(20, 1), img.pixelColor(20, 98)
+    left, right = img.pixelColor(1, 50), img.pixelColor(38, 50)
+    assert top.green() > 100 and bottom.green() < 20
+    assert left.name() == right.name()
+
+
+def test_vertical_text_uses_vertical_bracket_and_quote_forms(qapp) -> None:
+    from PySide6.QtGui import QFont
+
+    from atboffice.modules.presentation.views.vertical_text import vertical_glyph
+
+    font = QFont()
+    assert vertical_glyph("中", font) == ("中", False)
+    assert vertical_glyph("【", font) in (("︻", False), ("【", True))
+    assert vertical_glyph("”", font) in (("﹄", False), ("”", True))
+    assert vertical_glyph("～", font) == ("～", True)
+
+
+def _glyph_box_render(algn: str) -> tuple[QImage, float, float]:
+    from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+    from atboffice.modules.presentation.models.slide import Slide
+    from atboffice.modules.presentation.models.text import TextBody
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    body = TextBody.from_text("目", wrap=True)
+    for para in body.paragraphs:
+        para.props["algn"] = algn
+        for run in para.runs:
+            run.size = 88.0
+            run.color = "#000000"
+    box = Shape(
+        id="t1",
+        type="text",
+        geom="rect",
+        x=100,
+        y=100,
+        w=64.7,
+        h=114,
+        fill=Fill.none(),
+        line=Line.none(),
+        text=body,
+    )
+    pres = Presentation()
+    slide = Slide(id="s1", shapes=[box])
+    pres.slides = [slide]
+    img = render_slide_high_fidelity(
+        slide=slide, presentation=pres, width=int(pres.w), height=int(pres.h)
+    )
+    return img, box.x, box.x + box.w
+
+
+def test_a_glyph_wider_than_its_text_box_is_not_cut(qapp) -> None:
+    img, left, right = _glyph_box_render("l")
+    cols = _dark_columns(img, 110, 200)
+    assert cols and cols[-1] > right + 5  # spills past the right edge
+
+
+def test_a_centred_glyph_wider_than_its_box_spills_on_both_sides(qapp) -> None:
+    img, left, right = _glyph_box_render("ctr")
+    cols = _dark_columns(img, 110, 200)
+    # It runs out of the 7.2 pt insets on both sides, centred on the box.
+    assert cols[0] < left + 7.2 and cols[-1] > right - 7.2
+    assert (cols[0] + cols[-1]) / 2.0 == pytest.approx((left + right) / 2.0, abs=3.0)

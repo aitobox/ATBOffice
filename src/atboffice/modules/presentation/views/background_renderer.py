@@ -457,6 +457,24 @@ def get_procedural_texture(name: str) -> QPixmap:
     return pix
 
 
+def linear_gradient_line(rect: QRectF, angle: float) -> tuple[QPointF, QPointF]:
+    """Start and end of a DrawingML ``a:lin`` gradient across ``rect``.
+
+    ``angle`` is in degrees clockwise from the +x axis, as ``a:lin/@ang``
+    stores it: 0 runs left to right, 90 top to bottom, 180 right to left. The
+    line passes through the centre and is just long enough for the first and
+    last stops to touch opposite corners.
+    """
+    rad = math.radians(angle % 360.0)
+    dx, dy = math.cos(rad), math.sin(rad)
+    half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2.0
+    c = rect.center()
+    return (
+        QPointF(c.x() - dx * half, c.y() - dy * half),
+        QPointF(c.x() + dx * half, c.y() + dy * half),
+    )
+
+
 def paint_fill_rect(
     painter: QPainter,
     rect: QRectF,
@@ -515,29 +533,7 @@ def paint_fill_rect(
             gradient: QLinearGradient | QRadialGradient = QRadialGradient(center, radius)
         # Linear Gradient
         else:
-            ang = (fill.angle % 360 + 360) % 360
-            if abs(ang - 90.0) < 0.1:  # Horizontal: left to right
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.right(), rect.top())
-            elif abs(ang - 0.0) < 0.1:  # Vertical: top to bottom
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.left(), rect.bottom())
-            elif abs(ang - 315.0) < 0.1 or (
-                abs(ang - 45.0) < 0.1 and getattr(fill, "path", "") == "dup"
-            ):  # Diagonal up
-                p1 = QPointF(rect.left(), rect.bottom())
-                p2 = QPointF(rect.right(), rect.top())
-            elif abs(ang - 45.0) < 0.1 or abs(ang - 135.0) < 0.1:  # Diagonal down
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.right(), rect.bottom())
-            else:
-                center = rect.center()
-                rad = math.radians(ang)
-                dx = math.cos(rad) * rect.width() / 2.0
-                dy = math.sin(rad) * rect.height() / 2.0
-                p1 = QPointF(center.x() - dx, center.y() - dy)
-                p2 = QPointF(center.x() + dx, center.y() + dy)
-
+            p1, p2 = linear_gradient_line(rect, float(fill.angle))
             gradient = QLinearGradient(p1, p2)
 
         for s in stops:

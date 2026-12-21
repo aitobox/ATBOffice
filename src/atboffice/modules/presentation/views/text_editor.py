@@ -12,7 +12,7 @@ import math
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QMimeData, QRectF, QSizeF, Qt, Signal
+from PySide6.QtCore import QMimeData, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
@@ -55,6 +55,7 @@ from atboffice.modules.presentation.models.text import (
     grad_mid_color,
     outline_from_dict,
 )
+from atboffice.modules.presentation.views.vertical_text import vertical_glyph
 from atboffice.utils.font_registry import font_style_hint, text_font_families
 
 logger = logging.getLogger(__name__)
@@ -699,6 +700,42 @@ def resolve_color(color_name: str | None) -> QColor:
     return QColor(apply_color_mods(hex_val, mods) if mods else hex_val)
 
 
+def overflow_clip(text_rect: QRectF) -> QRectF:
+    """Clip for wrapped text: rows past the bottom are cut, glyphs wider than the box are not.
+
+    PowerPoint lets a glyph wider than a narrow text box (a 115 pt character in
+    a 50 pt column) spill out at the sides instead of cutting it in half.
+    """
+    spill = 100000.0
+    return QRectF(
+        text_rect.x() - spill, text_rect.y(), text_rect.width() + 2 * spill, text_rect.height()
+    )
+
+
+def center_overflowing_lines(doc: QTextDocument, box_w: float) -> None:
+    """Centre a wrapped line wider than its box on the box, as PowerPoint does.
+
+    A line holding one unbreakable glyph or word wider than the box is pinned to
+    the left edge by Qt; a centred (or right-aligned) paragraph keeps it centred
+    (or flush right) and lets it run out of the box.
+    """
+    doc.size()  # lay the document out so its lines exist
+    block = doc.begin()
+    while block.isValid():
+        align = block.blockFormat().alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask
+        if align & (Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignRight):
+            layout = block.layout()
+            for i in range(layout.lineCount()):
+                line = layout.lineAt(i)
+                natural = line.naturalTextWidth()
+                if natural <= box_w + 0.01:
+                    continue
+                over = natural - box_w
+                x = -over / 2.0 if align & Qt.AlignmentFlag.AlignHCenter else -over
+                line.setPosition(QPointF(x, line.position().y()))
+        block = block.next()
+
+
 DEFAULT_TAB_STOP_PT = 72.0  # DrawingML defTabSz default (914400 EMU)
 
 
@@ -1153,6 +1190,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             x_shift = center_unwrapped_lines(doc, layout_w)
             for _fx, layer_doc, _lc in shadow_layers.values():
                 center_unwrapped_lines(layer_doc, layout_w)
+        elif not rotated_vert and num_cols <= 1:
+            center_overflowing_lines(doc, layout_w)
+            for _fx, layer_doc, _lc in shadow_layers.values():
+                center_overflowing_lines(layer_doc, layout_w)
 
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
@@ -1178,7 +1219,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 return
 
             if text_body.wrap:
-                painter.setClipRect(text_rect)
+                painter.setClipRect(overflow_clip(text_rect))
 
             if num_cols > 1:
                 col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
@@ -1206,8 +1247,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.translate(text_rect.x() + dx + x_shift, text_rect.y() + dy + dy_off)
                 # drawContents() replaces the clip with this rect; let no-wrap
                 # lines keep their full width so they overflow the box like Office.
+                # A wrapped line may hold one glyph wider than the box; let it
+                # spill out at the sides (overflow_clip keeps the bottom edge).
+                spill = 0.0 if not text_body.wrap else avail_w
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
-                target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
+                target_doc.drawContents(
+                    painter, QRectF(-spill, 0.0, draw_w + 2 * spill, max(avail_h, doc_h))
+                )
             painter.restore()
 
         def _paint_scaled_shadow_lines(
@@ -1224,7 +1270,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 off_y = max(0.0, avail_h - doc_h)
             painter.save()
             if text_body.wrap:
-                painter.setClipRect(text_rect)
+                painter.setClipRect(overflow_clip(text_rect))
             painter.translate(text_rect.x() + x_shift, text_rect.y() + off_y)
             block = target_doc.begin()
             while block.isValid():
@@ -1339,7 +1385,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         painter.save()
         if text_body.wrap:
-            painter.setClipRect(text_rect)
+            painter.setClipRect(overflow_clip(text_rect))
 
         cursor_x = block_x + total_w if rtl_cols else block_x
         for (col_w, col_h, algn, glyphs), step_w in zip(columns, col_steps):
@@ -1360,11 +1406,20 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             for ch, font, color, step_h in glyphs:
                 painter.setFont(font)
                 painter.setPen(color)
-                painter.drawText(
-                    QRectF(col_x, gy, col_w, step_h),
-                    Qt.AlignmentFlag.AlignCenter,
-                    ch,
-                )
+                glyph, turn = vertical_glyph(ch, font)
+                cell = QRectF(col_x, gy, col_w, step_h)
+                if turn:
+                    painter.save()
+                    painter.translate(cell.center())
+                    painter.rotate(90.0)
+                    painter.drawText(
+                        QRectF(-step_h / 2.0, -col_w / 2.0, step_h, col_w),
+                        Qt.AlignmentFlag.AlignCenter,
+                        glyph,
+                    )
+                    painter.restore()
+                else:
+                    painter.drawText(cell, Qt.AlignmentFlag.AlignCenter, glyph)
                 gy += step_h
 
         painter.restore()
