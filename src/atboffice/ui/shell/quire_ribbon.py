@@ -374,6 +374,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="样式",
+                    en_label="Styles",
                     launcher="stylesPane",
                     items=(
                         RibbonItemSpec(widget_factory=_style_combo),
@@ -382,6 +383,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="编辑",
+                    en_label="Editing",
                     items=("find", "replace", "selectAll"),
                 ),
             ),

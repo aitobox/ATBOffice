@@ -66,6 +66,7 @@ from atboffice.modules.writer.views import (
 )
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
+from atboffice.ui.components.ribbon_bar import refresh_mirrored_combos
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
 from atboffice.ui.icons import get_office_icon
@@ -2949,6 +2950,8 @@ class QuireWindow(BaseOfficeWindow):
                 self.font_combo.blockSignals(True)
                 self.font_combo.setCurrentText(r_pr.font)
                 self.font_combo.blockSignals(False)
+                # The Ribbon's combos mirror the toolbar ones through signals (#757).
+                refresh_mirrored_combos(self.font_combo)
 
             if hasattr(self, "size_combo") and r_pr and r_pr.sz:
                 self.size_combo.blockSignals(True)
@@ -2959,6 +2962,7 @@ class QuireWindow(BaseOfficeWindow):
                 else:
                     self.size_combo.setCurrentText(sz_str)
                 self.size_combo.blockSignals(False)
+                refresh_mirrored_combos(self.size_combo)
 
             if getattr(self, "style_combo", None) is not None:
                 self._sync_style_combo(p.p_pr.style or "Normal")

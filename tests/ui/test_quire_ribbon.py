@@ -241,3 +241,62 @@ def test_status_bar_shows_insert_and_overtype(qapp: QApplication) -> None:
         assert field.text() != before
     finally:
         win.close()
+
+
+# -- #757: English Ribbon group names and the Ribbon font combos ---------------------
+
+TDF123389 = (
+    __import__("pathlib").Path(__file__).resolve().parents[1]
+    / "docs"
+    / "word"
+    / "docx"
+    / "libreoffice__00028a1beb24__tdf123389.docx"
+)
+
+
+def test_home_groups_and_tabs_read_as_in_word_in_english(qapp: QApplication) -> None:
+    from atboffice.core.i18n import load_locale
+
+    win = QuireWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        load_locale("en")
+        home = next(t for t in win.ribbon_bar.spec.tabs if t.tab_id == "home")
+        assert [g.display_label() for g in home.groups] == [
+            "Clipboard",
+            "Font",
+            "Paragraph",
+            "Styles",
+            "Editing",
+        ]
+        from atboffice.core.i18n import safe_tr
+
+        assert [safe_tr(t.label) for t in win.ribbon_bar.spec.tabs] == [
+            "Home",
+            "Insert",
+            "Page Layout",
+            "References",
+            "Mailings",
+            "Review",
+            "View",
+        ]
+    finally:
+        load_locale("zh-CN")
+        win.close()
+
+
+def test_ribbon_font_combos_follow_the_document(qapp: QApplication) -> None:
+    win = QuireWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        win.show()
+        assert win.open_file(TDF123389)
+        qapp.processEvents()
+        win._sync_toolbar_states()
+        fonts = [m.currentText() for m in win.font_combo._ribbon_mirrors]
+        sizes = [m.currentText() for m in win.size_combo._ribbon_mirrors]
+        assert fonts and set(fonts) == {win.font_combo.currentText()} == {"Calibri"}
+        assert sizes and set(sizes) == {win.size_combo.currentText()}
+        assert "Tahoma" not in fonts
+    finally:
+        win.close()
