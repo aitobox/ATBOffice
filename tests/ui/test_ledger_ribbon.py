@@ -277,3 +277,23 @@ def test_side_by_side_tiles_two_windows_and_syncs_scrolling(qapp: QApplication) 
     finally:
         for w in (first, second):
             w.close()
+
+
+def test_ribbon_tabs_are_tab_items_for_ui_automation(qapp: QApplication) -> None:
+    # Office exposes Ribbon tabs as TabItem; Ledger's showed as CheckBox (#750).
+    from PySide6.QtGui import QAccessible
+
+    win = LedgerWindow()
+    win.set_theme("blue", style="ribbon")
+    ribbon = win.ribbon_bar
+    ids = set()
+    for tab_id, btn in ribbon._tab_buttons.items():
+        acc = QAccessible.queryAccessibleInterface(btn)
+        assert acc is not None
+        assert acc.role() == QAccessible.Role.PageTab
+        assert acc.text(QAccessible.Text.Name)
+        ids.add(acc.text(QAccessible.Text.Identifier))
+        assert bool(acc.state().selected) == (tab_id == ribbon._current_tab_id)
+        assert not acc.state().checkable
+    assert len(ids) == len(ribbon._tab_buttons)
+    win.close()

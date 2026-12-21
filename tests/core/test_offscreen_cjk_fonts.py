@@ -235,6 +235,10 @@ def test_ensure_system_cjk_fonts_loads_windows_fonts_and_maps_substitutions(
         def insertSubstitutions(fam: str, cands) -> None:
             recorded_subs[fam] = list(cands)
 
+        @staticmethod
+        def substitutes(fam: str) -> list[str]:
+            return list(recorded_subs.get(fam, []))
+
     monkeypatch.setattr(font_registry, "QFont", _FakeQFont)
     _install_substitutions(set(registered))
     assert recorded_subs["宋体"][0] == "SimSun"
@@ -364,6 +368,10 @@ def test_ensure_system_cjk_fonts_loads_linux_wqy_and_maps_all_cjk_pairs(
         def insertSubstitutions(fam: str, cands) -> None:
             recorded_subs[fam] = list(cands)
 
+        @staticmethod
+        def substitutes(fam: str) -> list[str]:
+            return list(recorded_subs.get(fam, []))
+
     monkeypatch.setattr(font_registry, "QFont", _FakeQFont)
     available = set(_FakeDB.families())
     _install_substitutions(available)
@@ -373,3 +381,23 @@ def test_ensure_system_cjk_fonts_loads_linux_wqy_and_maps_all_cjk_pairs(
         assert recorded_subs[en_name][0] == "WenQuanYi Zen Hei"
         assert resolve_font_family(cn_name) == "WenQuanYi Zen Hei"
         assert resolve_font_family(en_name) == "WenQuanYi Zen Hei"
+
+
+@pytest.mark.parametrize(
+    ("requested", "kind"),
+    [
+        ("Times New Roman", "serif"),
+        ("Cambria", "serif"),
+        ("Courier New", "mono"),
+    ],
+)
+def test_glyph_fallbacks_keep_office_serif_and_mono_faces(qapp, requested, kind) -> None:
+    """#750: a family list must not drop the Office face's substitute (Times New Roman ->
+    Tinos) and fall through to the first fallback, a sans face."""
+    register_bundled_fonts()
+    plain = QFontInfo(QFont(requested)).family()
+    font = with_glyph_fallbacks(QFont(requested))
+    assert font.families()[0] == requested
+    assert QFontInfo(font).family() == plain
+    if kind == "mono":
+        assert QFontInfo(font).fixedPitch()

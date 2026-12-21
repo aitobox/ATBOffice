@@ -177,7 +177,8 @@ SEMANTIC_ALIASES: dict[str, list[str]] = {
     "增加缩进量": ["incIndent", "demote"],
     "行距": ["lineSpacing_menu", "lineSpacing"],
     "行和段落间距": ["lineSpacing_menu", "lineSpacing"],
-    "底纹": ["tbl_shade_yellow", "fillColor", "shading"],
+    # Ledger's fill colour picker is a widget (_fill_color_btn) labelled 填充颜色.
+    "底纹": ["tbl_shade_yellow", "fillColor", "shading", "填充颜色", "Fill Color"],
     "边框": ["borderBtn", "bordersApply", "bordersPalette", "tableBordersAll", "format_borders"],
     "下框线": ["border_bottom", "tbl_border_bottom"],
     "显示/隐藏编辑标记": ["showMarks"],

@@ -333,3 +333,31 @@ def test_reset_slide_alias_matches_chinese_reset_label() -> None:
     from scripts.office_diff.diff_msoffice_ui import SEMANTIC_ALIASES
 
     assert SEMANTIC_ALIASES["重设"] == ["resetSlide"]
+
+
+def test_ledger_fill_colour_widget_matches_shading() -> None:
+    # Ledger's Home > Font group draws its fill colour picker with a widget factory
+    # (_fill_color_btn), labelled "填充颜色"; Excel calls the control "底纹" (#750).
+    atb = _sample_atb_data()
+    atb["ribbon"]["tabs"][0]["groups"][0]["items"].append(
+        {
+            "kind": "widget",
+            "cmd": None,
+            "canonical_id": None,
+            "label": "填充颜色",
+            "label_en": "Fill Color",
+            "has_action": False,
+            "menu_items": [],
+        }
+    )
+    res = match_control(
+        app="excel",
+        section="ribbon",
+        tab="开始",
+        group="字体",
+        control_name="底纹",
+        atb_data=atb,
+        runtime_failed_actions=set(),
+    )
+    assert res["status"] == "MATCH"
+    assert res["credit"] == 1.0
