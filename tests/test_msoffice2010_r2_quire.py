@@ -423,7 +423,9 @@ def test_display_equation_keeps_its_own_left_alignment(qapp) -> None:
 
 
 def test_inline_equation_follows_the_paragraph_alignment(qapp) -> None:
-    _col, line = _math_line(f"<m:oMath {_M}><m:r><m:t>x=1</m:t></m:r></m:oMath>")
+    _col, line = _math_line(
+        f"<w:r><w:t>Let </w:t></w:r><m:oMath {_M}><m:r><m:t>x=1</m:t></m:r></m:oMath>"
+    )
     assert line.indent_left == 0.0
 
 
@@ -563,3 +565,92 @@ def test_formatting_changes_get_margin_balloons(qapp, monkeypatch) -> None:
     finally:
         painter.end()
     assert len(anchors) == len(entries)
+
+
+# -- #760 W-08: equations alone in a paragraph, n-ary limits and operator spacing -----
+
+MATH_NARY = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "docx"
+    / "libreoffice__a28940fefb5f__math-nary.docx"
+)
+STRESS007 = (
+    Path(__file__).resolve().parent / "docs" / "word" / "docx" / "poi__8bbbd34f1f14__stress007.docx"
+)
+
+
+def _text_ops(item) -> list:
+    from atboffice.modules.writer.layout.math_layout import RenderText
+
+    return [op for op in item.layout_box.render_ops if isinstance(op, RenderText)]
+
+
+def test_equations_alone_in_a_paragraph_are_centred_display_math(qapp) -> None:
+    """math-nary.docx: three m:oMath zones fill the paragraph, so Word centres them."""
+    canvas = WriterCanvasView(doc=read_docx(MATH_NARY))
+    col = canvas.pagination.pages[0].regions[0].columns[0]
+    line = col.fragments[0].lines[0]
+    width = sum(pt.width for pt in line.portions)
+    assert abs(line.indent_left - (col.width - width) / 2.0) < 1.0
+
+
+def test_integral_limits_sit_beside_the_operator_without_overlap(qapp) -> None:
+    """Word sets integral limits beside the sign (m:intLim) and ∏/∑ limits under/over it."""
+    from atboffice.modules.writer.layout.math_layout import layout_math_item
+    from atboffice.modules.writer.layout.portions import measure_text_width
+    from atboffice.modules.writer.models.omml import OfficeMathItem
+
+    doc = read_docx(MATH_NARY)
+    items = [it for it in doc.main.blocks[0].runs if isinstance(it, OfficeMathItem)]
+    assert [it.nodes[0].lim_loc for it in items] == ["subSup", "undOvr", "undOvr"]
+    item = items[0]
+    layout_math_item(item, 12.0, "Liberation Serif")
+    op, sub_sup = _text_ops(item)[0], _text_ops(item)[1:3]
+    op_right = op.x + measure_text_width(op.text, op.font_size, op.font_family)
+    assert all(t.x >= op_right for t in sub_sup)
+
+
+def test_math_operators_get_word_spacing_and_glyphs_do_not_overlap(qapp) -> None:
+    """stress007.docx: relations and binary signs get space; no two glyph runs overlap."""
+    from atboffice.modules.writer.layout.math_layout import layout_math_item
+    from atboffice.modules.writer.layout.portions import measure_text_width
+    from atboffice.modules.writer.models.omml import MathRun, OfficeMathItem
+
+    doc = read_docx(STRESS007)
+    item = next(
+        it
+        for b in doc.main.blocks
+        for it in getattr(b, "runs", [])
+        if isinstance(it, OfficeMathItem)
+    )
+    layout_math_item(item, 12.0, "Liberation Serif")
+    ops = sorted(_text_ops(item), key=lambda o: o.x)
+    on_baseline = [o for o in ops if o.font_size == 12.0]
+    for a, b in zip(on_baseline, on_baseline[1:], strict=False):
+        assert a.x + measure_text_width(a.text, a.font_size, a.font_family) <= b.x + 0.01
+    eq = next(o for o in ops if o.text == "=")
+    before = max(
+        o.x + measure_text_width(o.text, o.font_size, o.font_family) for o in ops if o.x < eq.x
+    )
+    assert eq.x - before >= 12.0 * 5 / 18 - 0.01
+    lead = OfficeMathItem(nodes=[MathRun(text="-x")])
+    layout_math_item(lead, 12.0, "Liberation Serif")
+    assert _text_ops(lead)[0].x == 0.0  # a leading minus is unary: no space
+
+
+def test_canvas_paints_math_at_the_layout_scale(qapp, monkeypatch) -> None:
+    """Glyph positions use the canvas's points-to-pixels scale, as the text around them."""
+    from atboffice.modules.writer.views import canvas_paint
+
+    calls = []
+    monkeypatch.setattr(canvas_paint, "paint_math", lambda *a, **k: calls.append(a))
+    canvas = WriterCanvasView(doc=read_docx(MATH_NARY))
+    canvas.resize(900, 700)
+    image = QImage(900, 700, QImage.Format.Format_ARGB32)
+    canvas.render(image)
+    assert calls
+    zoom, font_scale = calls[0][4], calls[0][5]
+    assert abs(zoom - canvas.pt_to_px(1.0)) < 1e-6
+    assert abs(zoom * font_scale - canvas._font_point_size(1.0)) < 1e-3

@@ -110,6 +110,10 @@ def _is_on(v: str | None) -> bool:
 # ---------------------------------------------------------------------------
 
 
+# Integral signs, whose limits Word sets beside the operator by default (m:intLim).
+INTEGRAL_OPERATORS = frozenset("∫∬∭∮∯∰∱∲∳⨌⨍⨎⨏⨐⨑⨒⨓⨔⨕⨖⨗")
+
+
 @dataclass
 class MathNode:
     """Base class for all mathematical AST nodes."""
@@ -501,7 +505,7 @@ def _parse_element(elem: ET.Element) -> list[MathNode]:
         op = "∫"
         sub_hide = False
         sup_hide = False
-        lim_loc = "undOvr"
+        loc = None
         if n_pr is not None:
             op_val = _get_val(_find_child(n_pr, "chr"))
             if op_val:
@@ -509,10 +513,8 @@ def _parse_element(elem: ET.Element) -> list[MathNode]:
             sub_hide = _is_on(_get_val(_find_child(n_pr, "subHide")))
             sup_hide = _is_on(_get_val(_find_child(n_pr, "supHide")))
             loc = _get_val(_find_child(n_pr, "limLoc"))
-            if loc:
-                lim_loc = loc
-            elif op in ("∫", "∬", "∭", "∮"):
-                lim_loc = "subSup"
+        # Word's defaults: m:intLim (subSup) for integrals, m:naryLim (undOvr) otherwise (#760).
+        lim_loc = loc or ("subSup" if op in INTEGRAL_OPERATORS else "undOvr")
 
         sub = [] if sub_hide else _parse_arg(_find_child(elem, "sub"))
         sup = [] if sup_hide else _parse_arg(_find_child(elem, "sup"))

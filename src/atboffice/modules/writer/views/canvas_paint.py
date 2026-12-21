@@ -944,8 +944,15 @@ class CanvasPaintMixin:
                     )
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):
+                    # Layout points become pixels at pt_to_px(1); fonts keep their DPI fix (#760).
+                    px_per_pt = self.pt_to_px(1.0)
                     paint_math(
-                        painter, po.data, cur_px, baseline_px, self._zoom, self._font_dpi_scale()
+                        painter,
+                        po.data,
+                        cur_px,
+                        baseline_px,
+                        px_per_pt,
+                        self._font_point_size(1.0) / px_per_pt if px_per_pt else 1.0,
                     )
                 elif isinstance(po.data, PictureItem) or getattr(po.data, "t", "") in (
                     "picture",

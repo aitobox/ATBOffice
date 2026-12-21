@@ -349,21 +349,45 @@ def _is_symbol_font(font: str) -> bool:
     return any(k in low for k in ("symbol", "wingdings", "webdings"))
 
 
-def _display_math_jc(portions: list[Portion]) -> str | None:
-    """Alignment of a line that holds only a display equation (``m:oMathPara``).
+def _is_math_portion(pt: Portion) -> bool:
+    return pt.type is PortionType.GRAPHIC and isinstance(pt.data, OfficeMathItem)
 
-    Word centres such an equation as a group whatever the paragraph's alignment, unless
+
+def _is_empty_portion(pt: Portion) -> bool:
+    return pt.type in (PortionType.BLANK, PortionType.MARK) or (
+        pt.type is PortionType.TEXT and not pt.text.strip()
+    )
+
+
+def _math_only_paragraph(portions: list[Portion]) -> bool:
+    """True when equations are a paragraph's only content: Word then shows them as display math."""
+    has_math = False
+    for pt in portions:
+        if _is_math_portion(pt):
+            has_math = True
+        elif not _is_empty_portion(pt):
+            return False
+    return has_math
+
+
+def _display_math_jc(portions: list[Portion], math_only: bool = False) -> str | None:
+    """Alignment of a line that holds only display equations.
+
+    An ``m:oMathPara``, or ``m:oMath`` zones that fill their paragraph alone (#760), are
+    display math: Word centres them as a group whatever the paragraph's alignment, unless
     ``m:oMathParaPr/m:jc`` says left or right.
     """
     math_item = None
     for pt in portions:
-        if pt.type is PortionType.BLANK:
+        if _is_empty_portion(pt):
             continue
-        if pt.type is not PortionType.GRAPHIC or math_item is not None:
+        if not _is_math_portion(pt):
             return None
-        if not isinstance(pt.data, OfficeMathItem) or not pt.data.display:
+        if not (pt.data.display or math_only):
             return None
-        math_item = pt.data
+        if math_item is not None and not math_only:
+            return None
+        math_item = math_item or pt.data
     if math_item is None:
         return None
     jc = math_item.jc or "centerGroup"
@@ -2133,6 +2157,7 @@ def layout_paragraph(
     p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
     sect = section_props or SectionProperties()
     portions = decompose_paragraph_to_portions(p, d, table_context=table_context, _p_pr=p_pr)
+    math_only = _math_only_paragraph(portions)
     if start_char_offset > 0:
         # Rebuild from source metrics when a continuation enters a different-width
         # column. Already justified portions carry expanded spaces and cannot be reused.
@@ -2360,7 +2385,7 @@ def layout_paragraph(
                     has_only_pictures = False
 
         # Handle Justification (jc == 'both') and Horizontal Alignment (center / right)
-        line_jc = _display_math_jc(trimmed_portions) or p_jc
+        line_jc = _display_math_jc(trimmed_portions, math_only) or p_jc
         slack = avail_w - actual_content_width
         if slack < 0.0:
             slack = 0.0

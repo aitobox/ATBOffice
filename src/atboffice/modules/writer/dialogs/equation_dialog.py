@@ -122,7 +122,15 @@ class EquationDialog(QDialog):
         pix.fill(QColor("#FFFFFF"))
         painter = QPainter(pix)
         try:
-            paint_math(painter, item, 12.0, 12.0 + box.baseline * 96 / 72, zoom=96 / 72)
+            dpi = float(pix.logicalDpiY()) or 96.0
+            paint_math(
+                painter,
+                item,
+                12.0,
+                12.0 + box.baseline * 96 / 72,
+                zoom=96 / 72,
+                font_dpi_scale=72.0 / dpi,
+            )
         finally:
             painter.end()
         return pix
