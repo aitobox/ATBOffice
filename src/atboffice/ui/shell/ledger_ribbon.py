@@ -365,6 +365,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="样式",
+                    en_label="Styles",
                     items=(
                         RibbonItemSpec(cmd="condFormat", size="large", label="条件格式"),
                         RibbonItemSpec(cmd="autoFormat", size="large", label="自动套用格式"),
@@ -372,6 +373,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="单元格",
+                    en_label="Cells",
                     items=(
                         "insertCellsMenu",
                         "deleteCellsMenu",
@@ -380,6 +382,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="编辑",
+                    en_label="Editing",
                     items=(
                         RibbonItemSpec(
                             row=(

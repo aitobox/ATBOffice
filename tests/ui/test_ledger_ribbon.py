@@ -156,3 +156,51 @@ def test_ledger_font_step_valign_wrap_and_number_format_undoable(
         win.retranslate_ui()
     finally:
         win.close()
+
+
+def test_ribbon_group_names_follow_excel_in_english(qapp: QApplication) -> None:
+    """#741: Excel's groups are "Cells", "Styles" and "Editing"; tabs "Review"."""
+    from atboffice.core.i18n import get_i18n_manager, safe_tr
+    from atboffice.ui.shell.ledger_ribbon import build_ledger_ribbon_spec
+
+    manager = get_i18n_manager()
+    previous = manager.current_locale
+    try:
+        manager.set_locale("en")
+        win = LedgerWindow()
+        try:
+            spec = build_ledger_ribbon_spec(win)
+            home = next(t for t in spec.tabs if t.tab_id == "home")
+            names = {g.label: g.display_label() for g in home.groups}
+            assert names["单元格"] == "Cells"
+            assert names["样式"] == "Styles"
+            assert names["编辑"] == "Editing"
+        finally:
+            win.close()
+        assert safe_tr("审阅") == "Review"
+        assert safe_tr("格式") == "Format"
+        assert safe_tr("条件格式") == "Conditional Formatting"
+        assert safe_tr("单元格") == "Cell"  # a lone cell label elsewhere is unchanged
+        manager.set_locale("de")
+        assert safe_tr("审阅") == "Überarbeiten"
+    finally:
+        manager.set_locale(previous)
+
+
+def test_ribbon_font_combo_follows_the_cell_font(qapp: QApplication) -> None:
+    """#741: the Ribbon font and size combos show the active cell's font, not item 0."""
+    from atboffice.modules.spreadsheet.models.sheet_model import CellData
+
+    win = LedgerWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        model = win.spreadsheet_view.model
+        model.set_cell(0, 0, CellData(value="x", font_family="Calibri", font_size=11))
+        win.spreadsheet_view.selection.set_active_cell(0, 0)
+        win._sync_formatting_toolbar_states()
+        source = win.toolbars["formatting"].findChild(QComboBox, "Ledger_FontCombo")
+        mirrors = getattr(source, "_ribbon_mirrors", [])
+        assert mirrors, "no Ribbon font combo mirrors the toolbar one"
+        assert all(m.currentText() == "Calibri" for m in mirrors)
+    finally:
+        win.close()

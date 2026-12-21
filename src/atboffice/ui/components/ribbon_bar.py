@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.action_registry import ActionRegistry
 from atboffice.core.fault_guard import is_alive, safe_single_shot
-from atboffice.core.i18n import safe_tr, source_to_english
+from atboffice.core.i18n import get_i18n_manager, safe_tr, source_to_english
 from atboffice.core.settings import get_app_settings
 from atboffice.ui.components.ribbon_accessibility import (
     RibbonTabButton,
@@ -119,6 +119,19 @@ class RibbonGroupSpec:
     items: tuple[RibbonItemSpec | str, ...]
     launcher: str | None = None
     icon: str | None = None
+    #: English group name where it differs from the English of ``label`` elsewhere
+    #: (Excel's "Cells" group, while a lone "单元格" reads "Cell").
+    en_label: str | None = None
+
+    def display_label(self) -> str:
+        """The group name in the active locale."""
+        if self.en_label and get_i18n_manager().current_locale != "zh-CN":
+            return safe_tr(self.en_label)
+        return safe_tr(self.label)
+
+    def english_label(self) -> str | None:
+        """The group name in English, for automation names and KeyTips."""
+        return self.en_label or source_to_english(self.label)
 
 
 @dataclass(frozen=True)
@@ -251,7 +264,7 @@ class RibbonGroupWidget(QWidget):
         label_layout.setContentsMargins(2, 0, 2, 0)
         label_layout.setSpacing(2)
 
-        self._label_lbl = QLabel(safe_tr(group_spec.label), self._label_bar)
+        self._label_lbl = QLabel(group_spec.display_label(), self._label_bar)
         self._label_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._label_lbl.setFont(ui_font_style("caption"))
         self._label_lbl.setStyleSheet("color: #5A5A60; background: transparent;")
@@ -605,8 +618,8 @@ class RibbonGroupWidget(QWidget):
             targets.append(
                 (
                     self._fold_btn,
-                    _clean_ribbon_label(safe_tr(self.group_spec.label)),
-                    source_to_english(self.group_spec.label),
+                    _clean_ribbon_label(self.group_spec.display_label()),
+                    self.group_spec.english_label(),
                 )
             )
             return targets
@@ -618,7 +631,7 @@ class RibbonGroupWidget(QWidget):
 
     def retranslate_ui(self) -> None:
         """Refresh localized group label, fold text, launcher tooltip, and button texts."""
-        grp_lbl = safe_tr(self.group_spec.label)
+        grp_lbl = self.group_spec.display_label()
         self._label_lbl.setText(grp_lbl)
         self._fold_btn.setText(f"{grp_lbl} ▾")
         self._fold_btn.setToolTip(grp_lbl)
@@ -1610,6 +1623,8 @@ def make_mirrored_combo(
                 combo.blockSignals(False)
 
         source.currentTextChanged.connect(_from_source)
+        mirrors: list[QComboBox] = getattr(source, "_ribbon_mirrors", [])
+        source._ribbon_mirrors = [m for m in mirrors if is_alive(m)] + [combo]  # type: ignore[attr-defined]
     else:
         combo.setEditable(True)
 
@@ -1622,6 +1637,19 @@ def make_mirrored_combo(
 
     wire_toolbar_combo(combo, on_change, refocus_cb=_refocus)
     return combo
+
+
+def refresh_mirrored_combos(source: QComboBox) -> None:
+    """Show ``source``'s text on its Ribbon mirrors.
+
+    Windows update their toolbar combos with signals blocked when the selection moves,
+    so the mirrors would otherwise keep their first item (a font list's ``8514oem``).
+    """
+    for mirror in getattr(source, "_ribbon_mirrors", ()):
+        if is_alive(mirror) and mirror.currentText() != source.currentText():
+            mirror.blockSignals(True)
+            mirror.setCurrentText(source.currentText())
+            mirror.blockSignals(False)
 
 
 def make_ribbon_color_button(

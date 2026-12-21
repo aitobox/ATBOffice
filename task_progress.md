@@ -8,7 +8,7 @@
 | 2 | fix(ledger/io): keep pivotCacheDefinition on save | #738 | #737 | done: caches no PivotTable uses are kept (rels + workbook pivotCaches + part) |
 | 3 | fix(ledger/controls): render ActiveX controls | #739 | — | done: ActiveX toggle, list, combo, scroll, spin, slider, frame, image; captions from the binary stream |
 | 4 | feat(ledger/io): .xltm templates | #740 | — | done: .xltm opens and saves with vbaProject.bin and the macro template type; .xltx keeps the template type |
-| 5 | fix(ledger/ui): English labels, font combo default | #741 | — | todo |
+| 5 | fix(ledger/ui): English labels, font combo default | #741 | — | done: Review, Format, Conditional Formatting; Ribbon groups Cells, Styles, Editing; Ribbon font/size combos follow the cell |
 | 6 | feat(ledger/ribbon): P0 MISSING Ribbon/Backstage controls | #742 | #741 | todo |
 | 7 | fix(ledger/grid): distributed alignment, text overflow | #743 | — | todo |
 | 8 | fix(ledger/scaling): row/col DPI scaling, shape label wrap | #744 | — | todo |

@@ -12602,7 +12602,9 @@
       "ledger/js/dialogs2.js:443",
       "ledger/js/dialogs2.js:454",
       "ledger/js/ops.js:415",
-      "ledger/js/ribbon.js:31"
+      "ledger/js/ribbon.js:31",
+      "runtime:LedgerWindow:ribbon.item.label",
+      "src/atboffice/ui/shell/ledger_commands.py:334"
     ]
   },
   "Conditional Formatting...": {
@@ -12610,12 +12612,6 @@
       "runtime:QuireWindow:spec.label",
       "runtime:LedgerWindow:spec.label",
       "runtime:LecternWindow:spec.label"
-    ]
-  },
-  "Conditional formats": {
-    "where": [
-      "src/atboffice/ui/shell/ledger_commands.py:334",
-      "runtime:LedgerWindow:ribbon.item.label"
     ]
   },
   "Conditional formatting and validation": {
@@ -19200,10 +19196,12 @@
   },
   "Format": {
     "where": [
+      "lectern/js/ribbon.js:102",
+      "lectern/js/ribbon.js:122",
       "lectern/js/ribbon.js:88",
       "lectern/js/ribbon.js:94",
-      "lectern/js/ribbon.js:102",
-      "lectern/js/ribbon.js:122"
+      "src/atboffice/modules/spreadsheet/dialogs/paste_special_dialog.py:218",
+      "src/atboffice/modules/spreadsheet/dialogs/paste_special_dialog.py:54"
     ]
   },
   "Format AutoShape": {
@@ -19419,12 +19417,6 @@
   "Format: {0}": {
     "where": [
       "quire/js/find.js:306"
-    ]
-  },
-  "Formats": {
-    "where": [
-      "src/atboffice/modules/spreadsheet/dialogs/paste_special_dialog.py:54",
-      "src/atboffice/modules/spreadsheet/dialogs/paste_special_dialog.py:218"
     ]
   },
   "Formatted": {
@@ -33095,6 +33087,14 @@
     ]
   },
   "Reviewing": {
+    "where": [
+      "ledger/js/app.js:599",
+      "ledger/js/dialogs.js:989",
+      "quire/js/app.js:293",
+      "quire/js/commands.js:266"
+    ]
+  },
+  "Review": {
     "where": [
       "ledger/js/app.js:599",
       "ledger/js/dialogs.js:989",

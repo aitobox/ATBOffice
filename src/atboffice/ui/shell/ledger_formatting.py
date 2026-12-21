@@ -16,6 +16,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
 )
+from atboffice.ui.components.ribbon_bar import refresh_mirrored_combos
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 from atboffice.ui.shell.ledger_common import (
     _cell_edit,
@@ -184,12 +185,14 @@ class LedgerFormattingMixin:
                 font_combo.blockSignals(True)
                 font_combo.setCurrentText(cell.font_family or "")
                 font_combo.blockSignals(False)
+                refresh_mirrored_combos(font_combo)
 
             size_combo = fmt_tb.findChild(QComboBox, "Ledger_SizeCombo")
             if size_combo:
                 size_combo.blockSignals(True)
                 size_combo.setCurrentText(font_size_text(cell.font_size))
                 size_combo.blockSignals(False)
+                refresh_mirrored_combos(size_combo)
 
         act_total = self.action_registry.get_action("totalRow")
         if act_total:
