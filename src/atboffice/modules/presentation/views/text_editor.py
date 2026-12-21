@@ -55,6 +55,10 @@ from atboffice.modules.presentation.models.text import (
     grad_mid_color,
     outline_from_dict,
 )
+from atboffice.modules.presentation.views.text_underline import (
+    paint_custom_underlines,
+    tag_underline,
+)
 from atboffice.modules.presentation.views.text_warp import paint_warped_text
 from atboffice.modules.presentation.views.vertical_text import vertical_glyph
 from atboffice.utils.font_registry import font_style_hint, text_font_families
@@ -134,27 +138,32 @@ def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:
     return color
 
 
-# Offsets (as fractions of the blur radius) a blurred shadow is stamped at.
-_BLUR_TAPS: tuple[tuple[float, float], ...] = (
-    (0.0, 0.0),
-    (0.5, 0.0),
-    (-0.5, 0.0),
-    (0.0, 0.5),
-    (0.0, -0.5),
-    (0.35, 0.35),
-    (-0.35, 0.35),
-    (0.35, -0.35),
-    (-0.35, -0.35),
-)
+def _gaussian_blur_taps() -> tuple[tuple[float, float, float], ...]:
+    """(x, y, weight) stamps, x and y as fractions of the blur radius, weights summing to 1.
+
+    The centre and two rings (half and full radius) sample a Gaussian with sigma of half
+    the radius, which is how far Office's blurRad softens an edge.
+    """
+    taps = [(0.0, 0.0, 1.0)]
+    for ring, count in ((0.5, 8), (1.0, 8)):
+        weight = math.exp(-((ring / 0.5) ** 2) / 2.0)
+        for k in range(count):
+            a = 2.0 * math.pi * (k + (0.5 if ring == 1.0 else 0.0)) / count
+            taps.append((ring * math.cos(a), ring * math.sin(a), weight))
+    total = sum(w for _, _, w in taps)
+    return tuple((x, y, w / total) for x, y, w in taps)
+
+
+_BLUR_TAPS = _gaussian_blur_taps()
 
 
 def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
     """(dx, dy, opacity) stamps that paint an ``a:outerShdw`` offset by dist along dir.
 
-    A blurred shadow is approximated by spreading the stamps over the blur radius, so its
-    edges fade the way Office's Gaussian blur does instead of reading as a second copy.
-    Each stamp's opacity is chosen so that where all of them overlap the shadow reaches
-    its own alpha.
+    A blurred shadow is approximated by stamps spread over the whole blur radius with
+    Gaussian weights. Their opacities add up to the shadow's own alpha, so a glyph
+    stroke thinner than the blur comes out lighter and softer, as Office draws it,
+    rather than as a dark second copy of the text.
     """
     if fx is None:
         return [(1.0, 1.0, 1.0)]
@@ -164,10 +173,7 @@ def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
     blur = max(0.0, float(fx.blur))
     if blur < 0.75:
         return [(dx, dy, 1.0)]
-    alpha = max(0.01, min(1.0, float(fx.alpha)))
-    n = len(_BLUR_TAPS)
-    per_tap = (1.0 - (1.0 - alpha) ** (1.0 / n)) / alpha
-    return [(dx + ox * blur, dy + oy * blur, per_tap) for ox, oy in _BLUR_TAPS]
+    return [(dx + ox * blur, dy + oy * blur, w) for ox, oy, w in _BLUR_TAPS]
 
 
 def _shadow_anchor(rect: QRectF, algn: str | None) -> tuple[float, float]:
@@ -1154,6 +1160,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontItalic(True)
                 if run.underline or bool(run.link):
                     char_fmt.setFontUnderline(True)
+                    tag_underline(char_fmt, run)
                 if run.strike:
                     char_fmt.setFontStrikeOut(True)
                 if run.baseline > 0:
@@ -1218,6 +1225,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
+                paint_custom_underlines(painter, target_doc)
                 painter.restore()
                 return
 
@@ -1238,6 +1246,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         text_rect.x() + col_x + dx, text_rect.y() - c * col_h + dy_off
                     )
                     target_doc.drawContents(painter, QRectF(0.0, c * col_h, col_w, col_h))
+                    paint_custom_underlines(painter, target_doc)
                     painter.restore()
             else:
                 doc_h = target_doc.size().height()
@@ -1257,6 +1266,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 target_doc.drawContents(
                     painter, QRectF(-spill, 0.0, draw_w + 2 * spill, max(avail_h, doc_h))
                 )
+                paint_custom_underlines(painter, target_doc)
             painter.restore()
 
         def _paint_scaled_shadow_lines(

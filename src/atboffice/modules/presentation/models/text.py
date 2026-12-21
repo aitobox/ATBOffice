@@ -175,6 +175,10 @@ class TextRun:
     # a:rPr cap: "all" (shown in capitals), "small" (small capitals), "none" (set to
     # none on the run itself, so no inherited cap applies); None when unset.
     cap: str | None = None
+    # a:rPr u when not a plain single line ("heavy", "dbl", "dotted", ...), and the
+    # a:uLn compound line type ("dbl", "thickThin", "thinThick", "tri"); "" when unset.
+    u_style: str = ""
+    u_cmpd: str = ""
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
     grad: dict[str, Any] | None = None
@@ -201,6 +205,10 @@ class TextRun:
             d["i"] = True
         if self.underline:
             d["u"] = True
+            if self.u_style:
+                d["uStyle"] = self.u_style
+            if self.u_cmpd:
+                d["uCmpd"] = self.u_cmpd
         if self.strike:
             d["strike"] = True
         if self.field:
@@ -246,6 +254,8 @@ class TextRun:
             shadow=bool(data.get("shd", data.get("shadow", False))),
             lang=str(data["lang"]) if data.get("lang") else None,
             cap=str(data["cap"]) if data.get("cap") in ("all", "small", "none") else None,
+            u_style=str(data.get("uStyle") or ""),
+            u_cmpd=str(data.get("uCmpd") or ""),
             grad=grad_from_dict(data.get("grad")),
             outline=outline_from_dict(data.get("ln")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),

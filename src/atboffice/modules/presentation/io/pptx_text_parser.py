@@ -1193,6 +1193,8 @@ class PptxTextParserMixin:
         bold = False
         italic = False
         underline = False
+        u_style = ""
+        u_cmpd = ""
         strike = False
         link: str | None = None
         baseline = 0
@@ -1223,6 +1225,12 @@ class PptxTextParserMixin:
 
             u_val = _get_attr(r_pr, "u")
             underline = u_val not in (None, "none")
+            if underline and u_val != "sng":
+                u_style = str(u_val)
+            u_ln = _get_child(r_pr, "uLn")
+            cmpd_val = _get_attr(u_ln, "cmpd") if u_ln is not None else None
+            if cmpd_val and cmpd_val != "sng":
+                u_cmpd = cmpd_val
 
             strike_val = _get_attr(r_pr, "strike")
             strike = strike_val not in (None, "noStrike")
@@ -1288,6 +1296,8 @@ class PptxTextParserMixin:
             bold=bold,
             italic=italic,
             underline=underline,
+            u_style=u_style if underline else "",
+            u_cmpd=u_cmpd if underline else "",
             strike=strike,
             link=link,
             baseline=baseline,

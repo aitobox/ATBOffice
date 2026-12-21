@@ -69,8 +69,10 @@ def run_props_to_xml(
         attrs.append('i="1"')
 
     underline = run.underline if isinstance(run, TextRun) else run.get("u", False)
+    u_style = (run.u_style if isinstance(run, TextRun) else run.get("uStyle")) or "sng"
+    u_cmpd = (run.u_cmpd if isinstance(run, TextRun) else run.get("uCmpd")) or ""
     if underline:
-        attrs.append('u="sng"')
+        attrs.append(f'u="{escape_xml(str(u_style))}"')
 
     strike = run.strike if isinstance(run, TextRun) else run.get("strike", False)
     if strike:
@@ -118,6 +120,10 @@ def run_props_to_xml(
             '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>'
             "</a:outerShdw></a:effectLst>"
         )
+
+    if underline and u_cmpd:
+        # CT_TextCharacterProperties puts uLn after the fills and effects, before latin.
+        inner_xml += f'<a:uLn cmpd="{escape_xml(str(u_cmpd))}"/>'
 
     font = run.font if isinstance(run, TextRun) else run.get("font")
     if font:
