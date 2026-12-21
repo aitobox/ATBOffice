@@ -4,8 +4,8 @@ Branch: agent/epic-721-ppt-craft-diff
 
 ## Status Overview
 - Total Chunks: 14
-- Completed Chunks: 12
-- Current Chunk: #734
+- Completed Chunks: 14
+- Current Chunk: Full-suite verification and review
 
 ## Roadmap & Milestones
 - [x] #722: fix(lectern/io): give synthesized notesMaster1.xml its own theme part and fix CT_Presentation element ordering
@@ -20,8 +20,8 @@ Branch: agent/epic-721-ppt-craft-diff
 - [x] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
 - [x] #732: fix(lectern/footer): restore footer horizontal divider line and fix stray glyph beside slide number (P-15, P-14, P-17)
 - [x] #733: fix(lectern/chart): align scatter chart X-axis step, ticks, and diamond legend marker (P-02, P-16)
-- [ ] #734: fix(lectern/text): support thickThin compound underline and tune outer shadow blur (P-18)
-- [ ] #735: feat(ui/a11y): expose Ribbon tabs as UIA TabItem with semantic AutomationIds and refine comment badge offset
+- [x] #734: fix(lectern/text): support thickThin compound underline and tune outer shadow blur (P-18)
+- [x] #735: feat(ui/a11y): expose Ribbon tabs as UIA TabItem with semantic AutomationIds and refine comment badge offset
 
 ## Execution Log
 
@@ -93,4 +93,16 @@ Branch: agent/epic-721-ppt-craft-diff
 - Executed: horizontal axis tick spacing, c:majorTickMark parse + draw, marker legend keys.
 - Verification: tests/presentation/test_lectern_scatter_axes733.py (5 passed); chart test files pass.
 - Status: Completed (35e531e)
+
+### #734: Compound underlines and softer text shadows
+- Executed: TextRun.u_style/u_cmpd (parse/write); views/text_underline.py paints heavy, double and
+  compound underlines after layout, unclipped; Gaussian-weighted shadow stamps over the full blur radius.
+- Verification: tests/presentation/test_lectern_text_decoration734.py (5 passed); text/shadow suites pass.
+- Status: Completed
+
+### #735: Ribbon accessibility and comment badge offset
+- Executed: ui/components/ribbon_accessibility.py (RibbonTabButton, PageTab role, Identifier,
+  button names); comment badge drawn up-left of its anchor.
+- Verification: tests/ui/test_ribbon_accessibility735.py (4 passed); ribbon/comment suites pass.
+- Status: Completed
 
