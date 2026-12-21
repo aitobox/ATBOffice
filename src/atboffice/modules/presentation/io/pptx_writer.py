@@ -54,8 +54,10 @@ from atboffice.modules.presentation.io.xml_utils import (
     CT_SLIDE_LAYOUT,
     CT_SLIDE_MASTER,
     CT_SLIDESHOW,
+    CT_SLIDESHOW_MACRO,
     CT_TABLE_STYLES,
     CT_TEMPLATE,
+    CT_TEMPLATE_MACRO,
     CT_THEME,
     CT_VIEW_PROPS,
     NS_A,
@@ -107,13 +109,24 @@ from atboffice.vfs.order import enforce_schema_order
 logger = logging.getLogger(__name__)
 
 
+#: ppt/presentation.xml content type for each package flavour (issue #725).
+_MAIN_CONTENT_TYPES: dict[str, str] = {
+    "pptx": CT_PRESENTATION,
+    "pptm": CT_PRESENTATION_MACRO,
+    "ppsx": CT_SLIDESHOW,
+    "ppsm": CT_SLIDESHOW_MACRO,
+    "potx": CT_TEMPLATE,
+    "potm": CT_TEMPLATE_MACRO,
+}
+
+
 class PptxWriter:
     """Serializer and OPC packager for PresentationML documents."""
 
     def __init__(self, presentation: Presentation, format: str = "pptx") -> None:
         self.pres = presentation
         self.format = format.lower().strip()
-        if self.format not in ("pptx", "pptm", "ppsx", "potx"):
+        if self.format not in _MAIN_CONTENT_TYPES:
             self.format = "pptx"
 
         self.source_pkg: SourcePackage | None = presentation.props.get("_source_package")
@@ -131,13 +144,7 @@ class PptxWriter:
         self._slide_parts: dict[str, str] = {}
 
     def _resolve_main_content_type(self) -> str:
-        if self.format == "ppsx":
-            return CT_SLIDESHOW
-        if self.format == "potx":
-            return CT_TEMPLATE
-        if self.format == "pptm":
-            return CT_PRESENTATION_MACRO
-        return CT_PRESENTATION
+        return _MAIN_CONTENT_TYPES.get(self.format, CT_PRESENTATION)
 
     def write(self) -> bytes:
         """Serialize presentation to byte buffer."""

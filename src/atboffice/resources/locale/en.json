@@ -7246,7 +7246,7 @@
       "src/atboffice/ui/shell/quire_window.py:1434"
     ]
   },
-  "All Supported Formats (*.pptx *.pptm *.ppsx *.potx);;PowerPoint Presentations (*.pptx *.pptm *.ppsx *.potx);;PowerPoint 97-2003 Presentations (*.ppt *.pps *.pot);;All Files (*.*)": {
+  "All Supported Formats (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;PowerPoint Presentations (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;PowerPoint 97-2003 Presentations (*.ppt *.pps *.pot);;All Files (*.*)": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:3221"
     ]

@@ -397,7 +397,7 @@ def inspect_file_format(
     # Modern OOXML extensions
     ooxml_word_exts = {".docx", ".docm", ".dotx"}
     ooxml_excel_exts = {".xlsx", ".xlsm", ".xltx"}
-    ooxml_ppt_exts = {".pptx", ".ppsx", ".potx"}
+    ooxml_ppt_exts = {".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"}
 
     if app == "quire":
         if ole_fmt == "powerpoint97":

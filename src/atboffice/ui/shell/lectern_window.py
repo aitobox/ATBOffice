@@ -3892,8 +3892,8 @@ class LecternWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Lectern save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.pptx *.pptm *.ppsx *.potx);;"
-            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.potx);;"
+            "所有支持的格式 (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;"
+            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;"
             "PowerPoint 97-2003 演示文稿 (*.ppt *.pps *.pot);;"
             "所有文件 (*.*)"
         )

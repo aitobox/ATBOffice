@@ -13,9 +13,10 @@ script and an MCP agent open and save a deck through the same code:
 3
 
 Nothing here opens a dialog. ``WriteOptions.extras["format"]`` picks the package
-flavour (``pptx`` / ``pptm`` / ``ppsx`` / ``potx``) when the target is a stream
-rather than a file whose extension says it. An encrypted package is decrypted by the shared
-``open_source`` pre-stage first and handed over as bytes (``source=``).
+flavour (``pptx`` / ``pptm`` / ``ppsx`` / ``ppsm`` / ``potx`` / ``potm``) when the
+target is a stream rather than a file whose extension says it. An encrypted package
+is decrypted by the shared ``open_source`` pre-stage first and handed over as bytes
+(``source=``).
 PowerPoint 97–2003 ``.ppt`` / ``.pps`` / ``.pot`` stay routed to Lectern by the
 routing adapter but have no reader or writer: :func:`writer_for` answers None
 for them, and the window tells the person which formats it saves instead.
@@ -47,7 +48,7 @@ from atboffice.model.formats import (
 LECTERN_IO_PRIORITY = EXTENSION_PRIORITY + 10
 
 #: The PresentationML family: decks, macro decks, shows and templates.
-PPTX_EXTENSIONS: tuple[str, ...] = (".pptx", ".pptm", ".ppsx", ".potx")
+PPTX_EXTENSIONS: tuple[str, ...] = (".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm")
 
 #: The adapter id the window, the template reader and the runtime ask for.
 PPTX_ADAPTER_ID = "atboffice.presentation.pptx"
@@ -58,7 +59,7 @@ def _suffix(path: Path | None) -> str:
 
 
 def package_format(path: Path | None, options: WriteOptions | None = None) -> str:
-    """The package flavour to write: ``pptx``, ``pptm``, ``ppsx`` or ``potx``.
+    """The package flavour to write: ``pptx``, ``pptm``, ``ppsx``, ``ppsm``, ``potx`` or ``potm``.
 
     ``WriteOptions.extras["format"]`` wins; otherwise the target's extension
     decides, and anything else is written as a plain ``pptx``.
