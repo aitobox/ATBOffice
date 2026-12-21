@@ -315,10 +315,17 @@ def fill_to_xml(
         )
 
     if fill.type == "img" and embed_rid:
+        ftr = getattr(fill, "fill_to_rect", None)
+        fill_rect = "<a:fillRect/>"
+        if ftr is not None:
+            fill_rect = (
+                f'<a:fillRect l="{round(ftr[0] * 100000)}" t="{round(ftr[1] * 100000)}" '
+                f'r="{round(ftr[2] * 100000)}" b="{round(ftr[3] * 100000)}"/>'
+            )
         return (
             f'<a:blipFill dpi="0" rotWithShape="1">'
             f'<a:blip r:embed="{embed_rid}"/>'
-            "<a:stretch><a:fillRect/></a:stretch>"
+            f"<a:stretch>{fill_rect}</a:stretch>"
             "</a:blipFill>"
         )
 

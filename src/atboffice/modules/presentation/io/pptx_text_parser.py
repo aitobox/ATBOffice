@@ -99,6 +99,11 @@ def _inherit_cap(r: Run, *sources: Any) -> None:
             return
 
 
+# Master and layout shapes that are drawn on every slide using them.
+_DECORATION_TAGS = ("sp", "cxnSp", "pic", "graphicFrame", "grpSp", "AlternateContent")
+_OTHER_STYLE_PLACEHOLDERS = frozenset({"dt", "ftr", "sldNum", "hdr"})
+
+
 class PptxTextParserMixin:
     """Reads text, masters and layouts, and applies placeholder text inheritance."""
 
@@ -299,7 +304,7 @@ class PptxTextParserMixin:
             if sp_tree is not None:
                 for child in sp_tree:
                     ltag = _local_tag(child.tag)
-                    if ltag in ("sp", "pic", "graphicFrame", "grpSp", "AlternateContent"):
+                    if ltag in _DECORATION_TAGS:
                         has_ph = any(_local_tag(sub.tag) == "ph" for sub in child.iter())
                         if not has_ph:
                             sh = self._parse_shape(child, master_path, m_rel_map)
@@ -374,7 +379,7 @@ class PptxTextParserMixin:
             if sp_tree is not None:
                 for child in sp_tree:
                     ltag = _local_tag(child.tag)
-                    if ltag in ("sp", "pic", "graphicFrame", "grpSp", "AlternateContent"):
+                    if ltag in _DECORATION_TAGS:
                         has_ph = any(_local_tag(sub.tag) == "ph" for sub in child.iter())
                         if not has_ph:
                             sh = self._parse_shape(child, layout_path, l_rel_map)
@@ -482,7 +487,14 @@ class PptxTextParserMixin:
         style_dict: dict[int, dict[str, Any]] = {}
         default_font = None
         if master_info:
-            style_dict = master_info.title_style if is_title else master_info.body_style
+            if is_title:
+                style_dict = master_info.title_style
+            elif ph_type in _OTHER_STYLE_PLACEHOLDERS:
+                # Date, footer, slide number and header text take the master's
+                # otherStyle, not bodyStyle (whose bullets they never show).
+                style_dict = master_info.other_style
+            else:
+                style_dict = master_info.body_style
             default_font = master_info.major_font if is_title else master_info.minor_font
 
         lp_paras = lp.text_body.paragraphs if (lp and lp.text_body) else []

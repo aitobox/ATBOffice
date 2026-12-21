@@ -1488,8 +1488,18 @@ class ShapeGraphicsItem(QGraphicsObject):
                         painter.setPen(pen)
                         painter.drawLine(p1, p2)
             elif not styled:
-                painter.setPen(QPen(QColor(180, 180, 180), 1.0))
-                painter.drawRect(cell_rect)
+                # A table with no style and no borders shows a thin grid in the
+                # text colour, as PowerPoint draws it (black on the default theme).
+                grid = self._resolve_color("tx1")
+                for p1, p2 in (
+                    (cell_rect.topLeft(), cell_rect.bottomLeft()),
+                    (cell_rect.topRight(), cell_rect.bottomRight()),
+                    (cell_rect.topLeft(), cell_rect.topRight()),
+                    (cell_rect.bottomLeft(), cell_rect.bottomRight()),
+                ):
+                    if not _draw_crisp_rule(painter, grid, 1.0, p1, p2):
+                        painter.setPen(QPen(grid, 1.0))
+                        painter.drawLine(p1, p2)
 
             # Text (the in-place cell editor draws the cell being edited)
             if cell is self._editing_cell:

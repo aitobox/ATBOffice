@@ -9,6 +9,7 @@ Supports painting solid, gradient, pattern (54 Office presets), procedural textu
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import random
@@ -559,6 +560,28 @@ def paint_fill_rect(
 
     # 5. Image or Procedural Texture Fill
     if fill.type == "img":
+        ftr = getattr(fill, "fill_to_rect", None)
+        if ftr is not None and not getattr(fill, "tile", False):
+            # a:stretch/a:fillRect: the picture fills the box inset by these fractions
+            # (negative ones push it past the box, which then crops it).
+            stretched = rect.adjusted(
+                ftr[0] * rect.width(),
+                ftr[1] * rect.height(),
+                -ftr[2] * rect.width(),
+                -ftr[3] * rect.height(),
+            )
+            if stretched.width() > 0 and stretched.height() > 0:
+                painter.save()
+                painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+                paint_fill_rect(
+                    painter,
+                    stretched,
+                    dataclasses.replace(fill, fill_to_rect=None),
+                    design,
+                    clr_map_ovr,
+                )
+                painter.restore()
+            return
         target_sz = rect.size().toSize()
         target_rect = rect.toRect()
         if target_sz.width() <= 0 or target_sz.height() <= 0:

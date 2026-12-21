@@ -1615,7 +1615,10 @@ class PptxShapeParserMixin:
             return None
         self.media_map[media_path] = data
         is_tile = _get_child(blip_fill, "tile") is not None
-        return Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
+        fill = Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
+        if not is_tile:
+            fill.fill_to_rect = _stretch_fill_rect(blip_fill)
+        return fill
 
     def _parse_grad_fill_elem(
         self,
@@ -2016,6 +2019,21 @@ class PptxShapeParserMixin:
         if bevel_t is not None:
             out["bevel_t"] = bevel_t
         return out
+
+
+def _stretch_fill_rect(
+    blip_fill: ET.Element,
+) -> tuple[float, float, float, float] | None:
+    """``a:stretch/a:fillRect`` insets (l, t, r, b) as fractions; None when all are zero.
+
+    A negative inset pushes that edge of the picture past the filled box.
+    """
+    stretch = _get_child(blip_fill, "stretch")
+    rect = _get_child(stretch, "fillRect") if stretch is not None else None
+    if rect is None:
+        return None
+    vals = tuple(safe_float(_get_attr(rect, k, "0"), 0.0) / 100000.0 for k in ("l", "t", "r", "b"))
+    return vals if any(abs(v) > 1e-9 for v in vals) else None  # type: ignore[return-value]
 
 
 def _diagram_is_rtl(dm_xml: ET.Element) -> bool:
