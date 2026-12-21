@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,13 @@ def test_ribbon_zero_folding_and_zero_clipping_at_default_size(
     """Default 1360x840 editors show all Ribbon groups unfolded with zero clipped buttons."""
     win = win_cls()
     try:
+        # macOS sizes its interface fonts for the Mac's 72 dpi screens. The offscreen
+        # platform used in CI reports 96 dpi, which draws that text a third wider than a
+        # Mac does, so widen the window by the same factor to measure what a Mac shows.
+        screen = win.screen()
+        dpi = screen.logicalDotsPerInch() if screen is not None else 72.0
+        if sys.platform == "darwin" and dpi > 72.0:
+            win.resize(round(win.width() * dpi / 72.0), win.height())
         win.set_theme(theme_key, style="ribbon")
         win.show()
         qapp.processEvents()

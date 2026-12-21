@@ -185,7 +185,8 @@ class MacMenuBar(QMenuBar):
     def _update_app_shortcuts(self) -> None:
         """Shortcuts whose keys mean something else in another editor.
 
-        Cmd+M minimizes on macOS, except in Lectern where Ctrl+M adds a slide;
+        Cmd+M minimizes on macOS, except in Lectern where Ctrl+M adds a slide (New
+        Slide keeps no shortcut elsewhere, so the two never share the key);
         Alt+Shift+Right / Left group rows in Ledger but promote and demote text
         in Quire and Lectern. Ctrl+D is Font only in Quire (Fill Down in Ledger,
         unbound in Lectern); Shift+F3 is Insert Function only in Ledger. Ledger
@@ -203,6 +204,7 @@ class MacMenuBar(QMenuBar):
             "window_minimize": "Ctrl+M"
             if sys.platform == "darwin" and self.app_type != "lectern"
             else "",
+            "newSlide": "Ctrl+M" if self.app_type == "lectern" else "",
             "outlineGroup": "Alt+Shift+Right" if is_ledger else "",
             "outlineUngroup": "Alt+Shift+Left" if is_ledger else "",
         }

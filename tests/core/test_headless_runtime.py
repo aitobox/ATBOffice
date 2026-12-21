@@ -204,7 +204,8 @@ def test_a_csv_saves_headlessly_through_its_format_adapter(
     """Saving goes through the adapter for the target's extension."""
     session = open_headless_session(_workbook(tmp_path), sessions=sessions)
     written = save_session(session, tmp_path / "out.csv")
-    assert written.read_text(encoding="utf-8").splitlines()[0].startswith("hello")
+    # utf-8-sig: on Windows the CSV writer adds a byte-order mark for Excel.
+    assert written.read_text(encoding="utf-8-sig").splitlines()[0].startswith("hello")
 
 
 def test_an_encrypted_document_needs_its_password_up_front(

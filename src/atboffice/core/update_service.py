@@ -397,7 +397,8 @@ class UpdateService:
         fmt = package_format.lower()
         if fmt == "dmg":
             target_app = self._resolve_macos_target_app()
-            target_str = str(target_app)
+            # Compare in POSIX form, the form macOS paths take, whatever the host.
+            target_str = target_app.as_posix()
             if "/AppTranslocation/" in target_str:
                 raise UpdatePermissionError(
                     "App is running under macOS App Translocation. Move it to /Applications first."

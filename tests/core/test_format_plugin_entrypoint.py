@@ -304,10 +304,13 @@ def test_a_plugin_works_in_a_standalone_process(tmp_path: Path) -> None:
 
     env = dict(**__import__("os").environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
+    # The title is Chinese; Windows pipes default to the ANSI code page otherwise.
+    env["PYTHONIOENCODING"] = "utf-8"
     completed = subprocess.run(
         [sys.executable, str(script_path), str(site), str(note)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
         timeout=120,
     )

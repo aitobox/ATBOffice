@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import gc
 import time
 
 import pytest
@@ -129,9 +130,16 @@ def _time_typing(canvas, qtbot, text: str) -> float:
     canvas.doc.main.blocks.insert(0, para)
     canvas.sync_after_external_edit()
     canvas.controller.pos = DocPos(para.id, 0)
-    start = time.perf_counter()
-    qtbot.keyClicks(canvas, text)
-    return time.perf_counter() - start
+    # Time the typing alone: a collection pause that frees earlier tests' objects on this
+    # worker would land on whichever batch it hits and skew the comparison.
+    gc.collect()
+    gc.disable()
+    try:
+        start = time.perf_counter()
+        qtbot.keyClicks(canvas, text)
+        return time.perf_counter() - start
+    finally:
+        gc.enable()
 
 
 def test_typing_through_the_command_adds_no_noticeable_latency(quire_window, qtbot) -> None:

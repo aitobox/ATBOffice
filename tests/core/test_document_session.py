@@ -510,7 +510,14 @@ def test_a_session_survives_without_a_qapplication() -> None:
         "s.commit('cells');"
         "print(s.revision)"
     )
+    import os
+
     env: dict[str, Any] = {"PATH": "/usr/bin:/bin", "PYTHONPATH": "src"}
+    # Python finds the home directory through these, and Windows needs SYSTEMROOT to
+    # start a process; none of them brings a Qt application along.
+    for name in ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "SYSTEMROOT"):
+        if name in os.environ:
+            env[name] = os.environ[name]
     result = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
