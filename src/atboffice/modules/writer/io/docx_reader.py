@@ -2729,6 +2729,7 @@ class DocxReader:
             elif tag == "u":
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
+                d["u_explicit"] = True
             elif tag == "kern":
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":

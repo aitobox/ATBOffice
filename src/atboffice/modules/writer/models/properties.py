@@ -329,6 +329,8 @@ class RunProperties:
     w_scale_explicit: bool = field(default=False, repr=False, compare=False)
     position_explicit: bool = field(default=False, repr=False, compare=False)
     vert_explicit: bool = field(default=False, repr=False, compare=False)
+    # True when w:u was set, so an explicit w:u="none" clears a style's underline (#762).
+    u_explicit: bool = field(default=False, repr=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run
     # clears the value inherited from a style.
     # These take part in equality so normalize() keeps such runs apart from unset neighbors.

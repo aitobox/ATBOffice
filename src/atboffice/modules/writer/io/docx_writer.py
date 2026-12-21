@@ -1373,7 +1373,7 @@ class DocxWriter:
             bdr_elem.set(_w("space"), str(int(round(r_pr.bdr.space or 0.0))))
             bdr_elem.set(_w("color"), _clean_hex(r_pr.bdr.color) or "auto")
 
-        if r_pr.u and r_pr.u != "none":
+        if r_pr.u and (r_pr.u != "none" or r_pr.u_explicit):
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
 

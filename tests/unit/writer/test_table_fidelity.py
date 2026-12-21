@@ -364,3 +364,70 @@ def test_cell_rich_text_painting_colors_highlight_dark_bg_and_borders(qapp) -> N
     assert has_navy, "Expected dark navy cell shading pixels in cell 1"
     assert has_white_in_c1, "Expected auto-white text pixels inside dark cell 1"
     assert has_blue_border, "Expected unclipped blue insideV border between cell 0 and cell 1"
+
+
+# --- #762 W-16: borderless tables, hyphen breaks, relative-size shapes -----------------
+
+_DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "docx"
+
+
+def _page_ink(tmp_path: Path, body_xml: str, name: str) -> QImage:
+    sub = tmp_path / name
+    sub.mkdir()
+    path = _build_minimal_docx(sub, body_xml)
+    canvas = WriterCanvasView(doc=read_docx(path))
+    canvas.resize(900, 700)
+    image = QImage(900, 700, QImage.Format.Format_ARGB32)
+    canvas.render(image)
+    return image
+
+
+def test_borderless_table_draws_no_cell_lines(tmp_path: Path, qapp) -> None:
+    """fdo66474: a table with no borders (Normal Table style) shows no grid, as in Word."""
+    table = (
+        '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>'
+        '<w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="800"/></w:tblGrid>'
+        '<w:tr><w:trPr><w:trHeight w:hRule="exact" w:val="793"/></w:trPr>'
+        "<w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
+    )
+    with_table = _page_ink(tmp_path, table, "table")
+    without = _page_ink(tmp_path, "<w:p/><w:p/>", "plain")
+    assert with_table == without
+
+
+def test_hyphenated_word_breaks_after_its_hyphen(qapp) -> None:
+    """complex tables.docx: "Turn-Around" wraps as "Turn-" / "Around" in its narrow cell."""
+    doc = read_docx(_DOCX_DIR / "openxml-sdk__2a0c3f69d48f__complex tables.docx")
+    result = paginate_document(doc)
+    found = []
+    for region in result.pages[0].regions:
+        for col in region.columns:
+            for frag in col.fragments:
+                if frag.table_layout is None:
+                    continue
+                for row in frag.table_layout.rows:
+                    for cell in row.cells:
+                        for pl in cell.paragraphs_layout:
+                            texts = ["".join(p.text for p in ln.portions) for ln in pl.lines]
+                            if any("Turn" in t for t in texts):
+                                found.append(texts)
+    assert found == [["Turn-", "Around"]]
+
+
+def test_relative_height_stretches_a_divider_line() -> None:
+    """poi__60316: a line sized to 105% of the margin height spans the page, not its extent."""
+    from atboffice.modules.writer.layout.wrap import resolve_float_box
+    from atboffice.modules.writer.models.drawing import (
+        DrawingObject,
+        FloatProperties,
+        PositionV,
+    )
+
+    item = DrawingObject(width=2.16, height=99.0)
+    item.float_pr = FloatProperties(
+        pos_v=PositionV(rel="page", align="center"), size_rel_v=("margin", 1.05)
+    )
+    box = resolve_float_box(item, (612.0, 792.0), (237.6, 36.0, 54.0, 54.0), (237.6, 338.4), 0.0)
+    assert box.h == pytest.approx(684.0 * 1.05)
+    assert box.y == pytest.approx((792.0 - 684.0 * 1.05) / 2.0, abs=0.01)
+    assert box.w == pytest.approx(2.16)

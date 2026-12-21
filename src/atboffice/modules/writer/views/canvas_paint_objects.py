@@ -850,9 +850,11 @@ class CanvasObjectPaintMixin:
                 if tr2bl_p:
                     painter.setPen(tr2bl_p)
                     painter.drawLine(cell_rect.topRight(), cell_rect.bottomLeft())
-            else:
-                # Fallback default subtle table grid boundary
-                painter.setPen(QPen(QColor(180, 180, 180), 1.0))
+            elif getattr(self, "show_gridlines", False) and not getattr(self, "_printing", False):
+                # Word draws nothing for a borderless cell; gridlines are an on-screen aid
+                # shown only while View > Gridlines is on (#762).
+                painter.setPen(QPen(QColor(160, 190, 230), 1.0, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(cell_rect)
 
     def _paint_hf_edit_overlay(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:

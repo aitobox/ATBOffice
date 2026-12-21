@@ -839,10 +839,21 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             "pic_bullet": pic_bullet,
         }
 
+    def walk_shape(item: Any) -> None:
+        story = getattr(item, "story", None)
+        if story is not None:
+            walk_blocks(getattr(story, "blocks", []))
+        for child in getattr(item, "children", None) or ():
+            walk_shape(getattr(child, "item", child))
+
     def walk_blocks(blocks: list[Any]) -> None:
         for b in blocks:
             if isinstance(b, Paragraph):
                 visit(b)
+                # Lists in text boxes get their labels too, as "> [Job Title]" (#762).
+                for item in b.runs:
+                    if getattr(item, "story", None) is not None or getattr(item, "children", None):
+                        walk_shape(item)
             elif hasattr(b, "rows"):
                 for r in getattr(b, "rows", []):
                     for cell in getattr(r, "cells", []):
@@ -2888,6 +2899,27 @@ def layout_paragraph(
                     + pt.letter_spacing
                 )
 
+            # Word breaks an over-long hyphenated word after its hyphen ("Turn-" /
+            # "Around"), not in the middle of a part (#762).
+            hyphen_at = max(
+                (
+                    i
+                    for i, c in enumerate(
+                        sub_chars[:-1] if len(sub_chars) == len(pt.text) else sub_chars
+                    )
+                    if c in "-\u2010" and i > 0
+                ),
+                default=-1,
+            )
+            if 0 < hyphen_at + 1 < len(pt.text) and hyphen_at + 1 < len(sub_chars):
+                sub_chars = sub_chars[: hyphen_at + 1]
+                sub_w = measure_text_width(
+                    "".join(sub_chars),
+                    pt.font_size,
+                    pt.font_family,
+                    bold=pt.bold,
+                    italic=pt.italic,
+                ) + pt.letter_spacing * len(sub_chars)
             head_text = "".join(sub_chars)
             tail_text = pt.text[len(sub_chars) :]
 

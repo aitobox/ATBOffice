@@ -463,8 +463,9 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
     elif over.i_off:
         res_d["i"] = False
         res_d["i_off"] = True
-    if over.u != "none":
+    if over.u != "none" or over.u_explicit:
         res_d["u"] = over.u
+        res_d["u_explicit"] = True
     if over.color != "auto":
         res_d["color"] = over.color
     if over.vert != "baseline" or getattr(over, "vert_explicit", False):
@@ -719,6 +720,7 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.i
         or over.i_off
         or over.u != "none"
+        or over.u_explicit
         or over.color != "auto"
         or over.vert != "baseline"
         or getattr(over, "vert_explicit", False)
