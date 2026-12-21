@@ -16,7 +16,7 @@
 | 10 | fix(ledger/viewport): topLeftCell, bold numeric clipping | #746 | — | done: no topLeftCell opens at A1 (the reveal on first paint is removed); padded numbers narrowed to fit. coffeeSalesProject opens at row 1 (Excel showed row 8) |
 | 11 | fix(ledger/objects): slicers, fills, 3D bars, multi-level labels | #747 | — | partial: slicer buttons/styles/clear-filter icon, table slicers, 00RRGGBB palette fills, bar category order, multi-level year labels. 3-D bars stay oblique (no perspective); 5ba20 colour mismatch not reproduced without its Excel image; 5c39bbfe had no fixture |
 | 12 | fix(ledger/calc): nested IF/VLOOKUP array constants | #748 | — | done: unquoted CJK sheet names parse; array IF; approximate lookups skip other types. 5b7ae: 0 unparseable, all values match the cached ones |
-| 13 | fix(ledger/tables): table/pivot styles, filter icons, dates | #749 | — | todo |
+| 13 | fix(ledger/tables): table/pivot styles, filter icons, dates | #749 | — | partial: hiddenButton, funnel on filtered columns, total row menu, pivot header buttons only on captions. Not done: locale short dates (numFmt 14 follows the OS in Excel), PivotStyleLight banding, sort-arrow icons, cell-level red text over header, outer-only border |
 | 14 | fix(ledger/polish): font fallback, WordArt, UIA roles, scorer alias | #750 | — | todo |
 
 Rules: one branch, one PR; issue-scoped commits; no per-subtask PR.
