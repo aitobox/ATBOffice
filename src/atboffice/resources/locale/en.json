@@ -44996,5 +44996,125 @@
       "quire/js/app.js:293",
       "quire/js/commands.js:266"
     ]
+  },
+  "Align Text": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Convert to SmartArt": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Use Timings": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Use Presenter View": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Cascade": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Switch Windows": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Fit slide to current window": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Monitors": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Arrange All": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Select a text box first.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Text Box Layout": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Add an action to the selected object for a click or mouse over.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Apply a visual effect, such as a shadow, to the selected shape.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Order, group, align and distribute objects.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Split text into two or more columns.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Change how text is aligned vertically in the text box.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Distribute text evenly between the left and right margins.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Convert the selected text to a SmartArt graphic.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Set the fill of the slide background.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Play the show with the rehearsed slide timings.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Open Presenter View when the show starts.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Show all open windows side by side.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Cascade all open windows.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
+  },
+  "Switch to another open window.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_ribbon_actions.py"
+    ]
   }
 }

@@ -22,6 +22,13 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.lectern_ribbon_actions import (
+    build_align_text_menu,
+    build_arrange_menu,
+    build_columns_menu,
+    build_shape_effects_menu,
+    build_switch_windows_menu,
+)
 from atboffice.ui.styles.luna_2003 import ui_font_style
 
 
@@ -154,7 +161,26 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "wa_shape_menu": "waShape",
         "research": "research",
         "thesaurus": "thesaurus",
+        # PowerPoint 2010 parity controls (#727)
+        "actionSettings": "actionSettings",
+        "shapeEffectsMenu": "shadowStyle",
+        "arrangeMenu": "bringFront",
+        "textColumnsMenu": "columns",
+        "alignTextMenu": "alignMiddle",
+        "alignDistributed": "justify",
+        "convertToSmartArt": "diagram",
+        "formatBackground": "background",
+        "slideshow_use_timings": "time",
+        "slideshow_presenter_view": "slideshow",
+        "window_arrange_all": "arrangeAll",
+        "window_cascade": "newWindow",
+        "window_switch": "arrangeAll",
     }
+
+    def _drop(cmd: str, label: str, builder: Any, size: str = "medium") -> RibbonItemSpec:
+        return RibbonItemSpec(
+            cmd=cmd, size=size, label=label, drop=True, menu_builder=lambda: builder(window)
+        )
 
     def _font_combo(parent: QWidget) -> QWidget:
         return make_mirrored_combo(
@@ -190,12 +216,12 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
 
     def _draw_fill_btn(parent: QWidget) -> QWidget:
         return make_ribbon_color_button(
-            "fill", "#CFE0FB", "填充颜色", window._on_shape_fill_color_selected, parent
+            "fill", "#CFE0FB", "形状填充", window._on_shape_fill_color_selected, parent
         )
 
     def _draw_line_btn(parent: QWidget) -> QWidget:
         return make_ribbon_color_button(
-            "line", "#1D4F9E", "线条颜色", window._on_shape_line_color_selected, parent
+            "line", "#1D4F9E", "形状轮廓", window._on_shape_line_color_selected, parent
         )
 
     def _transition_dur_spin(parent: QWidget) -> QWidget:
@@ -387,7 +413,15 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignRight",
                                 "justify",
                                 "wa_align_justify",
+                                "alignDistributed",
                                 "textDirection",
+                            )
+                        ),
+                        RibbonItemSpec(
+                            row=(
+                                _drop("textColumnsMenu", "分栏", build_columns_menu, "small"),
+                                _drop("alignTextMenu", "对齐文本", build_align_text_menu, "small"),
+                                "convertToSmartArt",
                             )
                         ),
                     ),
@@ -408,8 +442,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         "textBox",
                         "bringFront",
                         "sendBack",
+                        _drop("arrangeMenu", "排列", build_arrange_menu, "large"),
                         RibbonItemSpec(widget_factory=_draw_fill_btn),
                         RibbonItemSpec(widget_factory=_draw_line_btn),
+                        _drop("shapeEffectsMenu", "形状效果", build_shape_effects_menu),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -459,7 +495,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="链接",
-                    items=(RibbonItemSpec(cmd="hyperlink", size="large", label="超链接"),),
+                    items=(
+                        RibbonItemSpec(cmd="hyperlink", size="large", label="超链接"),
+                        RibbonItemSpec(cmd="actionSettings", size="large", label="动作"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="文本",
@@ -495,7 +534,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="自定义",
                     items=(
-                        RibbonItemSpec(cmd="background", size="large", label="背景"),
+                        RibbonItemSpec(cmd="formatBackground", size="large", label="设置背景格式"),
+                        "background",
                         "slideOrientation",
                         "pageSetup",
                     ),
@@ -571,7 +611,12 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="slideshow_setup", size="large", label="设置放映方式"),
                         "hideSlide",
                         "slideshow_rehearse",
+                        "slideshow_use_timings",
                     ),
+                ),
+                RibbonGroupSpec(
+                    label="监视器",
+                    items=("slideshow_presenter_view",),
                 ),
             ),
         ),
@@ -647,7 +692,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="窗口",
-                    items=("window_bring_all", "window_minimize"),
+                    items=(
+                        "window_arrange_all",
+                        "window_cascade",
+                        _drop("window_switch", "切换窗口", build_switch_windows_menu, "large"),
+                        "window_bring_all",
+                        "window_minimize",
+                    ),
                 ),
             ),
         ),

@@ -140,6 +140,17 @@ class LecternWindow(BaseOfficeWindow):
         self._apply_startup_options()
         self._sync_view_mode_ui(self.presentation_view.view_mode)
         self._sync_ruler_check()
+        self._register_ribbon_actions()
+
+    def _register_ribbon_actions(self) -> None:
+        """PowerPoint 2010 Ribbon commands added for parity (#727)."""
+        from atboffice.ui.shell.lectern_ribbon_actions import (
+            register_lectern_ribbon_actions,
+            sync_show_option_checks,
+        )
+
+        register_lectern_ribbon_actions(self)
+        self.presentation_view.presentation_loaded.connect(lambda _p: sync_show_option_checks(self))
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""
@@ -273,9 +284,10 @@ class LecternWindow(BaseOfficeWindow):
         self.btn_view_show.clicked.connect(self.start_slideshow)
 
         sb.set_view_group(self.status_view_group)
-        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10, fit_button=True)
         zc.zoom_changed.connect(self.set_zoom)
         zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        zc.fit_requested.connect(lambda: self.action_registry.trigger_action("zoomFit"))
         view = self.presentation_view
         view.presentation_loaded.connect(lambda _p: self._on_slide_changed())
         view.workspace.content_edited.connect(self._on_workspace_content_edited)

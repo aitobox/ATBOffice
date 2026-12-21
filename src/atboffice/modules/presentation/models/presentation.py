@@ -92,6 +92,9 @@ class SlideShowSettings:
     kiosk: bool = False
     window_mode: bool = False
     no_narration: bool = False
+    # Slide Show > Monitors > Use Presenter View: open the presenter console with
+    # the show. A per-machine viewing choice, so it is not written to the file.
+    presenter_view: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -104,6 +107,7 @@ class SlideShowSettings:
             "kiosk": self.kiosk,
             "windowMode": self.window_mode,
             "noNarration": self.no_narration,
+            "presenterView": self.presenter_view,
         }
 
     @classmethod
@@ -120,6 +124,7 @@ class SlideShowSettings:
             kiosk=bool(data.get("kiosk", False)),
             window_mode=bool(data.get("windowMode", False)),
             no_narration=bool(data.get("noNarration", False)),
+            presenter_view=bool(data.get("presenterView", False)),
         )
 
 

@@ -57,6 +57,7 @@ KIND_LABELS = {
     "photo_album": "插入相册",
     "handout_master": "编辑讲义母版",
     "notes_master": "编辑备注母版",
+    "show": "设置放映方式",
 }
 
 #: Puts a recorded state back: receives the state and returns the live deck now shown.

@@ -135,3 +135,179 @@ def test_lectern_ribbon_home_and_promoted_actions(
         assert any("重置" in t or "Reset" in t for t in texts)
     finally:
         win.close()
+
+
+# ----------------------------------------------------------------------------
+# Issue #727: PowerPoint 2010 Ribbon controls Lectern lacked
+# ----------------------------------------------------------------------------
+
+_PARITY_727 = {
+    "actionSettings",
+    "arrangeMenu",
+    "shapeEffectsMenu",
+    "textColumnsMenu",
+    "alignTextMenu",
+    "alignDistributed",
+    "convertToSmartArt",
+    "formatBackground",
+    "slideshow_use_timings",
+    "slideshow_presenter_view",
+    "window_arrange_all",
+    "window_cascade",
+    "window_switch",
+}
+
+
+def _text_shape_selected(win: LecternWindow):
+    from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+    from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
+
+    ws = win.presentation_view.workspace
+    shape = Shape(
+        id="tb727", type="text", x=60, y=60, w=300, h=120, fill=Fill.none(), line=Line.none()
+    )
+    shape.text = TextBody(
+        paragraphs=[
+            Paragraph(runs=[TextRun(text="Alpha")]),
+            Paragraph(runs=[TextRun(text="Beta")], level=1),
+        ]
+    )
+    ws.current_slide.shapes.append(shape)
+    ws.scene.load_slide(ws.current_slide)
+    win.ensure_session()
+    ws.scene.clearSelection()
+    ws.scene.get_shape_item("tb727").setSelected(True)
+    return shape
+
+
+def _find(win: LecternWindow, sid: str):
+    return next(
+        (sh for sh in win.presentation_view.workspace.current_slide.shapes if sh.id == sid), None
+    )
+
+
+def test_parity_727_controls_are_on_the_ribbon_with_handlers(qapp: QApplication) -> None:
+    win = LecternWindow()
+    try:
+        cmds = _collect_spec_cmds(win.build_ribbon_spec())
+        assert _PARITY_727 <= cmds, _PARITY_727 - cmds
+        for aid in _PARITY_727:
+            assert win.action_registry.has_command(aid), aid
+            assert win.action_registry.get_action(aid).isVisible(), aid
+        win.set_theme("blue", style="ribbon")
+        assert win.ribbon_bar is not None
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_align_text_columns_and_distributed_edit_the_selected_box(qapp: QApplication) -> None:
+    from atboffice.ui.shell.lectern_ribbon_actions import (
+        build_align_text_menu,
+        build_columns_menu,
+    )
+
+    win = LecternWindow()
+    try:
+        _text_shape_selected(win)
+        menu = build_align_text_menu(win)
+        next(a for a in menu.actions() if a.text() == "中部对齐").trigger()
+        assert _find(win, "tb727").text.anchor == "ctr"
+        menu = build_columns_menu(win)
+        next(a for a in menu.actions() if a.text() == "两栏").trigger()
+        assert _find(win, "tb727").text.cols == 2
+        assert build_columns_menu(win).actions()[1].isChecked()
+
+        win.presentation_view.workspace.scene.get_shape_item("tb727").setSelected(True)
+        win.action_registry.trigger_action("alignDistributed")
+        assert all(p.props.get("algn") == "dist" for p in _find(win, "tb727").text.paragraphs)
+
+        win.undo_service().undo()
+        assert _find(win, "tb727").text.paragraphs[0].props.get("algn") != "dist"
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_convert_to_smartart_replaces_the_text_box(qapp: QApplication) -> None:
+    win = LecternWindow()
+    try:
+        _text_shape_selected(win)
+        win.action_registry.trigger_action("convertToSmartArt")
+        slide = win.presentation_view.workspace.current_slide
+        assert _find(win, "tb727") is None
+        diagram = next(sh for sh in slide.shapes if isinstance(sh.sa, dict))
+        assert [it["text"] for it in diagram.sa["items"]] == ["Alpha"]
+        assert diagram.sa["items"][0]["kids"][0]["text"] == "Beta"
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_without_a_text_box_the_paragraph_commands_say_so(qapp: QApplication) -> None:
+    win = LecternWindow()
+    try:
+        win.presentation_view.workspace.scene.clearSelection()
+        messages: list[str] = []
+        win.show_status_message = lambda msg, timeout=None: messages.append(msg)
+        win.action_registry.trigger_action("convertToSmartArt")
+        assert messages and "文本框" in messages[0]
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_use_timings_and_presenter_view_toggle_the_show(qapp: QApplication) -> None:
+    win = LecternWindow()
+    try:
+        show = win.presentation_view.presentation.show
+        reg = win.action_registry
+        assert reg.is_checked("slideshow_use_timings") is show.use_timings
+        reg.trigger_action("slideshow_use_timings")
+        assert win.presentation_view.presentation.show.use_timings is False
+        assert reg.is_checked("slideshow_use_timings") is False
+        reg.trigger_action("slideshow_presenter_view")
+        assert win.presentation_view.presentation.show.presenter_view is True
+        assert reg.is_checked("slideshow_presenter_view") is True
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_presenter_view_opens_with_the_show(qapp: QApplication) -> None:
+    win = LecternWindow()
+    try:
+        ws = win.presentation_view.workspace
+        ws.presentation.show.presenter_view = True
+        show = ws.start_slideshow(fullscreen=False)
+        assert show is not None
+        assert show._presenter_console is not None
+        show._presenter_console.close()
+        show.close()
+    finally:
+        win.setWindowModified(False)
+        win.close()
+
+
+def test_arrange_all_cascade_and_switch_windows(qapp: QApplication) -> None:
+    from atboffice.ui.shell.lectern_ribbon_actions import (
+        arrange_windows,
+        build_switch_windows_menu,
+    )
+
+    a, b = LecternWindow(), LecternWindow()
+    try:
+        a.show()
+        b.show()
+        moved = arrange_windows(a, cascade=False)
+        assert a in moved and b in moved
+        assert a.geometry().x() != b.geometry().x()
+        arrange_windows(a, cascade=True)
+        menu = build_switch_windows_menu(a)
+        titles = [act for act in menu.actions() if act.isCheckable()]
+        assert len(titles) >= 2
+        assert sum(act.isChecked() for act in titles) == 1
+    finally:
+        for w in (a, b):
+            w.setWindowModified(False)
+            w.close()

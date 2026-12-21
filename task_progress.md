@@ -1,16 +1,61 @@
-# Epic #705 — MVC Refactor: Lectern (Presentations)
+# Task Progress: Epic #721 - Lectern PowerPoint parity & save-compat
 
-**Branch:** `agent/epic-705-mvc-lectern`  ·  **Base:** `main@d2b63ef`
+Branch: agent/epic-721-ppt-craft-diff
 
-| # | Subtask | Issue | Depends on | Status |
-|---|---|---|---|---|
-| 1 | P1 refactor(presentation/io): FormatAdapter plugins + window/DesignFileReader | #706 | #677 | done: PptxFormatAdapter registered; window save/open/recovery/design reader use registry |
-| 2 | P2 feat(presentation/control): LecternSession + synchronous diff undo | #707 | #678,#681 | done: LecternSession + DeckRecorder, window history shares the recorder, refresh_after_external_change |
-| 3 | P3 fix(presentation): unique Shape IDs, flush inline editors, scene sync | #708 | #707 | done: ensure_unique_shape_ids in reader, canvas and session edits (slide shapes keep their ids; only inherited placeholder copies are renamed); flush_pending_edits commits open text editors. Audit: the inline editor text and load-time id renames were the only view-only state |
-| 4 | P4 refactor(presentation/commands): command groups | #709 | #679,#680,#707,#708 | done: 45 lectern.* commands in 7 groups (slides, shapes, text, tables, chart/smartart, transition/animation, notes/comments), registered in COMMAND_PROVIDERS; UI z-order/group/ungroup share tools/arrange.py. Partial: most toolbar/ribbon handlers still edit the model directly and record through the diff history |
-| 5 | P5 feat(presentation/commands): read tools | #710 | #679,#707,#708 | done: lectern.read.list_slides/get_slide/render_slide_png; the renderer is looked up by dotted path (views stay out of commands) and drawing needs a QApplication |
-| 6 | P6 refactor(presentation/dialogs): dialogs/panes emit commands | #711 | #709 | done (partial): LecternWindow.run_command; layout pane (workspace.command_runner) and chart Datasheet run lectern.* commands. Still direct: background dialog (sets design background and omit-master), transition/animation panes, format shape, SmartArt pane |
-| 7 | P7 test(presentation): headless round trip | #712 | #682,#706,#710,#711 | done: tests/presentation/test_lectern_headless_e2e.py (open, read, 8 edits, undo/redo, save, reopen; customXml and untouched slide1.xml byte-identical). A .pptx stores numeric shape ids, so session ids become the file's ids on save |
-| 8 | P8 chore(presentation): layer gate + slim LecternWindow | #713 | #709,#711,#712 | done (partial): layer gate on for presentation models, io (new rule) and commands, with zero violations. LecternWindow not slimmed further: the remaining direct-edit handlers are still in use (see P4/P6) |
+## Status Overview
+- Total Chunks: 14
+- Completed Chunks: 6
+- Current Chunk: #728
 
-Rules: one branch, one PR; issue-scoped commits; no per-subtask PR.
+## Roadmap & Milestones
+- [x] #722: fix(lectern/io): give synthesized notesMaster1.xml its own theme part and fix CT_Presentation element ordering
+- [x] #723: fix(lectern/render): fix Bug571679_Brownbag.pptx master/slide dark background resolution (P-04)
+- [x] #724: fix(lectern/text): render text run gradient fills (gradFill) and decorative CJK font fallback/outline scaling (P-05)
+- [x] #725: feat(lectern/io): support .ppsm and .potm macro-enabled PresentationML extensions
+- [x] #726: fix(lectern/ui): align English Ribbon/menu labels, fix 8514oem font combo default, remove default black placeholder borders, and add resetSlide alias
+- [x] #727: feat(lectern/ribbon): close highest-impact P0 MISSING PowerPoint 2010 Ribbon & Status Bar controls
+- [ ] #728: fix(lectern/connectors): fix orthogonal bent connector routing and actionButtonInformation preset glyph (NEW-01, NEW-03)
+- [ ] #729: fix(lectern/text): fix defTabSz default tab stops, duplicate bullets, oval centering, and placeholder positioning (NEW-02, P-03, P-07, P-13)
+- [ ] #730: fix(lectern/cjk): fix East-Asian vertical text (eaVert) clipping, punctuation rotation, and panel gradient angle (P-05, P-09)
+- [ ] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
+- [ ] #732: fix(lectern/footer): restore footer horizontal divider line and fix stray glyph beside slide number (P-15, P-14, P-17)
+- [ ] #733: fix(lectern/chart): align scatter chart X-axis step, ticks, and diamond legend marker (P-02, P-16)
+- [ ] #734: fix(lectern/text): support thickThin compound underline and tune outer shadow blur (P-18)
+- [ ] #735: feat(ui/a11y): expose Ribbon tabs as UIA TabItem with semantic AutomationIds and refine comment badge offset
+
+## Execution Log
+
+### #722 notes master theme / CT_Presentation / data URI
+- Executed: per-master theme parts, data: URI decoding (io/data_uri.py)
+- Verification: test_notes_master_ooxml.py 7/7; presentation suites green
+- Files: io/pptx_writer.py, io/data_uri.py, tests/modules/presentation/test_notes_master_ooxml.py
+- Commit: 55bf5f0. Live POWERPNT.EXE check not possible on macOS.
+- Status: Completed
+
+### #723 Brownbag dark background
+- Executed: background fills resolve via designs.resolve_color + slide clrMapOvr
+- Verification: 3 new tests (fail before, pass after)
+- Commit: f1c2bff. Status: Completed
+
+### #724 picture-filled text / outline / nested groups
+- Executed: io/text_picture_fill.py, TextRun.outline end to end, recursive _map_into_group
+- Verification: 5 new tests; rendered both decks and inspected
+- Commit: 8991761. Note: missing decorative font still causes slight glyph overlap
+- Status: Completed
+
+### #725 .ppsm / .potm
+- Executed: extensions + macro content types across adapter, registry, runtime, filters
+- Verification: test_presentation_adapters.py 9/9 (incl. 3 corpus files)
+- Commit: a517984. Status: Completed
+
+### #726: English labels, font default, borderless album text
+- Executed: zh-CN_to_en maps 切换/动画/审阅/格式/段落 to PowerPoint 2010 names; "Review" in every locale; resetSlide alias in the UI diff tool; `default_toolbar_font()` for the font combo; photo album title/caption have no fill or line.
+- Verification: test_i18n tab-label test, test_msoffice_ui_diff alias test, tests/ui/test_lectern_ui_defaults.py.
+- Commit: 8b3019e. Status: Completed
+
+### #727: Ribbon and status-bar parity controls
+- Executed: Control commands `lectern.text.set_body` (anchor/columns), `lectern.smartart.convert_text`, `lectern.show.set_options` (use timings, presenter view); `ui/shell/lectern_ribbon_actions.py` registers Action Settings, Shape Effects, Arrange, Columns, Align Text, Distributed, Convert to SmartArt, Format Background, Use Timings, Presenter View, Arrange All, Cascade, Switch Windows; status-bar Fit button.
+- Deferred (follow-up): Sections, Custom Slide Show, Theme Effects, New Window.
+- Verification: tests/ui/test_lectern_ribbon.py, tests/ui/test_status_bar_controls.py, tests/presentation/test_lectern_commands_parity727.py, tests/architecture.
+- Status: Completed
+
