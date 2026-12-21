@@ -752,6 +752,17 @@ def lookup_compare(a: Any, b: Any) -> int:
     return 1
 
 
+def _lookup_kind(value: Any) -> str:
+    """Excel's lookup type class of a value: number, text, logical or error."""
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return "num"
+    if is_error(value):
+        return "err"
+    return "text"
+
+
 @register_function("VLOOKUP")
 def fn_vlookup(
     lookup_val: Any,
@@ -793,10 +804,12 @@ def fn_vlookup(
                 found_row = r
                 break
     else:
-        # Approximate match (assumes table column 1 sorted ascending)
+        # Approximate match (assumes table column 1 sorted ascending). Like Excel's
+        # binary search, keys of another type (a text header over numbers) are passed by.
+        kind = _lookup_kind(lookup_val)
         for r in range(table.rows):
             key = get_table_cell(table, r, 0)
-            if key is None:
+            if key is None or _lookup_kind(key) != kind:
                 continue
             cmp = lookup_compare(key, lookup_val)
             if cmp <= 0:
@@ -850,9 +863,10 @@ def fn_hlookup(
                 found_col = c
                 break
     else:
+        kind = _lookup_kind(lookup_val)  # as VLOOKUP: other types are passed by
         for c in range(table.cols):
             key = get_table_cell(table, 0, c)
-            if key is None:
+            if key is None or _lookup_kind(key) != kind:
                 continue
             cmp = lookup_compare(key, lookup_val)
             if cmp <= 0:

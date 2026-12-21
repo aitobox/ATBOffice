@@ -118,8 +118,12 @@ RE_COL_PAIR: Final[re.Pattern[str]] = re.compile(
     r"^(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![A-Za-z0-9_.(\[!])"
 )
 RE_NUM: Final[re.Pattern[str]] = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
-RE_IDENT: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z_\\¡-ÿ][A-Za-z0-9_.\\?¡-ÿ]*")
-RE_SHEET_UNQ: Final[re.Pattern[str]] = re.compile(r"^([A-Za-z0-9_.¡-ÿ]+(?::[A-Za-z0-9_.¡-ÿ]+)?)!")
+# Names and unquoted sheet names may use any non-ASCII letter, as in Excel (数据更新!B:B).
+_WIDE = "\u00a1-\U0010ffff"
+RE_IDENT: Final[re.Pattern[str]] = re.compile(rf"^[A-Za-z_\\{_WIDE}][A-Za-z0-9_.\\?{_WIDE}]*")
+RE_SHEET_UNQ: Final[re.Pattern[str]] = re.compile(
+    rf"^([A-Za-z0-9_.{_WIDE}]+(?::[A-Za-z0-9_.{_WIDE}]+)?)!"
+)
 
 
 def store_name(name: str) -> str:

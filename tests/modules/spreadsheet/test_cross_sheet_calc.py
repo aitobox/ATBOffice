@@ -221,3 +221,61 @@ class TestCycleDetectionAndRecalculation:
         plan = graph.recalculate_cell("Sheet1", 0, 0, wb)
         assert CellAddress("Sheet2", 0, 0) in plan.eval_order
         assert s2.get_cell_value(0, 0) == 70.0
+
+
+# ---------------------------------------------------------------------------
+# Unquoted non-ASCII sheet names, IF({1,0}, …) lookups (issue #748)
+# ---------------------------------------------------------------------------
+def _social_security_book() -> WorkbookModel:
+    from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+
+    calc = SheetDataModel("社保计算")
+    data = SheetDataModel("数据更新")
+    for r, (city, key) in enumerate(
+        [("深圳", "广东深圳"), ("广州", "广东广州"), ("杭州", "浙江杭州")]
+    ):
+        data.set_cell_value(r, 0, city)
+        data.set_cell_value(r, 1, key)
+        data.set_cell_value(r, 2, key)
+        data.set_cell_value(r, 3, 0.08 + r / 100)
+    # A tax table whose first column has a text header over ascending thresholds.
+    for r, (step, rate) in enumerate([("所得额阶梯", "税率"), (0, 0.03), (1500, 0.1), (4500, 0.2)]):
+        data.set_cell_value(r, 20, step)
+        data.set_cell_value(r, 21, rate)
+    calc.set_cell_value(5, 3, "广东")
+    calc.set_cell_value(5, 5, "深圳")
+    calc.set_cell_value(5, 6, "广东深圳")
+    return WorkbookModel(sheets=[calc, data])
+
+
+@pytest.mark.parametrize(
+    ("formula", "expected"),
+    [
+        ("VLOOKUP(D6&F6,数据更新!C:D,2,0)", 0.08),
+        ('IF(VLOOKUP(G6,IF({1,0},数据更新!B:B,数据更新!A:A),2,0)="深圳","ok","错误省市！")', "ok"),
+        ("VLOOKUP(5025,数据更新!$U$1:$V$4,2,1)", 0.2),
+        ('HLOOKUP(2,{"head",1,3;"x",10,30},2,TRUE)', 10),
+        ('IF({TRUE},"y","n")', "y"),
+        ("SUM(IF({1,0,1},1,2))", 4),
+    ],
+)
+def test_unquoted_cjk_sheet_names_and_array_if(formula: str, expected: object) -> None:
+    wb = _social_security_book()
+    calc = wb.sheets[0]
+    calc.set_cell(10, 0, CellData(formula=formula))
+    DependencyGraph().recalculate(wb)
+    value = calc.get_cell(10, 0).value
+    if isinstance(expected, str):
+        assert value == expected
+    else:
+        assert value == pytest.approx(expected)
+
+
+def test_array_if_cuts_whole_columns_to_the_used_rows() -> None:
+    wb = _social_security_book()
+    calc = wb.sheets[0]
+    calc.set_cell(10, 0, CellData(formula="ROWS(IF({1,0},数据更新!B:B,数据更新!A:A))"))
+    calc.set_cell(11, 0, CellData(formula="COLUMNS(IF({1,0},数据更新!B:B,数据更新!A:A))"))
+    DependencyGraph().recalculate(wb)
+    assert calc.get_cell(10, 0).value == 3  # columns A and B hold three rows
+    assert calc.get_cell(11, 0).value == 2
