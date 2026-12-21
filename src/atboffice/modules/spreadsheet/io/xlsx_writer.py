@@ -1904,12 +1904,21 @@ def _page_setup_block_xml(sheet: Any) -> str:
     if st.first_page_number is not None:
         ps.append('useFirstPageNumber="1"')
     out.append(f"<pageSetup {' '.join(ps)}/>")
-    if st.header or st.footer:
-        hf = "<headerFooter>"
-        if st.header:
-            hf += f"<oddHeader>{_xml_escape(normalize_field_codes(st.header))}</oddHeader>"
-        if st.footer:
-            hf += f"<oddFooter>{_xml_escape(normalize_field_codes(st.footer))}</oddFooter>"
+    texts = (
+        ("oddHeader", st.header),
+        ("oddFooter", st.footer),
+        ("evenHeader", st.even_header),
+        ("evenFooter", st.even_footer),
+        ("firstHeader", st.first_header),
+        ("firstFooter", st.first_footer),
+    )
+    if any(text for _tag, text in texts) or st.different_first or st.different_odd_even:
+        attrs = ' differentOddEven="1"' if st.different_odd_even else ""
+        attrs += ' differentFirst="1"' if st.different_first else ""
+        hf = f"<headerFooter{attrs}>"
+        for tag, text in texts:
+            if text:
+                hf += f"<{tag}>{_xml_escape(normalize_field_codes(text))}</{tag}>"
         out.append(hf + "</headerFooter>")
     return "".join(out)
 

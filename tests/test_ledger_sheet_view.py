@@ -310,3 +310,145 @@ def test_page_break_bounds_use_stored_breaks() -> None:
     assert page_bounds([], 10, 45) == [0, 45]
     assert page_bounds([51], 60, 45) == [0, 45, 51, 96]
     assert page_bounds([20, 30, 500], 40, 45) == [0, 20, 30, 75]
+
+
+# ---------------------------------------------------------------------------
+# Page Layout view and Page Break Preview (issue #745)
+# ---------------------------------------------------------------------------
+_HEADER_FOOTER = (
+    '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3"'
+    ' footer="0.3"/>'
+    '<pageSetup paperSize="9" orientation="portrait"/>'
+    '<headerFooter differentOddEven="1" differentFirst="1">'
+    "<oddHeader>&amp;COdd Header</oddHeader><oddFooter>&amp;COdd Footer</oddFooter>"
+    "<evenHeader>&amp;CEven Header</evenHeader><evenFooter>&amp;CEven Footer</evenFooter>"
+    "<firstHeader>&amp;CFirst Page Header</firstHeader>"
+    "<firstFooter>&amp;CFirst Page Footer</firstFooter></headerFooter>"
+)
+
+
+def _page_layout_workbook() -> WorkbookModel:
+    data = _xlsx_with_sheet_view(
+        '<sheetViews><sheetView workbookViewId="0" view="pageLayout" topLeftCell="B1"/>'
+        "</sheetViews>",
+        _HEADER_FOOTER,
+    )
+    wb = read_xlsx(data)
+    for col, text in ((0, "a"), (11, "l")):  # one row of text across two pages
+        wb.sheets[0].set_cell_value(0, col, text)
+    return wb
+
+
+def test_first_and_even_headers_are_read_and_written() -> None:
+    from atboffice.modules.spreadsheet.printing.setup import get_print_setup, set_print_setup
+
+    wb = _page_layout_workbook()
+    setup = get_print_setup(wb.sheets[0])
+    assert (setup.different_first, setup.different_odd_even) == (True, True)
+    assert setup.header_footer_for(1) == ("&CFirst Page Header", "&CFirst Page Footer")
+    assert setup.header_footer_for(2) == ("&CEven Header", "&CEven Footer")
+    assert setup.header_footer_for(3) == ("&COdd Header", "&COdd Footer")
+
+    setup.scale = 90  # a page setup change rewrites <headerFooter>
+    set_print_setup(wb.sheets[0], setup)
+    xml = _sheet_xml(_round_trip(wb))
+    assert '<headerFooter differentOddEven="1" differentFirst="1">' in xml
+    assert "<firstHeader>&amp;CFirst Page Header</firstHeader>" in xml
+    assert "<evenFooter>&amp;CEven Footer</evenFooter>" in xml
+
+
+def test_page_layout_pages_cover_the_whole_paper(make_view) -> None:
+    from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+    wb = _page_layout_workbook()
+    view = make_view(wb)
+    grid = view.grid
+    assert grid.view_mode == "page_layout"
+    sheet = wb.sheets[0]
+    setup = get_print_setup(sheet)
+    paper_w, paper_h = setup.paper_size()
+
+    pages = grid._page_layout_pages(0, 0)
+    assert [n for _r, n, _py, _px in pages] == [1, 2]
+    for rect, _n, _py, _px in pages:
+        # Each page is (nearly) a whole sheet of A4, not just its one row of cells.
+        assert rect.height() > paper_h * 4 / 3 * 0.95
+        assert rect.width() <= paper_w * 4 / 3 + 1
+
+    # topLeftCell B1 still shows the header margin above row 1.
+    _left, top = grid.page_layout_inset()
+    assert grid.verticalScrollBar().value() == -top
+    assert grid.horizontalScrollBar().value() == sheet.geometry.col_pos(1)
+
+
+def test_page_layout_paints_first_page_and_even_headers(make_view, monkeypatch) -> None:
+    from PySide6.QtGui import QImage, QPainter
+
+    view = make_view(_page_layout_workbook())
+    grid = view.grid
+    drawn: list[str] = []
+    real = QPainter.drawText
+
+    def record(painter, *args):  # type: ignore[no-untyped-def]
+        drawn.append(str(args[-1]))
+        return real(painter, *args)
+
+    monkeypatch.setattr(QPainter, "drawText", record)
+    image = QImage(2400, 1600, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    try:
+        grid._paint_page_layout_margins(painter, image.rect(), 0, -60)
+    finally:
+        painter.end()
+    assert "First Page Header" in drawn
+    assert "Even Header" in drawn
+    assert "First Page Footer" in drawn
+    assert "Odd Header" not in drawn
+
+
+def test_page_layout_prompts_for_an_empty_header(make_view, monkeypatch) -> None:
+    from PySide6.QtGui import QImage, QPainter
+
+    data = _xlsx_with_sheet_view(
+        '<sheetViews><sheetView workbookViewId="0" view="pageLayout"/></sheetViews>'
+    )
+    wb = read_xlsx(data)
+    wb.sheets[0].set_cell_value(0, 0, "locked cell")
+    grid = make_view(wb).grid
+    drawn: list[str] = []
+    real = QPainter.drawText
+
+    def record(painter, *args):  # type: ignore[no-untyped-def]
+        drawn.append(str(args[-1]))
+        return real(painter, *args)
+
+    monkeypatch.setattr(QPainter, "drawText", record)
+    image = QImage(1600, 1600, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    try:
+        grid._paint_page_layout_margins(painter, image.rect(), -60, -60)
+    finally:
+        painter.end()
+    assert "单击可添加页眉" in drawn or "Click to add header" in drawn
+
+
+def test_page_break_preview_watermark_scales_with_the_page(make_view, monkeypatch) -> None:
+    from PySide6.QtGui import QImage, QPainter
+
+    view = make_view(read_xlsx(_fixture("poi__49156.xlsx")))
+    grid = view.grid
+    sizes: list[int] = []
+    real = QPainter.setFont
+
+    def record(painter, font):  # type: ignore[no-untyped-def]
+        sizes.append(font.pixelSize())
+        return real(painter, font)
+
+    monkeypatch.setattr(QPainter, "setFont", record)
+    image = QImage(2000, 2000, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    try:
+        grid._paint_page_break_preview(painter, image.rect(), 0, 0, 2000, 2000)
+    finally:
+        painter.end()
+    assert sizes and max(sizes) >= 100  # Excel's page number fills a good part of the page

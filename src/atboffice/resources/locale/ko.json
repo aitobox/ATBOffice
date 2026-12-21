@@ -8106,5 +8106,7 @@
   "Recently Used": "최근에 사용한 항목",
   "View Side by Side": "나란히 보기",
   "Synchronous Scrolling": "동시 스크롤",
-  "Reset Window Position": "창 위치 다시 설정"
+  "Reset Window Position": "창 위치 다시 설정",
+  "Click to add header": "머리글을 추가하려면 클릭하십시오",
+  "Click to add footer": "바닥글을 추가하려면 클릭하십시오"
 }

@@ -45175,5 +45175,15 @@
     "where": [
       "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
+  },
+  "Click to add header": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_paint_overlays.py"
+    ]
+  },
+  "Click to add footer": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_paint_overlays.py"
+    ]
   }
 }

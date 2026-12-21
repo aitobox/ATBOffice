@@ -8163,5 +8163,7 @@
   "Recently Used": "最近使用過的函數",
   "View Side by Side": "並排顯示",
   "Synchronous Scrolling": "同步捲動",
-  "Reset Window Position": "重設視窗位置"
+  "Reset Window Position": "重設視窗位置",
+  "Click to add header": "按一下以新增頁首",
+  "Click to add footer": "按一下以新增頁尾"
 }

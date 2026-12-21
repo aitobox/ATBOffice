@@ -9650,5 +9650,7 @@
   "最近使用的函数": "Recently Used",
   "并排查看": "View Side by Side",
   "同步滚动": "Synchronous Scrolling",
-  "重设窗口位置": "Reset Window Position"
+  "重设窗口位置": "Reset Window Position",
+  "单击可添加页眉": "Click to add header",
+  "单击可添加页脚": "Click to add footer"
 }

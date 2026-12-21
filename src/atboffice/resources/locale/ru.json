@@ -8106,5 +8106,7 @@
   "Recently Used": "Последние",
   "View Side by Side": "Рядом",
   "Synchronous Scrolling": "Синхронная прокрутка",
-  "Reset Window Position": "Восстановить расположение окна"
+  "Reset Window Position": "Восстановить расположение окна",
+  "Click to add header": "Щелкните, чтобы добавить верхний колонтитул",
+  "Click to add footer": "Щелкните, чтобы добавить нижний колонтитул"
 }

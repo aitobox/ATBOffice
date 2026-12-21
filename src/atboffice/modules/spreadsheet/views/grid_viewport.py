@@ -703,6 +703,10 @@ class GridViewport(
         fz_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
         target_y = max(0, self.geometry_mapper.row_pos(r) - fz_h) if r >= fz_r else 0
         target_x = max(0, self.geometry_mapper.col_pos(c) - fz_w) if c >= fz_c else 0
+        # Page Layout view: a first row or column keeps the page's margin in view.
+        inset_x, inset_y = self.page_layout_inset()
+        target_y = -inset_y if r == 0 else target_y
+        target_x = -inset_x if c == 0 else target_x
         view_w, view_h = self._view_size()
         vw = max(1, view_w - self.row_header_width)
         vh = max(1, view_h - self.col_header_height)

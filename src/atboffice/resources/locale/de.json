@@ -8106,5 +8106,7 @@
   "Recently Used": "Zuletzt verwendet",
   "View Side by Side": "Nebeneinander anzeigen",
   "Synchronous Scrolling": "Synchroner Bildlauf",
-  "Reset Window Position": "Fensterposition zurücksetzen"
+  "Reset Window Position": "Fensterposition zurücksetzen",
+  "Click to add header": "Klicken Sie hier, um Kopfzeile hinzuzufügen",
+  "Click to add footer": "Klicken Sie hier, um Fußzeile hinzuzufügen"
 }

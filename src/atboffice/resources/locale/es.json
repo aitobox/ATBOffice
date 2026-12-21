@@ -8106,5 +8106,7 @@
   "Recently Used": "Usadas recientemente",
   "View Side by Side": "Ver en paralelo",
   "Synchronous Scrolling": "Desplazamiento sincrónico",
-  "Reset Window Position": "Restablecer posición de la ventana"
+  "Reset Window Position": "Restablecer posición de la ventana",
+  "Click to add header": "Haga clic para agregar encabezado",
+  "Click to add footer": "Haga clic para agregar pie de página"
 }

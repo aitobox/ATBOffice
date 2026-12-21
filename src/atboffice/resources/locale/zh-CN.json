@@ -8163,5 +8163,7 @@
   "Recently Used": "最近使用的函数",
   "View Side by Side": "并排查看",
   "Synchronous Scrolling": "同步滚动",
-  "Reset Window Position": "重设窗口位置"
+  "Reset Window Position": "重设窗口位置",
+  "Click to add header": "单击可添加页眉",
+  "Click to add footer": "单击可添加页脚"
 }

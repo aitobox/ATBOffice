@@ -181,6 +181,16 @@ def _read_page_setup(root: ET.Element, sheet: Any) -> None:
     odd_footer = _find_child(hf, "oddFooter")
     st.header = (odd_header.text or "") if odd_header is not None else ""
     st.footer = (odd_footer.text or "") if odd_footer is not None else ""
+    st.different_first = flag(hf, "differentFirst")
+    st.different_odd_even = flag(hf, "differentOddEven")
+    for key, tag in (
+        ("first_header", "firstHeader"),
+        ("first_footer", "firstFooter"),
+        ("even_header", "evenHeader"),
+        ("even_footer", "evenFooter"),
+    ):
+        el = _find_child(hf, tag)
+        setattr(st, key, (el.text or "") if el is not None else "")
     data = st.to_dict()
     sheet.extra["print_setup"] = data
     sheet.extra["print_setup_loaded"] = SheetPrintSetup.from_dict(data).to_dict()
