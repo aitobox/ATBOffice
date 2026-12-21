@@ -229,3 +229,64 @@ def test_dirty_cell_color_edit_overrides_stale_theme_spec() -> None:
     a2_new = reloaded[0].get_cell(1, 0)
     assert a2_new is not None
     assert a2_new.bg_color == "#123456"
+
+
+def _xlsx_with_palette(rgb: str) -> bytes:
+    """One cell filled with indexed colour 22, whose palette entry is ``rgb``."""
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pns = "http://schemas.openxmlformats.org/package/2006/relationships"
+    ct = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+    palette = "".join(f'<rgbColor rgb="{rgb if i == 22 else "00000000"}"/>' for i in range(56))
+    parts = {
+        "[Content_Types].xml": (
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            f'<Override PartName="/xl/workbook.xml" ContentType="{ct}.sheet.main+xml"/>'
+            f'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="{ct}.worksheet+xml"/>'
+            f'<Override PartName="/xl/styles.xml" ContentType="{ct}.styles+xml"/></Types>'
+        ),
+        "_rels/.rels": (
+            f'<Relationships xmlns="{pns}"><Relationship Id="rId1" '
+            f'Type="{rns}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+        ),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{ns}" xmlns:r="{rns}"><sheets>'
+            '<sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            f'<Relationships xmlns="{pns}">'
+            f'<Relationship Id="rId1" Type="{rns}/worksheet" Target="worksheets/sheet1.xml"/>'
+            f'<Relationship Id="rId2" Type="{rns}/styles" Target="styles.xml"/></Relationships>'
+        ),
+        "xl/styles.xml": (
+            f'<styleSheet xmlns="{ns}"><fonts count="1"><font><sz val="10"/></font></fonts>'
+            '<fills count="3"><fill><patternFill patternType="none"/></fill>'
+            '<fill><patternFill patternType="gray125"/></fill>'
+            '<fill><patternFill patternType="solid"><fgColor indexed="22"/>'
+            '<bgColor indexed="64"/></patternFill></fill></fills>'
+            '<borders count="1"><border/></borders>'
+            '<cellXfs count="2"><xf fontId="0" fillId="0" borderId="0"/>'
+            '<xf fontId="0" fillId="2" borderId="0" applyFill="1"/></cellXfs>'
+            f"<colors><indexedColors>{palette}</indexedColors></colors></styleSheet>"
+        ),
+        "xl/worksheets/sheet1.xml": (
+            f'<worksheet xmlns="{ns}"><sheetData><row r="1">'
+            '<c r="A1" s="1" t="inlineStr"><is><t>Printer Name</t></is></c>'
+            "</row></sheetData></worksheet>"
+        ),
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in parts.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("rgb", ["00C0C0C0", "FFC0C0C0", "C0C0C0"])
+def test_custom_palette_alpha_byte_is_ignored(rgb: str) -> None:
+    # poi__58616.xlsx writes its palette as "00RRGGBB"; Excel shows those fills opaque.
+    cell = read_xlsx(_xlsx_with_palette(rgb))[0].get_cell(0, 0)
+    assert cell is not None and cell.bg_color == "#C0C0C0"

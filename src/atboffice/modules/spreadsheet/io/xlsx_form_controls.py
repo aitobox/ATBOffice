@@ -37,13 +37,26 @@ _VML_KINDS = {
     "Label": "formLabel",
     "GBox": "formGroup",
 }
-# ActiveX (Microsoft Forms 2.0) class ids -> FloatingObject kind
+# ActiveX (Microsoft Forms 2.0 and common controls) class ids -> FloatingObject kind
 _ACTIVEX_KINDS = {
     "{8BD21D40-EC42-11CE-9E0D-00AA006002F3}": "formCheckbox",
     "{8BD21D50-EC42-11CE-9E0D-00AA006002F3}": "formRadio",
     "{D7053240-CE69-11CD-A777-00DD01143C57}": "formButton",
     "{978C9E23-D4B0-11CE-BF2D-00AA003F40D0}": "formLabel",
+    "{8BD21D60-EC42-11CE-9E0D-00AA006002F3}": "formToggle",
+    "{8BD21D20-EC42-11CE-9E0D-00AA006002F3}": "formListBox",
+    "{8BD21D30-EC42-11CE-9E0D-00AA006002F3}": "formComboBox",
+    "{8BD21D10-EC42-11CE-9E0D-00AA006002F3}": "formTextBox",
+    "{DFD181E0-5E2F-11CE-A449-00AA004A803D}": "formScrollBar",
+    "{79176FB0-B7F2-11CE-97EF-00AA006D2776}": "formSpin",
+    "{6E182020-F460-11CE-9BCD-00AA00608E01}": "formGroup",  # Frame
+    "{4C599241-6926-101B-9992-00000B65C6F9}": "formImage",
+    "{F08DF954-8592-11D1-B16A-00C0F0283628}": "formSlider",  # MSComctlLib.Slider.2
+    "{373FF7F0-EB8B-11CD-8820-08002B2F4F5A}": "formSlider",  # MSComctlLib.Slider.1
 }
+# Controls whose caption is their text (others show no caption).
+_CAPTIONED = {"formCheckbox", "formRadio", "formButton", "formLabel", "formToggle", "formGroup"}
+_ASCII_RUN = re.compile(rb"[A-Za-z][\x20-\x7e]{1,}")
 
 _SHAPE_RE = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -145,6 +158,33 @@ def _textbox_text(body: str) -> str:
     return html.unescape(_TAG_RE.sub("", raw)).strip()
 
 
+def _binary_caption(data: bytes, name: str) -> str:
+    """The caption in an ActiveX control's persisted binary stream (MS-OFORMS).
+
+    The stream is the class id, a property mask and data block, then the caption and
+    group name as 4-byte-padded ANSI strings, then the font. The first text run after
+    the class id is the caption; the control's own name, when the run starts with it,
+    settles where padding begins. The last run is the font name and is skipped.
+    """
+    runs = [m.group(0).decode("ascii") for m in _ASCII_RUN.finditer(data[16:])]
+    if len(runs) < 2:
+        return ""
+    caption = runs[0]
+    if name and caption.startswith(name) and len(caption) - len(name) <= 3:
+        return name
+    return caption
+
+
+def _activex_binary(zip_file: zipfile.ZipFile, part: str, ax_root: Any) -> bytes | None:
+    rid = next((v for k, v in ax_root.attrib.items() if k.endswith("}id")), None)
+    if not rid:
+        return None
+    rel = _rels(zip_file, part).get(rid)
+    if rel is None or rel[1] not in zip_file.namelist():
+        return None
+    return zip_file.read(rel[1])
+
+
 def _activex_controls(
     zip_file: zipfile.ZipFile, sheet_root: Any, sheet_rels: dict[str, tuple[str, str]]
 ) -> dict[int, tuple[str, int, str]]:
@@ -155,6 +195,7 @@ def _activex_controls(
             continue
         rid = next((v for k, v in el.attrib.items() if k.endswith("}id")), None)
         shape_id = el.get("shapeId")
+        control_name = el.get("name") or ""
         rel = sheet_rels.get(rid or "")
         if rel is None or not shape_id or not shape_id.isdigit():
             continue
@@ -178,7 +219,12 @@ def _activex_controls(
             value = int(props.get("Value", "0") or "0")
         except ValueError:
             value = 1 if props.get("Value", "").lower() == "true" else 0
-        out[int(shape_id)] = (kind, value, props.get("Caption", ""))
+        caption = props.get("Caption", "")
+        if not caption and kind in _CAPTIONED and "Caption" not in props:
+            binary = _activex_binary(zip_file, rel[1], ax)
+            if binary:
+                caption = _binary_caption(binary, control_name)
+        out[int(shape_id)] = (kind, value, caption)
     return out
 
 
@@ -234,7 +280,7 @@ def parse_form_controls(
                 text=text,
                 z_index=len(controls),
                 checked=value,
-                text_align="center" if kind == "formButton" else "left",
+                text_align="center" if kind in ("formButton", "formToggle") else "left",
             )
         )
     return controls

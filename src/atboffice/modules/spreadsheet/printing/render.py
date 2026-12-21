@@ -180,7 +180,8 @@ def _paint_header_footer(
     painter.save()
     painter.setFont(font)
     painter.setPen(QColor("#000000"))
-    for text, top in ((setup.header, True), (setup.footer, False)):
+    header, footer = setup.header_footer_for(page_no - (setup.first_page_number or 1) + 1)
+    for text, top in ((header, True), (footer, False)):
         if not text:
             continue
         y = m["header"] if top else page_h - m["footer"] - 14.0

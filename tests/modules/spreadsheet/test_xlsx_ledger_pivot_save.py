@@ -68,3 +68,70 @@ def test_saved_pivot_reopens_and_saves_once():
     again = write_xlsx(back)
     with zipfile.ZipFile(io.BytesIO(again)) as z:
         assert sum(n.startswith("xl/pivotTables/") for n in z.namelist()) == 1
+
+
+_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
+_CT_MAIN = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+
+
+def _olap_cache_package() -> bytes:
+    """A workbook with a pivot cache that no PivotTable uses (an OLAP / CUBE cache)."""
+    rels = (
+        f'<Relationships xmlns="{_PKG}">'
+        f'<Relationship Id="rId1" Type="{_NS_R}/worksheet" Target="worksheets/sheet1.xml"/>'
+        f'<Relationship Id="rId4" Type="{_NS_R}/pivotCacheDefinition" '
+        'Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>'
+    )
+    parts = {
+        "[Content_Types].xml": (
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            f'<Override PartName="/xl/workbook.xml" ContentType="{_CT_MAIN}.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" '
+            f'ContentType="{_CT_MAIN}.worksheet+xml"/>'
+            '<Override PartName="/xl/pivotCache/pivotCacheDefinition1.xml" '
+            f'ContentType="{_CT_MAIN}.pivotCacheDefinition+xml"/></Types>'
+        ),
+        "_rels/.rels": (
+            f'<Relationships xmlns="{_PKG}"><Relationship Id="rId1" '
+            f'Type="{_NS_R}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+        ),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{_NS}" xmlns:r="{_NS_R}"><sheets>'
+            '<sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>'
+            '<pivotCaches><pivotCache cacheId="0" r:id="rId4"/></pivotCaches></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/worksheets/sheet1.xml": (
+            f'<worksheet xmlns="{_NS}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row>'
+            "</sheetData></worksheet>"
+        ),
+        "xl/pivotCache/pivotCacheDefinition1.xml": (
+            f'<pivotCacheDefinition xmlns="{_NS}" xmlns:r="{_NS_R}" recordCount="0" '
+            'tupleCache="1"><cacheSource type="external" connectionId="1"/>'
+            '<cacheFields count="1"><cacheField name="[Measures].[Sales]" numFmtId="0">'
+            "<sharedItems/></cacheField></cacheFields></pivotCacheDefinition>"
+        ),
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in parts.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_pivot_cache_without_pivot_tables_survives_save():
+    src = _olap_cache_package()
+    wb = read_xlsx(src)
+    wb.sheets[0].set_cell_value(1, 1, 5)
+    out = zipfile.ZipFile(io.BytesIO(write_xlsx(wb, source_opc=src)))
+    assert "xl/pivotCache/pivotCacheDefinition1.xml" in out.namelist()
+    rels = out.read("xl/_rels/workbook.xml.rels").decode()
+    assert 'Target="pivotCache/pivotCacheDefinition1.xml"' in rels
+    root = etree.fromstring(out.read("xl/workbook.xml"))
+    caches = root.findall(f"{{{_NS}}}pivotCaches/{{{_NS}}}pivotCache")
+    assert [(c.get("cacheId"), c.get(f"{{{_NS_R}}}id")) for c in caches] == [("0", "rId4")]

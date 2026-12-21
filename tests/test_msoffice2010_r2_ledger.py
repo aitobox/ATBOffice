@@ -507,3 +507,131 @@ def test_cell_with_text_rotation_is_drawn_rotated(make_view, qtbot) -> None:
         )
     ]
     assert dark and dark[-1] - dark[0] > 80
+
+
+# -- #739 X-01: ActiveX controls --------------------------------------------------------
+
+_AX_NS = "http://schemas.microsoft.com/office/2006/activeX"
+_R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_AX_CONTROLS = [
+    # name, class id, binary caption (None: no binary stream)
+    ("CheckBox1", "{8BD21D40-EC42-11CE-9E0D-00AA006002F3}", b"CheckBox1\x00t\x00Sheet1ox"),
+    ("OptionButton1", "{8BD21D50-EC42-11CE-9E0D-00AA006002F3}", b"OptionButton1\x00\x00\x00"),
+    ("Label1", "{978C9E23-D4B0-11CE-BF2D-00AA003F40D0}", b"Label1i\x00"),
+    ("ToggleButton1", "{8BD21D60-EC42-11CE-9E0D-00AA006002F3}", b"ToggleButton1\x00\x00\x00"),
+    ("ListBox1", "{8BD21D20-EC42-11CE-9E0D-00AA006002F3}", None),
+    ("ComboBox1", "{8BD21D30-EC42-11CE-9E0D-00AA006002F3}", None),
+    ("ScrollBar1", "{DFD181E0-5E2F-11CE-A449-00AA004A803D}", None),
+    ("Frame1", "{6E182020-F460-11CE-9BCD-00AA00608E01}", b"Frame1\x00\x00"),
+    ("Slider1", "{F08DF954-8592-11D1-B16A-00C0F0283628}", None),
+]
+
+
+def _activex_package() -> tuple[zipfile.ZipFile, str]:
+    """A sheet whose VML holds only picture placeholders for ActiveX controls."""
+    files: dict[str, bytes | str] = {}
+    shapes, controls, rels = [], [], []
+    for i, (name, clsid, caption) in enumerate(_AX_CONTROLS, start=1):
+        spid = 1024 + i
+        shapes.append(
+            f'<v:shape id="{name}" o:spid="_x0000_s{spid}" type="#_x0000_t201">'
+            f'<x:ClientData ObjectType="Pict"><x:Anchor>{i}, 0, 1, 0, {i + 1}, 0, 4, 0'
+            "</x:Anchor><x:CF>Pict</x:CF></x:ClientData></v:shape>"
+        )
+        controls.append(f'<control shapeId="{spid}" r:id="rIdC{i}" name="{name}"/>')
+        rels.append(
+            f'<Relationship Id="rIdC{i}" Type="{_R_NS}/control" '
+            f'Target="../activeX/activeX{i}.xml"/>'
+        )
+        persist = ' ax:persistence="persistStreamInit" r:id="rId1"' if caption else ""
+        files[f"xl/activeX/activeX{i}.xml"] = (
+            f'<ax:ocx xmlns:ax="{_AX_NS}" xmlns:r="{_R_NS}" ax:classid="{clsid}"{persist}/>'
+        )
+        if caption:
+            files[f"xl/activeX/_rels/activeX{i}.xml.rels"] = (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                'relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/'
+                f'office/2006/relationships/activeXControlBinary" Target="activeX{i}.bin"/>'
+                "</Relationships>"
+            )
+            # class id, a few header bytes, the caption, then the font
+            files[f"xl/activeX/activeX{i}.bin"] = (
+                bytes(16) + b"\x00\x02\x20\x00(\x00\x00\x00" + caption + b"\x00\x02Calibri\x00"
+            )
+    rels.append(
+        f'<Relationship Id="rIdV" Type="{_R_NS}/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/>'
+    )
+    files["xl/drawings/vmlDrawing1.vml"] = (
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+        'xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel">' + "".join(shapes) + "</xml>"
+    )
+    files["xl/worksheets/_rels/sheet1.xml.rels"] = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + "".join(rels)
+        + "</Relationships>"
+    )
+    sheet = (
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        f'xmlns:r="{_R_NS}"><sheetData/><legacyDrawing r:id="rIdV"/>'
+        f"<controls>{''.join(controls)}</controls></worksheet>"
+    )
+    files["xl/worksheets/sheet1.xml"] = sheet
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return zipfile.ZipFile(io.BytesIO(buf.getvalue())), sheet
+
+
+def test_activex_controls_are_read_with_kinds_and_captions() -> None:
+    from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
+    from atboffice.vfs import etree as ET
+
+    zf, sheet = _activex_package()
+    controls = parse_form_controls(zf, "xl/worksheets/sheet1.xml", ET.fromstring(sheet))
+    got = {c.name: (c.kind, c.text) for c in controls}
+    assert got == {
+        "CheckBox1": ("formCheckbox", "CheckBox1"),
+        "OptionButton1": ("formRadio", "OptionButton1"),
+        "Label1": ("formLabel", "Label1"),
+        "ToggleButton1": ("formToggle", "ToggleButton1"),
+        "ListBox1": ("formListBox", ""),
+        "ComboBox1": ("formComboBox", ""),
+        "ScrollBar1": ("formScrollBar", ""),
+        "Frame1": ("formGroup", "Frame1"),
+        "Slider1": ("formSlider", ""),
+    }
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "formToggle",
+        "formListBox",
+        "formComboBox",
+        "formScrollBar",
+        "formSpin",
+        "formSlider",
+        "formImage",
+    ],
+)
+def test_activex_control_kinds_are_painted(qtbot, kind) -> None:
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QImage, QPainter
+
+    from atboffice.modules.spreadsheet.views.object_painting import paint_form_control
+
+    img = QImage(120, 80, QImage.Format.Format_ARGB32)
+    img.fill(QColor(255, 255, 255))
+    obj = FloatingObject(id=1, name="c", kind=kind, text="Go")
+    painter = QPainter(img)
+    paint_form_control(painter, obj, QRect(10, 10, 100, 60))
+    painter.end()
+    inked = sum(
+        1
+        for x in range(0, 120, 2)
+        for y in range(0, 80, 2)
+        if img.pixelColor(x, y) != QColor(255, 255, 255)
+    )
+    assert inked > 20, f"{kind} drew nothing"

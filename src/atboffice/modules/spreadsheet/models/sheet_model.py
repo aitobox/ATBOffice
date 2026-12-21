@@ -282,6 +282,10 @@ class Table:
     style_info: TableStyleInfo | None = None
     columns: list[TableColumn] = field(default_factory=list)
     has_auto_filter: bool = False
+    # Column offsets whose AutoFilter arrow is hidden (<filterColumn hiddenButton="1">).
+    hidden_buttons: set[int] = field(default_factory=set)
+    # Column offsets the saved AutoFilter filters (its arrow becomes a funnel).
+    filtered_columns: set[int] = field(default_factory=set)
     part: str | None = None
     # Resolved ``TableStyleSpec`` (see ``table_style.py``); None = no visible style.
     spec: Any = None

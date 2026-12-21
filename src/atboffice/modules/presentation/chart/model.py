@@ -124,6 +124,9 @@ class ChartData:
     grid_y: bool = True
     labels: bool = False
     cats: list[str] = field(default_factory=list)
+    # Outer levels of a multi-level category axis, innermost first: each level lists
+    # (first category index, label) per group, e.g. a year over twelve months.
+    cat_groups: list[list[tuple[int, str]]] = field(default_factory=list)
     series: list[SeriesData] = field(default_factory=list)
     ax: dict[str, Any] = field(default_factory=dict)
     fsz: float = 10.0
@@ -202,6 +205,8 @@ class ChartData:
             d["dataTableKeys"] = True
         if self.bar_shape != "box":
             d["barShape"] = self.bar_shape
+        if self.cat_groups:
+            d["catGroups"] = [[[i, label] for i, label in level] for level in self.cat_groups]
         return d
 
     @classmethod
@@ -232,4 +237,8 @@ class ChartData:
             data_table=bool(data.get("dataTable", False)),
             data_table_keys=bool(data.get("dataTableKeys", False)),
             bar_shape=str(data.get("barShape", "box")),
+            cat_groups=[
+                [(int(i), str(label)) for i, label in level]
+                for level in data.get("catGroups", []) or []
+            ],
         )

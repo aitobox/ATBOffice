@@ -305,6 +305,7 @@ SPREADSHEET_EXTENSIONS: tuple[str, ...] = (
     ".xlsx",
     ".xlsm",
     ".xltx",
+    ".xltm",
     ".xls",
     ".xlt",
     ".csv",

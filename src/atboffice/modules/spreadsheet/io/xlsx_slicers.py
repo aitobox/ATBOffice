@@ -6,14 +6,18 @@
 A slicer sits in the drawing as an ``mc:Choice`` graphic frame that names it; its
 caption, button height and column count are in the sheet's ``xl/slicers`` part, and
 its buttons come from the slicer cache, whose item indexes point into the shared items
-of the pivot cache field the slicer filters.
+of the pivot cache field the slicer filters. A table slicer's cache instead names a
+table column; its buttons are the column's values, filled in once the sheets are read.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 import zipfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from atboffice.vfs import etree as ET
 
@@ -33,6 +37,55 @@ class SlicerInfo:
     row_height: int = 25  # button height, px
     columns: int = 1
     show_caption: bool = True
+    # Built-in style colours (#RRGGBB by role); empty = Excel's default SlicerStyleLight1.
+    colors: dict[str, str] = field(default_factory=dict)
+    # (table id, table column id) of a table slicer, whose items come from the table.
+    table_source: tuple[int, int] | None = None
+
+    @property
+    def filtered(self) -> bool:
+        """Some items are cleared, so Excel offers the Clear Filter button."""
+        return any(not selected for _label, selected in self.items)
+
+
+def slicer_style_colors(style: str, theme_colors: Sequence[str] | None) -> dict[str, str]:
+    """Colours of a built-in SlicerStyleLight/Other/Dark 1-6 under the workbook theme.
+
+    The number picks the theme accent (Other1/2: the dark text colours). Light styles
+    shade the selected buttons with a light tint of it, Dark styles fill them with the
+    accent itself and grey the cleared ones. Other or custom names keep the default.
+    """
+    from atboffice.modules.spreadsheet.models.color_utils import (
+        DEFAULT_THEME_COLORS,
+        apply_tint,
+    )
+
+    m = re.fullmatch(r"SlicerStyle(Light|Other|Dark)([1-6])", style or "")
+    if m is None or (m.group(1) == "Light" and m.group(2) == "1"):
+        return {}
+    theme = list(theme_colors or DEFAULT_THEME_COLORS)
+    n = int(m.group(2))
+    idx = (1 if n == 1 else 3) if m.group(1) == "Other" else 3 + n
+    base = theme[idx] if idx < len(theme) else DEFAULT_THEME_COLORS[idx]
+    if m.group(1) == "Dark":
+        return {
+            "border": apply_tint(base, 0.6),
+            "on_fill": base,
+            "on_line": base,
+            "on_text": "#FFFFFF",
+            "off_fill": "#BFBFBF",
+            "off_line": "#BFBFBF",
+            "off_text": "#404040",
+        }
+    return {
+        "border": "#BFBFBF",
+        "on_fill": apply_tint(base, 0.6),
+        "on_line": apply_tint(base, 0.4),
+        "on_text": "#000000",
+        "off_fill": "#FFFFFF",
+        "off_line": "#D9D9D9",
+        "off_text": "#000000",
+    }
 
 
 def _local(tag: object) -> str:
@@ -91,7 +144,8 @@ def _shared_items(zip_file: zipfile.ZipFile, cache_part: str, source_name: str) 
 
 
 def _pivot_cache_parts(zip_file: zipfile.ZipFile, rels: dict[str, str]) -> dict[str, str]:
-    """``cacheId`` -> pivot cache definition part, from workbook.xml (extLst included)."""
+    """Pivot cache id -> definition part: workbook.xml ``cacheId`` (extLst included) and
+    the 2010 ``x14:pivotCacheDefinition pivotCacheId`` that slicer caches refer to."""
     root = _xml(zip_file, "xl/workbook.xml")
     out: dict[str, str] = {}
     if root is None:
@@ -102,7 +156,59 @@ def _pivot_cache_parts(zip_file: zipfile.ZipFile, rels: dict[str, str]) -> dict[
         cache_id, rid = _attr(el, "cacheId"), _attr(el, "id")
         if cache_id and rid in rels:
             out[cache_id] = rels[rid]
+    for part in list(out.values()):
+        definition = _xml(zip_file, part)
+        for el in definition.iter() if definition is not None else ():
+            if _local(el.tag) == "pivotCacheDefinition" and el is not definition:
+                pivot_cache_id = _attr(el, "pivotCacheId")
+                if pivot_cache_id:
+                    out.setdefault(pivot_cache_id, part)
     return out
+
+
+def _table_source(cache_el: ET.Element) -> tuple[int, int] | None:
+    for el in cache_el.iter():
+        if _local(el.tag) == "tableSlicerCache":
+            table_id, column = _int_attr(el, "tableId"), _int_attr(el, "column")
+            if table_id is not None and column is not None:
+                return table_id, column
+    return None
+
+
+def fill_table_slicer_items(sheets: Sequence[Any]) -> None:
+    """Give each table slicer the values of its table column, sorted as Excel lists them."""
+    tables = {t.id: (sheet, t) for sheet in sheets for t in getattr(sheet, "tables", [])}
+    for sheet in sheets:
+        for obj in getattr(sheet, "drawings", None) or []:
+            info = getattr(obj, "slicer", None)
+            if info is None or info.items or info.table_source is None:
+                continue
+            found = tables.get(info.table_source[0])
+            if found is None:
+                continue
+            src, table = found
+            col = next(
+                (i for i, tc in enumerate(table.columns) if tc.id == info.table_source[1]),
+                info.table_source[1] - 1,
+            )
+            first = table.r1 + table.header_row_count
+            last = table.r2 - table.totals_row_count
+            values: dict[str, Any] = {}
+            for r in range(first, last + 1):
+                cell = src.cells.get((r, table.c1 + col))
+                value = cell.value if cell is not None else None
+                label = "(blank)" if value in (None, "") else str(cell.get_display_value())
+                values.setdefault(label, value)
+            info.items = [(label, True) for label in sorted(values, key=_item_sort_key)]
+
+
+def _item_sort_key(label: str) -> tuple[int, float, str]:
+    if label == "(blank)":
+        return (2, 0.0, "")
+    try:
+        return (0, float(label), "")
+    except ValueError:
+        return (1, 0.0, label.casefold())
 
 
 def _cache_items(
@@ -143,6 +249,7 @@ def read_slicers(
     zip_file: zipfile.ZipFile,
     slicer_parts: list[str],
     workbook_rels: dict[str, str],
+    theme_colors: Sequence[str] | None = None,
 ) -> dict[str, SlicerInfo]:
     """Slicers of one sheet by name, from its ``xl/slicers`` parts.
 
@@ -165,6 +272,7 @@ def read_slicers(
                 continue
             info = SlicerInfo(caption=_attr(sl, "caption") or name)
             info.show_caption = _attr(sl, "showCaption") not in ("0", "false")
+            info.colors = slicer_style_colors(_attr(sl, "style"), theme_colors)
             row_height = _int_attr(sl, "rowHeight")
             if row_height is not None:
                 info.row_height = max(8, round(row_height / _EMU_PER_PX))
@@ -174,5 +282,6 @@ def read_slicers(
             cache = caches.get(_attr(sl, "cache"))
             if cache is not None:
                 info.items = _cache_items(zip_file, cache, pivot_parts)
+                info.table_source = None if info.items else _table_source(cache)
             out[name] = info
     return out

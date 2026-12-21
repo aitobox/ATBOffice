@@ -48,6 +48,57 @@ from atboffice.modules.spreadsheet.calc.tokens import (
 )
 
 
+def _used_array(ref: Ref) -> Arr:
+    """The values of ``ref`` as an array, a whole-column or whole-row reference cut
+    to the cells the sheet holds (the rest are empty) so it stays small."""
+    if ref.rows * ref.cols <= 65536:
+        return ref.to_array()
+    offsets = ref.present_offsets()
+    if offsets is None:
+        return ref.to_array()
+    rows, cols = ref.rows, ref.cols
+    if rows >= cols:  # whole columns: stop after the last row in use
+        rows = max((dr for dr, _dc in offsets), default=0) + 1
+    else:  # whole rows: stop after the last column in use
+        cols = max((dc for _dr, dc in offsets), default=0) + 1
+    cut = Ref(ref.sheet, ref.r1, ref.c1, ref.r1 + rows - 1, ref.c1 + cols - 1, ref.getter)
+    return cut.to_array()
+
+
+def _array_if(node: FunctionCallNode, cond: Arr, ctx: EvalContext) -> Any:
+    """IF with an array condition, e.g. ``IF({1,0},B:B,A:A)``: element by element, the
+    condition, value_if_true and value_if_false broadcast to one array (Excel)."""
+    parts: list[Any] = [cond]
+    for i, default in ((1, True), (2, False)):
+        val = evaluate_ast(node.args[i], ctx) if len(node.args) > i else default
+        if isinstance(val, Ref):
+            val = val.cell_value(val.r1, val.c1) if val.single else _used_array(val)
+        parts.append(val)
+    shapes = [(p.rows, p.cols) if isinstance(p, Arr) else (1, 1) for p in parts]
+    rows = max(r for r, _c in shapes)
+    cols = max(c for _r, c in shapes)
+
+    def at(part: Any, r: int, c: int) -> Any:
+        if not isinstance(part, Arr):
+            return part
+        rr = 0 if part.rows == 1 else r
+        cc = 0 if part.cols == 1 else c
+        return part.get(rr, cc)  # past a cut whole-column reference: an empty cell
+
+    out: list[list[Any]] = []
+    for r in range(rows):
+        row: list[Any] = []
+        for c in range(cols):
+            test = at(parts[0], r, c)
+            b = test if is_error(test) else to_bool(test)
+            if is_error(b):
+                row.append(b)
+            else:
+                row.append(at(parts[1] if b else parts[2], r, c))
+        out.append(row)
+    return Arr(out)
+
+
 def _eval_binary_scalar(op: str, left_val: Any, right_val: Any, ctx: EvalContext | None) -> Any:
     # String concatenation
     if op == "&":
@@ -291,6 +342,14 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
             cond_val = evaluate_ast(node.args[0], ctx)
             if is_error(cond_val):
                 return cond_val
+            if isinstance(cond_val, Ref) and not cond_val.single:
+                cond_val = _used_array(cond_val)
+            if isinstance(cond_val, Arr):
+                if cond_val.rows * cond_val.cols > 1:
+                    return _array_if(node, cond_val, ctx)
+                cond_val = cond_val.get(0, 0)
+                if is_error(cond_val):
+                    return cond_val
             b = to_bool(cond_val)
             if is_error(b):
                 return b

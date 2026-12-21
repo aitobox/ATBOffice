@@ -144,8 +144,9 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     ax2 = 50010002
     ax_ids = f'<c:axId val="{ax1}"/><c:axId val="{ax2}"/>'
 
+    cat_orient = "maxMin" if (c.ax.get("c") or {}).get("rev") else "minMax"
     cat_ax = (
-        f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="minMax"/>'
+        f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
         f'</c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/>'
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
@@ -737,6 +738,7 @@ def parse_chart_xml(
     secondary_ids: set[int] = set()
     shape_el = None
     cats: list[str] = []
+    cat_groups: list[list[tuple[int, str]]] = []
     series_list: list[SeriesData] = []
 
     if chart_type_elem is not None:
@@ -798,7 +800,16 @@ def parse_chart_xml(
 
             # Categories (from first series if available; for multi-level, take leaf level)
             if not cats:
-                leaf_lvl = ser.find(".//c:cat//c:multiLvlStrCache/c:lvl", ns)
+                levels = ser.findall(".//c:cat//c:multiLvlStrCache/c:lvl", ns)
+                for outer in levels[1:]:
+                    groups = []
+                    for pt in outer.findall("c:pt", ns):
+                        try:
+                            groups.append((int(pt.get("idx", "0")), pt.findtext("c:v", "", ns)))
+                        except ValueError:
+                            logger.debug("Ignoring malformed category level point", exc_info=True)
+                    cat_groups.append(sorted(groups))
+                leaf_lvl = levels[0] if levels else None
                 cat_nodes = (
                     leaf_lvl.findall("c:pt/c:v", ns)
                     if leaf_lvl is not None
@@ -854,6 +865,9 @@ def parse_chart_xml(
     ax_styles: dict[str, Any] = {}
     cat_ax_el = plot_elem.find("c:catAx", ns)
     if cat_ax_el is not None:
+        orient = cat_ax_el.find("c:scaling/c:orientation", ns)
+        if orient is not None and orient.get("val") == "maxMin":
+            ax_styles.setdefault("c", {})["rev"] = True
         cat_tx = cat_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
         cat_spec = _color_of(cat_tx, ns, dml_theme) if cat_tx is not None else None
         if cat_spec is not None:
@@ -896,6 +910,7 @@ def parse_chart_xml(
         ax=ax_styles,
         plot_bg=plot_bg,
         view3d=view3d,
+        cat_groups=cat_groups,
     )
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))

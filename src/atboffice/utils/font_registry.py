@@ -780,10 +780,20 @@ def glyph_fallback_families() -> tuple[str, ...]:
 
 
 def with_glyph_fallbacks(font: QFont) -> QFont:
-    """Give ``font`` the per-script fallback faces after its own families (in place)."""
-    own = list(font.families()) or [font.family()]
+    """Give ``font`` the per-script fallback faces after its own families (in place).
+
+    Each own family is followed by its substitutes (Times New Roman -> Tinos, Courier
+    New -> Liberation Mono, 宋体 -> a serif CJK face): Qt applies substitutions to a
+    lone family but not to the members of a family list, so without them a missing
+    Office face would fall through to the first fallback, a sans face.
+    """
+    own: list[str] = []
+    for fam in list(font.families()) or [font.family()]:
+        for name in (fam, *QFont.substitutes(fam)):
+            if name not in own:
+                own.append(name)
     extra = [f for f in glyph_fallback_families() if f not in own]
-    if extra:
+    if extra or len(own) > len(font.families() or [font.family()]):
         font.setFamilies([*own, *extra])
     return font
 

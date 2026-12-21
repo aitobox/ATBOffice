@@ -17,6 +17,7 @@ from typing import Any, BinaryIO
 
 from atboffice.drawing.dml import theme_map as dml_theme_map
 from atboffice.modules.spreadsheet.calc.references import (
+    cell_name,
     parse_cell,
     parse_range,
     translate,
@@ -34,7 +35,12 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
-from atboffice.modules.spreadsheet.io.xlsx_slicers import SlicerInfo, read_slicers, slicer_name
+from atboffice.modules.spreadsheet.io.xlsx_slicers import (
+    SlicerInfo,
+    fill_table_slicer_items,
+    read_slicers,
+    slicer_name,
+)
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -180,6 +186,16 @@ def _read_page_setup(root: ET.Element, sheet: Any) -> None:
     odd_footer = _find_child(hf, "oddFooter")
     st.header = (odd_header.text or "") if odd_header is not None else ""
     st.footer = (odd_footer.text or "") if odd_footer is not None else ""
+    st.different_first = flag(hf, "differentFirst")
+    st.different_odd_even = flag(hf, "differentOddEven")
+    for key, tag in (
+        ("first_header", "firstHeader"),
+        ("first_footer", "firstFooter"),
+        ("even_header", "evenHeader"),
+        ("even_footer", "evenFooter"),
+    ):
+        el = _find_child(hf, tag)
+        setattr(st, key, (el.text or "") if el is not None else "")
     data = st.to_dict()
     sheet.extra["print_setup"] = data
     sheet.extra["print_setup_loaded"] = SheetPrintSetup.from_dict(data).to_dict()
@@ -765,7 +781,9 @@ def _parse_styles(
                 rgb_val = _attr(rgb_el, "rgb")
                 norm = normalize_hex_color(rgb_val)
                 if norm and idx < len(active_palette):
-                    active_palette[idx] = norm
+                    # Excel ignores the alpha byte of palette entries: "00C0C0C0" (as
+                    # written by POI and old converters) is an opaque silver.
+                    active_palette[idx] = f"#{norm[-6:]}"
             if workbook is not None:
                 workbook.indexed_palette = list(active_palette)
 
@@ -1151,9 +1169,26 @@ def _auto_fit_loaded_rows(
     zero_h = sheet.geometry.zero_height
     hidden_rows = sheet.geometry.hidden_rows
     merge_by_anchor = {(m[0], m[1]): m for m in sheet.merges}
+    # Excel leaves merged cells out of a row's automatic height: every cell of a merge
+    # spanning rows, and the covered (non-anchor) cells of a one-row merge.
+    skip_spans: dict[int, list[tuple[int, int, bool]]] = {}
+    for m in sheet.merges:
+        r1, c1, r2, c2 = m[0], m[1], m[2], m[3]
+        if r2 - r1 > 20000:
+            continue
+        for mr in range(r1, r2 + 1):
+            skip_spans.setdefault(mr, []).append((c1, c2, r1 == r2))
+
+    def _in_merge(r: int, c: int) -> bool:
+        for c1, c2, one_row in skip_spans.get(r, ()):
+            if c1 <= c <= c2 and not (one_row and c == c1):
+                return True
+        return False
 
     for (r, c), cell in sheet.cells.items():
         if r in explicit_custom_rows or r in hidden_rows:
+            continue
+        if skip_spans and _in_merge(r, c):
             continue
 
         fam = cell.font_family or def_family
@@ -1290,8 +1325,14 @@ def _parse_worksheet(
     theme_colors: Sequence[str] | None = None,
     palette: Sequence[str] | None = None,
     theme_fmt: Mapping[str, list[Any]] | None = None,
+    aliased_xfs: frozenset[int] = frozenset(),
 ) -> None:
-    """Parse a single worksheet XML part into SheetDataModel."""
+    """Parse a single worksheet XML part into SheetDataModel.
+
+    ``aliased_xfs`` are cell formats that look like an earlier format to the model (they
+    differ only in attributes it does not keep, such as ``pivotButton``); the cells that
+    use them are recorded so a save writes the same format back.
+    """
     try:
         content = zip_file.read(sheet_path)
     except KeyError:
@@ -1505,6 +1546,9 @@ def _parse_worksheet(
                             if 0 <= cs_idx < len(style_deltas):
                                 cs_c2 = min(c2, sheet.geometry.max_cols - 1)
                                 col_style_ranges.append((c1, cs_c2, cs_idx))
+                                sheet.extra.setdefault("xlsx_col_xfs", []).append(
+                                    (c1, cs_c2, cs_idx)
+                                )
                                 cs_fill = style_deltas[cs_idx].bg_color
                                 if cs_fill:
                                     sheet.col_fills.append((c1, cs_c2, cs_fill))
@@ -1609,6 +1653,7 @@ def _parse_worksheet(
                     rs = int(row_s_str)
                     if 0 <= rs < num_styles:
                         row_style_idx = rs
+                        sheet.extra.setdefault("xlsx_row_xfs", {})[curr_r] = rs
                         row_has_decor = style_has_decor[rs]
                         rs_fill = style_deltas[rs].bg_color
                         if rs_fill:
@@ -1693,6 +1738,11 @@ def _parse_worksheet(
                 formula_str: str | None = None
                 if formula_el is not None:
                     formula_str = _cell_formula(formula_el, r, c, shared_formulas)
+                    if formula_str and formula_el.get("t") == "array":
+                        sheet.extra.setdefault("xlsx_array_formulas", {})[(r, c)] = (
+                            formula_el.get("ref") or cell_name(r, c),
+                            formula_str,
+                        )
 
                 val_str: str | None = None
                 cell_rich_runs: list[RichTextRun] | None = None
@@ -1754,6 +1804,8 @@ def _parse_worksheet(
                     )
 
                 sheet_cells[(r, c)] = cell
+                if s_idx in aliased_xfs:
+                    sheet.extra.setdefault("xlsx_cell_xfs", {})[(r, c)] = s_idx
 
     # 3. Merged cells
     merges_el = _find_child(root, "mergeCells")
@@ -2164,6 +2216,7 @@ def _parse_worksheet_drawings(
                     zip_file,
                     [t for typ, t in sheet_rels.values() if typ == "slicer"],
                     {rid: target for rid, (_typ, target) in wb_rels.items()},
+                    theme_colors,
                 )
             nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
             id_str = _attr(nv_frame, "id") if nv_frame is not None else ""
@@ -2640,12 +2693,17 @@ def read_xlsx(
     if source_pkg is not None:
         wb._source_package = source_pkg
         wb.extra["source_package"] = source_pkg
-        if (
-            source_pkg.has_part("xl/vbaProject.bin")
-            or source_pkg.get_content_type("xl/workbook.xml")
-            == "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+        if source_pkg.has_part("xl/vbaProject.bin") or source_pkg.get_content_type(
+            "xl/workbook.xml"
+        ) in (
+            "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+            "application/vnd.ms-excel.template.macroEnabled.main+xml",
         ):
             wb.extra["is_macro_enabled"] = True
+        if (source_pkg.get_content_type("xl/workbook.xml") or "").endswith(
+            (".template.main+xml", ".template.macroEnabled.main+xml")
+        ):
+            wb.extra["is_template"] = True
 
     with _PackageArchive(source_pkg) if source_pkg is not None else _open_zip(source) as z:
         # 1. Discover workbook.xml via _rels/.rels
@@ -2801,6 +2859,9 @@ def read_xlsx(
             # indices carried in untouched XML (cols, rows, CF dxfIds) stay valid.
             wb.extra["xlsx_styles_part"] = styles_path
             wb.extra["xlsx_style_deltas"] = style_deltas
+        from atboffice.modules.spreadsheet.io.xlsx_writer import aliased_xf_indices
+
+        aliased_xfs = aliased_xf_indices(style_deltas) if styles_path else frozenset()
         active_palette = wb.indexed_palette or DEFAULT_INDEXED_PALETTE
         sst = (
             _parse_shared_strings(z, sst_path, theme_colors=wb.theme_colors, palette=active_palette)
@@ -2875,12 +2936,14 @@ def read_xlsx(
                     theme_colors=wb.theme_colors,
                     palette=active_palette,
                     theme_fmt=(wb.extra.get("theme") or {}).get("fmt_scheme"),
+                    aliased_xfs=aliased_xfs,
                 )
             if parsed_defined_names:
                 solver_params = solver_params_from_defined_names(parsed_defined_names, idx, s_name)
                 if solver_params is not None:
                     save_solver_model(sheet_model, solver_params)
             sheet_model.dirty = False
+        fill_table_slicer_items(list(wb))
 
         # Set active sheet index
         if 0 <= active_tab_idx < len(wb):

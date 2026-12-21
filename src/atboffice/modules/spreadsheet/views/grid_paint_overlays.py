@@ -114,39 +114,12 @@ class GridOverlayPaintMixin:
     # Page Layout view: white pages on a grey desk, header and footer in the margins.
     PAGE_LAYOUT_DESK = QColor(214, 219, 229)
 
-    def _page_layout_pages(self, scroll_x: int, scroll_y: int) -> list[tuple[QRect, int, int, int]]:
-        """(page rect in viewport pixels, page number, page row, page column) per page."""
-        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+    def _page_layout_bounds(self) -> tuple[list[int], list[int], float, float]:
+        """Page start rows and columns (+ end) in Page Layout view, and the printable
+        (width, height) of a page in grid pixels.
 
-        m = get_print_setup(self.model).margins
-        pt = 4 / 3  # points -> grid pixels
-        row_bounds, col_bounds = self.page_break_bounds()
-        geo = self.geometry_mapper
-        pages = []
-        number = 1
-        for py in range(len(row_bounds) - 1):
-            for px in range(len(col_bounds) - 1):
-                x1 = self.row_header_width + geo.col_pos(col_bounds[px]) - scroll_x
-                y1 = self.col_header_height + geo.row_pos(row_bounds[py]) - scroll_y
-                x2 = self.row_header_width + geo.col_pos(col_bounds[px + 1]) - scroll_x
-                y2 = self.col_header_height + geo.row_pos(row_bounds[py + 1]) - scroll_y
-                rect = QRect(
-                    x1 - round(m["left"] * pt),
-                    y1 - round(m["top"] * pt),
-                    x2 - x1 + round((m["left"] + m["right"]) * pt),
-                    y2 - y1 + round((m["top"] + m["bottom"]) * pt),
-                )
-                pages.append((rect, number, py, px))
-                number += 1
-        return pages
-
-    def _page_layout_blank_pages(
-        self, cell_clip: QRect, scroll_x: int, scroll_y: int
-    ) -> list[QRect]:
-        """Empty pages that tile the desk right of and below the printed pages.
-
-        Excel lays the whole sheet out as pages, so the cells past the printed area sit on
-        blank paper of the same size rather than on the grey desk.
+        Excel shows every page at its full paper size, so the last page in each direction
+        runs on past the printed cells as far as its paper reaches.
         """
         from atboffice.modules.spreadsheet.printing.layout import paginate
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
@@ -157,7 +130,74 @@ class GridOverlayPaintMixin:
         paper_w, paper_h = setup.paper_size()
         avail_w = max(1.0, (paper_w - m["left"] - m["right"]) / layout.scale)
         avail_h = max(1.0, (paper_h - m["top"] - m["bottom"]) / layout.scale)
-        row_bounds, col_bounds = self.page_break_bounds()
+        rows, cols = self.page_break_bounds()
+        geo = self.geometry_mapper
+
+        def fill(bounds: list[int], avail: float, is_row: bool) -> None:
+            size = geo.row_size if is_row else geo.col_size
+            limit = geo.max_rows if is_row else geo.max_cols
+            start, idx = bounds[-2], bounds[-1]
+            used = float(sum(size(i) for i in range(start, idx)))
+            steps = 0
+            while idx < limit and steps < 5000 and used + size(idx) <= avail:
+                used += size(idx)
+                idx += 1
+                steps += 1
+            bounds[-1] = idx
+
+        fill(rows, avail_h, True)
+        fill(cols, avail_w, False)
+        return rows, cols, avail_w, avail_h
+
+    def _page_layout_rect(
+        self, rows: tuple[int, int], cols: tuple[int, int], scroll_x: int, scroll_y: int
+    ) -> QRect:
+        """Paper of the page holding ``rows`` x ``cols`` (end exclusive), margins included."""
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        m = get_print_setup(self.model).margins
+        pt = 4 / 3  # points -> grid pixels
+        geo = self.geometry_mapper
+        x1 = self.row_header_width + geo.col_pos(cols[0]) - scroll_x
+        y1 = self.col_header_height + geo.row_pos(rows[0]) - scroll_y
+        x2 = self.row_header_width + geo.col_pos(cols[1]) - scroll_x
+        y2 = self.col_header_height + geo.row_pos(rows[1]) - scroll_y
+        return QRect(
+            x1 - round(m["left"] * pt),
+            y1 - round(m["top"] * pt),
+            x2 - x1 + round((m["left"] + m["right"]) * pt),
+            y2 - y1 + round((m["top"] + m["bottom"]) * pt),
+        )
+
+    def _page_layout_pages(self, scroll_x: int, scroll_y: int) -> list[tuple[QRect, int, int, int]]:
+        """(page rect in viewport pixels, page number, page row, page column) per page."""
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+        row_bounds, col_bounds, _w, _h = self._page_layout_bounds()
+        n_rows, n_cols = len(row_bounds) - 1, len(col_bounds) - 1
+        across = get_print_setup(self.model).page_order == "over_then_down"
+        pages = []
+        for py in range(n_rows):
+            for px in range(n_cols):
+                number = py * n_cols + px + 1 if across else px * n_rows + py + 1
+                rect = self._page_layout_rect(
+                    (row_bounds[py], row_bounds[py + 1]),
+                    (col_bounds[px], col_bounds[px + 1]),
+                    scroll_x,
+                    scroll_y,
+                )
+                pages.append((rect, number, py, px))
+        return pages
+
+    def _page_layout_blank_pages(
+        self, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> list[QRect]:
+        """Empty pages that tile the desk right of and below the printed pages.
+
+        Excel lays the whole sheet out as pages, so the cells past the printed area sit on
+        blank paper of the same size rather than on the grey desk.
+        """
+        row_bounds, col_bounds, avail_w, avail_h = self._page_layout_bounds()
         geo = self.geometry_mapper
 
         def extend(bounds: list[int], avail: float, limit: int, is_row: bool) -> list[int]:
@@ -165,12 +205,13 @@ class GridOverlayPaintMixin:
             size = geo.row_size if is_row else geo.col_size
             header = self.col_header_height if is_row else self.row_header_width
             scroll = scroll_y if is_row else scroll_x
+            last = geo.max_rows if is_row else geo.max_cols
             out = list(bounds)
             idx = out[-1]
-            while header + pos(idx) - scroll < limit and len(out) < len(bounds) + 64:
+            while header + pos(idx) - scroll < limit and idx < last and len(out) < len(bounds) + 64:
                 used = 0.0
                 start = idx
-                while idx == start or used + size(idx) <= avail:
+                while idx < last and (idx == start or used + size(idx) <= avail):
                     used += size(idx)
                     idx += 1
                 out.append(idx)
@@ -178,22 +219,14 @@ class GridOverlayPaintMixin:
 
         rows = extend(row_bounds, avail_h, cell_clip.bottom(), True)
         cols = extend(col_bounds, avail_w, cell_clip.right(), False)
-        pt = 4 / 3
         blank = []
         for py in range(len(rows) - 1):
             for px in range(len(cols) - 1):
                 if py < len(row_bounds) - 1 and px < len(col_bounds) - 1:
                     continue  # a printed page
-                x1 = self.row_header_width + geo.col_pos(cols[px]) - scroll_x
-                y1 = self.col_header_height + geo.row_pos(rows[py]) - scroll_y
-                x2 = self.row_header_width + geo.col_pos(cols[px + 1]) - scroll_x
-                y2 = self.col_header_height + geo.row_pos(rows[py + 1]) - scroll_y
                 blank.append(
-                    QRect(
-                        x1 - round(m["left"] * pt),
-                        y1 - round(m["top"] * pt),
-                        x2 - x1 + round((m["left"] + m["right"]) * pt),
-                        y2 - y1 + round((m["top"] + m["bottom"]) * pt),
+                    self._page_layout_rect(
+                        (rows[py], rows[py + 1]), (cols[px], cols[px + 1]), scroll_x, scroll_y
                     )
                 )
         return blank
@@ -229,8 +262,6 @@ class GridOverlayPaintMixin:
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         setup = get_print_setup(self.model)
-        if not setup.header and not setup.footer:
-            return
         pages = self._page_layout_pages(scroll_x, scroll_y)
         last_row = max(py for _r, _n, py, _px in pages)
         m = setup.margins
@@ -243,25 +274,32 @@ class GridOverlayPaintMixin:
             Qt.AlignmentFlag.AlignHCenter,
             Qt.AlignmentFlag.AlignRight,
         )
+        placeholders = (safe_tr("单击可添加页眉"), safe_tr("单击可添加页脚"))
         sheet_name = str(getattr(self.model, "name", "") or "")
         painter.save()
         painter.setClipRect(cell_clip)
         painter.setFont(font)
-        painter.setPen(QColor(0, 0, 0))
         for rect, number, py, _px in pages:
             if not rect.intersects(cell_clip):
                 continue
             inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
+            header, footer = setup.header_footer_for(number)
             bands = []
-            if setup.header and py == 0:
+            if py == 0:
                 top = rect.top() + round(m["header"] * pt)
-                bands.append((setup.header, QRect(inner.left(), top, inner.width(), line_h)))
-            if setup.footer and py == last_row:
+                band = QRect(inner.left(), top, inner.width(), line_h)
+                bands.append((header, band, placeholders[0]))
+            if py == last_row:
                 bottom = rect.bottom() - round(m["footer"] * pt)
-                bands.append(
-                    (setup.footer, QRect(inner.left(), bottom - line_h, inner.width(), line_h))
-                )
-            for text, band in bands:
+                band = QRect(inner.left(), bottom - line_h, inner.width(), line_h)
+                bands.append((footer, band, placeholders[1]))
+            for text, band, placeholder in bands:
+                if not text:
+                    # Excel marks an empty header or footer with a grey prompt
+                    painter.setPen(QColor(150, 150, 150))
+                    painter.drawText(band, int(Qt.AlignmentFlag.AlignCenter), placeholder)
+                    continue
+                painter.setPen(QColor(0, 0, 0))
                 for section, align in zip(header_footer.split_sections(text), aligns):
                     if section:
                         painter.drawText(
@@ -319,11 +357,15 @@ class GridOverlayPaintMixin:
         painter.setClipRect(cell_clip)
 
         # 2. Draw Page Watermarks and internal dashed lines
-        page_num = 1
+        # Excel's watermark is a large, plain serif face in mid grey (with per-script
+        # fallbacks, so "第 1 页" never shows as tofu).
+        watermark_font = with_glyph_fallbacks(QFont("SimSun"))
+        watermark_font.setStyleHint(QFont.StyleHint.Serif)
+        watermark_color = QColor(128, 128, 128, 160)
+        from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
-        # The UI font with per-script fallbacks, so "第 1 页" never shows as tofu.
-        watermark_font = with_glyph_fallbacks(QFont(self.font().family(), 46, QFont.Weight.Bold))
-        watermark_color = QColor(160, 160, 160, 130)
+        across = get_print_setup(self.model).page_order == "over_then_down"
+        n_rows, n_cols = len(row_bounds) - 1, len(col_bounds) - 1
 
         for py in range(len(row_bounds) - 1):
             r_start, r_end = row_bounds[py], row_bounds[py + 1]
@@ -336,7 +378,11 @@ class GridOverlayPaintMixin:
                 pg_y2 = self.col_header_height + self.geometry_mapper.row_pos(r_end) - scroll_y
                 pg_rect = QRect(pg_x1, pg_y1, pg_x2 - pg_x1, pg_y2 - pg_y1)
 
+                page_num = py * n_cols + px + 1 if across else px * n_rows + py + 1
                 if pg_rect.intersects(cell_clip):
+                    # Excel sizes the number to the page: about an eighth of its width
+                    size = min(128, pg_rect.width() // 8, pg_rect.height() // 2)
+                    watermark_font.setPixelSize(max(12, size))
                     painter.setFont(watermark_font)
                     painter.setPen(QPen(watermark_color))
                     painter.drawText(
@@ -352,8 +398,6 @@ class GridOverlayPaintMixin:
                         dash_pen = QPen(QColor(0, 0, 255), 1, Qt.PenStyle.DashLine)
                         painter.setPen(dash_pen)
                         painter.drawLine(pg_x1, pg_y1, pg_x2, pg_y1)
-
-                page_num += 1
 
         # 3. Outer boundary: bold solid blue border
         outer_pen = QPen(QColor(0, 0, 255), 2, Qt.PenStyle.SolidLine)
@@ -994,6 +1038,11 @@ class GridOverlayPaintMixin:
                 paint_outline_button(painter, x, y)
             for r, c in view.filter_cells:
                 if not (pr_start <= r <= pr_end and pc_start <= c <= pc_end):
+                    continue
+                cell = self.model.cells.get((r, c))
+                if cell is None or cell.value in (None, ""):
+                    # Excel writes each field's caption in its header cell; an empty
+                    # header cell (Row Labels over outline columns) shows no button.
                     continue
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
                 btn = min(16, max(12, row_h - 2))

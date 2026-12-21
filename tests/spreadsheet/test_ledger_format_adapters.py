@@ -452,3 +452,78 @@ def test_process_registry_reads_a_workbook_by_kind(tmp_path: Path) -> None:
     target.write_text("1,2\n", encoding="utf-8")
     result = get_format_registry().read(target, kind=SPREADSHEET)
     assert result.metadata["adapter"] == CsvFormatAdapter.id
+
+
+_CT_TEMPLATE_MACRO = "application/vnd.ms-excel.template.macroEnabled.main+xml"
+_CT_TEMPLATE = "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"
+
+
+def _content_type(package: Any, part: str) -> str:
+    import re
+
+    types = package.read("[Content_Types].xml").decode()
+    m = re.search(rf'PartName="/{part}" ContentType="([^"]+)"', types)
+    return m.group(1) if m else ""
+
+
+def _macro_template(tmp_path: Path) -> Path:
+    """An ``.xltm``: a workbook package with the macro template type and a VBA project."""
+    import zipfile
+
+    plain = tmp_path / "plain.xlsx"
+    write_workbook(_workbook(), plain)
+    xltm = tmp_path / "book.xltm"
+    with zipfile.ZipFile(plain) as src, zipfile.ZipFile(xltm, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "[Content_Types].xml":
+                data = (
+                    data.decode()
+                    .replace(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+                        _CT_TEMPLATE_MACRO,
+                    )
+                    .replace(
+                        "</Types>",
+                        '<Default Extension="bin" '
+                        'ContentType="application/vnd.ms-office.vbaProject"/></Types>',
+                    )
+                    .encode()
+                )
+            dst.writestr(name, data)
+        dst.writestr("xl/vbaProject.bin", b"VBA-PROJECT")
+    return xltm
+
+
+def test_xltm_routes_to_the_xlsx_adapter(registry: FormatRegistry) -> None:
+    adapter = registry.find_adapter(Path("book.xltm"), b"")
+    assert adapter is not None and adapter.id == XlsxFormatAdapter.id
+    assert registry.detect_kind(Path("book.xltm"), b"") == SPREADSHEET
+
+
+def test_xltm_round_trip_keeps_macros_and_the_template_type(tmp_path: Path) -> None:
+    import zipfile
+
+    src = _macro_template(tmp_path)
+    model = read_workbook(src).model
+    model.sheets[0].set_cell_value(3, 3, "edited")
+    out = tmp_path / "out.xltm"
+    XlsxFormatAdapter().write(model, out, WriteOptions(extras={"source_opc": src}))
+    with zipfile.ZipFile(out) as package:
+        assert package.read("xl/vbaProject.bin") == b"VBA-PROJECT"
+        assert _content_type(package, "xl/workbook.xml") == _CT_TEMPLATE_MACRO
+
+
+def test_xltx_saved_as_xltx_keeps_the_template_type(tmp_path: Path) -> None:
+    import zipfile
+
+    src = tmp_path / "book.xltx"
+    write_workbook(_workbook(), src)
+    with zipfile.ZipFile(src) as package:
+        assert _content_type(package, "xl/workbook.xml") == _CT_TEMPLATE
+    model = read_workbook(src).model
+    model.sheets[0].set_cell_value(3, 3, "edited")
+    stream = io.BytesIO()
+    XlsxFormatAdapter().write(model, stream, WriteOptions(extras={"source_opc": src}))
+    with zipfile.ZipFile(io.BytesIO(stream.getvalue())) as package:
+        assert _content_type(package, "xl/workbook.xml") == _CT_TEMPLATE

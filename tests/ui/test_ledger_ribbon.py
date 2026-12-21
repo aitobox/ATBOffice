@@ -156,3 +156,144 @@ def test_ledger_font_step_valign_wrap_and_number_format_undoable(
         win.retranslate_ui()
     finally:
         win.close()
+
+
+def test_ribbon_group_names_follow_excel_in_english(qapp: QApplication) -> None:
+    """#741: Excel's groups are "Cells", "Styles" and "Editing"; tabs "Review"."""
+    from atboffice.core.i18n import get_i18n_manager, safe_tr
+    from atboffice.ui.shell.ledger_ribbon import build_ledger_ribbon_spec
+
+    manager = get_i18n_manager()
+    previous = manager.current_locale
+    try:
+        manager.set_locale("en")
+        win = LedgerWindow()
+        try:
+            spec = build_ledger_ribbon_spec(win)
+            home = next(t for t in spec.tabs if t.tab_id == "home")
+            names = {g.label: g.display_label() for g in home.groups}
+            assert names["单元格"] == "Cells"
+            assert names["样式"] == "Styles"
+            assert names["编辑"] == "Editing"
+        finally:
+            win.close()
+        assert safe_tr("审阅") == "Review"
+        assert safe_tr("格式") == "Format"
+        assert safe_tr("条件格式") == "Conditional Formatting"
+        assert safe_tr("单元格") == "Cell"  # a lone cell label elsewhere is unchanged
+        manager.set_locale("de")
+        assert safe_tr("审阅") == "Überarbeiten"
+    finally:
+        manager.set_locale(previous)
+
+
+def test_ribbon_font_combo_follows_the_cell_font(qapp: QApplication) -> None:
+    """#741: the Ribbon font and size combos show the active cell's font, not item 0."""
+    from atboffice.modules.spreadsheet.models.sheet_model import CellData
+
+    win = LedgerWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        model = win.spreadsheet_view.model
+        model.set_cell(0, 0, CellData(value="x", font_family="Calibri", font_size=11))
+        win.spreadsheet_view.selection.set_active_cell(0, 0)
+        win._sync_formatting_toolbar_states()
+        source = win.toolbars["formatting"].findChild(QComboBox, "Ledger_FontCombo")
+        mirrors = getattr(source, "_ribbon_mirrors", [])
+        assert mirrors, "no Ribbon font combo mirrors the toolbar one"
+        assert all(m.currentText() == "Calibri" for m in mirrors)
+    finally:
+        win.close()
+
+
+def test_excel_p0_ribbon_controls_are_wired(qapp: QApplication) -> None:
+    """#742: Excel 2010 Ribbon controls Ledger lacked are on the Ribbon with handlers."""
+    win = LedgerWindow()
+    try:
+        win.set_theme("blue", style="ribbon")
+        cmds = _collect_spec_cmds(win.ribbon_bar.spec)
+        wired = {
+            "orientationMenu",
+            "cellStylesMenu",
+            "insertTable",
+            "printTitles",
+            "recentFunctions",
+            "arrangeAll",
+            "viewSideBySide",
+            "synchronousScrolling",
+            "resetWindowPosition",
+            "switchWindows",
+        }
+        assert wired <= cmds, sorted(wired - cmds)
+        for aid in wired:
+            assert win.action_registry.get_action(aid) is not None, aid
+
+        model = win.spreadsheet_view.model
+        win.spreadsheet_view.selection.set_active_cell(0, 0)
+        win.action_registry.get_action("orientRotateUp").trigger()
+        assert model.get_cell(0, 0).text_rotation == 90
+        win.action_registry.get_action("orientVertical").trigger()
+        assert model.get_cell(0, 0).text_rotation == 255
+        win.action_registry.get_action("cellStyleBad").trigger()
+        cell = model.get_cell(0, 0)
+        assert (cell.bg_color, cell.fg_color) == ("#FFC7CE", "#9C0006")
+    finally:
+        win.close()
+
+
+def test_recently_used_functions_put_the_last_one_first() -> None:
+    from atboffice.ui.shell import ledger_ribbon_commands as rc
+
+    before = rc.recent_functions()
+    try:
+        rc.note_function_used("vlookup")
+        assert rc.recent_functions()[0] == "VLOOKUP"
+        assert len(rc.recent_functions()) <= 10
+    finally:
+        rc._recent_functions[:] = before
+
+
+def test_side_by_side_tiles_two_windows_and_syncs_scrolling(qapp: QApplication) -> None:
+    from atboffice.core.window_manager import WindowManager
+
+    first, second = LedgerWindow(), LedgerWindow()
+    try:
+        for w in (first, second):
+            WindowManager.get_instance().register_window(w)
+            w.show()
+        first.action_registry.get_action("viewSideBySide").trigger()
+        assert first.side_by_side.partner is second
+        assert first.geometry().top() != second.geometry().top()  # stacked
+        bar_a = first.spreadsheet_view.grid.verticalScrollBar()
+        bar_b = second.spreadsheet_view.grid.verticalScrollBar()
+        bar_a.setMaximum(1000)
+        bar_b.setMaximum(1000)
+        bar_a.setValue(250)
+        assert bar_b.value() == 250
+        first.action_registry.get_action("viewSideBySide").trigger()
+        assert first.side_by_side.partner is None
+        bar_a.setValue(10)
+        assert bar_b.value() == 250
+    finally:
+        for w in (first, second):
+            w.close()
+
+
+def test_ribbon_tabs_are_tab_items_for_ui_automation(qapp: QApplication) -> None:
+    # Office exposes Ribbon tabs as TabItem; Ledger's showed as CheckBox (#750).
+    from PySide6.QtGui import QAccessible
+
+    win = LedgerWindow()
+    win.set_theme("blue", style="ribbon")
+    ribbon = win.ribbon_bar
+    ids = set()
+    for tab_id, btn in ribbon._tab_buttons.items():
+        acc = QAccessible.queryAccessibleInterface(btn)
+        assert acc is not None
+        assert acc.role() == QAccessible.Role.PageTab
+        assert acc.text(QAccessible.Text.Name)
+        ids.add(acc.text(QAccessible.Text.Identifier))
+        assert bool(acc.state().selected) == (tab_id == ribbon._current_tab_id)
+        assert not acc.state().checkable
+    assert len(ids) == len(ribbon._tab_buttons)
+    win.close()

@@ -350,3 +350,104 @@ def test_roundtrip_keeps_table_parts(path: Path, dirty: bool) -> None:
     wb2 = read_xlsx(io.BytesIO(out))
     names = [t.style_info.name for s in wb2.sheets for t in s.tables]
     assert names == [t.style_info.name for s in wb.sheets for t in s.tables]
+
+
+# ------------------------------------------------------------------ issue #749
+_TABLE_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+
+def _table_part(auto_filter: str) -> bytes:
+    return (
+        f'<table xmlns="{_TABLE_NS}" id="1" name="T" displayName="T" ref="A1:C4" '
+        f'totalsRowShown="0">{auto_filter}<tableColumns count="3">'
+        '<tableColumn id="1" name="A"/><tableColumn id="2" name="B"/>'
+        '<tableColumn id="3" name="C"/></tableColumns>'
+        '<tableStyleInfo name="TableStyleMedium9" showRowStripes="1"/></table>'
+    ).encode()
+
+
+def test_read_hidden_buttons_and_filtered_columns() -> None:
+    table = parse_table_part(
+        _table_part(
+            '<autoFilter ref="A1:C4"><filterColumn colId="0" hiddenButton="1"/>'
+            '<filterColumn colId="2"><filters><filter val="x"/></filters></filterColumn>'
+            "</autoFilter>"
+        ),
+        "xl/tables/table1.xml",
+        1,
+    )
+    assert table is not None
+    assert table.hidden_buttons == {0}
+    assert table.filtered_columns == {2}
+
+
+def _table_sheet(auto_filter: str) -> SheetDataModel:
+    table = parse_table_part(_table_part(auto_filter), "xl/tables/table1.xml", 1)
+    assert table is not None
+    sh = SheetDataModel("S")
+    for c, name in enumerate("ABC"):
+        sh.set_cell_value(0, c, f"Col {name}")
+    sh.tables.append(table)
+    return sh
+
+
+def test_render_hidden_buttons_and_funnel(qtbot, monkeypatch) -> None:
+    from atboffice.modules.spreadsheet.views import grid_paint
+
+    funnels: list[tuple[int, int]] = []
+    real = grid_paint.paint_filter_funnel
+
+    def record(painter, bx, by, size):  # type: ignore[no-untyped-def]
+        funnels.append((bx, by))
+        real(painter, bx, by, size)
+
+    monkeypatch.setattr(grid_paint, "paint_filter_funnel", record)
+    sh = _table_sheet(
+        '<autoFilter ref="A1:C4"><filterColumn colId="0" hiddenButton="1"/>'
+        '<filterColumn colId="2"><filters><filter val="x"/></filters></filterColumn>'
+        "</autoFilter>"
+    )
+    vp, img = _grab(sh, qtbot)
+    assert not _filter_button_drawn(img, vp.cell_rect(0, 0))  # hiddenButton="1"
+    assert _filter_button_drawn(img, vp.cell_rect(0, 1))
+    c_rect = vp.cell_rect(0, 2)
+    assert funnels and all(c_rect.left() < bx < c_rect.right() for bx, _by in funnels)
+    # The hidden button can't be clicked either
+    hit = vp.hit_test(vp.cell_rect(0, 0).right() - 6, vp.cell_rect(0, 0).bottom() - 6)
+    assert hit.zone.name != "FILTER_BUTTON"
+
+
+def test_total_row_cell_offers_the_total_functions(qtbot) -> None:
+    from atboffice.core.i18n import safe_tr
+
+    sh = SheetDataModel("S")
+    for r, (a, b) in enumerate([("Desc", "Corn"), ("Price", 1), ("Unit", 2), ("Total", None)]):
+        sh.set_cell_value(r, 0, a)
+        if b is not None:
+            sh.set_cell_value(r, 1, b)
+    table = _table(totals=1)
+    table.r2, table.c2 = 3, 1
+    sh.tables.append(table)
+    vp, _img = _grab(sh, qtbot)
+    vp.selection.select_cell(3, 1)
+    vp.grab()
+    assert vp.totals_row_table(3, 1) is table
+    assert vp._dv_dropdown_rect is not None
+
+    menu = vp._totals_menu(table, 3, 1)
+    next(a for a in menu.actions() if a.text() == safe_tr("求和")).trigger()
+    cell = sh.get_cell(3, 1)
+    assert cell is not None and cell.formula == "SUBTOTAL(109,B2:B3)"
+    from atboffice.modules.spreadsheet.calc.dag import DependencyGraph
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+
+    DependencyGraph().recalculate(WorkbookModel(sheets=[sh]))
+    assert sh.get_cell(3, 1).value == 3
+
+
+def test_relational_pivot_shows_only_the_row_labels_button(qtbot) -> None:
+    sh = read_xlsx(CORPUS / "openxml-sdk__RelationalPivotA4.xlsx")[0]
+    vp, img = _grab(sh, qtbot, w=1400)
+    assert _filter_button_drawn(img, vp.cell_rect(1, 0))  # "Row Labels"
+    for c in range(1, 6):  # B2:F2 hold no caption, so Excel shows no button there
+        assert not _filter_button_drawn(img, vp.cell_rect(1, c))

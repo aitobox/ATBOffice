@@ -48,6 +48,13 @@ class SheetPrintSetup:
     center_v: bool = False
     header: str = ""  # Excel codes: "&L…&C…&R…" with &P &N &D &T &F &A
     footer: str = ""
+    # <headerFooter differentFirst / differentOddEven>: own texts for page 1 / even pages
+    different_first: bool = False
+    different_odd_even: bool = False
+    first_header: str = ""
+    first_footer: str = ""
+    even_header: str = ""
+    even_footer: str = ""
     print_area: Range | None = None
     title_rows: tuple[int, int] | None = None
     title_cols: tuple[int, int] | None = None
@@ -60,6 +67,24 @@ class SheetPrintSetup:
         """Paper (width, height) in points with orientation applied."""
         w, h = PAPER_SIZES.get(self.paper, PAPER_SIZES["A4"])
         return (h, w) if self.orientation == "landscape" else (w, h)
+
+    def header_footer_for(self, ordinal: int) -> tuple[str, str]:
+        """(header, footer) codes of the ``ordinal``-th printed page (1-based)."""
+        if self.different_first and ordinal == 1:
+            return self.first_header, self.first_footer
+        if self.different_odd_even and ordinal % 2 == 0:
+            return self.even_header, self.even_footer
+        return self.header, self.footer
+
+    def has_header_footer(self) -> bool:
+        return any(
+            (
+                self.header,
+                self.footer,
+                self.different_first and (self.first_header or self.first_footer),
+                self.different_odd_even and (self.even_header or self.even_footer),
+            )
+        )
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

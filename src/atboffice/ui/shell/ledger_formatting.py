@@ -16,6 +16,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
 )
+from atboffice.ui.components.ribbon_bar import refresh_mirrored_combos
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 from atboffice.ui.shell.ledger_common import (
     _cell_edit,
@@ -184,12 +185,14 @@ class LedgerFormattingMixin:
                 font_combo.blockSignals(True)
                 font_combo.setCurrentText(cell.font_family or "")
                 font_combo.blockSignals(False)
+                refresh_mirrored_combos(font_combo)
 
             size_combo = fmt_tb.findChild(QComboBox, "Ledger_SizeCombo")
             if size_combo:
                 size_combo.blockSignals(True)
                 size_combo.setCurrentText(font_size_text(cell.font_size))
                 size_combo.blockSignals(False)
+                refresh_mirrored_combos(size_combo)
 
         act_total = self.action_registry.get_action("totalRow")
         if act_total:
@@ -580,6 +583,31 @@ class LedgerFormattingMixin:
         model = self.spreadsheet_view.model
         fg = None if color == "auto" else color
         model.format_range(r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "fg_color", fg))
+        self.spreadsheet_view.grid.viewport().update()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def _apply_text_rotation(self, rotation: int) -> None:
+        """Home > Alignment > Orientation: Excel's ``textRotation`` (0-180, 255 vertical)."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+        model.format_range(
+            r1, c1, r2, c2, lambda cell, _r, _c: setattr(cell, "text_rotation", rotation)
+        )
+        self.spreadsheet_view.grid.viewport().update()
+        self.set_modified(True)
+
+    @_cell_edit("format", scope="selection")
+    def _apply_cell_style(self, changes: dict[str, Any]) -> None:
+        """Home > Styles > Cell Styles: set the style's font and fill on the selection."""
+        r1, c1, r2, c2 = self._get_selected_cell_range()
+        model = self.spreadsheet_view.model
+
+        def apply(cell: Any, _r: int, _c: int) -> None:
+            for name, value in changes.items():
+                setattr(cell, name, value)
+
+        model.format_range(r1, c1, r2, c2, apply)
         self.spreadsheet_view.grid.viewport().update()
         self.set_modified(True)
 

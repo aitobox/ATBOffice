@@ -703,6 +703,10 @@ class GridViewport(
         fz_w = self.geometry_mapper.col_pos(fz_c) if fz_c > 0 else 0
         target_y = max(0, self.geometry_mapper.row_pos(r) - fz_h) if r >= fz_r else 0
         target_x = max(0, self.geometry_mapper.col_pos(c) - fz_w) if c >= fz_c else 0
+        # Page Layout view: a first row or column keeps the page's margin in view.
+        inset_x, inset_y = self.page_layout_inset()
+        target_y = -inset_y if r == 0 else target_y
+        target_x = -inset_x if c == 0 else target_x
         view_w, view_h = self._view_size()
         vw = max(1, view_w - self.row_header_width)
         vh = max(1, view_h - self.col_header_height)
@@ -935,20 +939,22 @@ class GridViewport(
                     return HitResult(HitZone.BORDER, row=hit_r, col=hit_c)
 
         # 4.5 AutoFilter Button area (sheet AutoFilter and table header rows)
-        bands = []
+        bands: list[tuple[int, int, int, set[int]]] = []
         af = getattr(self.model, "auto_filter", None)
         if af is not None and hasattr(af, "r1") and hasattr(af, "c1") and hasattr(af, "c2"):
-            bands.append((af.r1, af.c1, af.c2))
+            bands.append((af.r1, af.c1, af.c2, set()))
         for tbl in getattr(self.model, "tables", None) or ():
             if tbl.has_auto_filter and tbl.has_header:
-                bands.append((tbl.r1, tbl.c1, tbl.c2))
-        for r1, band_c1, band_c2 in bands:
+                bands.append((tbl.r1, tbl.c1, tbl.c2, tbl.hidden_buttons))
+        for r1, band_c1, band_c2, hidden in bands:
             r_af_top = self.cell_rect(r1, band_c1)
             row_y = r_af_top.top()
             row_h = self.geometry_mapper.row_size(r1)
             btn_size = min(16, max(12, row_h - 2))
             if row_y <= y <= row_y + row_h:
                 for c in range(band_c1, band_c2 + 1):
+                    if c - band_c1 in hidden:
+                        continue
                     c_cell_rect = self.cell_rect(r1, c)
                     col_x = c_cell_rect.left()
                     col_w = c_cell_rect.width()

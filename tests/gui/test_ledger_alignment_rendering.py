@@ -191,3 +191,53 @@ def test_narrow_column_renders_hashes(qtbot):
         assert res.text.startswith("#")
         assert set(res.text) == {"#"}
         assert len(res.text) >= 1
+
+
+def _render(viewport):
+    from PySide6.QtGui import QImage, QPainter
+
+    img = QImage(viewport.viewport().size(), QImage.Format.Format_ARGB32)
+    img.fill(0xFFFFFFFF)
+    painter = QPainter(img)
+    viewport._render_paint_event(painter, None)
+    painter.end()
+    return img
+
+
+def _dark_columns(img, rect) -> list[int]:
+    return [
+        x
+        for x in range(rect.left(), rect.right())
+        if _region_has_dark_pixel(img, x, rect.top() + 2, x + 1, rect.bottom() - 1)
+    ]
+
+
+def test_fill_alignment_repeats_the_text_across_the_cell(qtbot):
+    """#743: horizontal="fill" repeats "foo" to the right edge of A1, as Excel does."""
+    sheet = SheetDataModel()
+    sheet.geometry.set_col_width(0, 300)
+    sheet.set_cell(1, 0, CellData(value="foo", align_h="fill"))
+    viewport = GridViewport(model=sheet)
+    viewport.resize(600, 200)
+    qtbot.addWidget(viewport)
+    # row 2, away from the active-cell frame drawn around A1
+    rect = viewport.cell_rect(1, 0).adjusted(0, 0, -3, 0)
+    ink = _dark_columns(_render(viewport), rect)
+    assert ink and max(ink) > rect.left() + rect.width() * 0.8
+    assert not _dark_columns(_render(viewport), viewport.cell_rect(1, 1))  # no spill
+
+
+def test_distributed_alignment_spreads_words_across_the_cell(qtbot):
+    """#743: horizontal="distributed" puts the first word at the left, the last at the right."""
+    sheet = SheetDataModel()
+    sheet.geometry.set_col_width(0, 500)
+    sheet.set_cell(1, 0, CellData(value="unlocked distributed cell", align_h="distributed"))
+    viewport = GridViewport(model=sheet)
+    viewport.resize(700, 200)
+    qtbot.addWidget(viewport)
+    rect = viewport.cell_rect(1, 0).adjusted(0, 0, -3, 0)
+    ink = _dark_columns(_render(viewport), rect)
+    assert min(ink) < rect.left() + 20
+    assert max(ink) > rect.right() - 20
+    middle = rect.left() + rect.width() // 2
+    assert any(abs(x - middle) < 60 for x in ink)  # "distributed" sits mid-cell

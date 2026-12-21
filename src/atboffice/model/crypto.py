@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 #: Extensions Excel itself unlocks with its built-in default password. Word and
 #: PowerPoint packages are never auto-unlocked with it.
 EXCEL_DEFAULT_PASSWORD_EXTENSIONS: frozenset[str] = frozenset(
-    {".xlsx", ".xlsm", ".xltx", ".xls", ".xlt"}
+    {".xlsx", ".xlsm", ".xltx", ".xltm", ".xls", ".xlt"}
 )
 
 #: Asked for the password of a file; returns None when the person cancels.
