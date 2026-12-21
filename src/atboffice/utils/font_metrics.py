@@ -319,6 +319,15 @@ FONT_METRICS_CALIBRATION: dict[str, FontMetricData] = {
         space_em=0.5000,
         is_cjk=True,
     ),
+    # 华文行楷 (STXingkai, Office CJK pack): its tall ascent/descent make Word give a
+    # 10.5pt (五号) line two 15.6pt grid pitches; calibrated on Word 2010 output (#759).
+    "stxingkai": FontMetricData(
+        ascent_ratio=1.1000,
+        descent_ratio=0.4500,
+        line_factor=1.5500,
+        space_em=0.5000,
+        is_cjk=True,
+    ),
     "nsimsun": FontMetricData(
         ascent_ratio=0.8800,
         descent_ratio=0.1400,
@@ -486,6 +495,7 @@ FONT_METRICS_CALIBRATION: dict[str, FontMetricData] = {
 FONT_ALIASES: dict[str, str] = {
     "宋体": "simsun",
     "新宋体": "nsimsun",
+    "华文行楷": "stxingkai",
     "黑体": "simhei",
     "楷体": "kaiti",
     "仿宋": "fangsong",

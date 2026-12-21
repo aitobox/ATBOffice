@@ -11,7 +11,7 @@
 | 5 | fix(quire/io): invalid UTF-8 ZIP names, deep nested tables | #756 | — | done: a non-UTF-8 ZIP entry name is a typed corrupt-package ValueError (it escaped as UnicodeDecodeError); story parts with tables nested deeper than 32 levels are unwrapped before parsing (libxml2 stops at 2048 elements even with XML_PARSE_HUGE), so deep-table-cell.docx opens with all 5000 paragraphs |
 | 6 | fix(quire/ui): English labels, Ribbon font combo default | #757 | — | done: tabs and Classic menus already read Review/Format/Paragraph on main; the Home groups now read Styles and Editing in English (en_label, so the other uses of 样式/编辑 keep Style/Edit). The Ribbon font and size combos follow the document: the window updated the toolbar combos with signals blocked, so the mirrors kept Tahoma/14; tdf123389 now shows Calibri 11 |
 | 7 | fix(quire/revisions): tracked-change styling, list numbers, bars, balloons | #758 | — | done |
-| 8 | fix(quire/layout): 1.5x line spacing, CJK/ASCII spacing | #759 | — | todo |
+| 8 | fix(quire/layout): 1.5x line spacing, CJK/ASCII spacing | #759 | — | done |
 | 9 | fix(quire/math): centered display OMML, n-ary/subscript overlap | #760 | — | todo |
 | 10 | fix(quire/comments): comment-range shading, textbox clamp | #761 | — | todo |
 | 11 | fix(quire/tables): borderless header table, divider, hyphen breaks, bullets, bookmark underline | #762 | — | todo |

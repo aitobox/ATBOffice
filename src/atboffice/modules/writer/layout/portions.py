@@ -196,6 +196,49 @@ def _is_ideograph_em(code: int) -> bool:
     )
 
 
+# Word puts about a quarter em between ideographs and adjacent Latin text or digits.
+AUTOSPACE_EM = 0.25
+
+
+def _autospace_kind(ch: str) -> str:
+    """Classify ``ch`` for East Asian autospacing: "cjk", "latin", "digit" or ""."""
+    code = ord(ch)
+    if _is_ideograph_em(code):
+        return "cjk"
+    if code < 0x2E80:
+        if ch.isdigit():
+            return "digit" if ch.isascii() else ""
+        if ch.isalpha():
+            return "latin"
+    return ""
+
+
+def _apply_east_asian_autospace(portions: list[Portion], *, latin: bool, digits: bool) -> None:
+    """Widen portions where an ideograph meets Latin text (autoSpaceDE) or a digit (autoSpaceDN).
+
+    Word turns both on by default; the gap sits at the end of the left portion so the
+    glyphs keep their positions and line breaking sees the wider text (#759).
+    """
+    if not (latin or digits):
+        return
+    prev: Portion | None = None
+    for pt in portions:
+        if pt.type is not PortionType.TEXT or not pt.text:
+            prev = None
+            continue
+        if prev is not None:
+            left = _autospace_kind(prev.text[-1])
+            right = _autospace_kind(pt.text[0])
+            pair = {left, right}
+            other = (pair - {"cjk"}).pop() if "cjk" in pair and len(pair) == 2 else ""
+            if (other == "latin" and latin) or (other == "digit" and digits):
+                cjk_size = prev.font_size if left == "cjk" else pt.font_size
+                gap = round(cjk_size * AUTOSPACE_EM, 4)
+                prev.autospace += gap
+                prev.width += gap
+        prev = pt
+
+
 def _is_cjk_portion(pt: Portion) -> bool:
     """Return True if ``pt`` is a TEXT portion starting with a CJK character."""
     return pt.type is PortionType.TEXT and bool(pt.text) and is_cjk_char(pt.text[0])
@@ -767,6 +810,8 @@ class Portion:
     shading: str | None = None
     # Character border (w:rPr/w:bdr): (line style, width pt, #RRGGBB or "auto").
     border: tuple[str, float, str] | None = None
+    # Gap added after the portion by w:autoSpaceDE / w:autoSpaceDN (already in ``width``).
+    autospace: float = 0.0
     # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
     h_scale: float = 1.0
     # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
@@ -1970,6 +2015,12 @@ def decompose_paragraph_to_portions(
             end = rev_spans[span_i + 1][0] if span_i + 1 < len(rev_spans) else len(portions)
             for pt in portions[start:end]:
                 pt.revised = True
+
+    _apply_east_asian_autospace(
+        portions,
+        latin=getattr(p_pr, "auto_space_de", None) is not False,
+        digits=getattr(p_pr, "auto_space_dn", None) is not False,
+    )
 
     # Empty paragraph or paragraph with no text: provide a Mark portion
     if not portions:

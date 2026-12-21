@@ -317,6 +317,17 @@ def _clone_r_props(r: RunProperties) -> RunProperties:
     return res
 
 
+# Tri-state East Asian typography switches (None = inherit), cascaded like snapToGrid.
+_ASIAN_TYPOGRAPHY_FIELDS = (
+    "kinsoku",
+    "word_wrap",
+    "overflow_punct",
+    "top_line_punct",
+    "auto_space_de",
+    "auto_space_dn",
+)
+
+
 def _merge_p_props_into(
     res: ParagraphProperties, over: ParagraphProperties | None
 ) -> ParagraphProperties:
@@ -335,6 +346,10 @@ def _merge_p_props_into(
         res.contextual = over.contextual
     if over.snap_to_grid is not None:
         res.snap_to_grid = over.snap_to_grid
+    for name in _ASIAN_TYPOGRAPHY_FIELDS:
+        value = getattr(over, name)
+        if value is not None:
+            setattr(res, name, value)
     if over.borders:
         # Each w:pBdr side inherits on its own.
         res.borders = {**res.borders, **over.borders}
@@ -643,6 +658,7 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or over.bidi is not None
         or over.contextual is not None
         or over.snap_to_grid is not None
+        or any(getattr(over, name) is not None for name in _ASIAN_TYPOGRAPHY_FIELDS)
         or over.borders
         or over.shd is not None
         or over.keep_next

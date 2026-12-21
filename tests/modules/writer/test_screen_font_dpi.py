@@ -115,3 +115,58 @@ def test_underline_offset_scales_with_pt_to_px(qtbot) -> None:
     font, fm = cv._get_font_and_metrics("Arial", 10.0)
     cv._draw_underline_decoration(_Spy(), po, font, QColor(0, 0, 0), 0.0, 50.0, 100.0, fm=fm)
     assert lines == [pytest.approx(100.0 + cv.pt_to_px(1.2))]
+
+
+# --- #759: 华文行楷 grid lines and East Asian autospacing ------------------------------
+
+
+def _grid_doc(text: str, font: str, size: float, **p_kwargs) -> Document:
+    from atboffice.modules.writer.models.properties import DocGridProperties, ParagraphProperties
+
+    doc = Document()
+    doc.sect.doc_grid = DocGridProperties(type="lines", line_pitch=15.6)
+    run = TextItem(text, RunProperties(font=font, font_ea=font, sz=size))
+    doc.main.blocks = [Paragraph(runs=[run], p_pr=ParagraphProperties(**p_kwargs))]
+    reindex(doc)
+    return doc
+
+
+def _first_line(doc: Document):
+    from atboffice.modules.writer.layout.pagination import paginate_document
+
+    page = paginate_document(doc).pages[0]
+    for region in page.regions:
+        for col in region.columns:
+            for frag in col.fragments:
+                if getattr(frag, "lines", None):
+                    return frag.lines[0]
+    raise AssertionError("no laid-out line")
+
+
+def test_stxingkai_five_size_takes_two_grid_pitches(qapp) -> None:
+    """Word gives a 10.5pt 华文行楷 line two 15.6pt grid pitches (销售.docx, #759)."""
+    line = _first_line(_grid_doc("什么是销售", "华文行楷", 10.5))
+    assert line.height == pytest.approx(31.2)
+    simsun = _first_line(_grid_doc("什么是销售", "宋体", 10.5))
+    assert simsun.height == pytest.approx(15.6)
+
+
+def _portions(text: str, **p_kwargs):
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+
+    doc = _grid_doc(text, "宋体", 12.0, **p_kwargs)
+    return decompose_paragraph_to_portions(doc.main.blocks[0], doc)
+
+
+def test_autospace_between_ideographs_and_digits_or_latin(qapp) -> None:
+    """autoSpaceDN/DE (on by default) put a quarter em around digits and Latin (楼盘简介, #759)."""
+    pts = {pt.text: pt for pt in _portions("的25万FASHION所")}
+    assert pts["的"].autospace == pytest.approx(3.0)
+    assert pts["25"].autospace == pytest.approx(3.0)
+    assert pts["万"].autospace == pytest.approx(3.0)
+    assert pts["FASHION"].autospace == pytest.approx(3.0)
+    assert pts["所"].autospace == 0.0
+    plain = {pt.text: pt for pt in _portions("的25万", auto_space_dn=False)}
+    assert all(pt.autospace == 0.0 for pt in plain.values())
+    latin_off = {pt.text: pt for pt in _portions("的FASHION所", auto_space_de=False)}
+    assert all(pt.autospace == 0.0 for pt in latin_off.values())
