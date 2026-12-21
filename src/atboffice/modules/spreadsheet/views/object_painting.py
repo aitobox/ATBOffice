@@ -210,6 +210,151 @@ _CONTROL_TEXT = QColor(0, 0, 0)
 _CONTROL_BOX = 13  # px, the check box / option button glyph
 
 
+def _raised(painter: QPainter, r: QRect, sunken: bool = False) -> None:
+    """A Windows 3D control frame on a face-coloured fill."""
+    painter.fillRect(r, _CONTROL_FACE)
+    top_left, bottom_right = (
+        (_CONTROL_DARK, _CONTROL_LIGHT) if sunken else (_CONTROL_LIGHT, _CONTROL_DARK)
+    )
+    painter.setPen(QPen(top_left, 1))
+    painter.drawLine(r.topLeft(), r.topRight())
+    painter.drawLine(r.topLeft(), r.bottomLeft())
+    painter.setPen(QPen(bottom_right, 1))
+    painter.drawLine(r.bottomLeft(), r.bottomRight())
+    painter.drawLine(r.topRight(), r.bottomRight())
+    painter.setPen(QPen(_CONTROL_SHADOW, 1))
+    inner = r.adjusted(1, 1, -1, -1)
+    if sunken:
+        painter.drawLine(inner.topLeft(), inner.topRight())
+        painter.drawLine(inner.topLeft(), inner.bottomLeft())
+    else:
+        painter.drawLine(inner.bottomLeft(), inner.bottomRight())
+        painter.drawLine(inner.topRight(), inner.bottomRight())
+
+
+def _field(painter: QPainter, r: QRect) -> None:
+    """A white edit field with a sunken border (list box, text box, combo box)."""
+    painter.fillRect(r, _CONTROL_LIGHT)
+    painter.setPen(QPen(_CONTROL_SHADOW, 1))
+    painter.drawLine(r.topLeft(), r.topRight())
+    painter.drawLine(r.topLeft(), r.bottomLeft())
+    painter.setPen(QPen(_CONTROL_LIGHT, 1))
+    painter.drawLine(r.bottomLeft(), r.bottomRight())
+    painter.drawLine(r.topRight(), r.bottomRight())
+    painter.setPen(QPen(_CONTROL_DARK, 1))
+    inner = r.adjusted(1, 1, -1, -1)
+    painter.drawLine(inner.topLeft(), inner.topRight())
+    painter.drawLine(inner.topLeft(), inner.bottomLeft())
+
+
+def _arrow(painter: QPainter, r: QRect, direction: str) -> None:
+    """A small filled arrow glyph centred in ``r`` (``up``/``down``/``left``/``right``)."""
+    cx, cy = r.center().x() + 0.5, r.center().y() + 0.5
+    size = max(2.0, min(r.width(), r.height()) / 5)
+    path = QPainterPath()
+    if direction == "down":
+        path.moveTo(cx - size, cy - size / 2)
+        path.lineTo(cx + size, cy - size / 2)
+        path.lineTo(cx, cy + size / 2)
+    elif direction == "up":
+        path.moveTo(cx - size, cy + size / 2)
+        path.lineTo(cx + size, cy + size / 2)
+        path.lineTo(cx, cy - size / 2)
+    elif direction == "left":
+        path.moveTo(cx + size / 2, cy - size)
+        path.lineTo(cx + size / 2, cy + size)
+        path.lineTo(cx - size / 2, cy)
+    else:
+        path.moveTo(cx - size / 2, cy - size)
+        path.lineTo(cx - size / 2, cy + size)
+        path.lineTo(cx + size / 2, cy)
+    path.closeSubpath()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(_CONTROL_TEXT))
+    painter.drawPath(path)
+
+
+_ACTIVEX_EXTRA_KINDS = frozenset(
+    {
+        "formListBox",
+        "formTextBox",
+        "formComboBox",
+        "formScrollBar",
+        "formSpin",
+        "formSlider",
+        "formImage",
+        "formToggle",
+    }
+)
+
+
+def _paint_activex_extra(painter: QPainter, kind: str, rect: QRect, obj: FloatingObject) -> bool:
+    """ActiveX controls with no Form Control twin. False when ``kind`` is not one."""
+    if kind not in _ACTIVEX_EXTRA_KINDS:
+        return False
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    if kind in ("formListBox", "formTextBox"):
+        _field(painter, rect)
+        return True
+    if kind == "formComboBox":
+        # The text field fills the frame; the drop button runs down its right edge.
+        _field(painter, rect)
+        btn_w = min(17, rect.width() // 2)
+        btn = QRect(rect.right() - btn_w - 1, rect.top() + 2, btn_w, rect.height() - 4)
+        _raised(painter, btn)
+        _arrow(painter, btn, "down")
+        return True
+    if kind in ("formScrollBar", "formSpin"):
+        vertical = rect.height() >= rect.width()
+        if kind == "formScrollBar":
+            painter.fillRect(rect, QColor(230, 230, 230))
+        if vertical:
+            side = min(17, rect.width()) if kind == "formScrollBar" else rect.height() // 2
+            first = QRect(rect.left(), rect.top(), rect.width(), min(side, rect.height() // 2))
+            second = QRect(
+                rect.left(), rect.bottom() - first.height() + 1, rect.width(), first.height()
+            )
+            dirs = ("up", "down")
+        else:
+            side = min(17, rect.height()) if kind == "formScrollBar" else rect.width() // 2
+            first = QRect(rect.left(), rect.top(), min(side, rect.width() // 2), rect.height())
+            second = QRect(
+                rect.right() - first.width() + 1, rect.top(), first.width(), rect.height()
+            )
+            dirs = ("left", "right")
+        for btn, direction in zip((first, second), dirs, strict=True):
+            _raised(painter, btn)
+            _arrow(painter, btn, direction)
+        return True
+    if kind == "formSlider":
+        cy = rect.top() + rect.height() // 3
+        left, right = rect.left() + 6, rect.right() - 6
+        _field(painter, QRect(left, cy - 2, max(4, right - left), 4))
+        painter.setPen(QPen(_CONTROL_TEXT, 1))
+        ticks = 10
+        for i in range(ticks + 1):
+            x = left + round((right - left) * i / ticks)
+            painter.drawLine(x, rect.bottom() - 5, x, rect.bottom() - 2)
+        thumb = QRect(left - 5, cy - 8, 10, 16)
+        _raised(painter, thumb)
+        return True
+    if kind == "formImage":
+        painter.fillRect(rect, _CONTROL_FACE)
+        painter.setPen(QPen(_CONTROL_SHADOW, 1))
+        painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        return True
+    if kind == "formToggle":
+        _raised(painter, rect, sunken=bool(obj.checked))
+        painter.setPen(QPen(_CONTROL_TEXT))
+        painter.drawText(
+            rect.adjusted(3, 3, -3, -3),
+            int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
+            obj.text,
+        )
+        return True
+    return False
+
+
 def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     """A worksheet form control (#637): push button, check box, option button,
     label or group box, drawn as Excel draws them."""
@@ -222,6 +367,8 @@ def paint_form_control(painter: QPainter, obj: FloatingObject, rect: QRect) -> N
         font.setPixelSize(max(8, round(obj.font_size * 4 / 3)))
         painter.setFont(font)
         kind = obj.kind
+        if _paint_activex_extra(painter, kind, rect, obj):
+            return
         if kind == "formButton":
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             painter.fillRect(rect, _CONTROL_FACE)
