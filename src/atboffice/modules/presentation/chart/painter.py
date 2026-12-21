@@ -33,6 +33,7 @@ from atboffice.modules.presentation.chart.renderers import (
     resolve_color,
     wrap_text,
 )
+from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot
 from atboffice.modules.presentation.chart.renderers.common import chart_font
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
@@ -407,7 +408,7 @@ class ChartPainter:
             # Draw category labels on left
             slot_h = plot_rect.height() / max(1, len(cats))
             for ci, cat in enumerate(cats):
-                cy = plot_rect.top() + ci * slot_h
+                cy = plot_rect.top() + bar_slot(chart, ci, len(cats)) * slot_h
                 painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
                     QRectF(area.left(), cy, left_margin - 4, slot_h),
@@ -433,7 +434,8 @@ class ChartPainter:
             # Measure left value label width
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
             left_margin = max_lbl_w + 6.0
-            bottom_margin = fm.height() + 8.0
+            group_h = fm.height() + 6.0  # one row per outer level of a multi-level axis
+            bottom_margin = fm.height() + 8.0 + group_h * len(chart.cat_groups)
 
             plot_rect = QRectF(
                 area.left() + left_margin,
@@ -487,11 +489,53 @@ class ChartPainter:
                     "" if hide_cat else cat,
                 )
 
+            if chart.cat_groups and not hide_cat:
+                cls._draw_category_groups(
+                    painter, chart, plot_rect, slot_w, fm.height() + 6.0, group_h, cat_lbl_col
+                )
+
             # Axis lines
             painter.setPen(QPen(axis_line_col, 1.0))
             painter.drawLine(plot_rect.bottomLeft(), plot_rect.bottomRight())
             painter.drawLine(plot_rect.topLeft(), plot_rect.bottomLeft())
             return plot_rect, dep
+
+    @staticmethod
+    def _draw_category_groups(
+        painter: QPainter,
+        chart: ChartData,
+        plot_rect: QRectF,
+        slot_w: float,
+        leaf_h: float,
+        group_h: float,
+        color: QColor,
+    ) -> None:
+        """Outer rows of a multi-level category axis: each group's label centred under
+        its categories, with dividers between groups as Excel draws them."""
+        n_cats = len(chart.cats)
+        divider = QColor(color)
+        divider.setAlphaF(divider.alphaF() * 0.5)
+        top = plot_rect.bottom() + 2.0
+        bottom = plot_rect.bottom() + leaf_h + group_h * len(chart.cat_groups)
+        for row, level in enumerate(chart.cat_groups):
+            y = plot_rect.bottom() + leaf_h + group_h * row
+            starts = [i for i, _label in level if 0 <= i < n_cats]
+            for k, (start, label) in enumerate(level):
+                if not 0 <= start < n_cats:
+                    continue
+                end = next((i for i in starts if i > start), n_cats)
+                x1 = plot_rect.left() + start * slot_w
+                x2 = plot_rect.left() + end * slot_w
+                painter.setPen(QPen(color))
+                painter.drawText(
+                    QRectF(x1, y, x2 - x1, group_h),
+                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter),
+                    label,
+                )
+                painter.setPen(QPen(divider, 0.75))
+                if k == 0:
+                    painter.drawLine(QPointF(x1, top), QPointF(x1, bottom))
+                painter.drawLine(QPointF(x2, top), QPointF(x2, bottom))
 
     @classmethod
     def _fit_depth(

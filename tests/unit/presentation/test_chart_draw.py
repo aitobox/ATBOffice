@@ -410,3 +410,92 @@ class TestChart3D:
                 last = len(chart.series) - 1
                 side = shade(get_series_color(chart.series[last], last), -0.25)
                 assert _count_near(img, side) > 0, (kind, deep)
+
+
+# ---------------------------------------------------------------------------
+# Bar category order and multi-level category axes (issue #747)
+# ---------------------------------------------------------------------------
+_C_NS = (
+    'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+)
+
+
+def _bar_xml(orientation: str) -> str:
+    pts = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate((3, 4, 5)))
+    cats = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate("ABC"))
+    return (
+        f'<c:chartSpace {_C_NS}><c:chart><c:plotArea><c:barChart><c:barDir val="bar"/>'
+        '<c:grouping val="clustered"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+        f'<c:cat><c:strRef><c:strCache><c:ptCount val="3"/>{cats}</c:strCache></c:strRef>'
+        "</c:cat>"
+        f'<c:val><c:numRef><c:numCache><c:ptCount val="3"/>{pts}</c:numCache></c:numRef>'
+        '</c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart>'
+        f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="{orientation}"/>'
+        '</c:scaling><c:axPos val="l"/><c:crossAx val="2"/></c:catAx>'
+        '<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+        '<c:axPos val="b"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>'
+    )
+
+
+def _drawn_label_tops(chart: ChartData, monkeypatch) -> dict[str, float]:
+    tops: dict[str, float] = {}
+    real = QPainter.drawText
+
+    def record(painter, *args):  # type: ignore[no-untyped-def]
+        if isinstance(args[0], QRectF) and isinstance(args[-1], str):
+            tops.setdefault(args[-1], args[0].top())
+        return real(painter, *args)
+
+    monkeypatch.setattr(QPainter, "drawText", record)
+    img = QImage(500, 400, QImage.Format.Format_ARGB32)
+    painter = QPainter(img)
+    try:
+        ChartPainter.paint_chart(painter, chart, QRectF(0, 0, 500, 400))
+    finally:
+        painter.end()
+    return tops
+
+
+def test_bar_chart_lists_first_category_at_the_bottom(monkeypatch) -> None:
+    from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot
+
+    chart = parse_chart_xml(_bar_xml("minMax"))
+    assert [bar_slot(chart, ci, 3) for ci in range(3)] == [2, 1, 0]
+    tops = _drawn_label_tops(chart, monkeypatch)
+    assert tops["A"] > tops["C"]  # Excel and PowerPoint: the first category at the bottom
+
+    rev = parse_chart_xml(_bar_xml("maxMin"))
+    assert rev.ax["c"]["rev"] is True
+    tops = _drawn_label_tops(rev, monkeypatch)
+    assert tops["A"] < tops["C"]
+    assert '<c:orientation val="maxMin"/>' in chart_to_xml(rev)
+
+
+def test_multi_level_category_axis_draws_outer_groups(monkeypatch) -> None:
+    months = "".join(
+        f'<c:pt idx="{i}"><c:v>{m}</c:v></c:pt>'
+        for i, m in enumerate(["Jan", "Feb", "Mar", "Jan", "Feb", "Mar"])
+    )
+    vals = "".join(f'<c:pt idx="{i}"><c:v>{i + 1}</c:v></c:pt>' for i in range(6))
+    xml = (
+        f"<c:chartSpace {_C_NS}><c:chart><c:plotArea><c:lineChart>"
+        '<c:grouping val="standard"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+        '<c:cat><c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="6"/>'
+        f'<c:lvl>{months}</c:lvl><c:lvl><c:pt idx="0"><c:v>2019</c:v></c:pt>'
+        '<c:pt idx="3"><c:v>2020</c:v></c:pt></c:lvl></c:multiLvlStrCache>'
+        "</c:multiLvlStrRef></c:cat>"
+        f'<c:val><c:numRef><c:numCache><c:ptCount val="6"/>{vals}</c:numCache></c:numRef>'
+        '</c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>'
+        '<c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>'
+        '<c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>'
+        "</c:plotArea></c:chart></c:chartSpace>"
+    )
+    chart = parse_chart_xml(xml)
+    assert chart.cats == ["Jan", "Feb", "Mar", "Jan", "Feb", "Mar"]
+    assert chart.cat_groups == [[(0, "2019"), (3, "2020")]]
+    assert ChartData.from_dict(chart.to_dict()).cat_groups == chart.cat_groups
+
+    tops = _drawn_label_tops(chart, monkeypatch)
+    assert "2019" in tops and "2020" in tops
+    assert tops["2019"] > tops["Jan"]  # the years sit below the months

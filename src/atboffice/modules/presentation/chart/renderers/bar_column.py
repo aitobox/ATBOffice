@@ -40,6 +40,13 @@ def _paint_bar(
         draw_box(painter, rect, col, dep[0], dep[1])
 
 
+def bar_slot(chart: ChartData, ci: int, n_cats: int) -> int:
+    """Slot (0 = top) of category ``ci`` in a bar chart: Office puts the first category
+    at the bottom unless the category axis runs maxMin."""
+    rev = bool((chart.ax.get("c") or {}).get("rev"))
+    return ci if rev else n_cats - 1 - ci
+
+
 def _draw_order(n_cats: int, n_series: int, deep: bool) -> list[tuple[int, int]]:
     """(category, series) pairs in paint order; depth rows are painted from the back."""
     if deep:
@@ -248,10 +255,13 @@ def draw_bars(
     cat_pad = slot_h * 0.2
     avail_h = slot_h - cat_pad * 2
 
+    def slot_top(ci: int) -> float:
+        return plot_rect.top() + bar_slot(chart, ci, n_cats) * slot_h
+
     # Bottom categories first: in 3-D a lower bar's top face sits behind the bar above it
     if is_stacked:
-        for ci in reversed(range(n_cats)):
-            cat_top = plot_rect.top() + ci * slot_h + cat_pad
+        for ci in sorted(range(n_cats), key=lambda i: -bar_slot(chart, i, n_cats)):
+            cat_top = slot_top(ci) + cat_pad
 
             total = 0.0
             if is_pct:
@@ -291,10 +301,13 @@ def draw_bars(
 
     deep = dep != (0.0, 0.0) and is_deep(chart)
     bar_h = avail_h if deep else avail_h / n_series
-    for ci, si in _draw_order(n_cats, n_series, deep):
-        ci = n_cats - 1 - ci
+    rev = bool((chart.ax.get("c") or {}).get("rev"))
+    for pos, si in _draw_order(n_cats, n_series, deep):
+        # Bottom slots first (see above): slot n_cats - 1 - pos holds category pos (or,
+        # on a maxMin axis, category n_cats - 1 - pos).
+        ci = n_cats - 1 - pos if rev else pos
         s = series[si]
-        cat_top = plot_rect.top() + ci * slot_h + cat_pad
+        cat_top = slot_top(ci) + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
         col = get_series_color(s, si)
 

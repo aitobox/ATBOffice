@@ -35,7 +35,12 @@ from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
-from atboffice.modules.spreadsheet.io.xlsx_slicers import SlicerInfo, read_slicers, slicer_name
+from atboffice.modules.spreadsheet.io.xlsx_slicers import (
+    SlicerInfo,
+    fill_table_slicer_items,
+    read_slicers,
+    slicer_name,
+)
 from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
@@ -776,7 +781,9 @@ def _parse_styles(
                 rgb_val = _attr(rgb_el, "rgb")
                 norm = normalize_hex_color(rgb_val)
                 if norm and idx < len(active_palette):
-                    active_palette[idx] = norm
+                    # Excel ignores the alpha byte of palette entries: "00C0C0C0" (as
+                    # written by POI and old converters) is an opaque silver.
+                    active_palette[idx] = f"#{norm[-6:]}"
             if workbook is not None:
                 workbook.indexed_palette = list(active_palette)
 
@@ -2209,6 +2216,7 @@ def _parse_worksheet_drawings(
                     zip_file,
                     [t for typ, t in sheet_rels.values() if typ == "slicer"],
                     {rid: target for rid, (_typ, target) in wb_rels.items()},
+                    theme_colors,
                 )
             nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
             id_str = _attr(nv_frame, "id") if nv_frame is not None else ""
@@ -2935,6 +2943,7 @@ def read_xlsx(
                 if solver_params is not None:
                     save_solver_model(sheet_model, solver_params)
             sheet_model.dirty = False
+        fill_table_slicer_items(list(wb))
 
         # Set active sheet index
         if 0 <= active_tab_idx < len(wb):

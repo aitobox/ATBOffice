@@ -483,9 +483,14 @@ def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     from PySide6.QtGui import QFont
 
     info = obj.slicer
+    colors = info.colors if info is not None else {}
+
+    def color(role: str, default: QColor) -> QColor:
+        return QColor(colors[role]) if role in colors else default
+
     painter.save()
     try:
-        painter.setPen(QPen(_SLICER_BORDER, 1))
+        painter.setPen(QPen(color("border", _SLICER_BORDER), 1))
         painter.setBrush(QBrush(_SLICER_BG))
         painter.drawRect(rect)
         painter.setClipRect(rect.adjusted(1, 1, 0, 0), Qt.ClipOperation.IntersectClip)
@@ -493,22 +498,58 @@ def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
         font.setPixelSize(max(8, round(obj.font_size * 4 / 3)))
         painter.setFont(font)
         if info is not None and info.show_caption:
-            band = QRect(rect.left() + 8, rect.top(), rect.width() - 16, _SLICER_HEADER)
+            icon = 16 if info.filtered else 0
+            band = QRect(rect.left() + 8, rect.top(), rect.width() - 16 - icon, _SLICER_HEADER)
             painter.setPen(_SLICER_TEXT)
             caption = painter.fontMetrics().elidedText(
                 info.caption, Qt.TextElideMode.ElideRight, band.width()
             )
             painter.drawText(band, int(Qt.AlignmentFlag.AlignVCenter), caption)
+            if icon:
+                _paint_clear_filter_icon(
+                    painter, QRect(rect.right() - 6 - icon, rect.top() + 5, icon, icon)
+                )
         items = info.items if info is not None else []
         for (label, selected), btn in zip(items, slicer_button_rects(obj, rect), strict=False):
-            painter.setPen(QPen(_SLICER_ON_LINE if selected else _SLICER_OFF_LINE, 1))
-            painter.setBrush(QBrush(_SLICER_ON_FILL if selected else _SLICER_BG))
+            if selected:
+                line, fill = color("on_line", _SLICER_ON_LINE), color("on_fill", _SLICER_ON_FILL)
+                text_color = color("on_text", _SLICER_TEXT)
+            else:
+                line, fill = color("off_line", _SLICER_OFF_LINE), color("off_fill", _SLICER_BG)
+                text_color = color("off_text", _SLICER_TEXT)
+            painter.setPen(QPen(line, 1))
+            painter.setBrush(QBrush(fill))
             painter.drawRect(btn)
             text_rect = btn.adjusted(6, 0, -6, 0)
-            painter.setPen(_SLICER_TEXT)
+            painter.setPen(text_color)
             text = painter.fontMetrics().elidedText(
                 label, Qt.TextElideMode.ElideRight, text_rect.width()
             )
             painter.drawText(text_rect, int(Qt.AlignmentFlag.AlignVCenter), text)
     finally:
         painter.restore()
+
+
+def _paint_clear_filter_icon(painter: QPainter, box: QRect) -> None:
+    """Excel's Clear Filter button: a funnel crossed by a small red x."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPolygonF
+
+    x, y, w, h = box.left(), box.top(), box.width(), box.height()
+    funnel = QPolygonF(
+        [
+            QPointF(x + 1, y + 2),
+            QPointF(x + w * 0.7, y + 2),
+            QPointF(x + w * 0.45, y + h * 0.5),
+            QPointF(x + w * 0.45, y + h - 2),
+            QPointF(x + w * 0.3, y + h - 4),
+            QPointF(x + w * 0.3, y + h * 0.5),
+        ]
+    )
+    painter.setPen(QPen(QColor(89, 89, 89), 1))
+    painter.setBrush(QBrush(QColor(242, 242, 242)))
+    painter.drawPolygon(funnel)
+    painter.setPen(QPen(QColor(192, 0, 0), 2))
+    cx, cy = x + w * 0.72, y + h * 0.68
+    painter.drawLine(QPointF(cx - 3, cy - 3), QPointF(cx + 3, cy + 3))
+    painter.drawLine(QPointF(cx - 3, cy + 3), QPointF(cx + 3, cy - 3))
