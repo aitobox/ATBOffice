@@ -66,7 +66,7 @@ LEDGER_IO_PRIORITY = EXTENSION_PRIORITY + 10
 LEDGER_HTML_PRIORITY = EXTENSION_PRIORITY - 5
 
 #: Extensions each adapter handles.
-XLSX_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xlsm", ".xltx")
+XLSX_EXTENSIONS: tuple[str, ...] = (".xlsx", ".xlsm", ".xltx", ".xltm")
 XLS_EXTENSIONS: tuple[str, ...] = (".xls", ".xlt")
 XMLSS_EXTENSIONS: tuple[str, ...] = (".xml", ".xmlss", ".xls", ".xlt")
 CSV_EXTENSIONS: tuple[str, ...] = (".csv", ".tsv")

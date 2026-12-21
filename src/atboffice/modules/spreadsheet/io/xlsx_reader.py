@@ -2658,12 +2658,17 @@ def read_xlsx(
     if source_pkg is not None:
         wb._source_package = source_pkg
         wb.extra["source_package"] = source_pkg
-        if (
-            source_pkg.has_part("xl/vbaProject.bin")
-            or source_pkg.get_content_type("xl/workbook.xml")
-            == "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+        if source_pkg.has_part("xl/vbaProject.bin") or source_pkg.get_content_type(
+            "xl/workbook.xml"
+        ) in (
+            "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+            "application/vnd.ms-excel.template.macroEnabled.main+xml",
         ):
             wb.extra["is_macro_enabled"] = True
+        if (source_pkg.get_content_type("xl/workbook.xml") or "").endswith(
+            (".template.main+xml", ".template.macroEnabled.main+xml")
+        ):
+            wb.extra["is_template"] = True
 
     with _PackageArchive(source_pkg) if source_pkg is not None else _open_zip(source) as z:
         # 1. Discover workbook.xml via _rels/.rels

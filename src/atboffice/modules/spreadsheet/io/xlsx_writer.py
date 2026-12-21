@@ -77,6 +77,9 @@ NS_EXT_PROPS = "http://schemas.openxmlformats.org/officeDocument/2006/extended-p
 NS_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
 
 CT_WORKBOOK = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+CT_WORKBOOK_MACRO = "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+CT_TEMPLATE = "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"
+CT_TEMPLATE_MACRO = "application/vnd.ms-excel.template.macroEnabled.main+xml"
 CT_WORKSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"
 CT_STYLES = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"
 CT_SHARED_STRINGS = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
@@ -3240,19 +3243,35 @@ def write_xlsx(
         source_pkg = transitional_view(source_pkg)
     wb_from_source = source_pkg is not None and source_pkg.has_part(wb_part)
 
+    out_ext = (
+        Path(str(output_path)).suffix.lower()
+        if output_path is not None and not hasattr(output_path, "write")
+        else ""
+    )
+    src_ct = (source_pkg.get_content_type(wb_part) or "") if wb_from_source else ""
     is_xlsm = False
-    if output_path is not None and str(output_path).lower().endswith(".xlsm"):
+    if out_ext in (".xlsm", ".xltm"):
         is_xlsm = True
     elif workbook.extra.get("is_macro_enabled"):
         is_xlsm = True
     elif source_pkg and (
-        source_pkg.has_part("xl/vbaProject.bin")
-        or source_pkg.get_content_type(wb_part)
-        == "application/vnd.ms-excel.sheet.macroEnabled.main+xml"
+        source_pkg.has_part("xl/vbaProject.bin") or src_ct in (CT_WORKBOOK_MACRO, CT_TEMPLATE_MACRO)
     ):
         is_xlsm = True
+    # A template (.xltx / .xltm) keeps the template content type: by the target's
+    # extension, else as the opened file had it.
+    if out_ext:
+        is_template = out_ext in (".xltx", ".xltm")
+    else:
+        is_template = bool(workbook.extra.get("is_template")) or src_ct in (
+            CT_TEMPLATE,
+            CT_TEMPLATE_MACRO,
+        )
 
-    ct_workbook = "application/vnd.ms-excel.sheet.macroEnabled.main+xml" if is_xlsm else CT_WORKBOOK
+    if is_template:
+        ct_workbook = CT_TEMPLATE_MACRO if is_xlsm else CT_TEMPLATE
+    else:
+        ct_workbook = CT_WORKBOOK_MACRO if is_xlsm else CT_WORKBOOK
 
     pkg_writer = PackageWriter(source_package=strict_source or source_pkg)
     used_parts: set[str] = {p.lower() for p in source_pkg.parts()} if source_pkg else set()

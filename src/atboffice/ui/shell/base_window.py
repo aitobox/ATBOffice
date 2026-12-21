@@ -55,6 +55,7 @@ ENCRYPTABLE_SUFFIXES: frozenset[str] = frozenset(
         ".xlsx",
         ".xlsm",
         ".xltx",
+        ".xltm",
         ".pptx",
         ".pptm",
         ".ppsx",
