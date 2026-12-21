@@ -91,3 +91,18 @@ def test_comment_badge_sits_up_and_left_of_its_anchor(qapp) -> None:
         for x in range(int(below_right.left()), int(below_right.right())):
             assert QColor(img.pixel(x, y)) == QColor("#FFFFFF")
     assert QColor(img.pixel(40 - 19, 40 - 22)) != QColor("#FFFFFF")  # the bubble
+
+
+def test_command_button_names_follow_the_language(ribbon, qapp) -> None:
+    named = [b for b in ribbon.findChildren(QToolButton) if b.objectName().startswith("RibbonCmd_")]
+    before = {b.objectName(): b.accessibleName() for b in named}
+    load_locale("en")
+    qapp.processEvents()
+    after = {
+        b.objectName(): b.accessibleName()
+        for b in ribbon.findChildren(QToolButton)
+        if b.objectName().startswith("RibbonCmd_")
+    }
+    changed = [k for k in before if k in after and before[k] != after[k]]
+    assert changed, "no ribbon command button changed its spoken name with the language"
+    assert all(after.values())

@@ -509,17 +509,19 @@ class RibbonGroupWidget(QWidget):
             elif btn.property("hiddenByAction"):
                 btn.setProperty("hiddenByAction", False)
                 btn.setVisible(True)
+        raw_lbl = safe_tr(item.label) if item.label else (action.text() if action else "")
+        cleaned = _clean_ribbon_label(raw_lbl)
         if item.size == "small":
             btn.setText("")
-            tip = safe_tr(item.label) if item.label else (action.text() if action else "")
-            btn.setToolTip(_clean_ribbon_label(tip))
+            btn.setToolTip(cleaned)
         else:
-            raw_lbl = safe_tr(item.label) if item.label else (action.text() if action else "")
-            cleaned = _clean_ribbon_label(raw_lbl)
             if btn.text() != cleaned:
                 btn.setText(cleaned)
             tip = (action.toolTip() if action and action.toolTip() else cleaned) or cleaned
             btn.setToolTip(tip)
+        if cleaned:
+            # Screen readers announce the label in the current language.
+            btn.setAccessibleName(cleaned)
 
         if (action is None or action.icon().isNull()) and not fallback_icon.isNull():
             if btn.icon().isNull():
@@ -969,6 +971,7 @@ class RibbonBar(QWidget):
         if act is not None:
             btn.setVisible(act.isVisible())
             btn.setToolTip(_clean_ribbon_label(act.toolTip() or act.text()))
+            btn.setAccessibleName(_clean_ribbon_label(act.text()))
             if act.icon().isNull() and not fallback.isNull():
                 btn.setIcon(fallback)
 
