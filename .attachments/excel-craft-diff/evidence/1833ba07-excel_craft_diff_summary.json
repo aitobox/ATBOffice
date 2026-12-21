@@ -1,0 +1,387 @@
+{
+  "app": "excel",
+  "atb_app": "Ledger",
+  "office_exe": "EXCEL.EXE",
+  "generated_at": "2026-12-21T14:42:21+0800",
+  "verdict": "NOT SHIPPABLE",
+  "verdict_reasons": [
+    "17 P0 UI/toolbar must-have blocker(s)",
+    "UI parity score 64.13% < 80.0%",
+    "1 Tier-2 BROKEN visual render(s)",
+    "3 edit-reopen repair/failure(s) in EXCEL.EXE",
+    "4 Tier-1 file(s) dropped critical OOXML parts"
+  ],
+  "ui_parity": {
+    "total_extracted": 366,
+    "scored_controls": 316,
+    "out_of_scope": 50,
+    "score_pct": 64.13,
+    "verdict": "NOT SHIPPABLE",
+    "by_status": {
+      "MATCH": 182,
+      "MISSING": 134,
+      "OUT_OF_SCOPE": 50
+    },
+    "p0_blockers": [
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "字体",
+        "control_name": "底纹",
+        "normalized_name": "底纹",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "对齐方式",
+        "control_name": "方向",
+        "normalized_name": "方向",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "样式",
+        "control_name": "单元格样式",
+        "normalized_name": "单元格样式",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "插入",
+        "group": "表格",
+        "control_name": "表格",
+        "normalized_name": "表格",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "页面布局",
+        "group": "页面设置",
+        "control_name": "背景...",
+        "normalized_name": "背景",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "页面布局",
+        "group": "页面设置",
+        "control_name": "打印标题",
+        "normalized_name": "打印标题",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "公式",
+        "group": "函数库",
+        "control_name": "最近使用的函数",
+        "normalized_name": "最近使用的函数",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "工作簿视图",
+        "control_name": "自定义视图...",
+        "normalized_name": "自定义视图",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "显示",
+        "control_name": "标尺",
+        "normalized_name": "标尺",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "新建窗口",
+        "normalized_name": "新建窗口",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "全部重排",
+        "normalized_name": "全部重排",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "并排查看",
+        "normalized_name": "并排查看",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "同步滚动",
+        "normalized_name": "同步滚动",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "重设窗口位置",
+        "normalized_name": "重设窗口位置",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "保存工作区...",
+        "normalized_name": "保存工作区",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "切换窗口",
+        "normalized_name": "切换窗口",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "excel",
+        "section": "backstage",
+        "tab": "File",
+        "group": "Backstage",
+        "control_name": "保存并发送",
+        "normalized_name": "保存并发送",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      }
+    ],
+    "p0_ribbon_gaps": []
+  },
+  "ui_audit_live": {
+    "app": "excel",
+    "atb_app": "ledger",
+    "office_exe": "d:\\backup\\program\\office2010\\Office14\\EXCEL.EXE",
+    "captures": {
+      "excel": {
+        "ok": true,
+        "summary": "Pictured \"Microsoft Excel - libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx\" (2693×1424) after 22 s."
+      },
+      "ledger_ribbon": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx — ATBOffice Ledger \" (2713×1737) after 17 s."
+      },
+      "ledger_classic": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx — ATBOffice Ledger \" (2713×1737) after 16 s."
+      }
+    },
+    "walkthroughs": {
+      "ledger_ribbon": {
+        "ok": true,
+        "summary": "Ran 6 of 7 UI step(s) against pid 11948."
+      },
+      "ledger_classic": {
+        "ok": true,
+        "summary": "Ran 4 of 5 UI step(s) against pid 7620."
+      },
+      "excel": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 2896."
+      }
+    },
+    "sample_doc": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\excel\\libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx",
+    "extract_atboffice_ui_rc": 0,
+    "extract_atboffice_ui_tail": "Wrote D:\\work\\aitobox\\ATBOffice\\screenshots\\excel_craft_diff\\ui_evidence\\atboffice_ledger.json\n\n",
+    "diff_msoffice_ui_rc": 0,
+    "diff_msoffice_ui_tail": "Overall: 67.12% | Verdict: NOT SHIPPABLE | Scored: 899 (OOS: 124) | P0 blockers: 61\n\n",
+    "edit_actions_rc": 0,
+    "edit_actions_tail": "nt', 'deleteCellsMenu', 'deleteSheet', 'drawBorder', 'eraseBorder', 'export_pdf', 'fillDown', 'fillRight', 'fillSeries', 'formula_cat_datetime', 'formula_cat_financial', 'formula_cat_logical', 'formula_cat_lookup', 'formula_cat_math', 'formula_cat_text', 'freezeFirstCol', 'freezePanes', 'freezeTopRow', 'goTo', 'goToSpecial', 'increaseFont', 'insertCellsMenu', 'insertColsMenu', 'insertRowsMenu', 'insertWorksheet', 'insert_picture', 'insert_shape', 'moveCopySheet', 'outlineClear', 'outlineUngroup', 'removeDuplicates', 'rowAutoFit', 'rowHeight', 'rowHide', 'rowUnhide', 'save', 'security_options', 'setPrintArea', 'sheetHide', 'sheetRename', 'sheetTabColor', 'sheetUnhide', 'sheet_zoom', 'tb_drawing', 'theme_apple', 'theme_paper', 'theme_style_classic', 'theme_style_paper', 'theme_style_ribbon', 'totalRow', 'unfreezePanes', 'validation', 'validation_dlg', 'view_formula_bar', 'view_gridlines', 'view_headers', 'view_page_layout', 'windowSplitVertical', 'wrapText', 'zoom100', 'zoomSelection']\n\n"
+  },
+  "edit_actions_suite": {
+    "ok": true,
+    "steps_passed": null,
+    "steps_total": null,
+    "roundtrip_passed": null,
+    "roundtrip_total": null,
+    "fallback_toasts": []
+  },
+  "corpus": {
+    "app": "excel",
+    "total_files": 954,
+    "elapsed_secs": 73.72,
+    "archive_compare_mode": "all",
+    "status_counts": {
+      "ok": 925,
+      "open_error": 16,
+      "unsupported_ext": 2,
+      "corrupt_or_invalid": 3,
+      "encrypted": 7,
+      "timeout": 1
+    },
+    "roundtrip_ok": 925,
+    "archive_compare_ok": 925,
+    "archive_compare_failed": 0,
+    "xml_valid": 920,
+    "critical_drop_files": 4,
+    "critical_drop_prefixes": {
+      "xl/pivotCache": 4
+    },
+    "by_ext": {
+      ".xlsm": {
+        "ok": 29,
+        "total": 30,
+        "roundtrip_ok": 29,
+        "open_error": 1
+      },
+      ".xlsx": {
+        "ok": 851,
+        "total": 877,
+        "roundtrip_ok": 851,
+        "open_error": 15,
+        "critical_drop_files": 4,
+        "corrupt_or_invalid": 3,
+        "encrypted": 7,
+        "timeout": 1
+      },
+      ".xltm": {
+        "unsupported_ext": 2,
+        "total": 2
+      },
+      ".xltx": {
+        "ok": 45,
+        "total": 45,
+        "roundtrip_ok": 45
+      }
+    },
+    "csv_path": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\excel_craft_corpus_954.csv"
+  },
+  "tier2_visual_count": 55,
+  "tier2_edit_reopen_summary": {
+    "com_error": 3,
+    "clean_open": 7
+  }
+}
