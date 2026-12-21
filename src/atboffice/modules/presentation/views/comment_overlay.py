@@ -85,9 +85,14 @@ class CommentMarkerItem(QGraphicsItem):
         tip = f"{author_name} ({status_str} · {time_str})\n{preview}"
         self.setToolTip(tip)
 
+    # The bubble sits above and to the left of the comment's anchor point, its tail
+    # pointing down-right at it, so it stays outside a shape whose corner the comment
+    # marks instead of covering the shape's first line of text.
+    BUBBLE = QRectF(-34.0, -34.0, 30.0, 24.0)
+
     def boundingRect(self) -> QRectF:
-        """Bounding box including the bubble and bottom indicator tail."""
-        return QRectF(-2.0, -2.0, 36.0, 38.0)
+        """Bounding box including the bubble and its tail down to the anchor."""
+        return QRectF(-36.0, -36.0, 38.0, 38.0)
 
     def paint(
         self,
@@ -120,13 +125,14 @@ class CommentMarkerItem(QGraphicsItem):
         painter.setBrush(QBrush(bg_color))
 
         # Bubble geometry with small downward pointer tail
+        bubble = self.BUBBLE
         path = QPainterPath()
-        path.addRoundedRect(QRectF(0.0, 0.0, 30.0, 24.0), 5.0, 5.0)
-        # Pointer tail at bottom left
+        path.addRoundedRect(bubble, 5.0, 5.0)
+        # Pointer tail from the bubble's bottom right corner to the anchor (0, 0)
         tail = QPainterPath()
-        tail.moveTo(5.0, 23.0)
-        tail.lineTo(1.0, 32.0)
-        tail.lineTo(13.0, 23.0)
+        tail.moveTo(bubble.right() - 12.0, bubble.bottom() - 1.0)
+        tail.lineTo(0.0, 0.0)
+        tail.lineTo(bubble.right() - 4.0, bubble.bottom() - 1.0)
         path = path.united(tail)
 
         painter.drawPath(path)
@@ -141,7 +147,7 @@ class CommentMarkerItem(QGraphicsItem):
         font = QFont("Helvetica", 9, QFont.Weight.Bold)
         painter.setFont(font)
         painter.setPen(text_color)
-        painter.drawText(QRectF(0.0, 0.0, 30.0, 24.0), Qt.AlignmentFlag.AlignCenter, initials)
+        painter.drawText(self.BUBBLE, Qt.AlignmentFlag.AlignCenter, initials)
 
         painter.restore()
 
