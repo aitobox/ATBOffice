@@ -203,6 +203,10 @@ class DrawingObject(RunItem):
 class PictureItem(DrawingObject):
     """Picture / Image drawing object."""
 
+    #: A ``<w:pict>``/``<w:object>`` with nothing in it. Word draws nothing and takes
+    #: no room for it, so layout gives it no size (#753); the XML is still saved.
+    empty_container = False
+
     image_part: str = ""
     alt_text: str = ""
     crop: Crop = field(default_factory=Crop)

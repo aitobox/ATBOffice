@@ -5,7 +5,7 @@
 | # | Subtask | Issue | Depends on | Status |
 |---|---|---|---|---|
 | 1 | fix(quire/io): delText in ins, header/footer rId, tblPr order, action_suite reopen | #752 | — | done: ins+del nests w:del in w:ins; header parts follow the section reference (editor stories were saved as footers); tblPr in CT_TblPrBase order; List Bullet/Number placeholder numIds (`__bul`/`__num`, invalid in styles.xml) saved as 0 and repaired on resave; hyperlink rels reused. Fresh action_suite passes structural checks; live WINWORD.EXE reopen not run here |
-| 2 | fix(quire/graphics): inline images/clipart instead of placeholders | #753 | #752 | todo |
+| 2 | fix(quire/graphics): inline images/clipart instead of placeholders | #753 | #752 | done: sdsd.docx's "clip art" is Webdings `w:sym` glyphs plus four empty `<w:pict/>`. Webdings codes map to their Unicode 7.0 pictographs (bullet only when no installed face has the glyph; emoji faces added to the symbol fallbacks); an empty pict takes no room and draws nothing but still saves. Page now lays out in three lines like Word |
 | 3 | feat(quire/ribbon): P0 MISSING Ribbon/Backstage/status:trk | #754 | — | todo |
 | 4 | feat(quire/io): .dotm templates | #755 | — | todo |
 | 5 | fix(quire/io): invalid UTF-8 ZIP names, deep nested tables | #756 | — | todo |

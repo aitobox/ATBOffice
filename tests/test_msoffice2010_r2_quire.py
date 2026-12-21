@@ -475,3 +475,56 @@ def test_inserted_run_portions_are_marked_revised(qapp) -> None:
     portions = col.regions[0].columns[0].fragments[0].lines[0].portions
     marks = {p.text: p.revised for p in portions if p.text}
     assert marks == {"Kept": False, "added": True}
+
+
+# -- #753 W-09: Webdings clip-art glyphs and empty VML picture containers ------------------
+
+SDSD = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "docx"
+    / "openxml-sdk__8ebf4a8ee5a2__sdsd.docx"
+)
+
+
+def test_webdings_symbols_map_to_their_unicode_pictographs() -> None:
+    from atboffice.modules.writer.layout.portions import map_symbol_char
+
+    assert map_symbol_char("\uf045", "Webdings") == "\U0001f3dc"  # desert
+    assert map_symbol_char("\uf04a", "Webdings") == "\U0001f3dd"  # desert island
+    assert map_symbol_char("\uf049", "Webdings") == "\U0001f3d6"  # beach with umbrella
+    assert map_symbol_char("\uf061", "Webdings") == "\u2714"
+    assert map_symbol_char("\uf020", "Webdings") == " "
+
+
+def test_empty_pict_takes_no_room_and_survives_save(qapp) -> None:
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+    from atboffice.modules.writer.models.document import Paragraph
+
+    body = "<w:p><w:r><w:t>a</w:t><w:pict></w:pict><w:pict/><w:t>b</w:t></w:r></w:p>"
+    doc = read_docx(io.BytesIO(_docx(body)))
+    para = next(b for b in doc.main.blocks if isinstance(b, Paragraph))
+    pics = [it for it in para.runs if isinstance(it, PictureItem)]
+    assert len(pics) == 2 and all(p.empty_container for p in pics)
+    graphics = [p for p in decompose_paragraph_to_portions(para, doc) if p.data in pics]
+    assert len(graphics) == 2
+    assert all(p.width == 0.0 and p.ascent == 0.0 and not p.counts_for_height for p in graphics)
+
+    out = write_docx(doc)
+    with zipfile.ZipFile(io.BytesIO(out)) as z:
+        assert z.read("word/document.xml").count(b"pict") >= 2
+
+
+def test_sdsd_lays_out_on_three_lines_without_placeholders(qapp) -> None:
+    """sdsd.docx: Word shows three lines of text and clip art, no picture boxes."""
+    from atboffice.modules.writer.layout.pagination import paginate_document
+
+    doc = read_docx(SDSD)
+    runs = [it for b in doc.main.blocks for it in getattr(b, "runs", [])]
+    pics = [it for it in runs if isinstance(it, PictureItem)]
+    assert len(pics) == 4 and all(p.empty_container for p in pics)
+    result = paginate_document(doc)
+    assert result.total_pages == 1
+    fragment = result.pages[0].regions[0].columns[0].fragments[0]
+    assert len(fragment.lines) == 3

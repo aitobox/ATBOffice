@@ -4087,6 +4087,8 @@ class DocxReader:
                 r_pr=r_pr if r_pr is not None else _new_r_pr(),
                 raw_xml=raw_xml,
             )
+            if not any(isinstance(child.tag, str) for child in elem):
+                pic.empty_container = True
             runs.append(pic)
 
     def _parse_vml_style(self, style_str: str) -> dict[str, Any]:
