@@ -2695,7 +2695,7 @@ def _pivot_caches_xml(workbook: WorkbookModel) -> str:
     elems = [
         f'<pivotCache cacheId="{c.cache_id}" r:id="{c.rel_id}"/>'
         for c in pivots.caches
-        if not c.drop and c.rel_id
+        if c.rel_id and pivots.cache_is_kept(c)
     ]
     return f"<pivotCaches>{''.join(elems)}</pivotCaches>" if elems else ""
 
@@ -3651,7 +3651,7 @@ def write_xlsx(
         )
     if pivots:
         for c in pivots.caches:
-            if not c.drop and c.rel_id:
+            if c.rel_id and pivots.cache_is_kept(c):
                 wb_rels.append(
                     (c.rel_id, REL_PIVOT_CACHE, relative_part_uri(wb_part, c.part_name), "")
                 )

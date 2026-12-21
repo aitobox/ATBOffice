@@ -5,7 +5,7 @@
 | # | Subtask | Issue | Depends on | Status |
 |---|---|---|---|---|
 | 1 | fix(ledger/io): ActiveX VML, Strict OOXML, edit-reopen corruption | #737 | — | done |
-| 2 | fix(ledger/io): keep pivotCacheDefinition on save | #738 | #737 | todo |
+| 2 | fix(ledger/io): keep pivotCacheDefinition on save | #738 | #737 | done: caches no PivotTable uses are kept (rels + workbook pivotCaches + part) |
 | 3 | fix(ledger/controls): render ActiveX controls | #739 | — | todo |
 | 4 | feat(ledger/io): .xltm templates | #740 | — | todo |
 | 5 | fix(ledger/ui): English labels, font combo default | #741 | — | todo |

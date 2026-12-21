@@ -142,6 +142,18 @@ class PivotContainer:
     caches: list[PivotCache] = field(default_factory=list)
     tables: list[PivotTable] = field(default_factory=list)
 
+    def cache_is_kept(self, cache: PivotCache) -> bool:
+        """Whether a save writes ``cache``.
+
+        A cache goes with the last of its PivotTables. A cache no PivotTable used (an
+        OLAP cache behind CUBE formulas, slicers or timelines) stays: ``workbook.xml``
+        still lists it.
+        """
+        if cache.drop:
+            return False
+        users = [t for t in self.tables if t.cache_id == cache.cache_id]
+        return not users or any(not t.drop for t in users)
+
     def find_cache(self, cache_id: int) -> PivotCache | None:
         for c in self.caches:
             if c.cache_id == cache_id:
@@ -495,10 +507,8 @@ def write_pivots_to_package(
     pivots: PivotContainer,
 ) -> None:
     """Serialize and write PivotCache and PivotTable parts into package with lossless carry."""
-    retained_cache_ids = {t.cache_id for t in pivots.tables if not t.drop}
-
     for cache in pivots.caches:
-        if cache.drop or cache.cache_id not in retained_cache_ids:
+        if not pivots.cache_is_kept(cache):
             pkg_writer.delete_part(cache.part_name)
             if cache.records_part:
                 pkg_writer.delete_part(cache.records_part)
