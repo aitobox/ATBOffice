@@ -1999,6 +1999,7 @@ class DocxReader:
                         id=int(ins_attrs.get("id", "0") or "0"),
                         author=ins_attrs.get("author", "Author") or "Author",
                         date=ins_attrs.get("date", "") or "",
+                        move=_local_tag_str(ins_elem.tag) == "moveTo",
                     )
                 if del_elem is not None:
                     del_attrs = _local_attrs(del_elem)
@@ -2006,6 +2007,7 @@ class DocxReader:
                         id=int(del_attrs.get("id", "0") or "0"),
                         author=del_attrs.get("author", "Author") or "Author",
                         date=del_attrs.get("date", "") or "",
+                        move=_local_tag_str(del_elem.tag) == "moveFrom",
                     )
             if sect_elem is not None:
                 sect = self._parse_sect_pr(sect_elem)
@@ -2271,6 +2273,7 @@ class DocxReader:
                 id=int(rev_attrs.get("id", "0") or "0"),
                 author=rev_attrs.get("author", "Author") or "Author",
                 date=rev_attrs.get("date", "") or "",
+                move=tag in ("moveTo", "moveFrom"),
             )
             rev_r_pr = copy.copy(inherited_r_pr) if inherited_r_pr is not None else _new_r_pr()
             if tag in ("ins", "moveTo"):
@@ -2796,17 +2799,19 @@ class DocxReader:
                     author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
                 )
             elif capture_revs:
-                if tag == "ins" and ins_elem is None:
+                # A moved paragraph mark (moveTo / moveFrom) is shown and numbered like an
+                # inserted / deleted one (#758).
+                if tag in ("ins", "moveTo") and ins_elem is None:
                     wlocal = w_cache.get(ctag)
                     if wlocal is None:
                         wlocal = _w_local_tag(ctag)
-                    if wlocal == "ins":
+                    if wlocal in ("ins", "moveTo"):
                         ins_elem = child
-                elif tag == "del" and del_elem is None:
+                elif tag in ("del", "moveFrom") and del_elem is None:
                     wlocal = w_cache.get(ctag)
                     if wlocal is None:
                         wlocal = _w_local_tag(ctag)
-                    if wlocal == "del":
+                    if wlocal in ("del", "moveFrom"):
                         del_elem = child
 
         r_pr = _OBJ_NEW(RunProperties)

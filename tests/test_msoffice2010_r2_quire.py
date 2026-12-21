@@ -528,3 +528,38 @@ def test_sdsd_lays_out_on_three_lines_without_placeholders(qapp) -> None:
     assert result.total_pages == 1
     fragment = result.pages[0].regions[0].columns[0].fragments[0]
     assert len(fragment.lines) == 3
+
+
+# -- #758 W-03: formatting-change balloons ---------------------------------------------
+
+OVERLAP = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "docx"
+    / "libreoffice__afa3522eeb39__accept-all-overlap.docx"
+)
+
+
+def test_formatting_changes_get_margin_balloons(qapp, monkeypatch) -> None:
+    canvas = WriterCanvasView(doc=read_docx(OVERLAP))
+    assert canvas._comment_gutter_px() > 0
+    page = canvas.pagination.pages[0]
+    entries = canvas._format_change_balloons(page)
+    assert entries and all(text.endswith(": 加粗") for _k, text, _a, _y in entries)
+    anchors: list[float] = []
+    real = canvas_paint_objects.stack_balloons
+
+    def spy(tops, heights, top, bottom, gap):
+        anchors.extend(tops)
+        return real(tops, heights, top, bottom, gap)
+
+    monkeypatch.setattr(canvas_paint_objects, "stack_balloons", spy)
+    img = QImage(int(page.width) + 400, int(page.height) + 1, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    painter = QPainter(img)
+    try:
+        canvas._paint_comments(painter, QRectF(0, 0, page.width, page.height), page)
+    finally:
+        painter.end()
+    assert len(anchors) == len(entries)

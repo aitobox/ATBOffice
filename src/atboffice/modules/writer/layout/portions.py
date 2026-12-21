@@ -642,6 +642,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             if c[j] is None:
                 c[j] = start_of(j)
 
+        saved_counters = None if revisions.counts_in_numbering(doc, p) else list(c)
         c[lvl] = start_of(lvl) if c[lvl] is None else (c[lvl] + 1)
 
         for j in range(lvl + 1, 9):
@@ -681,6 +682,10 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             text = re.sub(r"%\d+", "", text)
             text = text.replace("%", "")
 
+        if saved_counters is not None:
+            # A tracked-deleted (or, in the Original views, inserted) item shows its number
+            # but the items after it are numbered as if it were not there (#758).
+            c[:] = saved_counters
         p.label = text
         p._lists_checked = True
         p._list_suppressed = False
@@ -1273,6 +1278,9 @@ def decompose_paragraph_to_portions(
                 font_f = "Arial"
             font_s = label_r_pr.sz or 10.0
             color = label_r_pr.color if label_r_pr.color not in (None, "auto") else "#000000"
+            rev_color, label_u, label_strike = revisions.label_markup(d, p)
+            if rev_color:
+                color = rev_color
             label_bold = bool(label_r_pr.b)
             label_italic = bool(label_r_pr.i)
 
@@ -1321,6 +1329,9 @@ def decompose_paragraph_to_portions(
                         bold=label_bold,
                         italic=label_italic,
                         color=color,
+                        underline="single" if label_u else None,
+                        strikethrough=label_strike,
+                        revised=bool(rev_color),
                         counts_for_height=True,
                         char_offset=0,
                         length=0,

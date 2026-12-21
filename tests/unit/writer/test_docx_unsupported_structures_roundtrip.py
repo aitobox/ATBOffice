@@ -208,7 +208,7 @@ OFZ4825 = (
     Path(__file__).resolve().parents[2]
     / "docs"
     / "word"
-    / "docx"
+    / "invalid"
     / "libreoffice__33c6ce7e44df__ofz4825-1.docx"
 )
 

@@ -209,6 +209,9 @@ class RevisionStamp:
     date: str = ""  # ISO 8601 string, e.g. "2026-10-26T12:00:00Z"
     id: int = 0
     old: dict[str, Any] = field(default_factory=dict)
+    # Read from w:moveFrom / w:moveTo: Word marks moved text green with double lines.
+    # Saved as an ordinary deletion / insertion.
+    move: bool = field(default=False, compare=False)
 
 
 @dataclass

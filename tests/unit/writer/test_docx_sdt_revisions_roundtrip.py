@@ -253,3 +253,85 @@ def test_no_deltext_outside_del_after_overlap_roundtrip():
         while node.tag not in (f"{W_NS}ins", f"{W_NS}del", f"{W_NS}p"):
             node = parents[node]
         assert node.tag != f"{W_NS}del"
+
+
+# --- #758: tracked-change display ------------------------------------------------------
+
+DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "docx"
+
+
+def _portions_of(doc, para):
+    from atboffice.modules.writer.layout.portions import (
+        compute_lists,
+        decompose_paragraph_to_portions,
+    )
+
+    compute_lists(doc)
+    return decompose_paragraph_to_portions(para, doc)
+
+
+def test_revision_colours_are_hex_colours_by_author_name_order() -> None:
+    from PySide6.QtGui import QColor
+
+    from atboffice.modules.writer.layout import revisions
+
+    doc = read_docx(DOCX_DIR / "libreoffice__afa3522eeb39__accept-all-overlap.docx")
+    first = revisions.author_color(RevisionStamp(author="Gábor Kelemen10"), doc)
+    second = revisions.author_color(RevisionStamp(author="Gábor Kelemen2016"), doc)
+    assert (first, second) == (revisions.AUTHOR_COLORS[0], revisions.AUTHOR_COLORS[1])
+    assert all(QColor(c).isValid() for c in revisions.AUTHOR_COLORS)
+
+
+def test_inserted_and_deleted_text_is_drawn_in_the_author_colour() -> None:
+    from atboffice.modules.writer.layout import revisions
+
+    doc = Document()
+    stamp = RevisionStamp(author="Ann")
+    para = Paragraph(
+        runs=[
+            TextItem(text="new ", r_pr=RunProperties(ins=stamp)),
+            TextItem(text="old", r_pr=RunProperties(del_rev=RevisionStamp(author="Ann"))),
+        ]
+    )
+    doc.main.blocks = [para]
+    colour = revisions.author_color(stamp, doc)
+    texts = {
+        po.text.strip(): po for po in _portions_of(doc, para) if po.text.strip() in ("new", "old")
+    }
+    assert texts["new"].color == colour and texts["new"].underline == "single"
+    assert texts["old"].color == colour and texts["old"].strikethrough
+
+
+def test_moved_list_items_are_green_and_numbered_as_in_word() -> None:
+    from atboffice.modules.writer.layout import revisions
+
+    doc = read_docx(DOCX_DIR / "libreoffice__f4333eb00714__tdf149711.docx")
+    paras = [p for p in doc.main.blocks if isinstance(p, Paragraph) and p.p_pr.num]
+    moved_from, moved_to = paras[1], paras[3]
+    assert moved_from.mark_del is not None and moved_from.mark_del.move
+    assert moved_to.mark_ins is not None and moved_to.mark_ins.move
+    for p in paras:
+        _portions_of(doc, p)
+    # Word: 1, (2 struck), 2, 3, 4 – the moved-away item does not take a number.
+    assert [p.label for p in paras] == ["1.", "2.", "2.", "3.", "4."]
+    from_portions = _portions_of(doc, moved_from)
+    label = next(po for po in from_portions if po.text == "2.")
+    assert label.strikethrough and label.color == revisions.MOVE_COLOR
+    body = next(po for po in from_portions if po.text.startswith("Item"))
+    assert body.dstrike and body.color == revisions.MOVE_COLOR
+
+
+def test_formatting_changes_get_balloons_and_keep_the_text_colour() -> None:
+    from atboffice.modules.writer.layout import revisions
+
+    doc = read_docx(DOCX_DIR / "libreoffice__afa3522eeb39__accept-all-overlap.docx")
+    assert revisions.shows_format_balloons(doc) and revisions.has_format_changes(doc)
+    run = next(
+        r
+        for p in doc.main.blocks
+        for r in getattr(p, "runs", [])
+        if getattr(r.r_pr, "chg", None) is not None and not r.r_pr.ins and not r.r_pr.del_rev
+    )
+    assert revisions.format_change_parts(run.r_pr.chg.old, run.r_pr) == ["加粗"]
+    shown = revisions.apply(doc, run, run.r_pr)
+    assert shown.color == run.r_pr.color
