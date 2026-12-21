@@ -1,6 +1,6 @@
 # Epic #736 — Excel (EXCEL.EXE) vs. Ledger Parity & Save-Compatibility
 
-**Branch:** `agent/epic-736-excel-craft-diff`  ·  **Base:** `main@ae32aee`
+**Branch:** `agent/epic-736-excel-craft-diff`  ·  **Base:** `main@158a454` (rebased after #766)
 
 | # | Subtask | Issue | Depends on | Status |
 |---|---|---|---|---|
