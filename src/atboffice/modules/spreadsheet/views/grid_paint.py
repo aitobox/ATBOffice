@@ -1517,9 +1517,45 @@ class GridPaintMixin:
             )
             painter.drawText(scaled_rect, align_flag, text)
             painter.restore()
+        elif eff_h == "fill" and not cell.wrap_text and text:
+            # Fill repeats the text as many whole times as fit in the cell (Excel).
+            one = max(1.0, float(cell_fm.horizontalAdvance(text)))
+            box = QRectF(col_x + 3 + indent_px, row_y, max(0, col_w - 6 - indent_px), row_h)
+            reps = max(1, int(box.width() // one))
+            painter.drawText(
+                box.translated(0.0, vert_shift),
+                int(v_flag | Qt.AlignmentFlag.AlignLeft),
+                text * reps,
+            )
+        elif eff_h == "distributed" and not cell.wrap_text and text.strip():
+            self._paint_distributed_line(
+                painter, text, cell_fm, QRectF(text_rect).translated(0.0, vert_shift), v_flag
+            )
         else:
             painter.drawText(QRectF(text_rect).translated(0.0, vert_shift), align_flag, text)
         painter.restore()
+
+    @staticmethod
+    def _paint_distributed_line(
+        painter: QPainter, text: str, fm: Any, rect: QRectF, v_flag: Any
+    ) -> None:
+        """Horizontal "distributed": words spread so the line spans the cell (Excel).
+
+        A single word is centred; with several, the space left over is shared evenly
+        between them.
+        """
+        words = text.split()
+        flags = int(v_flag | Qt.AlignmentFlag.AlignLeft)
+        widths = [float(fm.horizontalAdvance(w)) for w in words]
+        if len(words) == 1 or sum(widths) >= rect.width():
+            centre = int(v_flag | Qt.AlignmentFlag.AlignHCenter)
+            painter.drawText(rect, centre if len(words) == 1 else flags, " ".join(words))
+            return
+        gap = (rect.width() - sum(widths)) / (len(words) - 1)
+        x = rect.left()
+        for word, w in zip(words, widths, strict=True):
+            painter.drawText(QRectF(x, rect.top(), w + 2, rect.height()), flags, word)
+            x += w + gap
 
     @staticmethod
     def _paint_rotated_text(
