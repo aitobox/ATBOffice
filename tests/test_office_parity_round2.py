@@ -269,9 +269,10 @@ def test_excel_units_match_the_original() -> None:
         width_to_px,
     )
 
-    # The original measures digits at runtime (L.measureDigit): Calibri 11 renders 8px digits
-    # in the reference captures (issue #441), not the 7px of its static fallback table.
-    assert excel_mdw("Calibri", 11) == 8
+    # Excel 2010 itself draws Calibri 11 digits 7px wide at 96 dpi (its 8.43-character
+    # default column is 64px); the 8px of the browser reference (#441) made every Calibri
+    # column ~14% wider than Excel's (#744).
+    assert excel_mdw("Calibri", 11) == 7
     assert excel_mdw("Arial", 10) == 7
     assert width_to_px(11.6745098039216, 7) == 82
     assert default_col_px(7, None, None) == 64
