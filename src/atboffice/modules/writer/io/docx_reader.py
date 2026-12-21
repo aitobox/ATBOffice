@@ -1875,7 +1875,7 @@ class DocxReader:
         if not self.pkg.has_part(self.main_path):
             raise ValueError(f"Package missing main document part: {self.main_path}")
 
-        root = ET.fromstring(self.pkg.read_part(self.main_path))
+        root = _story_root(self.pkg.read_part(self.main_path))
         bg_elem = _find_elem(root, "background", W_NAMESPACES)
         if bg_elem is not None:
             self.doc.keep["background"] = {
@@ -3337,7 +3337,7 @@ class DocxReader:
                         saved_rels = self.cur_rels
                         self.cur_rels = {r.id: r for r in hf_rels_list}
                         try:
-                            root = ET.fromstring(self.pkg.read_part(part_path))
+                            root = _story_root(self.pkg.read_part(part_path))
                             hf_blocks: list[Paragraph | Table] = []
                             self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
@@ -3360,7 +3360,7 @@ class DocxReader:
             return
 
         try:
-            root = ET.fromstring(self.pkg.read_part(fn_path))
+            root = _story_root(self.pkg.read_part(fn_path))
             for fn in root:
                 if _local_tag(fn) != "footnote":
                     continue
@@ -3385,7 +3385,7 @@ class DocxReader:
             return
 
         try:
-            root = ET.fromstring(self.pkg.read_part(en_path))
+            root = _story_root(self.pkg.read_part(en_path))
             for en in root:
                 if _local_tag(en) != "endnote":
                     continue
@@ -3427,7 +3427,7 @@ class DocxReader:
         para_owner: dict[str, str] = {}
         comment_para_ids: dict[str, list[str]] = {}
         try:
-            root = ET.fromstring(self.pkg.read_part(cm_path))
+            root = _story_root(self.pkg.read_part(cm_path))
             for cm in root:
                 if _local_tag(cm) != "comment":
                     continue
@@ -4150,6 +4150,23 @@ class DocxReader:
             except ValueError:
                 res[k] = v
         return res
+
+
+def _story_root(data: bytes) -> ET.Element:
+    """Parse a story part (body, header, notes, comments), flattening absurdly deep tables.
+
+    Tables nested deeper than Quire keeps (see ``deep_tables``) are unwrapped first, so
+    a part libxml2 would refuse as too deep, or that would exhaust the reader's
+    recursion, still opens with its text (#756).
+    """
+    from atboffice.modules.writer.io.deep_tables import flatten_deep_tables, might_be_too_deep
+
+    if might_be_too_deep(data):
+        flat = flatten_deep_tables(data)
+        if flat != data:
+            logger.warning("Tables nested too deeply to lay out were opened as plain cells")
+            data = flat
+    return ET.fromstring(data)
 
 
 def _custom_note_mark(el: ET.Element | None) -> str:
