@@ -4,8 +4,8 @@ Branch: agent/epic-721-ppt-craft-diff
 
 ## Status Overview
 - Total Chunks: 14
-- Completed Chunks: 6
-- Current Chunk: #728
+- Completed Chunks: 7
+- Current Chunk: #729
 
 ## Roadmap & Milestones
 - [x] #722: fix(lectern/io): give synthesized notesMaster1.xml its own theme part and fix CT_Presentation element ordering
@@ -14,7 +14,7 @@ Branch: agent/epic-721-ppt-craft-diff
 - [x] #725: feat(lectern/io): support .ppsm and .potm macro-enabled PresentationML extensions
 - [x] #726: fix(lectern/ui): align English Ribbon/menu labels, fix 8514oem font combo default, remove default black placeholder borders, and add resetSlide alias
 - [x] #727: feat(lectern/ribbon): close highest-impact P0 MISSING PowerPoint 2010 Ribbon & Status Bar controls
-- [ ] #728: fix(lectern/connectors): fix orthogonal bent connector routing and actionButtonInformation preset glyph (NEW-01, NEW-03)
+- [x] #728: fix(lectern/connectors): fix orthogonal bent connector routing and actionButtonInformation preset glyph (NEW-01, NEW-03)
 - [ ] #729: fix(lectern/text): fix defTabSz default tab stops, duplicate bullets, oval centering, and placeholder positioning (NEW-02, P-03, P-07, P-13)
 - [ ] #730: fix(lectern/cjk): fix East-Asian vertical text (eaVert) clipping, punctuation rotation, and panel gradient angle (P-05, P-09)
 - [ ] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
@@ -57,5 +57,10 @@ Branch: agent/epic-721-ppt-craft-diff
 - Executed: Control commands `lectern.text.set_body` (anchor/columns), `lectern.smartart.convert_text`, `lectern.show.set_options` (use timings, presenter view); `ui/shell/lectern_ribbon_actions.py` registers Action Settings, Shape Effects, Arrange, Columns, Align Text, Distributed, Convert to SmartArt, Format Background, Use Timings, Presenter View, Arrange All, Cascade, Switch Windows; status-bar Fit button.
 - Deferred (follow-up): Sections, Custom Slide Show, Theme Effects, New Window.
 - Verification: tests/ui/test_lectern_ribbon.py, tests/ui/test_status_bar_controls.py, tests/presentation/test_lectern_commands_parity727.py, tests/architecture.
+- Status: Completed
+
+### #728: Connector routes and the Information action button
+- Executed: bent/curved connector presets follow adj1..adj3 per ECMA-376 (values outside 0..100000 route around shapes); new `drawing/preset_geometries/action_buttons.py` draws the Information icon in darken/lightenLess shades of the fill.
+- Verification: tests/test_msoffice2010_r2_lectern.py (3 new tests), connector/preset test files (267 passed), connector adj round trip.
 - Status: Completed
 

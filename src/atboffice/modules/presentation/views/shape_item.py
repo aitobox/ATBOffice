@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QGraphicsItem,
@@ -37,6 +38,11 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.preset_geometries.action_buttons import (
+    ACTION_BUTTON_GEOMETRIES,
+    action_button_icon,
+    shade_color,
+)
 from atboffice.drawing.scene3d import (
     extrusion_vector,
     paint_extrusion_walls,
@@ -634,6 +640,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             line_obj = getattr(self.model, "line", None)
             line_pen = self._build_line_pen(line_obj)
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
+            if self.model.geom in ACTION_BUTTON_GEOMETRIES:
+                self._paint_action_button_icon(painter, w, h, geom_xf, fill_obj, line_pen)
             if (
                 line_obj is not None
                 and line_obj.type != "none"
@@ -734,6 +742,30 @@ class ShapeGraphicsItem(QGraphicsObject):
         else:
             base_col = QColor("#808080")
         paint_extrusion_walls(painter, path, scene3d, base_col)
+
+    def _paint_action_button_icon(
+        self,
+        painter: QPainter,
+        w: float,
+        h: float,
+        geom_xf: QTransform,
+        fill_obj: Any,
+        line_pen: QPen,
+    ) -> None:
+        """Draw an action button's icon in shades of its fill, outlined with its line."""
+        parts = action_button_icon(self.model.geom, w, h)
+        if not parts:
+            return
+        fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
+        color = getattr(fill_obj, "color", None)
+        base = self._resolve_color(color) if fill_type != "none" and color else QColor("#C0C0C0")
+        painter.save()
+        for part, mode in parts:
+            mapped = geom_xf.map(part)
+            painter.fillPath(mapped, QBrush(shade_color(base, mode)))
+            if line_pen.style() != Qt.PenStyle.NoPen:
+                painter.strokePath(mapped, line_pen)
+        painter.restore()
 
     def _paint_fill_and_line(
         self,

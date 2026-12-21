@@ -719,3 +719,103 @@ def test_nested_group_members_follow_the_outer_group_transform(tmp_path) -> None
     assert (inner.x, inner.y) == pytest.approx((101.0, 90.0))
     assert (leaf.x, leaf.y) == pytest.approx((inner.x, inner.y))
     assert (leaf.w, leaf.h) == pytest.approx((10.0, 10.0))
+
+
+# ----------------------------------------------------------------------------
+# Issue #728: connectors follow their stored adj guides; Information button icon
+# ----------------------------------------------------------------------------
+
+_CONNECTORS = (
+    Path(__file__).parent / "docs/full_corpus/full_corpus/powerpoint/"
+    "libreoffice__5fc388e7ef4f__tdf165180_standardConnectorsISO29500.potx"
+)
+
+
+def _path_points(path) -> list[tuple[float, float]]:
+    return [
+        (round(path.elementAt(i).x, 3), round(path.elementAt(i).y, 3))
+        for i in range(path.elementCount())
+    ]
+
+
+def test_bent_connectors_place_their_elbows_from_adj(qapp) -> None:
+    from atboffice.drawing.preset_geometries import create_preset_path
+
+    # adj1 = 100000 puts the elbow on the end point (Qt drops the repeated point).
+    assert _path_points(create_preset_path("bentConnector3", 100, 50, {"adj1": 100000})) == [
+        (0, 0),
+        (100, 0),
+        (100, 50),
+    ]
+    assert _path_points(
+        create_preset_path("bentConnector4", 100, 50, {"adj1": 25000, "adj2": 150000})
+    ) == [(0, 0), (25, 0), (25, 75), (100, 75), (100, 50)]
+    # Guides outside 0..100000 take the route outside the box, around the shapes.
+    five = create_preset_path(
+        "bentConnector5", 100, 50, {"adj1": -20000, "adj2": 50000, "adj3": 120000}
+    )
+    assert _path_points(five) == [
+        (0, 0),
+        (-20, 0),
+        (-20, 25),
+        (120, 25),
+        (120, 50),
+        (100, 50),
+    ]
+    # Without adj the elbow sits in the middle, as before.
+    assert _path_points(create_preset_path("bentConnector3", 100, 50))[1] == (50, 0)
+
+
+@pytest.mark.skipif(not _CONNECTORS.exists(), reason="full corpus not checked out")
+def test_connector_deck_keeps_its_routes_outside_the_shapes(qapp) -> None:
+    from atboffice.drawing.preset_geometries import create_preset_path
+
+    slide = read_pptx(_CONNECTORS).slides[0]
+    conns = {sh.name: sh for sh in slide.shapes if sh.is_connector}
+    loop = next(sh for name, sh in conns.items() if name.endswith(" 11"))
+    path = create_preset_path(loop.geom, loop.w, loop.h, loop.adj)
+    bounds = path.boundingRect()
+    # adj1 = -25170 and adj3 = 115810: the route leaves the box on both sides.
+    assert bounds.left() < -0.2 * loop.w
+    assert bounds.right() > 1.1 * loop.w
+
+
+def test_information_action_button_draws_its_i_glyph(qapp) -> None:
+    from atboffice.drawing.preset_geometries.action_buttons import (
+        action_button_icon,
+        shade_color,
+    )
+    from atboffice.modules.presentation.models.shape import Fill, Line, Shape
+    from atboffice.modules.presentation.models.slide import Slide
+    from atboffice.modules.presentation.views.slide_renderer import render_slide_high_fidelity
+
+    parts = action_button_icon("actionButtonInformation", 80, 80)
+    assert [mode for _path, mode in parts] == ["darken", "lightenLess"]
+    circle, letter = parts[0][0], parts[1][0]
+    assert circle.boundingRect().contains(letter.boundingRect())
+    assert action_button_icon("actionButtonBlank", 80, 80) == []
+    assert shade_color(QColor("#5B9BD5"), "darken").lightness() < QColor("#5B9BD5").lightness()
+
+    pres = Presentation()
+    button = Shape(
+        id="b1",
+        type="shape",
+        geom="actionButtonInformation",
+        x=40,
+        y=20,
+        w=80,
+        h=80,
+        fill=Fill(type="solid", color="#5B9BD5"),
+        line=Line(type="solid", color="#41719C", width=1.0),
+    )
+    slide = Slide(id="s1", shapes=[button])
+    pres.slides = [slide]
+    img = render_slide_high_fidelity(
+        slide=slide, presentation=pres, width=int(pres.w), height=int(pres.h)
+    )
+    corner = img.pixelColor(44, 24)
+    ring = img.pixelColor(80, 30)  # the dark circle around the letter
+    stem = img.pixelColor(80, 70)  # the light stem of the "i"
+    assert corner.name().upper() == "#5B9BD5"
+    assert ring.lightness() < corner.lightness()
+    assert stem.lightness() > corner.lightness()

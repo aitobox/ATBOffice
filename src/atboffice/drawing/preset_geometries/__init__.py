@@ -40,29 +40,60 @@ OPEN_GEOMETRIES: frozenset[str] = frozenset(
 )
 
 
-def _build_connector_path(geom: str, w: float, h: float) -> QPainterPath | None:
+def _connector_adj(adj: dict[str, Any], key: str) -> float:
+    """An ECMA-376 connector guide as a fraction; values outside 0..1 are kept on purpose."""
+    try:
+        return float(adj.get(key, 50000.0)) / 100000.0
+    except (TypeError, ValueError):
+        return 0.5
+
+
+def _build_connector_path(
+    geom: str, w: float, h: float, adj: dict[str, Any]
+) -> QPainterPath | None:
+    """Connector presets per ECMA-376 presetShapeDefinitions.xml.
+
+    The elbow and curve positions come from ``adj1..adj3``. PowerPoint stores
+    values below 0 or above 100000 when a route leaves the connector's box to go
+    around the shapes it joins, so they are not clamped.
+    """
     path = QPainterPath()
     if geom in ("line", "straightConnector1"):
         path.moveTo(0.0, 0.0)
         path.lineTo(w, h)
         return path
     if geom == "bentConnector2":
+        pts = [(0.0, 0.0), (w, 0.0), (w, h)]
+    elif geom == "bentConnector3":
+        x1 = w * _connector_adj(adj, "adj1")
+        pts = [(0.0, 0.0), (x1, 0.0), (x1, h), (w, h)]
+    elif geom == "bentConnector4":
+        x1 = w * _connector_adj(adj, "adj1")
+        y2 = h * _connector_adj(adj, "adj2")
+        pts = [(0.0, 0.0), (x1, 0.0), (x1, y2), (w, y2), (w, h)]
+    elif geom == "bentConnector5":
+        x1 = w * _connector_adj(adj, "adj1")
+        y2 = h * _connector_adj(adj, "adj2")
+        x3 = w * _connector_adj(adj, "adj3")
+        pts = [(0.0, 0.0), (x1, 0.0), (x1, y2), (x3, y2), (x3, h), (w, h)]
+    elif geom == "curvedConnector2":
         path.moveTo(0.0, 0.0)
-        path.lineTo(w, 0.0)
-        path.lineTo(w, h)
+        path.cubicTo(w / 2.0, 0.0, w, h / 2.0, w, h)
         return path
-    if geom in ("bentConnector3", "bentConnector4", "bentConnector5"):
-        mid_x = w / 2.0
+    elif geom == "curvedConnector3":
+        x2 = w * _connector_adj(adj, "adj1")
+        x1 = x2 / 2.0
+        x3 = (w + x2) / 2.0
         path.moveTo(0.0, 0.0)
-        path.lineTo(mid_x, 0.0)
-        path.lineTo(mid_x, h)
-        path.lineTo(w, h)
+        path.cubicTo(x1, 0.0, x2, h / 4.0, x2, h / 2.0)
+        path.cubicTo(x2, h * 3.0 / 4.0, x3, h, w, h)
         return path
-    if geom in ("curvedConnector2", "curvedConnector3"):
-        path.moveTo(0.0, 0.0)
-        path.cubicTo(w / 2.0, 0.0, w / 2.0, h, w, h)
-        return path
-    return None
+    else:
+        return None
+    path.moveTo(*pts[0])
+    for x, y in pts[1:]:
+        path.lineTo(x, y)
+    return path
 
 
 def create_preset_path(
@@ -76,10 +107,9 @@ def create_preset_path(
     h = max(1.0, float(h))
     adj_d = adj or {}
 
-    for builder in (_build_connector_path,):
-        res = builder(geom, w, h)
-        if res is not None:
-            return res
+    res = _build_connector_path(geom, w, h, adj_d)
+    if res is not None:
+        return res
 
     for builder_with_adj in (
         build_basic_path,
