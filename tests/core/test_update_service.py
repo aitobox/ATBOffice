@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import sys
 import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -394,7 +395,8 @@ def test_linux_appimage_atomic_replace_success(tmp_path):
     assert result.version == "1.0.0"
     assert result.auto_relaunching is False
     assert target_appimage.read_bytes() == new_payload
-    assert target_appimage.stat().st_mode & 0o111 != 0
+    if sys.platform != "win32":  # Windows files have no execute bits
+        assert target_appimage.stat().st_mode & 0o111 != 0
 
 
 def test_linux_missing_appimage_env_fails_fast(monkeypatch):

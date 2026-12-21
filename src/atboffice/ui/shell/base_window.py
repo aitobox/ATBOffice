@@ -418,12 +418,15 @@ class BaseOfficeWindow(QMainWindow):
 
         if self._ribbon_toolbar_host is not None:
             self._ribbon_toolbar_host.show()
-        if sys.platform != "darwin" and menu_bar is not None:
+        if menu_bar is not None:
+            # The Ribbon hosts command search on every platform. A native macOS menu bar
+            # shows no corner widget, so leaving the box there would hide it.
             box = getattr(self, "command_search_box", None)
             if box is not None:
                 menu_bar.setCornerWidget(None, Qt.Corner.TopRightCorner)
                 self._ribbon_bar.set_search_widget(box)
-            menu_bar.setVisible(False)
+            if sys.platform != "darwin":
+                menu_bar.setVisible(False)
         if self._ribbon_bar is not None:
             self._ribbon_bar.refresh_context()
             self._ribbon_bar.fit_groups()

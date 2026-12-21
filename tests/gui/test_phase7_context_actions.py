@@ -15,6 +15,7 @@ Covers:
 
 from __future__ import annotations
 
+import gc
 import time
 from unittest.mock import patch
 
@@ -357,13 +358,20 @@ class TestSparseBoundsCopyClearPerformance:
         assert pr.min_r == 0
         assert pr.max_r == viewport.selection.max_rows - 1
 
-        # Copy should iterate only the sparse effective range (21 rows) and finish within CI budget
-        with patch.object(
-            viewport.model, "get_formatted_text", wraps=viewport.model.get_formatted_text
-        ) as mock_get_val:
-            t0 = time.perf_counter()
-            viewport.copy()
-            t1 = time.perf_counter()
+        # Copy should iterate only the sparse effective range (21 rows) and finish within CI budget.
+        # The timed calls run with the collector paused: late in a long xdist run, a pause that
+        # frees earlier tests' objects is not part of the copy's or the clear's cost.
+        gc.collect()
+        gc.disable()
+        try:
+            with patch.object(
+                viewport.model, "get_formatted_text", wraps=viewport.model.get_formatted_text
+            ) as mock_get_val:
+                t0 = time.perf_counter()
+                viewport.copy()
+                t1 = time.perf_counter()
+        finally:
+            gc.enable()
         copy_elapsed = t1 - t0
         assert mock_get_val.call_count == 21
         assert copy_elapsed < 3.0, f"Copy took {copy_elapsed:.3f}s, exceeding 3.0s budget"
@@ -375,10 +383,17 @@ class TestSparseBoundsCopyClearPerformance:
         assert len(buf["cells"]) == 21  # 0 to 20 rows
 
         # Clear contents should use the sparse cells dict without scanning 1M rows
-        with patch.object(viewport.model, "get_cell", wraps=viewport.model.get_cell) as mock_get:
-            t2 = time.perf_counter()
-            viewport.clear_contents()
-            t3 = time.perf_counter()
+        gc.collect()
+        gc.disable()
+        try:
+            with patch.object(
+                viewport.model, "get_cell", wraps=viewport.model.get_cell
+            ) as mock_get:
+                t2 = time.perf_counter()
+                viewport.clear_contents()
+                t3 = time.perf_counter()
+        finally:
+            gc.enable()
         clear_elapsed = t3 - t2
         assert mock_get.call_count == 0
         assert clear_elapsed < 3.0, f"Clear took {clear_elapsed:.3f}s, exceeding 3.0s budget"
