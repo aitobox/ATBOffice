@@ -48,7 +48,7 @@ def expand(
 ) -> str:
     """Replace field codes and drop font/style codes (&"Arial,Bold", &12, &B …)."""
     now = now or _dt.datetime.now()
-    out = _FONT_CODE.sub("", section)
+    out = _FONT_CODE.sub("", normalize_field_codes(section))
     fields = {
         "&P": str(page),
         "&N": str(pages),
@@ -72,6 +72,45 @@ def expand(
             result.append(out[i])
             i += 1
     return "".join(result)
+
+
+# Bracketed field names (the Excel UI's "&[Page]" spelling, and the Chinese labels the
+# Ledger dialog suggests) mapped to the one-letter codes that a file stores.
+_BRACKET_FIELDS = {
+    "页码": "&P",
+    "page": "&P",
+    "总页数": "&N",
+    "pages": "&N",
+    "日期": "&D",
+    "date": "&D",
+    "时间": "&T",
+    "time": "&T",
+    "文件": "&F",
+    "文件名": "&F",
+    "file": "&F",
+    "工作表": "&A",
+    "工作表名": "&A",
+    "标签": "&A",
+    "tab": "&A",
+    "sheet": "&A",
+    "路径": "&Z&F",
+    "path": "&Z&F",
+}
+_BRACKET_CODE = re.compile(r"&\[([^\]]*)\]")
+
+
+def normalize_field_codes(text: str) -> str:
+    """Turn bracketed field names (``&[页码]``, ``&[Page]``) into file codes (``&P``).
+
+    Excel stores only the one-letter codes; a bracketed name it does not know makes the
+    workbook fail to open. Unknown names are kept as literal text (``&&[...]``).
+    """
+
+    def _sub(m: re.Match[str]) -> str:
+        code = _BRACKET_FIELDS.get(m.group(1).strip().lower())
+        return code if code is not None else "&&[" + m.group(1) + "]"
+
+    return _BRACKET_CODE.sub(_sub, text) if "&[" in text else text
 
 
 def join_sections(left: str, center: str, right: str) -> str:

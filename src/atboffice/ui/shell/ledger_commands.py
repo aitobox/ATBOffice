@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
+from atboffice.modules.spreadsheet.printing.header_footer import normalize_field_codes
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.ledger_window import LedgerWindow
@@ -90,7 +91,11 @@ class HeaderFooterDialog(QDialog):
         layout.addWidget(buttons)
 
     def values(self) -> tuple[str, str]:
-        return self.edit_header.text(), self.edit_footer.text()
+        """Header and footer codes, with bracketed field names turned into ``&P`` etc."""
+        return (
+            normalize_field_codes(self.edit_header.text()),
+            normalize_field_codes(self.edit_footer.text()),
+        )
 
     def retranslate_ui(self) -> None:
         """Update localized UI text dynamically."""

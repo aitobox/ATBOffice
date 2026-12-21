@@ -17,6 +17,7 @@ from typing import Any, BinaryIO
 
 from atboffice.drawing.dml import theme_map as dml_theme_map
 from atboffice.modules.spreadsheet.calc.references import (
+    cell_name,
     parse_cell,
     parse_range,
     translate,
@@ -1290,8 +1291,14 @@ def _parse_worksheet(
     theme_colors: Sequence[str] | None = None,
     palette: Sequence[str] | None = None,
     theme_fmt: Mapping[str, list[Any]] | None = None,
+    aliased_xfs: frozenset[int] = frozenset(),
 ) -> None:
-    """Parse a single worksheet XML part into SheetDataModel."""
+    """Parse a single worksheet XML part into SheetDataModel.
+
+    ``aliased_xfs`` are cell formats that look like an earlier format to the model (they
+    differ only in attributes it does not keep, such as ``pivotButton``); the cells that
+    use them are recorded so a save writes the same format back.
+    """
     try:
         content = zip_file.read(sheet_path)
     except KeyError:
@@ -1505,6 +1512,9 @@ def _parse_worksheet(
                             if 0 <= cs_idx < len(style_deltas):
                                 cs_c2 = min(c2, sheet.geometry.max_cols - 1)
                                 col_style_ranges.append((c1, cs_c2, cs_idx))
+                                sheet.extra.setdefault("xlsx_col_xfs", []).append(
+                                    (c1, cs_c2, cs_idx)
+                                )
                                 cs_fill = style_deltas[cs_idx].bg_color
                                 if cs_fill:
                                     sheet.col_fills.append((c1, cs_c2, cs_fill))
@@ -1609,6 +1619,7 @@ def _parse_worksheet(
                     rs = int(row_s_str)
                     if 0 <= rs < num_styles:
                         row_style_idx = rs
+                        sheet.extra.setdefault("xlsx_row_xfs", {})[curr_r] = rs
                         row_has_decor = style_has_decor[rs]
                         rs_fill = style_deltas[rs].bg_color
                         if rs_fill:
@@ -1693,6 +1704,11 @@ def _parse_worksheet(
                 formula_str: str | None = None
                 if formula_el is not None:
                     formula_str = _cell_formula(formula_el, r, c, shared_formulas)
+                    if formula_str and formula_el.get("t") == "array":
+                        sheet.extra.setdefault("xlsx_array_formulas", {})[(r, c)] = (
+                            formula_el.get("ref") or cell_name(r, c),
+                            formula_str,
+                        )
 
                 val_str: str | None = None
                 cell_rich_runs: list[RichTextRun] | None = None
@@ -1754,6 +1770,8 @@ def _parse_worksheet(
                     )
 
                 sheet_cells[(r, c)] = cell
+                if s_idx in aliased_xfs:
+                    sheet.extra.setdefault("xlsx_cell_xfs", {})[(r, c)] = s_idx
 
     # 3. Merged cells
     merges_el = _find_child(root, "mergeCells")
@@ -2801,6 +2819,9 @@ def read_xlsx(
             # indices carried in untouched XML (cols, rows, CF dxfIds) stay valid.
             wb.extra["xlsx_styles_part"] = styles_path
             wb.extra["xlsx_style_deltas"] = style_deltas
+        from atboffice.modules.spreadsheet.io.xlsx_writer import aliased_xf_indices
+
+        aliased_xfs = aliased_xf_indices(style_deltas) if styles_path else frozenset()
         active_palette = wb.indexed_palette or DEFAULT_INDEXED_PALETTE
         sst = (
             _parse_shared_strings(z, sst_path, theme_colors=wb.theme_colors, palette=active_palette)
@@ -2875,6 +2896,7 @@ def read_xlsx(
                     theme_colors=wb.theme_colors,
                     palette=active_palette,
                     theme_fmt=(wb.extra.get("theme") or {}).get("fmt_scheme"),
+                    aliased_xfs=aliased_xfs,
                 )
             if parsed_defined_names:
                 solver_params = solver_params_from_defined_names(parsed_defined_names, idx, s_name)
