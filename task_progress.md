@@ -4,8 +4,8 @@ Branch: agent/epic-721-ppt-craft-diff
 
 ## Status Overview
 - Total Chunks: 14
-- Completed Chunks: 9
-- Current Chunk: #731
+- Completed Chunks: 12
+- Current Chunk: #734
 
 ## Roadmap & Milestones
 - [x] #722: fix(lectern/io): give synthesized notesMaster1.xml its own theme part and fix CT_Presentation element ordering
@@ -17,9 +17,9 @@ Branch: agent/epic-721-ppt-craft-diff
 - [x] #728: fix(lectern/connectors): fix orthogonal bent connector routing and actionButtonInformation preset glyph (NEW-01, NEW-03)
 - [x] #729: fix(lectern/text): fix defTabSz default tab stops, duplicate bullets, oval centering, and placeholder positioning (NEW-02, P-03, P-07, P-13)
 - [x] #730: fix(lectern/cjk): fix East-Asian vertical text (eaVert) clipping, punctuation rotation, and panel gradient angle (P-05, P-09)
-- [ ] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
-- [ ] #732: fix(lectern/footer): restore footer horizontal divider line and fix stray glyph beside slide number (P-15, P-14, P-17)
-- [ ] #733: fix(lectern/chart): align scatter chart X-axis step, ticks, and diamond legend marker (P-02, P-16)
+- [x] #731: fix(lectern/drawing): fix ActiveX ComboBox background color, prstTxWarp WordArt, 3D scene/extrusion, and SmartArt RTL 2x2+1 (P-01, P-10, P-11, P-12)
+- [x] #732: fix(lectern/footer): restore footer horizontal divider line and fix stray glyph beside slide number (P-15, P-14, P-17)
+- [x] #733: fix(lectern/chart): align scatter chart X-axis step, ticks, and diamond legend marker (P-02, P-16)
 - [ ] #734: fix(lectern/text): support thickThin compound underline and tune outer shadow blur (P-18)
 - [ ] #735: feat(ui/a11y): expose Ribbon tabs as UIA TabItem with semantic AutomationIds and refine comment badge offset
 
@@ -74,4 +74,23 @@ Branch: agent/epic-721-ppt-craft-diff
 - Executed: `paint_fill_rect` used 90° as left-to-right; it now uses DrawingML angles (`linear_gradient_line`). New `views/vertical_text.py` maps brackets, quotes and punctuation to vertical forms in eaVert text (rotates when the font lacks them). Wrapped text no longer clips glyphs wider than a narrow box at the sides; centred/right-aligned overflowing lines stay centred/flush.
 - Verification: 6 new tests in tests/test_msoffice2010_r2_lectern.py; 147 text/gradient files (only environment failures also seen on main).
 - Status: Completed
+
+### #731: WMF opaque text, text warps, 3D pictures, theme gradients, RTL SmartArt
+- Executed: ETO_OPAQUE fill in WMF/EMF ExtTextOut; TextBody.warp/warp_adj parsed, written, drawn via
+  views/text_warp.py; picture scene3d + perspective camera projection (drawing/scene3d.py);
+  bgPr gradients resolved with the master theme; SmartArt dir="rev" mirroring, "default" ->
+  blockList, ATBOffice URN, no empty r:blip.
+- Verification: tests/presentation/test_lectern_render_parity731.py (12 passed); smartart unit tests pass.
+- Status: Completed (670d5bd)
+
+### #732: Footer divider, stray glyph, plain table grid, cyan strip
+- Executed: cxnSp master/layout decorations; otherStyle for dt/ftr/sldNum/hdr; black plain table grid;
+  picture a:fillRect insets (model, parser, painter, writer).
+- Verification: tests/presentation/test_lectern_render_parity732.py passed.
+- Status: Completed (0e839c7)
+
+### #733: Scatter axes and legend
+- Executed: horizontal axis tick spacing, c:majorTickMark parse + draw, marker legend keys.
+- Verification: tests/presentation/test_lectern_scatter_axes733.py (5 passed); chart test files pass.
+- Status: Completed (35e531e)
 
