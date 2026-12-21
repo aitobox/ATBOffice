@@ -842,7 +842,13 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 "center": Qt.AlignmentFlag.AlignVCenter,
                 "bottom": Qt.AlignmentFlag.AlignBottom,
             }.get(getattr(obj, "text_valign", "top"), Qt.AlignmentFlag.AlignTop)
-            flags = int(h_align) | int(v_align) | int(Qt.TextFlag.TextWordWrap)
+            flags = int(h_align) | int(v_align)
+            if getattr(obj, "text_wrap", True):
+                flags |= int(Qt.TextFlag.TextWordWrap)
+            else:
+                # wrap="none": the box was sized to the text in Office; a slightly wider
+                # fallback face must not push the last character onto a hidden line.
+                flags |= int(Qt.TextFlag.TextDontClip)
 
             vert = getattr(obj, "text_vert", "horz") or "horz"
             if vert in ("vert", "eaVert", "vert270"):

@@ -2293,9 +2293,10 @@ def _object_xml(
                 f"<a:t>{_xml_escape(line)}</a:t>"
                 f"</a:r></a:p>"
             )
+        wrap_attr = "" if getattr(obj, "text_wrap", True) else ' wrap="none"'
         tx_body = (
             f"<xdr:txBody>"
-            f'<a:bodyPr vertOverflow="clip" horzOverflow="clip"/>'
+            f'<a:bodyPr vertOverflow="clip" horzOverflow="clip"{wrap_attr}/>'
             f"<a:lstStyle/>"
             f"{''.join(p_items)}"
             f"</xdr:txBody>"

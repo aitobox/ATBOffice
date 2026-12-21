@@ -114,6 +114,8 @@ class FloatingObject:
     text_upright: bool = False
     text_vert: str = "horz"
     text_insets: tuple[int, int, int, int] | None = None
+    # bodyPr wrap="none": one line per paragraph, drawn past the box rather than wrapped
+    text_wrap: bool = True
     # Pre-rotation xfrm extent in pixels when twoCellAnchor stores the post-rotation AABB
     xfrm_size: tuple[float, float] | None = None
     # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
@@ -217,6 +219,8 @@ class FloatingObject:
             d["text_vert"] = self.text_vert
         if self.text_insets is not None:
             d["text_insets"] = list(self.text_insets)
+        if not self.text_wrap:
+            d["text_wrap"] = False
         if self.xfrm_size is not None:
             d["xfrm_size"] = list(self.xfrm_size)
         if self.children:
@@ -296,6 +300,7 @@ class FloatingObject:
             text_valign=str(data.get("text_valign", "top")),
             text_upright=bool(data.get("text_upright", False)),
             text_vert=str(data.get("text_vert", "horz") or "horz"),
+            text_wrap=bool(data.get("text_wrap", True)),
             text_insets=(
                 tuple(int(v) for v in data["text_insets"])  # type: ignore[arg-type]
                 if data.get("text_insets")

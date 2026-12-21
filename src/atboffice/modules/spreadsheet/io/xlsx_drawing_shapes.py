@@ -356,6 +356,7 @@ class _ParsedTextStyle:
     upright: bool = False
     vert: str = "horz"
     insets: tuple[int, int, int, int] | None = None
+    wrap: bool = True
 
 
 def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _ParsedTextStyle:
@@ -369,6 +370,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
     upright = False
     vert = "horz"
     insets: tuple[int, int, int, int] | None = None
+    wrap = True
 
     tx_body = child(sp_el, "txBody")
     if tx_body is not None:
@@ -377,6 +379,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
             valign = _ANCHOR_V_MAP.get(body_pr.get("anchor", "t"), "top")
             upright = _bool_attr(body_pr, "upright")
             vert = body_pr.get("vert", "horz") or "horz"
+            wrap = body_pr.get("wrap") != "none"
             if any(k in body_pr.attrib for k in ("lIns", "tIns", "rIns", "bIns")):
                 # Default DrawingML margins: 91440 EMU (9.6px) L/R, 45720 EMU (4.8px) T/B
                 def _ins(attr: str, default_emu: int) -> int:
@@ -455,6 +458,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
         upright=upright,
         vert=vert,
         insets=insets,
+        wrap=wrap,
     )
 
 
@@ -526,6 +530,7 @@ def _parse_sp(
     obj.text_upright = ts.upright
     obj.text_vert = ts.vert
     obj.text_insets = ts.insets
+    obj.text_wrap = ts.wrap
 
     is_tb = _bool_attr(c_nv_sp, "txBox")
     white = obj.fill_type == "solid" and obj.fill_color.upper() in ("#FFFFFF", "#FFF")
@@ -587,6 +592,7 @@ _SIGNATURE_ATTRS = (
     "text_upright",
     "text_vert",
     "text_insets",
+    "text_wrap",
     "xfrm_size",
     "z_index",
 )

@@ -14,9 +14,10 @@ import math
 
 # Maximum digit width per point of font size, for the faces Excel workbooks commonly use
 _MDW_PER_PT: dict[str, float] = {
-    # Calibri 11 measures 8px per digit in the reference renderer (ledger/js layout
-    # L.measureDigit); 7px made every custom-width Calibri column ~12% too narrow.
-    "calibri": 8.0 / 11.0,
+    # Calibri 11's maximum digit width is 7px at 96 dpi in Excel itself (its 8.43-character
+    # default column is 64px). The 8px of a browser reference made every Calibri column
+    # ~14% wider than in Excel 2010, pushing columns off screen (#744).
+    "calibri": 7.0 / 11.0,
     "arial": 7.0 / 10.0,
     "aptos narrow": 7.0 / 11.0,
     "aptos": 7.5 / 11.0,

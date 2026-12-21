@@ -1152,9 +1152,26 @@ def _auto_fit_loaded_rows(
     zero_h = sheet.geometry.zero_height
     hidden_rows = sheet.geometry.hidden_rows
     merge_by_anchor = {(m[0], m[1]): m for m in sheet.merges}
+    # Excel leaves merged cells out of a row's automatic height: every cell of a merge
+    # spanning rows, and the covered (non-anchor) cells of a one-row merge.
+    skip_spans: dict[int, list[tuple[int, int, bool]]] = {}
+    for m in sheet.merges:
+        r1, c1, r2, c2 = m[0], m[1], m[2], m[3]
+        if r2 - r1 > 20000:
+            continue
+        for mr in range(r1, r2 + 1):
+            skip_spans.setdefault(mr, []).append((c1, c2, r1 == r2))
+
+    def _in_merge(r: int, c: int) -> bool:
+        for c1, c2, one_row in skip_spans.get(r, ()):
+            if c1 <= c <= c2 and not (one_row and c == c1):
+                return True
+        return False
 
     for (r, c), cell in sheet.cells.items():
         if r in explicit_custom_rows or r in hidden_rows:
+            continue
+        if skip_spans and _in_merge(r, c):
             continue
 
         fam = cell.font_family or def_family
