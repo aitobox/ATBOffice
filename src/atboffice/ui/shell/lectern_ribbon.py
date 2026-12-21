@@ -396,6 +396,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     icon="paragraph",
                     launcher="format_paragraph",
                     items=(
+                        # Two rows, as wide as before: a third row would start a new
+                        # column and push the Drawing and Editing groups into folding at
+                        # the default window size.
                         RibbonItemSpec(
                             row=(
                                 "bullets",
@@ -404,6 +407,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "promote",
                                 "demote",
                                 "lineSpacing",
+                                _drop("textColumnsMenu", "分栏", build_columns_menu, "small"),
+                                "convertToSmartArt",
                             )
                         ),
                         RibbonItemSpec(
@@ -412,16 +417,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "alignCenter",
                                 "alignRight",
                                 "justify",
-                                "wa_align_justify",
                                 "alignDistributed",
                                 "textDirection",
-                            )
-                        ),
-                        RibbonItemSpec(
-                            row=(
-                                _drop("textColumnsMenu", "分栏", build_columns_menu, "small"),
                                 _drop("alignTextMenu", "对齐文本", build_align_text_menu, "small"),
-                                "convertToSmartArt",
                             )
                         ),
                     ),
@@ -442,10 +440,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         "textBox",
                         "bringFront",
                         "sendBack",
-                        _drop("arrangeMenu", "排列", build_arrange_menu, "large"),
+                        _drop("arrangeMenu", "排列", build_arrange_menu, "small"),
                         RibbonItemSpec(widget_factory=_draw_fill_btn),
                         RibbonItemSpec(widget_factory=_draw_line_btn),
-                        _drop("shapeEffectsMenu", "形状效果", build_shape_effects_menu),
+                        _drop("shapeEffectsMenu", "形状效果", build_shape_effects_menu, "small"),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -1105,6 +1103,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 RibbonItemSpec(cmd="wordartEdit", size="large", label="编辑文字"),
                                 "wordartGallery",
+                                # WordArt justify only applies to WordArt, so it sits here
+                                # rather than beside paragraph Justify on the Home tab.
+                                "wa_align_justify",
                             ),
                         ),
                         RibbonGroupSpec(
