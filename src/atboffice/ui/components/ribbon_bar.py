@@ -43,6 +43,12 @@ from atboffice.core.action_registry import ActionRegistry
 from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr, source_to_english
 from atboffice.core.settings import get_app_settings
+from atboffice.ui.components.ribbon_accessibility import (
+    RibbonTabButton,
+    automation_id,
+    install_ribbon_accessibility,
+    name_button,
+)
 from atboffice.ui.icons import get_office_icon, has_office_icon
 from atboffice.ui.styles.luna_2003 import (
     normalize_color_theme,
@@ -100,6 +106,9 @@ class RibbonItemSpec:
     drop: bool = False
     menu_builder: Callable[[], QMenu] | None = None
     widget_factory: Callable[[QWidget], QWidget] | None = None
+    # A small drop button as narrow as a plain icon button; Qt draws its menu arrow
+    # in the corner. For rows that must not grow wider than the group allows.
+    compact: bool = False
 
 
 @dataclass(frozen=True)
@@ -430,7 +439,7 @@ class RibbonGroupWidget(QWidget):
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             small_h = max(28, row_h)
             btn.setFixedHeight(small_h)
-            btn.setMinimumWidth(36 if (item.split or item.drop) else 28)
+            btn.setMinimumWidth(36 if (item.split or (item.drop and not item.compact)) else 28)
         else:
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             btn.setFixedHeight(row_h)
@@ -478,7 +487,9 @@ class RibbonGroupWidget(QWidget):
 
         src_label = item.label or (action.text() if action is not None else item.cmd or "")
         en_label = source_to_english(src_label) if src_label else None
-        self._action_targets.append((btn, _clean_ribbon_label(safe_tr(src_label)), en_label))
+        shown_label = _clean_ribbon_label(safe_tr(src_label))
+        name_button(btn, "RibbonCmd", item.cmd, shown_label)
+        self._action_targets.append((btn, shown_label, en_label))
         return btn
 
     def _sync_button(
@@ -501,17 +512,19 @@ class RibbonGroupWidget(QWidget):
             elif btn.property("hiddenByAction"):
                 btn.setProperty("hiddenByAction", False)
                 btn.setVisible(True)
+        raw_lbl = safe_tr(item.label) if item.label else (action.text() if action else "")
+        cleaned = _clean_ribbon_label(raw_lbl)
         if item.size == "small":
             btn.setText("")
-            tip = safe_tr(item.label) if item.label else (action.text() if action else "")
-            btn.setToolTip(_clean_ribbon_label(tip))
+            btn.setToolTip(cleaned)
         else:
-            raw_lbl = safe_tr(item.label) if item.label else (action.text() if action else "")
-            cleaned = _clean_ribbon_label(raw_lbl)
             if btn.text() != cleaned:
                 btn.setText(cleaned)
             tip = (action.toolTip() if action and action.toolTip() else cleaned) or cleaned
             btn.setToolTip(tip)
+        if cleaned:
+            # Screen readers announce the label in the current language.
+            btn.setAccessibleName(cleaned)
 
         if (action is None or action.icon().isNull()) and not fallback_icon.isNull():
             if btn.icon().isNull():
@@ -945,6 +958,12 @@ class RibbonBar(QWidget):
                     btn.setIcon(fallback)
                 if item.cmd:
                     btn.setVisible(False)
+            name_button(
+                btn,
+                "RibbonQat",
+                item.cmd,
+                _clean_ribbon_label(act.text() if act is not None else btn.toolTip()),
+            )
             self._qat_layout.addWidget(btn)
             self._qat_buttons.append((btn, act, item, fallback))
 
@@ -955,6 +974,7 @@ class RibbonBar(QWidget):
         if act is not None:
             btn.setVisible(act.isVisible())
             btn.setToolTip(_clean_ribbon_label(act.toolTip() or act.text()))
+            btn.setAccessibleName(_clean_ribbon_label(act.text()))
             if act.icon().isNull() and not fallback.isNull():
                 btn.setIcon(fallback)
 
@@ -1115,11 +1135,17 @@ class RibbonBar(QWidget):
         self._sync_tab_checks()
 
     def _make_tab_button(self, tab: RibbonTabSpec, ctx_accent: str | None = None) -> QToolButton:
-        btn = QToolButton(self._tabs_container)
+        install_ribbon_accessibility()
+        btn = RibbonTabButton(self._tabs_container)
+        # The style sheet keys on this name; the unique AutomationId is the
+        # accessible Identifier (see RibbonTabButton).
         btn.setObjectName("RibbonTabButton")
+        btn.automation_id = automation_id("RibbonTab", tab.tab_id)
         btn.setCheckable(True)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        btn.setText(_clean_ribbon_label(safe_tr(tab.label)))
+        label = _clean_ribbon_label(safe_tr(tab.label))
+        btn.setText(label)
+        btn.setAccessibleName(label)
         btn.setFont(ui_font_style("body"))
         btn.setMinimumHeight(28)
         if ctx_accent:
@@ -1499,6 +1525,7 @@ class RibbonBar(QWidget):
             btn = self._tab_buttons.get(tab.tab_id)
             if btn is not None and is_alive(btn):
                 btn.setText(_clean_ribbon_label(safe_tr(tab.label)))
+                btn.setAccessibleName(btn.text())
 
         for banner, src_label in self._ctx_banners:
             if is_alive(banner):

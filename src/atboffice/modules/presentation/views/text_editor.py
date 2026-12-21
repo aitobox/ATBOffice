@@ -12,7 +12,7 @@ import math
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QMimeData, QRectF, QSizeF, Qt, Signal
+from PySide6.QtCore import QMimeData, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QLinearGradient,
     QPainter,
+    QPen,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
@@ -52,7 +53,14 @@ from atboffice.modules.presentation.models.text import (
     TextRun,
     grad_from_dict,
     grad_mid_color,
+    outline_from_dict,
 )
+from atboffice.modules.presentation.views.text_underline import (
+    paint_custom_underlines,
+    tag_underline,
+)
+from atboffice.modules.presentation.views.text_warp import paint_warped_text
+from atboffice.modules.presentation.views.vertical_text import vertical_glyph
 from atboffice.utils.font_registry import font_style_hint, text_font_families
 
 logger = logging.getLogger(__name__)
@@ -80,6 +88,7 @@ PROP_END_PROPS = QTextFormat.Property.UserProperty + 15
 PROP_TEXT_COLOR_TOKEN = QTextFormat.Property.UserProperty + 16
 PROP_TEXT_LANG = QTextFormat.Property.UserProperty + 17
 PROP_TEXT_GRAD = QTextFormat.Property.UserProperty + 18
+PROP_TEXT_OUTLINE = QTextFormat.Property.UserProperty + 40
 PROP_TEXT_CAP = QTextFormat.Property.UserProperty + 19
 
 _PT_TO_SCENE_SCALE = 72.0 / 96.0
@@ -129,27 +138,32 @@ def _shadow_ink(fx: Any, color_resolver: Any) -> QColor:
     return color
 
 
-# Offsets (as fractions of the blur radius) a blurred shadow is stamped at.
-_BLUR_TAPS: tuple[tuple[float, float], ...] = (
-    (0.0, 0.0),
-    (0.5, 0.0),
-    (-0.5, 0.0),
-    (0.0, 0.5),
-    (0.0, -0.5),
-    (0.35, 0.35),
-    (-0.35, 0.35),
-    (0.35, -0.35),
-    (-0.35, -0.35),
-)
+def _gaussian_blur_taps() -> tuple[tuple[float, float, float], ...]:
+    """(x, y, weight) stamps, x and y as fractions of the blur radius, weights summing to 1.
+
+    The centre and two rings (half and full radius) sample a Gaussian with sigma of half
+    the radius, which is how far Office's blurRad softens an edge.
+    """
+    taps = [(0.0, 0.0, 1.0)]
+    for ring, count in ((0.5, 8), (1.0, 8)):
+        weight = math.exp(-((ring / 0.5) ** 2) / 2.0)
+        for k in range(count):
+            a = 2.0 * math.pi * (k + (0.5 if ring == 1.0 else 0.0)) / count
+            taps.append((ring * math.cos(a), ring * math.sin(a), weight))
+    total = sum(w for _, _, w in taps)
+    return tuple((x, y, w / total) for x, y, w in taps)
+
+
+_BLUR_TAPS = _gaussian_blur_taps()
 
 
 def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
     """(dx, dy, opacity) stamps that paint an ``a:outerShdw`` offset by dist along dir.
 
-    A blurred shadow is approximated by spreading the stamps over the blur radius, so its
-    edges fade the way Office's Gaussian blur does instead of reading as a second copy.
-    Each stamp's opacity is chosen so that where all of them overlap the shadow reaches
-    its own alpha.
+    A blurred shadow is approximated by stamps spread over the whole blur radius with
+    Gaussian weights. Their opacities add up to the shadow's own alpha, so a glyph
+    stroke thinner than the blur comes out lighter and softer, as Office draws it,
+    rather than as a dark second copy of the text.
     """
     if fx is None:
         return [(1.0, 1.0, 1.0)]
@@ -159,10 +173,7 @@ def _shadow_taps(fx: Any) -> list[tuple[float, float, float]]:
     blur = max(0.0, float(fx.blur))
     if blur < 0.75:
         return [(dx, dy, 1.0)]
-    alpha = max(0.01, min(1.0, float(fx.alpha)))
-    n = len(_BLUR_TAPS)
-    per_tap = (1.0 - (1.0 - alpha) ** (1.0 / n)) / alpha
-    return [(dx + ox * blur, dy + oy * blur, per_tap) for ox, oy in _BLUR_TAPS]
+    return [(dx + ox * blur, dy + oy * blur, w) for ox, oy, w in _BLUR_TAPS]
 
 
 def _shadow_anchor(rect: QRectF, algn: str | None) -> tuple[float, float]:
@@ -264,6 +275,16 @@ def format_bullet_number(index: int, scheme: str | None = None) -> str:
     return f"{index}."
 
 
+def bullet_glyph(char: Any) -> str:
+    """The glyph PowerPoint draws for a ``buChar``: only its first character.
+
+    ``<a:buChar char="••"/>`` shows a single bullet. The model keeps the
+    file's text so saving does not change it.
+    """
+    text = str(char or "")
+    return text[:1]
+
+
 def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, str]]:
     """Compute (bu_type, prefix_text) for each paragraph, numbering per outline level."""
     counters: dict[int, int] = {}
@@ -278,7 +299,7 @@ def compute_paragraph_prefixes(paragraphs: list[Paragraph]) -> list[tuple[str, s
             bu_char = bu_info.get("ch", BODY_BULLETS[level]) if isinstance(bu_info, dict) else "•"
             for lv in [k for k in counters if k >= level]:
                 del counters[lv]
-            results.append(("char", str(bu_char or "")))
+            results.append(("char", bullet_glyph(bu_char)))
         elif bu_type in ("num", "auto"):
             for lv in [k for k in counters if k > level]:
                 del counters[lv]
@@ -405,6 +426,7 @@ def measure_text_body_height(
     doc = QTextDocument()
     doc.setDocumentMargin(0.0)
     doc.setTextWidth(max(10.0, avail_w))
+    apply_default_tab_stop(doc, text_body.paragraphs)
 
     cursor = QTextCursor(doc)
     cursor.beginEditBlock()
@@ -601,8 +623,10 @@ def _text_gradient_brush(grad: dict[str, Any], color_resolver: Any) -> QLinearGr
     return brush
 
 
-def _apply_run_cap_and_grad(char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any) -> None:
-    """Show a run's capitals setting and gradient text fill."""
+def _apply_run_cap_and_grad(
+    char_fmt: QTextCharFormat, run: TextRun, color_resolver: Any, font_scale: float = 1.0
+) -> None:
+    """Show a run's capitals setting, gradient text fill and glyph outline."""
     if run.cap == "all":
         char_fmt.setFontCapitalization(QFont.Capitalization.AllUppercase)
     elif run.cap == "small":
@@ -612,6 +636,24 @@ def _apply_run_cap_and_grad(char_fmt: QTextCharFormat, run: TextRun, color_resol
     if run.grad and not run.link:
         char_fmt.setForeground(_text_gradient_brush(run.grad, color_resolver))
         char_fmt.setProperty(PROP_TEXT_GRAD, json.dumps(run.grad))
+    if run.outline:
+        width = pt_to_scene_pt(float(run.outline.get("w", 0.75)) * font_scale)
+        pen = QPen(color_resolver(str(run.outline.get("color"))), width)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        char_fmt.setTextOutline(pen)
+        char_fmt.setProperty(PROP_TEXT_OUTLINE, json.dumps(run.outline))
+
+
+def _outline_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
+    """Read back the run outline stored on a character format."""
+    raw = str(cf.property(PROP_TEXT_OUTLINE)) if cf.hasProperty(PROP_TEXT_OUTLINE) else ""
+    if not raw:
+        return None
+    try:
+        return outline_from_dict(json.loads(raw))
+    except ValueError:
+        logger.debug("Ignoring unreadable text outline", exc_info=True)
+        return None
 
 
 def _grad_from_prop(cf: QTextCharFormat) -> dict[str, Any] | None:
@@ -663,6 +705,96 @@ def resolve_color(color_name: str | None) -> QColor:
     base, mods = split_color_token(color_name)
     hex_val = preset_map.get(base.lower(), "#000000")
     return QColor(apply_color_mods(hex_val, mods) if mods else hex_val)
+
+
+def overflow_clip(text_rect: QRectF) -> QRectF:
+    """Clip for wrapped text: rows past the bottom are cut, glyphs wider than the box are not.
+
+    PowerPoint lets a glyph wider than a narrow text box (a 115 pt character in
+    a 50 pt column) spill out at the sides instead of cutting it in half.
+    """
+    spill = 100000.0
+    return QRectF(
+        text_rect.x() - spill, text_rect.y(), text_rect.width() + 2 * spill, text_rect.height()
+    )
+
+
+def center_overflowing_lines(doc: QTextDocument, box_w: float) -> None:
+    """Centre a wrapped line wider than its box on the box, as PowerPoint does.
+
+    A line holding one unbreakable glyph or word wider than the box is pinned to
+    the left edge by Qt; a centred (or right-aligned) paragraph keeps it centred
+    (or flush right) and lets it run out of the box.
+    """
+    doc.size()  # lay the document out so its lines exist
+    block = doc.begin()
+    while block.isValid():
+        align = block.blockFormat().alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask
+        if align & (Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignRight):
+            layout = block.layout()
+            for i in range(layout.lineCount()):
+                line = layout.lineAt(i)
+                natural = line.naturalTextWidth()
+                if natural <= box_w + 0.01:
+                    continue
+                over = natural - box_w
+                x = -over / 2.0 if align & Qt.AlignmentFlag.AlignHCenter else -over
+                line.setPosition(QPointF(x, line.position().y()))
+        block = block.next()
+
+
+DEFAULT_TAB_STOP_PT = 72.0  # DrawingML defTabSz default (914400 EMU)
+
+
+def default_tab_stop(paragraphs: list[Paragraph] | None) -> float:
+    """The default tab stop distance of a text body, in points.
+
+    PowerPoint keeps ``defTabSz`` per paragraph; Qt has one distance per
+    document, so the first paragraph that sets it wins.
+    """
+    for para in paragraphs or []:
+        raw = para.props.get("defTabSz")
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            if math.isfinite(raw) and raw > 0:
+                return float(raw)
+    return DEFAULT_TAB_STOP_PT
+
+
+def apply_default_tab_stop(doc: QTextDocument, paragraphs: list[Paragraph] | None) -> None:
+    """Give ``doc`` PowerPoint's tab spacing instead of Qt's 80 px default."""
+    opt = doc.defaultTextOption()
+    opt.setTabStopDistance(default_tab_stop(paragraphs))
+    doc.setDefaultTextOption(opt)
+
+
+def center_unwrapped_lines(doc: QTextDocument, box_w: float) -> float:
+    """Lay out non-wrapping text wider than its box the way PowerPoint does.
+
+    Qt pins a line that overflows its text width to the left edge, whatever its
+    alignment. PowerPoint keeps a centred line centred on the box and lets it run
+    out on both sides (a right-aligned line runs out on the left). The document is
+    widened to its longest line, and the returned x shift puts the box's centre
+    back under the document's centre; left- and right-aligned blocks get margins
+    that keep them on the box's own edges.
+    """
+    ideal = doc.idealWidth()
+    if ideal <= box_w + 0.01:
+        return 0.0
+    shift = (ideal - box_w) / 2.0
+    block = doc.begin()
+    while block.isValid():
+        fmt = block.blockFormat()
+        align = fmt.alignment() & Qt.AlignmentFlag.AlignHorizontal_Mask
+        if align & Qt.AlignmentFlag.AlignHCenter:
+            pass
+        elif align & Qt.AlignmentFlag.AlignRight:
+            fmt.setRightMargin(fmt.rightMargin() + shift)
+        else:
+            fmt.setLeftMargin(fmt.leftMargin() + shift)
+        QTextCursor(block).setBlockFormat(fmt)
+        block = block.next()
+    doc.setTextWidth(ideal)
+    return -shift
 
 
 def balance_column_height(doc: QTextDocument, col_w: float, max_h: float, num_cols: int) -> float:
@@ -785,6 +917,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 pass  # Another QApplication is starting; QTextDocument works without one.
 
         vert = getattr(text_body, "vert", None)
+        if paint_warped_text(painter, text_body, text_rect, color_resolver):
+            return
         if vert in ("eaVert", "wordArtVert"):
             ShapeTextEditorItem._render_vertical_ea_text(
                 painter,
@@ -809,6 +943,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         col_gap = getattr(text_body, "col_gap", 0.0)
         rtl_col = getattr(text_body, "rtl_col", False)
 
+        apply_default_tab_stop(doc, text_body.paragraphs)
         if not text_body.wrap:
             opt = doc.defaultTextOption()
             opt.setWrapMode(QTextOption.WrapMode.NoWrap)
@@ -1025,6 +1160,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontItalic(True)
                 if run.underline or bool(run.link):
                     char_fmt.setFontUnderline(True)
+                    tag_underline(char_fmt, run)
                 if run.strike:
                     char_fmt.setFontStrikeOut(True)
                 if run.baseline > 0:
@@ -1037,7 +1173,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setForeground(color_resolver("hlink"))
                 else:
                     char_fmt.setForeground(color_resolver(run.color))
-                _apply_run_cap_and_grad(char_fmt, run, color_resolver)
+                _apply_run_cap_and_grad(char_fmt, run, color_resolver, font_scale)
 
                 prefix = ""
                 if r_idx == 0 and has_bullet:
@@ -1059,6 +1195,16 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         for _fx, _ldoc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
 
+        x_shift = 0.0
+        if not text_body.wrap and not rotated_vert and num_cols <= 1:
+            x_shift = center_unwrapped_lines(doc, layout_w)
+            for _fx, layer_doc, _lc in shadow_layers.values():
+                center_unwrapped_lines(layer_doc, layout_w)
+        elif not rotated_vert and num_cols <= 1:
+            center_overflowing_lines(doc, layout_w)
+            for _fx, layer_doc, _lc in shadow_layers.values():
+                center_overflowing_lines(layer_doc, layout_w)
+
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
         ) -> None:
@@ -1079,11 +1225,12 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.translate(-layout_w / 2.0, -layout_h / 2.0 + dy)
                 draw_w = layout_w if text_body.wrap else max(layout_w, target_doc.size().width())
                 target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(layout_h, doc_h)))
+                paint_custom_underlines(painter, target_doc)
                 painter.restore()
                 return
 
             if text_body.wrap:
-                painter.setClipRect(text_rect)
+                painter.setClipRect(overflow_clip(text_rect))
 
             if num_cols > 1:
                 col_w = max(10.0, (avail_w - (num_cols - 1) * col_gap) / num_cols)
@@ -1099,6 +1246,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         text_rect.x() + col_x + dx, text_rect.y() - c * col_h + dy_off
                     )
                     target_doc.drawContents(painter, QRectF(0.0, c * col_h, col_w, col_h))
+                    paint_custom_underlines(painter, target_doc)
                     painter.restore()
             else:
                 doc_h = target_doc.size().height()
@@ -1108,11 +1256,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 elif text_body.anchor == "b":
                     dy = max(0.0, avail_h - doc_h)
 
-                painter.translate(text_rect.x() + dx, text_rect.y() + dy + dy_off)
+                painter.translate(text_rect.x() + dx + x_shift, text_rect.y() + dy + dy_off)
                 # drawContents() replaces the clip with this rect; let no-wrap
                 # lines keep their full width so they overflow the box like Office.
+                # A wrapped line may hold one glyph wider than the box; let it
+                # spill out at the sides (overflow_clip keeps the bottom edge).
+                spill = 0.0 if not text_body.wrap else avail_w
                 draw_w = avail_w if text_body.wrap else max(avail_w, target_doc.size().width())
-                target_doc.drawContents(painter, QRectF(0.0, 0.0, draw_w, max(avail_h, doc_h)))
+                target_doc.drawContents(
+                    painter, QRectF(-spill, 0.0, draw_w + 2 * spill, max(avail_h, doc_h))
+                )
+                paint_custom_underlines(painter, target_doc)
             painter.restore()
 
         def _paint_scaled_shadow_lines(
@@ -1129,8 +1283,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 off_y = max(0.0, avail_h - doc_h)
             painter.save()
             if text_body.wrap:
-                painter.setClipRect(text_rect)
-            painter.translate(text_rect.x(), text_rect.y() + off_y)
+                painter.setClipRect(overflow_clip(text_rect))
+            painter.translate(text_rect.x() + x_shift, text_rect.y() + off_y)
             block = target_doc.begin()
             while block.isValid():
                 layout = block.layout()
@@ -1244,7 +1398,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         painter.save()
         if text_body.wrap:
-            painter.setClipRect(text_rect)
+            painter.setClipRect(overflow_clip(text_rect))
 
         cursor_x = block_x + total_w if rtl_cols else block_x
         for (col_w, col_h, algn, glyphs), step_w in zip(columns, col_steps):
@@ -1265,11 +1419,20 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             for ch, font, color, step_h in glyphs:
                 painter.setFont(font)
                 painter.setPen(color)
-                painter.drawText(
-                    QRectF(col_x, gy, col_w, step_h),
-                    Qt.AlignmentFlag.AlignCenter,
-                    ch,
-                )
+                glyph, turn = vertical_glyph(ch, font)
+                cell = QRectF(col_x, gy, col_w, step_h)
+                if turn:
+                    painter.save()
+                    painter.translate(cell.center())
+                    painter.rotate(90.0)
+                    painter.drawText(
+                        QRectF(-step_h / 2.0, -col_w / 2.0, step_h, col_w),
+                        Qt.AlignmentFlag.AlignCenter,
+                        glyph,
+                    )
+                    painter.restore()
+                else:
+                    painter.drawText(cell, Qt.AlignmentFlag.AlignCenter, glyph)
                 gy += step_h
 
         painter.restore()
@@ -1287,6 +1450,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc = self.document()
         doc.setDocumentMargin(0.0)
         doc.clear()
+        apply_default_tab_stop(doc, tb.paragraphs if tb else None)
 
         cursor = QTextCursor(doc)
         cursor.beginEditBlock()
@@ -1471,7 +1635,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setProperty(PROP_TEXT_COLOR_TOKEN, str(run.color))
                 c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
-                _apply_run_cap_and_grad(char_fmt, run, resolve_color)
+                _apply_run_cap_and_grad(char_fmt, run, resolve_color, font_scale)
 
                 if run.text:
                     cursor.insertText(run.text, char_fmt)
@@ -1673,6 +1837,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             math=math_obj,
                             cap=_cap_from_format(cf),
                             grad=grad_val,
+                            outline=_outline_from_prop(cf),
                         )
                     )
                 it += 1
@@ -2235,7 +2400,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             if bu_type == "char":
                 for lv in [k for k in counters if k >= level]:
                     del counters[lv]
-                prefix = str(bf.property(PROP_BULLET_CHAR) or BODY_BULLETS[level])
+                prefix = bullet_glyph(bf.property(PROP_BULLET_CHAR) or BODY_BULLETS[level])
             elif bu_type in ("num", "auto"):
                 for lv in [k for k in counters if k > level]:
                     del counters[lv]

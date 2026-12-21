@@ -48,7 +48,20 @@ def is_developer_checkout() -> bool:
 
 # OOXML package formats that can be wrapped in an encrypted OLE container.
 ENCRYPTABLE_SUFFIXES: frozenset[str] = frozenset(
-    {".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".xltx", ".pptx", ".pptm", ".ppsx", ".potx"}
+    {
+        ".docx",
+        ".docm",
+        ".dotx",
+        ".xlsx",
+        ".xlsm",
+        ".xltx",
+        ".pptx",
+        ".pptm",
+        ".ppsx",
+        ".ppsm",
+        ".potx",
+        ".potm",
+    }
 )
 
 

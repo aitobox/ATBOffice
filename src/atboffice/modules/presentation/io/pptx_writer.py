@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
     patch_pres_props_xml,
@@ -53,8 +54,10 @@ from atboffice.modules.presentation.io.xml_utils import (
     CT_SLIDE_LAYOUT,
     CT_SLIDE_MASTER,
     CT_SLIDESHOW,
+    CT_SLIDESHOW_MACRO,
     CT_TABLE_STYLES,
     CT_TEMPLATE,
+    CT_TEMPLATE_MACRO,
     CT_THEME,
     CT_VIEW_PROPS,
     NS_A,
@@ -106,13 +109,24 @@ from atboffice.vfs.order import enforce_schema_order
 logger = logging.getLogger(__name__)
 
 
+#: ppt/presentation.xml content type for each package flavour (issue #725).
+_MAIN_CONTENT_TYPES: dict[str, str] = {
+    "pptx": CT_PRESENTATION,
+    "pptm": CT_PRESENTATION_MACRO,
+    "ppsx": CT_SLIDESHOW,
+    "ppsm": CT_SLIDESHOW_MACRO,
+    "potx": CT_TEMPLATE,
+    "potm": CT_TEMPLATE_MACRO,
+}
+
+
 class PptxWriter:
     """Serializer and OPC packager for PresentationML documents."""
 
     def __init__(self, presentation: Presentation, format: str = "pptx") -> None:
         self.pres = presentation
         self.format = format.lower().strip()
-        if self.format not in ("pptx", "pptm", "ppsx", "potx"):
+        if self.format not in _MAIN_CONTENT_TYPES:
             self.format = "pptx"
 
         self.source_pkg: SourcePackage | None = presentation.props.get("_source_package")
@@ -126,16 +140,11 @@ class PptxWriter:
         self._chart_counter = 1
         self._diagram_counter = 0
         self._created_notes_master = False
+        self._written_theme_parts: set[str] = set()
         self._slide_parts: dict[str, str] = {}
 
     def _resolve_main_content_type(self) -> str:
-        if self.format == "ppsx":
-            return CT_SLIDESHOW
-        if self.format == "potx":
-            return CT_TEMPLATE
-        if self.format == "pptm":
-            return CT_PRESENTATION_MACRO
-        return CT_PRESENTATION
+        return _MAIN_CONTENT_TYPES.get(self.format, CT_PRESENTATION)
 
     def write(self) -> bytes:
         """Serialize presentation to byte buffer."""
@@ -172,6 +181,7 @@ class PptxWriter:
         theme_part = "ppt/theme/theme1.xml"
         theme_xml = build_theme_xml(self.primary_design, name=self.primary_design.name)
         self.pkg_writer.replace_part(theme_part, theme_xml.encode("utf-8"), content_type=CT_THEME)
+        self._written_theme_parts.add(theme_part)
 
         # 3. Slide Layouts (ppt/slideLayouts/slideLayout{1..3}.xml)
         layout_parts = [
@@ -231,7 +241,7 @@ class PptxWriter:
                 notes_master_part, nm_xml.encode("utf-8"), content_type=CT_NOTES_MASTER
             )
             nm_rels = RelationshipBuilder()
-            nm_rels.add(REL_THEME, "../theme/theme1.xml")
+            nm_rels.add(REL_THEME, self._write_own_theme(theme_xml.encode("utf-8")))
             self.pkg_writer.replace_part(
                 "ppt/notesMasters/_rels/notesMaster1.xml.rels",
                 nm_rels.to_xml(),
@@ -247,7 +257,7 @@ class PptxWriter:
                 handout_master_part, hm_xml.encode("utf-8"), content_type=CT_HANDOUT_MASTER
             )
             hm_rels = RelationshipBuilder()
-            hm_rels.add(REL_THEME, "../theme/theme1.xml")
+            hm_rels.add(REL_THEME, self._write_own_theme(theme_xml.encode("utf-8")))
             self.pkg_writer.replace_part(
                 "ppt/handoutMasters/_rels/handoutMaster1.xml.rels",
                 hm_rels.to_xml(),
@@ -436,6 +446,31 @@ class PptxWriter:
         self.pkg_writer.replace_part(
             pres_part, final_pres_xml.encode("utf-8"), content_type=main_ct
         )
+
+    def _write_own_theme(self, theme_xml: bytes) -> str:
+        """Write a theme part for a notes or handout master and return its rels target.
+
+        PowerPoint 2010 rejects a deck (COM error -2134208493) whose notes master
+        shares ``theme1.xml`` with the slide master, so each synthesized master
+        gets the next unused ``ppt/theme/themeN.xml``, as PowerPoint itself does.
+        """
+        n = 1
+        while True:
+            part = f"ppt/theme/theme{n}.xml"
+            in_source = self.source_pkg is not None and self.source_pkg.has_part(part)
+            if not in_source and part not in self._written_theme_parts:
+                break
+            n += 1
+        self._written_theme_parts.add(part)
+        self.pkg_writer.replace_part(part, theme_xml, content_type=CT_THEME)
+        return f"../theme/theme{n}.xml"
+
+    def _lossless_theme_bytes(self) -> bytes | None:
+        """The source deck's first theme, copied for a newly created master."""
+        assert self.source_pkg is not None
+        if self.source_pkg.has_part("ppt/theme/theme1.xml"):
+            return self.source_pkg.read_part("ppt/theme/theme1.xml")
+        return None
 
     def _make_media_resolver(
         self, slide: Slide, slide_part: str, slide_rels: RelationshipBuilder
@@ -639,6 +674,18 @@ class PptxWriter:
                     f"../charts/chart{c_idx}.xml",
                 )
 
+            decoded = decode_data_uri(media_key)
+            if decoded is not None:
+                uri_bytes, uri_ext = decoded
+                m_filename = f"image{self._media_counter}.{uri_ext}"
+                self._media_counter += 1
+                self.pkg_writer.replace_part(
+                    f"ppt/media/{m_filename}",
+                    uri_bytes,
+                    content_type=image_content_type(uri_ext),
+                )
+                return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
+
             media_map = self.pres.props.get("_media_map", {})
             raw_bytes = media_map.get(media_key)
             if raw_bytes is None and os.path.exists(media_key):
@@ -752,9 +799,10 @@ class PptxWriter:
                 build_notes_master_xml(self.pres.notes_master).encode("utf-8"),
                 content_type=CT_NOTES_MASTER,
             )
-            if self.source_pkg.has_part("ppt/theme/theme1.xml"):
+            theme_bytes = self._lossless_theme_bytes()
+            if theme_bytes is not None:
                 nm_rels = RelationshipBuilder()
-                nm_rels.add(REL_THEME, "../theme/theme1.xml")
+                nm_rels.add(REL_THEME, self._write_own_theme(theme_bytes))
                 self.pkg_writer.replace_part(
                     f"ppt/notesMasters/_rels/{posixpath.basename(nm_part)}.rels",
                     nm_rels.to_xml(),
@@ -985,9 +1033,10 @@ class PptxWriter:
                 self.pkg_writer.replace_part(
                     hm_part, hm_xml.encode("utf-8"), content_type=CT_HANDOUT_MASTER
                 )
-                if self.source_pkg.has_part("ppt/theme/theme1.xml"):
+                theme_bytes = self._lossless_theme_bytes()
+                if theme_bytes is not None:
                     hm_rels = RelationshipBuilder()
-                    hm_rels.add(REL_THEME, "../theme/theme1.xml")
+                    hm_rels.add(REL_THEME, self._write_own_theme(theme_bytes))
                     self.pkg_writer.replace_part(
                         f"ppt/handoutMasters/_rels/{posixpath.basename(hm_part)}.rels",
                         hm_rels.to_xml(),
@@ -1016,9 +1065,10 @@ class PptxWriter:
                 self.pkg_writer.replace_part(
                     nm_part, nm_xml.encode("utf-8"), content_type=CT_NOTES_MASTER
                 )
-                if self.source_pkg.has_part("ppt/theme/theme1.xml"):
+                theme_bytes = self._lossless_theme_bytes()
+                if theme_bytes is not None:
                     nm_rels = RelationshipBuilder()
-                    nm_rels.add(REL_THEME, "../theme/theme1.xml")
+                    nm_rels.add(REL_THEME, self._write_own_theme(theme_bytes))
                     self.pkg_writer.replace_part(
                         f"ppt/notesMasters/_rels/{posixpath.basename(nm_part)}.rels",
                         nm_rels.to_xml(),

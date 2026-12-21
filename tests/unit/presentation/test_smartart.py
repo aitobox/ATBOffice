@@ -311,7 +311,7 @@ class TestSmartArtXmlIo:
 
         l_xml = layout_xml("process")
         assert "dgm:layoutDef" in l_xml
-        assert "urn:vibeoffice.work/diagram/layout/process" in l_xml
+        assert "urn:atboffice/diagram/layout/process" in l_xml
 
         c_xml = colors_xml("ocean")
         assert "dgm:colorsDef" in c_xml

@@ -69,8 +69,10 @@ def run_props_to_xml(
         attrs.append('i="1"')
 
     underline = run.underline if isinstance(run, TextRun) else run.get("u", False)
+    u_style = (run.u_style if isinstance(run, TextRun) else run.get("uStyle")) or "sng"
+    u_cmpd = (run.u_cmpd if isinstance(run, TextRun) else run.get("uCmpd")) or ""
     if underline:
-        attrs.append('u="sng"')
+        attrs.append(f'u="{escape_xml(str(u_style))}"')
 
     strike = run.strike if isinstance(run, TextRun) else run.get("strike", False)
     if strike:
@@ -101,6 +103,13 @@ def run_props_to_xml(
         c_xml = color_to_xml(color, design=design)
         inner_xml += f"<a:solidFill>{c_xml}</a:solidFill>"
 
+    outline = run.outline if isinstance(run, TextRun) else run.get("ln")
+    if isinstance(outline, dict) and outline.get("color"):
+        # CT_TextCharacterProperties puts a:ln before the fill.
+        ln_w = int(round(max(0.0, float(outline.get("w", 0.75) or 0.0)) * 12700))
+        ln_clr = color_to_xml(str(outline["color"]), design=design)
+        inner_xml = f'<a:ln w="{ln_w}"><a:solidFill>{ln_clr}</a:solidFill></a:ln>' + inner_xml
+
     shadow = run.shadow if isinstance(run, TextRun) else bool(run.get("shd", run.get("shadow")))
     shadow_fx = run.shadow_fx if isinstance(run, TextRun) else None
     if shadow and shadow_fx is not None:
@@ -111,6 +120,10 @@ def run_props_to_xml(
             '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>'
             "</a:outerShdw></a:effectLst>"
         )
+
+    if underline and u_cmpd:
+        # CT_TextCharacterProperties puts uLn after the fills and effects, before latin.
+        inner_xml += f'<a:uLn cmpd="{escape_xml(str(u_cmpd))}"/>'
 
     font = run.font if isinstance(run, TextRun) else run.get("font")
     if font:
@@ -199,6 +212,8 @@ def paragraph_to_xml(
         p_attrs.append(f'marL="{pt_to_emu(props["marL"])}"')
     if "indent" in props:
         p_attrs.append(f'indent="{pt_to_emu(props["indent"])}"')
+    if "defTabSz" in props:
+        p_attrs.append(f'defTabSz="{pt_to_emu(props["defTabSz"])}"')
 
     p_attr_str = f" {' '.join(p_attrs)}" if p_attrs else ""
     bu_xml = bullet_to_xml(props.get("bu"), design=design)
@@ -282,8 +297,17 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         attrs.append(f'vert="{escape_xml(str(vert))}"')
 
     inner = ""
+    warp = getattr(text_body, "warp", None)
+    if warp:
+        gds = "".join(
+            f'<a:gd name="{escape_xml(str(k))}" fmla="val {int(round(v))}"/>'
+            for k, v in (getattr(text_body, "warp_adj", None) or {}).items()
+        )
+        inner += (
+            f'<a:prstTxWarp prst="{escape_xml(str(warp))}"><a:avLst>{gds}</a:avLst></a:prstTxWarp>'
+        )
     if text_body.autofit == "shape":
-        inner = "<a:spAutoFit/>"
+        inner += "<a:spAutoFit/>"
     elif text_body.autofit == "norm":
         na_attrs: list[str] = []
         if abs(getattr(text_body, "font_scale", 1.0) - 1.0) > 0.001:
@@ -291,7 +315,7 @@ def body_properties_to_xml(text_body: TextBody) -> str:
         if getattr(text_body, "ln_spc_reduction", 0.0) > 0.001:
             na_attrs.append(f'lnSpcReduction="{int(round(text_body.ln_spc_reduction * 100000))}"')
         attrs_str = f" {' '.join(na_attrs)}" if na_attrs else ""
-        inner = f"<a:normAutofit{attrs_str}/>"
+        inner += f"<a:normAutofit{attrs_str}/>"
 
     return f"<a:bodyPr {' '.join(attrs)}>{inner}</a:bodyPr>"
 

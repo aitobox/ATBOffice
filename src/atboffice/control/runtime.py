@@ -126,7 +126,11 @@ def _save_pptx(model: Any, target: Path, original: Path | bytes | None) -> None:
     from atboffice.modules.presentation.io.pptx_writer import write_pptx
 
     suffix = target.suffix.lower().lstrip(".") or "pptx"
-    write_pptx(model, target, format=suffix if suffix in {"pptx", "ppsx", "potx"} else "pptx")
+    write_pptx(
+        model,
+        target,
+        format=suffix if suffix in {"pptx", "pptm", "ppsx", "ppsm", "potx", "potm"} else "pptx",
+    )
 
 
 def _spreadsheet_extensions() -> tuple[str, ...]:
@@ -158,7 +162,7 @@ def builtin_loaders() -> list[DocumentLoader]:
         ),
         DocumentLoader(
             kind=PRESENTATION,
-            extensions=(".pptx", ".pptm", ".ppsx", ".potx"),
+            extensions=(".pptx", ".pptm", ".ppsx", ".ppsm", ".potx", ".potm"),
             load=_load_pptx,
             save=_save_pptx,
         ),

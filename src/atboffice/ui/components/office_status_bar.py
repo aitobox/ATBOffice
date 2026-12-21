@@ -63,6 +63,8 @@ class StatusBarZoomControl(QWidget):
 
     zoom_changed = Signal(float)
     zoom_dialog_requested = Signal()
+    #: The "fit slide to current window" button right of the percentage (PowerPoint).
+    fit_requested = Signal()
 
     def __init__(
         self,
@@ -71,6 +73,7 @@ class StatusBarZoomControl(QWidget):
         min_pct: int = 10,
         max_pct: int = 400,
         step_pct: int = 10,
+        fit_button: bool = False,
     ) -> None:
         super().__init__(parent)
         self._min_pct = max(5, min_pct)
@@ -123,6 +126,20 @@ class StatusBarZoomControl(QWidget):
         self.btn_percent.clicked.connect(self.zoom_dialog_requested.emit)
         layout.addWidget(self.btn_percent)
 
+        self.btn_fit: QToolButton | None = None
+        if fit_button:
+            self.btn_fit = QToolButton(self)
+            self.btn_fit.setObjectName("statusZoomFit")
+            self.btn_fit.setAutoRaise(True)
+            self.btn_fit.setFixedSize(22, 20)
+            icon = get_office_icon("autofit")
+            if icon.isNull():
+                self.btn_fit.setText("⤢")
+            else:
+                self.btn_fit.setIcon(icon)
+            self.btn_fit.clicked.connect(self.fit_requested.emit)
+            layout.addWidget(self.btn_fit)
+
         self.retranslate_ui()
 
     def zoom(self) -> float:
@@ -157,6 +174,9 @@ class StatusBarZoomControl(QWidget):
         self.btn_zoom_in.setToolTip(safe_tr("放大"))
         self.btn_percent.setToolTip(safe_tr("显示比例"))
         self.slider.setToolTip(safe_tr("显示比例"))
+        if getattr(self, "btn_fit", None) is not None:
+            self.btn_fit.setToolTip(safe_tr("缩放至合适尺寸"))
+            self.btn_fit.setAccessibleName(safe_tr("缩放至合适尺寸"))
 
 
 class OfficeStatusBar(QStatusBar):
@@ -248,9 +268,12 @@ class OfficeStatusBar(QStatusBar):
         min_pct: int = 10,
         max_pct: int = 400,
         step_pct: int = 10,
+        fit_button: bool = False,
     ) -> StatusBarZoomControl:
         """Add the permanent status-bar zoom slider and % dialog trigger."""
-        ctrl = StatusBarZoomControl(self, min_pct=min_pct, max_pct=max_pct, step_pct=step_pct)
+        ctrl = StatusBarZoomControl(
+            self, min_pct=min_pct, max_pct=max_pct, step_pct=step_pct, fit_button=fit_button
+        )
         self.zoom_control = ctrl
         self.addPermanentWidget(ctrl, 0)
         return ctrl

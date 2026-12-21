@@ -44,15 +44,84 @@ _LIGHT_DIRS: dict[str, tuple[float, float]] = {
 }
 
 
-def scene3d_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTransform:
-    """Build the 2D projected QTransform for a shape's ``a:scene3d`` camera rotation."""
-    if not scene3d:
-        return QTransform()
+# Implied camera turn (lat, lon, rev in degrees) of the perspective presets that
+# carry no <a:rot>. "Right facing" turns the front toward the right, so its right
+# edge recedes and the left side wall shows; "contrasting" turns further.
+_PERSPECTIVE_TURNS: dict[str, tuple[float, float, float]] = {
+    "perspectiveLeft": (0.0, -20.0, 0.0),
+    "perspectiveRight": (0.0, 20.0, 0.0),
+    "perspectiveAbove": (-20.0, 0.0, 0.0),
+    "perspectiveBelow": (20.0, 0.0, 0.0),
+    "perspectiveAboveLeftFacing": (-10.0, -20.0, 0.0),
+    "perspectiveAboveRightFacing": (-10.0, 20.0, 0.0),
+    "perspectiveContrastingLeftFacing": (-5.0, -35.0, 0.0),
+    "perspectiveContrastingRightFacing": (-5.0, 35.0, 0.0),
+    "perspectiveHeroicLeftFacing": (5.0, -35.0, 0.0),
+    "perspectiveHeroicRightFacing": (5.0, 35.0, 0.0),
+    "perspectiveHeroicExtremeLeftFacing": (10.0, -40.0, 0.0),
+    "perspectiveHeroicExtremeRightFacing": (10.0, 40.0, 0.0),
+    "perspectiveRelaxed": (-30.0, 0.0, 0.0),
+    "perspectiveRelaxedModerately": (-20.0, 0.0, 0.0),
+}
+
+_DEFAULT_FOV = 45.0
+
+
+def camera_turn(scene3d: dict[str, Any]) -> tuple[float, float, float]:
+    """The camera's (lat, lon, rev) in degrees: its own ``a:rot`` or the preset's."""
     lat = float(scene3d.get("lat", 0.0) or 0.0)
     lon = float(scene3d.get("lon", 0.0) or 0.0)
     rev = float(scene3d.get("rev", 0.0) or 0.0)
     if abs(lat) < 1e-3 and abs(lon) < 1e-3 and abs(rev) < 1e-3:
+        camera = str(scene3d.get("camera", "") or "")
+        return _PERSPECTIVE_TURNS.get(camera, (0.0, 0.0, 0.0))
+    return lat, lon, rev
+
+
+def _perspective_transform(
+    w: float, h: float, lat: float, lon: float, rev: float, fov: float
+) -> QTransform:
+    """Project the turned shape through a pinhole camera with the given field of view."""
+    cx, cy = w * 0.5, h * 0.5
+    half_fov = math.radians(max(10.0, min(150.0, fov)) / 2.0)
+    dist = max(w, h) * 1.2 / math.tan(half_fov)
+    cos_lon, sin_lon = math.cos(math.radians(lon)), math.sin(math.radians(lon))
+    cos_lat, sin_lat = math.cos(math.radians(lat)), math.sin(math.radians(lat))
+
+    def project(x: float, y: float) -> QPointF:
+        dx, dy = x - cx, y - cy
+        # Turn about the vertical axis (lon), then the horizontal one (lat).
+        px, pz = dx * cos_lon, dx * sin_lon
+        py, pz = dy * cos_lat, pz + dy * sin_lat
+        scale = dist / max(dist * 0.2, dist + pz)
+        return QPointF(cx + px * scale, cy + py * scale)
+
+    src = QPolygonF([QPointF(0, 0), QPointF(w, 0), QPointF(w, h), QPointF(0, h)])
+    dst = QPolygonF([project(0, 0), project(w, 0), project(w, h), project(0, h)])
+    xf = QTransform()
+    if not QTransform.quadToQuad(src, dst, xf):
         return QTransform()
+    if abs(rev) > 1e-3:
+        spin = QTransform()
+        spin.translate(cx, cy)
+        spin.rotate(-rev)
+        spin.translate(-cx, -cy)
+        xf = xf * spin
+    return xf
+
+
+def scene3d_transform(w: float, h: float, scene3d: dict[str, Any] | None) -> QTransform:
+    """Build the 2D projected QTransform for a shape's ``a:scene3d`` camera rotation."""
+    if not scene3d:
+        return QTransform()
+    lat, lon, rev = camera_turn(scene3d)
+    if abs(lat) < 1e-3 and abs(lon) < 1e-3 and abs(rev) < 1e-3:
+        return QTransform()
+
+    camera = str(scene3d.get("camera", "") or "")
+    if camera.startswith("perspective") and w > 0 and h > 0:
+        fov = float(scene3d.get("fov", _DEFAULT_FOV) or _DEFAULT_FOV)
+        return _perspective_transform(w, h, lat, lon, rev, fov)
 
     cx, cy = w * 0.5, h * 0.5
     sx = max(0.2, abs(math.cos(math.radians(lon))))
@@ -78,8 +147,7 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         return 0.0, 0.0
 
     camera = str(scene3d.get("camera", "orthographicFront") or "orthographicFront")
-    lat = float(scene3d.get("lat", 0.0) or 0.0)
-    lon = float(scene3d.get("lon", 0.0) or 0.0)
+    lat, lon, _rev = camera_turn(scene3d)
 
     if camera in _OBLIQUE_DIRS:
         ux, uy = _OBLIQUE_DIRS[camera]

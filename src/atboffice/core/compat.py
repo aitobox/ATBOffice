@@ -19,6 +19,7 @@ MACRO_SUFFIXES = {
     ".docm": ".docx",
     ".xlsm": ".xlsx",
     ".pptm": ".pptx",
+    ".ppsm": ".ppsx",
     ".dotm": ".dotx",
     ".xltm": ".xltx",
     ".potm": ".potx",

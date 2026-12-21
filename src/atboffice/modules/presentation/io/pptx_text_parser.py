@@ -27,6 +27,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.io.text_picture_fill import picture_text_gradient
 from atboffice.modules.presentation.models.shape import (
     Fill,
     PlaceholderInfo,
@@ -98,6 +99,11 @@ def _inherit_cap(r: Run, *sources: Any) -> None:
             return
 
 
+# Master and layout shapes that are drawn on every slide using them.
+_DECORATION_TAGS = ("sp", "cxnSp", "pic", "graphicFrame", "grpSp", "AlternateContent")
+_OTHER_STYLE_PLACEHOLDERS = frozenset({"dt", "ftr", "sldNum", "hdr"})
+
+
 class PptxTextParserMixin:
     """Reads text, masters and layouts, and applies placeholder text inheritance."""
 
@@ -120,6 +126,9 @@ class PptxTextParserMixin:
             indent = _get_attr(lvl_elem, "indent")
             if indent is not None:
                 props["indent"] = emu_to_pt(indent)
+            def_tab = _get_attr(lvl_elem, "defTabSz")
+            if def_tab is not None:
+                props["defTabSz"] = emu_to_pt(def_tab)
 
             def _parse_spacing(spc_elem: ET.Element | None) -> dict[str, float] | None:
                 if spc_elem is None:
@@ -295,7 +304,7 @@ class PptxTextParserMixin:
             if sp_tree is not None:
                 for child in sp_tree:
                     ltag = _local_tag(child.tag)
-                    if ltag in ("sp", "pic", "graphicFrame", "grpSp", "AlternateContent"):
+                    if ltag in _DECORATION_TAGS:
                         has_ph = any(_local_tag(sub.tag) == "ph" for sub in child.iter())
                         if not has_ph:
                             sh = self._parse_shape(child, master_path, m_rel_map)
@@ -370,7 +379,7 @@ class PptxTextParserMixin:
             if sp_tree is not None:
                 for child in sp_tree:
                     ltag = _local_tag(child.tag)
-                    if ltag in ("sp", "pic", "graphicFrame", "grpSp", "AlternateContent"):
+                    if ltag in _DECORATION_TAGS:
                         has_ph = any(_local_tag(sub.tag) == "ph" for sub in child.iter())
                         if not has_ph:
                             sh = self._parse_shape(child, layout_path, l_rel_map)
@@ -478,7 +487,14 @@ class PptxTextParserMixin:
         style_dict: dict[int, dict[str, Any]] = {}
         default_font = None
         if master_info:
-            style_dict = master_info.title_style if is_title else master_info.body_style
+            if is_title:
+                style_dict = master_info.title_style
+            elif ph_type in _OTHER_STYLE_PLACEHOLDERS:
+                # Date, footer, slide number and header text take the master's
+                # otherStyle, not bodyStyle (whose bullets they never show).
+                style_dict = master_info.other_style
+            else:
+                style_dict = master_info.body_style
             default_font = master_info.major_font if is_title else master_info.minor_font
 
         lp_paras = lp.text_body.paragraphs if (lp and lp.text_body) else []
@@ -589,6 +605,12 @@ class PptxTextParserMixin:
                     p.props["indent"] = mp_props["indent"]
                 elif "indent" in lvl_style:
                     p.props["indent"] = lvl_style["indent"]
+
+            if "defTabSz" not in p.props:
+                for src_props in (lp_props, mp_props, lvl_style):
+                    if "defTabSz" in src_props:
+                        p.props["defTabSz"] = src_props["defTabSz"]
+                        break
 
             # Spacing
             if "lnSpc" not in p.props:
@@ -705,7 +727,7 @@ class PptxTextParserMixin:
             font = base_s.get("font") or default_font
             color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
-            for k in ("algn", "marL", "indent", "bu", "lnSpc", "spcBef", "spcAft"):
+            for k in ("algn", "marL", "indent", "defTabSz", "bu", "lnSpc", "spcBef", "spcAft"):
                 if k not in p.props and k in base_s:
                     p.props[k] = copy.deepcopy(base_s[k])
 
@@ -747,6 +769,8 @@ class PptxTextParserMixin:
         cols = 1
         col_gap = 0.0
         rtl_col = False
+        warp: str | None = None
+        warp_adj: dict[str, float] = {}
         has_explicit_cols = False
         vert: str | None = None
         if body_pr is not None:
@@ -793,6 +817,18 @@ class PptxTextParserMixin:
             rtl_col_attr = _get_attr(body_pr, "rtlCol")
             if rtl_col_attr in ("1", "true", "True"):
                 rtl_col = True
+
+            warp_el = _get_child(body_pr, "prstTxWarp")
+            if warp_el is not None:
+                prst = _get_attr(warp_el, "prst")
+                if prst and prst != "textNoShape":
+                    warp = prst
+                    av_lst = _get_child(warp_el, "avLst")
+                    for gd in _get_children(av_lst, "gd") if av_lst is not None else []:
+                        name = _get_attr(gd, "name")
+                        fmla = _get_attr(gd, "fmla") or ""
+                        if name and fmla.startswith("val "):
+                            warp_adj[name] = safe_float(fmla[4:], 0.0)
 
             norm_elem = _get_child(body_pr, "normAutofit")
             if norm_elem is not None:
@@ -856,6 +892,8 @@ class PptxTextParserMixin:
             col_gap=col_gap,
             rtl_col=rtl_col,
             has_explicit_cols=has_explicit_cols,
+            warp=warp,
+            warp_adj=warp_adj,
             vert=vert,
         )
 
@@ -873,6 +911,7 @@ class PptxTextParserMixin:
         bullet = BulletInfo(type="none")
         mar_l_val = None
         indent_val = None
+        def_tab_val = None
         ln_spc = None
         spc_bef = None
         spc_aft = None
@@ -890,6 +929,10 @@ class PptxTextParserMixin:
             mar_l_str = _get_attr(p_pr, "marL")
             if mar_l_str is not None:
                 mar_l_val = emu_to_pt(mar_l_str)
+
+            def_tab_str = _get_attr(p_pr, "defTabSz")
+            if def_tab_str is not None:
+                def_tab_val = emu_to_pt(def_tab_str)
 
             indent_str = _get_attr(p_pr, "indent")
             if indent_str is not None:
@@ -1033,6 +1076,8 @@ class PptxTextParserMixin:
             props["marL"] = mar_l_val
         if indent_val is not None:
             props["indent"] = indent_val
+        if def_tab_val is not None:
+            props["defTabSz"] = def_tab_val
         if ln_spc:
             props["lnSpc"] = ln_spc
         if spc_bef:
@@ -1101,6 +1146,34 @@ class PptxTextParserMixin:
         ang = safe_float(_get_attr(lin, "ang", "0"), 0.0) / 60000.0 if lin is not None else 90.0
         return {"stops": stops, "ang": ang}
 
+    def _run_outline(self, ln: ET.Element | None) -> dict[str, Any] | None:
+        """Read an a:rPr a:ln with a solid fill into a run outline, or None."""
+        if ln is None:
+            return None
+        solid = _get_child(ln, "solidFill")
+        clr = self._extract_color(solid) if solid is not None else None
+        if not clr:
+            return None
+        width = safe_float(_get_attr(ln, "w", "9525"), 9525.0) / 12700.0
+        return {"w": round(width, 3), "color": clr}
+
+    def _run_picture_fill(
+        self, blip_fill: ET.Element | None, rel_map: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Approximate an a:rPr a:blipFill (picture-filled text) as a run gradient."""
+        if blip_fill is None or not rel_map:
+            return None
+        blip = _get_child(blip_fill, "blip")
+        r_id = _get_attr(blip, "embed") if blip is not None else None
+        rel = rel_map.get(r_id) if r_id else None
+        if rel is None or rel.is_external:
+            return None
+        # Slides, layouts and masters all sit one folder below ppt/.
+        media_path = _resolve_path("ppt/slides/_.xml", rel.target)
+        read_media = getattr(self, "_read_media_part", None)
+        data = read_media(media_path) if read_media is not None else None
+        return picture_text_gradient(data)
+
     def _parse_run(
         self,
         r_elem: ET.Element,
@@ -1120,6 +1193,8 @@ class PptxTextParserMixin:
         bold = False
         italic = False
         underline = False
+        u_style = ""
+        u_cmpd = ""
         strike = False
         link: str | None = None
         baseline = 0
@@ -1128,6 +1203,7 @@ class PptxTextParserMixin:
         lang: str | None = None
         cap: str | None = None
         grad: dict[str, Any] | None = None
+        outline: dict[str, Any] | None = None
 
         if r_pr is not None:
             lang = _get_attr(r_pr, "lang") or None
@@ -1149,6 +1225,12 @@ class PptxTextParserMixin:
 
             u_val = _get_attr(r_pr, "u")
             underline = u_val not in (None, "none")
+            if underline and u_val != "sng":
+                u_style = str(u_val)
+            u_ln = _get_child(r_pr, "uLn")
+            cmpd_val = _get_attr(u_ln, "cmpd") if u_ln is not None else None
+            if cmpd_val and cmpd_val != "sng":
+                u_cmpd = cmpd_val
 
             strike_val = _get_attr(r_pr, "strike")
             strike = strike_val not in (None, "noStrike")
@@ -1173,8 +1255,11 @@ class PptxTextParserMixin:
                 color = self._extract_color(solid_fill)
             else:
                 grad = self._run_gradient(_get_child(r_pr, "gradFill"))
+                if grad is None:
+                    grad = self._run_picture_fill(_get_child(r_pr, "blipFill"), rel_map)
                 if grad is not None:
                     color = grad_mid_color(grad)
+            outline = self._run_outline(_get_child(r_pr, "ln"))
 
             eff_lst = _get_child(r_pr, "effectLst")
             if eff_lst is not None and _get_child(eff_lst, "outerShdw") is not None:
@@ -1211,6 +1296,8 @@ class PptxTextParserMixin:
             bold=bold,
             italic=italic,
             underline=underline,
+            u_style=u_style if underline else "",
+            u_cmpd=u_cmpd if underline else "",
             strike=strike,
             link=link,
             baseline=baseline,
@@ -1219,4 +1306,5 @@ class PptxTextParserMixin:
             lang=lang,
             cap=cap,
             grad=grad,
+            outline=outline,
         )

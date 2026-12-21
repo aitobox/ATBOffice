@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -137,6 +138,17 @@ def draw_marker(
         painter.drawRect(QRectF(x - r, y - r, size, size))
 
 
+def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[str]) -> None:
+    """A legend key: the series' marker symbol when it has one, else a filled square."""
+    if sym and sym[0] not in ("", "none"):
+        c = rect.center()
+        draw_marker(painter, sym[0], c.x(), c.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))
+        return
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QBrush(col))
+    painter.drawRect(rect)
+
+
 def wrap_text(text: str, font: QFont, max_width: float) -> list[str]:
     """Wrap multiline string to fit within max_width."""
     if not text:
@@ -176,7 +188,7 @@ def wrap_text(text: str, font: QFont, max_width: float) -> list[str]:
 
 def draw_legend(
     painter: QPainter,
-    items: list[tuple[str, QColor]],
+    items: Sequence[tuple[str, QColor] | tuple[str, QColor, str]],
     legend_pos: str,
     chart_rect: QRectF,
     font_size: float = 9.0,
@@ -185,6 +197,7 @@ def draw_legend(
     """Draw chart legend and return the remaining area for the plot.
 
     legend_pos: 'r' (Right), 'b' (Bottom), 't' (Top), 'l' (Left), 'none'.
+    An item may name a marker symbol third; it is drawn in place of the square swatch.
     """
     top_aligned = legend_pos == "tr"  # Excel's "corner": right side, at the top
     if top_aligned:
@@ -206,7 +219,7 @@ def draw_legend(
 
     if legend_pos in ("r", "l"):
         max_item_w = 0.0
-        for name, _ in items:
+        for name, *_ in items:
             max_item_w = max(max_item_w, sw_size + gap + fm.horizontalAdvance(name))
         leg_w = min(max_item_w + pad * 2, chart_rect.width() * 0.35)
 
@@ -236,10 +249,8 @@ def draw_legend(
         )
         x0 = leg_rect.left() + pad
 
-        for name, col in items:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(col))
-            painter.drawRect(QRectF(x0, cur_y, sw_size, sw_size))
+        for name, col, *sym in items:
+            _draw_swatch(painter, QRectF(x0, cur_y, sw_size, sw_size), col, sym)
 
             painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(
@@ -269,15 +280,13 @@ def draw_legend(
             rem_rect.setTop(chart_rect.top() + leg_h + pad)
 
         # Measure horizontal layout
-        item_widths = [sw_size + gap + fm.horizontalAdvance(name) for name, _ in items]
+        item_widths = [sw_size + gap + fm.horizontalAdvance(name) for name, *_ in items]
         total_w = sum(item_widths) + max(0, len(items) - 1) * item_spacing
         cur_x = max(leg_rect.left() + pad, leg_rect.center().x() - total_w / 2.0)
         cur_y = leg_rect.center().y() - sw_size / 2.0
 
-        for (name, col), iw in zip(items, item_widths, strict=False):
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(col))
-            painter.drawRect(QRectF(cur_x, cur_y, sw_size, sw_size))
+        for (name, col, *sym), iw in zip(items, item_widths, strict=False):
+            _draw_swatch(painter, QRectF(cur_x, cur_y, sw_size, sw_size), col, sym)
 
             painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(

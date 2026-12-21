@@ -326,3 +326,10 @@ def test_ribbon_drop_container_with_wired_menu_items_is_match() -> None:
     )
     assert res["status"] == "MATCH"
     assert res["credit"] == 1.0
+
+
+def test_reset_slide_alias_matches_chinese_reset_label() -> None:
+    """Issue #726: PowerPoint's 重设 (Reset) is Lectern's resetSlide, not a P0 gap."""
+    from scripts.office_diff.diff_msoffice_ui import SEMANTIC_ALIASES
+
+    assert SEMANTIC_ALIASES["重设"] == ["resetSlide"]

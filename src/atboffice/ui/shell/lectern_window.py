@@ -133,6 +133,9 @@ class LecternWindow(BaseOfficeWindow):
         self.set_modified(False)
         self._setup_status_bar_view_buttons()
         self.menu_bar.retranslate_ui()
+        # Register the #727 commands before the unhandled ones are hidden and the
+        # ribbon is built, or their Home tab buttons start hidden and stay so.
+        self._register_ribbon_actions()
         # Menus and toolbars offer only the commands this window implements.
         self.action_registry.hide_unhandled_actions()
         if self.is_ribbon_mode():
@@ -140,6 +143,16 @@ class LecternWindow(BaseOfficeWindow):
         self._apply_startup_options()
         self._sync_view_mode_ui(self.presentation_view.view_mode)
         self._sync_ruler_check()
+
+    def _register_ribbon_actions(self) -> None:
+        """PowerPoint 2010 Ribbon commands added for parity (#727)."""
+        from atboffice.ui.shell.lectern_ribbon_actions import (
+            register_lectern_ribbon_actions,
+            sync_show_option_checks,
+        )
+
+        register_lectern_ribbon_actions(self)
+        self.presentation_view.presentation_loaded.connect(lambda _p: sync_show_option_checks(self))
 
     def build_ribbon_spec(self) -> Any:
         """Lazily build the declarative Paper 2016 Ribbon specification for Lectern."""
@@ -273,9 +286,10 @@ class LecternWindow(BaseOfficeWindow):
         self.btn_view_show.clicked.connect(self.start_slideshow)
 
         sb.set_view_group(self.status_view_group)
-        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10)
+        zc = sb.add_zoom_control(min_pct=10, max_pct=400, step_pct=10, fit_button=True)
         zc.zoom_changed.connect(self.set_zoom)
         zc.zoom_dialog_requested.connect(self.show_zoom_dialog)
+        zc.fit_requested.connect(lambda: self.action_registry.trigger_action("zoomFit"))
         view = self.presentation_view
         view.presentation_loaded.connect(lambda _p: self._on_slide_changed())
         view.workspace.content_edited.connect(self._on_workspace_content_edited)
@@ -2932,7 +2946,7 @@ class LecternWindow(BaseOfficeWindow):
             self.set_modified(True)
 
     def _create_photo_album_slides(self, spec: dict[str, Any]) -> None:
-        from atboffice.modules.presentation.models.shape import Line, Shadow, Shape
+        from atboffice.modules.presentation.models.shape import Fill, Line, Shadow, Shape
         from atboffice.modules.presentation.models.slide import Slide
         from atboffice.modules.presentation.models.text import TextBody
         from atboffice.modules.presentation.tools.pictures import picture_shape_from_file
@@ -2984,6 +2998,8 @@ class LecternWindow(BaseOfficeWindow):
                     w=avail_w,
                     h=52.0,
                     text=TextBody.from_plain_text(safe_tr("相册")),
+                    fill=Fill.none(),
+                    line=Line.none(),
                 )
                 slide.shapes.append(title_sh)
 
@@ -3025,6 +3041,8 @@ class LecternWindow(BaseOfficeWindow):
                         w=cell_w,
                         h=caption_h - 2.0,
                         text=TextBody.from_plain_text(Path(pic_path).stem),
+                        fill=Fill.none(),
+                        line=Line.none(),
                     )
                     slide.shapes.append(cap_sh)
                 added_on_slide = True
@@ -3892,8 +3910,8 @@ class LecternWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Lectern save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.pptx *.pptm *.ppsx *.potx);;"
-            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.potx);;"
+            "所有支持的格式 (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;"
+            "PowerPoint 演示文稿 (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;"
             "PowerPoint 97-2003 演示文稿 (*.ppt *.pps *.pot);;"
             "所有文件 (*.*)"
         )

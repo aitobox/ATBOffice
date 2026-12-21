@@ -82,6 +82,8 @@ class Fill:
             d["image_path"] = self.image_path
             d["media"] = self.image_path
             d["tile"] = self.tile
+            if self.fill_to_rect is not None:
+                d["fill_to_rect"] = list(self.fill_to_rect)
         return d
 
     @classmethod
@@ -113,6 +115,11 @@ class Fill:
                 type="img",
                 image_path=str(data.get("image_path", data.get("media", ""))),
                 tile=bool(data.get("tile", False)),
+                fill_to_rect=(
+                    tuple(float(v) for v in data["fill_to_rect"])  # type: ignore[arg-type]
+                    if data.get("fill_to_rect")
+                    else None
+                ),
             )
         return cls(
             type="solid",

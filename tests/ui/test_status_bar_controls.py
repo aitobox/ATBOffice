@@ -169,3 +169,25 @@ def test_lectern_status_bar_controls(qapp: QApplication, monkeypatch: pytest.Mon
         win.retranslate_ui()
     finally:
         win.close()
+
+
+def test_lectern_status_bar_fit_button_fits_the_slide(qapp: QApplication) -> None:
+    """Issue #727: PowerPoint's "Fit slide to current window" button right of the %."""
+    win = LecternWindow()
+    try:
+        zc = win.status_bar.zoom_control
+        assert zc.btn_fit is not None
+        assert zc.btn_fit.objectName() == "statusZoomFit"
+        assert zc.btn_fit.toolTip()
+        calls: list[str] = []
+        win.action_registry.set_handler("zoomFit", lambda: calls.append("fit"))
+        zc.btn_fit.click()
+        assert calls == ["fit"]
+    finally:
+        win.close()
+
+
+def test_word_and_excel_zoom_controls_have_no_fit_button(qapp: QApplication) -> None:
+    from atboffice.ui.components.office_status_bar import StatusBarZoomControl
+
+    assert StatusBarZoomControl().btn_fit is None

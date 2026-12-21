@@ -25,6 +25,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     _get_children,
     _guide_env,
     _local_tag,
+    _map_into_group,
     _mirror_in_group,
     _resolve_path,
     emu_to_pt,
@@ -63,6 +64,7 @@ from atboffice.vfs import etree as ET
 logger = logging.getLogger(__name__)
 
 _OFFICE_SMARTART_LAYOUT_ALIASES: dict[str, str] = {
+    "default": "blockList",  # Office's Basic Block List
     "chevron1": "chevron",
     "chevron2": "chevron",
     "bprocess": "process",
@@ -756,7 +758,8 @@ class PptxShapeParserMixin:
                         except ValueError:
                             logger.debug("Ignoring malformed WordArt settings", exc_info=True)
 
-        return Shape(
+        pic_scene3d = self._parse_scene3d(sp_pr)
+        pic = Shape(
             id=pic_id or "pic_1",
             type="image",
             name=pic_name or "Picture",
@@ -783,6 +786,9 @@ class PptxShapeParserMixin:
             color_mode=pic_color_mode,
             wordart=wordart_spec,
         )
+        if pic_scene3d is not None:
+            setattr(pic, "scene3d", pic_scene3d)
+        return pic
 
     @staticmethod
     def _parse_src_rect(blip_fill: ET.Element | None) -> dict[str, float] | None:
@@ -909,6 +915,7 @@ class PptxShapeParserMixin:
             diag_colors: str | None = None
             diag_style: str | None = None
             drawing_rid = ""
+            diag_rtl = False
             dm_xml_root: ET.Element | None = None
             cs_xml_root: ET.Element | None = None
             if rel_ids_elem is not None and rel_map is not None:
@@ -944,6 +951,7 @@ class PptxShapeParserMixin:
                             dm_xml = ET.fromstring(self.package.read_part(dm_path))
                             dm_xml_root = dm_xml
                             diag_colors, diag_style = _diagram_color_style(dm_xml)
+                            diag_rtl = _diagram_is_rtl(dm_xml)
                             for ext_el in dm_xml.iter():
                                 if _local_tag(ext_el.tag) == "dataModelExt":
                                     rid_attr = ext_el.attrib.get("relId", "")
@@ -1033,6 +1041,8 @@ class PptxShapeParserMixin:
             }
             if dsp_kids:
                 sa_obj["from_drawing"] = True
+            if diag_rtl:
+                sa_obj["rtl"] = True
             if diag_colors:
                 # Colour the diagram from this file's theme, as PowerPoint does.
                 sa_obj["colors"] = diag_colors
@@ -1400,10 +1410,7 @@ class PptxShapeParserMixin:
                 )
                 if kid_shape:
                     if ch_off is not None or ch_ext is not None:
-                        kid_shape.x = round(x + (kid_shape.x - chx) * sx, 2)
-                        kid_shape.y = round(y + (kid_shape.y - chy) * sy, 2)
-                        kid_shape.w = round(kid_shape.w * sx, 2)
-                        kid_shape.h = round(kid_shape.h * sy, 2)
+                        _map_into_group(kid_shape, x, y, chx, chy, sx, sy)
                     if grp_flip_h or grp_flip_v:
                         _mirror_in_group(kid_shape, x, y, w, h, grp_flip_h, grp_flip_v)
                     kids.append(kid_shape)
@@ -1608,7 +1615,10 @@ class PptxShapeParserMixin:
             return None
         self.media_map[media_path] = data
         is_tile = _get_child(blip_fill, "tile") is not None
-        return Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
+        fill = Fill.image_fill(media_path, tile=is_tile, image_bytes=data)
+        if not is_tile:
+            fill.fill_to_rect = _stretch_fill_rect(blip_fill)
+        return fill
 
     def _parse_grad_fill_elem(
         self,
@@ -1939,11 +1949,15 @@ class PptxShapeParserMixin:
         rev = 0.0
         light_dir = "t"
         rig = "threePt"
+        fov: float | None = None
 
         if s3d_el is not None:
             cam_el = _get_child(s3d_el, "camera")
             if cam_el is not None:
                 camera = _get_attr(cam_el, "prst", "orthographicFront") or "orthographicFront"
+                fov_attr = _get_attr(cam_el, "fov")
+                if fov_attr is not None:
+                    fov = safe_float(fov_attr, 2700000.0) / 60000.0
                 rot_el = _get_child(cam_el, "rot")
                 if rot_el is not None:
                     lat = safe_float(_get_attr(rot_el, "lat"), 0.0) / 60000.0
@@ -2000,9 +2014,49 @@ class PptxShapeParserMixin:
         }
         if extrusion_color:
             out["extrusion_color"] = extrusion_color
+        if fov is not None:
+            out["fov"] = fov
         if bevel_t is not None:
             out["bevel_t"] = bevel_t
         return out
+
+
+def _stretch_fill_rect(
+    blip_fill: ET.Element,
+) -> tuple[float, float, float, float] | None:
+    """``a:stretch/a:fillRect`` insets (l, t, r, b) as fractions; None when all are zero.
+
+    A negative inset pushes that edge of the picture past the filled box.
+    """
+    stretch = _get_child(blip_fill, "stretch")
+    rect = _get_child(stretch, "fillRect") if stretch is not None else None
+    if rect is None:
+        return None
+    vals = tuple(safe_float(_get_attr(rect, k, "0"), 0.0) / 100000.0 for k in ("l", "t", "r", "b"))
+    return vals if any(abs(v) > 1e-9 for v in vals) else None  # type: ignore[return-value]
+
+
+def _diagram_is_rtl(dm_xml: ET.Element) -> bool:
+    """True when the diagram's root sets ``dgm:dir val="rev"`` (right to left).
+
+    The layout variable sits on the presentation point named ``diagram``, the one
+    that stands for the whole drawing (older files put it on the doc point).
+    """
+    for pt in dm_xml.iter():
+        if _local_tag(pt.tag) != "pt":
+            continue
+        pr_set = next((c for c in pt if _local_tag(c.tag) == "prSet"), None)
+        is_root = pt.attrib.get("type") == "doc" or (
+            pt.attrib.get("type") == "pres"
+            and pr_set is not None
+            and pr_set.attrib.get("presName") == "diagram"
+        )
+        if not is_root:
+            continue
+        for el in pt.iter():
+            if _local_tag(el.tag) == "dir":
+                return el.attrib.get("val") == "rev"
+    return False
 
 
 def _pick_clr_list_entry(lst: ET.Element, idx: int, count: int) -> ET.Element | None:

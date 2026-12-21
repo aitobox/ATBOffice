@@ -16,7 +16,7 @@ NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 NS_DSP = "http://schemas.microsoft.com/office/drawing/2008/diagram"
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-URN = "urn:vibeoffice.work/diagram/"
+URN = "urn:atboffice/diagram/"
 
 
 def fnv(s: str, seed: int) -> str:
@@ -50,10 +50,15 @@ def data_xml(
     qs_id = f"{URN}style/{style_id}"
     cs_id = f"{URN}colors/{colors_id}"
 
+    pr_set_end = (
+        '><dgm:presLayoutVars><dgm:dir val="rev"/></dgm:presLayoutVars></dgm:prSet>'
+        if sa.get("rtl")
+        else "/>"
+    )
     pts: list[str] = [
         f'<dgm:pt modelId="{doc_id}" type="doc">'
         f'<dgm:prSet loTypeId="{lo_id}" loCatId="list" qsTypeId="{qs_id}" '
-        f'qsCatId="simple" csTypeId="{cs_id}" csCatId="colorful" phldr="1"/>'
+        f'qsCatId="simple" csTypeId="{cs_id}" csCatId="colorful" phldr="1"{pr_set_end}'
         f"<dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p>"
         f'<a:endParaRPr lang="en-US" dirty="0"/></a:p></dgm:t></dgm:pt>'
     ]
@@ -147,15 +152,12 @@ def layout_xml(layout_id: str, ctx: dict[str, Any] | None = None) -> str:
         '<dgm:layoutNode name="diagram"><dgm:varLst><dgm:dir/>'
         '<dgm:resizeHandles val="exact"/></dgm:varLst>'
         '<dgm:alg type="lin"><dgm:param type="linDir" val="fromL"/></dgm:alg>'
-        '<dgm:shape xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'r:blip=""><dgm:adjLst/></dgm:shape>'
+        "<dgm:shape><dgm:adjLst/></dgm:shape>"
         "<dgm:presOf/><dgm:constrLst/><dgm:ruleLst/>"
         '<dgm:forEach name="nodes" axis="ch" ptType="node">'
         '<dgm:layoutNode name="node" styleLbl="node1">'
         '<dgm:varLst><dgm:bulletEnabled val="1"/></dgm:varLst>'
-        '<dgm:alg type="tx"/><dgm:shape type="roundRect" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'r:blip=""><dgm:adjLst/></dgm:shape>'
+        '<dgm:alg type="tx"/><dgm:shape type="roundRect"><dgm:adjLst/></dgm:shape>'
         '<dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst/><dgm:ruleLst/>'
         "</dgm:layoutNode></dgm:forEach></dgm:layoutNode>"
     )

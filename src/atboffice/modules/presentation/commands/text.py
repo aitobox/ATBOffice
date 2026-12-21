@@ -227,6 +227,48 @@ def set_bullets(session: DocumentSession, params: SetBulletsParams) -> dict[str,
     return {"shape_id": shape.id, "paragraphs": len(paras)}
 
 
+ANCHORS = ("t", "ctr", "b")
+MAX_COLUMNS = 16
+
+
+@dataclass
+class SetTextBodyParams:
+    """Text box layout: vertical ``anchor`` (t, ctr, b) and number of ``columns``."""
+
+    slide: int
+    shape_id: str
+    anchor: str | None = None
+    columns: int | None = None
+    column_gap: float | None = None
+
+
+def set_text_body(session: DocumentSession, params: SetTextBodyParams) -> dict[str, Any]:
+    """Home > Paragraph > Align Text and Columns (#727)."""
+    s = lectern(session)
+    if params.anchor is not None and params.anchor not in ANCHORS:
+        raise invalid(f"unknown text anchor {params.anchor!r}", allowed=list(ANCHORS))
+    if params.columns is not None and not 1 <= params.columns <= MAX_COLUMNS:
+        raise invalid(f"columns is 1..{MAX_COLUMNS}", columns=params.columns)
+    if params.column_gap is not None and params.column_gap < 0:
+        raise invalid("column gap cannot be negative", column_gap=params.column_gap)
+    shape = shape_of(slide_of(s.presentation, params.slide), params.shape_id)
+    with s.edit(kind="canvas"):
+        body = _text_body(shape)
+        if params.anchor is not None:
+            body.anchor = params.anchor
+        if params.columns is not None:
+            body.cols = int(params.columns)
+            body.has_explicit_cols = True
+        if params.column_gap is not None:
+            body.col_gap = float(params.column_gap)
+    return {
+        "shape_id": shape.id,
+        "anchor": body.anchor,
+        "columns": body.cols,
+        "column_gap": body.col_gap,
+    }
+
+
 def commands() -> list[CommandSpec]:
     spec = spec_factory(SCOPE_SHAPES)
     return [
@@ -251,5 +293,12 @@ def commands() -> list[CommandSpec]:
             set_bullets,
             SetBulletsParams,
             "Set or remove bullets or numbering on a shape's paragraphs.",
+        ),
+        spec(
+            "lectern.text.set_body",
+            "文本框布局",
+            set_text_body,
+            SetTextBodyParams,
+            "Set a text box's vertical alignment and number of columns.",
         ),
     ]

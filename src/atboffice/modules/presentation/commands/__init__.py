@@ -22,6 +22,7 @@ def lectern_commands() -> list[CommandSpec]:
         notes_comments,
         read,
         shapes,
+        show,
         slides,
         tables,
         text,
@@ -29,6 +30,6 @@ def lectern_commands() -> list[CommandSpec]:
     )
 
     specs: list[CommandSpec] = []
-    for group in (slides, shapes, text, tables, visuals, effects, notes_comments, read):
+    for group in (slides, shapes, text, tables, visuals, effects, notes_comments, read, show):
         specs.extend(group.commands())
     return specs

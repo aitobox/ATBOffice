@@ -434,15 +434,15 @@ class TestSmartArtOpenXmlSerialization:
 
         l_xml = layout_xml("chevron")
         assert "<dgm:layoutDef" in l_xml
-        assert "urn:vibeoffice.work/diagram/layout/chevron" in l_xml
+        assert "urn:atboffice/diagram/layout/chevron" in l_xml
 
         c_xml = colors_xml("vivid")
         assert "<dgm:colorsDef" in c_xml
-        assert "urn:vibeoffice.work/diagram/colors/vivid" in c_xml
+        assert "urn:atboffice/diagram/colors/vivid" in c_xml
 
         s_xml = style_xml("card")
         assert "<dgm:styleDef" in s_xml
-        assert "urn:vibeoffice.work/diagram/style/card" in s_xml
+        assert "urn:atboffice/diagram/style/card" in s_xml
 
     def test_pptx_from_scratch_with_smartart(self) -> None:
         """Creating and saving a presentation containing a SmartArt diagram."""

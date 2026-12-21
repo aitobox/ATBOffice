@@ -153,7 +153,10 @@ def scale(
         else:
             hi = 0.0
 
-    max_n = max(2, min(10, int(math.floor(length / max(label_sz * 1.6, 10.0)))))
+    # Labels stack along a vertical axis but sit side by side along a horizontal
+    # one, so Office leaves several label widths between horizontal ticks.
+    per_tick = label_sz * (5.0 if opts.get("horizontal") else 1.6)
+    max_n = max(2, min(10, int(math.floor(length / max(per_tick, 10.0)))))
     lo0 = min_spec if min_spec is not None else lo
     hi0 = max_spec if max_spec is not None else hi
     if lo0 > hi0:

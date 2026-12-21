@@ -175,9 +175,15 @@ class TextRun:
     # a:rPr cap: "all" (shown in capitals), "small" (small capitals), "none" (set to
     # none on the run itself, so no inherited cap applies); None when unset.
     cap: str | None = None
+    # a:rPr u when not a plain single line ("heavy", "dbl", "dotted", ...), and the
+    # a:uLn compound line type ("dbl", "thickThin", "thinThick", "tri"); "" when unset.
+    u_style: str = ""
+    u_cmpd: str = ""
     # a:rPr a:gradFill text fill: {"stops": [[pos 0..1, colour], ...], "ang": degrees}.
     # ``color`` then holds a representative stop for places that paint one colour.
     grad: dict[str, Any] | None = None
+    # a:rPr a:ln glyph outline: {"w": width in points, "color": colour token or hex}.
+    outline: dict[str, Any] | None = None
     # The run's ``a:outerShdw`` (a models.shape.Shadow); None keeps the default drop shadow.
     shadow_fx: Any = dataclasses.field(default=None, compare=False)
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
@@ -199,6 +205,10 @@ class TextRun:
             d["i"] = True
         if self.underline:
             d["u"] = True
+            if self.u_style:
+                d["uStyle"] = self.u_style
+            if self.u_cmpd:
+                d["uCmpd"] = self.u_cmpd
         if self.strike:
             d["strike"] = True
         if self.field:
@@ -216,6 +226,8 @@ class TextRun:
                 "stops": [list(st) for st in self.grad.get("stops", [])],
                 "ang": self.grad.get("ang", 0.0),
             }
+        if self.outline:
+            d["ln"] = dict(self.outline)
         if self.shadow:
             d["shd"] = True
             if self.shadow_fx is not None:
@@ -242,9 +254,23 @@ class TextRun:
             shadow=bool(data.get("shd", data.get("shadow", False))),
             lang=str(data["lang"]) if data.get("lang") else None,
             cap=str(data["cap"]) if data.get("cap") in ("all", "small", "none") else None,
+            u_style=str(data.get("uStyle") or ""),
+            u_cmpd=str(data.get("uCmpd") or ""),
             grad=grad_from_dict(data.get("grad")),
+            outline=outline_from_dict(data.get("ln")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
         )
+
+
+def outline_from_dict(data: Any) -> dict[str, Any] | None:
+    """Validate a run outline dict (``{"w": pt, "color": str}``), or None."""
+    if not isinstance(data, dict) or not data.get("color"):
+        return None
+    try:
+        width = float(data.get("w", 0.75) or 0.75)
+    except (TypeError, ValueError):
+        width = 0.75
+    return {"w": max(0.0, width), "color": str(data["color"])}
 
 
 def grad_from_dict(data: Any) -> dict[str, Any] | None:
@@ -347,6 +373,9 @@ class TextBody:
     # The shape's own bodyPr sets numCol, so a layout's columns are not inherited
     # (numCol="1" on a slide over a two-column layout).
     has_explicit_cols: bool = False
+    # a:prstTxWarp: preset name ("textArchUp", ...) and its guide values.
+    warp: str | None = None
+    warp_adj: dict[str, float] = field(default_factory=dict)
     # Edit-view prompt for an empty placeholder: the run style it inherits from
     # layout/master, plus the layout's custom prompt text when it has one.
     # Transient — never serialized, so saving a file is unaffected.
@@ -417,6 +446,10 @@ class TextBody:
             d["rtlCol"] = True
         if self.has_explicit_cols:
             d["explicitCols"] = True
+        if self.warp:
+            d["warp"] = self.warp
+            if self.warp_adj:
+                d["warpAdj"] = dict(self.warp_adj)
         return d
 
     @classmethod
@@ -446,4 +479,6 @@ class TextBody:
             col_gap=col_gap,
             rtl_col=rtl_col,
             has_explicit_cols=bool(data.get("explicitCols", False)),
+            warp=data.get("warp") or None,
+            warp_adj={str(k): float(v) for k, v in (data.get("warpAdj") or {}).items()},
         )

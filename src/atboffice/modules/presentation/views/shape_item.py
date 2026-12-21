@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QGraphicsItem,
@@ -37,6 +38,11 @@ from atboffice.drawing.dml_painter import (
     stroke_dml_path,
 )
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
+from atboffice.drawing.preset_geometries.action_buttons import (
+    ACTION_BUTTON_GEOMETRIES,
+    action_button_icon,
+    shade_color,
+)
 from atboffice.drawing.scene3d import (
     extrusion_vector,
     paint_extrusion_walls,
@@ -504,6 +510,15 @@ class ShapeGraphicsItem(QGraphicsObject):
                     create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
                 )
             painter.save()
+            pic_s3d = getattr(self.model, "scene3d", None)
+            if pic_s3d:
+                # A picture can sit on a 3D shape too: extrude its outline, then
+                # draw it through the camera's projection.
+                s3_xf = scene3d_transform(w, h, pic_s3d)
+                outline = create_shape_path(geom_name, w, h, self.model.adj, self.model.custom_path)
+                if pic_s3d.get("extrusion_h"):
+                    self._paint_3d_extrusion(painter, s3_xf.map(outline), pic_s3d, None)
+                painter.setTransform(s3_xf, True)
             if clip_path is not None and not clip_path.isEmpty():
                 painter.setClipPath(clip_path, Qt.ClipOperation.IntersectClip)
             self._paint_media_or_image(painter, w, h)
@@ -634,6 +649,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             line_obj = getattr(self.model, "line", None)
             line_pen = self._build_line_pen(line_obj)
             self._paint_fill_and_line(painter, path, w, h, fill_obj, line_pen)
+            if self.model.geom in ACTION_BUTTON_GEOMETRIES:
+                self._paint_action_button_icon(painter, w, h, geom_xf, fill_obj, line_pen)
             if (
                 line_obj is not None
                 and line_obj.type != "none"
@@ -734,6 +751,30 @@ class ShapeGraphicsItem(QGraphicsObject):
         else:
             base_col = QColor("#808080")
         paint_extrusion_walls(painter, path, scene3d, base_col)
+
+    def _paint_action_button_icon(
+        self,
+        painter: QPainter,
+        w: float,
+        h: float,
+        geom_xf: QTransform,
+        fill_obj: Any,
+        line_pen: QPen,
+    ) -> None:
+        """Draw an action button's icon in shades of its fill, outlined with its line."""
+        parts = action_button_icon(self.model.geom, w, h)
+        if not parts:
+            return
+        fill_type = getattr(fill_obj, "type", "none") if fill_obj is not None else "none"
+        color = getattr(fill_obj, "color", None)
+        base = self._resolve_color(color) if fill_type != "none" and color else QColor("#C0C0C0")
+        painter.save()
+        for part, mode in parts:
+            mapped = geom_xf.map(part)
+            painter.fillPath(mapped, QBrush(shade_color(base, mode)))
+            if line_pen.style() != Qt.PenStyle.NoPen:
+                painter.strokePath(mapped, line_pen)
+        painter.restore()
 
     def _paint_fill_and_line(
         self,
@@ -1447,8 +1488,18 @@ class ShapeGraphicsItem(QGraphicsObject):
                         painter.setPen(pen)
                         painter.drawLine(p1, p2)
             elif not styled:
-                painter.setPen(QPen(QColor(180, 180, 180), 1.0))
-                painter.drawRect(cell_rect)
+                # A table with no style and no borders shows a thin grid in the
+                # text colour, as PowerPoint draws it (black on the default theme).
+                grid = self._resolve_color("tx1")
+                for p1, p2 in (
+                    (cell_rect.topLeft(), cell_rect.bottomLeft()),
+                    (cell_rect.topRight(), cell_rect.bottomRight()),
+                    (cell_rect.topLeft(), cell_rect.topRight()),
+                    (cell_rect.bottomLeft(), cell_rect.bottomRight()),
+                ):
+                    if not _draw_crisp_rule(painter, grid, 1.0, p1, p2):
+                        painter.setPen(QPen(grid, 1.0))
+                        painter.drawLine(p1, p2)
 
             # Text (the in-place cell editor draws the cell being edited)
             if cell is self._editing_cell:

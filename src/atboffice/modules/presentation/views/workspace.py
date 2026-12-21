@@ -1700,6 +1700,10 @@ class LecternWorkspace(QWidget):
             show_view.inkSaved.connect(self._on_slideshow_ink_saved)
         self._active_slideshow = show_view
         show_view.show()
+        if getattr(self.presentation.show, "presenter_view", False) and hasattr(
+            show_view, "show_presenter_view"
+        ):
+            show_view.show_presenter_view()
         return show_view
 
     def _on_slideshow_ink_saved(self) -> None:

@@ -234,6 +234,73 @@ def insert_smartart(session: DocumentSession, params: InsertSmartArtParams) -> d
 
 
 @dataclass
+class ConvertToSmartArtParams:
+    """Home > Paragraph > Convert to SmartArt: a text box's paragraphs become nodes.
+
+    Each paragraph is a node; a deeper outline level nests under the paragraph
+    above it. The text box is replaced by the diagram at the same place.
+    """
+
+    slide: int
+    shape_id: str
+    layout: str = "blockList"
+    colors: str = "ocean"
+    style: str = "moderate"
+
+
+def _nodes_from_paragraphs(paragraphs: list[Any]) -> list[dict[str, Any]]:
+    roots: list[dict[str, Any]] = []
+    stack: list[tuple[int, dict[str, Any]]] = []
+    for para in paragraphs:
+        text = "".join(run.text for run in para.runs).strip()
+        if not text:
+            continue
+        node: dict[str, Any] = {"text": text, "kids": []}
+        level = max(0, min(8, int(getattr(para, "level", 0) or 0)))
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        (stack[-1][1]["kids"] if stack else roots).append(node)
+        stack.append((level, node))
+    return roots
+
+
+def convert_to_smartart(
+    session: DocumentSession, params: ConvertToSmartArtParams
+) -> dict[str, Any]:
+    from atboffice.modules.presentation.smartart.layouts import get_layout
+
+    s = lectern(session)
+    if get_layout(params.layout) is None:
+        raise invalid(f"unknown diagram layout {params.layout!r}")
+    slide = slide_of(s.presentation, params.slide)
+    source = shape_of(slide, params.shape_id)
+    if source.text is None or not source.text.plain_text.strip():
+        raise invalid(f"shape {source.id!r} has no text to convert")
+    items = _items(_nodes_from_paragraphs(list(source.text.paragraphs)))
+    with s.edit(kind="canvas") as pres:
+        shape = Shape(
+            id=new_shape_id(slide, "diagram"),
+            type="group",
+            name=f"IntelliArt ({params.layout})",
+            x=source.x,
+            y=source.y,
+            w=max(source.w, 120.0),
+            h=max(source.h, 80.0),
+            sa={
+                "layout": params.layout,
+                "colors": params.colors,
+                "style": params.style,
+                "items": [it.to_dict() for it in items],
+            },
+        )
+        _relayout(shape, pres.get_design_for_slide(slide))
+        index = slide.shapes.index(source)
+        slide.shapes[index] = shape
+    s.selection.shape_ids = [shape.id]
+    return {**shape_summary(shape), "layout": params.layout, "nodes": len(items)}
+
+
+@dataclass
 class UpdateSmartArtParams:
     """Replace the nodes of a diagram (and optionally its ``layout``)."""
 
@@ -296,5 +363,12 @@ def commands() -> list[CommandSpec]:
             update_smartart,
             UpdateSmartArtParams,
             "Replace the nodes of an IntelliArt diagram.",
+        ),
+        spec(
+            "lectern.smartart.convert_text",
+            "转换为 SmartArt",
+            convert_to_smartart,
+            ConvertToSmartArtParams,
+            "Replace a text box with an IntelliArt diagram of its paragraphs.",
         ),
     ]

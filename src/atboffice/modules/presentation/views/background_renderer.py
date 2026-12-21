@@ -9,6 +9,7 @@ Supports painting solid, gradient, pattern (54 Office presets), procedural textu
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import random
@@ -26,6 +27,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
+from atboffice.modules.presentation.models.designs import resolve_color
 from atboffice.modules.presentation.models.shape import Fill
 from atboffice.modules.spreadsheet.dialogs.pattern_defs import (
     create_pattern_brush,
@@ -171,14 +173,27 @@ def resolve_fill_color(
     color_val: str | None,
     design: DesignTemplate | None = None,
     default: str = "#FFFFFF",
+    clr_map_ovr: dict[str, str] | None = None,
 ) -> QColor:
-    """Resolve theme tokens, standard names, or hex strings to QColor."""
+    """Resolve theme tokens, standard names, or hex strings to QColor.
+
+    With a design, scheme tokens go through the slide's ``clrMapOvr`` and the
+    master's ``clrMap`` first (issue #723): a layout that maps ``bg2`` to ``dk2``
+    paints a dark background, not the master's light ``lt2``.
+    """
     if not color_val:
         return QColor(default)
 
     c_str = str(color_val).strip()
     if c_str.startswith("#") or c_str.startswith("rgb"):
         return QColor(c_str)
+
+    if design is not None and hasattr(design, "colors"):
+        resolved = resolve_color(c_str, design, fallback="", clr_map_ovr=clr_map_ovr)
+        if resolved:
+            return QColor(resolved)
+    elif clr_map_ovr and c_str in clr_map_ovr:
+        c_str = clr_map_ovr[c_str]
 
     # Check design template color palette if provided
     if design and hasattr(design, "colors"):
@@ -443,11 +458,30 @@ def get_procedural_texture(name: str) -> QPixmap:
     return pix
 
 
+def linear_gradient_line(rect: QRectF, angle: float) -> tuple[QPointF, QPointF]:
+    """Start and end of a DrawingML ``a:lin`` gradient across ``rect``.
+
+    ``angle`` is in degrees clockwise from the +x axis, as ``a:lin/@ang``
+    stores it: 0 runs left to right, 90 top to bottom, 180 right to left. The
+    line passes through the centre and is just long enough for the first and
+    last stops to touch opposite corners.
+    """
+    rad = math.radians(angle % 360.0)
+    dx, dy = math.cos(rad), math.sin(rad)
+    half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2.0
+    c = rect.center()
+    return (
+        QPointF(c.x() - dx * half, c.y() - dy * half),
+        QPointF(c.x() + dx * half, c.y() + dy * half),
+    )
+
+
 def paint_fill_rect(
     painter: QPainter,
     rect: QRectF,
     fill: Fill | None,
     design: DesignTemplate | None = None,
+    clr_map_ovr: dict[str, str] | None = None,
 ) -> None:
     """Render any fill type (solid, grad, patt, img) onto a target rectangle using QPainter."""
     if rect.width() <= 0 or rect.height() <= 0:
@@ -456,7 +490,7 @@ def paint_fill_rect(
     # 1. Fallback or None Fill -> inherit from design or pure white
     if fill is None or fill.type == "none":
         if design and hasattr(design, "bg") and design.bg and design.bg.type != "none":
-            paint_fill_rect(painter, rect, design.bg, design=None)
+            paint_fill_rect(painter, rect, design.bg, design=design, clr_map_ovr=clr_map_ovr)
         else:
             default_color = (
                 design.colors.lt1 if (design and hasattr(design, "colors")) else "#FFFFFF"
@@ -466,7 +500,7 @@ def paint_fill_rect(
 
     # 2. Solid Fill
     if fill.type == "solid":
-        col = resolve_fill_color(fill.color, design, default="#FFFFFF")
+        col = resolve_fill_color(fill.color, design, "#FFFFFF", clr_map_ovr)
         alpha = max(0.0, min(1.0, float(getattr(fill, "alpha", 1.0))))
         col.setAlphaF(alpha)
         painter.fillRect(rect, col)
@@ -500,34 +534,12 @@ def paint_fill_rect(
             gradient: QLinearGradient | QRadialGradient = QRadialGradient(center, radius)
         # Linear Gradient
         else:
-            ang = (fill.angle % 360 + 360) % 360
-            if abs(ang - 90.0) < 0.1:  # Horizontal: left to right
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.right(), rect.top())
-            elif abs(ang - 0.0) < 0.1:  # Vertical: top to bottom
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.left(), rect.bottom())
-            elif abs(ang - 315.0) < 0.1 or (
-                abs(ang - 45.0) < 0.1 and getattr(fill, "path", "") == "dup"
-            ):  # Diagonal up
-                p1 = QPointF(rect.left(), rect.bottom())
-                p2 = QPointF(rect.right(), rect.top())
-            elif abs(ang - 45.0) < 0.1 or abs(ang - 135.0) < 0.1:  # Diagonal down
-                p1 = QPointF(rect.left(), rect.top())
-                p2 = QPointF(rect.right(), rect.bottom())
-            else:
-                center = rect.center()
-                rad = math.radians(ang)
-                dx = math.cos(rad) * rect.width() / 2.0
-                dy = math.sin(rad) * rect.height() / 2.0
-                p1 = QPointF(center.x() - dx, center.y() - dy)
-                p2 = QPointF(center.x() + dx, center.y() + dy)
-
+            p1, p2 = linear_gradient_line(rect, float(fill.angle))
             gradient = QLinearGradient(p1, p2)
 
         for s in stops:
             pos = max(0.0, min(1.0, float(s.get("p", 0.0))))
-            scol = resolve_fill_color(s.get("c"), design, "#FFFFFF")
+            scol = resolve_fill_color(s.get("c"), design, "#FFFFFF", clr_map_ovr)
             salpha = max(0.0, min(1.0, float(s.get("a", 1.0))))
             scol.setAlphaF(salpha)
             gradient.setColorAt(pos, scol)
@@ -538,8 +550,8 @@ def paint_fill_rect(
     # 4. Pattern Fill
     if fill.type == "patt":
         prst = fill.pattern or "pct50"
-        fg_col = resolve_fill_color(fill.fg or "#000000", design)
-        bg_col = resolve_fill_color(fill.bg or "#FFFFFF", design)
+        fg_col = resolve_fill_color(fill.fg or "#000000", design, "#000000", clr_map_ovr)
+        bg_col = resolve_fill_color(fill.bg or "#FFFFFF", design, "#FFFFFF", clr_map_ovr)
         bg_alpha = max(0.0, min(1.0, float(getattr(fill, "bg_alpha", 1.0))))
         bg_col.setAlphaF(bg_alpha)
         brush = create_pattern_brush(prst, fg_col, bg_col)
@@ -548,6 +560,28 @@ def paint_fill_rect(
 
     # 5. Image or Procedural Texture Fill
     if fill.type == "img":
+        ftr = getattr(fill, "fill_to_rect", None)
+        if ftr is not None and not getattr(fill, "tile", False):
+            # a:stretch/a:fillRect: the picture fills the box inset by these fractions
+            # (negative ones push it past the box, which then crops it).
+            stretched = rect.adjusted(
+                ftr[0] * rect.width(),
+                ftr[1] * rect.height(),
+                -ftr[2] * rect.width(),
+                -ftr[3] * rect.height(),
+            )
+            if stretched.width() > 0 and stretched.height() > 0:
+                painter.save()
+                painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+                paint_fill_rect(
+                    painter,
+                    stretched,
+                    dataclasses.replace(fill, fill_to_rect=None),
+                    design,
+                    clr_map_ovr,
+                )
+                painter.restore()
+            return
         target_sz = rect.size().toSize()
         target_rect = rect.toRect()
         if target_sz.width() <= 0 or target_sz.height() <= 0:
