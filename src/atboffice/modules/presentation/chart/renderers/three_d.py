@@ -267,3 +267,119 @@ def _draw_box_perspective(
         painter.drawPolygon(QPolygonF(pts))
     painter.setBrush(QBrush(color))
     painter.drawPolygon(QPolygonF(f))
+
+
+# -- true perspective (horizontal bar charts, #783) ----------------------------------
+
+Point3 = tuple[float, float, float]
+
+#: The six faces of a box as corner indices (see :meth:`Projection.box_corners`), each
+#: with its outward normal in box space and the shade Office gives it.
+_BOX_FACES: tuple[tuple[tuple[int, int, int, int], Point3, float], ...] = (
+    ((0, 1, 2, 3), (0.0, 0.0, -1.0), 0.0),  # front
+    ((5, 4, 7, 6), (0.0, 0.0, 1.0), 0.0),  # back
+    ((4, 5, 1, 0), (0.0, -1.0, 0.0), 0.25),  # top
+    ((3, 2, 6, 7), (0.0, 1.0, 0.0), -0.1),  # bottom
+    ((4, 0, 3, 7), (-1.0, 0.0, 0.0), -0.25),  # left
+    ((1, 5, 6, 2), (1.0, 0.0, 0.0), -0.25),  # right
+)
+
+
+def uses_true_perspective(chart: ChartData) -> bool:
+    """A horizontal 3-D bar chart without right-angle axes: Excel turns the whole plot.
+
+    Office projects such a chart as a box rotated by ``rotY`` about the vertical and
+    ``rotX`` about the horizontal and seen in perspective, so the value axis recedes
+    (X-05). Column charts keep the oblique view of #770.
+    """
+    return (
+        chart.kind in ("bar", "barStacked", "barPct")
+        and is_3d_bar(chart)
+        and uses_perspective(chart.view3d)
+    )
+
+
+class Projection:
+    """Screen position of a point of the plot box ``W x H x D`` seen as Excel shows it.
+
+    Box space: ``x`` along the value axis (right), ``y`` along the category axis
+    (down), ``z`` into the screen (0 = front). The box turns about its centre by
+    ``rotY`` (the right side toward the eye) then ``rotX`` (seen from above), and is
+    seen from an eye whose field of view across the box is ``perspective`` degrees;
+    Excel 2010's rendering of the R1 baseline matches a full-degree field of view.
+    :meth:`fit` then scales and moves the projection into a screen rectangle.
+    """
+
+    def __init__(self, size: Point3, view3d: dict[str, Any]) -> None:
+        self.w, self.h, self.d = (max(1e-6, float(v)) for v in size)
+        rot_y = math.radians(float(view3d.get("rotY", 20) or 0))
+        rot_x = math.radians(float(view3d.get("rotX", 15) or 0))
+        self._cy, self._sy = math.cos(rot_y), math.sin(rot_y)
+        self._cx, self._sx = math.cos(rot_x), math.sin(rot_x)
+        fov = math.radians(max(1.0, min(120.0, float(view3d.get("perspective", 30) or 30))))
+        self.eye = (max(self.w, self.h) / 2.0) / math.tan(fov / 2.0)
+        self._k = 1.0
+        self._ox = 0.0
+        self._oy = 0.0
+
+    def _turn(self, x: float, y: float, z: float) -> Point3:
+        """Box-space vector (from the centre) in camera space."""
+        x1 = x * self._cy + z * self._sy
+        z1 = -x * self._sy + z * self._cy
+        y2 = y * self._cx - z1 * self._sx
+        z2 = z1 * self._cx + y * self._sx
+        return x1, y2, z2
+
+    def camera(self, p: Point3) -> Point3:
+        """Camera-space position of box point ``p`` (eye at ``(0, 0, -eye)``)."""
+        return self._turn(p[0] - self.w / 2.0, p[1] - self.h / 2.0, p[2] - self.d / 2.0)
+
+    def _raw(self, p: Point3) -> tuple[float, float]:
+        x, y, z = self.camera(p)
+        s = self.eye / max(1e-6, self.eye + z)
+        return x * s, y * s
+
+    def at(self, p: Point3) -> QPointF:
+        """Screen position of box point ``p``."""
+        x, y = self._raw(p)
+        return QPointF(self._ox + x * self._k, self._oy + y * self._k)
+
+    def box_corners(self, lo: Point3, hi: Point3) -> list[Point3]:
+        """Corners 0-3 on the front (TL, TR, BR, BL), 4-7 the same at the back."""
+        (x0, y0, z0), (x1, y1, z1) = lo, hi
+        front = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)]
+        return front + [(x, y, z1) for x, y, _ in front]
+
+    def fit(self, rect: QRectF) -> None:
+        """Scale and centre the projected box so it fills ``rect``."""
+        self._k, self._ox, self._oy = 1.0, 0.0, 0.0
+        pts = [self._raw(p) for p in self.box_corners((0, 0, 0), (self.w, self.h, self.d))]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        span_x, span_y = max(xs) - min(xs), max(ys) - min(ys)
+        self._k = min(rect.width() / max(span_x, 1e-6), rect.height() / max(span_y, 1e-6))
+        self._ox = rect.center().x() - (min(xs) + max(xs)) / 2.0 * self._k
+        self._oy = rect.center().y() - (min(ys) + max(ys)) / 2.0 * self._k
+
+    def faces_toward_eye(self, normal: Point3, centre: Point3) -> bool:
+        """Whether a face with this outward ``normal`` at ``centre`` is seen from the front."""
+        n = self._turn(*normal)
+        c = self.camera(centre)
+        return n[0] * c[0] + n[1] * c[1] + n[2] * (c[2] + self.eye) < 0.0
+
+    def depth_of(self, p: Point3) -> float:
+        """Distance from the eye, for painting far things first."""
+        x, y, z = self.camera(p)
+        return math.sqrt(x * x + y * y + (z + self.eye) ** 2)
+
+
+def draw_box_3d(painter: QPainter, proj: Projection, lo: Point3, hi: Point3, color: QColor) -> None:
+    """A bar as a solid box: the faces turned toward the eye, shaded as Office does."""
+    corners = proj.box_corners(lo, hi)
+    screen = [proj.at(p) for p in corners]
+    painter.setPen(QPen(color.darker(110), 0.5))
+    for idx, normal, amount in _BOX_FACES:
+        centre = tuple(sum(corners[i][k] for i in idx) / 4.0 for k in range(3))
+        if not proj.faces_toward_eye(normal, centre):  # type: ignore[arg-type]
+            continue
+        painter.setBrush(QBrush(shade(color, amount) if amount else color))
+        painter.drawPolygon(QPolygonF([screen[i] for i in idx]))

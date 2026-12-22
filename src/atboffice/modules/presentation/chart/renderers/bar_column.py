@@ -13,7 +13,9 @@ from atboffice.modules.presentation.chart.renderers.common import get_series_col
 from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Depth,
+    Projection,
     draw_box,
+    draw_box_3d,
     is_deep,
     value_scale_opts,
 )
@@ -337,3 +339,66 @@ def draw_bars(
             _paint_bar(painter, bar_rect, col, (dep[0] * depth, dep[1] * depth))
         else:
             _paint_bar(painter, bar_rect, col, dep)
+
+
+def draw_bars_perspective(
+    painter: QPainter,
+    chart: ChartData,
+    proj: Projection,
+    min_v: float,
+    max_v: float,
+) -> None:
+    """Bars of a horizontal 3-D bar chart turned in perspective (#783).
+
+    ``proj`` maps the plot box: ``x`` from ``min_v`` to ``max_v`` across its width,
+    one category band per slot down its height and the depth rows along ``z``. The
+    boxes are painted farthest first.
+    """
+    cats = chart.cats or [""]
+    series = chart.series or []
+    n_cats, n_series = len(cats), len(series)
+    if n_cats == 0 or n_series == 0:
+        return
+    val_range = max_v - min_v if max_v != min_v else 1.0
+
+    def val_x(v: float) -> float:
+        return (v - min_v) / val_range * proj.w
+
+    slot_h = proj.h / n_cats
+    cat_pad = slot_h * 0.2
+    avail_h = slot_h - cat_pad * 2
+    deep = is_deep(chart)
+    stacked = chart.kind in ("barStacked", "barPct")
+    bar_h = avail_h if (deep or stacked) else avail_h / n_series
+    rows = n_series if deep else 1
+    row_d = proj.d / rows
+    boxes: list[tuple[float, tuple[float, float, float], tuple[float, float, float], QColor]] = []
+    for ci in range(n_cats):
+        top = bar_slot(chart, ci, n_cats) * slot_h + cat_pad
+        total = sum(abs(s.vals[ci]) for s in series if ci < len(s.vals)) or 1.0
+        pos = neg = 0.0
+        for si, s in enumerate(series):
+            v = s.vals[ci] if ci < len(s.vals) else 0.0
+            if chart.kind == "barPct":
+                v = v / total * 100.0
+            if stacked:
+                start = pos if v >= 0 else neg
+                end = start + v
+                if v >= 0:
+                    pos = end
+                else:
+                    neg = end
+            else:
+                start, end = 0.0, v
+            y0 = top + (0.0 if (deep or stacked) else si * bar_h)
+            row = si if deep else 0
+            # Office makes the bar as deep as it is thick, centred in its depth row.
+            thick = min(bar_h, row_d)
+            z0 = row * row_d + (row_d - thick) / 2.0
+            x0, x1 = sorted((val_x(start), val_x(end)))
+            lo = (x0, y0, z0)
+            hi = (x1, y0 + bar_h, z0 + thick)
+            centre = ((x0 + x1) / 2.0, y0 + bar_h / 2.0, z0 + thick / 2.0)
+            boxes.append((proj.depth_of(centre), lo, hi, get_series_color(s, si)))
+    for _dist, lo, hi, col in sorted(boxes, key=lambda b: -b[0]):
+        draw_box_3d(painter, proj, lo, hi, col)
