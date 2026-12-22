@@ -131,6 +131,9 @@ class SectionProperties:
     sect_type: str = "nextPage"  # "nextPage", "continuous", "oddPage", "evenPage"
     # w:pgBorders: side -> border, drawn ``space`` points outside the text area (#520).
     pg_borders: dict[str, BorderProperties] = field(default_factory=dict)
+    # w:pgBorders/@w:offsetFrom: "text" measures ``space`` from the text area, "page"
+    # from the page edge (#763).
+    pg_borders_offset_from: str = "text"
     # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
     # restart (newPage / newSection / continuous) as written; None for no numbers.
     ln_num: dict[str, str] | None = None

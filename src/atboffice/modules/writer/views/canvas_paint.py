@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from PySide6.QtCore import (
@@ -13,10 +14,13 @@ from PySide6.QtCore import (
     Qt,
 )
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetricsF,
+    QGradient,
     QGuiApplication,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -1042,9 +1046,50 @@ class CanvasPaintMixin:
         settings = getattr(doc, "settings", None)
         if isinstance(settings, dict) and settings.get("displayBackgroundShape") is False:
             return
+        if self._paint_screen_gradient_background(painter, rect, bg):
+            return
         path = QPainterPath()
         path.addRect(rect)
         paint_dml_fill(painter, path, rect, bg)
+
+    def _paint_screen_gradient_background(self, painter: QPainter, rect: QRectF, bg: Any) -> bool:
+        """Word's sheen for a two-colour gradient background with o:targetscreensize (#763).
+
+        Word renders such a background for a screen of that size, so the gradient repeats
+        down the page in mirrored diagonal bands. The bands run parallel to the screen's
+        diagonal (for the angle Word wrote), a band is a quarter of the span across that
+        screen wide, and the second colour runs through the page centre.
+        """
+        screen = getattr(self.doc, "background_screen_size", None)
+        stops = list(getattr(bg, "stops", None) or ())
+        if (
+            not screen
+            or getattr(bg, "kind", "") != "gradient"
+            or getattr(bg, "grad_type", "lin") != "lin"
+            or len(stops) != 2
+        ):
+            return False
+        w, h = screen
+        rad = math.radians(float(getattr(bg, "angle", 90.0) or 0.0))
+        nx, ny = math.cos(rad) / w, math.sin(rad) / h
+        norm = math.hypot(nx, ny)
+        if norm <= 0:
+            return False
+        nx, ny = nx / norm, ny / norm
+        band_pt = (abs(nx) * w + abs(ny) * h) / 4.0
+        scale = self.pt_to_px(1.0)
+        centre = rect.center()
+        end = QPointF(centre.x() + nx * band_pt * scale, centre.y() + ny * band_pt * scale)
+        grad = QLinearGradient(centre, end)
+        grad.setSpread(QGradient.Spread.ReflectSpread)
+        (_p1, c1, a1), (_p2, c2, a2) = stops
+        first, second = QColor(c1), QColor(c2)
+        first.setAlphaF(float(a1))
+        second.setAlphaF(float(a2))
+        grad.setColorAt(0.0, second)
+        grad.setColorAt(1.0, first)
+        painter.fillRect(rect, QBrush(grad))
+        return True
 
     def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Format > Borders and Shading > Page Border: a box around the text area (#520)."""
@@ -1059,6 +1104,7 @@ class CanvasPaintMixin:
         body_h = page.height - page.body_top - page.body_bottom_gap
         left, top = page.body_left, page.body_top
         right, bottom = left + body_w, top + body_h
+        from_page = getattr(page.section, "pg_borders_offset_from", "text") == "page"
         painter.save()
         try:
             for side, bp in borders.items():
@@ -1069,8 +1115,13 @@ class CanvasPaintMixin:
                 pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
                 pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
                 painter.setPen(pen)
-                x0, y0 = left - space, top - space
-                x1, y1 = right + space, bottom + space
+                if from_page:
+                    # offsetFrom="page": ``space`` points in from each page edge (#763)
+                    x0, y0 = space, space
+                    x1, y1 = page.width - space, page.height - space
+                else:
+                    x0, y0 = left - space, top - space
+                    x1, y1 = right + space, bottom + space
                 ends = {
                     "top": ((x0, y0), (x1, y0)),
                     "bottom": ((x0, y1), (x1, y1)),

@@ -1746,7 +1746,7 @@ class DocxWriter:
         # Page borders (w:pgBorders, between pgMar and cols in schema order)
         if sect.pg_borders:
             pb_elem = ET.SubElement(sect_elem, _w("pgBorders"))
-            pb_elem.set(_w("offsetFrom"), "text")
+            pb_elem.set(_w("offsetFrom"), sect.pg_borders_offset_from or "text")
             for side in ("top", "left", "bottom", "right"):
                 bp = sect.pg_borders.get(side)
                 if bp is not None:

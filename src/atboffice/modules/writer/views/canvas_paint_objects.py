@@ -43,6 +43,7 @@ from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, Shap
 from atboffice.modules.writer.models.revision import comment_order as revision_comment_order
 from atboffice.modules.writer.views import picture_effects
 from atboffice.modules.writer.views.canvas_common import (
+    COLOR_PAGE_PAPER,
     COLOR_SHADOW_DARK,
     COLOR_SHADOW_LIGHT,
 )
@@ -51,6 +52,10 @@ from atboffice.modules.writer.views.shape_painter import outline_pen, paint_shap
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 logger = logging.getLogger(__name__)
+
+
+# Opacity of headers and footers in Print Layout while the body is being edited.
+HF_DIM_OPACITY = 0.5
 
 
 class CanvasObjectPaintMixin:
@@ -426,10 +431,28 @@ class CanvasObjectPaintMixin:
         hf: PageHeaderFooter | None,
         is_header: bool,
     ) -> None:
-        """Render header/footer paragraphs, tables and floating shapes with their own formatting."""
+        """Render header/footer paragraphs, tables and floating shapes with their own formatting.
+
+        Print Layout shows them dimmed while the body is edited, as Word does (#763).
+        """
         if not hf or (not hf.fragments and not getattr(hf, "float_boxes", None)):
             return
+        dim = (
+            not self.hf_edit_kind
+            and self.view_mode == ViewMode.PRINT
+            and not getattr(self, "_printing", False)
+        )
+        painter.save()
+        if dim:
+            painter.setOpacity(painter.opacity() * HF_DIM_OPACITY)
+        try:
+            self._paint_header_footer_content(painter, page_rect, page, hf)
+        finally:
+            painter.restore()
 
+    def _paint_header_footer_content(
+        self, painter: QPainter, page_rect: QRectF, page: Page, hf: PageHeaderFooter
+    ) -> None:
         for fb in getattr(hf, "float_boxes", ()):
             self._paint_float_box(painter, page_rect, page, fb)
 
@@ -762,13 +785,21 @@ class CanvasObjectPaintMixin:
                 cell_h_px = self.pt_to_px(cl.height)
                 cell_entries.append((rl, cl, QRectF(cell_x_px, cell_y_px, cell_w_px, cell_h_px)))
 
-        # Pass 1: Cell background shading.
+        # Pass 1: Cell background shading. A floating table (w:tblpPr) is opaque: the
+        # shading of paragraphs that wrap around it never shows through its cells (#763).
+        tbl_pr = getattr(getattr(tl, "table", None), "tbl_pr", None)
+        floating = (
+            getattr(tbl_pr, "tblp", None) is not None
+            and getattr(getattr(self, "doc", None), "background", None) is None
+        )
         for _rl, cl, cell_rect in cell_entries:
             shd = getattr(cl, "shd", None)
             fill_val = shd.effective_fill() if shd is not None else None
             if fill_val:
                 hex_fill = fill_val if fill_val.startswith("#") else f"#{fill_val}"
                 painter.fillRect(cell_rect, QColor(hex_fill))
+            elif floating:
+                painter.fillRect(cell_rect, COLOR_PAGE_PAPER)
 
         # Pass 2: Cell text content and nested tables.
         for rl, cl, cell_rect in cell_entries:

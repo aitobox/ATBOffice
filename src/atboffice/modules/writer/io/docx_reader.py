@@ -1900,6 +1900,7 @@ class DocxReader:
                 solid_color=solid_col,
                 media_resolver=self._resolve_rel_bytes,
             )
+            self.doc.background_screen_size = _background_screen_size(bg_elem)
 
         body = _find_elem(root, "body", W_NAMESPACES)
         if body is None:
@@ -3219,6 +3220,9 @@ class DocxReader:
                 pg_num_elem = child
             elif local == "pgBorders":
                 sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
+                offset_from = _local_attrs(child).get("offsetFrom")
+                if offset_from in ("page", "text"):
+                    sect.pg_borders_offset_from = offset_from
             elif local == "lnNumType":
                 ln_attrs = {
                     k: v
@@ -4207,3 +4211,20 @@ def read_docx(source: str | Path | bytes | io.BytesIO) -> Document:
 
     reader = DocxReader(pkg)
     return reader.read()
+
+
+def _background_screen_size(bg_elem: Any) -> tuple[float, float] | None:
+    """``o:targetscreensize`` of the ``v:background`` inside ``w:background``, if any."""
+    for child in bg_elem:
+        if _local_tag_str(child.tag) != "background":
+            continue
+        for key, value in child.attrib.items():
+            if _local_tag_str(key) != "targetscreensize":
+                continue
+            try:
+                w_str, h_str = value.split(",", 1)
+                w, h = float(w_str), float(h_str)
+            except ValueError:
+                return None
+            return (w, h) if w > 0 and h > 0 else None
+    return None
