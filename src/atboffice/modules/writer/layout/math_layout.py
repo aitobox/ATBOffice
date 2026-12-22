@@ -139,6 +139,12 @@ _RELATION_OPS = frozenset("=<>≤≥≠≈≡∼≃≅∝∈∉⊂⊃⊆⊇→�
 _BINARY_OPS = frozenset("+−-±∓×÷·∗∘∪∩∧∨⊕⊗")
 _RELATION_SPACE_EM = 5.0 / 18.0
 _BINARY_SPACE_EM = 4.0 / 18.0
+# Thin space between an operand and a following n-ary operator (∑, ∏, ∫).
+_NARY_SPACE_EM = 3.0 / 18.0
+# Space after a sub- or superscript, in ems, so the next letter does not touch it (#795).
+_SCRIPT_SPACE_EM = 0.05
+# Up to this height, in ems, a bracket is a character; above it, a stretched path.
+_TEXT_BRACKET_EM = 1.3
 
 
 def _operator_space(ch: str, prev: str | None) -> float:
@@ -172,58 +178,36 @@ def layout_run(
     ascent, descent = compute_font_metrics(font_sz, font_fam)
     h = ascent + descent
     bold = run.style in ("b", "bi")
-    italic = not run.normal and (run.style in ("i", "bi") or not run.style)
+    slanted = not run.normal and (run.style in ("i", "bi") or not run.style)
 
     box = MathLayoutBox(height=h, ascent=ascent, descent=descent, baseline=ascent)
-    spaced = not run.normal and any(ch in _RELATION_OPS or ch in _BINARY_OPS for ch in text)
-    if not spaced:
-        box.width = measure_text_width(text, font_sz, font_fam)
+    x = 0.0
+    prev = prev_char
+    # Pieces of one face; an operator with space around it is a piece of its own.
+    pieces: list[tuple[str, bool, float]] = []  # text, italic, space on each side
+    for ch in text:
+        gap = 0.0 if run.normal else _operator_space(ch, prev) * font_sz
+        # As in Word, only letters are slanted: digits, operators and brackets stay upright.
+        italic = slanted and (ch.isalpha() or ch.isspace())
+        if not gap and pieces and pieces[-1][1:] == (italic, 0.0):
+            pieces[-1] = (pieces[-1][0] + ch, italic, 0.0)
+        else:
+            pieces.append((ch, italic, gap))
+        prev = ch
+    for piece, italic, gap in pieces:
+        x += gap
         box.render_ops.append(
             RenderText(
-                x=0.0,
+                x=x,
                 y=ascent,
-                text=text,
+                text=piece,
                 font_size=font_sz,
                 font_family=font_fam,
                 bold=bold,
                 italic=italic,
             )
         )
-        return box
-
-    x = 0.0
-    chunk = ""
-    prev = prev_char
-
-    def flush() -> None:
-        nonlocal x, chunk
-        if chunk:
-            box.render_ops.append(
-                RenderText(
-                    x=x,
-                    y=ascent,
-                    text=chunk,
-                    font_size=font_sz,
-                    font_family=font_fam,
-                    bold=bold,
-                    italic=italic,
-                )
-            )
-            x += measure_text_width(chunk, font_sz, font_fam)
-            chunk = ""
-
-    for ch in text:
-        gap = _operator_space(ch, prev) * font_sz
-        if gap:
-            flush()
-            x += gap
-            chunk = ch
-            flush()
-            x += gap
-        else:
-            chunk += ch
-        prev = ch
-    flush()
+        x += measure_text_width(piece, font_sz, font_fam, bold, italic) + gap
     box.width = x
     return box
 
@@ -242,13 +226,18 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
 
     child_boxes: list[MathLayoutBox] = []
     prev_char: str | None = None  # None at the start, so a leading sign stays unary
+    gaps: dict[int, float] = {}  # space before a child, by index
     for node in nodes:
         if isinstance(node, MathRun):
             b = layout_run(node, font_sz, font_fam, prev_char)
             prev_char = (node.text or "")[-1:] or prev_char
         else:
             b = layout_node(node, font_sz, font_fam)
+            last = prev_char
             prev_char = "x"  # any operand: a following sign is binary
+            if isinstance(node, MathNary) and last is not None:
+                if last not in _RELATION_OPS | _BINARY_OPS:
+                    gaps[len(child_boxes)] = _NARY_SPACE_EM * font_sz
         child_boxes.append(b)
 
     # Determine shared baseline (maximum ascent across children)
@@ -265,7 +254,8 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
     )
 
     cur_x = 0.0
-    for cb in child_boxes:
+    for i, cb in enumerate(child_boxes):
+        cur_x += gaps.get(i, 0.0)
         # Align child baseline to max_ascent
         dy = max_ascent - cb.baseline
         cb.offset(cur_x, dy)
@@ -353,12 +343,13 @@ def layout_scripts(
     if hasattr(node, "sub") and node.sub:
         sub_box = layout_sequence(node.sub, script_sz, font_fam)
 
-    is_pre = isinstance(node, MathPre)
     scripts_w = max(
         sup_box.width if sup_box else 0.0,
         sub_box.width if sub_box else 0.0,
     )
-    total_w = base_box.width + scripts_w + (1.0 if scripts_w > 0 else 0.0)
+    is_pre = isinstance(node, MathPre)
+    after = 0.0 if is_pre else _SCRIPT_SPACE_EM * font_sz
+    total_w = base_box.width + scripts_w + (1.0 + after if scripts_w > 0 else 0.0)
 
     # Superscript shifted up, subscript shifted down
     sup_dy = -base_box.ascent * 0.45
@@ -479,7 +470,10 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
     b_w = max(5.0, font_sz * 0.35)
     sep_w = max(4.0, font_sz * 0.25)
 
-    cur_x = b_w + 1.0
+    # The ends of a tall bracket reach towards the content: keep the two apart.
+    pad = max(1.0, font_sz * 0.15) if total_h > font_sz * _TEXT_BRACKET_EM else 1.0
+
+    cur_x = b_w + pad
     res = MathLayoutBox(
         height=total_h,
         ascent=max_ascent,
@@ -504,14 +498,14 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
         res.children.append(ib)
         cur_x += ib.width
 
-    cur_x += 1.0
+    cur_x += pad
     total_w = cur_x + b_w
     res.width = total_w
 
     # Draw left delimiter
     if delm.beg_chr:
         res.render_ops.append(
-            _make_bracket_op(delm.beg_chr, 0.0, total_h, baseline, font_sz, font_fam, is_left=True)
+            _make_bracket_op(delm.beg_chr, 0.0, total_h, baseline, font_sz, font_fam)
         )
     # Draw right delimiter
     if delm.end_chr:
@@ -523,7 +517,6 @@ def layout_delimiter(delm: MathDelimiter, font_sz: float, font_fam: str) -> Math
                 baseline,
                 font_sz,
                 font_fam,
-                is_left=False,
             )
         )
 
@@ -537,10 +530,9 @@ def _make_bracket_op(
     baseline: float,
     font_sz: float,
     font_fam: str,
-    is_left: bool,
 ) -> Any:
     """Create stretched bracket path or text op."""
-    if height <= font_sz * 1.3:
+    if height <= font_sz * _TEXT_BRACKET_EM:
         return RenderText(
             x=x,
             y=baseline,
@@ -555,23 +547,25 @@ def _make_bracket_op(
     top = 1.0
     bot = height - 1.0
 
+    # ``outer`` is the side the bracket points to, ``inner`` the side of its ends; the
+    # character decides, so ``]0, 1[`` keeps its brackets.
+    outer, inner = (x, x + w) if chr_str in "([{" else (x + w, x)
     if chr_str in ("(", ")"):
-        ctrl_x = x + w if is_left else x
-        edge_x = x if is_left else x + w
-        path.moveTo(edge_x, top)
-        path.quadTo(ctrl_x, (top + bot) / 2.0, edge_x, bot)
+        path.moveTo(inner, top)
+        path.quadTo(2 * outer - inner, (top + bot) / 2.0, inner, bot)
     elif chr_str in ("[", "]"):
-        path.moveTo(x + w if is_left else x, top)
-        path.lineTo(x if is_left else x + w, top)
-        path.lineTo(x if is_left else x + w, bot)
-        path.lineTo(x + w if is_left else x, bot)
+        path.moveTo(inner, top)
+        path.lineTo(outer, top)
+        path.lineTo(outer, bot)
+        path.lineTo(inner, bot)
     elif chr_str in ("{", "}"):
         mid = (top + bot) / 2.0
-        edge_x = x if is_left else x + w
-        ctrl_x = x + w if is_left else x
-        path.moveTo(ctrl_x, top)
-        path.quadTo(edge_x, (top + mid) / 2.0, edge_x, mid)
-        path.quadTo(edge_x, (mid + bot) / 2.0, ctrl_x, bot)
+        stem = (outer + inner) / 2.0
+        path.moveTo(inner, top)
+        path.quadTo(stem, top, stem, (top + mid) / 2.0)
+        path.quadTo(stem, mid, outer, mid)
+        path.quadTo(stem, mid, stem, (mid + bot) / 2.0)
+        path.quadTo(stem, bot, inner, bot)
     else:
         return RenderText(
             x=x,
