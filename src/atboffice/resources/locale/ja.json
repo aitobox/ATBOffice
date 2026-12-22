@@ -8191,5 +8191,7 @@
   "Enter password for write access, or open read only.": "書き込み権限のパスワードを入力するか、読み取り専用で開いてください。",
   "Footnotes and endnotes can only be inserted in the body of the document.": "脚注と文末脚注は文書の本文にのみ挿入できます。",
   "Open a new window containing a view of the current document": "現在の文書を表示する新しいウィンドウを開きます",
-  "Choose which parts of the table style apply to this table": "表スタイルのどの部分をこの表に適用するかを選びます"
+  "Choose which parts of the table style apply to this table": "表スタイルのどの部分をこの表に適用するかを選びます",
+  "Heading rows": "見出し行",
+  "Remove Split": "分割の解除"
 }

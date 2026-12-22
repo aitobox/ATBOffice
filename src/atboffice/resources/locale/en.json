@@ -45590,5 +45590,15 @@
     "where": [
       "src/atboffice/ui/shell/quire_ribbon_commands.py"
     ]
+  },
+  "Heading rows": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Remove Split": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
   }
 }

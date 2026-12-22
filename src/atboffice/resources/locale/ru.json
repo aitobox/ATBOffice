@@ -8191,5 +8191,7 @@
   "Enter password for write access, or open read only.": "Введите пароль для доступа на запись или откройте только для чтения.",
   "Footnotes and endnotes can only be inserted in the body of the document.": "Обычные и концевые сноски можно вставлять только в основной текст документа.",
   "Open a new window containing a view of the current document": "Открыть новое окно с представлением текущего документа",
-  "Choose which parts of the table style apply to this table": "Выберите, какие части стиля таблицы применять к этой таблице"
+  "Choose which parts of the table style apply to this table": "Выберите, какие части стиля таблицы применять к этой таблице",
+  "Heading rows": "Строки заголовка",
+  "Remove Split": "Снять разделение"
 }
