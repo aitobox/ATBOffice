@@ -261,6 +261,8 @@ def test_opening_another_document_removes_the_split(quire) -> None:
     assert quire.writer_view.split_canvas is None
     _canvas(quire).controller.insert_text("n")
     assert _text(quire) == "n"
+    assert quire._bound_undo_service is _canvas(quire).history
+    assert all(link.doc is None for link in _canvas(quire).left_links)
 
 
 def test_header_editing_started_in_the_pane_is_the_windows(quire) -> None:

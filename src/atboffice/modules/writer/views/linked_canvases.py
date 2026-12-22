@@ -24,6 +24,7 @@ from PySide6.QtCore import QEvent, QObject
 from atboffice.core.undo import UndoService
 
 if TYPE_CHECKING:
+    from atboffice.modules.writer.models.document import Document
     from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class CanvasLink:
     """The canvases that show one document."""
 
     def __init__(self, first: WriterCanvasView) -> None:
-        self.doc = first.doc
+        self.doc: Document | None = first.doc
         self.history: UndoService = first.history
         self.canvases: list[WriterCanvasView] = []
         self.active: WriterCanvasView | None = None  # the canvas that last had the focus
@@ -55,7 +56,7 @@ class CanvasLink:
 
     def join(self, canvas: WriterCanvasView) -> None:
         """Show this link's document in ``canvas``, dropping the one it had."""
-        if canvas in self.canvases:
+        if canvas in self.canvases or self.doc is None:
             return
         canvas.set_document(self.doc)
         canvas.history.deleteLater()
@@ -77,6 +78,8 @@ class CanvasLink:
             if self.history.parent() is canvas:
                 self.history.setParent(self.canvases[0])
             canvas.history = UndoService(canvas)
+        else:
+            self.doc = None  # a canvas that left earlier may still hold this link
         self._notify(canvas)
 
     def _notify(self, canvas: WriterCanvasView) -> None:

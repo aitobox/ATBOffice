@@ -2637,6 +2637,7 @@ class QuireWindow(BaseOfficeWindow):
         self._sync_toolbar_states()
 
     def _on_document_replaced(self, doc: Any) -> None:
+        self.bind_undo_service()  # leaving a shared document gives the canvas a new history
         self.nav_dock.set_document(doc)
         if hasattr(self, "search_adapter"):
             self.search_adapter.doc = doc
