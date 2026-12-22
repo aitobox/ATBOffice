@@ -406,7 +406,46 @@ def _title_text_props(
             spec = _color_of(solid, ns, theme) if solid is not None else None
             if spec is not None:
                 props["color"] = spec["c"]
+        # Underline and drop shadow of the title text (#772).
+        if "u" not in props and rpr.get("u") is not None:
+            props["u"] = rpr.get("u") not in ("none", "0", "false")
+        if "shadow" not in props:
+            shdw = rpr.find("a:effectLst/a:outerShdw", ns)
+            if shdw is not None:
+                props["shadow"] = _title_shadow(shdw, ns, theme)
     return props
+
+
+def _title_shadow(
+    shdw: ET.Element, ns: dict[str, str], theme: dict[str, str] | None
+) -> dict[str, Any]:
+    """An ``a:outerShdw`` as offset (points), blur (points), colour and alpha."""
+    import math
+
+    def emu(name: str, default: int = 0) -> float:
+        try:
+            return int(shdw.get(name, default)) / 12700.0
+        except ValueError:
+            return default / 12700.0
+
+    try:
+        ang = math.radians(int(shdw.get("dir", "2700000")) / 60000.0)
+    except ValueError:
+        ang = math.radians(45.0)
+    dist = emu("dist", 38100)
+    color, alpha = "#000000", 0.4
+    node = next(iter(shdw), None)
+    if node is not None:
+        resolved = resolve_color(node, theme or theme_map(None))
+        if resolved is not None:
+            color, alpha = resolved[0], resolved[1]
+    return {
+        "dx": dist * math.cos(ang),
+        "dy": dist * math.sin(ang),
+        "blur": emu("blurRad"),
+        "color": color,
+        "alpha": alpha,
+    }
 
 
 def _apply_worksheet_defaults(

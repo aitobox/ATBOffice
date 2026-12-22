@@ -144,6 +144,7 @@ class ChartPainter:
                 title_sz = max(1.0, base_fsz * 1.2)
             title_font.setPointSizeF(title_sz)
             title_font.setBold(bool(chart.title_tx.get("b", True)))
+            title_font.setUnderline(bool(chart.title_tx.get("u", False)))
             painter.setFont(title_font)
 
             fm = QFontMetricsF(title_font)
@@ -154,6 +155,18 @@ class ChartPainter:
             painter.setPen(QPen(title_color))
 
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
+            shadow = chart.title_tx.get("shadow")
+            if isinstance(shadow, dict):
+                # The title's drop shadow, offset in points like the text (#772)
+                shade = QColor(str(shadow.get("color", "#000000")))
+                shade.setAlphaF(max(0.0, min(1.0, float(shadow.get("alpha", 0.4)))))
+                painter.setPen(QPen(shade))
+                painter.drawText(
+                    title_rect.translated(float(shadow.get("dx", 0)), float(shadow.get("dy", 0))),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    "\n".join(lines),
+                )
+                painter.setPen(QPen(title_color))
             painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
 
             rem_rect.setTop(rem_rect.top() + th + 6.0)

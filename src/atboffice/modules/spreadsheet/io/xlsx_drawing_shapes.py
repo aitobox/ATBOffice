@@ -13,6 +13,7 @@ from __future__ import annotations
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from atboffice.drawing.dml import (
     DmlFill,
@@ -232,6 +233,13 @@ def _parse_group(el: ET.Element, ctx: DrawingContext, group_fill: DmlFill | None
             sub.group_frac = (0.0, 0.0, 1.0, 1.0)
         sub.z_index = len(group.children)
         group.children.append(sub)
+    # A group's own effects (5c3c92b71c63c: a glow round each button) wrap its content.
+    eff = parse_effect_lst(grp_pr, ctx.theme, theme_fmt=ctx.theme_fmt)
+    if eff is not None:
+        if eff.outer_shadow is not None:
+            group.shadow = dict(eff.outer_shadow)
+        if eff.glow is not None:
+            group.glow = dict(eff.glow)
     return group
 
 
@@ -357,6 +365,35 @@ class _ParsedTextStyle:
     vert: str = "horz"
     insets: tuple[int, int, int, int] | None = None
     wrap: bool = True
+    effects: dict[str, Any] | None = None
+
+
+def _text_effects(r_pr: ET.Element | None, ctx: DrawingContext) -> dict[str, Any] | None:
+    """WordArt text styling of a run (#772): a gradient or picture fill, an outline,
+    and an outer shadow or glow. None when the run is plain solid-colour text."""
+    if r_pr is None:
+        return None
+    out: dict[str, Any] = {}
+    fill = parse_fill(r_pr, ctx.theme, None, media_resolver=ctx.read_rel_bytes)
+    if fill is not None and fill.kind in ("gradient", "blip", "pattern"):
+        out["fill"] = fill
+    ln = child(r_pr, "ln")
+    if ln is not None and child(ln, "noFill") is None:
+        res = first_color(child(ln, "solidFill"), ctx.theme)
+        if res is not None:
+            width = _int_attr(ln, "w") or 0
+            out["line"] = {
+                "color": res[0],
+                "alpha": res[1],
+                "width": width / EMU_PER_PX,  # 0: a hairline
+            }
+    eff = parse_effect_lst(r_pr, ctx.theme, theme_fmt=ctx.theme_fmt)
+    if eff is not None:
+        if eff.outer_shadow is not None:
+            out["shadow"] = dict(eff.outer_shadow)
+        if eff.glow is not None:
+            out["glow"] = dict(eff.glow)
+    return out or None
 
 
 def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _ParsedTextStyle:
@@ -371,6 +408,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
     vert = "horz"
     insets: tuple[int, int, int, int] | None = None
     wrap = True
+    effects: dict[str, Any] | None = None
 
     tx_body = child(sp_el, "txBody")
     if tx_body is not None:
@@ -422,6 +460,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
             res = first_color(child(def_r_pr, "solidFill"), ctx.theme)
             if res is not None:
                 txt_col = res[0]
+            effects = _text_effects(def_r_pr, ctx) or effects
         parts: list[str] = []
         for r_el in p_el:
             if local_name(r_el.tag) not in ("r", "fld"):
@@ -441,6 +480,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
                 res = first_color(child(r_pr, "solidFill"), ctx.theme)
                 if res is not None:
                     txt_col = res[0]
+                effects = _text_effects(r_pr, ctx) or effects
             t_el = child(r_el, "t")
             if t_el is not None and t_el.text:
                 parts.append(t_el.text)
@@ -459,6 +499,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
         vert=vert,
         insets=insets,
         wrap=wrap,
+        effects=effects,
     )
 
 
@@ -531,6 +572,7 @@ def _parse_sp(
     obj.text_vert = ts.vert
     obj.text_insets = ts.insets
     obj.text_wrap = ts.wrap
+    obj.text_effects = ts.effects
 
     is_tb = _bool_attr(c_nv_sp, "txBox")
     white = obj.fill_type == "solid" and obj.fill_color.upper() in ("#FFFFFF", "#FFF")

@@ -116,6 +116,9 @@ class FloatingObject:
     text_insets: tuple[int, int, int, int] | None = None
     # bodyPr wrap="none": one line per paragraph, drawn past the box rather than wrapped
     text_wrap: bool = True
+    # WordArt styling of the text (#772): "fill" (a DmlFill), "line" (colour, alpha,
+    # width px), "shadow", "glow". Read from the file; not part of to_dict().
+    text_effects: dict[str, Any] | None = None
     # Pre-rotation xfrm extent in pixels when twoCellAnchor stores the post-rotation AABB
     xfrm_size: tuple[float, float] | None = None
     # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
