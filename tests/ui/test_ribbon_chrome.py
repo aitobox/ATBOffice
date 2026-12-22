@@ -71,3 +71,27 @@ def test_ribbon_mode_hides_classic_menubar_and_hosts_command_search(
         win.set_modified(False)
         win.close()
         qapp.processEvents()
+
+
+@pytest.mark.parametrize("win_cls", [QuireWindow, LedgerWindow, LecternWindow])
+def test_ribbon_tabs_read_as_tab_items_with_unique_ids(qapp: QApplication, win_cls) -> None:
+    """Word exposes its ribbon tabs as TabItem with distinct AutomationIds, not CheckBox (#765)."""
+    from PySide6.QtGui import QAccessible
+
+    win = win_cls()
+    try:
+        win.resize(1280, 800)
+        win.show()
+        win.set_theme("blue", style="ribbon")
+        qapp.processEvents()
+        buttons = list(win.ribbon_bar._tab_buttons.values())
+        assert len(buttons) >= 5
+        ifaces = [QAccessible.queryAccessibleInterface(b) for b in buttons]
+        assert all(i is not None and i.role() == QAccessible.Role.PageTab for i in ifaces)
+        ids = [i.text(QAccessible.Text.Identifier) for i in ifaces]
+        assert all(ids) and len(set(ids)) == len(ids)
+        assert all(i.text(QAccessible.Text.Identifier) != "RibbonTabButton" for i in ifaces)
+    finally:
+        win.close()
+        win.deleteLater()
+        qapp.processEvents()

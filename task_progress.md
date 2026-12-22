@@ -17,7 +17,7 @@
 | 11 | fix(quire/tables): borderless header table, divider, hyphen breaks, bullets, bookmark underline | #762 | — | done |
 | 12 | fix(quire/paint): dim headers, aqua gradient, 3D border, floating table fill, field colour | #763 | — | done |
 | 13 | fix(quire/polish): status bar word count/language, legacy checkboxes | #764 | — | done |
-| 14 | fix(quire/a11y): Ribbon TabItem roles, dstrike, vertical offsets | #765 | — | todo |
+| 14 | fix(quire/a11y): Ribbon TabItem roles, dstrike, vertical offsets | #765 | — | done (tabs; frame offsets open) |
 
 Rules: one branch, one PR; issue-scoped commits; no per-subtask PR. Fixtures live outside the repo
 (downloaded from the issue attachments). Live WINWORD.EXE gates cannot run on Linux CI; they are noted per subtask.
