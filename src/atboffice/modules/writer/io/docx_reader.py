@@ -2382,6 +2382,7 @@ class DocxReader:
             target_container = choice if choice is not None else elem
             start_len = len(runs)
             for child in target_container:
+        cnf: dict[str, str] | None = None
                 self._parse_inline_element(child, runs, inherited_r_pr, link_info)
             raw_alt_xml = normalize_strict_namespaces(ET.tostring(elem, encoding="unicode"))
             for r_idx in range(start_len, len(runs)):
@@ -2580,6 +2581,8 @@ class DocxReader:
                         t_attrs = _local_attrs(tab_elem)
                         tab_list.append(
                             TabStop(
+            elif tag == "cnfStyle":
+                cnf = dict(_local_attrs(child))
                                 pos=_twips_to_pt(t_attrs.get("pos")),
                                 align=t_attrs.get("val", "left"),
                                 leader=t_attrs.get("leader", "none"),
@@ -2604,6 +2607,7 @@ class DocxReader:
                 attrib = child.attrib
                 fp: dict[str, str] = dict(attrib)
                 for k, v in attrib.items():
+            cnf=cnf,
                     local_k = l_cache.get(k)
                     if local_k is None:
                         local_k = _split_tag_str(k)[1]
@@ -3036,6 +3040,8 @@ class DocxReader:
                 if t == "tc":
                     tc_elems.append(child)
                 elif t == "trPr" and tr_pr_elem is None:
+                    elif local == "cnfStyle":
+                        tr_pr.cnf = dict(_local_attrs(child))
                     wlocal = w_cache.get(ctag)
                     if wlocal is None:
                         wlocal = _w_local_tag(ctag)
@@ -3119,6 +3125,8 @@ class DocxReader:
                         tc_pr_elem = first_tc
                     elif n_tc > 1:
                         tc_pr_elem = _find_elem(tc_elem, "tcPr", W_NAMESPACES)
+                        elif local == "cnfStyle":
+                            tc_pr.cnf = dict(_local_attrs(child))
 
                 if tc_pr_elem is not None:
                     w_elem = None

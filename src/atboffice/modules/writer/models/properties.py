@@ -250,6 +250,8 @@ class ParagraphProperties:
     auto_space_de: bool | None = None
     auto_space_dn: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
+    # w:cnfStyle attributes (paragraph, row and cell), kept for the round trip (#792)
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     chg: RevisionStamp | None = None
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
@@ -532,6 +534,7 @@ class RowProperties:
     grid_after: int = 0
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -549,6 +552,7 @@ class CellProperties:
     tc_mar: dict[str, float] = field(default_factory=dict)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
 
     @property
     def span(self) -> int:

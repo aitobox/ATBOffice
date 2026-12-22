@@ -110,6 +110,23 @@ SCHEMA_ORDERS: dict[str, list[str]] = {
         "tblDescription",
         "tblPrChange",
     ],
+    # WordprocessingML Table Cell Properties: w:CT_TcPr
+    "wordprocessingml_tcpr": [
+        "cnfStyle",
+        "tcW",
+        "gridSpan",
+        "hMerge",
+        "vMerge",
+        "tcBorders",
+        "shd",
+        "noWrap",
+        "tcMar",
+        "textDirection",
+        "tcFitText",
+        "vAlign",
+        "hideMark",
+        "tcPrChange",
+    ],
     # Common WordprocessingML Paragraph Properties: w:CT_PPr
     "wordprocessingml_ppr": [
         "pStyle",

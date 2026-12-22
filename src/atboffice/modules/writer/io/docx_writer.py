@@ -886,6 +886,8 @@ class DocxWriter:
             lvl_elem.set(_w("val"), str(p_pr.outline_level))
 
         # Check for paragraph mark styling and revisions in pPr/rPr
+        _write_cnf_style(p_pr_elem, p_pr.cnf)
+
         mark_ins = getattr(p, "mark_ins", None) if p else None
         mark_del = getattr(p, "mark_del", None) if p else None
         p_r_pr = getattr(p, "r_pr", None) if p else None
@@ -1543,8 +1545,10 @@ class DocxWriter:
                 shell_xml = ctrl.get("shell_xml")
                 if shell_xml:
                     try:
+                or tr_pr.cnf
                         sdt_elem = ET.fromstring(shell_xml)
                         sc = sdt_elem.find(f"{{{NS_W}}}sdtContent")
+                _write_cnf_style(tr_pr_elem, tr_pr.cnf)
                         if sc is None:
                             sc = ET.SubElement(sdt_elem, _w("sdtContent"))
                         row_stack.append((sdt_elem, sc, ctrl))
@@ -1584,6 +1588,7 @@ class DocxWriter:
             # Cells
             cell_stack: list[tuple[ET.Element | None, ET.Element, dict[str, Any] | None]] = [
                 (None, tr_elem, None)
+                _write_cnf_style(tc_pr_elem, tc_pr.cnf)
             ]
             for cell in row.cells:
                 tc_pr = cell.tc_pr
@@ -1648,6 +1653,8 @@ class DocxWriter:
                             side_elem = ET.SubElement(mar_elem, _w(tag_name))
                             side_elem.set(_w("w"), str(pt_to_dxa(tc_pr.tc_mar[side])))
                             side_elem.set(_w("type"), "dxa")
+
+                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
 
                 # Cell Borders (w:tcBorders)
                 if tc_pr.borders:
@@ -2801,6 +2808,14 @@ class DocxWriter:
                 st.set(_w("val"), str(lvl.get("start", 1)))
                 fmt = ET.SubElement(lvl_el, _w("numFmt"))
                 fmt.set(_w("val"), str(lvl.get("fmt") or "decimal"))
+def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
+    """Write ``w:cnfStyle`` back with the attributes it was read with (#792)."""
+    if cnf:
+        el = ET.SubElement(parent, _w("cnfStyle"))
+        for name, value in cnf.items():
+            el.set(_w(name), value)
+
+
                 txt = ET.SubElement(lvl_el, _w("lvlText"))
                 txt.set(_w("val"), str(lvl.get("text") or f"%{idx + 1}."))
                 jc = ET.SubElement(lvl_el, _w("lvlJc"))
