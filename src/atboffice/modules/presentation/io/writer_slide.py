@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
@@ -22,6 +23,8 @@ from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
 from atboffice.vfs import etree as ET
 from atboffice.vfs.order import enforce_schema_order
+
+logger = logging.getLogger(__name__)
 
 ENTR_TO_PID = {
     "appear": 1,
@@ -179,23 +182,49 @@ def _animation_behaviors(a: Animation, tgt: str, dur: int, next_id: int) -> tupl
     return xml, next_id
 
 
+_EMPTY_TIMING = (
+    "<p:timing><p:tnLst><p:par>"
+    '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"/>'
+    "</p:par></p:tnLst></p:timing>"
+)
+
+
+def _retarget_timing(raw_xml: str, resolved_ids: dict[str, str]) -> str:
+    """Point a kept ``<p:timing>`` at the ids its shapes are saved with."""
+    root = ET.fromstring(raw_xml)
+    for elem in root.iter():
+        spid = elem.get("spid")
+        if spid is None:
+            continue
+        if spid not in resolved_ids:
+            # The shape was deleted: its timeline has nothing left to act on.
+            logger.info("Dropping slide timing: it targets shape %s, which is gone", spid)
+            return _EMPTY_TIMING
+        elem.set("spid", resolved_ids[spid])
+    return ET.tostring(root, encoding="unicode")
+
+
 def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
     """Generate PresentationML <p:timing> node for media playback and animations."""
-    media_shapes = [sh for sh in slide.shapes if sh.media_item]
+    # A plain picture also carries a media item (media_type "image"); only sound and video play.
+    media_shapes = [
+        sh
+        for sh in slide.shapes
+        if sh.media_item and (sh.media_item.is_audio or sh.media_item.is_video)
+    ]
     animations = getattr(slide, "animations", []) or []
 
     if not media_shapes and not animations:
         if getattr(slide, "raw_timing_xml", None):
-            return slide.raw_timing_xml
+            return _retarget_timing(slide.raw_timing_xml, resolved_ids)
         if getattr(slide, "has_timing", False):
-            return (
-                "<p:timing><p:tnLst><p:par>"
-                '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"/>'
-                "</p:par></p:tnLst></p:timing>"
-            )
+            return _EMPTY_TIMING
         return ""
 
-    nodes = []
+    # CT_TimeNodeList takes <p:audio>/<p:video>, never a bare <p:cMediaNode>. They sit beside
+    # the main sequence, as PowerPoint writes them.
+    media_nodes: list[str] = []
+    nodes: list[str] = []
     c_tn_id = 3
 
     # 1. Media nodes
@@ -206,13 +235,16 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
         show_when_stopped = "0" if (pb and pb.hide_while_not_playing) else "1"
         repeat_attr = ' repeatCount="indefinite"' if (pb and pb.loop) else ""
 
-        nodes.append(
-            f'<p:cMediaNode vol="{vol}" showWhenStopped="{show_when_stopped}">'
+        media_tag = "p:audio" if sh.media_item.is_audio else "p:video"
+        start_delay = "0" if (pb and pb.auto_play) else "indefinite"
+
+        media_nodes.append(
+            f'<{media_tag}><p:cMediaNode vol="{vol}" showWhenStopped="{show_when_stopped}">'
             f'<p:cTn id="{c_tn_id}" fill="hold"{repeat_attr}>'
-            f'<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+            f'<p:stCondLst><p:cond delay="{start_delay}"/></p:stCondLst>'
             f"</p:cTn>"
             f'<p:tgtEl><p:spTgt spid="{sh_id}"/></p:tgtEl>'
-            f"</p:cMediaNode>"
+            f"</p:cMediaNode></{media_tag}>"
         )
         c_tn_id += 1
 
@@ -270,17 +302,19 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
             "</p:childTnLst></p:cTn></p:par>"
         )
 
-    children_xml = "".join(nodes)
+    main_seq = ""
+    if nodes:
+        main_seq = (
+            '<p:seq concurrent="1" nextAc="seek">'
+            '<p:cTn id="2" dur="indefinite" nodeType="mainSeq">'
+            f"<p:childTnLst>{''.join(nodes)}</p:childTnLst>"
+            "</p:cTn>"
+            "</p:seq>"
+        )
     return (
         "<p:timing><p:tnLst><p:par>"
         '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">'
-        "<p:childTnLst>"
-        '<p:seq concurrent="1" nextAc="seek">'
-        '<p:cTn id="2" dur="indefinite" nodeType="mainSeq">'
-        f"<p:childTnLst>{children_xml}</p:childTnLst>"
-        "</p:cTn>"
-        "</p:seq>"
-        "</p:childTnLst>"
+        f"<p:childTnLst>{main_seq}{''.join(media_nodes)}</p:childTnLst>"
         "</p:cTn>"
         "</p:par></p:tnLst></p:timing>"
     )
