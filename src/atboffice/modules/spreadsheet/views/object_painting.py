@@ -11,12 +11,14 @@ children and aspect-locked pictures.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QRect, QRectF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
+    QFontMetricsF,
     QPainter,
     QPainterPath,
     QPen,
@@ -115,6 +117,68 @@ def shape_path(obj: FloatingObject, rect: QRect) -> QPainterPath:
     return path.translated(float(rect.x()), float(rect.y()))
 
 
+def paint_outer_effects(
+    painter: QPainter,
+    obj: FloatingObject,
+    path: QPainterPath,
+    *,
+    is_open: bool = False,
+    pen_width: float = 1.0,
+) -> None:
+    """The object's outer shadow and glow round ``path``, painted under the object."""
+    shadow = getattr(obj, "shadow", None)
+    if isinstance(shadow, dict):
+        ang = math.radians(float(shadow.get("angle", 45.0)))
+        dist = float(shadow.get("dist", 0.0))
+        blur = float(shadow.get("blur", 0.0))
+        scol = _color(str(shadow.get("color", "#000000")), float(shadow.get("alpha", 0.35)))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            scol,
+            blur,
+            offset_x=dist * math.cos(ang),
+            offset_y=dist * math.sin(ang),
+            is_open=is_open,
+            pen_width_px=pen_width,
+        )
+
+    glow = getattr(obj, "glow", None)
+    if isinstance(glow, dict):
+        grad = float(glow.get("rad", 4.0))
+        gcol = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
+        paint_blurred_path_effect(
+            painter,
+            path,
+            gcol,
+            grad,
+            is_open=is_open,
+            pen_width_px=pen_width,
+            expand_px=max(1.0, grad * 0.5),
+        )
+
+
+def group_outline(group: FloatingObject, rect: QRect) -> QPainterPath:
+    """The union of the outlines of a group's visible members, for its own effects."""
+    out = QPainterPath()
+    out.setFillRule(Qt.FillRule.WindingFill)
+    for sub in getattr(group, "children", None) or ():
+        sub_rect = child_rect(rect, sub.group_frac)
+        if sub.kind == "group":
+            out = out.united(group_outline(sub, sub_rect))
+            continue
+        filled = getattr(sub, "fill_type", "none") not in ("none", None)
+        if not filled and not sub.line_visible and sub.kind != "image":
+            continue
+        if sub.geometry and sub.kind != "chart":
+            out = out.united(shape_path(sub, sub_rect))
+        else:
+            piece = QPainterPath()
+            piece.addRect(QRectF(sub_rect))
+            out = out.united(piece)
+    return out
+
+
 def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     """Paint a preset or custom geometry shape with its fill, outline, effects and line ends."""
     path = shape_path(obj, rect)
@@ -134,36 +198,9 @@ def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
         else QPen(Qt.PenStyle.NoPen)
     )
 
-    shadow = getattr(obj, "shadow", None)
-    if isinstance(shadow, dict):
-        ang = math.radians(float(shadow.get("angle", 45.0)))
-        dist = float(shadow.get("dist", 0.0))
-        blur = float(shadow.get("blur", 0.0))
-        scol = _color(str(shadow.get("color", "#000000")), float(shadow.get("alpha", 0.35)))
-        paint_blurred_path_effect(
-            painter,
-            path,
-            scol,
-            blur,
-            offset_x=dist * math.cos(ang),
-            offset_y=dist * math.sin(ang),
-            is_open=is_open,
-            pen_width_px=pen.widthF() if obj.line_visible else 1.0,
-        )
-
-    glow = getattr(obj, "glow", None)
-    if isinstance(glow, dict):
-        grad = float(glow.get("rad", 4.0))
-        gcol = _color(str(glow.get("color", "#FFC000")), float(glow.get("alpha", 0.6)))
-        paint_blurred_path_effect(
-            painter,
-            path,
-            gcol,
-            grad,
-            is_open=is_open,
-            pen_width_px=pen.widthF() if obj.line_visible else 1.0,
-            expand_px=max(1.0, grad * 0.5),
-        )
+    paint_outer_effects(
+        painter, obj, path, is_open=is_open, pen_width=pen.widthF() if obj.line_visible else 1.0
+    )
 
     if not is_open:
         paint_dml_fill(painter, path, QRectF(rect), _obj_to_dml_fill(obj))
@@ -553,3 +590,84 @@ def _paint_clear_filter_icon(painter: QPainter, box: QRect) -> None:
     cx, cy = x + w * 0.72, y + h * 0.68
     painter.drawLine(QPointF(cx - 3, cy - 3), QPointF(cx + 3, cy + 3))
     painter.drawLine(QPointF(cx - 3, cy + 3), QPointF(cx + 3, cy - 3))
+
+
+def wordart_text_path(text: str, font: QFont, rect: QRectF, flags: int) -> QPainterPath:
+    """The outline of ``text`` laid out in ``rect`` as ``drawText(rect, flags)`` would."""
+    from PySide6.QtGui import QTextLayout, QTextOption
+
+    path = QPainterPath()
+    fm = QFontMetricsF(font)
+    wrap = bool(flags & int(Qt.TextFlag.TextWordWrap))
+    lines: list[tuple[str, float]] = []
+    for para in text.split("\n"):
+        layout = QTextLayout(para, font)
+        opt = QTextOption()
+        opt.setWrapMode(
+            QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere
+            if wrap
+            else QTextOption.WrapMode.NoWrap
+        )
+        layout.setTextOption(opt)
+        layout.beginLayout()
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(rect.width() if wrap else 1e6)
+            piece = para[line.textStart() : line.textStart() + line.textLength()]
+            lines.append((piece.rstrip(), line.naturalTextWidth()))
+        layout.endLayout()
+        if not para:
+            lines.append(("", 0.0))
+    height = fm.height() * len(lines)
+    if flags & int(Qt.AlignmentFlag.AlignVCenter):
+        y = rect.top() + (rect.height() - height) / 2.0
+    elif flags & int(Qt.AlignmentFlag.AlignBottom):
+        y = rect.bottom() - height
+    else:
+        y = rect.top()
+    for piece, _natural in lines:
+        width = fm.horizontalAdvance(piece)
+        if flags & int(Qt.AlignmentFlag.AlignHCenter):
+            x = rect.left() + (rect.width() - width) / 2.0
+        elif flags & int(Qt.AlignmentFlag.AlignRight):
+            x = rect.right() - width
+        else:
+            x = rect.left()
+        if piece:
+            path.addText(QPointF(x, y + fm.ascent()), font, piece)
+        y += fm.height()
+    return path
+
+
+def paint_wordart_text(
+    painter: QPainter, obj: FloatingObject, rect: QRectF, font: QFont, flags: int
+) -> None:
+    """Shape text with WordArt styling (#772): its shadow or glow, then its gradient,
+    picture or solid fill, then its outline."""
+    eff = obj.text_effects or {}
+    path = wordart_text_path(obj.text, font, rect, flags)
+    if path.isEmpty():
+        return
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    shadow, glow = eff.get("shadow"), eff.get("glow")
+    if shadow or glow:
+        from types import SimpleNamespace
+
+        holder: Any = SimpleNamespace(shadow=shadow, glow=glow)
+        paint_outer_effects(painter, holder, path)
+    fill = eff.get("fill")
+    if fill is not None:
+        paint_dml_fill(painter, path, path.boundingRect(), fill)
+    else:
+        painter.fillPath(path, QColor(obj.text_color))
+    line = eff.get("line")
+    if line:
+        pen = QPen(_color(str(line.get("color", "#000000")), float(line.get("alpha", 1.0))))
+        width = float(line.get("width", 0.0) or 0.0)
+        pen.setWidthF(max(1.0, width))
+        pen.setCosmetic(width <= 0.0)
+        painter.strokePath(path, pen)
+    painter.restore()

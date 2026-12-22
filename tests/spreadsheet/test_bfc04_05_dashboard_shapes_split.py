@@ -326,6 +326,47 @@ def test_active_cell_scroll_re_reveals_when_initial_window_shrinks(qtbot) -> Non
     assert rect.bottom() <= vh
 
 
+def test_active_cell_outside_excels_saved_window_is_not_revealed(qtbot) -> None:
+    """Excel opens at A1 when its saved window did not show the active cell (#769)."""
+    sheet = SheetDataModel("Stress")
+    # stress020: windowHeight 10340 twips, active cell I46, no topLeftCell
+    sheet.view_state = SheetViewState(
+        active_cell="I46", sqref="I46", excel_window_pt=(1195.0, 517.0)
+    )
+    view = SpreadsheetView(workbook=WorkbookModel(sheets=[sheet]))
+    qtbot.addWidget(view)
+    view.resize(1000, 500)
+    view.show()
+    qtbot.waitExposed(view)
+    qtbot.wait(50)
+    assert view.grid.verticalScrollBar().value() == 0
+    assert view.grid.horizontalScrollBar().value() == 0
+
+
+def test_active_cell_inside_excels_saved_window_stays_revealed(qtbot) -> None:
+    """A cell Excel's larger window showed from A1 is scrolled into a smaller view (#769)."""
+    sheet = SheetDataModel("Coffee")
+    # Excel's window was 786pt high, so A42 was on screen without scrolling.
+    sheet.view_state = SheetViewState(
+        active_cell="A42", sqref="A42", excel_window_pt=(1452.0, 786.0)
+    )
+    view = SpreadsheetView(workbook=WorkbookModel(sheets=[sheet]))
+    qtbot.addWidget(view)
+    view.resize(1000, 500)
+    view.show()
+    qtbot.waitExposed(view)
+    qtbot.waitUntil(lambda: view.grid.verticalScrollBar().value() > 0)
+    rect = view.grid.cell_rect(41, 0)
+    _vw, vh = view.grid._view_size()
+    assert rect.bottom() <= vh
+
+
+def test_reader_keeps_excels_workbook_window_size() -> None:
+    path = Path(__file__).parents[1] / "docs" / "excel" / "xlsx" / "poi__49156.xlsx"
+    sheet = read_xlsx(path).sheets[0]
+    assert sheet.view_state.excel_window_pt == (17550 / 20, 12180 / 20)
+
+
 def test_top_left_cell_honored_without_override(qtbot) -> None:
     """Saved topLeftCell scroll offset is honored on initial open."""
     sheet = SheetDataModel("TopLeft")

@@ -278,6 +278,9 @@ class LedgerDataMixin:
         layer = getattr(self.spreadsheet_view, "object_layer", None)
         if layer is not None:
             layer.update()
+        from atboffice.ui.shell.ledger_window_ops import repaint_others
+
+        repaint_others(self)
 
     def run_ledger_command(self, name: str, params: dict[str, Any]) -> Any | None:
         """Run the ``ledger.*`` command ``name`` on this workbook as the person's own edit.

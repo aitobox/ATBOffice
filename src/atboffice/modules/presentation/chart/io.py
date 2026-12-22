@@ -172,8 +172,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             f'<c:view3D><c:rotX val="{int(round(float(v3.get("rotX", 15))))}"/>'
             f'<c:rotY val="{int(round(float(v3.get("rotY", 20))))}"/>'
             f'<c:depthPercent val="{int(round(float(v3.get("depth", 100))))}"/>'
-            f'<c:rAngAx val="0"/></c:view3D>'
         )
+        # Right-angle axes (oblique view) unless the chart was read in perspective.
+        if v3.get("rAngAx", True):
+            view3d_xml += '<c:rAngAx val="1"/></c:view3D>'
+        else:
+            persp = int(round(float(v3.get("perspective", 30))))
+            view3d_xml += f'<c:rAngAx val="0"/><c:perspective val="{persp}"/></c:view3D>'
+
     ax3 = 50010003
     if deep:
         ax_ids += f'<c:axId val="{ax3}"/>'
@@ -400,7 +406,46 @@ def _title_text_props(
             spec = _color_of(solid, ns, theme) if solid is not None else None
             if spec is not None:
                 props["color"] = spec["c"]
+        # Underline and drop shadow of the title text (#772).
+        if "u" not in props and rpr.get("u") not in (None, "none", "0", "false"):
+            props["u"] = True
+        if "shadow" not in props:
+            shdw = rpr.find("a:effectLst/a:outerShdw", ns)
+            if shdw is not None:
+                props["shadow"] = _title_shadow(shdw, ns, theme)
     return props
+
+
+def _title_shadow(
+    shdw: ET.Element, ns: dict[str, str], theme: dict[str, str] | None
+) -> dict[str, Any]:
+    """An ``a:outerShdw`` as offset (points), blur (points), colour and alpha."""
+    import math
+
+    def emu(name: str, default: int = 0) -> float:
+        try:
+            return int(shdw.get(name, default)) / 12700.0
+        except ValueError:
+            return default / 12700.0
+
+    try:
+        ang = math.radians(int(shdw.get("dir", "2700000")) / 60000.0)
+    except ValueError:
+        ang = math.radians(45.0)
+    dist = emu("dist", 38100)
+    color, alpha = "#000000", 0.4
+    node = next(iter(shdw), None)
+    if node is not None:
+        resolved = resolve_color(node, theme or theme_map(None))
+        if resolved is not None:
+            color, alpha = resolved[0], resolved[1]
+    return {
+        "dx": dist * math.cos(ang),
+        "dy": dist * math.sin(ang),
+        "blur": emu("blurRad"),
+        "color": color,
+        "alpha": alpha,
+    }
 
 
 def _apply_worksheet_defaults(
@@ -529,11 +574,18 @@ def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
         except (TypeError, ValueError):
             return default
 
-    return {
+    out: dict[str, Any] = {
         "rotX": num("rotX", 15.0),
         "rotY": num("rotY", 20.0),
         "depth": num("depthPercent", 100.0),
     }
+    # Without right-angle axes (an absent rAngAx is off) Office draws the chart in
+    # perspective (#770); the keys are only kept then.
+    r_ang = v3.find("c:rAngAx", ns) if v3 is not None else None
+    if r_ang is None or (r_ang.get("val") or "1") not in ("1", "true"):
+        out["rAngAx"] = False
+        out["perspective"] = num("perspective", 30.0)
+    return out
 
 
 def _extract_sp_pr_color(

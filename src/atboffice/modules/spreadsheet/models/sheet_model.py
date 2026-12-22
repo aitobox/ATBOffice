@@ -286,6 +286,8 @@ class Table:
     hidden_buttons: set[int] = field(default_factory=set)
     # Column offsets the saved AutoFilter filters (its arrow becomes a funnel).
     filtered_columns: set[int] = field(default_factory=set)
+    # Column offset -> descending, from the table's <sortState> (sort arrow on its button).
+    sorted_columns: dict[int, bool] = field(default_factory=dict)
     part: str | None = None
     # Resolved ``TableStyleSpec`` (see ``table_style.py``); None = no visible style.
     spec: Any = None
@@ -486,6 +488,9 @@ class SheetViewState:
     pane_top_left_cell: str | None = None
     row_breaks: list[int] = field(default_factory=list)
     col_breaks: list[int] = field(default_factory=list)
+    # Size in points of the workbook window Excel saved (<workbookView windowWidth
+    # windowHeight>, in twips), or None when the file gives none.
+    excel_window_pt: tuple[float, float] | None = None
 
     def active_cell_rc(self) -> tuple[int, int] | None:
         """Return the 0-based ``(row, col)`` of ``active_cell``, or None if unset/invalid."""

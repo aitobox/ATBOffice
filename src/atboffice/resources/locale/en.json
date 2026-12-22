@@ -6264,6 +6264,11 @@
       "src/atboffice/modules/spreadsheet/views/grid_clipboard.py:682"
     ]
   },
+  "ATBOffice Workspace (*.atbw)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "ATBOffice classic typesetting preview The quick brown fox jumps over the lazy dog 1234567890": {
     "where": [
       "src/atboffice/modules/writer/dialogs/font_dialog.py:119"
@@ -6739,6 +6744,11 @@
   "Add Text": {
     "where": [
       "lectern/js/textedit.js:322"
+    ]
+  },
+  "Add View": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Add Watch": {
@@ -7249,6 +7259,11 @@
   "All Supported Formats (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;PowerPoint Presentations (*.pptx *.pptm *.ppsx *.ppsm *.potx *.potm);;PowerPoint 97-2003 Presentations (*.ppt *.pps *.pot);;All Files (*.*)": {
     "where": [
       "src/atboffice/ui/shell/lectern_window.py:3221"
+    ]
+  },
+  "All Supported Formats (*.xlsx *.xlsm *.xls *.xlt *.csv *.tsv *.xml *.xmlss *.html *.htm);;Excel Workbooks (*.xlsx *.xlsm);;Web Pages (*.html *.htm);;CSV (Comma delimited) (*.csv);;TSV (Tab delimited) (*.tsv);;XML Spreadsheet (*.xml *.xmlss);;Excel 97-2003 Workbooks (*.xls *.xlt);;ATBOffice Workspace (*.atbw);;All Files (*.*)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
     ]
   },
   "All Supported Formats (*.xlsx *.xlsm *.xls *.xlt *.csv *.tsv *.xml *.xmlss *.html *.htm);;Excel Workbooks (*.xlsx *.xlsm);;Web Pages (*.html *.htm);;CSV (Comma delimited) (*.csv);;TSV (Tab delimited) (*.tsv);;XML Spreadsheet (*.xml *.xmlss);;Excel 97-2003 Workbooks (*.xls *.xlt);;All Files (*.*)": {
@@ -8642,6 +8657,11 @@
   "Background repagination": {
     "where": [
       "quire/js/dialogs3.js:596"
+    ]
+  },
+  "Background...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Backspace|key": {
@@ -10144,6 +10164,11 @@
   "Cannot save the file \"{target}\": serialization failed.": {
     "where": [
       "src/atboffice/ui/shell/base_window.py:996"
+    ]
+  },
+  "Cannot save the workspace: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Canvas": {
@@ -14057,6 +14082,16 @@
       "ledger/js/dialogs.js:824"
     ]
   },
+  "Custom Views": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Custom Views...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "Custom animation is available in Normal view.": {
     "where": [
       "lectern/js/panes.js:791"
@@ -14075,6 +14110,11 @@
   "Custom slides...": {
     "where": [
       "src/atboffice/modules/presentation/dialogs/action_settings_dialog.py:78"
+    ]
+  },
+  "Custom views can't be used in a workbook that contains a table.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Customi&ze...": {
@@ -14997,6 +15037,11 @@
       "lectern/js/app.js:924"
     ]
   },
+  "Delete View": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "Delete all comments in the document": {
     "where": [
       "src/atboffice/ui/shell/quire_window.py:2418",
@@ -15094,6 +15139,11 @@
   "Delete the selected slides": {
     "where": [
       "runtime:lectern"
+    ]
+  },
+  "Delete the view '{0}'?": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Delete...": {
@@ -33532,6 +33582,11 @@
       "quire/js/dialogs2.js:334"
     ]
   },
+  "Ruler": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "Rules": {
     "where": [
       "src/atboffice/modules/writer/dialogs/reference_dialogs.py:452"
@@ -33756,6 +33811,16 @@
   "Save Word files as:": {
     "where": [
       "quire/js/dialogs3.js:599"
+    ]
+  },
+  "Save Workspace": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
+  "Save Workspace...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Save as &CSV": {
@@ -35232,6 +35297,11 @@
       "ledger/js/dialogs3.js:426"
     ]
   },
+  "Sheet Background": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "Sheet Options": {
     "where": [
       "ledger/js/ribbon.js:54"
@@ -35548,6 +35618,11 @@
   "Show Text Formatting": {
     "where": [
       "quire/js/commands.js:529"
+    ]
+  },
+  "Show View": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Show actual text formatting": {
@@ -38057,6 +38132,11 @@
   "Summarize by:": {
     "where": [
       "ledger/js/dialogs2.js:831"
+    ]
+  },
+  "Summarize with PivotTable": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Summary": {
@@ -41440,6 +41520,11 @@
       "src/atboffice/modules/spreadsheet/views/formula_bar.py:121"
     ]
   },
+  "Type a name for the view.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "Type a name in the Name Box to name the selection, or use Insert ▸ Name ▸ Define (Ctrl+F3). Insert ▸ Comment (Shift+F2) attaches a note; cells with comments show a red triangle. Insert ▸ Hyperlink (Ctrl+K) links to web pages, e-mail addresses or places in the workbook.": {
     "where": [
       "ledger/js/panes.js:96"
@@ -42596,6 +42681,11 @@
       "quire/js/ribbon.js:73"
     ]
   },
+  "Vie&ws:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
+    ]
+  },
   "View": {
     "where": [
       "lectern/js/dialogs.js:856",
@@ -43389,6 +43479,11 @@
   "Workbooks saved with a password are encrypted (AES-256) and open in Excel 2010 and later.": {
     "where": [
       "ledger/js/dialogs.js:681"
+    ]
+  },
+  "Workbooks that have not been saved yet are not in the workspace.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_commands.py"
     ]
   },
   "Working...": {

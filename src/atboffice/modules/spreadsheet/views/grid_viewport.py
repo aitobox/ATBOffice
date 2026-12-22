@@ -687,11 +687,18 @@ class GridViewport(
         # the sheet view's topLeftCell is then the corner of the frozen panes.
         pane_tl = vs.pane_top_left_rc() if (fz_r > 0 or fz_c > 0) else None
         if top_left is None and pane_tl is None:
-            # Without a saved scroll origin Excel opens with the active cell in view
-            # (Page Layout view opens on the first page instead); done at the first
-            # paint, when the viewport has its real size.
+            # Without a saved scroll origin Excel opens at A1 and does not scroll to
+            # the active cell. A cell Excel's own (often larger) window showed from A1
+            # is kept in view here, at the first paint, when the viewport has its real
+            # size; one outside that window is left where Excel leaves it. Page Layout
+            # view opens on the first page.
             active = vs.active_cell_rc()
-            if active is not None and active != (0, 0) and mode != "page_layout":
+            if (
+                active is not None
+                and active != (0, 0)
+                and mode != "page_layout"
+                and self._shown_in_saved_window(vs, active)
+            ):
                 self._reveal_on_paint = (weakref.ref(model), active)
                 self._initial_active_reveal = self._reveal_on_paint
             return
@@ -720,6 +727,30 @@ class GridViewport(
         finally:
             self._updating_scrollbars = False
         self._sync_object_layer_offset()
+
+    #: Points of Excel's workbook window that are not grid: column headers above,
+    #: the sheet tabs and horizontal scroll bar below; row headers and the vertical
+    #: scroll bar beside.
+    EXCEL_WINDOW_CHROME_PT: tuple[float, float] = (42.0, 40.0)
+
+    def _shown_in_saved_window(self, vs: Any, cell: tuple[int, int]) -> bool:
+        """Whether Excel's saved workbook window showed ``cell`` when scrolled to A1.
+
+        True when the file records no window size, so the active cell is kept in view.
+        """
+        window = getattr(vs, "excel_window_pt", None)
+        if not window:
+            return True
+        chrome_w, chrome_h = self.EXCEL_WINDOW_CHROME_PT
+        zoom = self._zoom or 1.0
+        # grid pixels are 96 dpi at 100% zoom
+        grid_w = max(0.0, window[0] - chrome_w) * (4.0 / 3.0) / zoom
+        grid_h = max(0.0, window[1] - chrome_h) * (4.0 / 3.0) / zoom
+        r, c = cell
+        geo = self.geometry_mapper
+        bottom = geo.row_pos(r) + geo.row_size(r)
+        right = geo.col_pos(c) + geo.col_size(c)
+        return bottom <= grid_h and right <= grid_w
 
     def retranslate_ui(self) -> None:
         """Update localized UI text and trigger repaint."""

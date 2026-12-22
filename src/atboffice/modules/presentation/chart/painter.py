@@ -42,12 +42,14 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
 )
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
+    as_depth,
     depth_grid_segments,
     depth_offset,
     draw_walls,
     is_3d_bar,
     shrink_for_depth,
     value_scale_opts,
+    with_perspective,
 )
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
@@ -142,6 +144,7 @@ class ChartPainter:
                 title_sz = max(1.0, base_fsz * 1.2)
             title_font.setPointSizeF(title_sz)
             title_font.setBold(bool(chart.title_tx.get("b", True)))
+            title_font.setUnderline(bool(chart.title_tx.get("u", False)))
             painter.setFont(title_font)
 
             fm = QFontMetricsF(title_font)
@@ -152,6 +155,18 @@ class ChartPainter:
             painter.setPen(QPen(title_color))
 
             title_rect = QRectF(rem_rect.left(), rem_rect.top(), rem_rect.width(), th)
+            shadow = chart.title_tx.get("shadow")
+            if isinstance(shadow, dict):
+                # The title's drop shadow, offset in points like the text (#772)
+                shade = QColor(str(shadow.get("color", "#000000")))
+                shade.setAlphaF(max(0.0, min(1.0, float(shadow.get("alpha", 0.4)))))
+                painter.setPen(QPen(shade))
+                painter.drawText(
+                    title_rect.translated(float(shadow.get("dx", 0)), float(shadow.get("dy", 0))),
+                    int(Qt.AlignmentFlag.AlignCenter),
+                    "\n".join(lines),
+                )
+                painter.setPen(QPen(title_color))
             painter.drawText(title_rect, int(Qt.AlignmentFlag.AlignCenter), "\n".join(lines))
 
             rem_rect.setTop(rem_rect.top() + th + 6.0)
@@ -554,7 +569,8 @@ class ChartPainter:
             len(chart.series or []),
             horizontal,
         )
-        return shrink_for_depth(plot_rect, *dep), dep
+        front = shrink_for_depth(plot_rect, *dep)
+        return front, with_perspective(dep, front, chart.view3d)
 
     @classmethod
     def _draw_depth_grid(
@@ -567,11 +583,15 @@ class ChartPainter:
         horizontal: bool,
     ) -> None:
         """Walls and floor of a 3-D plot with the value gridlines on its walls."""
-        draw_walls(painter, plot_rect, dep[0], dep[1], horizontal)
+        depth = as_depth(dep)
+        draw_walls(painter, plot_rect, dep[0], dep[1], horizontal, depth=depth)
         if not chart.grid_y:
             return
         painter.setPen(QPen(QColor("#D9D9D9"), 0.75))
-        for p1, p2 in depth_grid_segments(plot_rect, dep[0], dep[1], positions, horizontal):
+        segments = depth_grid_segments(
+            plot_rect, dep[0], dep[1], positions, horizontal, depth=depth
+        )
+        for p1, p2 in segments:
             painter.drawLine(p1, p2)
 
     @classmethod

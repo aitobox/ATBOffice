@@ -28,6 +28,7 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
     restore_strict,
     transitional_view,
 )
+from atboffice.modules.spreadsheet.models import custom_views as cviews
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -36,6 +37,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
 )
 from atboffice.modules.spreadsheet.models.excel_units import DEFAULT_MDW, px_to_width
 from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_package
+from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -3197,6 +3199,25 @@ def _remove_worksheet_rel_ref(ws_bytes: bytes, tag: str) -> bytes:
     return serialize_lxml(root)
 
 
+def _rewrite_custom_views(workbook: WorkbookModel) -> bool:
+    """Whether a save rewrites View > Custom Views instead of carrying the original."""
+    return bool(workbook.extra.get("custom_views_changed"))
+
+
+def _replace_section(xml_bytes: bytes, tag: str, fragment: str, order: list[str]) -> bytes:
+    """Replace the ``<tag>`` child of the root with ``fragment`` ("" removes it)."""
+    root = parse_lxml(xml_bytes)
+    old = find_local(root, tag)
+    if old is None and not fragment:
+        return xml_bytes
+    if old is not None:
+        root.remove(old)
+    if fragment:
+        for el in parse_fragment(fragment, namespace_of(root)):
+            insert_in_order(root, el, order)
+    return serialize_lxml(root)
+
+
 def _rel_type_is(rel_type: str, name: str) -> bool:
     return rel_type.rsplit("/", 1)[-1] == name
 
@@ -3427,6 +3448,18 @@ def write_xlsx(
                 legacy_drawing_rid = _unique_id(reserved_rids)
                 reserved_rids.add(legacy_drawing_rid)
 
+        # Page Layout > Background (<picture r:id>): rewritten when it changed or the
+        # sheet is new; otherwise the original reference and image are carried.
+        background = background_of(sheet)
+        orig_picture_rel = next((r for r in src_sheet_rels if _rel_type_is(r.type, "image")), None)
+        rewrite_background = (not entry.from_source and background is not None) or bool(
+            entry.from_source and sheet.extra.get("background_changed")
+        )
+        background_rid = None
+        if rewrite_background and background is not None:
+            background_rid = _unique_id(reserved_rids)
+            reserved_rids.add(background_rid)
+
         regenerate_hyperlinks = (not entry.from_source) or bool(getattr(sheet, "dirty", False))
         hyperlink_entries: list[dict[str, str]] = []
         hyperlink_rels: list[tuple[str, str, str, str]] = []
@@ -3465,7 +3498,6 @@ def write_xlsx(
                     ws_bytes = _ensure_legacy_drawing_ref(ws_bytes, legacy_drawing_rid)
                 if delete_comments_vml:
                     ws_bytes = _remove_worksheet_rel_ref(ws_bytes, "legacyDrawing")
-            pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
         else:
             ws_bytes = _serialize_worksheet(
                 sheet,
@@ -3476,7 +3508,18 @@ def write_xlsx(
                 legacy_drawing_rid=legacy_drawing_rid,
                 hyperlink_entries=hyperlink_entries,
             )
-            pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
+        if rewrite_background:
+            ws_bytes = _remove_worksheet_rel_ref(ws_bytes, "picture")
+            if background_rid:
+                ws_bytes = _ensure_worksheet_rel_ref(ws_bytes, "picture", background_rid)
+        if _rewrite_custom_views(workbook):
+            ws_bytes = _replace_section(
+                ws_bytes,
+                "customSheetViews",
+                cviews.custom_sheet_views_xml(workbook, sheet.name),
+                _WORKSHEET_ORDER,
+            )
+        pkg_writer.add_part(part_name, ws_bytes, CT_WORKSHEET)
 
         sheet_rels: list[tuple[str, str, str, str]] = []
         used_sheet_rids: set[str] = set()
@@ -3539,6 +3582,16 @@ def write_xlsx(
                 (drawing_rid, REL_DRAWING, relative_part_uri(part_name, drawing_part), "")
             )
             used_sheet_rids.add(drawing_rid)
+
+        if rewrite_background and background is not None and background_rid:
+            mime = str(background.get("mime") or "image/png")
+            ext = MEDIA_EXT.get(mime, "png")
+            media_part = _unique_part(f"xl/media/image{{}}.{ext}", used_parts)
+            pkg_writer.add_part(media_part, background["data"], mime)
+            sheet_rels.append(
+                (background_rid, REL_IMAGE, relative_part_uri(part_name, media_part), "")
+            )
+            used_sheet_rids.add(background_rid)
 
         if regenerate_comments and comments_rid:
             comments_part = (
@@ -3603,6 +3656,8 @@ def write_xlsx(
                 continue
             if _rel_type_is(r.type, "hyperlink") and regenerate_hyperlinks:
                 continue
+            if r is orig_picture_rel and rewrite_background:
+                continue
             r_id = r.id if r.id not in used_sheet_rids else _unique_id(used_sheet_rids)
             used_sheet_rids.add(r_id)
             sheet_rels.append((r_id, r.type, r.target, r.target_mode))
@@ -3642,13 +3697,32 @@ def write_xlsx(
     # 5. workbook.xml and its relationships
     if wb_from_source:
         wb_bytes = _patch_workbook_xml(source_pkg.read_part(wb_part), workbook, entries)
+        if _rewrite_custom_views(workbook):
+            wb_bytes = _replace_section(
+                wb_bytes,
+                "customWorkbookViews",
+                cviews.custom_workbook_views_xml(
+                    workbook, {e.sheet.name: e.sheet_id for e in entries}
+                ),
+                _WORKBOOK_ORDER,
+            )
         if (
             wb_bytes is not source_pkg.read_part(wb_part)
             or source_pkg.get_content_type(wb_part) != ct_workbook
         ):
             pkg_writer.replace_part(wb_part, wb_bytes, ct_workbook)
     else:
-        pkg_writer.add_part(wb_part, _serialize_workbook(workbook, entries), ct_workbook)
+        wb_bytes = _serialize_workbook(workbook, entries)
+        if _rewrite_custom_views(workbook):
+            wb_bytes = _replace_section(
+                wb_bytes,
+                "customWorkbookViews",
+                cviews.custom_workbook_views_xml(
+                    workbook, {e.sheet.name: e.sheet_id for e in entries}
+                ),
+                _WORKBOOK_ORDER,
+            )
+        pkg_writer.add_part(wb_part, wb_bytes, ct_workbook)
 
     wb_rels: list[tuple[str, str, str, str]] = []
     sheet_rel_ids = {e.rel_id for e in entries}

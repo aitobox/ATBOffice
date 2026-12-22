@@ -117,8 +117,35 @@ class SpreadsheetView(QWidget):
         self.grid.verticalScrollBar().valueChanged.connect(self._sync_object_layer_scroll)
         self.grid.header_dimensions_changed.connect(self.object_layer.set_header_dimensions)
 
+        # 7. View > Ruler: the horizontal ruler over the pages in Page Layout view.
+        from atboffice.modules.spreadsheet.views.page_ruler import PageRuler
+
+        self._show_ruler = True
+        self.page_ruler = PageRuler(self.grid, self)
+        layout.insertWidget(layout.indexOf(self.grid), self.page_ruler)
+        self.grid.view_mode_changed.connect(lambda *_: self._sync_page_ruler())
+        self.grid.zoom_changed.connect(lambda *_: self.page_ruler.update())
+        self.grid.horizontalScrollBar().valueChanged.connect(lambda *_: self.page_ruler.update())
+        self._sync_page_ruler()
+
         self._forward_selection_signals(active_sel)
         self.retranslate_ui()
+
+    @property
+    def show_ruler(self) -> bool:
+        """View > Ruler: whether Page Layout view shows the ruler (on, as in Excel)."""
+        return self._show_ruler
+
+    def set_show_ruler(self, on: bool) -> None:
+        self._show_ruler = bool(on)
+        self._sync_page_ruler()
+
+    def _sync_page_ruler(self) -> None:
+        ruler = getattr(self, "page_ruler", None)
+        if ruler is None:
+            return
+        ruler.setVisible(self._show_ruler and self.grid.view_mode == "page_layout")
+        ruler.update()
 
     def _forward_selection_signals(self, selection: SelectionModel) -> None:
         """Route the active sheet's selection signals through this view (exactly once)."""

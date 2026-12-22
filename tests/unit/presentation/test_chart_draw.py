@@ -333,7 +333,15 @@ class TestChart3D:
     def test_fixture_imports_view3d_without_changing_data(self):
         chart = self._fixture_chart()
         assert chart.kind == "col"
-        assert chart.view3d == {"rotX": 15.0, "rotY": 20.0, "depth": 100.0, "deep": True}
+        # No c:rAngAx: Office draws it in perspective (#770).
+        assert chart.view3d == {
+            "rotX": 15.0,
+            "rotY": 20.0,
+            "depth": 100.0,
+            "rAngAx": False,
+            "perspective": 30.0,
+            "deep": True,
+        }
         assert [s.name for s in chart.series] == ["Series 1", "Series 2", "Series 3"]
         assert chart.cats == ["Category 1", "Category 2", "Category 3", "Category 4"]
         assert chart.series[0].vals == [4.3, 2.5, 3.5, 4.5]
@@ -398,6 +406,47 @@ class TestChart3D:
         assert _count_near(img2d, side) == 0
         # the 2D control still draws the front faces
         assert _count_near(img2d, base, tol=2) > 100
+
+    def test_perspective_view_converges_toward_a_vanishing_point(self):
+        from atboffice.modules.presentation.chart.renderers.three_d import (
+            uses_perspective,
+            with_perspective,
+        )
+
+        front = QRectF(50, 60, 300, 200)
+        oblique = {"rotX": 15.0, "rotY": 20.0, "depth": 100.0}
+        persp = dict(oblique, rAngAx=False, perspective=30.0)
+        assert not uses_perspective(oblique) and uses_perspective(persp)
+        assert not with_perspective((30.0, -20.0), front, oblique).perspective
+        dep = with_perspective((30.0, -20.0), front, persp)
+        assert dep.perspective and 0.5 < dep.back < 1.0
+        assert dep == (30.0, -20.0)  # still the oblique offset where callers compare
+        # the centre moves by the offset; the back wall is smaller than the front
+        c = front.center()
+        back_c = dep.at(c.x(), c.y(), 1.0)
+        assert back_c.x() == pytest.approx(c.x() + 30.0)
+        assert back_c.y() == pytest.approx(c.y() - 20.0)
+        tl = dep.at(front.left(), front.top(), 1.0)
+        br = dep.at(front.right(), front.bottom(), 1.0)
+        assert br.x() - tl.x() < front.width() and br.y() - tl.y() < front.height()
+
+    def test_rang_ax_round_trips_and_new_charts_stay_right_angled(self):
+        chart = ChartData.create_sample("col")
+        chart.view3d = {"rotX": 15.0, "rotY": 20.0, "depth": 100.0, "deep": False}
+        xml = chart_to_xml(chart)
+        assert '<c:rAngAx val="1"/>' in xml
+        chart.view3d = dict(chart.view3d, rAngAx=False, perspective=40.0)
+        xml = chart_to_xml(chart)
+        assert '<c:rAngAx val="0"/><c:perspective val="40"/>' in xml
+        assert parse_chart_xml(xml).view3d == chart.view3d
+
+    def test_perspective_fixture_renders_boxes(self):
+        chart = self._fixture_chart()
+        assert chart.view3d and chart.view3d.get("rAngAx") is False
+        base = get_series_color(chart.series[0], 0)
+        img = _render(chart)
+        assert _count_near(img, shade(base, -0.25)) > 20
+        assert _count_near(img, base, tol=2) > 100
 
     def test_3d_variants_render_without_errors(self):
         for kind in ("col", "colStacked", "colPct", "bar", "barStacked", "barPct"):

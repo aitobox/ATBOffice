@@ -740,6 +740,15 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
     ) -> None:
         """Render a single floating object on canvas."""
         if obj.kind == "group":
+            if obj.glow or obj.shadow:
+                from atboffice.modules.spreadsheet.views.object_painting import (
+                    group_outline,
+                    paint_outer_effects,
+                )
+
+                painter.save()
+                paint_outer_effects(painter, obj, group_outline(obj, rect))
+                painter.restore()
             for sub in sorted(obj.children, key=lambda o: o.z_index):
                 sub_rect = child_rect(rect, sub.group_frac)
                 if sub.rotation:
@@ -863,6 +872,10 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     float(text_rect.width()),
                 )
                 painter.drawText(swapped, flags, obj.text)
+            elif getattr(obj, "text_effects", None):
+                from atboffice.modules.spreadsheet.views.object_painting import paint_wordart_text
+
+                paint_wordart_text(painter, obj, QRectF(text_rect), font, flags)
             else:
                 painter.drawText(text_rect, flags, obj.text)
         finally:
