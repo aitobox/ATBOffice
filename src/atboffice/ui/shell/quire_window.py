@@ -232,7 +232,7 @@ class QuireWindow(BaseOfficeWindow):
         self.status_bar = sb
         sb.add_field("page", min_width=60)
         sb.add_field("section", min_width=50)
-        sb.add_field("page_of", min_width=60)
+        sb.add_field("page_of", min_width=40)
         sb.add_field("at", min_width=80)
         sb.add_field("col", min_width=60)
         sb.add_field(
@@ -247,19 +247,20 @@ class QuireWindow(BaseOfficeWindow):
             on_click=self.open_language_dialog,
             tooltip="单击选择语言",
         )
+        # Word 2010's Insert/Overtype indicator sits with the left-hand fields; a click
+        # toggles it like the Insert key. Kept off the permanent side so the view
+        # buttons and zoom slider keep their room in a narrow window (#754).
+        sb.add_field(
+            "ovr",
+            min_width=30,
+            on_click=self._toggle_overtype_from_status,
+            tooltip="单击在插入和改写模式之间切换",
+        )
         # Message area after the fields, as in Word.
         sb.removeWidget(sb.lbl_message)
         sb.addWidget(sb.lbl_message, 1)
         sb.lbl_message.show()
         sb.add_field("trk", "TRK", permanent=True)
-        # Word 2010's Insert/Overtype indicator; a click toggles it like the Insert key.
-        sb.add_field(
-            "ovr",
-            min_width=40,
-            permanent=True,
-            on_click=self._toggle_overtype_from_status,
-            tooltip="单击在插入和改写模式之间切换",
-        )
         sb.add_view_buttons(
             [
                 (
