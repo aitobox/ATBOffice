@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.presentation.models.comment import Comment
+from atboffice.modules.presentation.models.custom_layouts import is_custom_key
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
 from atboffice.modules.presentation.models.shape import Fill, Shape
@@ -292,6 +293,26 @@ class Slide:
         )
 
 
+def adopt_layout(slide: Slide, key: str, design: DesignTemplate) -> None:
+    """Put ``slide`` on layout ``key``: a custom layout brings its graphics and background.
+
+    A slide that leaves a custom layout drops them again. A background of the slide's own
+    stays, and a slide moving between built-in layouts keeps what its file gave it.
+    """
+    custom = design.custom_layout(key)
+    if custom is not None or is_custom_key(slide.layout):
+        slide.layout_decos = custom.graphics() if custom is not None else []
+        slide.layout_hides_master = custom is not None and custom.hides_master
+        inherited = getattr(slide, "_inherited_bg", None)
+        if slide.bg is None or slide.bg.to_dict() == inherited:
+            if custom is not None and custom.bg is not None:
+                slide.bg = copy.deepcopy(custom.bg)
+                slide._inherited_bg = custom.bg.to_dict()  # type: ignore[attr-defined]
+            elif slide.bg is not None and inherited != design.bg.to_dict():
+                slide.bg = None
+    slide.layout = key
+
+
 def create_slide(
     layout: str,
     design: DesignTemplate,
@@ -305,6 +326,7 @@ def create_slide(
     )
     for fr in layout_frames(layout, design):
         s.shapes.append(make_placeholder(fr, design))
+    adopt_layout(s, layout, design)
     return s
 
 

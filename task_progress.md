@@ -1,6 +1,6 @@
 # Epic #800: PowerPoint vs Lectern R1 parity (#801–#814)
 
-**Branch:** `agent/epic-800-powerpoint-craft-diff-r1`  ·  **Base:** `main@faba1f8`
+**Branches:** `agent/epic-800-powerpoint-craft-diff-r1` (merged as #817), then `agent/epic-800-lectern-custom-layouts` (base `main@63880d58`)
 
 One branch, one PR; issue-scoped commits in topological order.
 
@@ -17,12 +17,15 @@ One branch, one PR; issue-scoped commits in topological order.
 | #809 | Black placeholder borders | done: "no line" is saved as no line, an inherited outline is left out |
 | #810 | Gradient and 3-D arrow | done: camera fitted to PowerPoint's picture, 3-D markup kept on save. The gradient was already right |
 | #811 | East Asian vertical text | done: inherited from the layout, Latin on its side, bullets, line spacing, all `vert` modes |
-| #812 | Contextual tabs, Review, Animations | done except Insert Layout, Insert Placeholder and Translate (see below) |
+| #812 | Contextual tabs, Review, Animations | done except Translate: Insert Layout and Insert Placeholder added on the second branch |
 | #813 | Ribbon tabs as TabItem | already right on `main` (#735); test for Lectern added |
 | #814 | Round 2 scenarios | not done: `scripts/office_diff/scenarios/powerpoint.json`, `office_craft_diff.py` and `tests/test_office_craft_diff_v2.py` are not in this repository |
 
-Not offered in #812: Insert Layout and Insert Placeholder (Lectern has a fixed set of layouts)
-and Translate (it needs an online service).
+Not offered in #812: Translate (it needs an online service to be chosen).
+
+Custom layouts (#812, second branch): a design owns its layouts (`models/custom_layouts.py`),
+`lectern.layout.*` edits them, `io/layout_parts.py` saves them. Layouts a person made in
+PowerPoint are loaded and patched in place, Strict decks included.
 
 Also fixed: duplicating a slide with animations raised `TypeError`.
 

@@ -161,8 +161,11 @@ class PresentationHistory(QObject):
         if pres is not self.recorder.source:
             self.reset()
             return
+        origin = self._origin or self.window
+        if is_alive(origin) and origin.presentation_view.master_view is not None:
+            origin.presentation_view.master_view.commit_layout()
         changed = self.recorder.record(self.service, pres, kind=kind, label=label)
-        origin, self._origin = self._origin or self.window, None
+        self._origin = None
         if changed:
             self.refresh_others(origin)
 

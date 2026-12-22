@@ -11,11 +11,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.presentation.models.comment import Comment, CommentAuthor
+from atboffice.modules.presentation.models.custom_layouts import (
+    CustomLayout,
+    new_layout_key,
+    same_box,
+)
 from atboffice.modules.presentation.models.deck_lists import CustomShow, Section
 from atboffice.modules.presentation.models.designs import DesignTemplate, build_design
 from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
 from atboffice.modules.presentation.models.shape import PlaceholderInfo, Shape
-from atboffice.modules.presentation.models.slide import Slide, create_slide
+from atboffice.modules.presentation.models.slide import Slide, adopt_layout, create_slide
 
 
 @dataclass(frozen=True)
@@ -457,8 +462,36 @@ class Presentation:
                 s.placeholder = None
             new_shapes.append(s)
 
-        slide.layout = key
+        adopt_layout(slide, key, design)
         slide.shapes = new_shapes
+
+    def layout_in_use(self, design_id: str, key: str) -> bool:
+        """Whether a slide of design ``design_id`` is laid out with ``key``."""
+        return any(
+            s.layout == key and self.get_design_for_slide(s).id == design_id for s in self.slides
+        )
+
+    def update_layout(
+        self, design: DesignTemplate, layout: CustomLayout, frames: list[dict[str, Any]]
+    ) -> None:
+        """Give ``layout`` new ``frames``; its slides follow where they still matched it."""
+        old_frames, layout.frames = layout.frames, frames
+        for slide in self.slides:
+            if slide.layout != layout.key or self.get_design_for_slide(slide) is not design:
+                continue
+            adopt_layout(slide, layout.key, design)
+            for sh in slide.shapes:
+                if sh.placeholder is None:
+                    continue
+                at = (sh.placeholder.type, sh.placeholder.idx)
+                old = next((f for f in old_frames if (f["type"], f["idx"]) == at), None)
+                new = layout.frame(*at)
+                if old is None or new is None or same_box(old, new, 0.01):
+                    continue
+                if same_box(old, {"x": sh.x, "y": sh.y, "w": sh.w, "h": sh.h}):
+                    sh.x, sh.y, sh.w = float(new["x"]), float(new["y"]), float(new["w"])
+                    if sh.type != "table":
+                        sh.h = float(new["h"])
 
     def apply_design(
         self,
@@ -473,9 +506,19 @@ class Presentation:
         self.designs[d.id] = d
 
         target_slides = slides if slides is not None else self.slides
+        moved: dict[str, str] = {}
         for s in target_slides:
             old_design = self.designs.get(s.design_id)
             s.design_id = d.id
+            custom = old_design.custom_layout(s.layout) if old_design is not None else None
+            if custom is not None:
+                # The slides' custom layouts come along, as copies the new design owns.
+                if custom.key not in moved:
+                    clone = copy.deepcopy(custom)
+                    clone.key = moved[custom.key] = new_layout_key()
+                    d.layouts.append(clone)
+                adopt_layout(s, moved[custom.key], d)
+                continue
 
             # Move untouched placeholders to new design frames
             new_frames = layout_frames(s.layout, d)
@@ -539,6 +582,9 @@ class Presentation:
         for d_id, d in list(self.designs.items()):
             rebuilt = build_design(d.key, new_w, new_h)
             rebuilt.id = d_id
+            rebuilt.layouts = d.layouts
+            for custom in rebuilt.layouts:
+                custom.scale(sx, sy)
             self.designs[d_id] = rebuilt
 
         if scale_content:

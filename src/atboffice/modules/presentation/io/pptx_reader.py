@@ -13,6 +13,10 @@ from typing import Any
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.deck_lists_xml import read_deck_lists
+from atboffice.modules.presentation.io.layout_parts import (
+    custom_layout_key,
+    is_custom_layout_part,
+)
 from atboffice.modules.presentation.io.pptx_common import (  # noqa: F401  re-exported
     _OFFICE_DIAGRAM_URN,
     EMUS_PER_PT,
@@ -60,6 +64,7 @@ from atboffice.modules.presentation.io.pptx_shape_parser import PptxShapeParserM
 from atboffice.modules.presentation.io.pptx_slide_extras import PptxSlideExtrasMixin
 from atboffice.modules.presentation.io.pptx_text_parser import PptxTextParserMixin
 from atboffice.modules.presentation.io.pptx_theme_parser import PptxThemeParserMixin
+from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.designs import (
     ColorScheme,
     DesignTemplate,
@@ -253,6 +258,52 @@ class PptxReader(
 
         pres.load_warnings = list(self._warnings)
         return pres
+
+    def _load_custom_layouts(self, pres: Presentation, m_info: MasterInfo) -> None:
+        """Give the master's design the layouts a person added to it (#812)."""
+        design = m_info.design
+        if design is None:
+            return
+        for rel in self.package.get_relationships(m_info.master_path):
+            if not rel.type.endswith("/slideLayout"):
+                continue
+            path = _resolve_path(m_info.master_path, rel.target)
+            if not self.package.has_part(path) or not is_custom_layout_part(
+                self.package.read_part(path)
+            ):
+                continue
+            info = self._load_layout(path)
+            if info is None or any(p.type == "ctrTitle" for p in info.placeholders):
+                continue
+            frames = []
+            for ph in info.placeholders:
+                if ph.type in ("dt", "ftr", "sldNum"):
+                    continue
+                home = "title" if ph.type == "title" else "body"
+                box = ph.xfrm or design.placeholder_frames.get(ph.type)
+                box = box or design.placeholder_frames.get(home)
+                if box is None:
+                    continue
+                frame = {"type": ph.type, "idx": ph.idx}
+                frame.update((k, round(float(v), 2)) for k, v in zip("xywh", box))
+                if ph.text_body is not None and ph.text_body.vert not in (None, "horz"):
+                    frame["vert"] = ph.text_body.vert
+                frames.append(frame)
+            layout = CustomLayout(
+                key=custom_layout_key(path),
+                name=info.name or Path(path).stem,
+                frames=frames,
+                decorations=copy.deepcopy(info.decorations),
+                hides_master=not info.show_master,
+                bg=copy.deepcopy(info.bg),
+            )
+            design.layouts.append(layout)
+            pres.props.setdefault("_layout_parts", {})[layout.key] = {
+                "part": path,
+                "master": m_info.master_path,
+                "design": design.id,
+                "original": layout.to_dict(),
+            }
 
     def _parse_show_settings(
         self, pres_part: str, pres_rels: list[Any], pres: Presentation
@@ -583,11 +634,15 @@ class PptxReader(
                     },
                 )
                 pres.designs[m_info.design.id] = m_info.design
+                self._load_custom_layouts(pres, m_info)
                 pres.props.setdefault("_design_parts", {})[m_info.design.id] = {
                     "master": m_info.master_path,
                     "theme": m_info.theme_path,
                 }
             slide.design_id = m_info.design.id
+            custom_key = custom_layout_key(layout_info.layout_path)
+            if m_info.design.custom_layout(custom_key) is not None:
+                slide.layout = custom_key
             slide.layout_decos = list(layout_info.decorations)
             slide.layout_hides_master = not layout_info.show_master
 

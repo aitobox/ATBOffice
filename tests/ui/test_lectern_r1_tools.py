@@ -58,7 +58,15 @@ MORE_CONTROLS = {
         "sizeAndPosition",
     },
     "drawingFormat": {"shapeQuickStyles", "textFill", "textOutline", "textEffects"},
-    "masterTab": {"slideDesign", "slideColorSchemes", "themeFonts", "themeEffects", "pageSetup"},
+    "masterTab": {
+        "slideDesign",
+        "slideColorSchemes",
+        "themeFonts",
+        "themeEffects",
+        "pageSetup",
+        "insertLayout",
+        "insertPlaceholder",
+    },
 }
 
 

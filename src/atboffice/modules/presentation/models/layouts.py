@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -128,6 +129,7 @@ def _ph_name(ph_type: str, idx: int = 0) -> str:
         "obj": "Content Placeholder",
         "tbl": "Table Placeholder",
         "chart": "Chart Placeholder",
+        "pic": "Picture Placeholder",
         "dt": "Date Placeholder",
         "ftr": "Footer Placeholder",
         "sldNum": "Slide Number Placeholder",
@@ -138,6 +140,9 @@ def _ph_name(ph_type: str, idx: int = 0) -> str:
 
 def layout_frames(key: str, design: DesignTemplate) -> list[dict[str, Any]]:
     """Calculate the concrete placeholder frame bounding boxes for a given layout and design."""
+    custom = design.custom_layout(key)
+    if custom is not None:
+        return copy.deepcopy(custom.frames)
     ph = design.placeholder_frames
     t_box = ph.get("title", (48.0, 21.6, 864.0, 90.0))
     b_box = ph.get("body", (48.0, 126.0, 864.0, 356.4))

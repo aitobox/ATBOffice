@@ -16,6 +16,7 @@ from typing import Any
 
 from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
 from atboffice.modules.presentation.io.deck_lists_xml import write_deck_lists
+from atboffice.modules.presentation.io.layout_parts import LayoutPartWriter
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
     patch_pres_props_xml,
@@ -143,6 +144,9 @@ class PptxWriter:
         self._created_notes_master = False
         self._written_theme_parts: set[str] = set()
         self._slide_parts: dict[str, str] = {}
+        self._layouts = LayoutPartWriter(
+            presentation, self.pkg_writer, self.source_pkg, self._make_media_resolver
+        )
 
     def _resolve_main_content_type(self) -> str:
         return _MAIN_CONTENT_TYPES.get(self.format, CT_PRESENTATION)
@@ -205,8 +209,12 @@ class PptxWriter:
                 content_type="application/vnd.openxmlformats-package.relationships+xml",
             )
 
-        # 4. Slide Master (ppt/slideMasters/slideMaster1.xml)
+        # Layouts a person added
         master_part = "ppt/slideMasters/slideMaster1.xml"
+        self._layouts.write_new(lambda _design: master_part, len(layout_parts) + 1)
+        layout_parts += [(part, "custom") for part in self._layouts.added]
+
+        # 4. Slide Master (ppt/slideMasters/slideMaster1.xml)
         master_rels = RelationshipBuilder()
         layout_entries: list[tuple[int, str]] = []
         for idx, (l_part, _) in enumerate(layout_parts, start=1):
@@ -281,6 +289,7 @@ class PptxWriter:
                 else "../slideLayouts/slideLayout2.xml"
             )
             s_rels.add(REL_SLIDE_LAYOUT, layout_target)
+            self._layouts.link_slide(slide, slide_part, s_rels)
 
             resolver = self._make_media_resolver(slide, slide_part, s_rels)
             s_xml = slide_to_xml(slide, design=self.primary_design, media_resolver=resolver)
@@ -873,6 +882,7 @@ class PptxWriter:
                 max_slide_num += 1
                 slide_part_map[slide.id] = f"ppt/slides/slide{max_slide_num}.xml"
         self._slide_parts = dict(slide_part_map)
+        self._layouts.write_lossless()
 
         # Check each slide in presentation
         for slide in self.pres.slides:
@@ -906,6 +916,7 @@ class PptxWriter:
                     s_rels.add(r.type, r.target, target_mode=r.target_mode, rel_id=r.id)
             else:
                 s_rels.add(REL_SLIDE_LAYOUT, "../slideLayouts/slideLayout1.xml")
+            self._layouts.link_slide(slide, part_name, s_rels)
 
             slide_part = part_name
 
@@ -1089,6 +1100,7 @@ class PptxWriter:
                     new_nm_rid = pres_rels.add(REL_NOTES_MASTER, nm_rel_target)
 
         self._patch_lossless_designs()
+        self._layouts.patch_masters()
         if self.pres.show.to_dict() != self.pres.props.get("_original_show"):
             pp_part = self.pres.props.get("_pres_props_part") or "ppt/presProps.xml"
             src = self.source_pkg.read_part(pp_part) if self.source_pkg.has_part(pp_part) else None

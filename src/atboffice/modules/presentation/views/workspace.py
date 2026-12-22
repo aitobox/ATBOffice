@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.models.comment import Comment
+from atboffice.modules.presentation.models.custom_layouts import CustomLayout, is_custom_key
 from atboffice.modules.presentation.models.deck_lists import section_starts
 from atboffice.modules.presentation.models.designs import (
     DESIGNS,
@@ -101,7 +102,13 @@ def build_master_slide(
     design: DesignTemplate,
     master_kind: str = "slide",
 ) -> Slide:
-    """Build a synthetic master slide for editing in master view."""
+    """Build a synthetic master slide for editing in master view.
+
+    ``master_kind`` is "slide", "title" or the key of one of the design's custom layouts.
+    """
+    custom = design.custom_layout(master_kind)
+    if custom is not None:
+        return _build_layout_slide(design, custom)
     title_kind = master_kind == "title"
     deco = (
         list(design.title_decorations)
@@ -203,11 +210,62 @@ def build_master_slide(
     return ms
 
 
+def _build_layout_slide(design: DesignTemplate, layout: CustomLayout) -> Slide:
+    """A custom layout as a slide: its placeholders and graphics can be edited."""
+    shapes: list[Shape] = []
+    for frame in layout.frames:
+        sh = make_placeholder(frame, design)
+        sh.id = f"mph-{frame['type']}-{frame['idx']}"
+        shapes.append(sh)
+    shapes += copy.deepcopy(layout.shapes)
+    bg = layout.bg or design.bg
+    ms = Slide(
+        id=f"master_{layout.key}",
+        layout=layout.key,
+        design_id=design.id,
+        shapes=shapes,
+        bg=copy.deepcopy(bg),
+        layout_decos=copy.deepcopy(layout.decorations),
+        layout_hides_master=layout.hides_master,
+    )
+    setattr(ms, "is_master", True)
+    setattr(ms, "master_kind", layout.key)
+    setattr(ms, "master_bg", copy.deepcopy(bg))
+    return ms
+
+
+def _sync_layout_slide(
+    presentation: Presentation, design: DesignTemplate, layout: CustomLayout, master_slide: Slide
+) -> None:
+    """Fold edits of a custom layout back into it; slides on it follow."""
+    frames: list[dict[str, Any]] = []
+    graphics: list[Shape] = []
+    for sh in master_slide.shapes:
+        old = layout.frame(sh.placeholder.type, sh.placeholder.idx) if sh.placeholder else None
+        if old is not None and sh.id == f"mph-{old['type']}-{old['idx']}":
+            box = {"x": round(sh.x, 2), "y": round(sh.y, 2), "w": round(sh.w, 2)}
+            frames.append({**old, **box, "h": round(sh.h, 2)})
+        else:
+            graphic = copy.deepcopy(sh)
+            graphic.placeholder = None  # a pasted copy of a placeholder is plain text here
+            graphics.append(graphic)
+    bg = master_slide.bg
+    if bg is not None and bg != getattr(master_slide, "master_bg", None):
+        layout.bg = copy.deepcopy(bg)
+    layout.shapes = graphics
+    presentation.update_layout(design, layout, frames)
+
+
 def sync_master_slide(presentation: Presentation, master_slide: Slide) -> None:
     """Fold master view edits back into the design template."""
     design_id = master_slide.design_id
     design = presentation.designs.get(design_id) or presentation.get_design_for_slide(None)
     if not design:
+        return
+    if is_custom_key(getattr(master_slide, "master_kind", "slide")):
+        custom = design.custom_layout(getattr(master_slide, "master_kind"))
+        if custom is not None:  # None: the layout was deleted
+            _sync_layout_slide(presentation, design, custom, master_slide)
         return
 
     master_kind = getattr(master_slide, "master_kind", "slide")
@@ -1624,6 +1682,7 @@ class LecternWorkspace(QWidget):
 
     def load_presentation(self, presentation: Presentation) -> None:
         """Load presentation document and update all panes."""
+        shown_design = self._master_design_shown() if self._view_mode == "master" else None
         self.presentation = presentation
         self.current_slide_index = 0
 
@@ -1643,12 +1702,19 @@ class LecternWorkspace(QWidget):
             self.notes_view.load_presentation(presentation)
         if hasattr(self, "master_view"):
             self.master_view.load_presentation(presentation)
+            if self._view_mode == "master":
+                # The canvas is shared: go on showing the master, not the current slide.
+                self.master_view.show_master(shown_design, self.master_kind)
+                self.master_slide = self.master_view.master_slide
         if hasattr(self, "handout_master_view"):
             self.handout_master_view.load_presentation(presentation)
         if hasattr(self, "notes_master_view"):
             self.notes_master_view.load_presentation(presentation)
         if hasattr(self, "degraded_banner"):
             self.degraded_banner.set_warnings(getattr(presentation, "load_warnings", []))
+
+    def _master_design_shown(self) -> str | None:
+        return getattr(getattr(self, "master_view", None), "active_design_id", None)
 
     def refresh_from_model(self, slide_index: int | None = None) -> None:
         """Redraw every pane from the deck after it changed outside the view (issue 707).
@@ -1666,7 +1732,9 @@ class LecternWorkspace(QWidget):
         if not self.presentation.slides:
             return
         clamped = max(0, min(index, len(self.presentation.slides) - 1))
-        if self.current_slide_index != clamped or self.scene.slide != self.current_slide:
+        # In master view the canvas shows the master, whichever slide is current.
+        stale = self._view_mode != "master" and self.scene.slide != self.current_slide
+        if self.current_slide_index != clamped or stale:
             self.current_slide_index = clamped
             self._refresh_active_slide()
             # Sync thumbnail list selection
@@ -2109,7 +2177,8 @@ class LecternWorkspace(QWidget):
     def _refresh_active_slide(self) -> None:
         if self.presentation.slides:
             cur = self.current_slide
-            self.scene.load_slide(cur)
+            if self._view_mode != "master":
+                self.scene.load_slide(cur)
             self.notes_pane.set_plain_text(cur.notes, emit_signal=False)
             if self.canvas_view.is_auto_fit:
                 self.canvas_view.zoom_fit()
@@ -2165,6 +2234,10 @@ class LecternWorkspace(QWidget):
             sync_master_slide(self.presentation, self.master_view.master_slide)
             self.master_view.master_slide = None
             self.master_slide = None
+        if mode == "master" and self._view_mode != "master" and self.presentation.slides:
+            # Open on the current slide's master, as PowerPoint does.
+            design = self.presentation.get_design_for_slide(self.current_slide)
+            self.master_view.active_design_id = design.id
         self._view_mode = mode
 
         if mode == "sorter":

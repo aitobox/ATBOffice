@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
@@ -22,7 +23,8 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.models.designs import build_design
+from atboffice.modules.presentation.models.custom_layouts import is_custom_key
+from atboffice.modules.presentation.models.designs import DesignTemplate, build_design
 from atboffice.modules.presentation.models.layouts import (
     LAYOUTS,
     LayoutInfo,
@@ -158,6 +160,17 @@ class SlideLayoutPane(QWidget):
                 self.layout_cards[layout_item.key] = btn
                 layout.addWidget(btn)
 
+        # The current design's own layouts (Slide Master > Insert Layout)
+        self._custom_state: list[dict[str, Any]] = []
+        self.custom_label = QLabel(safe_tr("自定义版式:"), self)
+        self.custom_label.setFont(ui_font(9, bold=True))
+        self.custom_label.setStyleSheet("color: #000080; margin-top: 4px; font-weight: bold;")
+        self.custom_label.hide()
+        layout.addWidget(self.custom_label)
+        self.custom_box = QVBoxLayout()
+        self.custom_box.setSpacing(8)
+        layout.addLayout(self.custom_box)
+
         layout.addStretch()
         self.scroll.setWidget(container)
         main_layout.addWidget(self.scroll, stretch=1)
@@ -167,7 +180,36 @@ class SlideLayoutPane(QWidget):
         self.chk_show_on_new.setChecked(True)
         main_layout.addWidget(self.chk_show_on_new)
 
-    def _create_layout_icon(self, key: str) -> QIcon:
+    def refresh_custom_layouts(self, design: DesignTemplate | None) -> None:
+        """List the layouts of ``design``, the current slide's, below the built-in ones."""
+        layouts = list(design.layouts) if design is not None else []
+        state = [c.to_dict() for c in layouts]
+        if state == self._custom_state:
+            return
+        self._custom_state = state
+        for key in [k for k in self.layout_cards if is_custom_key(k)]:
+            btn = self.layout_cards.pop(key)
+            self.custom_box.removeWidget(btn)
+            btn.hide()
+            btn.deleteLater()
+        pres = self.presentation
+        sx, sy = (64.0 / pres.w, 48.0 / pres.h) if pres is not None else (64 / 960, 48 / 540)
+        for custom in layouts:
+            info = LayoutInfo(key=custom.key, name=custom.name, group="Custom Layouts", ox="")
+            btn = LayoutCardButton(info, self)
+            btn.setText(custom.name.replace("&", "&&"))  # a person's name for it: not translated
+            small = copy.deepcopy(custom)
+            small.scale(sx, sy)
+            btn.setIcon(self._create_layout_icon(custom.key, small.frames))
+            btn.apply_layout_requested.connect(self.apply_layout)
+            btn.reapply_master_requested.connect(self.reapply_master_requested.emit)
+            btn.insert_slide_requested.connect(self.insert_slide_requested.emit)
+            btn.setChecked(custom.key == self._current_layout_key)
+            self.layout_cards[custom.key] = btn
+            self.custom_box.addWidget(btn)
+        self.custom_label.setVisible(bool(layouts))
+
+    def _create_layout_icon(self, key: str, frames: list[dict[str, Any]] | None = None) -> QIcon:
         """Create SVG/vector thumbnail icon representing the layout geometry."""
         pix = QPixmap(64, 48)
         pix.fill(QColor("#FFFFFF"))
@@ -177,7 +219,8 @@ class SlideLayoutPane(QWidget):
             painter.setPen(QPen(QColor("#B0B0B0"), 1.0))
             painter.drawRect(0, 0, 63, 47)
 
-            frames = layout_frames(key, self._cached_design)
+            if frames is None:
+                frames = layout_frames(key, self._cached_design)
             for f in frames:
                 fx = float(f.get("x", 0))
                 fy = float(f.get("y", 0))
@@ -222,5 +265,8 @@ class SlideLayoutPane(QWidget):
         self.chk_show_on_new.setText(safe_tr("插入新幻灯片时显示(&S)"))
         for grp_key, lbl in self.group_labels.items():
             lbl.setText(self.group_names.get(grp_key, grp_key))
+        self.custom_label.setText(safe_tr("自定义版式:"))
         for key, btn in self.layout_cards.items():
+            if is_custom_key(key):
+                continue
             btn.setText(safe_tr(btn.layout_info.name))

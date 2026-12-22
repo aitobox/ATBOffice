@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.shape import Fill, Line, Shape
 from atboffice.modules.presentation.models.text import (
     get_default_body_styles,
@@ -361,6 +362,12 @@ class DesignTemplate:
     clr_map: dict[str, str] = field(default_factory=dict)
     # Shadow of the theme's subtle, moderate and intense effect style (Shadow dicts).
     effects: list[dict[str, Any] | None] = field(default_factory=lambda: [None, None, None])
+    # Layouts a person added to this master (Slide Master > Insert Layout, #812).
+    layouts: list[CustomLayout] = field(default_factory=list)
+
+    def custom_layout(self, key: str | None) -> CustomLayout | None:
+        """This design's own layout ``key``, or None (also for a built-in layout)."""
+        return next((c for c in self.layouts if c.key == key), None)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -395,6 +402,8 @@ class DesignTemplate:
             d["footerStyle"] = dict(self.footer_style)
         if self.title_bg:
             d["titleBg"] = self.title_bg.to_dict()
+        if self.layouts:
+            d["layouts"] = [c.to_dict() for c in self.layouts]
         return d
 
     @classmethod
@@ -424,6 +433,7 @@ class DesignTemplate:
             sub_title_algn=str(data.get("subTitleAlgn", "ctr")),
             clr_map=dict(data.get("clrMap", {})),
             effects=copy.deepcopy(data.get("effects") or [None, None, None]),
+            layouts=[CustomLayout.from_dict(c) for c in data.get("layouts", [])],
         )
 
 

@@ -37,6 +37,7 @@ from atboffice.ui.shell.lectern_format_tools import (
     build_corrections_menu,
     build_picture_layout_menu,
     build_picture_styles_menu,
+    build_placeholder_menu,
     build_shape_styles_menu,
     build_text_effects_menu,
     build_text_fill_menu,
@@ -161,6 +162,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "view_grayscale": "grayscale",
         "view_black_and_white": "grayscale",
         "insertSlideMaster": "master",
+        "insertLayout": "layout",
+        "insertPlaceholder": "textBox",
         "preserveMaster": "protect",
         "renameMaster": "editText",
         "diagram_layout_menu": "layout",
@@ -866,10 +869,22 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(
                                     cmd="insertTitleMaster", size="large", label="插入标题母版"
                                 ),
+                                RibbonItemSpec(cmd="insertLayout", size="large", label="插入版式"),
                                 "deleteTitleMaster",
                                 "insertSlideMaster",
                                 "preserveMaster",
                                 "renameMaster",
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="母版版式",
+                            items=(
+                                _drop(
+                                    "insertPlaceholder",
+                                    "插入占位符",
+                                    build_placeholder_menu,
+                                    size="large",
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
