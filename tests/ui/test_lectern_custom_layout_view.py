@@ -15,6 +15,7 @@ from atboffice.modules.presentation.io.pptx_writer import write_pptx
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.ui.shell import lectern_format_tools as tools
 from atboffice.ui.shell.lectern_window import LecternWindow
+from atboffice.ui.shell.start_center import StartCenterWindow
 from atboffice.vfs.opc import SourcePackage
 
 
@@ -29,8 +30,11 @@ def win(qapp: QApplication):
     yield window
     window.set_modified(False)
     window.close()
-    qapp.processEvents()
     WindowManager.reset_instance()
+    # Closed windows that stay around make every later style change slower.
+    for widget in qapp.topLevelWidgets():
+        if isinstance(widget, (LecternWindow, StartCenterWindow)):
+            widget.deleteLater()
 
 
 def layouts(win: LecternWindow) -> list:
