@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
+### Fixed
+- **Quire (documents)**: Word craft-diff rendering and layout parity fixes (Epic #751, fixes #752–#765 / #774; `0277f0d`).
+- **Ledger (spreadsheets)**: Excel craft-diff rendering and feature parity fixes (Epic #736, fixes #737–#750 / #767; `4b8702c`) and follow-up craft-diff leftovers (#768–#772 / #775; `df6982b`).
+- **Lectern (presentations)**: PowerPoint craft-diff rendering and feature parity fixes (Epic #721, fixes #722–#735 / #766; `158a454`), plus heavy, double, and compound underlines while editing text (#773; `27ba824`).
+- **Cross-platform CI**: Fixed tests failing on macOS and Windows in release CI (#720; `ae32aee`).
+
+### Maintenance
+- Updated `.gitignore` (`9ddfe46`).
+
 ## [1.2.0] - 2026-12-20
 
 ### Added
@@ -297,7 +308,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/aitobox/ATBOffice/compare/v0.9.0...v1.0.0
