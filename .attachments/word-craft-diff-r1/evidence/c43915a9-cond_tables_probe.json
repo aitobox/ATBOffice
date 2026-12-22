@@ -1,0 +1,619 @@
+{
+  "source_summary": "screenshots\\word_craft_diff\\paired_actions\\paired_actions_summary.json",
+  "scenarios": {
+    "wd-focus-01-frame-table": {
+      "fixture": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__012c007db2fb__frame_size_export.docx",
+      "status": "PASS",
+      "orig": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__012c007db2fb__frame_size_export.docx",
+        "size": 13929,
+        "tblStylePr_total": 0,
+        "tblStylePr_by_type": {},
+        "tblStylePr_regex_total": 0,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 0,
+        "tblStyle_vals": [],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "atb": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-01-frame-table_atb.docx",
+        "size": 11540,
+        "tblStylePr_total": 0,
+        "tblStylePr_by_type": {},
+        "tblStylePr_regex_total": 0,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 0,
+        "tblStyle_vals": [],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "office": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-01-frame-table_office.docx",
+        "size": 16430,
+        "tblStylePr_total": 0,
+        "tblStylePr_by_type": {},
+        "tblStylePr_regex_total": 0,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 0,
+        "tblStyle_vals": [],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "drops_orig_to_atb": [],
+      "parity_diffs_office_vs_atb": [],
+      "pixel_compare": {
+        "ok": true,
+        "error": "",
+        "evidence_id": "ev_64f6d4bc984fe2b0f0b58704129bd493a54a74f603dd0e88d6c0a18acbfdb46d",
+        "comparable": true,
+        "identical": false,
+        "perceptual_similarity": 0.9364240187264753,
+        "layout_similarity": 0.9724162011173184,
+        "difference_fraction": 0.01170252022608193,
+        "differing_pixels": 59684,
+        "max_channel_delta": 255,
+        "changed_bounding_box": {
+          "height": 1771,
+          "width": 2058,
+          "x": 8,
+          "y": 16
+        },
+        "summary": "Over the shared 2854×1787 area the layout is 97% alike and the detail 94% (59684 pixel(s) differ exactly)."
+      },
+      "bidirectional_reopen": {
+        "atb_in_office": {
+          "status": "clean_open",
+          "dialogs": [],
+          "png": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\shots\\wd-focus-01-frame-table_atb_atb_in_office.png"
+        },
+        "office_in_atb": {
+          "ok": true,
+          "unit_count": 3,
+          "error": ""
+        }
+      }
+    },
+    "wd-focus-02-cond-table-style": {
+      "fixture": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\openxml-sdk__0d69f135d93c__Table with style.docx",
+      "status": "PASS",
+      "orig": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\openxml-sdk__0d69f135d93c__Table with style.docx",
+        "size": 10850,
+        "tblStylePr_total": 8,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1
+        },
+        "tblStylePr_regex_total": 8,
+        "cnfStyle_count": 6,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "MediumShading2-Accent4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 2,
+        "tc_count": 4
+      },
+      "atb": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-02-cond-table-style_atb.docx",
+        "size": 8014,
+        "tblStylePr_total": 8,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1
+        },
+        "tblStylePr_regex_total": 8,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "MediumShading2-Accent4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 2,
+        "tc_count": 4
+      },
+      "office": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-02-cond-table-style_office.docx",
+        "size": 13589,
+        "tblStylePr_total": 8,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1
+        },
+        "tblStylePr_regex_total": 8,
+        "cnfStyle_count": 6,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "2-4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 2,
+        "tc_count": 4
+      },
+      "drops_orig_to_atb": [
+        "cnfStyle_count: orig=6 -> atb=0",
+        "tblLook_entries_changed: orig=[{'val': '04A0'}] vs atb=[{'val': '04A0', 'firstRow': '1', 'lastRow': '0', 'firstColumn': '1', 'lastColumn': '0', 'noHBand': '0', 'noVBand': '1'}]"
+      ],
+      "parity_diffs_office_vs_atb": [
+        "cnfStyle_count: office=6 vs atb=0"
+      ],
+      "pixel_compare": {
+        "ok": true,
+        "error": "",
+        "evidence_id": "ev_069833baf885b05dabc06cde071fa2f6696d991a2100cbf7083d9992226a75d7",
+        "comparable": true,
+        "identical": false,
+        "perceptual_similarity": 0.9893460466534836,
+        "layout_similarity": 0.9939146049481244,
+        "difference_fraction": 0.005016962419153515,
+        "differing_pixels": 25587,
+        "max_channel_delta": 255,
+        "changed_bounding_box": {
+          "height": 1771,
+          "width": 1840,
+          "x": 8,
+          "y": 16
+        },
+        "summary": "Over the shared 2854×1787 area the layout is 99% alike and the detail 99% (25587 pixel(s) differ exactly)."
+      },
+      "bidirectional_reopen": {
+        "atb_in_office": {
+          "status": "clean_open",
+          "dialogs": [],
+          "png": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\shots\\wd-focus-02-cond-table-style_atb_atb_in_office.png"
+        },
+        "office_in_atb": {
+          "ok": true,
+          "unit_count": 3,
+          "error": ""
+        }
+      }
+    },
+    "wd-focus-03-cond-firstrow-header": {
+      "fixture": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__c7cbaa858b0a__tdf167843_tblLook_firstRow_tblHeader.docx",
+      "status": "PASS",
+      "orig": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__c7cbaa858b0a__tdf167843_tblLook_firstRow_tblHeader.docx",
+        "size": 14734,
+        "tblStylePr_total": 6,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1
+        },
+        "tblStylePr_regex_total": 6,
+        "cnfStyle_count": 61,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "0"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "TableGrid"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 8,
+        "tc_count": 56
+      },
+      "atb": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-03-cond-firstrow-header_atb.docx",
+        "size": 11563,
+        "tblStylePr_total": 6,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1
+        },
+        "tblStylePr_regex_total": 6,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "0480",
+            "firstRow": "0",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "TableGrid"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 8,
+        "tc_count": 56
+      },
+      "office": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-03-cond-firstrow-header_office.docx",
+        "size": 18511,
+        "tblStylePr_total": 6,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1
+        },
+        "tblStylePr_regex_total": 6,
+        "cnfStyle_count": 57,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "07C0",
+            "firstRow": "0",
+            "lastRow": "1",
+            "firstColumn": "1",
+            "lastColumn": "1",
+            "noHBand": "1",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "aa"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 6,
+        "tbl_count": 1,
+        "tr_count": 8,
+        "tc_count": 56
+      },
+      "drops_orig_to_atb": [
+        "cnfStyle_count: orig=61 -> atb=0",
+        "tblLook_entries_changed: orig=[{'val': '04A0', 'firstRow': '0'}] vs atb=[{'val': '0480', 'firstRow': '0', 'lastRow': '0', 'firstColumn': '1', 'lastColumn': '0', 'noHBand': '0', 'noVBand': '1'}]"
+      ],
+      "parity_diffs_office_vs_atb": [
+        "cnfStyle_count: office=57 vs atb=0",
+        "tblLook_entries_diff: office=[{'val': '07C0', 'firstRow': '0', 'lastRow': '1', 'firstColumn': '1', 'lastColumn': '1', 'noHBand': '1', 'noVBand': '1'}] vs atb=[{'val': '0480', 'firstRow': '0', 'lastRow': '0', 'firstColumn': '1', 'lastColumn': '0', 'noHBand': '0', 'noVBand': '1'}]"
+      ],
+      "pixel_compare": {
+        "ok": true,
+        "error": "",
+        "evidence_id": "ev_fa891a23d3259c62e32e4dbbce0c3572b3672a70030f469f809bd0e74364ab1c",
+        "comparable": true,
+        "identical": false,
+        "perceptual_similarity": 0.8625986822779375,
+        "layout_similarity": 0.8538008778930567,
+        "difference_fraction": 0.15385194559006513,
+        "differing_pixels": 784660,
+        "max_channel_delta": 255,
+        "changed_bounding_box": {
+          "height": 1771,
+          "width": 2229,
+          "x": 8,
+          "y": 16
+        },
+        "summary": "Over the shared 2854×1787 area the layout is 85% alike and the detail 86% (784660 pixel(s) differ exactly)."
+      },
+      "bidirectional_reopen": {
+        "atb_in_office": {
+          "status": "clean_open",
+          "dialogs": [],
+          "png": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\shots\\wd-focus-03-cond-firstrow-header_atb_atb_in_office.png"
+        },
+        "office_in_atb": {
+          "ok": true,
+          "unit_count": 3,
+          "error": ""
+        }
+      }
+    },
+    "wd-focus-04-cond-cell-backcolor": {
+      "fixture": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__48ab31582895__table-style-cell-back-color.docx",
+      "status": "PASS",
+      "orig": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__48ab31582895__table-style-cell-back-color.docx",
+        "size": 13646,
+        "tblStylePr_total": 11,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "band2Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1,
+          "seCell": 1,
+          "swCell": 1
+        },
+        "tblStylePr_regex_total": 11,
+        "cnfStyle_count": 2,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "ListTable5DarkAccent4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "atb": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-04-cond-cell-backcolor_atb.docx",
+        "size": 10773,
+        "tblStylePr_total": 11,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "band2Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1,
+          "seCell": 1,
+          "swCell": 1
+        },
+        "tblStylePr_regex_total": 11,
+        "cnfStyle_count": 0,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "ListTable5DarkAccent4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "office": {
+        "exists": true,
+        "path": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\saves\\wd-focus-04-cond-cell-backcolor_office.docx",
+        "size": 14134,
+        "tblStylePr_total": 11,
+        "tblStylePr_by_type": {
+          "band1Horz": 1,
+          "band1Vert": 1,
+          "band2Vert": 1,
+          "firstCol": 1,
+          "firstRow": 1,
+          "lastCol": 1,
+          "lastRow": 1,
+          "neCell": 1,
+          "nwCell": 1,
+          "seCell": 1,
+          "swCell": 1
+        },
+        "tblStylePr_regex_total": 11,
+        "cnfStyle_count": 2,
+        "tblLook_count": 1,
+        "tblLook_entries": [
+          {
+            "val": "04A0",
+            "firstRow": "1",
+            "lastRow": "0",
+            "firstColumn": "1",
+            "lastColumn": "0",
+            "noHBand": "0",
+            "noVBand": "1"
+          }
+        ],
+        "tblStyle_count": 1,
+        "tblStyle_vals": [
+          "ListTable5DarkAccent4"
+        ],
+        "tblHeader_count": 0,
+        "tc_shd_count": 0,
+        "tc_shd_fills": {},
+        "style_tblStylePr_shd_count": 0,
+        "tbl_count": 1,
+        "tr_count": 1,
+        "tc_count": 1
+      },
+      "drops_orig_to_atb": [
+        "cnfStyle_count: orig=2 -> atb=0"
+      ],
+      "parity_diffs_office_vs_atb": [
+        "cnfStyle_count: office=2 vs atb=0"
+      ],
+      "pixel_compare": {
+        "ok": true,
+        "error": "",
+        "evidence_id": "ev_82d40c6048cbafeef5d2e1d62d2d3952f99a20f2d94090d49679bb81334864d6",
+        "comparable": true,
+        "identical": false,
+        "perceptual_similarity": 0.9827242506385564,
+        "layout_similarity": 0.9915702314445332,
+        "difference_fraction": 0.006881436395928078,
+        "differing_pixels": 35096,
+        "max_channel_delta": 255,
+        "changed_bounding_box": {
+          "height": 1771,
+          "width": 1799,
+          "x": 8,
+          "y": 16
+        },
+        "summary": "Over the shared 2854×1787 area the layout is 99% alike and the detail 98% (35096 pixel(s) differ exactly)."
+      },
+      "bidirectional_reopen": {
+        "atb_in_office": {
+          "status": "clean_open",
+          "dialogs": [],
+          "png": "D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\paired_actions\\shots\\wd-focus-04-cond-cell-backcolor_atb_atb_in_office.png"
+        },
+        "office_in_atb": {
+          "ok": true,
+          "unit_count": 3,
+          "error": ""
+        }
+      }
+    }
+  }
+}
