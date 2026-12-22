@@ -486,6 +486,9 @@ class SheetViewState:
     pane_top_left_cell: str | None = None
     row_breaks: list[int] = field(default_factory=list)
     col_breaks: list[int] = field(default_factory=list)
+    # Size in points of the workbook window Excel saved (<workbookView windowWidth
+    # windowHeight>, in twips), or None when the file gives none.
+    excel_window_pt: tuple[float, float] | None = None
 
     def active_cell_rc(self) -> tuple[int, int] | None:
         """Return the 0-based ``(row, col)`` of ``active_cell``, or None if unset/invalid."""

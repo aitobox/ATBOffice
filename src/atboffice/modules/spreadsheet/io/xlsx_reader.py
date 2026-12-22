@@ -2891,10 +2891,15 @@ def read_xlsx(
 
         # Determine active tab
         active_tab_idx = 0
+        window_pt: tuple[float, float] | None = None
         bv_el = _find_child(wb_root, "bookViews")
         if bv_el is not None:
             wv_el = _find_child(bv_el, "workbookView")
             if wv_el is not None:
+                win_w = _parse_int_attr(wv_el, "windowWidth")
+                win_h = _parse_int_attr(wv_el, "windowHeight")
+                if win_w is not None and win_h is not None:
+                    window_pt = (win_w / 20.0, win_h / 20.0)
                 at_str = _attr(wv_el, "activeTab")
                 if at_str:
                     try:
@@ -2942,6 +2947,7 @@ def read_xlsx(
                 solver_params = solver_params_from_defined_names(parsed_defined_names, idx, s_name)
                 if solver_params is not None:
                     save_solver_model(sheet_model, solver_params)
+            sheet_model.view_state.excel_window_pt = window_pt
             sheet_model.dirty = False
         fill_table_slicer_items(list(wb))
 
