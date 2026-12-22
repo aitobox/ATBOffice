@@ -9729,5 +9729,13 @@
   "缩放比例:": "Scale:",
   "调整为合适大小": "Scale to Fit",
   "选择和可见性": "Selection and Visibility",
-  "选择窗格...": "Selection Pane..."
+  "选择窗格...": "Selection Pane...",
+  "“{name}”以只读方式打开，不能覆盖保存。\n请使用“另存为”以新名称保存副本。": "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.",
+  "“{name}”受密码保护，只有输入密码才能修改。": "\"{name}\" is protected; a password is needed to modify it.",
+  "“{name}”由“{user}”保留。": "\"{name}\" is reserved by {user}.",
+  "只读(&R)": "&Read Only",
+  "只读文件": "Read-Only File",
+  "已以只读方式打开工作簿。": "The workbook was opened read-only.",
+  "您提供的密码不正确。请确认未按下 Caps Lock 键，并使用正确的大小写。": "The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.",
+  "请输入密码以获取写权限，或以只读方式打开。": "Enter password for write access, or open read only."
 }

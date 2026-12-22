@@ -8181,5 +8181,12 @@
   "Selection and Visibility": "Выделение и видимость",
   "Selection Pane...": "Область выделения...",
   "Flip Vertical": "Отразить сверху вниз",
-  "Flip Horizontal": "Отразить слева направо"
+  "Flip Horizontal": "Отразить слева направо",
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": "«{name}» открыт только для чтения и не может быть перезаписан.\nИспользуйте «Сохранить как», чтобы сохранить копию под новым именем.",
+  "\"{name}\" is protected; a password is needed to modify it.": "«{name}» защищён; для изменения требуется пароль.",
+  "\"{name}\" is reserved by {user}.": "«{name}» зарезервирован пользователем {user}.",
+  "&Read Only": "Только &чтение",
+  "Read-Only File": "Файл только для чтения",
+  "The workbook was opened read-only.": "Книга открыта только для чтения.",
+  "Enter password for write access, or open read only.": "Введите пароль для доступа на запись или откройте только для чтения."
 }

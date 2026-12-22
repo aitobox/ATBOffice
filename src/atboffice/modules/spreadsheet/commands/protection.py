@@ -390,6 +390,45 @@ def set_workbook_protection(
     )
 
 
+@dataclass
+class WriteAccessParams:
+    """Give the workbook's password to modify.
+
+    Attributes:
+        password: The password to modify the workbook was saved with.
+    """
+
+    password: str = ""
+
+
+def write_access(session: DocumentSession, params: WriteAccessParams) -> dict[str, Any]:
+    """Body of ``ledger.protect.write_access``: leave read-only with the right password (#782).
+
+    The workbook's ``<fileSharing>`` stays as it was, so a save keeps asking
+    for the password next time, as in Excel.
+    """
+    from atboffice.modules.spreadsheet.models.file_sharing import (
+        has_write_password,
+        reserved_by,
+        verify_write_password,
+    )
+
+    led = ledger(session)
+    workbook = led.workbook
+    if not has_write_password(workbook):
+        return {"read_only": bool(session.read_only), "write_reserved": False}
+    if not verify_write_password(workbook, params.password):
+        raise ProtectedError(
+            safe_tr("密码不正确。"),
+            detail={"reason": "password", "reserved_by": reserved_by(workbook)},
+        )
+    session.read_only = False
+    window = session.window
+    if window is not None and hasattr(window, "set_write_reserved_read_only"):
+        window.set_write_reserved_read_only(False)
+    return {"read_only": False, "write_reserved": True}
+
+
 def commands() -> list[CommandSpec]:
     """The ``ledger.protect.*`` commands."""
     return [
@@ -424,5 +463,15 @@ def commands() -> list[CommandSpec]:
             params_model=UnprotectWorkbookParams,
             kind=SPREADSHEET,
             summary="撤消工作簿保护（需要密码时提供密码）",
+        ),
+        CommandSpec(
+            name="ledger.protect.write_access",
+            label="输入修改权限密码",
+            run=write_access,
+            params_model=WriteAccessParams,
+            kind=SPREADSHEET,
+            summary="提供修改权限密码，使以只读方式打开的工作簿可以保存",
+            # The workbook itself does not change, so this is not an edit to undo or save.
+            read_only=True,
         ),
     ]

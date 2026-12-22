@@ -300,7 +300,8 @@ def open_headless_session(
         path=target,
         history=UndoService(),
     )
-    session.read_only = read_only
+    # A session may open read-only by itself (a workbook's password to modify).
+    session.read_only = read_only or session.read_only
     session.package_password = decrypted.password
     return session
 

@@ -8181,5 +8181,12 @@
   "Selection and Visibility": "Auswahl und Sichtbarkeit",
   "Selection Pane...": "Auswahlbereich...",
   "Flip Vertical": "Vertikal kippen",
-  "Flip Horizontal": "Horizontal kippen"
+  "Flip Horizontal": "Horizontal kippen",
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": "„{name}“ wurde schreibgeschützt geöffnet und kann nicht überschrieben werden.\nSpeichern Sie mit „Speichern unter“ eine Kopie unter einem neuen Namen.",
+  "\"{name}\" is protected; a password is needed to modify it.": "„{name}“ ist geschützt; zum Ändern ist ein Kennwort erforderlich.",
+  "\"{name}\" is reserved by {user}.": "„{name}“ ist reserviert von {user}.",
+  "&Read Only": "&Schreibgeschützt",
+  "Read-Only File": "Schreibgeschützte Datei",
+  "The workbook was opened read-only.": "Die Arbeitsmappe wurde schreibgeschützt geöffnet.",
+  "Enter password for write access, or open read only.": "Geben Sie das Kennwort für den Schreibzugriff ein, oder öffnen Sie die Datei schreibgeschützt."
 }

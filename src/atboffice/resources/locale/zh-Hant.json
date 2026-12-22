@@ -8238,5 +8238,12 @@
   "Selection and Visibility": "選取和可見度",
   "Selection Pane...": "選取窗格...",
   "Flip Vertical": "垂直翻轉",
-  "Flip Horizontal": "水平翻轉"
+  "Flip Horizontal": "水平翻轉",
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": "「{name}」以唯讀方式開啟，無法覆寫儲存。\n請使用「另存新檔」以新名稱儲存副本。",
+  "\"{name}\" is protected; a password is needed to modify it.": "「{name}」受密碼保護，必須輸入密碼才能修改。",
+  "\"{name}\" is reserved by {user}.": "「{name}」由「{user}」保留。",
+  "&Read Only": "唯讀(&R)",
+  "Read-Only File": "唯讀檔案",
+  "The workbook was opened read-only.": "已以唯讀方式開啟活頁簿。",
+  "Enter password for write access, or open read only.": "請輸入密碼以取得寫入權限，或以唯讀方式開啟。"
 }

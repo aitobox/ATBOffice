@@ -45540,5 +45540,40 @@
     "where": [
       "src/atboffice/ui/shell/ledger_ribbon_tools.py"
     ]
+  },
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
+    ]
+  },
+  "\"{name}\" is protected; a password is needed to modify it.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
+    ]
+  },
+  "\"{name}\" is reserved by {user}.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
+    ]
+  },
+  "&Read Only": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
+    ]
+  },
+  "Read-Only File": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
+    ]
+  },
+  "The workbook was opened read-only.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_window.py"
+    ]
+  },
+  "Enter password for write access, or open read only.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
+    ]
   }
 }

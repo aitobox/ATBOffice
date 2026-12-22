@@ -8181,5 +8181,12 @@
   "Selection and Visibility": "オブジェクトの選択と表示",
   "Selection Pane...": "オブジェクトの選択と表示...",
   "Flip Vertical": "上下反転",
-  "Flip Horizontal": "左右反転"
+  "Flip Horizontal": "左右反転",
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": "\"{name}\" は読み取り専用で開かれているため、上書き保存できません。\n[名前を付けて保存] で別の名前のコピーを保存してください。",
+  "\"{name}\" is protected; a password is needed to modify it.": "\"{name}\" は保護されています。変更するにはパスワードが必要です。",
+  "\"{name}\" is reserved by {user}.": "\"{name}\" は {user} によって予約されています。",
+  "&Read Only": "読み取り専用(&R)",
+  "Read-Only File": "読み取り専用ファイル",
+  "The workbook was opened read-only.": "ブックを読み取り専用で開きました。",
+  "Enter password for write access, or open read only.": "書き込み権限のパスワードを入力するか、読み取り専用で開いてください。"
 }

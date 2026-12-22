@@ -8181,5 +8181,12 @@
   "Selection and Visibility": "Sélection et visibilité",
   "Selection Pane...": "Volet Sélection...",
   "Flip Vertical": "Retourner verticalement",
-  "Flip Horizontal": "Retourner horizontalement"
+  "Flip Horizontal": "Retourner horizontalement",
+  "\"{name}\" was opened read-only and cannot be overwritten.\nUse Save As to save a copy under a new name.": "« {name} » a été ouvert en lecture seule et ne peut pas être écrasé.\nUtilisez Enregistrer sous pour enregistrer une copie sous un nouveau nom.",
+  "\"{name}\" is protected; a password is needed to modify it.": "« {name} » est protégé ; un mot de passe est requis pour le modifier.",
+  "\"{name}\" is reserved by {user}.": "« {name} » est réservé par {user}.",
+  "&Read Only": "&Lecture seule",
+  "Read-Only File": "Fichier en lecture seule",
+  "The workbook was opened read-only.": "Le classeur a été ouvert en lecture seule.",
+  "Enter password for write access, or open read only.": "Entrez le mot de passe pour l'accès en écriture, ou ouvrez en lecture seule."
 }
