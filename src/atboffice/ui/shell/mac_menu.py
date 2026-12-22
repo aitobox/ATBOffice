@@ -33,7 +33,7 @@ _APP_SPECIFIC_ACTIONS: dict[str, frozenset[str]] = {
     "stylesPane": frozenset({"quire"}),
     "view_page_break": frozenset({"ledger"}),
     "pageSetup": frozenset({"quire", "ledger", "lectern"}),
-    "windowSplit": frozenset({"ledger"}),
+    "windowSplit": frozenset({"ledger", "quire"}),
     "windowSplitVertical": frozenset({"ledger"}),
     "freezePanes": frozenset({"ledger"}),
     "freezeTopRow": frozenset({"ledger"}),

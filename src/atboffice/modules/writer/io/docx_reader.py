@@ -93,6 +93,7 @@ from atboffice.modules.writer.models.properties import (
     TabStop,
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
+from atboffice.modules.writer.models.table_look import parse_look
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
 
@@ -702,36 +703,6 @@ _CELL_BORDER_SIDES = (
     "tr2bl",
 )
 _PARA_BORDER_SIDES = ("top", "left", "bottom", "right", "between", "bar")
-
-
-def _parse_tbl_look(elem: ET.Element) -> dict[str, bool]:
-    """Parse ``w:tblLook`` hex bitmask and OOXML 2007+ boolean attributes."""
-    attrs = _local_attrs(elem)
-    look: dict[str, bool] = {}
-    val = attrs.get("val", "")
-    if val:
-        try:
-            bits = int(val, 16)
-            look["firstRow"] = bool(bits & 0x0020)
-            look["lastRow"] = bool(bits & 0x0040)
-            look["firstCol"] = bool(bits & 0x0080)
-            look["lastCol"] = bool(bits & 0x0100)
-            look["noHBand"] = bool(bits & 0x0200)
-            look["noVBand"] = bool(bits & 0x0400)
-        except ValueError:
-            logger.debug("Ignoring malformed table look bits", exc_info=True)
-    for xml_key, model_key in (
-        ("firstRow", "firstRow"),
-        ("lastRow", "lastRow"),
-        ("firstColumn", "firstCol"),
-        ("lastColumn", "lastCol"),
-        ("noHBand", "noHBand"),
-        ("noVBand", "noVBand"),
-    ):
-        if xml_key in attrs:
-            v = str(attrs[xml_key]).lower()
-            look[model_key] = v not in ("0", "false", "off")
-    return look
 
 
 def _parse_style_tbl_pr(elem: ET.Element, theme: dict[str, str]) -> dict[str, Any]:
@@ -2411,6 +2382,7 @@ class DocxReader:
         keep_lines = False
         page_break_before = False
         frame_pr: dict[str, str] | None = None
+        cnf: dict[str, str] | None = None
         widow_control = True
         outline_level: int | None = None
         num: NumberingRef | None = None
@@ -2609,6 +2581,8 @@ class DocxReader:
                         local_k = _split_tag_str(k)[1]
                     fp[local_k] = v
                 frame_pr = fp
+            elif tag == "cnfStyle":
+                cnf = dict(_local_attrs(child))
 
         if bidi and raw_jc in ("start", "end"):
             jc = "right" if raw_jc == "start" else "left"
@@ -2633,6 +2607,7 @@ class DocxReader:
             borders=p_borders,
             shd=p_shd,
             jc_explicit=jc_explicit,
+            cnf=cnf,
         )
         return p_pr, r_pr_elem, sect_elem
 
@@ -2982,7 +2957,8 @@ class DocxReader:
             if tbl_shd_elem is not None:
                 tbl_pr.shd = _parse_shd(tbl_shd_elem, self.theme_colors)
             if tbl_look_elem is not None:
-                tbl_pr.look = _parse_tbl_look(tbl_look_elem)
+                tbl_pr.look_src = dict(_local_attrs(tbl_look_elem))
+                tbl_pr.look = parse_look(tbl_pr.look_src)
             if row_band_elem is not None:
                 try:
                     tbl_pr.row_band = max(
@@ -3064,6 +3040,8 @@ class DocxReader:
                         h_elem = child
                     elif local == "tblHeader":
                         tr_pr.tbl_header = _bool_val(child, True)
+                    elif local == "cnfStyle":
+                        tr_pr.cnf = dict(_local_attrs(child))
                     elif local == "cantSplit":
                         tr_pr.cant_split = _bool_val(child, True)
                     elif local == "gridBefore":
@@ -3147,6 +3125,8 @@ class DocxReader:
                             vm_elem = child
                         elif local == "tcMar" and tc_mar_elem is None:
                             tc_mar_elem = child
+                        elif local == "cnfStyle":
+                            tc_pr.cnf = dict(_local_attrs(child))
 
                     if w_elem is not None:
                         w_attrs = _local_attrs(w_elem)

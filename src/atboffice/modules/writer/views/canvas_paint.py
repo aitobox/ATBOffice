@@ -1024,6 +1024,8 @@ class CanvasPaintMixin:
             tl = self._text_layout(text, font)
             opt = QTextOption(Qt.AlignmentFlag.AlignRight)
             opt.setTextDirection(Qt.LayoutDirection.RightToLeft)
+            # Layout broke the line already; wrapping here would drop its last word (#795).
+            opt.setWrapMode(QTextOption.WrapMode.NoWrap)
             tl.setTextOption(opt)
             tl.beginLayout()
             tline = tl.createLine()

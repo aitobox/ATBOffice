@@ -1279,6 +1279,8 @@ class CanvasInputMixin:
 
     def focusInEvent(self, event: QFocusEvent) -> None:
         super().focusInEvent(event)
+        if self.link is not None:
+            self.link.active = self
         self.controller.caret_visible = True
         if hasattr(self.controller, "_blink_timer") and not self.controller._blink_timer.isActive():
             self.controller._blink_timer.start()

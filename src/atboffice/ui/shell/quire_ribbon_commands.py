@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QDialog, QMenu
 from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell.quire_window_ops import new_window
 from atboffice.ui.shell.window_arrange import SideBySide, arrange_all
 
 if TYPE_CHECKING:
@@ -37,6 +38,16 @@ LINE_NUMBER_CHOICES: tuple[tuple[str, str, str | None], ...] = (
     ("lineNumbersContinuous", "连续", "continuous"),
     ("lineNumbersRestartPage", "每页重编行号", "newPage"),
     ("lineNumbersRestartSection", "每节重编行号", "newSection"),
+)
+
+#: Table Tools > Design > Table Style Options: action id, label, command parameter.
+TABLE_OPTIONS: tuple[tuple[str, str, str], ...] = (
+    ("tableHeaderRow", "标题行", "header_row"),
+    ("tableTotalRow", "汇总行", "total_row"),
+    ("tableBandedRows", "镶边行", "banded_rows"),
+    ("tableFirstColumn", "第一列", "first_column"),
+    ("tableLastColumn", "最后一列", "last_column"),
+    ("tableBandedColumns", "镶边列", "banded_columns"),
 )
 
 #: File > Save & Send entries: action id, label.
@@ -196,6 +207,66 @@ def save_and_send_menu(window: QuireWindow) -> QMenu:
     return menu
 
 
+def _register_split(window: QuireWindow) -> None:
+    """View > Window > Split (Alt+Ctrl+S), checked while the window is split (#790)."""
+    view = window.writer_view
+    _register(
+        window,
+        "windowSplit",
+        "拆分(&S)",
+        lambda: view.set_split(view.split_canvas is None),
+        tip="将窗口拆分为可分别滚动的两个窗格",
+        icon=get_office_icon("split"),
+    )
+    action = window.action_registry.get_action("windowSplit")
+    if action is None:
+        return
+    action.setCheckable(True)
+    action.setShortcut("Alt+Ctrl+S")
+    window.addAction(action)
+
+    def show_state(split: bool) -> None:
+        action.setChecked(split)
+        action.setToolTip(safe_tr("取消拆分") if split else safe_tr("拆分"))
+
+    view.split_changed.connect(show_state)
+
+
+def sync_table_options(window: QuireWindow) -> None:
+    """Check the Table Style Options the caret's table has on (#796)."""
+    from atboffice.modules.writer.commands.tables import style_options_of
+
+    ctx = window.writer_view.canvas_view.get_current_table_context()
+    on = style_options_of(ctx["tbl"]) if ctx is not None else {}
+    for aid, _label, param in TABLE_OPTIONS:
+        window.action_registry.set_checked(aid, on.get(param, False))
+
+
+def _register_table_options(window: QuireWindow) -> None:
+    """Table Tools > Design > Table Style Options, bound to ``quire.table.style_options``."""
+    canvas = window.writer_view.canvas_view
+
+    def toggle(param: str) -> None:
+        from atboffice.modules.writer.commands.tables import style_options_of
+
+        ctx = canvas.get_current_table_context()
+        if ctx is not None:
+            on = style_options_of(ctx["tbl"])[param]
+            window.run_command("quire.table.style_options", {param: not on})
+        sync_table_options(window)
+
+    for aid, label, param in TABLE_OPTIONS:
+        _register(
+            window,
+            aid,
+            label,
+            lambda p=param: toggle(p),
+            tip="选择表格样式的哪些部分应用于此表格",
+            checkable=True,
+            icon=get_office_icon("insertTable"),
+        )
+
+
 def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     """Register the commands above on ``window``; returns its side-by-side state."""
     _register(
@@ -272,6 +343,17 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
         tip="在文档每一行旁边的边距中添加行号",
         icon=get_office_icon("numbering"),
     )
+
+    _register(
+        window,
+        "newWindow",
+        "新建窗口",
+        lambda: new_window(window),
+        tip="打开一个包含当前文档视图的新窗口",
+        icon=get_office_icon("newWindow"),
+    )
+    _register_split(window)
+    _register_table_options(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731
     side = SideBySide(

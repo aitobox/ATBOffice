@@ -577,16 +577,21 @@ class _BuiltinQtTranslator(QTranslator):
         sourceText: str | None,
         disambiguation: str | None = None,
         n: int = -1,
-    ) -> str:
+    ) -> str | None:  # type: ignore[override]
+        """The translation, or None for text this table does not hold.
+
+        An empty string would count as a translation: Qt then reads the key names of
+        ``QKeySequence("Ctrl+B")`` as empty and the shortcut is lost (#797).
+        """
         if not self._table or not sourceText:
-            return ""
+            return None
         if context not in _QT_BUTTON_CONTEXTS and context not in _QT_TEXT_CONTEXTS:
-            return ""
+            return None
         val = self._table.get(sourceText)
         if val is not None:
             return val
         stripped = clean_amp(sourceText)
-        return self._table.get(stripped, "")
+        return self._table.get(stripped)
 
 
 def _qt_translation_search_dirs() -> list[Path]:

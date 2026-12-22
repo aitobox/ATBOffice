@@ -41,6 +41,7 @@ from atboffice.modules.writer.models.styles import (
     style_resolution_scope,
 )
 from atboffice.modules.writer.models.table import table_map
+from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
 
 @dataclass
@@ -171,7 +172,6 @@ def _table_style_chain(doc: Document, table: Table) -> list[Any]:
 
 
 _DEFAULT_CELL_MAR: dict[str, float] = {"t": 0.0, "b": 0.0, "l": 5.4, "r": 5.4}
-_DEFAULT_TBL_LOOK: dict[str, bool] = {"firstRow": True, "firstCol": True, "noVBand": True}
 
 
 def _shd_is_explicit(shd: ShadingProperties | None) -> bool:
@@ -324,7 +324,7 @@ def cell_conds(
     ``firstRow`` (including all leading consecutive ``tblHeader`` rows) -> ``lastRow`` ->
     corner cells (``nwCell``, ``neCell``, ``swCell``, ``seCell``).
     """
-    lk = look if look else _DEFAULT_TBL_LOOK
+    lk = look if look else DEFAULT_TBL_LOOK
     out: list[str] = ["wholeTable"]
     hdr_rows = 0
     if lk.get("firstRow"):
@@ -382,7 +382,7 @@ def resolve_cell_style(
     num_cols: int,
 ) -> dict[str, Any]:
     """Resolve effective conditional ``tcPr``, ``borders``, ``rPr``, and ``pPr`` for a cell."""
-    look = getattr(table.tbl_pr, "look", None) or _DEFAULT_TBL_LOOK
+    look = getattr(table.tbl_pr, "look", None) or DEFAULT_TBL_LOOK
     conds = cell_conds(
         table,
         row_idx,

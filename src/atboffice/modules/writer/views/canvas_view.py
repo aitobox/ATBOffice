@@ -9,7 +9,7 @@ import bisect
 import copy
 import logging
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import (
     QPoint,
@@ -82,6 +82,9 @@ from atboffice.modules.writer.views.caret_controller import (
     Selection,
 )
 from atboffice.modules.writer.views.view_modes import ViewMode
+
+if TYPE_CHECKING:
+    from atboffice.modules.writer.views.linked_canvases import CanvasLink
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +180,11 @@ class WriterCanvasView(
         self._ruler_guide_x: float | None = None
         self._ruler_guide_y: float | None = None
 
+        # The other canvases on this document (New Window, Split) and links left behind,
+        # whose undo steps may still name this canvas (#789).
+        self.link: CanvasLink | None = None
+        self.left_links: list[CanvasLink] = []
+
         # Undo / redo history; typing and deleting are recorded by the controller.
         self.history = UndoService(self)
         self.controller.edit_recorder = TextEditRecorder(self)
@@ -225,6 +233,15 @@ class WriterCanvasView(
 
     def set_document(self, doc: Document) -> None:
         """Set a new document and repaginate."""
+        if self.link is not None and doc is not self.link.doc:
+            self.link.leave(self)
+        elif self.link is None:
+            # Back to a document other windows still show (a failed open is rolled back).
+            for link in self.left_links:
+                if link.doc is doc and link.canvases:
+                    self.left_links.remove(link)
+                    link.join(self)
+                    return
         self._pixmap_cache.clear()
         self._font_metrics_cache.clear()
         self._invalidate_page_geom_cache()
@@ -243,6 +260,7 @@ class WriterCanvasView(
         if not self.doc.main.blocks:
             self.doc.main.blocks.append(Paragraph())
         reindex(self.doc)
+        self.doc._web_layout_width = self.controller.web_width  # type: ignore[attr-defined]
         self.pagination = paginate_document(self.doc)
         self.controller.set_document_and_pagination(self.doc, self.pagination)
         self._invalidate_page_geom_cache()
@@ -345,6 +363,40 @@ class WriterCanvasView(
         self._clamp_selection()
         self.refresh_layout()
 
+    # -- several canvases on one document (#789, #790) ----------------------------
+
+    def follow_edit(self, source: WriterCanvasView) -> None:
+        """Show an edit that ``source``, another canvas on this document, just made."""
+        ctl, other = self.controller, source.controller
+        ctl.doc = self.doc
+        ctl._last_edit_structural = other._last_edit_structural
+        if ctl.web_width == other.web_width:
+            ctl.pagination = other.pagination
+        else:
+            self.doc._web_layout_width = ctl.web_width  # type: ignore[attr-defined]
+            ctl.pagination = paginate_document(self.doc)
+            self.doc._web_layout_width = other.web_width  # type: ignore[attr-defined]
+        ctl._invalidate_local_para_index()
+        caret = self.text_caret()
+        self._clamp_selection()
+        ctl.document_modified.emit()
+        if self.text_caret() != caret:
+            ctl.selection_changed.emit()
+            ctl.caret_changed.emit()
+
+    def undo_host(self) -> WriterCanvasView:
+        """The canvas an undo step recorded here is replayed on.
+
+        It is the canvas of the document in use now, which is not this one when the
+        person moved to another window or this one was closed.
+        """
+        for link in (self.link, *self.left_links):
+            if link is not None and link.history.is_replaying and link.canvases:
+                if link.active is not None:
+                    return link.active
+                return self if self in link.canvases else link.canvases[0]
+        return self
+
     # -- typing through the command bus (#700) ----------------------------------
 
     def attach_session(self, session: Any | None) -> None:
@@ -446,7 +498,10 @@ class WriterCanvasView(
 
     def _apply_command_state(self, cmd: dict[str, Any], is_undo: bool) -> None:
         """Apply the before or after state of a transaction command."""
-
+        host = self.undo_host()
+        if host is not self:
+            host._apply_command_state(cmd, is_undo)
+            return
         state = cmd["before"] if is_undo else cmd["after"]
         cmd_type = cmd.get("type")
 
@@ -736,9 +791,9 @@ class WriterCanvasView(
         width = None
         if self.view_mode == ViewMode.WEB:
             width = max(144.0, self.viewport().width() / (self.pt_to_px_ratio * self._zoom))
-        if getattr(self.doc, "_web_layout_width", None) == width:
+        if self.controller.web_width == width:
             return
-        self.doc._web_layout_width = width  # type: ignore[attr-defined]
+        self.controller.web_width = width
         self.refresh_layout()
 
     def scroll_to_page(self, page_idx: int) -> None:

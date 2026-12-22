@@ -221,7 +221,12 @@ class TextEditRecorder:
 
     @property
     def _doc(self) -> Document:
-        return self.host.doc
+        return self._replay_host().doc
+
+    def _replay_host(self) -> TextEditHost:
+        """The host a step is replayed on; a canvas may hand over to another (#789)."""
+        hand_over = getattr(self.host, "undo_host", None)
+        return hand_over() if hand_over is not None else self.host
 
     @property
     def view(self) -> TextEditHost:
@@ -514,7 +519,9 @@ class TextEditRecorder:
     ) -> None:
         if structural:
             reindex(self._doc)
-        self.host.apply_text_caret(caret, dirty_para_ids=dirty_para_ids, structural=structural)
+        self._replay_host().apply_text_caret(
+            caret, dirty_para_ids=dirty_para_ids, structural=structural
+        )
 
 
 def _merge_typing(first: AppliedCommand, second: AppliedCommand) -> bool:

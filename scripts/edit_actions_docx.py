@@ -611,6 +611,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             _move_to_end(canvas, paras[2])
             with h.patch_dialog(FootnoteDialog, lambda d: d.radio_fn.setChecked(True)):
                 h.trigger(win, "footnote")
+            _move_to_end(canvas, paras[2])  # the caret went into the new footnote
             with h.patch_dialog(
                 FootnoteDialog,
                 lambda d: d.radio_en.setChecked(True) if hasattr(d, "radio_en") else None,

@@ -22,6 +22,7 @@ from atboffice.modules.writer.models.drawing import (
     PositionV,
     WrapMode,
 )
+from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.properties import BorderProperties
 from atboffice.modules.writer.views import canvas_object_commands, doc_actions
 from atboffice.ui.shell.quire_window import QuireWindow
@@ -139,6 +140,7 @@ def test_docx_roundtrip_watermark_notes_numbering_crop(tmp_path: Path) -> None:
 
     canvas = WriterCanvasView(doc=doc)
     doc_actions.insert_footnote(canvas, {"type": "footnote"})
+    canvas.controller.set_pos(DocPos(p1.id, 0))  # the caret went into the note (#788)
     doc_actions.insert_footnote(canvas, {"type": "endnote"})
 
     img = QImage(20, 20, QImage.Format.Format_ARGB32)

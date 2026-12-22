@@ -45575,5 +45575,30 @@
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
     ]
+  },
+  "Footnotes and endnotes can only be inserted in the body of the document.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
+  "Open a new window containing a view of the current document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Choose which parts of the table style apply to this table": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Heading rows": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Remove Split": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
   }
 }

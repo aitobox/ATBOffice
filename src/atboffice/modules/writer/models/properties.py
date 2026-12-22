@@ -250,6 +250,8 @@ class ParagraphProperties:
     auto_space_de: bool | None = None
     auto_space_dn: bool | None = None
     jc_explicit: bool = field(default=False, repr=False, compare=False)
+    # w:cnfStyle attributes (paragraph, row and cell), kept for the round trip (#792)
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     chg: RevisionStamp | None = None
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
@@ -504,6 +506,8 @@ class TableProperties:
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     look: dict[str, bool] = field(default_factory=dict)
+    # w:tblLook attributes as read, written back while ``look`` is unedited (#793)
+    look_src: dict[str, str] | None = field(default=None, repr=False, compare=False)
     row_band: int = 1
     col_band: int = 1
     cell_mar: dict[str, float] = field(
@@ -530,6 +534,7 @@ class RowProperties:
     cant_split: bool = False
     grid_before: int = 0
     grid_after: int = 0
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 
@@ -547,6 +552,7 @@ class CellProperties:
     borders: dict[str, BorderProperties] = field(default_factory=dict)
     shd: ShadingProperties = field(default_factory=ShadingProperties)
     tc_mar: dict[str, float] = field(default_factory=dict)
+    cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
 

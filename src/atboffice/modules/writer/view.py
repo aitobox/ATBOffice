@@ -8,13 +8,21 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QScrollArea, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QGridLayout,
+    QScrollArea,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.models.document import Document, Paragraph, info
 from atboffice.modules.writer.models.mailmerge import MailMergeEngine
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+from atboffice.modules.writer.views.linked_canvases import SplitPane
 from atboffice.modules.writer.views.outline_view import OutlineToolbar, OutlineViewWidget
 from atboffice.modules.writer.views.reading_toolbar import ReadingLayoutToolbar
 from atboffice.modules.writer.views.review_pane import ReviewPane, ReviewToolbar
@@ -34,6 +42,7 @@ class WriterView(QWidget):
     """Word 2003 styled document editing viewport widget with interactive dual rulers."""
 
     view_mode_changed = Signal(object)
+    split_changed = Signal(bool)
 
     def __init__(self, doc: Document | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -88,6 +97,7 @@ class WriterView(QWidget):
         self.outline_scroll.setWidget(self.outline_widget)
         self.center_stack.addWidget(self.outline_scroll)
         layout.addWidget(self.center_stack, 1, 1)
+        self._canvas_grid = layout
 
         # 5. Collapsible Reviewing Pane on the right
         self.review_pane = ReviewPane(doc=self.canvas_view.doc, parent=grid_container)
@@ -161,10 +171,73 @@ class WriterView(QWidget):
         self.review_pane.comment_reply_requested.connect(self.reply_comment)
         self.review_pane.comment_delete_requested.connect(self.delete_comment)
         self.review_pane.revision_resolve_requested.connect(self._resolve_pane_revision)
+        # View > Split (#790)
+        self._splitter: QSplitter | None = None
+        self._split_pane: SplitPane | None = None
+        self.canvas_view.document_replaced.connect(lambda *_: self.set_split(False))
+
         # Panes follow the document across open / new / template load (#518).
         self.canvas_view.document_replaced.connect(self.review_pane.set_document)
 
         self.retranslate_ui()
+
+    # -- View > Split -------------------------------------------------------------
+
+    @property
+    def split_canvas(self) -> WriterCanvasView | None:
+        """The second pane of a split window, or None."""
+        return self._split_pane.pane if self._split_pane is not None else None
+
+    def set_split(self, split: bool) -> None:
+        """View > Window > Split: a second pane on the same document, scrolled on its own.
+
+        The main canvas stays on top, beside its ruler. Dragging the divider to an edge
+        removes the split; the part that was left in view stays in view.
+        """
+        if split == (self._split_pane is not None):
+            return
+        grid = self._canvas_grid
+        if split:
+            splitter = QSplitter(Qt.Orientation.Vertical, grid.parentWidget())
+            splitter.setObjectName("windowSplitter")
+            scroll = self.canvas_view.verticalScrollBar().value()
+            grid.replaceWidget(self.center_stack, splitter)
+            splitter.addWidget(self.center_stack)
+            pane = WriterCanvasView(parent=splitter)
+            pane.setObjectName("splitPane")
+            splitter.addWidget(pane)
+            splitter.setSizes([1, 1])
+            self._splitter = splitter
+            self._split_pane = SplitPane(self.canvas_view, pane)
+            self.center_stack.show()
+            pane.verticalScrollBar().setValue(scroll)
+            splitter.splitterMoved.connect(self._on_splitter_moved)
+        else:
+            splitter, pane_link = self._splitter, self._split_pane
+            self._splitter = self._split_pane = None
+            pane_link.close()
+            if splitter.sizes()[0] == 0:
+                bar = pane_link.pane.verticalScrollBar()
+                QTimer.singleShot(
+                    0,
+                    self,
+                    lambda v=bar.value(): self.canvas_view.verticalScrollBar().setValue(v),
+                )
+            grid.replaceWidget(splitter, self.center_stack)
+            self.center_stack.show()
+            splitter.hide()
+            splitter.deleteLater()
+            self.canvas_view.setFocus()
+        self.split_changed.emit(split)
+
+    def _on_splitter_moved(self, *_args: Any) -> None:
+        if self._splitter is not None and 0 in self._splitter.sizes():
+            # Not from inside the drag: the splitter handle is still in use.
+            QTimer.singleShot(0, self, self._drop_collapsed_split)
+
+    def _drop_collapsed_split(self) -> None:
+        if self._splitter is not None and 0 in self._splitter.sizes():
+            self.set_split(False)
 
     def _ruler_sync_key(self) -> tuple[Any, ...]:
         """Compute an O(1) key capturing all state that affects ruler geometry."""
@@ -599,6 +672,8 @@ class WriterView(QWidget):
         self.h_ruler.retranslate_ui()
         self.v_ruler.retranslate_ui()
         self.canvas_view.retranslate_ui()
+        if self.split_canvas is not None:
+            self.split_canvas.retranslate_ui()
         self.review_pane.retranslate_ui()
         self.review_toolbar.retranslate_ui()
         self.outline_toolbar.retranslate_ui()

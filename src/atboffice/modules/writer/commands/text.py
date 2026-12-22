@@ -31,12 +31,14 @@ from atboffice.modules.writer.commands._common import (
 )
 from atboffice.modules.writer.commands.insert import MAX_TEXT, clear_range
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
+from atboffice.modules.writer.models.document import Paragraph, plen, reindex
 from atboffice.modules.writer.models.editing import (
     insert_text_in_paragraph,
     is_tracking,
     revision_stamp,
 )
 from atboffice.modules.writer.models.position import DocPos
+from atboffice.modules.writer.models.properties import RunProperties
 
 #: Characters typing cannot carry; they are paragraph breaks and tabs.
 _NOT_TYPED = ("\n", "\r", "\t", "\x0b", "\x0c")
@@ -47,10 +49,16 @@ TYPING_LABEL = "键入"
 
 @dataclass
 class TypeTextParams:
-    """Type ``text`` at the range (the selection when left out), replacing it."""
+    """Type ``text`` at the range (the selection when left out), replacing it.
+
+    With ``at_end`` the text goes to the end of the document instead, as Word's
+    ``Content.InsertAfter`` puts it: into the last paragraph of the main text, or into a
+    new one below when the document ends with a table.
+    """
 
     text: str
     range: TextRange | None = None
+    at_end: bool = False
 
 
 def check_typed(text: str) -> None:
@@ -84,9 +92,42 @@ def type_headless(q: QuireSession, text: str) -> DocPos:
     return after
 
 
+def _type_below_last_table(q: QuireSession, text: str) -> DocPos:
+    """Add a paragraph holding ``text`` at the end of the document, as one undo step."""
+    doc = q.document
+    para = Paragraph()
+
+    def mutate() -> None:
+        doc.main.blocks.append(para)
+        reindex(doc)
+        r_pr = None
+        if is_tracking(doc):
+            r_pr = RunProperties()
+            r_pr.ins = revision_stamp()
+        insert_text_in_paragraph(para, 0, text, r_pr=r_pr)
+
+    q.edit(mutate, TYPING_LABEL)
+    after = DocPos(para.id, len(text))
+    q.set_selection(after)
+    return after
+
+
+def _typed(q: QuireSession, text: str, after: DocPos) -> dict[str, Any]:
+    para = q.paragraph(after.para_id)
+    index = para._o if para is not None else 0
+    return {"inserted": len(text), "caret": [index, after.offset]}
+
+
 def type_text(session: DocumentSession, params: TypeTextParams) -> dict[str, Any]:
     q = quire(session)
     check_typed(params.text)
+    if params.at_end:
+        if params.range is not None:
+            raise CommandError(ERROR_INVALID_PARAMS, "give either range or at_end, not both")
+        last = q.document.main.blocks[-1] if q.document.main.blocks else None
+        if not isinstance(last, Paragraph):
+            return _typed(q, params.text, _type_below_last_table(q, params.text))
+        q.set_selection(DocPos(last.id, plen(last)))
     if params.range is not None:
         start, end = resolve_range(q, params.range)
         q.set_selection(start, end)
@@ -99,9 +140,7 @@ def type_text(session: DocumentSession, params: TypeTextParams) -> dict[str, Any
     else:
         with q.record_text(TYPING_LABEL, in_place=True):
             after = type_headless(q, params.text)
-    para = q.paragraph(after.para_id)
-    index = para._o if para is not None else 0
-    return {"inserted": len(params.text), "caret": [index, after.offset]}
+    return _typed(q, params.text, after)
 
 
 def commands() -> list[CommandSpec]:
@@ -113,7 +152,7 @@ def commands() -> list[CommandSpec]:
             params_model=TypeTextParams,
             undoable=False,  # records its own word-merged typing step
             kind=WRITER,
-            summary="Type text at a range or the caret; undo removes it a word at a time.",
+            summary="Type text at a range, the caret or the end; undo removes it a word at a time.",
             scope="blocks",
         )
     ]
