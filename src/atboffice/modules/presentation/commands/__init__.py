@@ -18,7 +18,9 @@ if TYPE_CHECKING:
 def lectern_commands() -> list[CommandSpec]:
     """Every ``lectern.*`` command, for the process-wide command registry."""
     from atboffice.modules.presentation.commands import (
+        deck_lists,
         effects,
+        format,
         notes_comments,
         read,
         shapes,
@@ -30,6 +32,18 @@ def lectern_commands() -> list[CommandSpec]:
     )
 
     specs: list[CommandSpec] = []
-    for group in (slides, shapes, text, tables, visuals, effects, notes_comments, read, show):
+    for group in (
+        slides,
+        shapes,
+        text,
+        tables,
+        visuals,
+        effects,
+        notes_comments,
+        read,
+        show,
+        deck_lists,
+        format,
+    ):
         specs.extend(group.commands())
     return specs

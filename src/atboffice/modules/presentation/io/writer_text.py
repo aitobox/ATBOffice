@@ -82,6 +82,10 @@ def run_props_to_xml(
     if cap in ("all", "small", "none"):
         attrs.append(f'cap="{cap}"')
 
+    spc = run.spc if isinstance(run, TextRun) else run.get("spc")
+    if spc is not None:
+        attrs.append(f'spc="{int(round(float(spc) * 100))}"')
+
     baseline = run.baseline if isinstance(run, TextRun) else run.get("base", 0)
     if baseline:
         attrs.append(f'baseline="{int(round(float(baseline)))}"')
@@ -293,7 +297,7 @@ def body_properties_to_xml(text_body: TextBody) -> str:
     rtl_col = "1" if getattr(text_body, "rtl_col", False) else "0"
     attrs.append(f'rtlCol="{rtl_col}"')
     vert = getattr(text_body, "vert", None)
-    if vert and vert != "horz":
+    if vert:
         attrs.append(f'vert="{escape_xml(str(vert))}"')
 
     inner = ""

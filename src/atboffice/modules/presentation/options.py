@@ -30,6 +30,12 @@ LECTERN_OPTION_DEFAULTS: dict[str, Any] = {
     "max_undos": 20,
     "ignore_uppercase": True,
     "ignore_numbers": False,
+    # View > Grid Settings (spacing in points)
+    "snap_to_grid": False,
+    "snap_to_objects": True,
+    "grid_spacing": 36.0,
+    "show_grid": False,
+    "show_guides": False,
 }
 
 

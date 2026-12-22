@@ -45600,5 +45600,900 @@
     "where": [
       "src/atboffice/ui/shell/quire_ribbon_commands.py"
     ]
+  },
+  "Add Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Rename Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Remove Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Custom Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Delete Custom Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Theme Effects": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Transition Effect": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Add Animation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit Animation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Remove Animation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Format Shape": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Picture Effects": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change Picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Compress Pictures": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Picture Layout": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert Simplified and Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit Transition": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Keep Ink": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Insert Photo Album": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit Custom Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change Theme Effects": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change Theme Fonts": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Define Custom Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slide show &name:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slides in presentation:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slides in custom show:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Snap objects to other &objects": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "D&isplay drawing guides on screen": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Common spacing:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "{0} cm": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Custom show:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Subtle Shadow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Offset Shadow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Floating": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Hard Shadow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Blur": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Soften": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Mosaic": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Pencil Sketch": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Photocopy": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Section...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Section: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Add Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Rename Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "R&emove Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Re&move All Sections": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Custom Sho&ws...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Start Recording from Beginning...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Start &Recording from Current Slide...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Grid Settings...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Move Split": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Custom Slide Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Record from Beginning...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Show Media Controls": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Resolution:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Show On:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Section name:": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Clear Timing on Current Slide": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Clear Timings on All Slides": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Clear Narration on Current Slide": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Clear Narrations on All Slides": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Use Current Resolution": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Organize your slides into sections": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change the effects of the current theme": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Set grid spacing, snapping and guides": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Open a new window containing the current presentation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Move the dividers between the panes of the window with the arrow keys": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Create or play a custom slide show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Record slide timings and narration": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Show play controls on audio and video clips during the show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Choose the resolution of the slide show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Choose the monitor to show the slides on": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Untitled Section": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Move the pane dividers with the arrow keys and press Enter when done": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Record Slide Show": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Select what you want to record before you start recording.": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slide and animation &timings": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Narrations": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Start &Recording": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "No microphone was found, so narration cannot be recorded": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Errors Found": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Monitor {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Narration could not be recorded: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "No Style": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Drop Shadow Rectangle": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Soft Oval": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Oval, Black Border": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Offset Shadow, Bottom Right": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Centered Shadow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Offset Shadow, Bottom": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Blue Glow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Orange Glow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "SimSun - SimHei": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&No Outline": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "None (Play in Sequence)": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Size and Position...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Animation Painter": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Move Earlier": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Move Later": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Print (220 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Screen (150 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&E-mail (96 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Caption Below Picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Caption Over Picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Text Beside Picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "On Click of": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Automatically remove unwanted parts of the picture's background": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Compress pictures in the document to reduce its size": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change to a different picture, preserving the formatting and size of the current picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Corrections": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Artistic Effects": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Text Fill": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Text Outline": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Trigger": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Show the Selection Pane to help select individual objects and change their order and visibility": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Set the size, rotation and position of the selected object": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Change the colors of the current theme": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Copy the animation from one object and apply it to another object": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Play this animation earlier": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Play this animation later": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Apply only to this picture": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "&Delete cropped areas of pictures": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Height": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Width": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Hide All": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Select an object with an animation first": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Brightness: {0}  Contrast: {1}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Picture files": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "The pictures are already small enough; nothing was changed": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Shape Height": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Shape Width": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Pictures compressed, {0} KB saved": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slide added: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Slide deleted: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Object added: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Object deleted: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Object changed: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Notes changed": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Accept All Changes to the &Presentation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert Selection to Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert Selection to Simplified Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert Presentation to Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert Presentation to Simplified Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit the selected comment": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Delete the selected comment": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Go to the previous comment": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Go to the next comment": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Simplified to Traditional": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert the selected text to Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Traditional to Simplified": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert the selected text to Simplified Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Compare and combine another presentation with the current one": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Accept the current change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Reject the current change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Previous Change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Go to the previous change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Next Change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Go to the next change": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "End Review": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "End the review and keep the accepted changes": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Show or hide comment markers": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Convert between Simplified and Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "There are no comments on this slide": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "There are no comments in this presentation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Choose File to Merge with Current Presentation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "The two presentations do not differ": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Use Compare first": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "There are no more changes": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "The object to change no longer exists": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "{0} pieces of text converted": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Original: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Revised: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "\"{0}\" could not be opened: {1}": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Chinese Conversion": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Edit Theme": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Background Styles": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "Accept All": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
+  },
+  "No Errors": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_window.py"
+    ]
   }
 }

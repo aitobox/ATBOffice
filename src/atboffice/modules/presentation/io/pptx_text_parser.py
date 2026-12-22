@@ -86,6 +86,24 @@ def _inherit_text_fill(r: Run, *sources: Any) -> None:
             return
 
 
+def _char_spacing(r_pr: Any) -> float | None:
+    """``spc`` of an a:rPr/a:defRPr in points, or None when unset or malformed."""
+    raw = _get_attr(r_pr, "spc")
+    if raw is None:
+        return None
+    try:
+        return round(float(raw) / 100.0, 2)
+    except ValueError:
+        logger.debug("Ignoring malformed character spacing %r", raw)
+        return None
+
+
+def _inherit_spacing(r: Run, *sources: Any) -> None:
+    """Give a run without its own character spacing the first one found."""
+    if r.spc is None:
+        r.spc = next((v for v in (_src_get(s, "spc") for s in sources) if v is not None), None)
+
+
 def _inherit_cap(r: Run, *sources: Any) -> None:
     """Give a run without its own cap the first cap found ("none" stops the search)."""
     if r.cap is not None:
@@ -203,6 +221,9 @@ class PptxTextParserMixin:
                 cap = _get_attr(def_r_pr, "cap")
                 if cap in ("all", "small", "none"):
                     props["cap"] = cap
+                spc = _char_spacing(def_r_pr)
+                if spc is not None:
+                    props["spc"] = spc
             levels[lvl_idx - 1] = props
         return levels
 
@@ -542,6 +563,15 @@ class PptxTextParserMixin:
                 text_body.col_gap = mp_tb.col_gap
                 text_body.rtl_col = mp_tb.rtl_col
 
+        if text_body.vert is None:
+            # "Title and Vertical Text" layouts say eaVert once, on the layout.
+            text_body.vert = (lp_tb.vert if lp_tb else None) or (mp_tb.vert if mp_tb else None)
+        if text_body.vert == "horz" and not (
+            (lp_tb and lp_tb.vert not in (None, "horz"))
+            or (mp_tb and mp_tb.vert not in (None, "horz"))
+        ):
+            text_body.vert = None  # the default; only worth keeping against a vertical layout
+
         if text_body.wrap:
             if lp_tb and not lp_tb.wrap:
                 text_body.wrap = False
@@ -660,6 +690,7 @@ class PptxTextParserMixin:
                 # Color (a solid colour or a gradient, whichever comes first)
                 _inherit_text_fill(r, lp_r, mp_r, lvl_style)
                 _inherit_cap(r, lp_r, mp_r, lvl_style)
+                _inherit_spacing(r, lp_r, mp_r, lvl_style)
 
                 # Font
                 if r.font is None:
@@ -740,6 +771,7 @@ class PptxTextParserMixin:
                 if r.color is None and color:
                     r.color = color
                 _inherit_cap(r, base_s)
+                _inherit_spacing(r, base_s)
                 if not r.bold and base_s.get("b"):
                     r.bold = True
                 if not r.italic and base_s.get("i"):
@@ -798,7 +830,7 @@ class PptxTextParserMixin:
                 wrap = False
 
             vert_val = _get_attr(body_pr, "vert")
-            if vert_val and vert_val != "horz":
+            if vert_val:
                 vert = vert_val
 
             num_col_attr = _get_attr(body_pr, "numCol")
@@ -874,6 +906,7 @@ class PptxTextParserMixin:
                         r.font = lvl_style["font"]
                     _inherit_text_fill(r, lvl_style)
                     _inherit_cap(r, lvl_style)
+                    _inherit_spacing(r, lvl_style)
                     if not r.bold and lvl_style.get("b"):
                         r.bold = True
             paragraphs.append(p)
@@ -1004,6 +1037,9 @@ class PptxTextParserMixin:
                 p_def_cap = _get_attr(p_def_r_pr, "cap")
                 if p_def_cap in ("all", "small", "none"):
                     p_def_style["cap"] = p_def_cap
+                p_def_spc = _char_spacing(p_def_r_pr)
+                if p_def_spc is not None:
+                    p_def_style["spc"] = p_def_spc
 
         runs: list[Run] = []
         display_math_jc: str | None = None
@@ -1064,6 +1100,7 @@ class PptxTextParserMixin:
                     r.color = p_def_color
                 _inherit_text_fill(r, p_def_style)
                 _inherit_cap(r, p_def_style)
+                _inherit_spacing(r, p_def_style)
                 if not r.bold and p_def_b:
                     r.bold = True
                 if not r.italic and p_def_i:
@@ -1202,6 +1239,7 @@ class PptxTextParserMixin:
         shadow_fx = None
         lang: str | None = None
         cap: str | None = None
+        spc: float | None = None
         grad: dict[str, Any] | None = None
         outline: dict[str, Any] | None = None
 
@@ -1210,6 +1248,7 @@ class PptxTextParserMixin:
             cap_val = _get_attr(r_pr, "cap")
             if cap_val in ("all", "small", "none"):
                 cap = cap_val
+            spc = _char_spacing(r_pr)
             sz_val = _get_attr(r_pr, "sz")
             if sz_val:
                 try:
@@ -1305,6 +1344,7 @@ class PptxTextParserMixin:
             shadow_fx=shadow_fx,
             lang=lang,
             cap=cap,
+            spc=spc,
             grad=grad,
             outline=outline,
         )

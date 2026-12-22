@@ -33,6 +33,8 @@ def non_visual_properties_to_xml(
     """Generate common non-visual drawing properties XML (<p:cNvPr>)."""
     name = escape_xml(shape.name or f"Shape {shape_id}")
     attrs = [f'id="{shape_id}"', f'name="{name}"']
+    if shape.hidden:
+        attrs.append('hidden="1"')
     return f"<{tag} {' '.join(attrs)}/>"
 
 
@@ -48,6 +50,29 @@ def placeholder_nv_to_xml(shape: Shape) -> str:
         ph_attrs.append(f'idx="{ph.idx}"')
     attr_str = f" {' '.join(ph_attrs)}" if ph_attrs else ""
     return f"<p:nvPr><p:ph{attr_str}/></p:nvPr>"
+
+
+def _effect_style_xml(shape: Shape) -> str:
+    """``<p:style>`` that only names the theme effect; fill and line are always written out."""
+    if not shape.effect_ref or shape.shadow is not None:
+        return ""
+    none = '<a:scrgbClr r="0" g="0" b="0"/>'
+    return (
+        f'<p:style><a:lnRef idx="0">{none}</a:lnRef><a:fillRef idx="0">{none}</a:fillRef>'
+        f'<a:effectRef idx="{shape.effect_ref}">{none}</a:effectRef>'
+        '<a:fontRef idx="none"/></p:style>'
+    )
+
+
+def _line_is_inherited(shape: Shape) -> bool:
+    """True when a placeholder's outline is still the one its layout or master gives it."""
+    inherited = getattr(shape, "_inherited_line", None)
+    return (
+        shape.placeholder is not None
+        and inherited is not None
+        and shape.line is not None
+        and shape.line.to_dict() == inherited
+    )
 
 
 def shape_properties_to_xml(
@@ -69,10 +94,12 @@ def shape_properties_to_xml(
     ):
         embed_rid = media_resolver(shape.fill.image_path)
     fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
-    line_xml = line_to_xml(shape.line, design=design)
+    line_xml = "" if _line_is_inherited(shape) else line_to_xml(shape.line, design=design)
     shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
 
-    return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}</{tag}>"
+    xml_3d = (getattr(shape, "scene3d", None) or {}).get("xml", "")
+
+    return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}{xml_3d}</{tag}>"
 
 
 _TBL_FLAGS = ("firstRow", "firstCol", "lastRow", "lastCol", "bandRow", "bandCol")
@@ -484,4 +511,4 @@ def _shape_body_to_xml(
     )
 
     # Strict schema order: nvSpPr -> spPr -> style -> txBody -> extLst
-    return f"<p:sp>{nv_sp_pr}{sp_pr}{tx_body}</p:sp>"
+    return f"<p:sp>{nv_sp_pr}{sp_pr}{_effect_style_xml(shape)}{tx_body}</p:sp>"

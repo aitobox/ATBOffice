@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.presentation.models.comment import Comment, CommentAuthor
+from atboffice.modules.presentation.models.deck_lists import CustomShow, Section
 from atboffice.modules.presentation.models.designs import DesignTemplate, build_design
 from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
 from atboffice.modules.presentation.models.shape import PlaceholderInfo, Shape
@@ -95,6 +96,14 @@ class SlideShowSettings:
     # Slide Show > Monitors > Use Presenter View: open the presenter console with
     # the show. A per-machine viewing choice, so it is not written to the file.
     presenter_view: bool = False
+    # Show Media Controls: a play bar appears over sound and video during the show.
+    show_media_controls: bool = True
+    # Name of the custom show to run, "" for the whole deck or the slide range.
+    custom_show: str = ""
+    # Slide Show > Monitors, per machine like presenter_view: the screen to show on
+    # ("" = automatic) and the size to draw at ("" = the screen's own).
+    monitor: str = ""
+    resolution: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -108,6 +117,10 @@ class SlideShowSettings:
             "windowMode": self.window_mode,
             "noNarration": self.no_narration,
             "presenterView": self.presenter_view,
+            "showMediaControls": self.show_media_controls,
+            "customShow": self.custom_show,
+            "monitor": self.monitor,
+            "resolution": self.resolution,
         }
 
     @classmethod
@@ -125,6 +138,10 @@ class SlideShowSettings:
             window_mode=bool(data.get("windowMode", False)),
             no_narration=bool(data.get("noNarration", False)),
             presenter_view=bool(data.get("presenterView", False)),
+            show_media_controls=bool(data.get("showMediaControls", True)),
+            custom_show=str(data.get("customShow") or ""),
+            monitor=str(data.get("monitor") or ""),
+            resolution=str(data.get("resolution") or ""),
         )
 
 
@@ -270,6 +287,8 @@ class Presentation:
     notes_master: NotesMasterSettings = field(default_factory=NotesMasterSettings)
     props: dict[str, Any] = field(default_factory=dict)
     comment_authors: list[CommentAuthor] = field(default_factory=list)
+    sections: list[Section] = field(default_factory=list)
+    custom_shows: list[CustomShow] = field(default_factory=list)
     load_warnings: list[LoadWarning] = field(default_factory=list, repr=False, compare=False)
 
     @classmethod

@@ -58,6 +58,10 @@ KIND_LABELS = {
     "handout_master": "编辑讲义母版",
     "notes_master": "编辑备注母版",
     "show": "设置放映方式",
+    "section": "编辑节",
+    "custom_show": "编辑自定义放映",
+    "theme_effects": "更改主题效果",
+    "theme_fonts": "更改主题字体",
 }
 
 #: Puts a recorded state back: receives the state and returns the live deck now shown.

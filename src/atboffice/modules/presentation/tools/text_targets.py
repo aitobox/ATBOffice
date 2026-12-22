@@ -30,12 +30,12 @@ class ParagraphRef:
         return self.slide_idx, self.owner, self.para_idx
 
 
-def _shape_bodies(shape: Any) -> Iterator[tuple[OwnerKey, Any, TextBody]]:
+def shape_bodies(shape: Any) -> Iterator[tuple[OwnerKey, Any, TextBody]]:
     from atboffice.modules.presentation.tools.table_ops import ensure_tx
 
     if getattr(shape, "kids", None):
         for kid in shape.kids:
-            yield from _shape_bodies(kid)
+            yield from shape_bodies(kid)
     if isinstance(getattr(shape, "text", None), TextBody):
         yield ("shape", shape.id), shape, shape.text
     tbl = getattr(shape, "tbl", None)
@@ -49,7 +49,7 @@ def _shape_bodies(shape: Any) -> Iterator[tuple[OwnerKey, Any, TextBody]]:
 
 def slide_bodies(slide: Any) -> Iterator[tuple[OwnerKey, Any, TextBody]]:
     for shape in getattr(slide, "shapes", []):
-        yield from _shape_bodies(shape)
+        yield from shape_bodies(shape)
 
 
 def iter_paragraphs(

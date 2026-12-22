@@ -56,6 +56,15 @@ class PptxSlideExtrasMixin:
         if timing_elem is None:
             return {}
         settings_by_id: dict[str, PlaybackSettings] = {}
+        # A clip that starts by itself has no "indefinite" wait on its own time node.
+        starts_itself = {
+            node
+            for wrapper in timing_elem.iter()
+            if _local_tag(wrapper.tag) in ("audio", "video")
+            for node in _get_children(wrapper, "cMediaNode")
+            if (c_tn := _get_child(node, "cTn")) is not None
+            and any(_local_tag(c.tag) == "cond" and c.get("delay") == "0" for c in c_tn.iter())
+        }
         for node in timing_elem.iter():
             ltag = _local_tag(node.tag)
             if ltag in ("cMediaNode", "video", "audio"):
@@ -86,6 +95,7 @@ class PptxSlideExtrasMixin:
                         loop = True
 
                 settings_by_id[spid] = PlaybackSettings(
+                    auto_play=node in starts_itself,
                     volume=volume,
                     hide_while_not_playing=hide_while_not_playing,
                     loop=loop,
@@ -108,7 +118,21 @@ class PptxSlideExtrasMixin:
                 main_seq = elem
                 break
 
-        target_root = main_seq if main_seq is not None else timing_elem
+        # The main sequence plays in turn; each interactive one waits for a click on a shape.
+        interactive = [
+            el
+            for el in timing_elem.iter()
+            if _local_tag(el.tag) == "cTn" and _get_attr(el, "nodeType") == "interactiveSeq"
+        ]
+        roots: list[tuple[ET.Element, str | None]] = []
+        if main_seq is not None or not interactive:
+            roots.append((main_seq if main_seq is not None else timing_elem, None))
+        for seq in interactive:
+            start = _get_child(seq, "stCondLst")
+            target = next(
+                (el for el in (start.iter() if start is not None else ()) if el.get("spid")), None
+            )
+            roots.append((seq, target.get("spid") if target is not None else None))
 
         id_map: dict[str, str] = {}
         for s in shapes:
@@ -167,7 +191,7 @@ class PptxSlideExtrasMixin:
 
         animations: list[Animation] = []
 
-        for ctn in target_root.iter():
+        for ctn, trigger in ((el, sid) for root, sid in roots for el in root.iter()):
             if _local_tag(ctn.tag) != "cTn":
                 continue
             cls = _get_attr(ctn, "presetClass")
@@ -287,6 +311,7 @@ class PptxSlideExtrasMixin:
                 by=by,
                 para=para_idx,
                 pts=path_pts,
+                trigger_sid=id_map.get(trigger, trigger) if trigger else None,
             )
             animations.append(anim)
 

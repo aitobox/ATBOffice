@@ -145,6 +145,11 @@ class SlideScene(QGraphicsScene):
         self.show_placeholder_prompts: bool = show_placeholder_prompts
         self.export_mode: bool = export_mode
         self.show_grid: bool = False
+        self.show_guides: bool = False
+        self.show_markup: bool = True  # comment markers
+        self.grid_spacing: float = 36.0  # points
+        self.snap_to_grid: bool = False
+        self.snap_to_objects: bool = True
         # Model state of the slide's shapes when last loaded or reported as edited, so a
         # geometryChanged that really changed the model is reported exactly once.
         self._press_fingerprint: dict[str, tuple[Any, ...]] | None = None
@@ -302,6 +307,7 @@ class SlideScene(QGraphicsScene):
                 else:
                     item = ShapeGraphicsItem(sh)
                 item.setZValue(float(idx))
+                item.setVisible(not sh.hidden)
                 self.addItem(item)
                 self._items_by_id[sh.id] = item
 
@@ -311,6 +317,7 @@ class SlideScene(QGraphicsScene):
                     self.presentation,
                     on_click=self._on_comment_marker_clicked,
                 )
+                marker.setVisible(self.show_markup)
                 self.addItem(marker)
                 self._comment_items.append(marker)
         finally:
@@ -421,6 +428,12 @@ class SlideScene(QGraphicsScene):
 
     def get_comment_markers(self) -> list[CommentMarkerItem]:
         return list(self._comment_items)
+
+    def set_markup_visible(self, visible: bool) -> None:
+        """Review > Show Markup: show or hide the comment markers."""
+        self.show_markup = bool(visible)
+        for marker in self._comment_items:
+            marker.setVisible(self.show_markup)
 
     def get_shape_item(self, shape_id: str) -> ShapeGraphicsItem | None:
         return self._items_by_id.get(shape_id)
@@ -554,12 +567,16 @@ class SlideScene(QGraphicsScene):
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawForeground(painter, rect)
-        if not getattr(self, "show_grid", False):
+        if self.show_guides:
+            self._draw_guides(painter)
+        if not self.show_grid:
             return
         slide_rect = QRectF(0.0, 0.0, self.slide_width, self.slide_height).intersected(rect)
         if slide_rect.isEmpty():
             return
-        step = 36.0  # 0.5 inch in points
+        step = max(1.0, self.grid_spacing)
+        while step * painter.worldTransform().m11() < 4.0:  # too dense to see: skip lines
+            step *= 2.0
         painter.save()
         grid_pen = QPen(QColor(160, 160, 160, 110), 0.75, Qt.PenStyle.DotLine)
         painter.setPen(grid_pen)
@@ -573,6 +590,16 @@ class SlideScene(QGraphicsScene):
             if slide_rect.top() - 1.0 <= y <= slide_rect.bottom() + 1.0:
                 painter.drawLine(QPointF(0.0, y), QPointF(self.slide_width, y))
             y += step
+        painter.restore()
+
+    def _draw_guides(self, painter: QPainter) -> None:
+        """The two drawing guides, through the middle of the slide."""
+        painter.save()
+        pen = QPen(QColor(110, 110, 110, 190), 0.0, Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        cx, cy = self.slide_width / 2.0, self.slide_height / 2.0
+        painter.drawLine(QPointF(cx, 0.0), QPointF(cx, self.slide_height))
+        painter.drawLine(QPointF(0.0, cy), QPointF(self.slide_width, cy))
         painter.restore()
 
     def set_slide_background(self, fill: Fill | None, hide_master: bool = False) -> None:
@@ -880,6 +907,17 @@ class SlideScene(QGraphicsScene):
             dx, dy, guides = self.guide_controller.calculate_snap(
                 moving_rect, target_rects, self.slide_width, self.slide_height
             )
+
+            if not self.snap_to_objects:
+                dx = dy = 0.0
+                self.guide_controller.clear_guides(self)
+            if self.snap_to_grid and event.modifiers() != Qt.KeyboardModifier.AltModifier:
+                # An edge that already met another object stays there.
+                step = max(1.0, self.grid_spacing)
+                if abs(dx) <= 0.001:
+                    dx = round(moving_rect.x() / step) * step - moving_rect.x()
+                if abs(dy) <= 0.001:
+                    dy = round(moving_rect.y() / step) * step - moving_rect.y()
 
             if abs(dx) > 0.001 or abs(dy) > 0.001:
                 new_pos = self._dragged_item.pos() + QPointF(dx, dy)

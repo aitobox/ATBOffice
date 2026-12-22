@@ -444,8 +444,13 @@ def compile_steps(
     slide_w: float = 960.0,
     slide_h: float = 540.0,
     no_anim: bool = False,
+    trigger_sid: str | None = None,
 ) -> list[AnimationStep]:
-    """Compile slide animations into sequential build steps according to trigger rules."""
+    """Compile slide animations into sequential build steps according to trigger rules.
+
+    Effects started by clicking a shape are left out, unless ``trigger_sid`` names
+    that shape: then only its effects are compiled.
+    """
     if no_anim or not slide.animations:
         return []
 
@@ -455,7 +460,11 @@ def compile_steps(
         if s.type == "group" and s.kids:
             valid_shape_ids.update(k.id for k in s.kids)
 
-    anims = [a for a in slide.animations if a.sid in valid_shape_ids]
+    anims = [
+        a
+        for a in slide.animations
+        if a.sid in valid_shape_ids and (a.trigger_sid or None) == trigger_sid
+    ]
     if not anims:
         return []
 

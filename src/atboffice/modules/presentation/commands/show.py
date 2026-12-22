@@ -5,32 +5,46 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, fields
 from typing import Any
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
-from atboffice.modules.presentation.commands._common import lectern, spec_factory
+from atboffice.modules.presentation.commands._common import invalid, lectern, spec_factory
 from atboffice.modules.presentation.commands.session import SCOPE_SLIDES
 
 
 @dataclass
 class SetShowOptionsParams:
-    """Slide Show > Set Up: ``use_timings`` and ``presenter_view``; None keeps a value."""
+    """Slide Show > Set Up and Monitors; None keeps a value.
+
+    ``custom_show`` names a custom show to run ("" runs the whole deck). ``monitor`` is a
+    screen name ("" picks one) and ``resolution`` "WIDTHxHEIGHT" ("" uses the screen's own).
+    """
 
     use_timings: bool | None = None
     presenter_view: bool | None = None
+    show_media_controls: bool | None = None
+    custom_show: str | None = None
+    monitor: str | None = None
+    resolution: str | None = None
 
 
 def set_show_options(session: DocumentSession, params: SetShowOptionsParams) -> dict[str, Any]:
     s = lectern(session)
+    values = {f.name: getattr(params, f.name) for f in fields(params)}
+    values = {name: value for name, value in values.items() if value is not None}
+    names = [c.name for c in s.presentation.custom_shows]
+    if values.get("custom_show") and values["custom_show"] not in names:
+        raise invalid(f"no custom show {values['custom_show']!r}", custom_shows=names)
+    if values.get("resolution") and not re.fullmatch(r"\d{3,5}x\d{3,5}", values["resolution"]):
+        raise invalid("resolution must look like 1280x720", resolution=values["resolution"])
     with s.edit(kind="show") as pres:
-        if params.use_timings is not None:
-            pres.show.use_timings = bool(params.use_timings)
-        if params.presenter_view is not None:
-            pres.show.presenter_view = bool(params.presenter_view)
+        for name, value in values.items():
+            setattr(pres.show, name, value)
     show = s.presentation.show
-    return {"use_timings": show.use_timings, "presenter_view": show.presenter_view}
+    return {f.name: getattr(show, f.name) for f in fields(params)}
 
 
 def commands() -> list[CommandSpec]:
@@ -41,6 +55,7 @@ def commands() -> list[CommandSpec]:
             "放映选项",
             set_show_options,
             SetShowOptionsParams,
-            "Turn slide timings and Presenter View on or off for the slide show.",
+            "Set how the slide show runs: timings, Presenter View, media controls, custom show, "
+            "screen and resolution.",
         ),
     ]

@@ -17,7 +17,6 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
-    QFontMetricsF,
     QGradient,
     QGuiApplication,
     QKeyEvent,
@@ -56,6 +55,13 @@ from atboffice.modules.presentation.models.text import (
     grad_mid_color,
     outline_from_dict,
 )
+from atboffice.modules.presentation.views.text_spacing import (
+    apply_letter_spacing,
+    distribute_lines,
+    is_distributed,
+    letter_spacing_from_format,
+    mark_distributed,
+)
 from atboffice.modules.presentation.views.text_underline import (
     clear_underline_style,
     paint_custom_underlines,
@@ -65,8 +71,11 @@ from atboffice.modules.presentation.views.text_underline import (
     underline_attrs,
 )
 from atboffice.modules.presentation.views.text_warp import paint_warped_text
-from atboffice.modules.presentation.views.vertical_text import vertical_glyph
-from atboffice.utils.font_registry import font_style_hint, text_font_families
+from atboffice.modules.presentation.views.vertical_layout import (
+    COLUMN_MODES,
+    render_vertical_text,
+)
+from atboffice.utils.font_registry import font_style_hint, stand_in_scale, text_font_families
 
 logger = logging.getLogger(__name__)
 
@@ -451,8 +460,9 @@ def measure_text_body_height(
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif algn == "r":
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
-        elif algn == "just":
+        elif algn in ("just", "dist"):
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+            mark_distributed(block_fmt, algn)
         else:
             block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
@@ -548,6 +558,7 @@ def measure_text_body_height(
                 char_fmt.setFontWeight(QFont.Weight.Bold)
             if run.italic:
                 char_fmt.setFontItalic(True)
+            apply_letter_spacing(char_fmt, run.spc, font_scale)
 
             prefix = ""
             if r_idx == 0 and has_bullet:
@@ -924,15 +935,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         vert = getattr(text_body, "vert", None)
         if paint_warped_text(painter, text_body, text_rect, color_resolver):
             return
-        if vert in ("eaVert", "wordArtVert"):
-            ShapeTextEditorItem._render_vertical_ea_text(
-                painter,
-                text_body,
-                text_rect,
-                color_resolver,
-                slide_index=slide_index,
-                presentation=presentation,
-                rtl_cols=(vert == "eaVert"),
+        if vert in COLUMN_MODES:
+            render_vertical_text(
+                painter, text_body, text_rect, color_resolver, slide_index, presentation
             )
             return
 
@@ -972,7 +977,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 run_sig = tuple(
                     (
                         p.level,
-                        tuple((r.size, r.bold, r.font, len(r.text)) for r in p.runs),
+                        tuple((r.size, r.bold, r.font, r.spc, len(r.text)) for r in p.runs),
                     )
                     for p in text_body.paragraphs
                 )
@@ -1026,6 +1031,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 shadow_layers[key] = (getattr(r, "shadow_fx", None), layer_doc, layer_cursor)
 
         prev_spc_aft = 0.0
+        ink_pad = 0.0  # centres scaled stand-in characters in their cells
         for p_idx, para in enumerate(paragraphs):
             if p_idx > 0:
                 cursor.insertBlock()
@@ -1041,8 +1047,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
             elif algn == "r":
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
-            elif algn == "just":
+            elif algn in ("just", "dist"):
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+                mark_distributed(block_fmt, algn)
             else:
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
@@ -1179,6 +1186,14 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 else:
                     char_fmt.setForeground(color_resolver(run.color))
                 _apply_run_cap_and_grad(char_fmt, run, color_resolver, font_scale)
+                spc = run.spc
+                ink_scale = stand_in_scale(run.font_ea or run.font)
+                if ink_scale < 1.0:
+                    # Draw the stand-in smaller, but keep the advance of the real face.
+                    char_fmt.setFontPointSize(pt_to_scene_pt(sz * ink_scale))
+                    spc = (spc or 0.0) + sz * (1.0 - ink_scale) / font_scale
+                    ink_pad = max(ink_pad, sz * (1.0 - ink_scale) / 2.0)
+                apply_letter_spacing(char_fmt, spc, font_scale)
 
                 prefix = ""
                 if r_idx == 0 and has_bullet:
@@ -1200,6 +1215,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         for _fx, _ldoc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
 
+        if text_body.wrap and any(p.props.get("algn") == "dist" for p in paragraphs):
+            distribute_lines(doc)
+            for _fx, layer_doc, _lc in shadow_layers.values():
+                distribute_lines(layer_doc)
+
         x_shift = 0.0
         if not text_body.wrap and not rotated_vert and num_cols <= 1:
             x_shift = center_unwrapped_lines(doc, layout_w)
@@ -1209,6 +1229,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             center_overflowing_lines(doc, layout_w)
             for _fx, layer_doc, _lc in shadow_layers.values():
                 center_overflowing_lines(layer_doc, layout_w)
+
+        inked = [r for p in paragraphs for r in p.runs if r.text.strip()]
+        if ink_pad and all(stand_in_scale(r.font_ea or r.font) < 1.0 for r in inked):
+            x_shift += ink_pad
 
         def _paint_doc_layout(
             target_doc: QTextDocument, dx: float = 0.0, dy_off: float = 0.0
@@ -1321,127 +1345,6 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 painter.restore()
         _paint_doc_layout(doc)
 
-    @staticmethod
-    def _render_vertical_ea_text(
-        painter: QPainter,
-        text_body: TextBody,
-        text_rect: QRectF,
-        color_resolver: Any,
-        slide_index: int = 0,
-        presentation: Any = None,
-        rtl_cols: bool = True,
-    ) -> None:
-        """Render upright East-Asian vertical text (``eaVert`` / ``wordArtVert``)."""
-        avail_w = max(10.0, text_rect.width())
-        avail_h = max(10.0, text_rect.height())
-        font_scale = text_body.font_scale if text_body.font_scale else 1.0
-        is_ph = bool(getattr(text_body, "_is_placeholder", False))
-
-        columns: list[tuple[float, float, str, list[tuple[str, QFont, QColor, float]]]] = []
-        paragraphs = text_body.paragraphs if text_body.paragraphs else [Paragraph(level=0)]
-
-        for para in paragraphs:
-            level = clamp_outline_level(para.level)
-            fallback_sz = 18.0 if level == 0 and not is_ph else BODY_SIZES[level]
-            algn = para.props.get("algn", "l")
-
-            col_glyphs: list[tuple[str, QFont, QColor, float]] = []
-            col_w = 0.0
-            col_h = 0.0
-
-            def _flush_col() -> None:
-                nonlocal col_glyphs, col_w, col_h
-                columns.append((max(col_w, fallback_sz * font_scale), col_h, algn, col_glyphs))
-                col_glyphs = []
-                col_w = 0.0
-                col_h = 0.0
-
-            for run in para.runs:
-                fam = run.font_ea or run.font or "Tahoma"
-                sz = max(1.0, (run.size if run.size is not None else fallback_sz) * font_scale)
-                font = QFont(fam)
-                font.setFamilies(text_font_families(fam))
-                font.setStyleHint(font_style_hint(fam))
-                font.setPixelSize(max(1, int(round(sz))))
-                if run.bold:
-                    font.setBold(True)
-                if run.italic:
-                    font.setItalic(True)
-                if run.underline or bool(run.link):
-                    font.setUnderline(True)
-                if run.strike:
-                    font.setStrikeOut(True)
-
-                color = color_resolver("hlink") if run.link else color_resolver(run.color)
-                text = evaluate_field_text(run, slide_index, presentation)
-                fm = QFontMetricsF(font)
-                for ch in text:
-                    if ch == "\n":
-                        _flush_col()
-                        continue
-                    char_w = max(sz, fm.horizontalAdvance(ch))
-                    step_h = sz
-                    if text_body.wrap and col_glyphs and col_h + step_h > avail_h + 0.5:
-                        _flush_col()
-                    col_glyphs.append((ch, font, color, step_h))
-                    col_h += step_h
-                    col_w = max(col_w, char_w)
-
-            _flush_col()
-
-        if not columns:
-            return
-
-        col_steps = [cw * 1.15 for cw, _, _, _ in columns]
-        total_w = sum(col_steps)
-        if text_body.anchor == "ctr":
-            block_x = text_rect.x() + (avail_w - total_w) / 2.0
-        elif (rtl_cols and text_body.anchor == "b") or (not rtl_cols and text_body.anchor != "b"):
-            block_x = text_rect.x()
-        else:
-            block_x = text_rect.x() + (avail_w - total_w)
-
-        painter.save()
-        if text_body.wrap:
-            painter.setClipRect(overflow_clip(text_rect))
-
-        cursor_x = block_x + total_w if rtl_cols else block_x
-        for (col_w, col_h, algn, glyphs), step_w in zip(columns, col_steps):
-            if rtl_cols:
-                cursor_x -= step_w
-                col_x = cursor_x + (step_w - col_w) / 2.0
-            else:
-                col_x = cursor_x + (step_w - col_w) / 2.0
-                cursor_x += step_w
-
-            if algn == "ctr":
-                gy = text_rect.y() + (avail_h - col_h) / 2.0
-            elif algn == "r":
-                gy = text_rect.y() + (avail_h - col_h)
-            else:
-                gy = text_rect.y()
-
-            for ch, font, color, step_h in glyphs:
-                painter.setFont(font)
-                painter.setPen(color)
-                glyph, turn = vertical_glyph(ch, font)
-                cell = QRectF(col_x, gy, col_w, step_h)
-                if turn:
-                    painter.save()
-                    painter.translate(cell.center())
-                    painter.rotate(90.0)
-                    painter.drawText(
-                        QRectF(-step_h / 2.0, -col_w / 2.0, step_h, col_w),
-                        Qt.AlignmentFlag.AlignCenter,
-                        glyph,
-                    )
-                    painter.restore()
-                else:
-                    painter.drawText(cell, Qt.AlignmentFlag.AlignCenter, glyph)
-                gy += step_h
-
-        painter.restore()
-
     # ------------------------------------------------------------------
     # Document <-> TextBody Serialization
     # ------------------------------------------------------------------
@@ -1529,8 +1432,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
             elif algn == "r":
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
-            elif algn == "just":
+            elif algn in ("just", "dist"):
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+                mark_distributed(block_fmt, algn)
             else:
                 block_fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
@@ -1642,6 +1546,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 c = resolve_color("hlink" if run.link and not run.color else run.color)
                 char_fmt.setForeground(c)
                 _apply_run_cap_and_grad(char_fmt, run, resolve_color, font_scale)
+                apply_letter_spacing(char_fmt, run.spc, font_scale)
 
                 if run.text:
                     cursor.insertText(run.text, char_fmt)
@@ -1689,7 +1594,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             elif qt_align & Qt.AlignmentFlag.AlignRight:
                 algn = "r"
             elif qt_align & Qt.AlignmentFlag.AlignJustify:
-                algn = "just"
+                algn = "dist" if is_distributed(block_fmt) else "just"
             else:
                 algn = "l"
 
@@ -1845,6 +1750,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             lang=lang_val,
                             math=math_obj,
                             cap=_cap_from_format(cf),
+                            spc=letter_spacing_from_format(cf),
                             grad=grad_val,
                             outline=_outline_from_prop(cf),
                         )
@@ -2273,8 +2179,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             fmt.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elif code == "r":
             fmt.setAlignment(Qt.AlignmentFlag.AlignRight)
-        elif code == "just":
+        elif code in ("just", "dist"):
             fmt.setAlignment(Qt.AlignmentFlag.AlignJustify)
+            mark_distributed(fmt, code)
         else:
             fmt.setAlignment(Qt.AlignmentFlag.AlignLeft)
         cursor.mergeBlockFormat(fmt)
@@ -2385,6 +2292,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     sz = cf.fontPointSize()
                     if sz > 0:
                         cf.setFontPointSize(round(sz * ratio, 1))
+                        if cf.fontLetterSpacing():
+                            cf.setFontLetterSpacing(cf.fontLetterSpacing() * ratio)
                         frag_cursor = QTextCursor(doc)
                         frag_cursor.setPosition(frag.position())
                         frag_cursor.setPosition(

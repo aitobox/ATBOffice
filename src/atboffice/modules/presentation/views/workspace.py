@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.models.comment import Comment
+from atboffice.modules.presentation.models.deck_lists import section_starts
 from atboffice.modules.presentation.models.designs import (
     DESIGNS,
     DesignTemplate,
@@ -1711,11 +1712,13 @@ class LecternWorkspace(QWidget):
         self._refresh_thumbnails()
         self.content_edited.emit("ink")
 
-    def start_rehearsal(self, fullscreen: bool = True, **kwargs: Any) -> Any | None:
+    def start_rehearsal(
+        self, fullscreen: bool = True, from_current: bool = False, **kwargs: Any
+    ) -> Any | None:
         """Slide Show > Rehearse Timings: a show with the timing HUD from slide 1."""
         from atboffice.modules.presentation.slideshow.rehearsal import attach_rehearsal
 
-        show = self.start_slideshow(from_current=False, fullscreen=fullscreen)
+        show = self.start_slideshow(from_current=from_current, fullscreen=fullscreen)
         if show is None:
             return None
         return attach_rehearsal(show, self.presentation, **kwargs)
@@ -1894,6 +1897,7 @@ class LecternWorkspace(QWidget):
             ("幻灯片版式(&L)...", "slide_layout"),
             ("幻灯片设计(&D)...", "slide_design"),
             ("幻灯片切换(&T)...", "slideshow_transition"),
+            ("节...", "sectionMenu"),
         ):
             _add(label, lambda aid=action_id: self._run_registry_action(aid), has_registry)
         return menu
@@ -2011,6 +2015,7 @@ class LecternWorkspace(QWidget):
         h = max(100.0, self.presentation.h or 540.0)
         est_h = max(60, int(160 * h / w))
         placeholder: QPixmap | None = None
+        starts = section_starts(self.presentation)
 
         for idx, s in enumerate(slides):
             if idx < sync_batch:
@@ -2020,7 +2025,12 @@ class LecternWorkspace(QWidget):
                     placeholder = QPixmap(160, est_h)
                     placeholder.fill(QColor("#F7F7F7"))
                 pixmap = placeholder
-            item = QListWidgetItem(QIcon(pixmap), f"{idx + 1}")
+            section = starts.get(idx)
+            item = QListWidgetItem(
+                QIcon(pixmap), f"{idx + 1}" if section is None else f"{idx + 1}  {section}"
+            )
+            if section is not None:
+                item.setToolTip(safe_tr("节: {0}").format(section))
             item.setSizeHint(QSize(160, pixmap.height() + 24))
             self.thumbnail_list.addItem(item)
 
@@ -2275,6 +2285,14 @@ class LecternWorkspace(QWidget):
             self.scene.update()
         if hasattr(self, "canvas_view"):
             self.canvas_view.viewport().update()
+
+    def set_grid_options(self, options: dict[str, Any]) -> None:
+        """Apply View > Grid Settings: spacing, snapping, grid lines and guides."""
+        self.scene.grid_spacing = max(1.0, float(options["grid_spacing"]))
+        self.scene.snap_to_grid = bool(options["snap_to_grid"])
+        self.scene.snap_to_objects = bool(options["snap_to_objects"])
+        self.scene.show_guides = bool(options["show_guides"])
+        self.set_grid_visible(bool(options["show_grid"]))
 
     def set_view_color_mode(self, mode: str) -> None:
         """Forward view color mode ('color', 'grayscale', 'bw') to the canvas view."""

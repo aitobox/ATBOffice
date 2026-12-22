@@ -54,7 +54,7 @@ def test_show_options_toggle_and_undo(qapp) -> None:
     deck = Lectern()
     assert deck.pres.show.use_timings is True and deck.pres.show.presenter_view is False
     data = deck.ok("lectern.show.set_options", use_timings=False, presenter_view=True)
-    assert data == {"use_timings": False, "presenter_view": True}
+    assert data["use_timings"] is False and data["presenter_view"] is True
     assert deck.pres.show.presenter_view is True
     deck.undo()
     assert deck.pres.show.use_timings is True and deck.pres.show.presenter_view is False

@@ -32,6 +32,7 @@ from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell import lectern_window_ops as window_ops
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.lectern_toolbars import (
     build_lectern_toolbars,
@@ -146,12 +147,18 @@ class LecternWindow(BaseOfficeWindow):
 
     def _register_ribbon_actions(self) -> None:
         """PowerPoint 2010 Ribbon commands added for parity (#727)."""
+        from atboffice.ui.shell.lectern_deck_tools import install_deck_tools
+        from atboffice.ui.shell.lectern_format_tools import install_format_tools
+        from atboffice.ui.shell.lectern_review_tools import install_review_tools
         from atboffice.ui.shell.lectern_ribbon_actions import (
             register_lectern_ribbon_actions,
             sync_show_option_checks,
         )
 
         register_lectern_ribbon_actions(self)
+        install_deck_tools(self)
+        install_format_tools(self)
+        install_review_tools(self)
         self.presentation_view.presentation_loaded.connect(lambda _p: sync_show_option_checks(self))
 
     def build_ribbon_spec(self) -> Any:
@@ -3905,6 +3912,9 @@ class LecternWindow(BaseOfficeWindow):
             doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
+        number = window_ops.window_number(self)
+        if number is not None:
+            doc_name = f"{doc_name}:{number}"  # View > New Window, as PowerPoint titles it
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
 
     def get_file_filter(self) -> str:
@@ -3942,8 +3952,12 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.ui.shell.lectern_history import PresentationHistory
 
         self.history = PresentationHistory(self)
-        self.presentation_view.presentation_loaded.connect(lambda _p: self.history.reset())
-        self.presentation_view.workspace.content_edited.connect(self.history.note_edit)
+        self.presentation_view.presentation_loaded.connect(
+            lambda _p: window_ops.on_presentation_loaded(self)
+        )
+        self.presentation_view.workspace.content_edited.connect(
+            lambda kind: self.history.note_edit(kind, origin=self)
+        )
         self.action_registry.action_triggered.connect(self._note_action_for_history)
 
     def _note_action_for_history(self, action_id: str) -> None:
@@ -3954,7 +3968,7 @@ class LecternWindow(BaseOfficeWindow):
         if action is not None:
             label = re.sub(r"\s*\(&?\w\)", "", action.text()).replace("&", "")
             label = label.rstrip(".…").strip()
-        self.history.note_edit("action", label or None)
+        self.history.note_edit("action", label or None, origin=self)
 
     def document_widget(self) -> QWidget | None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -4116,15 +4130,29 @@ class LecternWindow(BaseOfficeWindow):
         selection = getattr(getattr(self, "_session", None), "selection", None)
         index = getattr(selection, "slide_index", None)
         ws.refresh_from_model(index if isinstance(index, int) else None)
+        history = getattr(self, "history", None)
+        if history is not None:
+            history.refresh_others(self)
 
     def set_modified(self, modified: bool) -> None:
         super().set_modified(modified)
         history = getattr(self, "history", None)
         if modified and history is not None:
-            history.note_edit()
+            history.note_edit(origin=self)
+        if history is not None:
+            window_ops.share_document_state(self)
+
+    def show_modified(self, modified: bool) -> None:
+        """Show the saved state another window on this deck has."""
+        super().set_modified(modified)
+
+    def maybe_save_prompt(self) -> bool:
+        """Ask to save, unless another window still shows this deck (New Window)."""
+        return bool(window_ops.other_windows(self)) or super().maybe_save_prompt()
 
     def cleanup_resources(self) -> None:
         """Cancel pending history snapshots before base window teardown."""
+        window_ops.leave_deck(self)
         history = getattr(self, "history", None)
         if history is not None and hasattr(history, "cancel_pending"):
             history.cancel_pending()
@@ -4145,6 +4173,9 @@ class LecternWindow(BaseOfficeWindow):
 
     def new_file(self) -> bool:
         """Create a new blank presentation document."""
+        if window_ops.other_windows(self):  # they keep the deck, unsaved changes too
+            window_ops.leave_deck(self)
+            self.show_modified(False)
         if not super().new_file():
             return False
         from atboffice.modules.presentation.models.presentation import Presentation

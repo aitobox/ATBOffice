@@ -31,7 +31,7 @@ def unique_shape_id(slide: Any, prefix: str) -> str:
     return f"{prefix}_{n}"
 
 
-def _media_key(presentation: Any, ext: str) -> str:
+def media_key(presentation: Any, ext: str) -> str:
     media = presentation.props.setdefault("_media_map", {})
     n = len(media) + 1
     while f"ppt/media/inserted{n}.{ext}" in media:
@@ -67,7 +67,7 @@ def picture_shape_from_bytes(
     ext = (ext or "png").lower().lstrip(".")
     if ext == "jpeg":
         ext = "jpg"
-    key = _media_key(presentation, ext)
+    key = media_key(presentation, ext)
     presentation.props["_media_map"][key] = data
 
     slide_w = float(getattr(presentation, "w", 960.0) or 960.0)

@@ -46,7 +46,8 @@ _LIGHT_DIRS: dict[str, tuple[float, float]] = {
 
 # Implied camera turn (lat, lon, rev in degrees) of the perspective presets that
 # carry no <a:rot>. "Right facing" turns the front toward the right, so its right
-# edge recedes and the left side wall shows; "contrasting" turns further.
+# edge recedes and the left side wall shows; "contrasting" turns further. The turn is
+# in screen terms, so ``lon`` has the opposite sign of the file's ``lon``.
 _PERSPECTIVE_TURNS: dict[str, tuple[float, float, float]] = {
     "perspectiveLeft": (0.0, -20.0, 0.0),
     "perspectiveRight": (0.0, 20.0, 0.0),
@@ -54,8 +55,9 @@ _PERSPECTIVE_TURNS: dict[str, tuple[float, float, float]] = {
     "perspectiveBelow": (20.0, 0.0, 0.0),
     "perspectiveAboveLeftFacing": (-10.0, -20.0, 0.0),
     "perspectiveAboveRightFacing": (-10.0, 20.0, 0.0),
-    "perspectiveContrastingLeftFacing": (-5.0, -35.0, 0.0),
-    "perspectiveContrastingRightFacing": (-5.0, 35.0, 0.0),
+    # Measured on PowerPoint 2010's own picture of a right-facing arrow (#810).
+    "perspectiveContrastingLeftFacing": (10.4, -43.9, -3.6),
+    "perspectiveContrastingRightFacing": (10.4, 43.9, 3.6),
     "perspectiveHeroicLeftFacing": (5.0, -35.0, 0.0),
     "perspectiveHeroicRightFacing": (5.0, 35.0, 0.0),
     "perspectiveHeroicExtremeLeftFacing": (10.0, -40.0, 0.0),
@@ -68,14 +70,18 @@ _DEFAULT_FOV = 45.0
 
 
 def camera_turn(scene3d: dict[str, Any]) -> tuple[float, float, float]:
-    """The camera's (lat, lon, rev) in degrees: its own ``a:rot`` or the preset's."""
+    """The turn of the shape on screen, in degrees: the camera's ``a:rot`` or its preset's.
+
+    A positive ``lon`` moves the right edge away. The file counts ``lon`` the other way:
+    "contrasting right facing" is stored as 316.1 degrees.
+    """
     lat = float(scene3d.get("lat", 0.0) or 0.0)
     lon = float(scene3d.get("lon", 0.0) or 0.0)
     rev = float(scene3d.get("rev", 0.0) or 0.0)
     if abs(lat) < 1e-3 and abs(lon) < 1e-3 and abs(rev) < 1e-3:
         camera = str(scene3d.get("camera", "") or "")
         return _PERSPECTIVE_TURNS.get(camera, (0.0, 0.0, 0.0))
-    return lat, lon, rev
+    return lat, -lon, rev
 
 
 def _perspective_transform(
@@ -84,7 +90,8 @@ def _perspective_transform(
     """Project the turned shape through a pinhole camera with the given field of view."""
     cx, cy = w * 0.5, h * 0.5
     half_fov = math.radians(max(10.0, min(150.0, fov)) / 2.0)
-    dist = max(w, h) * 1.2 / math.tan(half_fov)
+    # PowerPoint's eye stands one shape diagonal away at a 120 degree field of view.
+    dist = math.hypot(w, h) * math.sqrt(3.0) / math.tan(half_fov)
     cos_lon, sin_lon = math.cos(math.radians(lon)), math.sin(math.radians(lon))
     cos_lat, sin_lat = math.cos(math.radians(lat)), math.sin(math.radians(lat))
 
@@ -92,7 +99,7 @@ def _perspective_transform(
         dx, dy = x - cx, y - cy
         # Turn about the vertical axis (lon), then the horizontal one (lat).
         px, pz = dx * cos_lon, dx * sin_lon
-        py, pz = dy * cos_lat, pz + dy * sin_lat
+        py, pz = dy * cos_lat - pz * sin_lat, pz * cos_lat + dy * sin_lat
         scale = dist / max(dist * 0.2, dist + pz)
         return QPointF(cx + px * scale, cy + py * scale)
 
@@ -153,7 +160,7 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         ux, uy = _OBLIQUE_DIRS[camera]
         if ux == 0.0 and uy == 0.0 and (abs(lat) > 0.5 or abs(lon) > 0.5):
             ux = -math.sin(math.radians(lon))
-            uy = math.sin(math.radians(lat))
+            uy = -math.sin(math.radians(lat)) * math.cos(math.radians(lon))
         scale = ext_h * 0.75
         return ux * scale, uy * scale
 
@@ -166,8 +173,9 @@ def extrusion_vector(scene3d: dict[str, Any] | None) -> tuple[float, float]:
         return ux * ext_h, uy * ext_h
 
     if abs(lat) > 0.5 or abs(lon) > 0.5:
+        # Where the turned shape's back face lies relative to its front.
         ux = -math.sin(math.radians(lon))
-        uy = math.sin(math.radians(lat))
+        uy = -math.sin(math.radians(lat)) * math.cos(math.radians(lon))
         return ux * ext_h, uy * ext_h
 
     return 0.0, 0.0
@@ -248,6 +256,8 @@ def paint_extrusion_walls(
                 continue
             nx = (dy / elen) * sign
             ny = (-dx / elen) * sign
+            if nx * ex + ny * ey <= 0.0:
+                continue  # behind the front face
             ndotl = nx * lx + ny * ly
             wall_col = _shade_wall_color(base_color, ndotl)
             mx = (p0.x() + p1.x()) * 0.5

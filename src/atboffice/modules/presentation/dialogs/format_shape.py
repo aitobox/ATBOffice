@@ -875,7 +875,7 @@ class FormatShapeDialog(QDialog):
             self.text_tab.margin_bottom_spin.value(),
         )
         wrap = self.text_tab.word_wrap_chk.isChecked()
-        vert = "vert" if self.text_tab.vert_text_chk.isChecked() else None
+        vert_on = self.text_tab.vert_text_chk.isChecked()
 
         alt_text = self.web_tab.alt_text_edit.toPlainText().strip()
         apply_size = self.size_tab.size_dirty or len(self.shapes) == 1
@@ -985,7 +985,11 @@ class FormatShapeDialog(QDialog):
                 s.text.anchor = anchor
                 s.text.insets = insets
                 s.text.wrap = wrap
-                s.text.vert = vert
+                # The box only says "turned 90°"; other vertical modes are kept as they are.
+                if vert_on:
+                    s.text.vert = "vert"
+                elif s.text.vert == "vert":
+                    s.text.vert = None
 
             # Web / Alt
             setattr(s, "alt", alt_text)

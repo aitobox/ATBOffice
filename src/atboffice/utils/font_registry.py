@@ -920,6 +920,22 @@ def text_font_families(family: str) -> list[str]:
     return out
 
 
+# Display faces whose characters fill much less of the em square than the text face that
+# stands in for them: how large to draw the stand-in, so that lettering placed character
+# by character does not collide. Measured on PowerPoint's own rendering of the face.
+_STAND_IN_SCALE: dict[str, float] = {
+    "胡晓波骚包体": 0.72,
+}
+
+
+def stand_in_scale(family: str | None) -> float:
+    """Size factor for the face drawn in place of ``family``; 1.0 when it is installed."""
+    scale = _STAND_IN_SCALE.get(family or "", 1.0)
+    if scale == 1.0 or QGuiApplication.instance() is None:
+        return 1.0
+    return 1.0 if family in set(scan_system_fonts()) | _BUNDLED_FAMILIES else scale
+
+
 _GLYPH_CACHE: dict[tuple[str, int], bool] = {}
 
 

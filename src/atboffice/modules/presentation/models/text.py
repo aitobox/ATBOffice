@@ -175,6 +175,8 @@ class TextRun:
     # a:rPr cap: "all" (shown in capitals), "small" (small capitals), "none" (set to
     # none on the run itself, so no inherited cap applies); None when unset.
     cap: str | None = None
+    # a:rPr spc: extra space after each character, in points; None when unset.
+    spc: float | None = None
     # a:rPr u when not a plain single line ("heavy", "dbl", "dotted", ...), and the
     # a:uLn compound line type ("dbl", "thickThin", "thinThick", "tri"); "" when unset.
     u_style: str = ""
@@ -221,6 +223,8 @@ class TextRun:
             d["lang"] = self.lang
         if self.cap:
             d["cap"] = self.cap
+        if self.spc is not None:
+            d["spc"] = self.spc
         if self.grad:
             d["grad"] = {
                 "stops": [list(st) for st in self.grad.get("stops", [])],
@@ -254,6 +258,7 @@ class TextRun:
             shadow=bool(data.get("shd", data.get("shadow", False))),
             lang=str(data["lang"]) if data.get("lang") else None,
             cap=str(data["cap"]) if data.get("cap") in ("all", "small", "none") else None,
+            spc=float(data["spc"]) if data.get("spc") is not None else None,
             u_style=str(data.get("uStyle") or ""),
             u_cmpd=str(data.get("uCmpd") or ""),
             grad=grad_from_dict(data.get("grad")),
@@ -363,7 +368,9 @@ class TextBody:
     autofit: str = "none"  # "none", "norm", "shape"
     insets: tuple[float, float, float, float] = (7.2, 3.6, 7.2, 3.6)  # left, top, right, bottom pt
     paragraphs: list[Paragraph] = field(default_factory=list)
-    vert: str | None = None  # None or "vert"
+    # a:bodyPr vert: "eaVert", "vert", "vert270", "wordArtVert", ...; None is horizontal.
+    # "horz" is kept only where it overrides a vertical layout.
+    vert: str | None = None
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
