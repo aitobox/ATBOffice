@@ -48,6 +48,17 @@ _TO_TRANSITIONAL = tuple((s.encode(), t.encode()) for t, s in _PAIRS)
 _TO_STRICT = tuple((t.encode(), s.encode()) for t, s in _PAIRS)
 _STRICT_MAIN = (_S + "spreadsheetml/main").encode()
 
+# Relationship types that ISO/IEC 29500 Strict does not define. VML is a legacy
+# (Transitional-only) format, so Excel keeps the Transitional relationship type for
+# VML drawings even inside a Strict package and refuses to open one that names a
+# ``purl.oclc.org`` vmlDrawing relationship. These stay Transitional on save.
+_KEEP_TRANSITIONAL = (
+    (
+        (_S + "officeDocument/relationships/vmlDrawing").encode(),
+        (_T + "officeDocument/2006/relationships/vmlDrawing").encode(),
+    ),
+)
+
 # Parts whose text is XML and may carry the namespaces above.
 _XML_SUFFIXES = (".xml", ".rels", ".vml")
 
@@ -65,8 +76,11 @@ def to_transitional(data: bytes) -> bytes:
 
 
 def to_strict(data: bytes) -> bytes:
-    """Rename Transitional namespaces and relationship types to their Strict names."""
-    return _translate(data, _TO_STRICT)
+    """Rename Transitional namespaces and relationship types to their Strict names.
+
+    Relationship types with no Strict name (VML drawings) keep their Transitional name.
+    """
+    return _translate(_translate(data, _TO_STRICT), _KEEP_TRANSITIONAL)
 
 
 def _is_xml_part(name: str) -> bool:

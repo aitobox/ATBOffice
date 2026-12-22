@@ -190,7 +190,11 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             # Function wizard & Evaluate formula
             _select_range(win, 7, 4)  # E8
             with h.patch_dialog(InsertFunctionDialog):
-                with h.patch_dialog(FunctionArgumentsDialog):
+                # Excel will not keep "=SUM()" (too few arguments), so give it a range.
+                with h.patch_dialog(
+                    FunctionArgumentsDialog,
+                    lambda d: d.arg_rows[0][1].setText("E2:E7") if d.arg_rows else None,
+                ):
                     h.trigger(win, "insert_function")
             _select_range(win, 1, 4)  # E2 (=C2*D2)
             with h.patch_dialog(EvaluateFormulaDialog):
@@ -323,8 +327,9 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             with h.patch_dialog(
                 ConditionalFormatDialog,
                 lambda d: (
-                    d.rows[0].edit_val1.setText("100")
-                    if d.rows and hasattr(d.rows[0], "edit_val1")
+                    # The default condition is "between", which needs both bounds.
+                    (d.rows[0].edit_val1.setText("100"), d.rows[0].edit_val2.setText("500"))
+                    if d.rows and hasattr(d.rows[0], "edit_val2")
                     else None
                 ),
             ):

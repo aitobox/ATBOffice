@@ -1,15 +1,20 @@
-# Excel craft-diff follow-ups (#768–#772)
+# Epic #776: Excel vs Ledger R1 parity and save fixes (#777–#786)
 
-**Branch:** `agent/craft-diff-leftovers-768-772`  ·  **Base:** `main@0277f0d`
+**Branch:** `agent/epic-776-excel-craft-diff-r1`  ·  **Base:** `main@5bb9c73`
 
-Follow-ups from Epic #736 (merged in #767). One branch, one PR; issue-scoped commits.
+One branch, one PR; issue-scoped commits in topological order.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #769 | Opening scroll vs. active cell | done: the active cell is kept in view only when Excel's saved window (`workbookView windowWidth/Height`) showed it from A1, so stress020 opens at A1 while 49156 and coffeeSalesProject still show theirs |
-| #768 | Ribbon and Backstage controls | done: Background (`ledger.sheet.background`, `<picture>` round trip), Custom Views (`ledger.view.*`, `customWorkbookViews`/`customSheetViews` round trip), Ruler (horizontal, Page Layout view), New Window (shared workbook and undo, `:1`/`:2` titles), Save Workspace (`.atbw`), Save & Send, contextual quick wins. Vertical ruler not added |
-| #770 | 3-D bar perspective | partial: perspective (`rAngAx` off) converges walls, gridlines and boxes toward a vanishing point; Excel also rotates the whole plot by rotX/rotY, which is not done. 5ba20 fill and 5c39bbfe still need the Excel reference image / fixture |
-| #771 | Tables and PivotTables | done: system short date for built-in formats 14/22, PivotStyleLight stripes and subheadings, sort arrows, first/last header and total cells, Light 8-14 outline only |
-| #772 | DrawingML text effects | done: WordArt gradient/picture fill, outline, shadow, glow; group glow; chart title shadow and underline (title fixtures were not attached; built from the spec) |
+| #777 | Strict save and the ActiveX `vmlDrawing` link | done: the purl `vmlDrawing` relationship type stays Transitional inside Strict packages, as Excel writes it |
+| #778 | Formulas and rules missing an argument | done: `=SUM()` and other calls missing a required argument are refused in the editor and the Function Wizard, written value-only if they reach the writer; `between`/`notBetween` rules need both values (dialog and writer) |
+| #779 | Contextual ribbon controls | done: drawing size/arrange/styles, Table Style Options, chart Switch Row/Column and type galleries, Show Formulas, calculation, comments navigation and Page Layout Scale to Fit; offline UI re-score 71.33% → 84.10% |
+| #780 | DPI scaling and shape labels | done: 宋体/等线 use Excel's max digit width 8 at 11 pt (72 px default columns); shape text keeps Excel's insets, is sized in sheet pixels at any DPI and a one-line label no longer wraps |
+| #781 | Opening scroll and fill | done: the selection shade paints over cell fills, the merged active cell stays clear, and a saved selection that starts above `topLeftCell` opens at its first row. Inferred from one Excel 2010 baseline |
+| #782 | Password to modify | done: `<fileSharing>` asks for the password on open (OK / Read Only / Cancel), read-only saves only to a new name, `ledger.protect.write_access` for agents, `<fileSharing>` kept on save |
+| #783 | 3-D horizontal bar perspective | done: a `bar3DChart` with `barDir="bar"` and right-angle axes off is projected as Excel does (rotY, rotX, perspective); column charts keep #770's oblique view |
+| #784 | Scenario fixtures | not done: `scripts/office_diff/scenarios/excel.json` and `tests/test_office_craft_diff_v2.py` are not in this repository |
+| #785 | ActiveX fixture to core | not done: depends on `scenarios/excel.json` (see #784) |
+| #786 | `feature_gaps.py` and `.cany` project flag | not done: `scripts/office_diff/feature_gaps.py` and `paired_actions.py` are not in this repository |
 
-Live `EXCEL.EXE` gates cannot run on Linux CI.
+Live `EXCEL.EXE` reopen, visual pair and `craft-anything-cli` gates cannot run on Linux CI.

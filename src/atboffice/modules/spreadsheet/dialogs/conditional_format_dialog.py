@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -282,6 +283,21 @@ class ConditionRow(QGroupBox):
         rule.priority = priority
         rule.stop_if_true = self.chk_stop.isChecked()
         return rule
+
+    def missing_value_edit(self) -> QLineEdit | None:
+        """The value box a "Cell Value Is" condition still needs, or None when complete.
+
+        ``between`` and ``not between`` need both values; Excel refuses a file whose
+        rule has only one (issue #778).
+        """
+        if self.combo_type.currentData() != CFRuleType.CELL_IS.value:
+            return None
+        if not self.edit_val1.text().strip():
+            return self.edit_val1
+        op = self.combo_op.currentData()
+        if op in (CFOp.BETWEEN.value, CFOp.NOT_BETWEEN.value) and not self.edit_val2.text().strip():
+            return self.edit_val2
+        return None
 
     def _build_rule(self, priority: int = 1) -> CFRule:
         kind = self.combo_type.currentData()
@@ -586,6 +602,15 @@ class ConditionalFormatDialog(QDialog):
         self.rows_layout.removeWidget(row)
         row.deleteLater()
         self.btn_delete.setEnabled(bool(self.rows))
+
+    def accept(self) -> None:
+        for row in self.rows:
+            edit = row.missing_value_edit()
+            if edit is not None:
+                QMessageBox.warning(self, safe_tr("条件格式"), safe_tr("请输入条件所需的全部值。"))
+                edit.setFocus()
+                return
+        super().accept()
 
     def get_conditional_format(self) -> ConditionalFormat:
         rules = [row.to_rule(priority=idx + 1) for idx, row in enumerate(self.rows)]

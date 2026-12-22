@@ -20,6 +20,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.context import EvalContext
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.evaluator import evaluate_ast
+from atboffice.modules.spreadsheet.calc.formula_checks import missing_argument_call
 from atboffice.modules.spreadsheet.calc.parser import ParseError, parse, tokenize
 from atboffice.modules.spreadsheet.calc.references import cell_name, quote_sheet, toggle_abs
 from atboffice.modules.spreadsheet.calc.tokens import TokenType
@@ -643,6 +644,14 @@ class EditorController(QObject):
         if wb is not None and hasattr(wb, "recalculate"):
             wb.recalculate()
 
+    def _place_cursor_in_empty_call(self, text: str) -> None:
+        """Focus the editor with the cursor inside the first empty ``()``."""
+        ed = self.in_cell_editor
+        pos = text.find("()")
+        if pos >= 0:
+            ed.setCursorPosition(pos + 1)
+        ed.setFocus()
+
     def _commit_active(self) -> bool:
         undoable = getattr(self.viewport, "undoable_edit", None)
         if undoable is None:
@@ -679,6 +688,17 @@ class EditorController(QObject):
                     safe_tr("您键入的公式有错误。"),
                 )
                 self.in_cell_editor.setFocus()
+                return False
+            if missing_argument_call(ast) is not None:
+                # As Excel: "=SUM()" is refused and the person keeps editing (issue #778).
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(
+                    self.viewport,
+                    safe_tr("公式错误"),
+                    safe_tr("您为此函数输入的参数太少。"),
+                )
+                self._place_cursor_in_empty_call(raw_text)
                 return False
             wb = getattr(self.viewport, "workbook", None)
             # Evaluate here only when nothing else will (no workbook) or a validation

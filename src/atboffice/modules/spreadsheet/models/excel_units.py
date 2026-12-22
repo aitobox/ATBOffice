@@ -33,10 +33,18 @@ _MDW_PER_PT: dict[str, float] = {
     # Futura, Arial). The 7px fallback left every column of a Century Gothic workbook ~12%
     # too narrow, so its tables ended well short of the reference's.
     "century gothic": 8.0 / 11.0,
-    # East Asian faces measured against .vibeoffice's L.measureDigit: SimSun stays 7px at
-    # 11pt (matching 7.0/11.0), while DengXian measures 9px and YaHei/SimHei measure 8px.
-    "等线": 9.0 / 11.0,
-    "dengxian": 9.0 / 11.0,
+    # East Asian faces. Excel itself gives 宋体 (SimSun) and 等线 (DengXian) 11pt an 8px
+    # maximum digit width at 96 dpi: the default 8.38-character column is 72px, and every
+    # twoCellAnchor in Excel-saved R1 workbooks (#780) lines its from/to cells up with
+    # the shape's own a:xfrm width only at 8px. The 7px (SimSun) and 9px (DengXian) of a
+    # browser reference made Ledger's columns ~12% too narrow or too wide, so shapes
+    # anchored to cells shrank (their one-line CJK labels wrapped) or ran off screen.
+    "宋体": 8.0 / 11.0,
+    "simsun": 8.0 / 11.0,
+    "新宋体": 8.0 / 11.0,
+    "nsimsun": 8.0 / 11.0,
+    "等线": 8.0 / 11.0,
+    "dengxian": 8.0 / 11.0,
     "微软雅黑": 8.0 / 11.0,
     "microsoft yahei": 8.0 / 11.0,
     "黑体": 8.0 / 11.0,

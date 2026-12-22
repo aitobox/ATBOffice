@@ -276,3 +276,61 @@ def test_write_xlsx_source_opc_carry():
 
     loaded = read_xlsx(out_bytes)
     assert loaded[0].get_cell(0, 0).value == "Modified"
+
+
+# --- Formulas and rules Excel refuses to open (issue #778) ------------------------------
+
+
+def _sheet_xml(raw: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        return z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+def test_write_xlsx_never_emits_empty_sum_call():
+    """``=SUM()`` stops Excel opening the file; the writer keeps the value instead."""
+    wb = WorkbookModel()
+    sheet = wb.active_sheet
+    sheet.set_cell(7, 4, CellData(value=0, formula="SUM()"))
+    sheet.set_cell(8, 4, CellData(value=3, formula="SUM(E1:E2)"))
+    sheet.set_cell(9, 4, CellData(value=1, formula='IF(LEN("()")>1,1,0)'))
+    sheet.set_cell(10, 4, CellData(value=0.5, formula="RAND()"))
+
+    xml = _sheet_xml(write_xlsx(wb))
+    assert "<f>SUM()</f>" not in xml
+    assert '<c r="E8"><v>0</v></c>' in xml
+    assert "<f>SUM(E1:E2)</f>" in xml
+    assert "<f>IF(LEN(&quot;()&quot;)&gt;1,1,0)</f>" in xml
+    assert "<f>RAND()</f>" in xml  # RAND takes no arguments
+
+
+def _between_rule_xml(formulas: list[str], operator: str = "between") -> str:
+    from atboffice.modules.spreadsheet.models.conditional_format import (
+        CFRule,
+        ConditionalFormat,
+    )
+
+    wb = WorkbookModel()
+    sheet = wb.active_sheet
+    for r in range(1, 5):
+        sheet.set_cell(r, 4, CellData(value=r * 100))
+    rule = CFRule(type="cellIs", operator=operator, formula=formulas, priority=1, bold=True)
+    sheet.add_conditional_format(
+        ConditionalFormat(sqref="E2:E5", ranges=[(1, 4, 4, 4)], rules=[rule])
+    )
+    return _sheet_xml(write_xlsx(wb))
+
+
+def test_write_xlsx_between_rule_keeps_both_formulas():
+    xml = _between_rule_xml(["100", "500"])
+    assert 'operator="between"' in xml
+    assert "<formula>100</formula><formula>500</formula>" in xml
+
+
+def test_write_xlsx_refuses_single_bound_between_rules():
+    for op in ("between", "notBetween"):
+        xml = _between_rule_xml(["100"], op)
+        assert "<cfRule" not in xml
+        assert "<conditionalFormatting" not in xml
+    # Other operators need only one formula.
+    xml = _between_rule_xml(["100"], "greaterThan")
+    assert 'operator="greaterThan"' in xml and "<formula>100</formula>" in xml

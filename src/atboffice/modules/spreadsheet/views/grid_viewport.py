@@ -703,6 +703,8 @@ class GridViewport(
                 self._initial_active_reveal = self._reveal_on_paint
             return
         r, c = top_left or (0, 0)
+        if pane_tl is None and top_left is not None:
+            r, c = self._top_left_with_selection(vs, r, c)
         if pane_tl is not None:
             r = pane_tl[0] if fz_r > 0 else r
             c = pane_tl[1] if fz_c > 0 else c
@@ -727,6 +729,29 @@ class GridViewport(
         finally:
             self._updating_scrollbars = False
         self._sync_object_layer_offset()
+
+    @staticmethod
+    def _top_left_with_selection(vs: Any, r: int, c: int) -> tuple[int, int]:
+        """The first visible cell, moved back to keep a selection that runs past it in view.
+
+        A saved range that starts above (or left of) the saved scroll origin with its
+        active cell there and runs on past the origin opens in Excel 2010 with the
+        active cell in view: a sheet saved at B6 with D1:Q26 selected opens at row 1
+        (#781). A selection wholly above or left of the origin keeps the origin.
+        """
+        active = vs.active_cell_rc()
+        if active is None:
+            return r, c
+        ar, ac = active
+        for r1, c1, r2, c2 in vs.selection_ranges():
+            if not (r1 <= ar <= r2 and c1 <= ac <= c2):
+                continue
+            if ar < r <= r2:
+                r = ar
+            if ac < c <= c2:
+                c = ac
+            break
+        return r, c
 
     #: Points of Excel's workbook window that are not grid: column headers above,
     #: the sheet tabs and horizontal scroll bar below; row headers and the vertical

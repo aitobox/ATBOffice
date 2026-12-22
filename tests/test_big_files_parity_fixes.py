@@ -711,9 +711,10 @@ def test_ledger_grid_viewport_uses_view_state_zoom_scale(qapp) -> None:
 
 
 def test_excel_cjk_mdw_measurements() -> None:
-    """等线 11pt uses MDW=9, 宋体 11pt stays MDW=7, and 微软雅黑 11pt uses MDW=8."""
-    assert excel_mdw("等线", 11) == 9
-    assert excel_mdw("宋体", 11) == 7
+    """宋体, 等线 and 微软雅黑 11pt all have Excel's 8px maximum digit width (#780)."""
+    assert excel_mdw("等线", 11) == 8
+    assert excel_mdw("宋体", 11) == 8
+    assert excel_mdw("SimSun", 11) == 8
     assert excel_mdw("微软雅黑", 11) == 8
 
 

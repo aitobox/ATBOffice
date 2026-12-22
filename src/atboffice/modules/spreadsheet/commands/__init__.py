@@ -24,11 +24,22 @@ def ledger_commands() -> list[CommandSpec]:
         objects,
         protection,
         read,
+        sheet_tools,
         structure,
         views,
     )
 
     specs: list[CommandSpec] = []
-    for group in (cells, formatting, structure, data, objects, protection, read, views):
+    for group in (
+        cells,
+        formatting,
+        structure,
+        data,
+        objects,
+        protection,
+        read,
+        views,
+        sheet_tools,
+    ):
         specs.extend(group.commands())
     return specs

@@ -33,7 +33,10 @@ from atboffice.modules.presentation.chart.renderers import (
     resolve_color,
     wrap_text,
 )
-from atboffice.modules.presentation.chart.renderers.bar_column import bar_slot
+from atboffice.modules.presentation.chart.renderers.bar_column import (
+    bar_slot,
+    draw_bars_perspective,
+)
 from atboffice.modules.presentation.chart.renderers.common import chart_font
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
@@ -42,12 +45,15 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
 )
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
+    Projection,
     as_depth,
     depth_grid_segments,
     depth_offset,
     draw_walls,
     is_3d_bar,
+    is_deep,
     shrink_for_depth,
+    uses_true_perspective,
     value_scale_opts,
     with_perspective,
 )
@@ -229,7 +235,10 @@ class ChartPainter:
             plot_area = QRectF(
                 plot_area.left(), plot_area.top(), plot_area.width(), plot_area.height() - table_h
             )
-        if kind in cartesian_col_line:
+        perspective_bars = uses_true_perspective(chart)
+        if perspective_bars:
+            plot_rect = cls._draw_perspective_bar_chart(painter, chart, plot_area)
+        elif kind in cartesian_col_line:
             plot_rect, dep = cls._draw_cartesian_axes_and_grid(
                 painter, chart, plot_area, is_bar=False
             )
@@ -254,7 +263,7 @@ class ChartPainter:
         # 6. Dispatch Plot Rendering
         if kind in ("col", "colStacked", "colPct"):
             draw_columns(painter, chart, plot_rect, dep)
-        elif kind in ("bar", "barStacked", "barPct"):
+        elif kind in ("bar", "barStacked", "barPct") and not perspective_bars:
             draw_bars(painter, chart, plot_rect, dep)
         elif kind in ("line", "lineMarkers", "lineStacked"):
             draw_lines(painter, chart, plot_rect)
@@ -551,6 +560,137 @@ class ChartPainter:
                 if k == 0:
                     painter.drawLine(QPointF(x1, top), QPointF(x1, bottom))
                 painter.drawLine(QPointF(x2, top), QPointF(x2, bottom))
+
+    @classmethod
+    def _draw_perspective_bar_chart(
+        cls,
+        painter: QPainter,
+        chart: ChartData,
+        area: QRectF,
+    ) -> QRectF:
+        """A horizontal 3-D bar chart turned in perspective, as Excel draws it (#783).
+
+        The plot box is projected through :class:`Projection`: value gridlines run
+        up the back wall and across the floor, value labels follow the front edge of
+        the floor and category labels the front edge of the side, every ``k``-th one
+        when they would overlap. Returns the rectangle the box was fitted into.
+        """
+        font = chart_font()
+        font.setPointSizeF(max(7.0, chart.fsz * 0.85))
+        painter.setFont(font)
+        fm = QFontMetricsF(font)
+        c_ax = chart.ax.get("c") or {}
+        v_ax = chart.ax.get("v") or {}
+        hide_cat = bool(c_ax.get("delete"))
+        hide_val = bool(v_ax.get("delete"))
+        dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
+        cat_lbl_col = resolve_color(c_ax.get("color"), "#D9D9D9" if dark_bg else "#333333")
+        val_lbl_col = resolve_color(v_ax.get("color"), "#D9D9D9" if dark_bg else "#555555")
+        grid_spec = v_ax.get("grid")
+        grid_col = resolve_color(grid_spec, "#D9D9D9") if grid_spec else QColor("#D9D9D9")
+        axis_line_col = resolve_color(
+            c_ax.get("line") or v_ax.get("line"), "#6E6E6E" if dark_bg else "#868686"
+        )
+
+        series = chart.series or []
+        cats = [str(c) if c is not None else "" for c in (chart.cats or [""])]
+        n_cats = max(1, len(cats))
+        if chart.kind == "barPct":
+            lo, hi = 0.0, 100.0
+        elif chart.kind == "barStacked":
+            pos = [
+                sum(max(0.0, s.vals[ci]) for s in series if ci < len(s.vals))
+                for ci in range(n_cats)
+            ]
+            neg = [
+                sum(min(0.0, s.vals[ci]) for s in series if ci < len(s.vals))
+                for ci in range(n_cats)
+            ]
+            lo, hi = min([0.0, *neg]), max([0.0, *pos])
+        else:
+            vals = [v for s in series for v in s.vals]
+            lo, hi = min([0.0, *vals]), max([0.0, *vals]) if vals else 1.0
+        sc = scale(
+            lo,
+            hi,
+            chart.ax.get("v"),
+            length=area.width(),
+            label_sz=chart.fsz,
+            opts={"noHead": True},
+        )
+        ticks = sc["ticks"]
+        min_v, max_v = sc["min"], sc["max"]
+        v_range = max_v - min_v if max_v != min_v else 1.0
+
+        left = (
+            0.0
+            if hide_cat
+            else min(max(fm.horizontalAdvance(c) for c in cats) + 8.0, area.width() * 0.3)
+        )
+        bottom = 0.0 if hide_val else fm.height() * 1.6
+        inner = QRectF(
+            area.left() + left,
+            area.top() + fm.height() * 0.5,
+            max(8.0, area.width() - left - fm.horizontalAdvance("00")),
+            max(8.0, area.height() - bottom - fm.height() * 0.5),
+        )
+        view3d = chart.view3d or {}
+        band = inner.height() / n_cats
+        rows = len(series) if is_deep(chart) else 1
+        depth = band * rows * max(0.2, min(20.0, float(view3d.get("depth", 100) or 100) / 100.0))
+        proj = Projection((inner.width(), inner.height(), depth), view3d)
+        proj.fit(inner)
+        w, h, d = proj.w, proj.h, proj.d
+
+        def tick_x(t: float) -> float:
+            return (t - min_v) / v_range * w
+
+        if chart.grid_y:
+            painter.setPen(QPen(grid_col, 0.75))
+            for t in ticks:
+                x = tick_x(t)
+                painter.drawLine(proj.at((x, 0.0, d)), proj.at((x, h, d)))
+                painter.drawLine(proj.at((x, h, 0.0)), proj.at((x, h, d)))
+
+        painter.setPen(QPen(axis_line_col, 1.0))
+        painter.drawLine(proj.at((0.0, 0.0, 0.0)), proj.at((0.0, h, 0.0)))
+
+        if not hide_val:
+            painter.setPen(QPen(val_lbl_col))
+            is_pct = chart.kind == "barPct"
+            for t in ticks:
+                p = proj.at((tick_x(t), h, 0.0))
+                text = f"{t:.0f}%" if is_pct else format_val(t)
+                tw = fm.horizontalAdvance(text) + 4.0
+                painter.drawText(
+                    QRectF(p.x() - tw / 2.0, p.y() + 4.0, tw, fm.height()),
+                    int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop),
+                    text,
+                )
+        if not hide_cat and cats:
+            slot = h / n_cats
+            spacing = min(
+                abs(proj.at((0.0, (i + 1) * slot, 0.0)).y() - proj.at((0.0, i * slot, 0.0)).y())
+                for i in range(n_cats)
+            )
+            step = max(1, math.ceil(fm.height() / max(spacing, 1e-6)))
+            painter.setPen(QPen(cat_lbl_col))
+            for ci, cat in enumerate(cats):
+                if ci % step:
+                    continue
+                p = proj.at((0.0, (bar_slot(chart, ci, n_cats) + 0.5) * slot, 0.0))
+                painter.drawText(
+                    QRectF(
+                        area.left(),
+                        p.y() - fm.height() / 2.0,
+                        p.x() - area.left() - 4.0,
+                        fm.height(),
+                    ),
+                    int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight),
+                    cat,
+                )
+        draw_bars_perspective(painter, chart, proj, min_v, max_v)
+        return inner
 
     @classmethod
     def _fit_depth(

@@ -270,9 +270,20 @@ def test_function_arguments_dialog_invalid_formula_graceful(qapp):
 # ==============================================================================
 
 
+def _accept_with_first_arg(monkeypatch, text: str) -> None:
+    """Accept every dialog; a Function Arguments dialog gets ``text`` as its first argument."""
+
+    def fake_exec(self):
+        if isinstance(self, FunctionArgumentsDialog) and self.arg_rows:
+            self.arg_rows[0][1].setText(text)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+
+
 def test_launch_function_wizard_direct_function(qapp, monkeypatch):
     """Verify launching wizard directly with default_fn opens step 2 and returns formula."""
-    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _accept_with_first_arg(monkeypatch, "A1:A3")
 
     wb = WorkbookModel()
     sheet = wb.active_sheet
@@ -284,16 +295,29 @@ def test_launch_function_wizard_direct_function(qapp, monkeypatch):
         active_c=3,
         default_fn="SUM",
     )
-    assert formula is not None
-    assert formula.startswith("=SUM(")
+    assert formula == "=SUM(A1:A3)"
     cell = sheet.get_cell(2, 3)
     assert cell is not None
-    assert cell.formula.startswith("SUM(")
+    assert cell.formula == "SUM(A1:A3)"
+
+
+def test_launch_function_wizard_refuses_empty_required_argument(qapp, monkeypatch):
+    """OK with SUM's Number1 left empty does not store "=SUM()" (issue #778)."""
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+    wb = WorkbookModel()
+    sheet = wb.active_sheet
+
+    formula = launch_function_wizard(
+        workbook=wb, sheet=sheet, active_r=7, active_c=4, default_fn="SUM"
+    )
+    assert formula is None
+    assert sheet.get_cell(7, 4) is None
 
 
 def test_launch_function_wizard_with_editor_controller(qapp, monkeypatch):
     """Verify wizard injects formula into active editor_controller."""
-    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    _accept_with_first_arg(monkeypatch, "B1:B2")
 
     wb = WorkbookModel()
     sheet = wb.active_sheet
@@ -313,7 +337,31 @@ def test_launch_function_wizard_with_editor_controller(qapp, monkeypatch):
     assert formula is not None
     cell = sheet.get_cell(0, 0)
     assert cell is not None
-    assert cell.formula.startswith("AVERAGE(")
+    assert cell.formula == "AVERAGE(B1:B2)"
+
+
+def test_launch_function_wizard_empty_argument_stays_in_editor(qapp, monkeypatch):
+    """An empty required argument leaves "=SUM()" in the cell editor, not in the cell."""
+    monkeypatch.setattr(QDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+    wb = WorkbookModel()
+    sheet = wb.active_sheet
+    sel = SelectionModel()
+    grid = GridViewport(model=sheet, selection=sel)
+    editor = EditorController(viewport=grid, model=sheet, selection=sel)
+
+    launch_function_wizard(
+        workbook=wb,
+        sheet=sheet,
+        active_r=7,
+        active_c=4,
+        editor_controller=editor,
+        default_fn="SUM",
+    )
+    assert editor.is_active
+    assert editor.in_cell_editor.text() == "=SUM()"
+    assert editor.in_cell_editor.cursorPosition() == len("=SUM(")
+    assert sheet.get_cell(7, 4) is None
 
 
 def test_ledger_window_open_function_wizard(qapp, monkeypatch):

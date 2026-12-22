@@ -2822,6 +2822,11 @@ def read_xlsx(
         if wp_el is not None:
             wb.extra["protection"] = dict(wp_el.attrib)
 
+        # Password to modify (#782); the writer carries <fileSharing> as it was.
+        fs_el = _find_child(wb_root, "fileSharing")
+        if fs_el is not None:
+            wb.extra["file_sharing"] = {_clean_tag(k): v for k, v in fs_el.attrib.items()}
+
         parsed_defined_names: list[tuple[str, int | None, str]] = []
         lxml_wb_root = parse_lxml(wb_xml_content)
         lxml_dn = find_local(lxml_wb_root, "definedNames")

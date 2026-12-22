@@ -300,6 +300,12 @@ class LedgerSession(DocumentSession):
         )
         self.selection: SpreadsheetSelection = selection
         self.recorder = SpreadsheetDiffRecorder()
+        # A workbook with a password to modify opens read-only until it is given (#782).
+        from atboffice.modules.spreadsheet.models.file_sharing import has_write_password
+
+        self.write_reserved: bool = has_write_password(self.model)
+        if self.write_reserved:
+            self.read_only = True
         self._entry_sink: EntrySink | None = None
         self._structure_sink: StructureSink | None = None
         self._edit_depth = 0

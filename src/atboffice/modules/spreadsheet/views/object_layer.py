@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
     QFont,
+    QFontMetricsF,
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
@@ -61,6 +62,42 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+#: DrawingML's default text margins (bodyPr lIns/tIns/rIns/bIns: 0.1in, 0.05in) in sheet px.
+DEFAULT_TEXT_INSETS = (9.6, 4.8, 9.6, 4.8)
+
+
+def shape_text_font(obj: FloatingObject, dpi: float = 96.0) -> QFont:
+    """The font of a shape's text, sized in sheet pixels (96 dpi) whatever the screen DPI.
+
+    Rows, columns and shapes are laid out in 96-dpi sheet pixels; a point size taken at a
+    higher screen DPI would draw the text larger than its box (#780).
+    """
+    font = QFont(obj.font_family)
+    font.setPointSizeF(max(6.0, float(obj.font_size or 11)) * 96.0 / float(dpi or 96))
+    font.setBold(bool(obj.text_bold))
+    font.setItalic(bool(obj.text_italic))
+    return font
+
+
+def shape_text_rect(obj: FloatingObject, rect: QRect | QRectF, font: QFont) -> QRectF:
+    """The rectangle a shape's text is laid out in: the box less its text margins.
+
+    A one-line label the box was sized for in Office stays on one line when the face
+    drawn here is a little wider than the author's: it may run into the side margins
+    before it wraps (#780).
+    """
+    box = QRectF(rect)
+    insets = obj.text_insets if obj.text_insets is not None else DEFAULT_TEXT_INSETS
+    text_rect = box.adjusted(insets[0], insets[1], -insets[2], -insets[3])
+    if text_rect.width() <= 0 or text_rect.height() <= 0:
+        return box
+    if getattr(obj, "text_wrap", True) and obj.text and "\n" not in obj.text:
+        natural = QFontMetricsF(font).horizontalAdvance(obj.text)
+        if text_rect.width() < natural <= box.width():
+            text_rect = QRectF(box.left(), text_rect.top(), box.width(), text_rect.height())
+    return text_rect
 
 
 class HandleType(Enum):
@@ -834,15 +871,12 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         try:
             text_col = QColor(obj.text_color)
             painter.setPen(QPen(text_col))
-            font = QFont(obj.font_family, max(6, obj.font_size))
-            font.setBold(obj.text_bold)
-            font.setItalic(obj.text_italic)
+            # Sheet pixels are 96 dpi: size the text in pixels, as the grid sizes rows and
+            # columns, so a screen at another DPI does not enlarge it relative to its box.
+            device = painter.device()
+            font = shape_text_font(obj, device.logicalDpiY() if device is not None else 96)
             painter.setFont(font)
-
-            insets = obj.text_insets if obj.text_insets is not None else (4, 4, 4, 4)
-            text_rect = rect.adjusted(insets[0], insets[1], -insets[2], -insets[3])
-            if text_rect.width() <= 0 or text_rect.height() <= 0:
-                text_rect = rect
+            text_rect = shape_text_rect(obj, rect, font)
             h_align = {
                 "center": Qt.AlignmentFlag.AlignHCenter,
                 "right": Qt.AlignmentFlag.AlignRight,
@@ -875,7 +909,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             elif getattr(obj, "text_effects", None):
                 from atboffice.modules.spreadsheet.views.object_painting import paint_wordart_text
 
-                paint_wordart_text(painter, obj, QRectF(text_rect), font, flags)
+                paint_wordart_text(painter, obj, text_rect, font, flags)
             else:
                 painter.drawText(text_rect, flags, obj.text)
         finally:

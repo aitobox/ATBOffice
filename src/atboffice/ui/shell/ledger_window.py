@@ -97,6 +97,8 @@ class LedgerWindow(
 
         # 5.1 Full Screen Bar and View Mode State
         self.is_read_only_import: bool = False
+        #: Opened read-only because the person did not give the password to modify (#782).
+        self.write_reserved_read_only: bool = False
         self._is_fullscreen_mode: bool = False
         self._prev_view_mode: str = "normal"
         self._saved_toolbars_visible: list[tuple[Any, bool]] = []
@@ -172,6 +174,9 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_ribbon_commands import install_ledger_ribbon_commands
 
         self.side_by_side = install_ledger_ribbon_commands(self)
+        from atboffice.ui.shell.ledger_ribbon_tools import install_ledger_ribbon_tools
+
+        install_ledger_ribbon_tools(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
         for aid, shortcut in (
@@ -863,6 +868,7 @@ class LedgerWindow(
         from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 
         self.is_read_only_import = False
+        self.set_write_reserved_read_only(False)
         wb = WorkbookModel()
         self.apply_new_workbook_options(wb, saved_ledger_options())
         self.spreadsheet_view.workbook = wb
@@ -895,11 +901,74 @@ class LedgerWindow(
             )
             return False
 
+        if self.write_reserved_read_only and (target is None or target == self.current_file_path):
+            # Opened read-only without the password to modify: only a copy may be saved.
+            name = target.name if target is not None else ""
+            self._show_warning_dialog(
+                safe_tr("只读文件"),
+                safe_tr(
+                    "“{name}”以只读方式打开，不能覆盖保存。\n请使用“另存为”以新名称保存副本。"
+                ).format(name=name),
+            )
+            return False
+
         self.recalc_before_save()
         saved = super().save_file(file_path, confirm_overwrite=confirm_overwrite)
         if saved:
             self.is_read_only_import = False
+            self.set_write_reserved_read_only(False)
         return saved
+
+    def set_write_reserved_read_only(self, value: bool) -> None:
+        """Mark the workbook as opened read-only for want of its password to modify."""
+        self.write_reserved_read_only = bool(value)
+        session = getattr(self, "_session", None)
+        if session is not None and not session.closed:
+            session.read_only = self.write_reserved_read_only
+
+    def prompt_for_write_password(self, workbook: Any, file_name: str) -> str | None:
+        """Ask for the password to modify a workbook, as Excel does on open (#782).
+
+        Returns:
+            ``"write"`` when the right password was given, ``"read_only"`` when the
+            person chose Read Only (or no dialog can be shown), None on Cancel.
+        """
+        import inspect
+        import types
+
+        from PySide6.QtWidgets import QApplication
+
+        from atboffice.modules.spreadsheet.dialogs.write_password_dialog import (
+            CHOICE_READ_ONLY,
+            CHOICE_WRITE,
+            WritePasswordDialog,
+        )
+        from atboffice.modules.spreadsheet.models.file_sharing import (
+            reserved_by,
+            verify_write_password,
+        )
+
+        app = QApplication.instance()
+        offscreen = app is not None and app.platformName() == "offscreen"
+        dialog_patched = isinstance(
+            inspect.getattr_static(WritePasswordDialog, "exec", None), types.FunctionType
+        )
+        if offscreen and not dialog_patched:
+            # A modal dialog would block an offscreen run; open as Excel's Read Only does.
+            logger.info("Opening %s read-only: no password to modify can be asked", file_name)
+            return CHOICE_READ_ONLY
+
+        while True:
+            dialog = WritePasswordDialog(file_name, reserved_by(workbook), self)
+            choice = dialog.exec_choice()
+            if choice != CHOICE_WRITE:
+                return choice
+            if verify_write_password(workbook, dialog.password()):
+                return CHOICE_WRITE
+            self._show_warning_dialog(
+                safe_tr("密码"),
+                safe_tr("您提供的密码不正确。请确认未按下 Caps Lock 键，并使用正确的大小写。"),
+            )
 
     def recovery_snapshot(self) -> Callable[[Path], None] | None:
         """Copy the workbook so its autosave draft is written off the UI thread."""
@@ -1028,6 +1097,16 @@ class LedgerWindow(
             return False
         read_only_import = result.metadata.get("adapter") == XlsFormatAdapter.id
 
+        # 3b. Password to modify (<fileSharing>): ask before showing the workbook (#782)
+        from atboffice.modules.spreadsheet.models.file_sharing import has_write_password
+
+        write_reserved = False
+        if has_write_password(candidate_wb):
+            choice = self.prompt_for_write_password(candidate_wb, path.name)
+            if choice is None:
+                raise FileOpenCancelled("User cancelled the password to modify prompt")
+            write_reserved = choice == "read_only"
+
         # 4. Transactional UI binding with rollback
         old_wb = self.spreadsheet_view.workbook
         try:
@@ -1044,6 +1123,9 @@ class LedgerWindow(
             raise bind_err
 
         self.is_read_only_import = read_only_import
+        self.set_write_reserved_read_only(write_reserved)
+        if write_reserved:
+            self.status_bar.showMessage(safe_tr("已以只读方式打开工作簿。"), 10000)
         if read_only_import:
             self.status_bar.showMessage(
                 safe_tr(
@@ -1409,9 +1491,12 @@ class LedgerWindow(
 
         A Ledger command then sees the cell the person has selected, and its
         undo step goes through the grid like a step the person made, so the
-        window repaints on undo and redo.
+        window repaints on undo and redo. The session is read-only while the
+        workbook's password to modify is withheld (#782).
         """
         session = super().ensure_session()
+        if session is not None:
+            session.read_only = self.write_reserved_read_only
         bind = getattr(session, "bind_view", None)
         if bind is not None and getattr(self, "spreadsheet_view", None) is not None:
             bind(

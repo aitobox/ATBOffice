@@ -108,3 +108,149 @@ def test_double_click_border_fits_and_is_undoable(win: LedgerWindow) -> None:
     assert grid.geometry_mapper.col_size(0) > 64
     grid.undo()
     assert grid.geometry_mapper.col_size(0) == 64
+
+
+# --- Excel column metrics and shape text (#780) ------------------------------------------
+
+
+def _cjk_drawing_xlsx(font: str) -> bytes:
+    """A 宋体/等线 workbook whose text box is anchored as Excel saved it.
+
+    Excel wrote the anchor's a:xfrm from its own column widths: width 9 is 72px with
+    an 8px maximum digit width, so the box (columns B+67px to D+59px) is 136px wide.
+    """
+    import io
+    import zipfile
+
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    pkg = "http://schemas.openxmlformats.org/package/2006/relationships"
+    xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    emu = 9525
+    parts = {
+        "[Content_Types].xml": (
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-'
+            'officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-'
+            'officedocument.spreadsheetml.styles+xml"/>'
+            '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.drawing+xml"/></Types>'
+        ),
+        "_rels/.rels": (
+            f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" '
+            f'Type="{rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+        ),
+        "xl/workbook.xml": (
+            f'<workbook xmlns="{main}" xmlns:r="{rel}"><sheets>'
+            '<sheet name="首页" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            f'<Relationships xmlns="{pkg}">'
+            f'<Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/>'
+            f'<Relationship Id="rId2" Type="{rel}/styles" Target="styles.xml"/></Relationships>'
+        ),
+        "xl/styles.xml": (
+            f'<styleSheet xmlns="{main}"><fonts count="1"><font><sz val="11"/>'
+            f'<name val="{font}"/><charset val="134"/></font></fonts>'
+            '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
+            '<borders count="1"><border/></borders>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
+            '</cellStyleXfs><cellXfs count="1">'
+            '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>'
+            "</styleSheet>"
+        ),
+        "xl/worksheets/sheet1.xml": (
+            f'<worksheet xmlns="{main}" xmlns:r="{rel}">'
+            '<sheetFormatPr defaultColWidth="9" defaultRowHeight="13.5"/>'
+            '<cols><col min="1" max="1" width="13.5" customWidth="1"/></cols>'
+            '<sheetData/><drawing r:id="rId1"/></worksheet>'
+        ),
+        "xl/worksheets/_rels/sheet1.xml.rels": (
+            f'<Relationships xmlns="{pkg}"><Relationship Id="rId1" '
+            f'Type="{rel}/drawing" Target="../drawings/drawing1.xml"/></Relationships>'
+        ),
+        "xl/drawings/drawing1.xml": (
+            f'<xdr:wsDr xmlns:xdr="{xdr}" xmlns:a="{a}"><xdr:twoCellAnchor>'
+            f"<xdr:from><xdr:col>1</xdr:col><xdr:colOff>{67 * emu}</xdr:colOff>"
+            "<xdr:row>18</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>"
+            f"<xdr:to><xdr:col>3</xdr:col><xdr:colOff>{59 * emu}</xdr:colOff>"
+            "<xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>"
+            '<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="文本框 1"/>'
+            '<xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr>'
+            f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{136 * emu}" cy="{36 * emu}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+            '<xdr:txBody><a:bodyPr wrap="square" anchor="ctr"/><a:lstStyle/>'
+            '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="zh-CN" sz="1400" b="1"/>'
+            "<a:t>科目名称设置</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/>"
+            "</xdr:twoCellAnchor></xdr:wsDr>"
+        ),
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in parts.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("font", ["宋体", "等线"])
+def test_cjk_default_columns_are_excels_72px(font: str) -> None:
+    from atboffice.modules.spreadsheet.models.excel_units import excel_mdw, width_to_px
+
+    assert excel_mdw(font, 11) == 8
+    assert width_to_px(9, 8) == 72  # Excel: 8.38 characters, 72 pixels
+    sheet = read_xlsx(_cjk_drawing_xlsx(font)).sheets[0]
+    assert sheet.geometry.default_col_width == 72
+    assert sheet.geometry.col_size(0) == 108
+
+
+@pytest.mark.parametrize("font", ["宋体", "等线"])
+def test_cell_anchored_shape_keeps_the_width_excel_saved(qapp: QApplication, font: str) -> None:
+    from atboffice.modules.spreadsheet.views.object_layer import object_sheet_rect
+
+    sheet = read_xlsx(_cjk_drawing_xlsx(font)).sheets[0]
+    box = sheet.drawings[0]
+    assert object_sheet_rect(box, sheet.geometry)[2] == 136  # the shape's own a:xfrm width
+
+
+def test_one_line_label_does_not_wrap_for_a_slightly_wider_face(qapp: QApplication) -> None:
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+
+    from atboffice.modules.spreadsheet.views.object_layer import (
+        DEFAULT_TEXT_INSETS,
+        shape_text_font,
+        shape_text_rect,
+    )
+
+    sheet = read_xlsx(_cjk_drawing_xlsx("宋体")).sheets[0]
+    box = sheet.drawings[0]
+    font = shape_text_font(box)
+    natural = QFontMetricsF(font).horizontalAdvance(box.text)
+    # Wide enough for the text, but not for the text and DrawingML's default margins.
+    rect = QRectF(0, 0, natural + DEFAULT_TEXT_INSETS[0], 36)
+    assert shape_text_rect(box, rect, font).width() == rect.width()
+    # A box too narrow even without margins keeps them, and the text wraps.
+    narrow = QRectF(0, 0, natural - 10, 36)
+    assert shape_text_rect(box, narrow, font).width() == pytest.approx(
+        narrow.width() - DEFAULT_TEXT_INSETS[0] - DEFAULT_TEXT_INSETS[2]
+    )
+    # Two lines on purpose keep the margins.
+    box.text = "科目\n名称"
+    assert shape_text_rect(box, rect, font).width() < rect.width()
+
+
+def test_shape_text_is_sized_in_sheet_pixels_at_any_dpi(qapp: QApplication) -> None:
+    from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
+    from atboffice.modules.spreadsheet.views.object_layer import shape_text_font
+
+    obj = FloatingObject(font_family="宋体", font_size=14, text="科目")
+    assert shape_text_font(obj, 96).pointSizeF() == pytest.approx(14.0)
+    # At 120 dpi a 14pt face would be 23px; the sheet's 96-dpi pixels need 18.7px.
+    assert shape_text_font(obj, 120).pointSizeF() * 120 / 72 == pytest.approx(14 * 4 / 3)
