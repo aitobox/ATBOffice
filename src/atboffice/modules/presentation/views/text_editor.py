@@ -35,6 +35,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsItem,
+    QGraphicsSceneDragDropEvent,
     QGraphicsTextItem,
     QMenu,
     QStyleOptionGraphicsItem,
@@ -56,8 +57,12 @@ from atboffice.modules.presentation.models.text import (
     outline_from_dict,
 )
 from atboffice.modules.presentation.views.text_underline import (
+    clear_underline_style,
     paint_custom_underlines,
+    reveal_untagged_underlines,
+    tag_editable_underline,
     tag_underline,
+    underline_attrs,
 )
 from atboffice.modules.presentation.views.text_warp import paint_warped_text
 from atboffice.modules.presentation.views.vertical_text import vertical_glyph
@@ -1604,6 +1609,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     char_fmt.setFontItalic(True)
                 if run.underline or bool(run.link):
                     char_fmt.setFontUnderline(True)
+                    tag_editable_underline(char_fmt, run)
                 if run.strike:
                     char_fmt.setFontStrikeOut(True)
                 if getattr(run, "shadow", False):
@@ -1818,6 +1824,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         else False
                     )
 
+                    u_style, u_cmpd = underline_attrs(cf)
                     runs.append(
                         TextRun(
                             text=txt,
@@ -1828,6 +1835,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                             bold=cf.fontWeight() >= QFont.Weight.Bold,
                             italic=cf.fontItalic(),
                             underline=cf.fontUnderline(),
+                            u_style=u_style,
+                            u_cmpd=u_cmpd,
                             strike=cf.fontStrikeOut(),
                             field=field_val,
                             link=link_val,
@@ -1905,6 +1914,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         new_fmt = QTextCharFormat()
         new_fmt.setFontUnderline(new_val)
+        if not new_val:
+            # Switching on again gives a plain line; "on" keeps the style text already has.
+            clear_underline_style(new_fmt)
         cursor.mergeCharFormat(new_fmt)
         self.setTextCursor(cursor)
         self.formatChanged.emit()
@@ -1973,9 +1985,17 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         if clipboard is None:
             return
         fragment = cursor.selection()
+        # Other programs draw a plain underline where the editor paints its own strokes.
+        plain = QTextDocument()
+        plain_cursor = QTextCursor(plain)
+        plain_cursor.insertFragment(fragment)
+        plain_cursor.select(QTextCursor.SelectionType.Document)
+        visible = QTextCharFormat()
+        clear_underline_style(visible)
+        plain_cursor.mergeCharFormat(visible)
         mime = QMimeData()
         mime.setText(fragment.toPlainText().replace("\u2029", "\n").replace("\u2028", "\n"))
-        mime.setHtml(fragment.toHtml())
+        mime.setHtml(plain_cursor.selection().toHtml())
         clipboard.setMimeData(mime)
 
     def paste(self) -> None:
@@ -2001,6 +2021,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
     def _paste_html(self, cursor: QTextCursor, html: str) -> None:
         source = QTextDocument()
         source.setHtml(html)
+        reveal_untagged_underlines(source)
         # Pictures and tables from other applications have no place in slide text.
         found = source.find("\ufffc", 0)
         while not found.isNull():
@@ -2385,6 +2406,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             option = QStyleOptionGraphicsItem()
         super().paint(painter, option, widget)
         doc = self.document()
+        paint_custom_underlines(painter, doc)
         counters: dict[int, int] = {}
         styles: dict[int, tuple[str | None, int]] = {}
         block = doc.begin()
@@ -2659,6 +2681,11 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         fix.setPosition(block.position() + m.start(1))
         fix.setPosition(block.position() + m.start(1) + 1, QTextCursor.MoveMode.KeepAnchor)
         fix.insertText(m.group(1)[0].upper())
+
+    def dropEvent(self, event: QGraphicsSceneDragDropEvent) -> None:
+        """Keep underlines visible on text dragged within or between text boxes."""
+        super().dropEvent(event)
+        reveal_untagged_underlines(self.document())
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         """Auto-commit when losing focus."""
