@@ -1,0 +1,343 @@
+{
+  "app": "powerpoint",
+  "atb_app": "Lectern",
+  "office_exe": "POWERPNT.EXE",
+  "generated_at": "2026-12-22T17:54:11+0800",
+  "verdict": "NOT SHIPPABLE",
+  "verdict_reasons": [
+    "13 P0 UI/toolbar must-have blocker(s)",
+    "UI parity score 75.98% < 80.0%",
+    "3 Tier-2 BROKEN visual render(s)",
+    "4 edit-reopen repair/failure(s) in POWERPNT.EXE"
+  ],
+  "ui_parity": {
+    "total_extracted": 316,
+    "scored_controls": 276,
+    "out_of_scope": 40,
+    "score_pct": 75.98,
+    "verdict": "NOT SHIPPABLE",
+    "by_status": {
+      "MATCH": 193,
+      "MISSING": 83,
+      "OUT_OF_SCOPE": 40
+    },
+    "p0_blockers": [
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "开始",
+        "group": "幻灯片",
+        "control_name": "节",
+        "normalized_name": "节",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "设计",
+        "group": "主题",
+        "control_name": "效果",
+        "normalized_name": "效果",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "幻灯片放映",
+        "group": "开始放映幻灯片",
+        "control_name": "自定义幻灯片放映",
+        "normalized_name": "自定义幻灯片放映",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "幻灯片放映",
+        "group": "设置",
+        "control_name": "从头开始录制...",
+        "normalized_name": "从头开始录制",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "幻灯片放映",
+        "group": "设置",
+        "control_name": "显示媒体控件",
+        "normalized_name": "显示媒体控件",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "幻灯片放映",
+        "group": "监视器",
+        "control_name": "分辨率:",
+        "normalized_name": "分辨率",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "幻灯片放映",
+        "group": "监视器",
+        "control_name": "显示位置:",
+        "normalized_name": "显示位置",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "显示",
+        "control_name": "网格设置...",
+        "normalized_name": "网格设置",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "新建窗口",
+        "normalized_name": "新建窗口",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "ribbon",
+        "tab": "视图",
+        "group": "窗口",
+        "control_name": "移动拆分",
+        "normalized_name": "移动拆分",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "backstage",
+        "tab": "File",
+        "group": "Backstage",
+        "control_name": "保存并发送",
+        "normalized_name": "保存并发送",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "status_bar",
+        "tab": "StatusBar",
+        "group": "StatusBar",
+        "control_name": "拼写检查 无错误",
+        "normalized_name": "拼写检查 无错误",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      },
+      {
+        "app": "powerpoint",
+        "section": "status_bar",
+        "tab": "StatusBar",
+        "group": "StatusBar",
+        "control_name": "语言 中文(中国)",
+        "normalized_name": "语言 中文(中国)",
+        "priority": "must",
+        "weight": 3,
+        "matched_action_id": "",
+        "surface": "",
+        "status": "MISSING",
+        "credit": 0.0,
+        "notes": ""
+      }
+    ],
+    "p0_ribbon_gaps": []
+  },
+  "ui_audit_live": {
+    "app": "powerpoint",
+    "atb_app": "lectern",
+    "office_exe": "d:\\backup\\program\\office2010\\Office14\\POWERPNT.EXE",
+    "captures": {
+      "powerpoint": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__013f5b55cf5b__tdf106867.pptx - Microsoft PowerPoint\" (2847×1786) after 23 s."
+      },
+      "lectern_ribbon": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__013f5b55cf5b__tdf106867.pptx — ATBOffice Lectern \" (2713×1737) after 16 s."
+      },
+      "lectern_classic": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__013f5b55cf5b__tdf106867.pptx — ATBOffice Lectern \" (2713×1737) after 16 s."
+      }
+    },
+    "walkthroughs": {
+      "lectern_ribbon": {
+        "ok": true,
+        "summary": "Ran 8 of 8 UI step(s) against pid 9652."
+      },
+      "lectern_classic": {
+        "ok": true,
+        "summary": "Ran 3 of 3 UI step(s) against pid 7516."
+      },
+      "powerpoint": {
+        "ok": true,
+        "summary": "Ran 8 of 8 UI step(s) against pid 10304."
+      }
+    },
+    "sample_doc": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\powerpoint\\libreoffice__013f5b55cf5b__tdf106867.pptx",
+    "extract_atboffice_ui_rc": 0,
+    "extract_atboffice_ui_tail": "Wrote D:\\work\\aitobox\\ATBOffice\\screenshots\\powerpoint_craft_diff\\ui_evidence\\atboffice_lectern.json\n\n",
+    "diff_msoffice_ui_rc": 0,
+    "diff_msoffice_ui_tail": "Overall: 70.1% | Verdict: NOT SHIPPABLE | Scored: 899 (OOS: 124) | P0 blockers: 44\n\n",
+    "edit_actions_rc": 0,
+    "edit_actions_tail": "er_right', 'tbl_border_top', 'tbl_color_auto', 'tbl_color_black', 'tbl_color_gray', 'tbl_color_red', 'tbl_insert_table', 'tbl_line_dot', 'tbl_line_double', 'tbl_line_single', 'tbl_shade_gray', 'tbl_shade_green', 'tbl_shade_none', 'tbl_shade_yellow', 'tbl_weight_05', 'tbl_weight_10', 'tbl_weight_225', 'tbl_weight_30', 'tbl_weight_45', 'tbl_weight_60', 'textColumnsMenu', 'textDirection', 'theme_apple', 'theme_paper', 'theme_style_classic', 'theme_style_paper', 'theme_style_ribbon', 'transitionApplyAll', 'transitionAutoAfter', 'transitionOnClick', 'transitionPane', 'transitionPreview', 'viewReading', 'view_grayscale', 'view_normal', 'view_slideshow', 'wa_align_justify', 'wa_align_left', 'wa_align_right', 'wa_format', 'wa_insert', 'wa_shape_arch_down', 'wa_shape_circle', 'wa_shape_plain', 'wa_shape_triangle_down', 'wa_spacing_normal', 'wa_spacing_tight', 'wa_spacing_very_loose', 'wa_spacing_very_tight', 'window_arrange_all', 'window_cascade', 'window_switch', 'wordartGallery', 'zoomFit']\n\n"
+  },
+  "edit_actions_suite": {
+    "ok": true,
+    "steps_passed": null,
+    "steps_total": null,
+    "roundtrip_passed": null,
+    "roundtrip_total": null,
+    "fallback_toasts": []
+  },
+  "corpus": {
+    "app": "powerpoint",
+    "total_files": 844,
+    "elapsed_secs": 37.73,
+    "archive_compare_mode": "all",
+    "status_counts": {
+      "ok": 830,
+      "corrupt_or_invalid": 13,
+      "encrypted": 1
+    },
+    "roundtrip_ok": 830,
+    "archive_compare_ok": 830,
+    "archive_compare_failed": 0,
+    "xml_valid": 829,
+    "critical_drop_files": 0,
+    "critical_drop_prefixes": {},
+    "by_ext": {
+      ".potm": {
+        "ok": 1,
+        "total": 1,
+        "roundtrip_ok": 1
+      },
+      ".potx": {
+        "ok": 47,
+        "total": 47,
+        "roundtrip_ok": 47
+      },
+      ".ppsm": {
+        "ok": 2,
+        "total": 2,
+        "roundtrip_ok": 2
+      },
+      ".ppsx": {
+        "corrupt_or_invalid": 2,
+        "total": 5,
+        "ok": 3,
+        "roundtrip_ok": 3
+      },
+      ".pptm": {
+        "ok": 5,
+        "total": 5,
+        "roundtrip_ok": 5
+      },
+      ".pptx": {
+        "ok": 772,
+        "total": 784,
+        "roundtrip_ok": 772,
+        "encrypted": 1,
+        "corrupt_or_invalid": 11
+      }
+    },
+    "csv_path": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-powerpoint-corpus-844.csv"
+  },
+  "tier2_broken_count": 3,
+  "tier2_visual_count": 55,
+  "tier2_edit_reopen_summary": {
+    "clean_open": 7,
+    "com_error": 4
+  },
+  "paired_actions": {
+    "total": 4,
+    "passed": 3,
+    "failed": 1
+  },
+  "feature_gaps_ui_counts": {
+    "MISSING": 83
+  },
+  "output_paths": {
+    "diff_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-powerpoint-clone.md",
+    "todo_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-powerpoint-todo.md",
+    "summary_json": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-powerpoint-clone-summary.json"
+  }
+}
