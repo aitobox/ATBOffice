@@ -3,6 +3,9 @@
 A run whose underline Qt would draw as one plain line is tagged with its DrawingML
 style; the text is laid out without Qt's underline and the strokes are painted over
 the laid-out lines afterwards.
+
+The in-place editor keeps Qt's underline switched on, so toolbar state, toggling and
+copying see underlined text, but makes it transparent and paints the same strokes.
 """
 
 from __future__ import annotations
@@ -11,15 +14,19 @@ from typing import Any
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import (
+    QColor,
     QFontMetricsF,
     QPainter,
     QPen,
     QTextCharFormat,
+    QTextCursor,
     QTextDocument,
     QTextFormat,
 )
 
 PROP_UNDERLINE_KIND = QTextFormat.Property.UserProperty + 41
+PROP_UNDERLINE_STYLE = QTextFormat.Property.UserProperty + 42
+PROP_UNDERLINE_CMPD = QTextFormat.Property.UserProperty + 43
 
 # Each pattern: the bands top to bottom as (relative width, drawn?) and the whole
 # group's width in multiples of the font's plain underline width.
@@ -55,6 +62,66 @@ def tag_underline(char_fmt: QTextCharFormat, run: Any) -> None:
         char_fmt.setProperty(PROP_UNDERLINE_KIND, kind)
 
 
+def tag_editable_underline(char_fmt: QTextCharFormat, run: Any) -> None:
+    """Store a run's underline style in the editor's document and hide Qt's own line
+    where paint_custom_underlines draws the strokes."""
+    if not getattr(run, "underline", False):
+        return
+    if run.u_style:
+        char_fmt.setProperty(PROP_UNDERLINE_STYLE, str(run.u_style))
+    if run.u_cmpd:
+        char_fmt.setProperty(PROP_UNDERLINE_CMPD, str(run.u_cmpd))
+    kind = underline_kind(run)
+    if kind:
+        char_fmt.setProperty(PROP_UNDERLINE_KIND, kind)
+        char_fmt.setUnderlineColor(QColor(0, 0, 0, 0))
+
+
+def clear_underline_style(char_fmt: QTextCharFormat) -> None:
+    """Make merging ``char_fmt`` turn any underline style back into Qt's plain line."""
+    for prop in (PROP_UNDERLINE_KIND, PROP_UNDERLINE_STYLE, PROP_UNDERLINE_CMPD):
+        char_fmt.setProperty(prop, "")
+    char_fmt.setUnderlineColor(QColor())  # an invalid colour means "as the text"
+
+
+def underline_attrs(char_fmt: QTextCharFormat) -> tuple[str, str]:
+    """The (u style, a:uLn compound type) stored by tag_editable_underline."""
+    if not char_fmt.fontUnderline():
+        return "", ""
+    return (
+        str(char_fmt.property(PROP_UNDERLINE_STYLE) or ""),
+        str(char_fmt.property(PROP_UNDERLINE_CMPD) or ""),
+    )
+
+
+def reveal_untagged_underlines(doc: QTextDocument) -> None:
+    """Show underlines that came through HTML: it keeps the transparent line colour
+    but not the style, which would leave the text with no visible underline."""
+    spans: list[tuple[int, int]] = []
+    block = doc.begin()
+    while block.isValid():
+        it = block.begin()
+        while not it.atEnd():
+            frag = it.fragment()
+            it += 1
+            fmt = frag.charFormat()
+            color = fmt.underlineColor()
+            if color.isValid() and color.alpha() == 0 and not fmt.property(PROP_UNDERLINE_KIND):
+                spans.append((frag.position(), frag.position() + frag.length()))
+        block = block.next()
+    if not spans:
+        return
+    plain = QTextCharFormat()
+    plain.setUnderlineColor(QColor())
+    cursor = QTextCursor(doc)
+    cursor.joinPreviousEditBlock()  # one undo step with the paste or drop
+    for lo, hi in spans:
+        cursor.setPosition(lo)
+        cursor.setPosition(hi, QTextCursor.MoveMode.KeepAnchor)
+        cursor.mergeCharFormat(plain)
+    cursor.endEditBlock()
+
+
 def paint_custom_underlines(painter: QPainter, doc: QTextDocument) -> None:
     """Draw tagged underlines under their text, in document coordinates.
 
@@ -80,17 +147,22 @@ def _paint_blocks(painter: QPainter, doc: QTextDocument) -> None:
             if not frag.isValid():
                 continue
             fmt = frag.charFormat()
-            kind = fmt.property(PROP_UNDERLINE_KIND)
-            pattern = _STROKES.get(str(kind)) if kind else None
-            if not pattern:
+            kind = str(fmt.property(PROP_UNDERLINE_KIND) or "")
+            if kind not in _STROKES:
                 continue
-            bands, group = pattern
+            bands, group = _STROKES[kind]
             fm = QFontMetricsF(fmt.font())
             base_w = max(0.5, fm.lineWidth())
             unit = base_w * group / sum(w for w, _ in bands)
             color = fmt.foreground().color()
             start = frag.position() - block.position()
             end = start + frag.length()
+            # Text an input method is composing sits in the layout but not in the document.
+            composing = len(layout.preeditAreaText())
+            if composing:
+                at = layout.preeditAreaPosition()
+                start += composing if start >= at else 0
+                end += composing if end >= at else 0
             for i in range(layout.lineCount()):
                 line = layout.lineAt(i)
                 lo = max(start, line.textStart())
@@ -112,4 +184,13 @@ def _paint_blocks(painter: QPainter, doc: QTextDocument) -> None:
         block = block.next()
 
 
-__all__ = ["PROP_UNDERLINE_KIND", "paint_custom_underlines", "tag_underline", "underline_kind"]
+__all__ = [
+    "PROP_UNDERLINE_KIND",
+    "clear_underline_style",
+    "paint_custom_underlines",
+    "reveal_untagged_underlines",
+    "tag_editable_underline",
+    "tag_underline",
+    "underline_attrs",
+    "underline_kind",
+]
