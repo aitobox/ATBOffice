@@ -1,0 +1,301 @@
+{
+  "app": "excel",
+  "total_ooxml_scanned": 931,
+  "ui_gap_counts": {
+    "MISSING": 116
+  },
+  "top_ui_gaps": [
+    {
+      "tab": "开始",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "页面布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "公式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "数据",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "数据",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    }
+  ],
+  "ranked_corpus_features": [
+    {
+      "id": "tables",
+      "label": "Excel Tables",
+      "priority": "P1",
+      "impact_score": 181.0,
+      "corpus_files": 122,
+      "corpus_pct": 13.1,
+      "sample_files": [
+        "libreoffice__057754c816d0__totalsRowFunction.xlsx",
+        "libreoffice__2ac59f645f53__tdf145057.xlsx",
+        "libreoffice__2b9dee05834f__forum-mso-en4-134670.xlsx"
+      ],
+      "recommended_action": "Add focus:tables paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "pivot_tables",
+      "label": "PivotTables",
+      "priority": "P1",
+      "impact_score": 161.7,
+      "corpus_files": 104,
+      "corpus_pct": 11.17,
+      "sample_files": [
+        "libreoffice__0bef51ea4c70__Pivot1_Row.xlsx",
+        "libreoffice__10b0e8f91594__PivotTableCellFormatsTest_14_TwoRowsDataFieldInColumn_LabelColor.xlsx",
+        "libreoffice__1368a95ea784__Pivot2_Row_Grand.xlsx"
+      ],
+      "recommended_action": "Add focus:pivot_tables paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "conditional_fmt",
+      "label": "Conditional Formatting",
+      "priority": "P1",
+      "impact_score": 156.3,
+      "corpus_files": 99,
+      "corpus_pct": 10.63,
+      "sample_files": [
+        "libreoffice__03ced28f3bd6__conditional_fmt_checkpriority.xlsx",
+        "libreoffice__07b063f04c5f__tdf118206.xlsx",
+        "libreoffice__0bef59157ec2__tdf113271.xlsx"
+      ],
+      "recommended_action": "Add focus:conditional_fmt paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "charts",
+      "label": "Charts",
+      "priority": "P1",
+      "impact_score": 132.7,
+      "corpus_files": 77,
+      "corpus_pct": 8.27,
+      "sample_files": [
+        "libreoffice__0e6f0405af00__tdf134553.xlsx",
+        "libreoffice__13b05a7f3503__tdf165503.xlsx",
+        "libreoffice__2e886dfb3526__orderOfCNumFmtElements.xlsx"
+      ],
+      "recommended_action": "Add focus:charts paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "comments",
+      "label": "Cell Comments",
+      "priority": "P1",
+      "impact_score": 105.9,
+      "corpus_files": 52,
+      "corpus_pct": 5.59,
+      "sample_files": [
+        "libreoffice__15bb2e999881__validationcrash.xlsx",
+        "libreoffice__2f5faec9de3a__tdf171828_fail_to_import_file.xlsx",
+        "libreoffice__33df54fdf573__cell-note.xlsx"
+      ],
+      "recommended_action": "Add focus:comments paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "data_validation",
+      "label": "Data Validation",
+      "priority": "P1",
+      "impact_score": 99.6,
+      "corpus_files": 48,
+      "corpus_pct": 5.16,
+      "sample_files": [
+        "libreoffice__057754c816d0__totalsRowFunction.xlsx",
+        "libreoffice__07be269457bb__validity.xlsx",
+        "libreoffice__105341a2b106__textLengthDataValidity.xlsx"
+      ],
+      "recommended_action": "Add focus:data_validation paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "macros_vba",
+      "label": "VBA Macros",
+      "priority": "P1",
+      "impact_score": 56.0,
+      "corpus_files": 27,
+      "corpus_pct": 2.9,
+      "sample_files": [
+        "libreoffice__3f7d73742d03__tdf107885.xlsm",
+        "libreoffice__4353ee73ebbf__VariousTestMacros.xlsm",
+        "libreoffice__7fd2a8c0156f__macro-button-form-control.xlsm"
+      ],
+      "recommended_action": "Add focus:macros_vba paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "activex",
+      "label": "ActiveX Controls",
+      "priority": "P1",
+      "impact_score": 12.4,
+      "corpus_files": 6,
+      "corpus_pct": 0.64,
+      "sample_files": [
+        "libreoffice__c977f0909a6a__tdf111980_radioButtons.xlsx",
+        "libreoffice__e80921817d6f__activex_checkbox.xlsx",
+        "openxml-sdk__471f3e110d77__Bug539654_529755.xlsm"
+      ],
+      "recommended_action": "Add focus:activex paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "embeddings",
+      "label": "Embedded OLE Objects",
+      "priority": "P1",
+      "impact_score": 12.4,
+      "corpus_files": 6,
+      "corpus_pct": 0.64,
+      "sample_files": [
+        "openxml-sdk__409b017a93e1__OLE-O12-XL-OLE.xlsx",
+        "poi__17ca90431c83__ExcelWithAttachments.xlsm",
+        "poi__2a89697e0dc6__58325_lt.xlsx"
+      ],
+      "recommended_action": "Add focus:embeddings paired scenario to scripts/office_diff/scenarios/excel.json"
+    },
+    {
+      "id": "slicers_timelines",
+      "label": "Slicers & Timelines",
+      "priority": "P2",
+      "impact_score": 6.2,
+      "corpus_files": 3,
+      "corpus_pct": 0.32,
+      "sample_files": [
+        "supplemental__coffeeSalesProject.xlsx",
+        "supplemental__SlicersOnPivotAndTable.xlsx",
+        "supplemental__Timelines_Missing_21232.xlsx"
+      ],
+      "recommended_action": "Add focus:slicers_timelines paired scenario to scripts/office_diff/scenarios/excel.json"
+    }
+  ]
+}
