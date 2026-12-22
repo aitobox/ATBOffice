@@ -116,15 +116,19 @@ def _set_box(sp: ET.Element, frame: dict[str, Any]) -> None:
             el.set(attr, str(pt_to_emu(frame[key])))
 
 
-def _renumber(tree: ET.Element, added: list[ET.Element]) -> None:
-    """Give the shapes in ``added`` ids that no other shape in ``tree`` has."""
-    new = {id(el) for top in added for el in top.iter(f"{_P}cNvPr")}
-    ids = [int(el.get("id") or 0) for el in tree.iter(f"{_P}cNvPr") if id(el) not in new]
+def _append_shapes(tree: ET.Element, added: list[ET.Element]) -> None:
+    """Put ``added`` last in ``tree``, with ids that no shape there has yet."""
+    ids = [int(v) for el in tree.iter(f"{_P}cNvPr") if (v := el.get("id") or "").isdigit()]
     next_id = max(ids, default=1) + 1
+    ext_lst = tree.find(f"{_P}extLst")
     for top in added:
         for el in top.iter(f"{_P}cNvPr"):
             el.set("id", str(next_id))
             next_id += 1
+        if ext_lst is not None:
+            ext_lst.addprevious(top)
+        else:
+            tree.append(top)
 
 
 def _footer_shapes(design: DesignTemplate) -> list[ET.Element]:
@@ -186,10 +190,7 @@ def build_custom_layout_xml(
     c_sld = root.find(f"{_P}cSld")
     c_sld.set("name", layout.name)
     tree = c_sld.find(f"{_P}spTree")
-    footers = _footer_shapes(design)
-    for sp in footers:
-        tree.append(sp)
-    _renumber(tree, footers)
+    _append_shapes(tree, _footer_shapes(design))
     return _to_bytes(root)
 
 
@@ -236,13 +237,7 @@ def patch_layout_xml(
         slide_to_xml(_pseudo_slide(layout, design, new_frames), design, resolver).encode("utf-8")
     ).find(f"{_P}cSld/{_P}spTree")
     added = [el for el in extra if el.tag not in (f"{_P}nvGrpSpPr", f"{_P}grpSpPr")]
-    ext_lst = tree.find(f"{_P}extLst")
-    for el in added:
-        if ext_lst is not None:
-            ext_lst.addprevious(el)
-        else:
-            tree.append(el)
-    _renumber(tree, added)
+    _append_shapes(tree, added)
     return _to_bytes(root, strict)
 
 
