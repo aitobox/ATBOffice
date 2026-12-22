@@ -1456,6 +1456,7 @@ def _parse_worksheet(
                     r2=rg["r2"],
                     c2=rg["c2"],
                     cols=_filter_columns(af),
+                    sort_cols=sort_columns(af, rg["c1"]),
                 )
             else:
                 sheet.auto_filter = None
@@ -2359,6 +2360,18 @@ def _parse_worksheet_drawings(
                 anchor_resolved=anchor_resolved,
             )
             sheet.drawings.append(obj)
+
+
+def sort_columns(af: ET.Element, first_col: int) -> dict[int, bool]:
+    """Columns an ``<autoFilter>``'s ``<sortState>`` sorts by: offset -> descending."""
+    out: dict[int, bool] = {}
+    for st in _find_children(af, "sortState"):
+        for cond in _find_children(st, "sortCondition"):
+            rg = parse_range(_attr(cond, "ref") or "")
+            if rg is None or _attr(cond, "sortBy") not in (None, "value"):
+                continue  # colour and icon sorts show no arrow
+            out[rg["c1"] - first_col] = _attr(cond, "descending") in ("1", "true")
+    return out
 
 
 def _filter_columns(af: ET.Element) -> dict[int, Any]:

@@ -56,6 +56,11 @@ class TableStyleSpec:
     col_band2: TableStylePart | None = None
     first_col: TableStylePart | None = None
     last_col: TableStylePart | None = None
+    # Corner cells of the header and total rows (shown with First/Last Column).
+    first_header: TableStylePart | None = None
+    last_header: TableStylePart | None = None
+    first_total: TableStylePart | None = None
+    last_total: TableStylePart | None = None
     inner_h: BorderStyle | None = None
     inner_v: BorderStyle | None = None
 
@@ -120,11 +125,12 @@ def builtin_table_style(
                 last_col=bold,
             )
         if n <= 14:
+            # Excel draws only the outline round the rows of Light 8-14, no line between
+            # striped rows (tablerefsnamed.xlsx, #771).
             return TableStyleSpec(
                 whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
                 header=_part(fill=a, font_color=_WHITE, bold=True),
                 total=_part(bold=True, t=_line(a, "double")),
-                band1=_part(t=_line(a), b=_line(a)),
                 first_col=bold,
                 last_col=bold,
             )
@@ -219,6 +225,10 @@ _ELEMENT_KEYS = {
     "lastColumn": "last_col",
     "firstColumnStripe": "col_band1",
     "secondColumnStripe": "col_band2",
+    "firstHeaderCell": "first_header",
+    "lastHeaderCell": "last_header",
+    "firstTotalCell": "first_total",
+    "lastTotalCell": "last_total",
 }
 _DXF_SIDES = {"top": "t", "bottom": "b", "left": "l", "right": "r"}
 
@@ -324,10 +334,18 @@ def table_cell_style(table: Table, r: int, c: int) -> TableCellStyle | None:
                 _merge(out, spec.first_col)
             if si.show_last_column and c == table.c2:
                 _merge(out, spec.last_col)
+    si = table.style_info
+    first = si is not None and si.show_first_column and c == table.c1
+    last = si is not None and si.show_last_column and c == table.c2
     if header:
         _merge(out, spec.header)
+        # tableStyle.xlsx: the first header cell's red font over the header's white
+        _merge(out, spec.first_header if first else None)
+        _merge(out, spec.last_header if last else None)
     if total:
         _merge(out, spec.total)
+        _merge(out, spec.first_total if first else None)
+        _merge(out, spec.last_total if last else None)
     return None if out.is_empty() else out
 
 

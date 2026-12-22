@@ -115,6 +115,10 @@ def parse_table_part(
             table.hidden_buttons.add(col_id)
         if len(fc):  # <filters>, <customFilters>, <top10>, <dynamicFilter>, …
             table.filtered_columns.add(col_id)
+    for cond in af_el.findall("{*}sortState/{*}sortCondition") if af_el is not None else ():
+        crg = parse_range(cond.get("ref") or "")
+        if crg is not None and cond.get("sortBy") in (None, "value"):
+            table.sorted_columns[crg["c1"] - rg["c1"]] = cond.get("descending") in ("1", "true")
     cols_el = root.find("{*}tableColumns")
     if cols_el is not None:
         for i, col in enumerate(cols_el.findall("{*}tableColumn"), start=1):

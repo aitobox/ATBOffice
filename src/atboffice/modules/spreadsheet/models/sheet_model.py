@@ -286,6 +286,8 @@ class Table:
     hidden_buttons: set[int] = field(default_factory=set)
     # Column offsets the saved AutoFilter filters (its arrow becomes a funnel).
     filtered_columns: set[int] = field(default_factory=set)
+    # Column offset -> descending, from the table's <sortState> (sort arrow on its button).
+    sorted_columns: dict[int, bool] = field(default_factory=dict)
     part: str | None = None
     # Resolved ``TableStyleSpec`` (see ``table_style.py``); None = no visible style.
     spec: Any = None

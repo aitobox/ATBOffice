@@ -79,12 +79,14 @@ def builtin_pivot_style(
 
     if kind == "Light":
         if group == 0:
+            # Excel's PivotStyleLight1..7: the second row subheading is in the accent
+            # colour (RelationalPivotA4, #771).
             return PivotStyleSpec(
                 whole=_part(t=_line(a), b=_line(a)),
                 header=_part(bold=True, b=_line(a)),
                 total=_part(bold=True, t=_line(a, "double")),
                 band1=_part(fill=pale),
-                subheadings=(bold, None, None),
+                subheadings=(bold, _part(font_color=a if k else None), None),
                 subtotals=(bold, None, None),
             )
         if group == 1:
@@ -208,22 +210,35 @@ class PivotView:
         role = self.row_roles.get(r)
         if role is None or role[0] != "grand":
             data_idx = r - self.first_data_row
-            if self.show_row_stripes and role is None:
+            # Excel stripes every data row, subheadings included; a subheading's own
+            # fill then wins (RelationalPivotA4, #771).
+            if self.show_row_stripes:
                 _merge(out, spec.band1 if data_idx % 2 == 0 else spec.band2)
             if role is not None:
                 kind, level = role
                 parts = spec.subtotals if kind == "subtotal" else spec.subheadings
                 if self.show_row_headers or kind == "subtotal":
-                    _merge(out, parts[level] if level < len(parts) else None)
+                    _merge(out, _level_part(parts, level))
             level_here = self.heading_cells.get((r, c))
             if level_here is not None and self.show_row_headers:
-                subs = spec.subheadings
-                _merge(out, subs[level_here] if level_here < len(subs) else None)
+                _merge(out, _level_part(spec.subheadings, level_here))
             if c == self.grand_col:
                 _merge(out, _bold_only(spec.total))
         else:
             _merge(out, spec.total)
         return None if out.is_empty() else out
+
+
+def _level_part(parts: tuple[TableStylePart | None, ...], level: int) -> TableStylePart | None:
+    """The subheading or subtotal style of row field ``level``.
+
+    A style has three; deeper levels take the second and third in turn, as in Excel.
+    """
+    if level < len(parts):
+        return parts[level]
+    if len(parts) < 3:
+        return None
+    return parts[1] if level % 2 == 1 else parts[2]
 
 
 def _bold_only(part: TableStylePart | None) -> TableStylePart | None:

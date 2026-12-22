@@ -45,6 +45,7 @@ from atboffice.modules.spreadsheet.models.table_style import (
     table_style_at,
 )
 from atboffice.modules.spreadsheet.views.cf_icons import draw_icon, icon_size
+from atboffice.modules.spreadsheet.views.locale_dates import display_format
 
 if TYPE_CHECKING:
     pass
@@ -658,16 +659,32 @@ class GridPaintMixin:
 
         # 5.6 Draw AutoFilter Buttons (sheet AutoFilter + table header rows,
         # ledger/js/grid.js syncWidgets)
-        filter_bands: list[tuple[int, int, int, Any, set[int]]] = []
+        filter_bands: list[tuple[int, int, int, Any, set[int], dict[int, bool]]] = []
         af = getattr(self.model, "auto_filter", None)
         if af is not None and hasattr(af, "r1") and hasattr(af, "c1") and hasattr(af, "c2"):
-            filter_bands.append((af.r1, af.c1, af.c2, getattr(af, "cols", {}), set()))
+            filter_bands.append(
+                (
+                    af.r1,
+                    af.c1,
+                    af.c2,
+                    getattr(af, "cols", {}),
+                    set(),
+                    getattr(af, "sort_cols", None) or {},
+                )
+            )
         for tbl in getattr(self.model, "tables", None) or ():
             if tbl.has_auto_filter and tbl.has_header:
                 filter_bands.append(
-                    (tbl.r1, tbl.c1, tbl.c2, _table_filter_cols(tbl), tbl.hidden_buttons)
+                    (
+                        tbl.r1,
+                        tbl.c1,
+                        tbl.c2,
+                        _table_filter_cols(tbl),
+                        tbl.hidden_buttons,
+                        getattr(tbl, "sorted_columns", None) or {},
+                    )
                 )
-        for r1, band_c1, band_c2, cols, hidden in filter_bands:
+        for r1, band_c1, band_c2, cols, hidden, sorted_cols in filter_bands:
             if pr_start <= r1 <= pr_end:
                 painter.save()
                 painter.setClipRect(pane_clip)
@@ -710,6 +727,10 @@ class GridPaintMixin:
                     if has_active_crit:
                         # Excel marks a filtered column with a funnel beside a small arrow
                         paint_filter_funnel(painter, bx, by, btn_size)
+                        continue
+                    if col_offset in sorted_cols:
+                        # ...and a sorted one with the sort direction beside it (#771)
+                        paint_sort_arrow(painter, bx, by, btn_size, sorted_cols[col_offset])
                         continue
                     arrow_color = QColor(0, 0, 0)
                     painter.setBrush(QBrush(arrow_color))
@@ -962,7 +983,7 @@ class GridPaintMixin:
             and not cell.shrink_to_fit
             and (cell.text_rotation or 0) == 0
         )
-        fmt_code = cell.format_code or "General"
+        fmt_code = display_format(cell.format_code or "General")
         if not fit_to_width:
             return format_value(disp_val, fmt_code)
 
@@ -1980,6 +2001,27 @@ def _table_filter_cols(tbl: Any) -> Any:
     if isinstance(cols, dict) and cols:
         return cols
     return set(getattr(tbl, "filtered_columns", ()) or ())
+
+
+def paint_sort_arrow(painter: QPainter, bx: int, by: int, size: int, descending: bool) -> None:
+    """An AutoFilter button of a sorted column: a small drop arrow beside an arrow that
+    points up (ascending) or down (descending), as Excel draws it."""
+    color = QColor(0, 0, 0)
+    painter.save()
+    painter.setPen(QPen(color, 1))
+    painter.setBrush(QBrush(color))
+    ax, ay = bx + 3, by + size // 2 - 1
+    painter.drawPolygon([QPoint(ax, ay), QPoint(ax + 4, ay), QPoint(ax + 2, ay + 2)])
+    x = bx + size - 5
+    top, bottom = by + 3, by + size - 4
+    painter.drawLine(x, top, x, bottom)
+    if descending:
+        painter.drawPolygon(
+            [QPoint(x - 2, bottom - 2), QPoint(x + 2, bottom - 2), QPoint(x, bottom)]
+        )
+    else:
+        painter.drawPolygon([QPoint(x - 2, top + 2), QPoint(x + 2, top + 2), QPoint(x, top)])
+    painter.restore()
 
 
 def paint_filter_funnel(painter: QPainter, bx: int, by: int, size: int) -> None:

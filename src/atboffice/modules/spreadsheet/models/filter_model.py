@@ -330,6 +330,8 @@ class AutoFilter:
     c2: int
     cols: dict[int, ColumnFilter] = field(default_factory=dict)
     filtered_rows: set[int] = field(default_factory=set)
+    # Column offset -> descending, from <sortState>: the button shows a sort arrow.
+    sort_cols: dict[int, bool] = field(default_factory=dict)
 
 
 def test_custom_condition(op: str, val_pattern: str, cell_val: Any, cell_text: str) -> bool:
