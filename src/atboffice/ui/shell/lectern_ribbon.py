@@ -22,6 +22,33 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.lectern_deck_tools import (
+    build_custom_show_menu,
+    build_effects_menu,
+    build_monitor_menu,
+    build_record_menu,
+    build_resolution_menu,
+    build_section_menu,
+)
+from atboffice.ui.shell.lectern_format_tools import (
+    build_add_animation_menu,
+    build_artistic_menu,
+    build_border_menu,
+    build_corrections_menu,
+    build_picture_layout_menu,
+    build_picture_styles_menu,
+    build_shape_styles_menu,
+    build_text_effects_menu,
+    build_text_fill_menu,
+    build_text_outline_menu,
+    build_theme_fonts_menu,
+    build_trigger_menu,
+    size_box,
+)
+from atboffice.ui.shell.lectern_format_tools import (
+    build_effects_menu as build_picture_effects_menu,
+)
+from atboffice.ui.shell.lectern_review_tools import build_accept_menu, build_convert_menu
 from atboffice.ui.shell.lectern_ribbon_actions import (
     build_align_text_menu,
     build_arrange_menu,
@@ -175,6 +202,41 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "window_arrange_all": "arrangeAll",
         "window_cascade": "newWindow",
         "window_switch": "arrangeAll",
+        # PowerPoint 2010 P0 controls (#805-#808)
+        "sectionMenu": "docMap",
+        "themeEffects": "shadowStyle",
+        "gridSettings": "grid",
+        "newWindow": "newWindow",
+        "moveSplit": "split",
+        "customShows": "slideshow",
+        "recordFromBeginning": "rehearse",
+        "slideshow_media_controls": "movie",
+        "showResolution": "setupShow",
+        "showOnMonitor": "slideshow",
+        # Contextual tabs, Review and Animations (#812)
+        "picRemoveBackground": "transparentColor",
+        "picCorrections": "moreBright",
+        "picArtistic": "colorPic",
+        "picCompress": "shrink",
+        "picChange": "picture",
+        "picQuickStyles": "themes",
+        "picBorder": "lineStyle",
+        "picEffects": "shadowStyle",
+        "picLayout": "layout",
+        "shapeQuickStyles": "themes",
+        "textFill": "fontColor",
+        "textOutline": "lineColor",
+        "textEffects": "shadowText",
+        "themeFonts": "font",
+        "slideColorSchemes": "fillColor",
+        "selectionPane": "taskpane",
+        "sizeAndPosition": "formatPicture",
+        "animAdd": "animation",
+        "animTrigger": "actionSettings",
+        "animationPainter": "painter",
+        "animMoveEarlier": "moveUp",
+        "animMoveLater": "moveDown",
+        "convertChinese": "language",
     }
 
     def _drop(
@@ -301,6 +363,19 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         spin.valueChanged.connect(window.set_animation_delay)
         return spin
 
+    def _size_group(*first: RibbonItemSpec) -> RibbonGroupSpec:
+        return RibbonGroupSpec(
+            label="大小",
+            icon="formatPicture",
+            launcher="sizeAndPosition",
+            items=(
+                *first,
+                RibbonItemSpec(widget_factory=size_box(window, "h")),
+                RibbonItemSpec(widget_factory=size_box(window, "w")),
+                "sizeAndPosition",
+            ),
+        )
+
     qat = (
         "new",
         "open",
@@ -333,6 +408,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "printPreview",
         "print",
         "export_pdf",
+        "saveAndSend",
         "-",
         "security_options",
         "properties",
@@ -366,6 +442,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="newSlide", size="large", label="新建幻灯片"),
                         "slideLayout",
                         "resetSlide",
+                        _drop("sectionMenu", "节", build_section_menu),
                         RibbonItemSpec(row=("slideDesign", "hideSlide")),
                     ),
                 ),
@@ -538,7 +615,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="主题",
-                    items=(RibbonItemSpec(cmd="slideDesign", size="large", label="幻灯片设计"),),
+                    items=(
+                        RibbonItemSpec(cmd="slideDesign", size="large", label="幻灯片设计"),
+                        _drop("themeEffects", "效果", build_effects_menu),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="自定义",
@@ -592,11 +672,21 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     ),
                 ),
                 RibbonGroupSpec(
+                    label="高级动画",
+                    items=(
+                        _drop("animAdd", "添加动画", build_add_animation_menu, "large"),
+                        _drop("animTrigger", "触发", build_trigger_menu),
+                        "animationPainter",
+                    ),
+                ),
+                RibbonGroupSpec(
                     label="计时",
                     items=(
                         RibbonItemSpec(widget_factory=_anim_start_combo),
                         RibbonItemSpec(widget_factory=_anim_dur_spin),
                         RibbonItemSpec(widget_factory=_anim_delay_spin),
+                        "animMoveEarlier",
+                        "animMoveLater",
                     ),
                 ),
             ),
@@ -612,6 +702,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(
                             cmd="start_slideshow_current", size="large", label="从当前幻灯片开始"
                         ),
+                        _drop("customShows", "自定义幻灯片放映", build_custom_show_menu, "large"),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -620,12 +711,22 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="slideshow_setup", size="large", label="设置放映方式"),
                         "hideSlide",
                         "slideshow_rehearse",
+                        RibbonItemSpec(
+                            cmd="recordFromBeginning",
+                            split=True,
+                            menu_builder=lambda: build_record_menu(window),
+                        ),
                         "slideshow_use_timings",
+                        "slideshow_media_controls",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="监视器",
-                    items=("slideshow_presenter_view",),
+                    items=(
+                        _drop("showResolution", "分辨率:", build_resolution_menu),
+                        _drop("showOnMonitor", "显示位置:", build_monitor_menu),
+                        "slideshow_presenter_view",
+                    ),
                 ),
             ),
         ),
@@ -644,7 +745,40 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="批注",
-                    items=(RibbonItemSpec(cmd="insertComment", size="large", label="批注"),),
+                    items=(
+                        RibbonItemSpec(cmd="insertComment", size="large", label="批注"),
+                        "showMarkup",
+                        "commentEdit",
+                        "commentDelete",
+                        "commentPrevious",
+                        "commentNext",
+                    ),
+                ),
+                RibbonGroupSpec(
+                    label="中文简繁转换",
+                    icon="language",
+                    items=(
+                        "toSimplified",
+                        "toTraditional",
+                        _drop("convertChinese", "简繁转换", build_convert_menu),
+                    ),
+                ),
+                RibbonGroupSpec(
+                    label="比较",
+                    icon="compare",
+                    items=(
+                        RibbonItemSpec(cmd="compareDeck", size="large", label="比较"),
+                        RibbonItemSpec(
+                            cmd="revAccept",
+                            split=True,
+                            menu_builder=lambda: build_accept_menu(window),
+                        ),
+                        "revReject",
+                        "revPrevious",
+                        "revNext",
+                        "revPane",
+                        "revEnd",
+                    ),
                 ),
             ),
         ),
@@ -672,7 +806,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="显示",
-                    items=("view_ruler", "showGrid", "speakerNotes", "taskPane"),
+                    items=("view_ruler", "showGrid", "gridSettings", "speakerNotes", "taskPane"),
                 ),
                 RibbonGroupSpec(
                     label="显示比例",
@@ -702,8 +836,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="窗口",
                     items=(
+                        RibbonItemSpec(cmd="newWindow", size="large", label="新建窗口"),
                         "window_arrange_all",
                         "window_cascade",
+                        "moveSplit",
                         _drop("window_switch", "切换窗口", build_switch_windows_menu, "large"),
                         "window_bring_all",
                         "window_minimize",
@@ -735,6 +871,28 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "preserveMaster",
                                 "renameMaster",
                             ),
+                        ),
+                        RibbonGroupSpec(
+                            label="编辑主题",
+                            items=(
+                                RibbonItemSpec(cmd="slideDesign", size="large", label="主题"),
+                                RibbonItemSpec(cmd="slideColorSchemes", label="颜色"),
+                                _drop("themeFonts", "字体", build_theme_fonts_menu),
+                                _drop("themeEffects", "效果", build_effects_menu),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="背景",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="formatBackground", size="large", label="背景样式"
+                                ),
+                                RibbonItemSpec(cmd="headerFooter", label="页脚"),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="页面设置",
+                            items=("pageSetup", "slideOrientation"),
                         ),
                         RibbonGroupSpec(
                             label="关闭",
@@ -923,6 +1081,12 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             label="形状样式",
                             launcher="formatObject",
                             items=(
+                                _drop(
+                                    "shapeQuickStyles",
+                                    "快速样式",
+                                    build_shape_styles_menu,
+                                    "large",
+                                ),
                                 RibbonItemSpec(widget_factory=_draw_fill_btn),
                                 RibbonItemSpec(widget_factory=_draw_line_btn),
                                 RibbonItemSpec(
@@ -949,6 +1113,15 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             ),
                         ),
                         RibbonGroupSpec(
+                            label="艺术字样式",
+                            icon="wordart",
+                            items=(
+                                _drop("textFill", "文本填充", build_text_fill_menu),
+                                _drop("textOutline", "文本轮廓", build_text_outline_menu),
+                                _drop("textEffects", "文本效果", build_text_effects_menu),
+                            ),
+                        ),
+                        RibbonGroupSpec(
                             label="排列",
                             items=(
                                 "bringFront",
@@ -961,8 +1134,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "draw_align_center",
                                 "draw_align_right",
                                 "rotateLeft",
+                                "selectionPane",
                             ),
                         ),
+                        _size_group(),
                     ),
                 ),
             ),
@@ -979,6 +1154,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="调整",
                             items=(
+                                RibbonItemSpec(
+                                    cmd="picRemoveBackground", size="large", label="删除背景"
+                                ),
+                                _drop("picCorrections", "更正", build_corrections_menu),
+                                _drop("picArtistic", "艺术效果", build_artistic_menu),
+                                "picCompress",
+                                "picChange",
                                 RibbonItemSpec(
                                     row=(
                                         "picMoreBright",
@@ -1000,6 +1182,15 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             label="图片样式",
                             launcher="formatObject",
                             items=(
+                                _drop(
+                                    "picQuickStyles",
+                                    "快速样式",
+                                    build_picture_styles_menu,
+                                    "large",
+                                ),
+                                _drop("picBorder", "图片边框", build_border_menu),
+                                _drop("picEffects", "图片效果", build_picture_effects_menu),
+                                _drop("picLayout", "图片版式", build_picture_layout_menu),
                                 RibbonItemSpec(
                                     cmd="pic_line_style",
                                     drop=True,
@@ -1017,11 +1208,11 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "sendBackward",
                                 "sendBack",
                                 "rotateLeft",
+                                "selectionPane",
                             ),
                         ),
-                        RibbonGroupSpec(
-                            label="大小",
-                            items=(RibbonItemSpec(cmd="picCrop", size="large", label="裁剪"),),
+                        _size_group(
+                            RibbonItemSpec(cmd="picCrop", size="large", label="裁剪"),
                         ),
                     ),
                 ),

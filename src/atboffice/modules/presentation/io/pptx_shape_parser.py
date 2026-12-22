@@ -177,6 +177,7 @@ class PptxShapeParserMixin:
                     shape.alt = alt
                 if link and not shape.link:
                     shape.link = link
+                shape.hidden = c_nv_pr.get("hidden") in ("1", "true")
         return shape
 
     def _parse_shape_element(
@@ -584,6 +585,12 @@ class PptxShapeParserMixin:
             cxn_start=cxn_start,
             cxn_end=cxn_end,
         )
+        effect_ref = _get_child(style_elem, "effectRef") if style_elem is not None else None
+        if effect_ref is not None and (
+            sp_pr is None or _get_child(sp_pr, "effectLst") is None  # its own effects win
+        ):
+            ref = safe_int(_get_attr(effect_ref, "idx", "0"), 0)
+            sh.effect_ref = ref if 0 <= ref <= 3 else 0
         if scene3d is not None:
             setattr(sh, "scene3d", scene3d)
         if placeholder is not None and style_line is None:

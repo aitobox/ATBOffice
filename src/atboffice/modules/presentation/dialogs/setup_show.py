@@ -8,6 +8,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QGroupBox,
@@ -148,6 +149,19 @@ class SetupShowDialog(QDialog):
 
         slides_layout.addWidget(self.all_slides_radio)
         slides_layout.addLayout(range_layout)
+        self.custom_radio = QRadioButton(safe_tr("自定义放映(&C):"))
+        self.custom_combo = QComboBox()
+        self.custom_combo.addItems([c.name for c in self.presentation.custom_shows])
+        self.slides_button_group.addButton(self.custom_radio, 3)
+        has_shows = self.custom_combo.count() > 0
+        self.custom_radio.setEnabled(has_shows)
+        if has_shows and self.settings.custom_show:
+            self.custom_combo.setCurrentText(self.settings.custom_show)
+            self.custom_radio.setChecked(True)
+        self.custom_combo.setEnabled(self.custom_radio.isChecked())
+        self.custom_radio.toggled.connect(self.custom_combo.setEnabled)
+        slides_layout.addWidget(self.custom_radio)
+        slides_layout.addWidget(self.custom_combo)
         right_col.addWidget(self.slides_group)
 
         # 4. Advance slides
@@ -217,6 +231,9 @@ class SetupShowDialog(QDialog):
             self.settings.from_slide = 0
             self.settings.to_slide = 0
 
+        self.settings.custom_show = (
+            self.custom_combo.currentText() if self.custom_radio.isChecked() else ""
+        )
         self.settings.use_timings = self.timings_adv_radio.isChecked()
 
     def _on_accept(self) -> None:

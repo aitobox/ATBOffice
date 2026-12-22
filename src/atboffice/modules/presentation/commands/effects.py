@@ -25,7 +25,18 @@ SPEEDS = ("fast", "med", "slow")
 ANIMATION_CLASSES = ("entr", "emph", "exit", "path")
 STARTS = ("click", "with", "after")
 #: Animation fields ``lectern.animation.update`` changes.
-ANIMATION_FIELDS = ("cls", "eff", "dir", "start", "dur", "delay", "by", "repeat", "amount")
+ANIMATION_FIELDS = (
+    "cls",
+    "eff",
+    "dir",
+    "start",
+    "dur",
+    "delay",
+    "by",
+    "repeat",
+    "amount",
+    "trigger_sid",
+)
 
 
 @dataclass
@@ -159,6 +170,8 @@ def update_animation(session: DocumentSession, params: UpdateAnimationParams) ->
         )
     _check_animation(params.values)
     slide = slide_of(s.presentation, params.slide)
+    if params.values.get("trigger_sid"):
+        shape_of(slide, params.values["trigger_sid"])
     anim = _animation(slide, params.animation_id)
     with s.edit(kind="animation"):
         for key, value in params.values.items():

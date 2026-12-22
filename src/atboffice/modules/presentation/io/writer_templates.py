@@ -9,6 +9,7 @@ import datetime
 import uuid
 from typing import Any
 
+from atboffice.modules.presentation.io.writer_patch import effect_styles_xml
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     ATB_HANDOUT_EXT_URI,
@@ -91,11 +92,7 @@ def build_theme_xml(design: DesignTemplate, name: str = "Office Theme") -> str:
         '<a:ln w="38100" cap="flat" cmpd="sng" algn="ctr">'
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:prstDash val="solid"/></a:ln>'
         "</a:lnStyleLst>"
-        "<a:effectStyleLst>"
-        "<a:effectStyle><a:effectLst/></a:effectStyle>"
-        "<a:effectStyle><a:effectLst/></a:effectStyle>"
-        "<a:effectStyle><a:effectLst/></a:effectStyle>"
-        "</a:effectStyleLst>"
+        f"{effect_styles_xml(design)}"
         "<a:bgFillStyleLst>"
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
         '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'

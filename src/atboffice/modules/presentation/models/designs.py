@@ -359,6 +359,8 @@ class DesignTemplate:
     ctr_title_algn: str = "ctr"
     sub_title_algn: str = "ctr"
     clr_map: dict[str, str] = field(default_factory=dict)
+    # Shadow of the theme's subtle, moderate and intense effect style (Shadow dicts).
+    effects: list[dict[str, Any] | None] = field(default_factory=lambda: [None, None, None])
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -375,6 +377,8 @@ class DesignTemplate:
         }
         if self.clr_map:
             d["clrMap"] = dict(self.clr_map)
+        if any(self.effects):
+            d["effects"] = copy.deepcopy(self.effects)
         if self.title_decorations is not None:
             d["titleDeco"] = [s.to_dict() for s in self.title_decorations]
         if self.text_styles:
@@ -419,6 +423,7 @@ class DesignTemplate:
             ctr_title_algn=str(data.get("ctrTitleAlgn", "ctr")),
             sub_title_algn=str(data.get("subTitleAlgn", "ctr")),
             clr_map=dict(data.get("clrMap", {})),
+            effects=copy.deepcopy(data.get("effects") or [None, None, None]),
         )
 
 

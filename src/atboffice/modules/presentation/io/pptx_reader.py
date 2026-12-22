@@ -12,6 +12,7 @@ from typing import Any
 
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
+from atboffice.modules.presentation.io.deck_lists_xml import read_deck_lists
 from atboffice.modules.presentation.io.pptx_common import (  # noqa: F401  re-exported
     _OFFICE_DIAGRAM_URN,
     EMUS_PER_PT,
@@ -181,6 +182,7 @@ class PptxReader(
         self._parse_handout_and_notes_masters(pres_part, pres_xml, pres_rels, pres)
 
         # 5. Parse Slide ID List
+        slide_by_rid: dict[str, str] = {}
         sld_id_lst = _get_child(pres_xml, "sldIdLst")
         if sld_id_lst is not None:
             for sld_id_elem in _get_children(sld_id_lst, "sldId"):
@@ -229,11 +231,14 @@ class PptxReader(
                             slide.pres_slide_id = int(num_id)
                         pres.slides.append(slide)
                         slide_part_map[slide.id] = slide_path
+                        slide_by_rid[r_id] = slide.id
 
         part_to_id = {part: sid for sid, part in slide_part_map.items()}
         resolve_slide_jumps(pres.slides, part_to_id)
         for slide in pres.slides:
             slide._original_state = slide.to_dict()
+
+        read_deck_lists(pres_xml, pres, slide_by_rid)
 
         # If presentation had zero slides, create default slide
         if not pres.slides:
@@ -261,7 +266,9 @@ class PptxReader(
                 if self.package.has_part(part):
                     pres.props["_pres_props_part"] = part
                     try:
-                        pres.show = read_show_settings(self.package.read_part(part))
+                        pres.show = read_show_settings(
+                            self.package.read_part(part), {c.id: c.name for c in pres.custom_shows}
+                        )
                     except Exception as exc:
                         self._warnings.append(
                             LoadWarning(scope="presProps", location=part, message=str(exc))
@@ -566,6 +573,9 @@ class PptxReader(
                     clr_map=dict(m_info.clr_map),
                     decorations=all_decos,
                     placeholder_frames=concrete_ph,
+                    effects=list(
+                        self._get_theme_fmt(m_info.theme_path).get("effects") or [None, None, None]
+                    ),
                     text_styles={
                         "title": m_info.title_style,
                         "body": m_info.body_style,
@@ -769,4 +779,5 @@ def _design_snapshot(design: Any) -> dict[str, Any]:
         "colors": design.colors.to_dict(),
         "fonts": dict(design.fonts),
         "bg": design.bg.to_dict() if design.bg is not None else None,
+        "effects": copy.deepcopy(design.effects),
     }

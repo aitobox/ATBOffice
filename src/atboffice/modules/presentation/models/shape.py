@@ -300,6 +300,10 @@ class Shape:
     # (on for pictures, off for everything else).
     lock_aspect: bool | None = None
     # AltContentSource when loaded from an mc:AlternateContent block (verbatim write-back).
+    # Not drawn (cNvPr hidden="1"); the Selection Pane shows and hides objects.
+    hidden: bool = False
+    # Theme effect style the shape follows (effectRef idx 1..3); 0 when it follows none.
+    effect_ref: int = 0
     alt_content: Any = field(default=None, repr=False, compare=False)
 
     def translate(self, dx: float, dy: float) -> None:
@@ -384,6 +388,10 @@ class Shape:
             d["flipV"] = True
         if self.shadow:
             d["shadow"] = self.shadow.to_dict()
+        if self.hidden:
+            d["hidden"] = True
+        if self.effect_ref:
+            d["effectRef"] = self.effect_ref
         if self.glow:
             d["glow"] = dict(self.glow)
         if self.placeholder:
@@ -449,6 +457,8 @@ class Shape:
             fill=Fill.from_dict(data.get("fill")),
             line=Line.from_dict(data.get("line")),
             shadow=Shadow.from_dict(data.get("shadow")),
+            effect_ref=int(data.get("effectRef") or 0),
+            hidden=bool(data.get("hidden", False)),
             glow=dict(data["glow"]) if data.get("glow") else None,
             placeholder=PlaceholderInfo.from_dict(data.get("ph")),
             text=TextBody.from_dict(data.get("tx")) if "tx" in data else None,

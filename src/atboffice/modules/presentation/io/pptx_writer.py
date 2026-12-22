@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
+from atboffice.modules.presentation.io.deck_lists_xml import write_deck_lists
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
     patch_pres_props_xml,
@@ -344,7 +345,7 @@ class PptxWriter:
         # Auxiliary Parts
         self.pkg_writer.replace_part(
             "ppt/presProps.xml",
-            patch_pres_props_xml(None, self.pres.show),
+            patch_pres_props_xml(None, self.pres.show, self._custom_show_id()),
             content_type=CT_PRES_PROPS,
         )
         pres_rels.add(REL_PRES_PROPS, "presProps.xml")
@@ -441,6 +442,7 @@ class PptxWriter:
             "</p:presentation>"
         )
         elem = ET.fromstring(pres_xml_str)
+        write_deck_lists(elem, self.pres, slide_id_entries)
         enforce_schema_order(elem, "presentation")
         final_pres_xml = f"{XML_DECL}{ET.tostring(elem, encoding='unicode')}"
         self.pkg_writer.replace_part(
@@ -810,6 +812,11 @@ class PptxWriter:
                 )
         return nm_part
 
+    def _custom_show_id(self) -> int | None:
+        """The id of the custom show Set Up Show runs, or None for the deck or a range."""
+        name = self.pres.show.custom_show
+        return next((c.id for c in self.pres.custom_shows if name and c.name == name), None)
+
     def _patch_lossless_designs(self) -> None:
         """Patch theme colours/fonts and master backgrounds of edited designs."""
         assert self.source_pkg is not None
@@ -821,12 +828,15 @@ class PptxWriter:
             if design is None or orig is None:
                 continue
             theme = loc.get("theme") or ""
+            effects_changed = design.effects != orig["effects"]
             if (
-                design.colors.to_dict() != orig["colors"] or dict(design.fonts) != orig["fonts"]
+                effects_changed
+                or design.colors.to_dict() != orig["colors"]
+                or dict(design.fonts) != orig["fonts"]
             ) and self.source_pkg.has_part(theme):
                 self.pkg_writer.replace_part(
                     theme,
-                    patch_theme_xml(self.source_pkg.read_part(theme), design),
+                    patch_theme_xml(self.source_pkg.read_part(theme), design, effects_changed),
                     content_type=CT_THEME,
                 )
             master = loc.get("master") or ""
@@ -1083,7 +1093,9 @@ class PptxWriter:
             pp_part = self.pres.props.get("_pres_props_part") or "ppt/presProps.xml"
             src = self.source_pkg.read_part(pp_part) if self.source_pkg.has_part(pp_part) else None
             self.pkg_writer.replace_part(
-                pp_part, patch_pres_props_xml(src, self.pres.show), content_type=CT_PRES_PROPS
+                pp_part,
+                patch_pres_props_xml(src, self.pres.show, self._custom_show_id()),
+                content_type=CT_PRES_PROPS,
             )
             if src is None and not pres_rels.has_type(REL_PRES_PROPS):
                 pres_rels.add(REL_PRES_PROPS, pp_part[4:])
@@ -1136,6 +1148,7 @@ class PptxWriter:
             hf_frag = ET.fromstring(hf_ext_to_xml(self.pres.hf))[0]
             ext_lst.append(hf_frag)
 
+        write_deck_lists(pres_elem, self.pres, slide_id_entries)
         enforce_schema_order(pres_elem, "presentation")
         final_pres_xml = f"{XML_DECL}{ET.tostring(pres_elem, encoding='unicode')}"
         self.pkg_writer.replace_part(

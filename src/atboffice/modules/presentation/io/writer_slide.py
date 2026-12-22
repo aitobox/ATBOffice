@@ -204,51 +204,17 @@ def _retarget_timing(raw_xml: str, resolved_ids: dict[str, str]) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
-    """Generate PresentationML <p:timing> node for media playback and animations."""
-    # A plain picture also carries a media item (media_type "image"); only sound and video play.
-    media_shapes = [
-        sh
-        for sh in slide.shapes
-        if sh.media_item and (sh.media_item.is_audio or sh.media_item.is_video)
-    ]
-    animations = getattr(slide, "animations", []) or []
+def _click_groups(
+    animations: list[Animation],
+    resolved_ids: dict[str, str],
+    c_tn_id: int,
+    wait: str = "indefinite",
+) -> tuple[list[str], int]:
+    """One ``<p:par>`` per click, each effect in its own ``<p:par>``; also the next free id.
 
-    if not media_shapes and not animations:
-        if getattr(slide, "raw_timing_xml", None):
-            return _retarget_timing(slide.raw_timing_xml, resolved_ids)
-        if getattr(slide, "has_timing", False):
-            return _EMPTY_TIMING
-        return ""
-
-    # CT_TimeNodeList takes <p:audio>/<p:video>, never a bare <p:cMediaNode>. They sit beside
-    # the main sequence, as PowerPoint writes them.
-    media_nodes: list[str] = []
+    A group waits ``wait`` for its start: "indefinite" is the next click on the slide.
+    """
     nodes: list[str] = []
-    c_tn_id = 3
-
-    # 1. Media nodes
-    for sh in media_shapes:
-        sh_id = resolved_ids.get(sh.id, "2")
-        pb = sh.media_item.playback if sh.media_item else None
-        vol = int((pb.volume if pb else 0.8) * 100000)
-        show_when_stopped = "0" if (pb and pb.hide_while_not_playing) else "1"
-        repeat_attr = ' repeatCount="indefinite"' if (pb and pb.loop) else ""
-
-        media_tag = "p:audio" if sh.media_item.is_audio else "p:video"
-        start_delay = "0" if (pb and pb.auto_play) else "indefinite"
-
-        media_nodes.append(
-            f'<{media_tag}><p:cMediaNode vol="{vol}" showWhenStopped="{show_when_stopped}">'
-            f'<p:cTn id="{c_tn_id}" fill="hold"{repeat_attr}>'
-            f'<p:stCondLst><p:cond delay="{start_delay}"/></p:stCondLst>'
-            f"</p:cTn>"
-            f'<p:tgtEl><p:spTgt spid="{sh_id}"/></p:tgtEl>'
-            f"</p:cMediaNode></{media_tag}>"
-        )
-        c_tn_id += 1
-
-    # 2. Animation nodes: one click group <p:par> per click, each effect in its own <p:par>.
     groups: list[list[str]] = []
     for a in animations:
         sh_id = resolved_ids.get(a.sid, a.sid)
@@ -294,12 +260,85 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
         c_tn_id += 2
         nodes.append(
             f'<p:par><p:cTn id="{group_id}" fill="hold">'
-            '<p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>'
+            f'<p:stCondLst><p:cond delay="{wait}"/></p:stCondLst><p:childTnLst>'
             f'<p:par><p:cTn id="{inner_id}" fill="hold">'
             '<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
             f"<p:childTnLst>{''.join(effects)}</p:childTnLst>"
             "</p:cTn></p:par>"
             "</p:childTnLst></p:cTn></p:par>"
+        )
+    return nodes, c_tn_id
+
+
+def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
+    """Generate PresentationML <p:timing> node for media playback and animations."""
+    # A plain picture also carries a media item (media_type "image"); only sound and video play.
+    media_shapes = [
+        sh
+        for sh in slide.shapes
+        if sh.media_item and (sh.media_item.is_audio or sh.media_item.is_video)
+    ]
+    animations = getattr(slide, "animations", []) or []
+
+    if not media_shapes and not animations:
+        if getattr(slide, "raw_timing_xml", None):
+            return _retarget_timing(slide.raw_timing_xml, resolved_ids)
+        if getattr(slide, "has_timing", False):
+            return _EMPTY_TIMING
+        return ""
+
+    # CT_TimeNodeList takes <p:audio>/<p:video>, never a bare <p:cMediaNode>. They sit beside
+    # the main sequence, as PowerPoint writes them.
+    media_nodes: list[str] = []
+    c_tn_id = 3
+
+    # 1. Media nodes
+    for sh in media_shapes:
+        sh_id = resolved_ids.get(sh.id, "2")
+        pb = sh.media_item.playback if sh.media_item else None
+        vol = int((pb.volume if pb else 0.8) * 100000)
+        show_when_stopped = "0" if (pb and pb.hide_while_not_playing) else "1"
+        repeat_attr = ' repeatCount="indefinite"' if (pb and pb.loop) else ""
+
+        media_tag = "p:audio" if sh.media_item.is_audio else "p:video"
+        start_delay = "0" if (pb and pb.auto_play) else "indefinite"
+
+        media_nodes.append(
+            f'<{media_tag}><p:cMediaNode vol="{vol}" showWhenStopped="{show_when_stopped}">'
+            f'<p:cTn id="{c_tn_id}" fill="hold"{repeat_attr}>'
+            f'<p:stCondLst><p:cond delay="{start_delay}"/></p:stCondLst>'
+            f"</p:cTn>"
+            f'<p:tgtEl><p:spTgt spid="{sh_id}"/></p:tgtEl>'
+            f"</p:cMediaNode></{media_tag}>"
+        )
+        c_tn_id += 1
+
+    # 2. The main sequence, then one interactive sequence per trigger shape.
+    nodes, c_tn_id = _click_groups(
+        [a for a in animations if not a.trigger_sid], resolved_ids, c_tn_id
+    )
+    triggers: dict[str, list[Animation]] = {}
+    for a in animations:
+        if a.trigger_sid:
+            triggers.setdefault(a.trigger_sid, []).append(a)
+    interactive = ""
+    for sid, effects in triggers.items():
+        target = resolved_ids.get(sid)
+        if target is None:  # the trigger was deleted, and its effects with it
+            continue
+        seq_id = c_tn_id
+        groups_xml, c_tn_id = _click_groups(effects, resolved_ids, c_tn_id + 1, wait="0")
+        click = (
+            '<p:cond evt="onClick" delay="0"><p:tgtEl>'
+            f'<p:spTgt spid="{target}"/></p:tgtEl></p:cond>'
+        )
+        interactive += (
+            f'<p:seq concurrent="1" nextAc="seek"><p:cTn id="{seq_id}" restart="whenNotActive" '
+            'fill="hold" evtFilter="cancelBubble" nodeType="interactiveSeq">'
+            f"<p:stCondLst>{click}</p:stCondLst>"
+            '<p:endSync evt="end" delay="0"><p:rtn val="all"/></p:endSync>'
+            f"<p:childTnLst>{''.join(groups_xml)}</p:childTnLst></p:cTn>"
+            f"<p:nextCondLst>{click}</p:nextCondLst></p:seq>"
         )
 
     main_seq = ""
@@ -314,7 +353,7 @@ def timing_to_xml(slide: Slide, resolved_ids: dict[str, str]) -> str:
     return (
         "<p:timing><p:tnLst><p:par>"
         '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">'
-        f"<p:childTnLst>{main_seq}{''.join(media_nodes)}</p:childTnLst>"
+        f"<p:childTnLst>{main_seq}{interactive}{''.join(media_nodes)}</p:childTnLst>"
         "</p:cTn>"
         "</p:par></p:tnLst></p:timing>"
     )

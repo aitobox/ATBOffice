@@ -40,9 +40,12 @@ class PresentationHistory(QObject):
     def __init__(self, window: Any) -> None:
         super().__init__(window)
         self.window = window
+        #: Every window on this deck (View > New Window), in the order they opened.
+        self.windows: list[Any] = [window]
         self.service = UndoService(self)
         self.recorder = DeckRecorder(self._restore)
         self._pending = False
+        self._origin: Any | None = None
         self._label: str | None = None
         self._kind: str | None = None
         self._flush_timer: QTimer | None = None
@@ -85,6 +88,30 @@ class PresentationHistory(QObject):
         if self._undo_limit is not None:
             self.service.stack.setUndoLimit(self._undo_limit)
 
+    # -- several windows on one deck (#806) -------------------------------------------
+
+    def join(self, window: Any) -> None:
+        """Let ``window`` edit this deck too, with this undo history."""
+        if window not in self.windows:
+            self.windows.append(window)
+
+    def leave(self, window: Any) -> None:
+        """``window`` closes or opens another deck; the others keep this history."""
+        if window not in self.windows or len(self.windows) < 2:
+            return
+        self.flush()
+        self.windows.remove(window)
+        if self.window is window:
+            self.window = self.windows[0]
+        if self.parent() is window:
+            self.setParent(self.window)
+
+    def refresh_others(self, window: Any) -> None:
+        """Redraw the other windows after ``window`` changed the deck."""
+        for other in self.windows:
+            if other is not window and is_alive(other):
+                other.presentation_view.workspace.refresh_from_model()
+
     def set_undo_limit(self, limit: int) -> None:
         """Keep at most ``limit`` steps. Qt fixes a stack's limit once it has steps, so a
         new limit applies now when the history is empty, else from the next history."""
@@ -94,8 +121,14 @@ class PresentationHistory(QObject):
 
     # -- recording -------------------------------------------------------------
 
-    def note_edit(self, kind: str = "edit", label: str | None = None) -> None:
-        """Something may have changed the deck: record it at the end of this turn."""
+    def note_edit(
+        self, kind: str = "edit", label: str | None = None, origin: Any | None = None
+    ) -> None:
+        """Something may have changed the deck: record it at the end of this turn.
+
+        ``origin`` is the window it was changed in, which is up to date already.
+        """
+        self._origin = origin or self._origin
         if (
             self._restoring
             or not self.service.is_recording
@@ -128,16 +161,19 @@ class PresentationHistory(QObject):
         if pres is not self.recorder.source:
             self.reset()
             return
-        self.recorder.record(self.service, pres, kind=kind, label=label)
+        changed = self.recorder.record(self.service, pres, kind=kind, label=label)
+        origin, self._origin = self._origin or self.window, None
+        if changed:
+            self.refresh_others(origin)
 
     # -- replay ----------------------------------------------------------------
 
     def _restore(self, state: Any) -> Any:
-        view = self.window.presentation_view
-        ws = view.workspace
-        index = ws.current_slide_index
         pres = snapshot_presentation(state)
-        view.load_presentation(pres)
-        if pres.slides:
-            ws.set_current_slide_index(max(0, min(index, len(pres.slides) - 1)))
+        for window in self.windows:
+            view = window.presentation_view
+            index = view.workspace.current_slide_index
+            view.load_presentation(pres)
+            if pres.slides:
+                view.workspace.set_current_slide_index(max(0, min(index, len(pres.slides) - 1)))
         return pres

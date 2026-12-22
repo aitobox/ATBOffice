@@ -87,6 +87,8 @@ class Animation:
     amount: float = 360.0  # for spin degrees or zoom scale percentage
     pts: list[list[float]] = field(default_factory=list)  # for motion paths
     para: int | None = None  # specific paragraph index when expanded
+    # Shape whose click starts this effect, instead of its turn on the slide.
+    trigger_sid: str | None = None
 
     # Backwards compatibility properties
     @property
@@ -130,6 +132,8 @@ class Animation:
             "repeat": self.repeat,
             "amount": self.amount,
         }
+        if self.trigger_sid:
+            d["triggerSid"] = self.trigger_sid
         if self.pts:
             d["pts"] = self.pts
         if self.para is not None:
@@ -156,6 +160,7 @@ class Animation:
             amount=float(data.get("amount", 360.0)),
             pts=[list(p) for p in data.get("pts", [])] if "pts" in data else [],
             para=int(data["para"]) if data.get("para") is not None else None,
+            trigger_sid=data.get("triggerSid") or None,
         )
 
 
@@ -325,15 +330,12 @@ def dup_slide(slide: Slide) -> Slide:
 
     new_anims: list[Animation] = []
     for a in slide.animations:
-        new_anims.append(
-            Animation(
-                id=f"a_{uuid.uuid4().hex[:6]}",
-                sid=id_map.get(a.sid, a.sid),
-                type=a.type,
-                trigger=a.trigger,
-                duration=a.duration,
-            )
-        )
+        clone = copy.deepcopy(a)
+        clone.id = f"a_{uuid.uuid4().hex[:6]}"
+        clone.sid = id_map.get(a.sid, a.sid)
+        if a.trigger_sid:
+            clone.trigger_sid = id_map.get(a.trigger_sid, a.trigger_sid)
+        new_anims.append(clone)
 
     new_comments: list[Comment] = []
     for cm in slide.comments:

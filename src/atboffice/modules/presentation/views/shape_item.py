@@ -51,6 +51,7 @@ from atboffice.drawing.scene3d import (
 from atboffice.modules.presentation.models.layouts import PROMPTS
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
+from atboffice.modules.presentation.models.theme_effects import theme_shadow
 from atboffice.modules.presentation.views.geometry_helper import (
     calculate_connector_route,
     connector_local_endpoints,
@@ -584,7 +585,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             getattr(getattr(self.model, "fill", None), "type", "none") != "none"
             or getattr(getattr(self.model, "line", None), "type", "none") != "none"
         )
-        if has_visible_body and (self.model.shadow or getattr(self.model, "glow", None)):
+        shadow = theme_shadow(self._design(), self.model)
+        if has_visible_body and (shadow or getattr(self.model, "glow", None)):
             sh_path = geom_xf.map(
                 create_shape_path(
                     self.model.geom,
@@ -596,16 +598,16 @@ class ShapeGraphicsItem(QGraphicsObject):
                 )
             )
             eff_lw = max(1.0, float(getattr(self.model.line, "width", 1.0) or 1.0))
-            if self.model.shadow:
-                sh_dist = self.model.shadow.dist
-                sh_ang = math.radians(self.model.shadow.angle)
-                sh_col = self._resolve_color(self.model.shadow.color)
-                sh_col.setAlphaF(max(0.0, min(1.0, float(self.model.shadow.alpha))))
+            if shadow:
+                sh_dist = shadow.dist
+                sh_ang = math.radians(shadow.angle)
+                sh_col = self._resolve_color(shadow.color)
+                sh_col.setAlphaF(max(0.0, min(1.0, float(shadow.alpha))))
                 paint_blurred_path_effect(
                     painter,
                     sh_path,
                     sh_col,
-                    float(getattr(self.model.shadow, "blur", 0.0) or 0.0),
+                    float(getattr(shadow, "blur", 0.0) or 0.0),
                     offset_x=math.cos(sh_ang) * sh_dist,
                     offset_y=math.sin(sh_ang) * sh_dist,
                     is_open=is_open,
@@ -823,6 +825,16 @@ class ShapeGraphicsItem(QGraphicsObject):
             painter.fillPath(path, fill_brush)
         if line_pen.style() != Qt.PenStyle.NoPen:
             stroke_dml_path(painter, path, line_pen, cmpd=cmpd)
+
+    def _design(self) -> Any | None:
+        """The design of the slide this shape is drawn on."""
+        scene = self.scene()
+        pres = getattr(scene, "presentation", None) if scene else None
+        designs = getattr(pres, "designs", None)
+        if not designs:
+            return None
+        key = getattr(getattr(scene, "slide", None), "design_id", "")
+        return designs.get(key) or next(iter(designs.values()))
 
     def _resolve_color(self, color_name: str | None) -> QColor:
         """Resolve color names or hex strings to QColor."""
@@ -1173,6 +1185,14 @@ class ShapeGraphicsItem(QGraphicsObject):
         self.update()
         return self._is_preview_playing
 
+    def _shows_media_bar(self) -> bool:
+        """The play bar, unless Slide Show > Show Media Controls is off and this is a show."""
+        scene = self.scene()
+        show = getattr(getattr(scene, "presentation", None), "show", None)
+        return not getattr(scene, "export_mode", False) or bool(
+            getattr(show, "show_media_controls", True)
+        )
+
     def _paint_media_or_image(self, painter: QPainter, w: float, h: float) -> None:
         """Paint image poster frame or multimedia playback preview overlay."""
         m_item = self.model.media_item
@@ -1306,7 +1326,7 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         # 2. Bottom Playback Control Bar (only when height allows)
         bar_h = 24.0
-        if h >= 60.0 and w >= 100.0:
+        if h >= 60.0 and w >= 100.0 and self._shows_media_bar():
             bar_rect = QRectF(0.0, h - bar_h, w, bar_h)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(QColor(15, 18, 22, 215)))
@@ -1613,6 +1633,8 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         painter.save()
         for kid in kids:
+            if kid.hidden:
+                continue
             local_x = kid.x - origin_x
             local_y = kid.y - origin_y
             kw = max(1.0, kid.w)
@@ -1669,14 +1691,15 @@ class ShapeGraphicsItem(QGraphicsObject):
                     getattr(getattr(kid, "fill", None), "type", "none") != "none"
                     or getattr(getattr(kid, "line", None), "type", "none") != "none"
                 )
-                if kid_has_body and getattr(kid, "shadow", None):
+                kid_shadow = theme_shadow(self._design(), kid)
+                if kid_has_body and kid_shadow:
                     sh_path = kid_xf.map(
                         create_shape_path(kid.geom, kw, kh, kid.adj, kid.custom_path, poly=kid_poly)
                     )
-                    sh_dist = kid.shadow.dist
-                    sh_ang = math.radians(kid.shadow.angle)
-                    sh_col = self._resolve_color(kid.shadow.color)
-                    sh_col.setAlphaF(max(0.0, min(1.0, float(kid.shadow.alpha))))
+                    sh_dist = kid_shadow.dist
+                    sh_ang = math.radians(kid_shadow.angle)
+                    sh_col = self._resolve_color(kid_shadow.color)
+                    sh_col.setAlphaF(max(0.0, min(1.0, float(kid_shadow.alpha))))
                     eff_lw = max(
                         1.0, float(getattr(getattr(kid, "line", None), "width", 1.0) or 1.0)
                     )
@@ -1684,7 +1707,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                         painter,
                         sh_path,
                         sh_col,
-                        float(getattr(kid.shadow, "blur", 0.0) or 0.0),
+                        float(getattr(kid_shadow, "blur", 0.0) or 0.0),
                         offset_x=math.cos(sh_ang) * sh_dist,
                         offset_y=math.sin(sh_ang) * sh_dist,
                         is_open=kid_open,

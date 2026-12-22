@@ -15,6 +15,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     LayoutInfo,
     _get_attr,
     _get_child,
+    _get_children,
     _local_tag,
     _resolve_path,
     clamp_alpha,
@@ -87,9 +88,20 @@ class PptxThemeParserMixin:
                         "fills": list(fill_lst) if fill_lst is not None else [],
                         "lines": list(ln_lst) if ln_lst is not None else [],
                         "bgFills": list(bg_lst) if bg_lst is not None else [],
+                        "effects": self._parse_effect_styles(fm_elem),
                     }
             except Exception:
                 logger.warning("Could not read the theme part %s", t_part, exc_info=True)
+
+    def _parse_effect_styles(self, fmt_scheme: ET.Element) -> list[Any]:
+        """The theme's effect styles as shadow dicts (None for a style without one)."""
+        lst = _get_child(fmt_scheme, "effectStyleLst")
+        styles = [
+            self._parse_shadow(style)  # type: ignore[attr-defined]
+            for style in (_get_children(lst, "effectStyle") if lst is not None else [])
+        ]
+        rows = [s.to_dict() if s is not None else None for s in styles[:3]]
+        return rows + [None] * (3 - len(rows))
 
     def _parse_color_scheme(self, elem: ET.Element) -> ColorScheme:
         """Parse 12-slot color scheme from a:clrScheme XML element."""

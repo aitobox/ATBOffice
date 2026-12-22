@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QContextMenuEvent,
     QDesktopServices,
     QFont,
+    QGuiApplication,
     QImage,
     QKeyEvent,
     QMouseEvent,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.models.deck_lists import custom_show_order
 from atboffice.modules.presentation.models.slide import Slide, Transition
 from atboffice.modules.presentation.slideshow.animations import (
     AnimationStep,
@@ -66,6 +68,10 @@ class SlideInkStroke:
         self.color = color
         self.alpha = alpha
         self.width = width
+
+
+#: Step number the player reports for an effect started by clicking its trigger.
+TRIGGER_STEP = -2
 
 
 class SlideShowView(QWidget):
@@ -118,10 +124,15 @@ class SlideShowView(QWidget):
         total_slides = len(presentation.slides)
         from_s = int(getattr(show_cfg, "from_slide", 0) or 0) if show_cfg else 0
         to_s = int(getattr(show_cfg, "to_slide", 0) or 0) if show_cfg else 0
-        if total_slides > 0 and from_s > 0 and to_s >= from_s:
+        custom = custom_show_order(presentation, getattr(show_cfg, "custom_show", "") or "")
+        if custom:
+            self.order: list[int] = custom
+            if start_slide_index not in custom:
+                start_slide_index = custom[0]
+        elif total_slides > 0 and from_s > 0 and to_s >= from_s:
             lo = max(0, from_s - 1)
             hi = min(total_slides, to_s)
-            self.order: list[int] = list(range(lo, hi)) or list(range(total_slides))
+            self.order = list(range(lo, hi)) or list(range(total_slides))
         else:
             self.order = list(range(total_slides))
         if not self.order:
@@ -187,6 +198,7 @@ class SlideShowView(QWidget):
         use_fullscreen = bool(fullscreen and not getattr(show_cfg, "window_mode", False))
         if use_fullscreen:
             self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+            self._move_to_monitor(getattr(show_cfg, "monitor", "") or "")
             self.showFullScreen()
         else:
             self.setWindowFlags(Qt.WindowType.Window)
@@ -246,6 +258,24 @@ class SlideShowView(QWidget):
     def resume_timer(self) -> None:
         self.is_timer_running = True
 
+    def _move_to_monitor(self, name: str) -> None:
+        """Open the show on the screen Set Up > Show On names (this one when it is gone)."""
+        screen = next((s for s in QGuiApplication.screens() if s.name() == name), None)
+        if screen is not None:
+            self.setScreen(screen)
+            self.setGeometry(screen.geometry())
+
+    @property
+    def render_size(self) -> tuple[int, int]:
+        """Pixels a slide is drawn at: the chosen resolution, in the slide's own shape."""
+        w, h = max(1.0, float(self.presentation.w)), max(1.0, float(self.presentation.h))
+        chosen = getattr(getattr(self.presentation, "show", None), "resolution", "") or ""
+        width, _x, height = chosen.partition("x")
+        if not (width.isdigit() and height.isdigit()):
+            return int(w), int(h)
+        scale = min(int(width) / w, int(height) / h)
+        return max(1, round(w * scale)), max(1, round(h * scale))
+
     def reset_timer(self) -> None:
         self.elapsed_seconds = 0
         self.timerTicked.emit(0)
@@ -286,16 +316,14 @@ class SlideShowView(QWidget):
             img = render_slide_to_image(
                 slide,
                 self.presentation,
-                int(self.presentation.w),
-                int(self.presentation.h),
+                *self.render_size,
             )
             self._cache[slide_idx] = img
             return img
 
         # Fallback empty image
         img = QImage(
-            int(self.presentation.w),
-            int(self.presentation.h),
+            *self.render_size,
             QImage.Format.Format_ARGB32_Premultiplied,
         )
         img.fill(QColor("#FFFFFF"))
@@ -307,9 +335,8 @@ class SlideShowView(QWidget):
             self._img_curr = render_slide_to_image(
                 slide,
                 self.presentation,
-                int(self.presentation.w),
-                int(self.presentation.h),
-                frame_states=self._frame_states if self._anim_steps else None,
+                *self.render_size,
+                frame_states=self._frame_states or None,
             )
         else:
             self._img_curr = self._get_slide_image(self.current_slide_index)
@@ -324,6 +351,9 @@ class SlideShowView(QWidget):
     def _init_current_slide_animations(self) -> None:
         """Compile and set initial state for current slide animations."""
         self._anim_player.stop()
+        #: Effects waiting for a click on a shape, and how many of its steps have played.
+        self._trigger_steps: dict[str, list[AnimationStep]] = {}
+        self._trigger_done: dict[str, int] = {}
         slide = self.current_slide
         no_anim = bool(getattr(getattr(self.presentation, "show", None), "no_anim", False))
         if slide and slide.animations and not no_anim:
@@ -332,6 +362,12 @@ class SlideShowView(QWidget):
             )
             self._anim_step_idx = 0
             self._frame_states = apply_initial_state(self._anim_steps)
+            size = (self.presentation.w, self.presentation.h)
+            for sid in dict.fromkeys(a.trigger_sid for a in slide.animations if a.trigger_sid):
+                steps = compile_steps(slide, *size, trigger_sid=sid)
+                self._trigger_steps[sid] = steps
+                for key, state in apply_initial_state(steps).items():
+                    self._frame_states.setdefault(key, state)
         else:
             self._anim_steps = []
             self._anim_step_idx = 0
@@ -366,8 +402,32 @@ class SlideShowView(QWidget):
         self._load_current_slide_image()
         self.update()
 
+    def _play_trigger_at(self, pt: tuple[float, float]) -> bool:
+        """Play the next step of the shape under ``pt`` when it starts effects."""
+        slide = self.current_slide
+        if slide is None or not self._trigger_steps:
+            return False
+        px, py = pt
+        for sh in reversed(slide.shapes):
+            steps = self._trigger_steps.get(sh.id)
+            if not steps or not (sh.x <= px <= sh.x + sh.w and sh.y <= py <= sh.y + sh.h):
+                continue
+            if self._anim_player.is_playing:
+                self._anim_player.finish_now()
+            done = self._trigger_done.get(sh.id, 0)
+            if done >= len(steps):  # played through: a click starts over
+                done = 0
+                self._frame_states.update(apply_initial_state(steps))
+            self._trigger_done[sh.id] = done + 1
+            bounds = {s.id: QRectF(s.x, s.y, s.w, s.h) for s in slide.shapes}
+            self._anim_player.play(steps[done], TRIGGER_STEP, self._frame_states, bounds)
+            return True
+        return False
+
     def _on_custom_anim_step_finished(self, step_idx: int) -> None:
         """Handle completion of an animation step and auto-chain subsequent steps."""
+        if step_idx == TRIGGER_STEP:
+            return
         self._anim_step_idx = step_idx + 1
         if self._anim_step_idx < len(self._anim_steps):
             next_step = self._anim_steps[self._anim_step_idx]
@@ -1040,7 +1100,7 @@ class SlideShowView(QWidget):
             if self.pen_tool == "arrow":
                 pt = self._map_to_slide_coords(event.position())
                 if pt is not None:
-                    if self._toggle_media_at(pt):
+                    if self._play_trigger_at(pt) or self._toggle_media_at(pt):
                         return
                     if self._execute_shape_action(pt, "click"):
                         return

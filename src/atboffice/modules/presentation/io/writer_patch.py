@@ -11,23 +11,44 @@ from __future__ import annotations
 
 import logging
 
-from atboffice.modules.presentation.io.xml_utils import NS_A, NS_P, XML_DECL, fill_to_xml
+from atboffice.modules.presentation.io.xml_utils import (
+    NS_A,
+    NS_P,
+    XML_DECL,
+    fill_to_xml,
+    shadow_to_xml,
+)
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.presentation import SlideShowSettings
+from atboffice.modules.presentation.models.shape import Shadow
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
 
 _A = f"{{{NS_A}}}"
 _P = f"{{{NS_P}}}"
+_P14 = "{http://schemas.microsoft.com/office/powerpoint/2010/main}"
+_MEDIA_CTRLS_URI = "{2FDB2607-1784-4EEB-B798-7EB5836EED8A}"
+
+
+def effect_styles_xml(design: DesignTemplate) -> str:
+    """``<a:effectStyleLst>`` with the design's three effect styles."""
+    styles = "".join(
+        f"<a:effectStyle>{shadow_to_xml(Shadow.from_dict(s)) or '<a:effectLst/>'}</a:effectStyle>"
+        for s in (design.effects or [None, None, None])
+    )
+    return f"<a:effectStyleLst>{styles}</a:effectStyleLst>"
 
 
 def _serialize(root: ET.Element) -> bytes:
     return f"{XML_DECL}{ET.tostring(root, encoding='unicode')}".encode()
 
 
-def patch_theme_xml(xml_bytes: bytes, design: DesignTemplate) -> bytes:
-    """Write the design's colour scheme and major/minor Latin fonts into a theme part."""
+def patch_theme_xml(xml_bytes: bytes, design: DesignTemplate, effects: bool = False) -> bytes:
+    """Write the design's colour scheme and major/minor Latin fonts into a theme part.
+
+    ``effects`` also replaces the theme's effect styles (Design > Effects changed them).
+    """
     root = ET.fromstring(xml_bytes)
     scheme = root.find(f".//{_A}clrScheme")
     if scheme is not None:
@@ -52,6 +73,16 @@ def patch_theme_xml(xml_bytes: bytes, design: DesignTemplate) -> bytes:
             latin = fonts.find(f"{_A}{kind}Font/{_A}latin")
             if face and latin is not None:
                 latin.set("typeface", face)
+    if effects:
+        fmt = root.find(f".//{_A}fmtScheme")
+        old = fmt.find(f"{_A}effectStyleLst") if fmt is not None else None
+        if fmt is not None and old is not None:
+            new = ET.fromstring(
+                effect_styles_xml(design).replace(
+                    "<a:effectStyleLst>", f'<a:effectStyleLst xmlns:a="{NS_A}">', 1
+                )
+            )
+            fmt[list(fmt).index(old)] = new
     return _serialize(root)
 
 
@@ -78,8 +109,31 @@ def patch_master_bg_xml(xml_bytes: bytes, design: DesignTemplate) -> bytes:
     return _serialize(root)
 
 
-def patch_pres_props_xml(xml_bytes: bytes | None, show: SlideShowSettings) -> bytes:
-    """Write Set Up Show options into ``ppt/presProps.xml`` (``p:showPr``)."""
+def _write_media_controls(show_pr: ET.Element, on: bool) -> None:
+    """``p14:showMediaCtrls``; PowerPoint takes a missing one as on."""
+    ext_lst = show_pr.find(f"{_P}extLst")
+    ext = next(
+        (e for e in (ext_lst if ext_lst is not None else []) if e.get("uri") == _MEDIA_CTRLS_URI),
+        None,
+    )
+    if ext is None:
+        if on:
+            return
+        if ext_lst is None:
+            ext_lst = ET.SubElement(show_pr, f"{_P}extLst")
+        ext = ET.SubElement(ext_lst, f"{_P}ext", uri=_MEDIA_CTRLS_URI)
+    for child in list(ext):
+        ext.remove(child)
+    ET.SubElement(ext, f"{_P14}showMediaCtrls", val="1" if on else "0")
+
+
+def patch_pres_props_xml(
+    xml_bytes: bytes | None, show: SlideShowSettings, custom_id: int | None = None
+) -> bytes:
+    """Write Set Up Show options into ``ppt/presProps.xml`` (``p:showPr``).
+
+    ``custom_id`` is the ``custShow id`` of the custom show to run, if one is chosen.
+    """
     if xml_bytes:
         root = ET.fromstring(xml_bytes)
     else:
@@ -88,6 +142,9 @@ def patch_pres_props_xml(xml_bytes: bytes | None, show: SlideShowSettings) -> by
     if show_pr is None:
         show_pr = ET.Element(f"{_P}showPr")
         root.insert(0, show_pr)
+    old_custom = show_pr.find(f"{_P}custShow")
+    if old_custom is not None:
+        show_pr.remove(old_custom)
     for attr in ("loop", "showAnimation", "useTimings", "showNarration"):
         show_pr.attrib.pop(attr, None)
     if show.loop:
@@ -113,7 +170,9 @@ def patch_pres_props_xml(xml_bytes: bytes | None, show: SlideShowSettings) -> by
         el = show_pr.find(f"{_P}{tag}")
         if el is not None:
             show_pr.remove(el)
-    if show.from_slide > 0 and show.to_slide >= show.from_slide:
+    if custom_id is not None:
+        rng = ET.Element(f"{_P}custShow", id=str(custom_id))
+    elif show.from_slide > 0 and show.to_slide >= show.from_slide:
         rng = ET.Element(f"{_P}sldRg", st=str(show.from_slide), end=str(show.to_slide))
     else:
         rng = ET.Element(f"{_P}sldAll")
@@ -124,11 +183,14 @@ def patch_pres_props_xml(xml_bytes: bytes | None, show: SlideShowSettings) -> by
     pen = ET.Element(f"{_P}penClr")
     ET.SubElement(pen, f"{_A}srgbClr", val=show.pen_color.lstrip("#").upper()[:6])
     show_pr.insert(2, pen)
+    _write_media_controls(show_pr, show.show_media_controls)
     return _serialize(root)
 
 
-def read_show_settings(xml_bytes: bytes) -> SlideShowSettings:
-    """Parse ``p:showPr`` from a presProps part."""
+def read_show_settings(
+    xml_bytes: bytes, custom_shows: dict[int, str] | None = None
+) -> SlideShowSettings:
+    """Parse ``p:showPr`` from a presProps part; ``custom_shows`` maps show ids to names."""
     root = ET.fromstring(xml_bytes)
     show = SlideShowSettings()
     show_pr = root.find(f"{_P}showPr")
@@ -140,6 +202,13 @@ def read_show_settings(xml_bytes: bytes) -> SlideShowSettings:
     show.use_timings = show_pr.get("useTimings") not in ("0", "false")
     show.kiosk = show_pr.find(f"{_P}kiosk") is not None
     show.window_mode = show_pr.find(f"{_P}browse") is not None
+    controls = show_pr.find(f".//{_P14}showMediaCtrls")
+    if controls is not None:
+        show.show_media_controls = controls.get("val", "1") not in ("0", "false")
+    custom = show_pr.find(f"{_P}custShow")
+    if custom is not None and custom_shows:
+        number = custom.get("id", "")
+        show.custom_show = custom_shows.get(int(number), "") if number.isdigit() else ""
     rng = show_pr.find(f"{_P}sldRg")
     if rng is not None:
         try:
