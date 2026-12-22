@@ -450,6 +450,7 @@ class PptxTextParserMixin:
                 bg=l_bg,
                 show_master=show_master,
                 layout_type=l_type,
+                name=(_get_attr(c_sld, "name", "") or "") if c_sld is not None else "",
                 clr_map_ovr=l_clr_map_ovr,
             )
             self._layouts[layout_path] = info

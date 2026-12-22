@@ -377,6 +377,7 @@ class LayoutInfo:
     bg: Fill | None = None
     show_master: bool = True
     layout_type: str = ""
+    name: str = ""
     clr_map_ovr: dict[str, str] = field(default_factory=dict)
 
 

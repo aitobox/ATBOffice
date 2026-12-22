@@ -544,6 +544,16 @@ class PackageWriter:
         if content_type:
             self._part_content_types[norm] = content_type
 
+    def read_part(self, part_name: str) -> bytes:
+        """The part as it would be saved now: its new content, else the source package's."""
+        norm = normalize_part_name(part_name)
+        for parts in (self._added_parts, self._modified_parts):
+            if norm in parts:
+                return parts[norm]
+        if self._source is None or norm in self._deleted_parts:
+            raise KeyError(part_name)
+        return self._source.read_part(norm)
+
     def add_part(
         self, part_name: str, content: bytes, content_type: str = "application/xml"
     ) -> None:

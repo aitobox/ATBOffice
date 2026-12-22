@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.models.custom_layouts import CustomLayout
 from atboffice.modules.presentation.models.presentation import (
     VALID_HANDOUT_COUNTS,
     Presentation,
@@ -53,6 +54,7 @@ from atboffice.modules.presentation.printing import (
     _fit,
     handout_slots,
 )
+from atboffice.modules.presentation.views.shape_item import build_prompt_body
 from atboffice.modules.presentation.views.slide_canvas import (
     SlideCanvasView,
     SlideScene,
@@ -248,7 +250,8 @@ class SlideMasterView(QWidget):
             and self.active_design_id in self.presentation.designs
         ):
             return self.presentation.designs[self.active_design_id]
-        design = self.presentation.get_design_for_slide(None)
+        slides = self.presentation.slides
+        design = self.presentation.get_design_for_slide(slides[0] if slides else None)
         self.active_design_id = getattr(design, "id", None)
         return design
 
@@ -316,6 +319,21 @@ class SlideMasterView(QWidget):
                     selected_row = row_idx
                 row_idx += 1
 
+            for custom in design.layouts:
+                sample = build_master_slide(self.presentation, design, master_kind=custom.key)
+                for sh in sample.shapes:  # a picture of a slide leaves empty placeholders out
+                    if sh.placeholder is not None:
+                        sh.text = build_prompt_body(sh.text, sh.placeholder.type) or sh.text
+                pix = render_slide_thumbnail(sample, self.presentation, width=140)
+                item = QListWidgetItem(QIcon(pix), f"  └ {custom.name}")
+                item.setToolTip(custom.name)
+                item.setData(Qt.ItemDataRole.UserRole, (design.id, custom.key))
+                item.setSizeHint(QSize(170, pix.height() + 28))
+                self.master_list.addItem(item)
+                if design.id == active_id and self.master_kind == custom.key:
+                    selected_row = row_idx
+                row_idx += 1
+
         has_title_master = active.title_decorations is not None or active.title_bg is not None
         self.toolbar.btn_delete.setEnabled(has_title_master)
         self.toolbar.btn_insert.setEnabled(not has_title_master)
@@ -330,8 +348,9 @@ class SlideMasterView(QWidget):
 
         if design_id and design_id in self.presentation.designs:
             self.active_design_id = design_id
-        self.master_kind = kind if kind in ("slide", "title") else "slide"
         design = self._active_design()
+        known = kind in ("slide", "title") or design.custom_layout(kind) is not None
+        self.master_kind = kind if known else "slide"
         self.master_slide = build_master_slide(
             self.presentation, design, master_kind=self.master_kind
         )
@@ -350,8 +369,25 @@ class SlideMasterView(QWidget):
         self.master_list.blockSignals(False)
         self.master_changed.emit(self.master_kind)
 
+    def show_master(self, design_id: str | None, kind: str) -> None:
+        """Show ``(design_id, kind)`` from the deck, dropping the slide shown before."""
+        self.master_slide = None
+        if design_id in self.presentation.designs:
+            self.active_design_id = design_id
+        self.refresh_master_list()
+        self.set_master_target(design_id, kind)
+
+    def commit(self) -> None:
+        """Fold what was edited on the canvas into the deck."""
+        if self.master_slide is not None:
+            sync_master_slide(self.presentation, self.master_slide)
+
+    def selected_layout(self) -> CustomLayout | None:
+        """The custom layout being edited, or None on a slide or title master."""
+        return self._active_design().custom_layout(self.master_kind)
+
     def set_master_kind(self, kind: str) -> None:
-        """Switch active master editing target between 'slide' and 'title'."""
+        """Switch the editing target to 'slide', 'title' or a custom layout's key."""
         self.set_master_target(getattr(self, "active_design_id", None), kind)
 
     def _on_master_row_changed(self, row: int) -> None:
@@ -395,9 +431,7 @@ class SlideMasterView(QWidget):
         self.toolbar.retranslate_ui()
         self.lbl_left_title.setText(safe_tr("母版样式"))
         if self.master_list.count() > 0:
-            self.master_list.item(0).setText(safe_tr("1. 幻灯片母版"))
-        if self.master_list.count() > 1:
-            self.master_list.item(1).setText(safe_tr("2. 标题母版"))
+            self.refresh_master_list()
 
 
 _MASTER_TOOLBAR_QSS = """

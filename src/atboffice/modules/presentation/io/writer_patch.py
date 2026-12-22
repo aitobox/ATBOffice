@@ -20,7 +20,7 @@ from atboffice.modules.presentation.io.xml_utils import (
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.presentation import SlideShowSettings
-from atboffice.modules.presentation.models.shape import Shadow
+from atboffice.modules.presentation.models.shape import Fill, Shadow
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -95,9 +95,14 @@ def patch_master_bg_xml(xml_bytes: bytes, design: DesignTemplate) -> bytes:
     if bg is None or bg.type not in ("none", "solid", "grad", "patt"):
         return xml_bytes
     root = ET.fromstring(xml_bytes)
+    return _serialize(root) if set_part_background(root, bg, design) else xml_bytes
+
+
+def set_part_background(root: ET.Element, bg: Fill, design: DesignTemplate) -> bool:
+    """Replace the ``<p:bg>`` of a master or layout ``root``; False when it has no slide data."""
     c_sld = root.find(f"{_P}cSld")
     if c_sld is None:
-        return xml_bytes
+        return False
     old = c_sld.find(f"{_P}bg")
     if old is not None:
         c_sld.remove(old)
@@ -106,7 +111,7 @@ def patch_master_bg_xml(xml_bytes: bytes, design: DesignTemplate) -> bytes:
         f"{fill_to_xml(bg, design)}<a:effectLst/></p:bgPr></p:bg>"
     )
     c_sld.insert(0, ET.fromstring(frag))
-    return _serialize(root)
+    return True
 
 
 def _write_media_controls(show_pr: ET.Element, on: bool) -> None:

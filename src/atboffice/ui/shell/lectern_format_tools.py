@@ -630,6 +630,94 @@ def build_theme_fonts_menu(window: LecternWindow) -> QMenu:
     return menu
 
 
+def _run_on_layouts(window: LecternWindow, name: str, params: dict[str, Any]) -> Any:
+    """Run a ``lectern.layout`` command with what is on the master canvas saved first."""
+    workspace(window).master_view.commit()
+    return window.run_command(name, params)
+
+
+def _show_master(window: LecternWindow, design_id: str, kind: str) -> None:
+    ws = workspace(window)
+    ws.master_view.show_master(design_id, kind)
+
+
+def insert_layout(window: LecternWindow) -> Any:
+    """Insert Layout: a new layout with a title, shown for editing."""
+    ws = workspace(window)
+    if ws.view_mode != "master":
+        window.set_view_mode("master")
+    design_id = ws.master_view.active_design_id
+    result = _run_on_layouts(window, "lectern.layout.add", {"design_id": design_id})
+    if result is not None and result.ok:
+        _show_master(window, design_id, result.data["layout"])
+        window.show_status_message(safe_tr("已插入版式"))
+    return result
+
+
+#: Insert Placeholder: (Chinese name, placeholder type, vertical text)
+_PLACEHOLDERS = (
+    ("内容对象", "obj", False),
+    ("内容对象(竖排)", "obj", True),
+    ("文本", "body", False),
+    ("文本(竖排)", "body", True),
+    ("图片", "pic", False),
+    ("图表", "chart", False),
+    ("表格", "tbl", False),
+)
+
+
+def insert_placeholder(window: LecternWindow, ph_type: str, vertical: bool = False) -> Any:
+    """Add a placeholder to the layout being edited and select it."""
+    ws = workspace(window)
+    layout = ws.master_view.selected_layout() if ws.view_mode == "master" else None
+    if layout is None:
+        window.show_status_message(safe_tr("请先选择或插入一个自定义版式"))
+        return None
+    params = {"layout": layout.key, "type": ph_type, "vertical": vertical}
+    result = _run_on_layouts(window, "lectern.layout.add_placeholder", params)
+    if result is not None and result.ok:
+        reselect(window, [f"mph-{ph_type}-{result.data['placeholder']['idx']}"])
+    return result
+
+
+def build_placeholder_menu(window: LecternWindow) -> QMenu:
+    """Content, text, picture, chart and table placeholders for the current layout."""
+    menu = QMenu(window)
+    ws = workspace(window)
+    enabled = ws.view_mode == "master" and ws.master_view.selected_layout() is not None
+    for name, ph_type, vertical in _PLACEHOLDERS:
+        add_item(
+            menu,
+            name,
+            lambda t=ph_type, v=vertical: insert_placeholder(window, t, v),
+            enabled=enabled,
+        )
+    return menu
+
+
+def rename_layout(window: LecternWindow) -> Any:
+    layout = workspace(window).master_view.selected_layout()
+    if layout is None:
+        return None
+    name, ok = QInputDialog.getText(
+        window, safe_tr("重命名版式"), safe_tr("版式名称(&L):"), text=layout.name
+    )
+    if not ok or not name.strip() or name.strip() == layout.name:
+        return None
+    params = {"layout": layout.key, "name": name.strip()}
+    return _run_on_layouts(window, "lectern.layout.rename", params)
+
+
+def delete_layout(window: LecternWindow) -> Any:
+    layout = workspace(window).master_view.selected_layout()
+    if layout is None:
+        return None
+    result = _run_on_layouts(window, "lectern.layout.delete", {"layout": layout.key})
+    if result is not None and result.ok:
+        window.show_status_message(safe_tr("已删除版式"))
+    return result
+
+
 # -- Animations ------------------------------------------------------------------------
 
 _CLASSES = (("进入", "entr"), ("强调", "emph"), ("退出", "exit"), ("动作路径", "path"))
@@ -827,6 +915,7 @@ def install_format_tools(window: LecternWindow) -> None:
         ("textOutline", "文本轮廓", build_text_outline_menu),
         ("textEffects", "文本效果", build_text_effects_menu),
         ("themeFonts", "字体", build_theme_fonts_menu),
+        ("insertPlaceholder", "插入占位符", build_placeholder_menu),
         ("animAdd", "添加动画", build_add_animation_menu),
         ("animTrigger", "触发", build_trigger_menu),
     ):
@@ -851,6 +940,13 @@ def install_format_tools(window: LecternWindow) -> None:
         "颜色",
         window.open_color_schemes_pane,
         tip="更改当前主题的颜色",
+    )
+    register(
+        window,
+        "insertLayout",
+        "插入版式",
+        lambda: insert_layout(window),
+        tip="在幻灯片母版中添加自定义版式",
     )
     painter = AnimationPainter(window)
     window.animation_painter = painter

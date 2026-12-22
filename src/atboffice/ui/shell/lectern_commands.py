@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.tools import shape_styles, table_ops
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
+from atboffice.ui.shell.lectern_format_tools import delete_layout, rename_layout
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.lectern_window import LecternWindow
@@ -1314,6 +1315,9 @@ class LecternCommands:
         mv = self._master_view()
         if mv is None:
             return
+        if mv.selected_layout() is not None:
+            delete_layout(self.w)
+            return
         design = self._active_master_design(mv)
         if not self._require(
             design.title_decorations is not None or design.title_bg is not None,
@@ -1342,6 +1346,10 @@ class LecternCommands:
         self.w.show_status_message(msg)
 
     def rename_master(self) -> None:
+        ws = self.ws
+        if ws is not None and ws.view_mode == "master" and ws.master_view.selected_layout():
+            rename_layout(self.w)
+            return
         design = self._active_master_design()
         name, ok = QInputDialog.getText(
             self.w, safe_tr("重命名母版"), safe_tr("母版名称(&M):"), text=design.name

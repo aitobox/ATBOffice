@@ -2450,6 +2450,11 @@
       "quire/js/dialogs.js:742"
     ]
   },
+  "&Layout name:": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "&Leader:": {
     "where": [
       "src/atboffice/modules/writer/dialogs/reference_dialogs.py:422"
@@ -6241,6 +6246,11 @@
       "lectern/js/model.js:508"
     ]
   },
+  "Add a custom layout to the slide master": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "ATBOffice &Help": {
     "where": [
       "src/atboffice/modules/common/assistant_scout.py:414"
@@ -9867,9 +9877,24 @@
       "ledger/js/app.js:648"
     ]
   },
+  "Content (Vertical)": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "CSV (Comma delimited) (*.csv)": {
     "where": [
       "ledger/js/app.js:259"
+    ]
+  },
+  "Custom Layout {0}": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
+  "Custom Layouts:": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "CUSTOM.DIC": {
@@ -14243,6 +14268,11 @@
       "quire/js/app.js:314"
     ]
   },
+  "Delete Layout": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "DL (110 x 220 mm)": {
     "where": [
       "quire/js/dialogs3.js:408"
@@ -16578,6 +16608,11 @@
   "E-mail message": {
     "where": [
       "quire/js/panes.js:85"
+    ]
+  },
+  "Edit Layout": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "END": {
@@ -21850,6 +21885,11 @@
       "lectern/js/diagram.js:535"
     ]
   },
+  "Insert Layout": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "Insert LettersArt": {
     "where": [
       "lectern/js/app.js:1530",
@@ -21963,6 +22003,11 @@
       "src/atboffice/modules/spreadsheet/panes/pivot_fields_pane.py:401",
       "src/atboffice/ui/shell/ledger_objects.py:229",
       "src/atboffice/ui/shell/ledger_window.py:376"
+    ]
+  },
+  "Insert Placeholder": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "Insert Row": {
@@ -23208,6 +23253,16 @@
       "ledger/js/dialogs2.js:831"
     ]
   },
+  "Layout deleted": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
+  "Layout inserted": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "Layout:": {
     "where": [
       "quire/js/dialogs.js:872",
@@ -24317,6 +24372,11 @@
   "M/d/yyyy h:mm:ss am/pm": {
     "where": [
       "quire/js/fields.js:98"
+    ]
+  },
+  "Master Layout": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "MMM. d, yy": {
@@ -30996,6 +31056,11 @@
       "quire/js/dialogs3.js:530"
     ]
   },
+  "Rename Layout": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
   "Rename Master": {
     "where": [
       "src/atboffice/ui/shell/lectern_commands.py:1216"
@@ -34459,6 +34524,11 @@
     "where": [
       "lectern/js/commands.js:154",
       "quire/js/commands.js:492"
+    ]
+  },
+  "Select or insert a custom layout first": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "Select Picture": {
@@ -38485,6 +38555,16 @@
   "T&ype a new list": {
     "where": [
       "quire/js/mailmerge.js:285"
+    ]
+  },
+  "Text (Vertical)": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
+    ]
+  },
+  "The layout cannot be deleted because slides still use it": {
+    "where": [
+      "runtime:LecternWindow:slide_master"
     ]
   },
   "TOC Format": {

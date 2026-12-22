@@ -207,6 +207,13 @@ class RelationshipBuilder:
         """Targets of every relationship of ``rel_type``."""
         return [r["target"] for r in self._rels if r["type"] == rel_type]
 
+    def retarget(self, kind: str, target: str) -> None:
+        """Point the relationship whose type ends in ``/kind`` at ``target``."""
+        for r in self._rels:
+            if r["type"].endswith(f"/{kind}"):
+                r["target"] = target
+                return
+
     def remove_type(self, rel_type: str) -> list[str]:
         """Drop every relationship of ``rel_type``; return their targets."""
         removed = self.targets_of(rel_type)

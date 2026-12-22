@@ -22,14 +22,16 @@ from atboffice.modules.presentation.commands.session import (
     SCOPE_SLIDES,
     SCOPE_THEME,
 )
-from atboffice.modules.presentation.models.designs import DESIGNS
+from atboffice.modules.presentation.models.designs import DESIGNS, DesignTemplate
 from atboffice.modules.presentation.models.layouts import LAYOUT_MAP
 from atboffice.modules.presentation.models.slide import create_slide, dup_slide
 
 
-def _layout_key(key: str) -> str:
-    if key not in LAYOUT_MAP:
-        raise invalid(f"unknown layout {key!r}", layout=key, layouts=sorted(LAYOUT_MAP))
+def _layout_key(key: str, *designs: DesignTemplate) -> str:
+    """``key`` when it is a built-in layout or a custom one each of ``designs`` has."""
+    if key not in LAYOUT_MAP and not all(d.custom_layout(key) for d in designs):
+        custom = [c.key for d in designs for c in d.layouts]
+        raise invalid(f"unknown layout {key!r}", layout=key, layouts=sorted(LAYOUT_MAP) + custom)
     return key
 
 
@@ -43,8 +45,8 @@ class AddSlideParams:
 
 def add_slide(session: DocumentSession, params: AddSlideParams) -> dict[str, Any]:
     s = lectern(session)
-    layout = _layout_key(params.layout)
     pres = s.presentation
+    layout = _layout_key(params.layout, pres.get_design_for_slide(s.current_slide))
     if params.index is None:
         index = min(s.selection.slide_index + 1, len(pres.slides)) if pres.slides else 0
     else:
@@ -128,13 +130,14 @@ class SetLayoutParams:
 
 def set_layout(session: DocumentSession, params: SetLayoutParams) -> dict[str, Any]:
     s = lectern(session)
-    layout = _layout_key(params.layout)
     pres = s.presentation
     picked = _picked(pres, params.slides or [s.selection.slide_index])
+    layout = _layout_key(
+        params.layout, *(pres.get_design_for_slide(pres.slides[i]) for i in picked)
+    )
     with s.edit(kind="canvas") as deck:
         for i in picked:
             deck.apply_layout(deck.slides[i], layout)
-            deck.slides[i].layout = layout
     return {"slides": picked, "layout": layout}
 
 

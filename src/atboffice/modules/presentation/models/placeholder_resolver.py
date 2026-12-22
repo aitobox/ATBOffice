@@ -261,7 +261,8 @@ def resolve_unoverridden_placeholders(
 
     # 1. Unoverridden Layout Placeholders (title, body, subTitle, obj, etc.)
     # Imported slides from file do not synthesize missing layout placeholders
-    if not getattr(slide, "is_imported", False):
+    # and a custom layout's later placeholders reach a slide only when it is reapplied.
+    if not getattr(slide, "is_imported", False) and design.custom_layout(slide.layout) is None:
         frames = layout_frames(slide.layout, design)
         for fr in frames:
             fr_type = fr["type"]

@@ -2435,6 +2435,7 @@ class LecternWindow(BaseOfficeWindow):
                 pane.presentation = pres
         if hasattr(self, "slide_design_pane") and self.slide_design_pane is not None:
             self.slide_design_pane.refresh_used_designs()
+        self._refresh_layout_pane()
 
     def _on_apply_slide_layout(self, layout_key: str) -> None:
         ws = getattr(self.presentation_view, "workspace", None)
@@ -2443,7 +2444,11 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.modules.presentation.models.layouts import LAYOUT_MAP
 
         info = LAYOUT_MAP.get(layout_key)
+        design = self._current_design()
+        custom = design.custom_layout(layout_key) if design is not None else None
         name = safe_tr(info.name) if info is not None else layout_key
+        if custom is not None:
+            name = custom.name
         self.show_status_message(safe_tr("已应用版式: {0}", name))
 
     def _on_reapply_master_layout(self, layout_key: str) -> None:
@@ -2479,6 +2484,7 @@ class LecternWindow(BaseOfficeWindow):
     def open_slide_layout_pane(self) -> None:
         """Open or activate the Slide Layout task pane."""
         self.show_status_message(safe_tr("打开幻灯片版式窗格"))
+        self._refresh_layout_pane()
         if self.task_pane_dock is not None:
             self.task_pane_dock.show()
             self.task_pane_dock.show_pane("slide_layout")
@@ -3808,6 +3814,19 @@ class LecternWindow(BaseOfficeWindow):
             total = len(slides) if slides else 1
             self.lbl_status_slide.setText(safe_tr("幻灯片 {0} / {1}", curr, total))
         self._update_status_design()
+        self._refresh_layout_pane()
+
+    def _current_design(self) -> Any | None:
+        ws = getattr(getattr(self, "presentation_view", None), "workspace", None)
+        if ws is None or ws.presentation is None:
+            return None
+        return ws.presentation.get_design_for_slide(ws.current_slide)
+
+    def _refresh_layout_pane(self) -> None:
+        """Show the current design's custom layouts in the Slide Layout pane."""
+        pane = getattr(self, "slide_layout_pane", None)
+        if pane is not None and is_alive(pane):
+            pane.refresh_custom_layouts(self._current_design())
 
     def _update_status_design(self) -> None:
         """Status bar: the design template name of the current slide, as in PowerPoint."""
@@ -4130,6 +4149,7 @@ class LecternWindow(BaseOfficeWindow):
         selection = getattr(getattr(self, "_session", None), "selection", None)
         index = getattr(selection, "slide_index", None)
         ws.refresh_from_model(index if isinstance(index, int) else None)
+        self._refresh_layout_pane()
         history = getattr(self, "history", None)
         if history is not None:
             history.refresh_others(self)

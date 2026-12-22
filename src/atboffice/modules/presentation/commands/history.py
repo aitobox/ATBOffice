@@ -58,6 +58,7 @@ KIND_LABELS = {
     "handout_master": "编辑讲义母版",
     "notes_master": "编辑备注母版",
     "show": "设置放映方式",
+    "layout": "编辑版式",
     "section": "编辑节",
     "custom_show": "编辑自定义放映",
     "theme_effects": "更改主题效果",
