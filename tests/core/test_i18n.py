@@ -368,3 +368,14 @@ def test_lectern_ribbon_tab_labels_match_powerpoint_2010():
         assert safe_tr("切换") == "Übergänge"
     finally:
         load_locale("zh-CN")
+
+
+def test_shortcuts_can_be_read_in_every_language(qapp):
+    """A key name Qt asks a translation for must not come back empty (#797)."""
+    from PySide6.QtGui import QKeySequence
+
+    manager = get_i18n_manager()
+    for locale in ("zh-CN", "en", "de", "ja"):
+        manager.set_locale(locale)
+        assert QKeySequence("Alt+Ctrl+M").toString() == "Ctrl+Alt+M", locale
+        assert QKeySequence("Ctrl+B").toString() == "Ctrl+B", locale

@@ -1000,7 +1000,14 @@ def compute_scorecard(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _norm_shortcut(seq: str) -> str:
-    return re.sub(r"\s+", "", seq).lower().replace("return", "enter")
+    """``seq`` in one spelling: Office writes Alt+Ctrl+M, Qt writes Ctrl+Alt+M (#797)."""
+    text = re.sub(r"\s+", "", seq).lower().replace("return", "enter")
+    mods, key = [], text
+    while (m := re.match(r"(ctrl|alt|shift|meta)\+(?=.)", key)) is not None:
+        mods.append(m.group(1))
+        key = key[m.end() :]
+    order = ("ctrl", "alt", "shift", "meta")
+    return "+".join([*sorted(mods, key=order.index), key])
 
 
 def audit_shortcuts(app: str, atb_data: dict[str, Any]) -> list[dict[str, Any]]:

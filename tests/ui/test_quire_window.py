@@ -5,20 +5,31 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QSplitter
 
 from atboffice.core.window_manager import WindowManager
 from atboffice.modules.writer.io.docx_reader import read_docx
-from atboffice.modules.writer.models.document import Document, Paragraph, TextItem, plain_text
+from atboffice.modules.writer.models.document import (
+    Document,
+    Paragraph,
+    Table,
+    TextItem,
+    plain_text,
+)
 from atboffice.modules.writer.views.caret_controller import DocPos
 from atboffice.modules.writer.views.view_modes import ViewMode
+from atboffice.ui.shell.quire_ribbon_commands import TABLE_OPTIONS
 from atboffice.ui.shell.quire_window import QuireWindow
 from atboffice.ui.shell.quire_window_ops import new_window
+
+CRAFT = Path(__file__).parents[1] / "docs" / "word" / "craft"
 
 
 @pytest.fixture
@@ -278,3 +289,65 @@ def test_split_and_new_window_together(quire) -> None:
     _canvas(other).controller.insert_text("V")
     other.undo()
     assert _text(other).endswith("Paragraph 0")
+
+
+# -- Table Style Options and shortcuts ---------------------------------------------
+
+
+def test_table_style_options_follow_and_change_the_table(quire, tmp_path) -> None:
+    source = CRAFT / "openxml-sdk__0d69f135d93c__Table with style.docx"
+    assert quire.open_file(source)
+    canvas, reg = _canvas(quire), quire.action_registry
+    table = next(b for b in canvas.doc.main.blocks if isinstance(b, Table))
+    canvas.controller.set_pos(DocPos(table.rows[0].cells[0].blocks[0].id, 0))
+    quire._sync_toolbar_states()
+    on = {a for a, _label, _param in TABLE_OPTIONS if reg.get_action(a).isChecked()}
+    assert on == {"tableHeaderRow", "tableFirstColumn", "tableBandedRows"}
+
+    reg.trigger_action("tableHeaderRow")
+    reg.trigger_action("tableLastColumn")
+    assert not reg.get_action("tableHeaderRow").isChecked()
+    assert reg.get_action("tableLastColumn").isChecked()
+    assert quire.save_file(tmp_path / "look.docx")
+    saved = next(
+        b for b in read_docx(tmp_path / "look.docx").main.blocks if isinstance(b, Table)
+    ).tbl_pr
+    assert saved.look["lastCol"] and not saved.look["firstRow"]
+    assert saved.look_src["val"] == "0580"
+    quire.undo()
+    quire.undo()
+    quire._sync_toolbar_states()
+    assert reg.get_action("tableHeaderRow").isChecked()
+
+
+def test_table_design_tab_shows_the_style_options(quire) -> None:
+    quire.set_theme("blue", style="ribbon")
+    table = next(c for c in quire.ribbon_bar.spec.contextual if c.set_id == "table")
+    design = next(t for t in table.tabs if t.tab_id == "tableDesign")
+    options = next(g for g in design.groups if g.label == "表格样式选项")
+    assert set(options.items) == {aid for aid, _label, _param in TABLE_OPTIONS}
+
+
+def test_alt_ctrl_m_inserts_a_comment(quire, monkeypatch) -> None:
+    called: list[bool] = []
+    monkeypatch.setattr(quire.writer_view, "_ask_comment_text", lambda *a: called.append(True))
+    action = quire.action_registry.get_action("insertComment")
+    assert action in quire.actions()  # works while no toolbar shows it
+    keys = QKeySequence("Alt+Ctrl+M").toString()
+    owners = [
+        aid
+        for aid, act in quire.action_registry._actions.items()
+        if keys in [seq.toString() for seq in act.shortcuts()]
+    ]
+    assert owners == ["insertComment"]
+    action.trigger()
+    assert called
+
+
+def test_ui_audit_matches_shortcuts_in_any_modifier_order() -> None:
+    from scripts.office_diff.diff_msoffice_ui import _norm_shortcut
+
+    assert _norm_shortcut("Alt+Ctrl+M") == _norm_shortcut("Ctrl+Alt+M") == "ctrl+alt+m"
+    assert _norm_shortcut("Ctrl+Shift+:") == "ctrl+shift+:"
+    assert _norm_shortcut("Ctrl++") == "ctrl++"
+    assert _norm_shortcut("F7") == "f7"
