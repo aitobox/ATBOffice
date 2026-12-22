@@ -4521,6 +4521,7 @@ class LecternWindow(BaseOfficeWindow):
         """Switch workspace view mode (normal, sorter, notes, master, handout/notes master)."""
         self.presentation_view.set_view_mode(mode)
         self._sync_view_mode_ui(self.presentation_view.view_mode)
+        self._refresh_layout_pane()
 
     def _sync_view_mode_ui(self, mode: str) -> None:
         """Keep menu checks, status bar buttons, toolbars and ribbon synced to view mode."""

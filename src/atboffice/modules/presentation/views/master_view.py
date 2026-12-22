@@ -261,9 +261,14 @@ class SlideMasterView(QWidget):
         self.master_slide = None
         self.master_kind = "slide"
         self.active_design_id = None
+        if self._shared_scene:
+            # Drawn when the view opens, not on every deck change
+            self.master_list.blockSignals(True)
+            self.master_list.clear()
+            self.master_list.blockSignals(False)
+            return
         self.refresh_master_list()
-        if not self._shared_scene:
-            self.set_master_kind("slide")
+        self.set_master_kind("slide")
 
     def refresh_master_list(self) -> None:
         """Populate left hierarchy list across all slide/title masters."""
@@ -376,6 +381,11 @@ class SlideMasterView(QWidget):
             self.active_design_id = design_id
         self.refresh_master_list()
         self.set_master_target(design_id, kind)
+
+    def commit_layout(self) -> None:
+        """Fold the edits of a custom layout into the deck, so undo and saving see them."""
+        if self.master_slide is not None and self.selected_layout() is not None:
+            self.commit()
 
     def commit(self) -> None:
         """Fold what was edited on the canvas into the deck."""

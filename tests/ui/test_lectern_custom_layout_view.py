@@ -149,3 +149,33 @@ def test_a_loaded_deck_gets_the_layout_on_its_own_master(win: LecternWindow) -> 
 def test_ribbon_offers_the_controls(win: LecternWindow) -> None:
     for aid in ("insertLayout", "insertPlaceholder"):
         assert win.action_registry.get_action(aid) is not None
+
+
+def test_a_dragged_placeholder_is_saved_and_undone_while_the_view_is_open(
+    win: LecternWindow, qapp: QApplication
+) -> None:
+    trigger(win, "insertLayout")
+    tools.insert_placeholder(win, "body")
+    win.history.flush()
+    qapp.processEvents()
+    ws = win.presentation_view.workspace
+    old = layouts(win)[0].frames[1]["x"]
+    steps = win.history.service.stack.count()
+    ws.master_slide.shapes[1].x = 321.0
+    ws.content_edited.emit("canvas")  # what the canvas reports after a drag
+    win.history.flush()
+    assert layouts(win)[0].frames[1]["x"] == 321.0
+    assert win.history.service.stack.count() == steps + 1
+    win.history.service.undo()
+    assert layouts(win)[0].frames[1]["x"] == old
+    assert ws.master_slide.shapes[1].x == old
+
+
+def test_a_command_in_normal_view_does_not_draw_the_masters(
+    win: LecternWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn = []
+    view = win.presentation_view.workspace.master_view
+    monkeypatch.setattr(type(view), "refresh_master_list", lambda self: drawn.append(1))
+    win.run_command("lectern.slide.add", {"layout": "text"})
+    assert drawn == []
