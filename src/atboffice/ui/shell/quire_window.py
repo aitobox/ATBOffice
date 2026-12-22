@@ -1008,10 +1008,9 @@ class QuireWindow(BaseOfficeWindow):
             if it.t == "text" and cur <= offset <= cur + n:
                 item = it
                 text = getattr(it, "text", "")
-                local = min(max(offset - cur - 1, 0), len(text) - 1)
-                ch = text[local] if text else ""
-                if offset - cur < n:
-                    ch = text[offset - cur] if text else ch
+                if text:
+                    # The character before the caret, or the first one at a run start.
+                    ch = text[min(max(offset - cur - 1, 0), len(text) - 1)]
                 break
             cur += n
         r_pr = resolve_r_props(canvas.doc, p, item)

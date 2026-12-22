@@ -225,14 +225,16 @@ def _comments_open_at(doc: Any, p: Paragraph) -> frozenset[str]:
     comments = getattr(doc, "comments", None) or {}
     if not comments:
         return frozenset()
-    from atboffice.modules.writer.models.document import all_paragraphs
+    from atboffice.modules.writer.models.document import reindex
 
-    paras = all_paragraphs(doc, all_stories=True)
-    stamp = (len(paras), len(comments))
+    if getattr(doc, "_idx_dirty", False):
+        reindex(doc)
+    stories = [doc.main, *doc.hf.values(), *doc.fn.values(), *doc.en.values()]
+    # Cheap per-call stamp: a full walk happens only when paragraphs or comments change.
+    stamp = (len(comments), tuple((id(s.paras), len(s.paras)) for s in stories))
     cache = getattr(doc, "_comment_open_cache", None)
     if cache is None or cache[0] != stamp:
         open_at: dict[int, frozenset[str]] = {}
-        stories = [doc.main, *doc.hf.values(), *doc.fn.values(), *doc.en.values()]
         for story in stories:
             active: set[str] = set()
             for para in story.paras:
