@@ -150,7 +150,7 @@ def builtin_loaders() -> list[DocumentLoader]:
     return [
         DocumentLoader(
             kind=WRITER,
-            extensions=(".docx", ".docm", ".dotx"),
+            extensions=(".docx", ".docm", ".dotx", ".dotm"),
             load=_load_docx,
             save=_save_docx,
         ),

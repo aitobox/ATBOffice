@@ -131,6 +131,12 @@ class SectionProperties:
     sect_type: str = "nextPage"  # "nextPage", "continuous", "oddPage", "evenPage"
     # w:pgBorders: side -> border, drawn ``space`` points outside the text area (#520).
     pg_borders: dict[str, BorderProperties] = field(default_factory=dict)
+    # w:pgBorders/@w:offsetFrom: "text" measures ``space`` from the text area, "page"
+    # from the page edge (#763).
+    pg_borders_offset_from: str = "text"
+    # w:lnNumType (Page Layout > Line Numbers): countBy, start, distance (twips) and
+    # restart (newPage / newSection / continuous) as written; None for no numbers.
+    ln_num: dict[str, str] | None = None
 
 
 @dataclass
@@ -206,6 +212,9 @@ class RevisionStamp:
     date: str = ""  # ISO 8601 string, e.g. "2026-10-26T12:00:00Z"
     id: int = 0
     old: dict[str, Any] = field(default_factory=dict)
+    # Read from w:moveFrom / w:moveTo: Word marks moved text green with double lines.
+    # Saved as an ordinary deletion / insertion.
+    move: bool = field(default=False, compare=False)
 
 
 @dataclass
@@ -297,6 +306,8 @@ class RunProperties:
     vert: str = "baseline"  # "baseline", "superscript", "subscript"
     highlight: str | None = None
     shd: ShadingProperties | None = None
+    # w:rPr/w:bdr: the box Word draws around the text (Home > Font > Character Border).
+    bdr: BorderProperties | None = None
     strike: bool = False
     dstrike: bool = False
     caps: bool = False
@@ -321,6 +332,12 @@ class RunProperties:
     w_scale_explicit: bool = field(default=False, repr=False, compare=False)
     position_explicit: bool = field(default=False, repr=False, compare=False)
     vert_explicit: bool = field(default=False, repr=False, compare=False)
+    # True when w:lang set the language (val / eastAsia), so it cascades like other
+    # properties even when it equals the default (#764).
+    lang_explicit: bool = field(default=False, repr=False, compare=False)
+    lang_ea_explicit: bool = field(default=False, repr=False, compare=False)
+    # True when w:u was set, so an explicit w:u="none" clears a style's underline (#762).
+    u_explicit: bool = field(default=False, repr=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run
     # clears the value inherited from a style.
     # These take part in equality so normalize() keeps such runs apart from unset neighbors.

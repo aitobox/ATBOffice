@@ -200,3 +200,35 @@ def test_all_word_fixtures_no_percent_in_labels() -> None:
             label = getattr(b, "label", "")
             msg = f"Fixture {fname} block {i} label '{label}' contains literal '%'"
             assert "%" not in label, msg
+
+
+def test_list_bullets_inside_text_boxes_get_labels() -> None:
+    """poi__60316: the "[Job Title]" bullets in the name text box show Word's ">" (#762)."""
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.models.document import all_paragraphs
+
+    doc = read_docx("tests/docs/word/docx/poi__60316.docx")
+    titles = []
+    for para in all_paragraphs(doc):
+        for item in para.runs:
+            for child in getattr(item, "children", None) or ():
+                story = getattr(getattr(child, "item", None), "story", None)
+                for b in getattr(story, "blocks", []) or []:
+                    text = "".join(getattr(r, "text", "") for r in getattr(b, "runs", []))
+                    if text == "[Job Title]":
+                        titles.append(b.label)
+    assert titles and all(label.strip() for label in titles)
+
+
+def test_explicit_underline_none_clears_the_style_underline() -> None:
+    """bookmarks.docx: w:u="none" on runs in the underlined Title style removes it (#762)."""
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.io.docx_writer import write_docx
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+
+    path = "tests/docs/word/craft/poi__b42153a1b2d1__bookmarks.docx"
+    for doc in (read_docx(path), read_docx(write_docx(read_docx(path)))):
+        title, body = doc.main.blocks[0], doc.main.blocks[3]
+        assert {pt.underline for pt in decompose_paragraph_to_portions(title, doc)} == {"single"}
+        body_pts = decompose_paragraph_to_portions(body, doc)
+        assert {pt.underline for pt in body_pts if pt.text.strip()} == {None}

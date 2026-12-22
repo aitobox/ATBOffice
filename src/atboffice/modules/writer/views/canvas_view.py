@@ -534,10 +534,24 @@ class WriterCanvasView(
         return px / (self.pt_to_px_ratio * self._zoom)
 
     def _comment_gutter_px(self) -> float:
-        """Reserve right-margin gutter for comment balloons when comments exist in print view."""
-        if self.view_mode == ViewMode.PRINT and getattr(self.doc, "comments", None):
+        """Right-margin gutter for comment and formatting-change balloons in print view."""
+        if self.view_mode != ViewMode.PRINT:
+            return 0.0
+        if getattr(self.doc, "comments", None) or self._has_format_balloons():
             return 230.0 * self._zoom
         return 0.0
+
+    def _has_format_balloons(self) -> bool:
+        """Whether formatting changes get balloons, cached per layout (#758)."""
+        from atboffice.modules.writer.layout import revisions
+
+        key = (id(self.pagination), id(self.doc))
+        cached = getattr(self, "_format_balloons_cache", None)
+        if cached is not None and cached[0] == key:
+            return bool(cached[1])
+        found = revisions.shows_format_balloons(self.doc) and revisions.has_format_changes(self.doc)
+        self._format_balloons_cache = (key, found)
+        return found
 
     def _invalidate_page_geom_cache(self) -> None:
         """Invalidate precomputed page rects and total canvas size cache."""

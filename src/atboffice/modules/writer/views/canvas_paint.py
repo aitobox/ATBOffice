@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from PySide6.QtCore import (
@@ -13,10 +14,13 @@ from PySide6.QtCore import (
     Qt,
 )
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetricsF,
+    QGradient,
     QGuiApplication,
+    QLinearGradient,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -631,6 +635,72 @@ class CanvasPaintMixin:
             self._resolve_color(po.shading),
         )
 
+    def _paint_comment_range(
+        self, painter: QPainter, po: Any, x_px: float, adv_px: float, baseline_px: float
+    ) -> None:
+        """Shade commented text in its author's pale balloon colour, as Word's markup does."""
+        paper = self.view_mode in (ViewMode.PRINT, ViewMode.READING)
+        if adv_px <= 0 or not self.show_comments or not paper:
+            return
+        if getattr(self, "_printing", False):
+            return
+        comments = getattr(self.doc, "comments", None) or {}
+        story = comments.get(po.comment_ids[-1])
+        if story is None:
+            return
+        _font, fm, _col = self._get_portion_font_and_metrics(po)
+        painter.fillRect(
+            QRectF(x_px, baseline_px - fm.ascent(), adv_px, fm.ascent() + fm.descent()),
+            self._comment_fill_color(getattr(story, "author", "")),
+        )
+
+    def _comment_fill_color(self, author: str) -> QColor:
+        """The pale tint of an author's comment colour used for balloons and ranges."""
+        border = self._author_comment_color(author)
+        return QColor(
+            int(border.red() * 0.15 + 255 * 0.85),
+            int(border.green() * 0.15 + 255 * 0.85),
+            int(border.blue() * 0.15 + 255 * 0.85),
+        )
+
+    def _paint_run_border(
+        self,
+        painter: QPainter,
+        po: Any,
+        x_px: float,
+        adv_px: float,
+        baseline_px: float,
+        *,
+        open_left: bool,
+        open_right: bool,
+    ) -> None:
+        """Box a run with its character border (w:rPr/w:bdr, Home > Font > Character Border).
+
+        Neighbouring portions with the same border share one box, so the sides between
+        them stay open, as in Word.
+        """
+        if adv_px <= 0:
+            return
+        style, width_pt, color = po.border
+        pen = QPen(self._resolve_color(None if color == "auto" else color))
+        pen.setWidthF(max(1.0, self.pt_to_px(width_pt)))
+        if style in ("dotted", "dashed", "dotDash"):
+            pen.setStyle(Qt.PenStyle.DotLine if style == "dotted" else Qt.PenStyle.DashLine)
+        top = baseline_px - self.pt_to_px(po.ascent)
+        bottom = baseline_px + self.pt_to_px(po.descent)
+        left, right = x_px, x_px + adv_px
+        painter.save()
+        try:
+            painter.setPen(pen)
+            painter.drawLine(QPointF(left, top), QPointF(right, top))
+            painter.drawLine(QPointF(left, bottom), QPointF(right, bottom))
+            if not open_left:
+                painter.drawLine(QPointF(left, top), QPointF(left, bottom))
+            if not open_right:
+                painter.drawLine(QPointF(right, top), QPointF(right, bottom))
+        finally:
+            painter.restore()
+
     def _paint_paragraph_frames(
         self,
         painter: QPainter,
@@ -833,6 +903,21 @@ class CanvasPaintMixin:
             po = slot.portion
             cur_px = line_left_px + slot.x
             adv_px = slot.advance
+            box = getattr(po, "border", None)
+            if box is not None and po.type in (PortionType.TEXT, PortionType.BLANK):
+                prev_box = drawn[po_idx - 1].portion.border if po_idx > 0 else None
+                next_box = drawn[po_idx + 1].portion.border if po_idx + 1 < len(drawn) else None
+                self._paint_run_border(
+                    painter,
+                    po,
+                    cur_px,
+                    adv_px,
+                    baseline_px - self.pt_to_px(po.baseline_shift),
+                    open_left=prev_box == box,
+                    open_right=next_box == box,
+                )
+            if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
+                self._paint_comment_range(painter, po, cur_px, adv_px, baseline_px)
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
@@ -893,8 +978,15 @@ class CanvasPaintMixin:
                     )
             elif po.type == PortionType.GRAPHIC:
                 if isinstance(po.data, OfficeMathItem):
+                    # Layout points become pixels at pt_to_px(1); fonts keep their DPI fix (#760).
+                    px_per_pt = self.pt_to_px(1.0)
                     paint_math(
-                        painter, po.data, cur_px, baseline_px, self._zoom, self._font_dpi_scale()
+                        painter,
+                        po.data,
+                        cur_px,
+                        baseline_px,
+                        px_per_pt,
+                        self._font_point_size(1.0) / px_per_pt if px_per_pt else 1.0,
                     )
                 elif isinstance(po.data, PictureItem) or getattr(po.data, "t", "") in (
                     "picture",
@@ -954,9 +1046,50 @@ class CanvasPaintMixin:
         settings = getattr(doc, "settings", None)
         if isinstance(settings, dict) and settings.get("displayBackgroundShape") is False:
             return
+        if self._paint_screen_gradient_background(painter, rect, bg):
+            return
         path = QPainterPath()
         path.addRect(rect)
         paint_dml_fill(painter, path, rect, bg)
+
+    def _paint_screen_gradient_background(self, painter: QPainter, rect: QRectF, bg: Any) -> bool:
+        """Word's sheen for a two-colour gradient background with o:targetscreensize (#763).
+
+        Word renders such a background for a screen of that size, so the gradient repeats
+        down the page in mirrored diagonal bands. The bands run parallel to the screen's
+        diagonal (for the angle Word wrote), a band is a quarter of the span across that
+        screen wide, and the second colour runs through the page centre.
+        """
+        screen = getattr(self.doc, "background_screen_size", None)
+        stops = list(getattr(bg, "stops", None) or ())
+        if (
+            not screen
+            or getattr(bg, "kind", "") != "gradient"
+            or getattr(bg, "grad_type", "lin") != "lin"
+            or len(stops) != 2
+        ):
+            return False
+        w, h = screen
+        rad = math.radians(float(getattr(bg, "angle", 90.0) or 0.0))
+        nx, ny = math.cos(rad) / w, math.sin(rad) / h
+        norm = math.hypot(nx, ny)
+        if norm <= 0:
+            return False
+        nx, ny = nx / norm, ny / norm
+        band_pt = (abs(nx) * w + abs(ny) * h) / 4.0
+        scale = self.pt_to_px(1.0)
+        centre = rect.center()
+        end = QPointF(centre.x() + nx * band_pt * scale, centre.y() + ny * band_pt * scale)
+        grad = QLinearGradient(centre, end)
+        grad.setSpread(QGradient.Spread.ReflectSpread)
+        (_p1, c1, a1), (_p2, c2, a2) = stops
+        first, second = QColor(c1), QColor(c2)
+        first.setAlphaF(float(a1))
+        second.setAlphaF(float(a2))
+        grad.setColorAt(0.0, second)
+        grad.setColorAt(1.0, first)
+        painter.fillRect(rect, QBrush(grad))
+        return True
 
     def _paint_page_borders(self, painter: QPainter, page_rect: QRectF, page: Page) -> None:
         """Format > Borders and Shading > Page Border: a box around the text area (#520)."""
@@ -971,6 +1104,7 @@ class CanvasPaintMixin:
         body_h = page.height - page.body_top - page.body_bottom_gap
         left, top = page.body_left, page.body_top
         right, bottom = left + body_w, top + body_h
+        from_page = getattr(page.section, "pg_borders_offset_from", "text") == "page"
         painter.save()
         try:
             for side, bp in borders.items():
@@ -981,8 +1115,13 @@ class CanvasPaintMixin:
                 pen = QPen(color, max(1.0, self.pt_to_px(float(bp.sz or 0.5))))
                 pen.setStyle(styles.get(bp.val, Qt.PenStyle.SolidLine))
                 painter.setPen(pen)
-                x0, y0 = left - space, top - space
-                x1, y1 = right + space, bottom + space
+                if from_page:
+                    # offsetFrom="page": ``space`` points in from each page edge (#763)
+                    x0, y0 = space, space
+                    x1, y1 = page.width - space, page.height - space
+                else:
+                    x0, y0 = left - space, top - space
+                    x1, y1 = right + space, bottom + space
                 ends = {
                     "top": ((x0, y0), (x1, y0)),
                     "bottom": ((x0, y1), (x1, y1)),
@@ -1030,6 +1169,7 @@ class CanvasPaintMixin:
                 self._paint_float_box(painter, page_rect, page, fb)
 
         # 2. Render Page Regions and Paragraphs/Tables
+        line_no = self._first_line_number(page)
         for reg in page.regions:
             for col in reg.columns:
                 self._paint_paragraph_frames(
@@ -1058,6 +1198,11 @@ class CanvasPaintMixin:
                         )
                         if any(pt.revised for pt in line.portions):
                             self._paint_change_bar(painter, page_rect, page, line, line_y)
+                        if line_no is not None:
+                            self._paint_line_number(
+                                painter, page_rect, page, line, line_y, col.left, line_no
+                            )
+                            line_no += 1
 
         # 2.5. Render foreground floating shapes (behind == False)
         for fb in boxes:
@@ -1078,6 +1223,78 @@ class CanvasPaintMixin:
         # 3. Render Footer if present
         if page.footer:
             self._paint_header_footer(painter, page_rect, page, page.footer, is_header=False)
+
+    def _first_line_number(self, page: Page) -> int | None:
+        """Line number of ``page``'s first body line (Page Layout > Line Numbers), or None.
+
+        Counts the body lines of the earlier pages that share the numbering: all of them
+        for ``continuous``, the section's for ``newSection``; ``newPage`` starts again.
+        """
+        ln = getattr(page.section, "ln_num", None)
+        if ln is None:
+            return None
+        try:
+            first = int(ln.get("start") or 0) + 1
+        except ValueError:
+            first = 1
+        restart = ln.get("restart") or "newPage"
+        if restart == "newPage":
+            return first
+        pages = getattr(getattr(self, "pagination", None), "pages", None) or []
+        count = 0
+        for other in pages:
+            if other is page or other.index >= page.index:
+                break
+            if restart == "newSection" and other.section_index != page.section_index:
+                count = 0
+                continue
+            if getattr(other.section, "ln_num", None) is None:
+                continue
+            count += sum(
+                len(frag.lines)
+                for reg in other.regions
+                for col in reg.columns
+                for frag in col.fragments
+                if frag.table_layout is None
+            )
+        return first + count
+
+    def _paint_line_number(
+        self,
+        painter: QPainter,
+        page_rect: QRectF,
+        page: Page,
+        line: Any,
+        line_y: float,
+        col_left: float,
+        number: int,
+    ) -> None:
+        """Draw ``number`` in the margin left of a body line, every ``countBy`` lines."""
+        ln = page.section.ln_num or {}
+        try:
+            count_by = max(1, int(ln.get("countBy") or 1))
+        except ValueError:
+            count_by = 1
+        if number % count_by:
+            return
+        try:
+            distance = float(ln["distance"]) / 20.0 if ln.get("distance") else 18.0
+        except ValueError:
+            distance = 18.0
+        text_po = next((po for po in line.portions if po.type == PortionType.TEXT), None)
+        size = text_po.font_size if text_po is not None else 10.5
+        family = text_po.font_family if text_po is not None else "Calibri"
+        font, fm = self._get_font_and_metrics(family, size)
+        label = str(number)
+        right_px = page_rect.left() + self.pt_to_px(page.body_left + col_left - distance)
+        base_px = page_rect.top() + self.pt_to_px(line_y + line.ascent)
+        painter.save()
+        try:
+            painter.setFont(font)
+            painter.setPen(QPen(QColor(0, 0, 0)))
+            painter.drawText(QPointF(right_px - fm.horizontalAdvance(label), base_px), label)
+        finally:
+            painter.restore()
 
     def _paint_change_bar(
         self, painter: QPainter, page_rect: QRectF, page: Page, line: Any, line_y: float

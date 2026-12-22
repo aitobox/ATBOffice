@@ -299,3 +299,106 @@ def test_strict_chart_area_border_and_title_style() -> None:
     assert chart.title == safe_tr("图表标题")
     assert chart.border == {"c": "#D9D9D9"}
     assert chart.title_tx == {"sz": 14.0, "b": False, "color": "#595959"}
+
+
+# --- #763 W-17/W-18/W-10/W-14 --------------------------------------------------------
+
+HEADER_PIC = DOCX_DIR / "poi__headerPic.docx"
+CRAFT_DIR = Path(__file__).parent / "docs" / "word" / "craft"
+AQUA = CRAFT_DIR / "openxml-sdk__9bf2e1cea171__background_-_aqua_diagonal.docx"
+PAGE_BORDER = CRAFT_DIR / "openxml-sdk__6d621badc2bb__PageBorder-3D.docx"
+FLOAT_TABLE = CRAFT_DIR / "libreoffice__a9eb33642b27__fdo76583.docx"
+DELETED_FIELD = CRAFT_DIR / "libreoffice__4bbae81274bb__tdf70234.docx"
+
+
+def test_headers_are_dimmed_in_print_layout_while_editing_the_body(qapp, monkeypatch) -> None:
+    """Word shows header content faded unless the header is being edited or printed."""
+    canvas = WriterCanvasView(doc=read_docx(HEADER_PIC))
+    canvas.resize(900, 700)
+    seen: list[float] = []
+    original = canvas._paint_header_footer_content
+
+    def spy(painter, *args):
+        seen.append(painter.opacity())
+        return original(painter, *args)
+
+    monkeypatch.setattr(canvas, "_paint_header_footer_content", spy)
+    canvas.render(QImage(900, 700, QImage.Format.Format_ARGB32))
+    assert seen and all(abs(o - 0.5) < 1e-6 for o in seen)
+    seen.clear()
+    _render(canvas)  # printing: full strength
+    assert seen and all(abs(o - 1.0) < 1e-6 for o in seen)
+    seen.clear()
+    canvas.hf_edit_kind = "hdr"
+    canvas.render(QImage(900, 700, QImage.Format.Format_ARGB32))
+    assert seen and all(abs(o - 1.0) < 1e-6 for o in seen)
+
+
+def _grey(img: QImage, x: float, y: float) -> int:
+    return QColor(img.pixel(int(x), int(y))).value()
+
+
+def test_aqua_diagonal_background_repeats_in_screen_sized_bands(qapp) -> None:
+    """The 800x600 target screen gives mirrored diagonal bands, dark through the centre."""
+    doc = read_docx(AQUA)
+    assert doc.background_screen_size == (800.0, 600.0)
+    canvas = WriterCanvasView(doc=doc)
+    img = _render(canvas)
+    page = canvas.pagination.pages[0]
+    cx, cy = page.width / 2.0, page.height / 2.0
+    nx, ny = 0.6, -0.8  # normal of the 800x600 screen diagonal
+    band = (0.6 * 800 + 0.8 * 600) / 4.0
+    dark = _grey(img, cx, cy)
+    light = _grey(img, cx + nx * band, cy + ny * band)
+    dark_again = _grey(img, cx + 2 * nx * band, cy + 2 * ny * band)
+    assert light - dark > 60
+    assert abs(dark_again - dark) < 12
+
+
+def test_page_border_offset_from_page_edge_and_round_trips(qapp) -> None:
+    """w:offsetFrom="page" puts the border 24pt in from the page edge, not around the text."""
+    from atboffice.modules.writer.io.docx_writer import write_docx
+
+    doc = read_docx(PAGE_BORDER)
+    assert doc.sect.pg_borders_offset_from == "page"
+    canvas = WriterCanvasView(doc=doc)
+    img = _render(canvas)
+    page = canvas.pagination.pages[0]
+    assert any(_grey(img, x, page.height / 2.0) < 100 for x in (23, 24, 25))
+    again = read_docx(write_docx(doc))
+    assert again.sect.pg_borders_offset_from == "page"
+
+
+def test_floating_table_cells_hide_wrapped_paragraph_shading(qapp) -> None:
+    """fdo76583: the blue shading of the wrapping paragraph does not show inside the table."""
+    canvas = WriterCanvasView(doc=read_docx(FLOAT_TABLE))
+    img = _render(canvas)
+    page = canvas.pagination.pages[0]
+    blue = checked = 0
+    for region in page.regions:
+        for col in region.columns:
+            for frag in col.fragments:
+                tl = frag.table_layout
+                if tl is None or tl.table.tbl_pr.tblp is None:
+                    continue
+                x0 = page.body_left + col.left + tl.x
+                y0 = page.body_top + col.top + frag.top
+                for row in tl.rows:
+                    for cell in row.cells:
+                        for dx in range(2, int(cell.width) - 2, 3):
+                            for dy in range(2, int(cell.height) - 2, 3):
+                                c = QColor(img.pixel(int(x0 + cell.x + dx), int(y0 + cell.y + dy)))
+                                checked += 1
+                                if c.blue() > 200 and c.red() < 60:
+                                    blue += 1
+    assert checked > 100 and blue == 0
+
+
+def test_deleted_field_result_shows_revision_markup(qapp) -> None:
+    """tdf70234: the deleted PAGE result "1" is drawn as a tracked deletion, not plain black."""
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+
+    doc = read_docx(DELETED_FIELD)
+    pts = decompose_paragraph_to_portions(doc.main.blocks[0], doc)
+    one = next(pt for pt in pts if pt.text == "1")
+    assert one.color not in (None, "auto") and one.strikethrough and one.revised

@@ -16,6 +16,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
 
 from atboffice.modules.writer.layout.portions import (
+    _measured_family,
     compute_font_metrics,
     measure_text_width,
 )
@@ -132,8 +133,31 @@ class MathLayoutBox:
 # ---------------------------------------------------------------------------
 
 
-def layout_run(run: MathRun, font_sz: float, font_fam: str) -> MathLayoutBox:
-    """Layout a MathRun with text metrics."""
+# Math spacing Word puts around operators, in ems: thick space beside relations and
+# medium space beside binary operators (OMML/TeX conventions, #760).
+_RELATION_OPS = frozenset("=<>≤≥≠≈≡∼≃≅∝∈∉⊂⊃⊆⊇→←↔⇒⇐⇔:")
+_BINARY_OPS = frozenset("+−-±∓×÷·∗∘∪∩∧∨⊕⊗")
+_RELATION_SPACE_EM = 5.0 / 18.0
+_BINARY_SPACE_EM = 4.0 / 18.0
+
+
+def _operator_space(ch: str, prev: str | None) -> float:
+    """Ems of space on each side of ``ch``; a sign that opens an expression is unary."""
+    if ch in _RELATION_OPS:
+        return _RELATION_SPACE_EM
+    if ch in _BINARY_OPS and prev is not None and prev not in _RELATION_OPS | _BINARY_OPS:
+        return _BINARY_SPACE_EM
+    return 0.0
+
+
+def layout_run(
+    run: MathRun, font_sz: float, font_fam: str, prev_char: str | None = None
+) -> MathLayoutBox:
+    """Layout a MathRun with text metrics and Word's operator spacing.
+
+    ``prev_char`` is the last character laid out before this run in the same sequence,
+    or None at its start, so a leading minus stays unary.
+    """
     text = run.text or ""
     if not text:
         ascent, descent = compute_font_metrics(font_sz, font_fam)
@@ -145,30 +169,62 @@ def layout_run(run: MathRun, font_sz: float, font_fam: str) -> MathLayoutBox:
             baseline=ascent,
         )
 
-    w = measure_text_width(text, font_sz, font_fam)
     ascent, descent = compute_font_metrics(font_sz, font_fam)
     h = ascent + descent
     bold = run.style in ("b", "bi")
     italic = not run.normal and (run.style in ("i", "bi") or not run.style)
 
-    box = MathLayoutBox(
-        width=w,
-        height=h,
-        ascent=ascent,
-        descent=descent,
-        baseline=ascent,
-    )
-    box.render_ops.append(
-        RenderText(
-            x=0.0,
-            y=ascent,
-            text=text,
-            font_size=font_sz,
-            font_family=font_fam,
-            bold=bold,
-            italic=italic,
+    box = MathLayoutBox(height=h, ascent=ascent, descent=descent, baseline=ascent)
+    spaced = not run.normal and any(ch in _RELATION_OPS or ch in _BINARY_OPS for ch in text)
+    if not spaced:
+        box.width = measure_text_width(text, font_sz, font_fam)
+        box.render_ops.append(
+            RenderText(
+                x=0.0,
+                y=ascent,
+                text=text,
+                font_size=font_sz,
+                font_family=font_fam,
+                bold=bold,
+                italic=italic,
+            )
         )
-    )
+        return box
+
+    x = 0.0
+    chunk = ""
+    prev = prev_char
+
+    def flush() -> None:
+        nonlocal x, chunk
+        if chunk:
+            box.render_ops.append(
+                RenderText(
+                    x=x,
+                    y=ascent,
+                    text=chunk,
+                    font_size=font_sz,
+                    font_family=font_fam,
+                    bold=bold,
+                    italic=italic,
+                )
+            )
+            x += measure_text_width(chunk, font_sz, font_fam)
+            chunk = ""
+
+    for ch in text:
+        gap = _operator_space(ch, prev) * font_sz
+        if gap:
+            flush()
+            x += gap
+            chunk = ch
+            flush()
+            x += gap
+        else:
+            chunk += ch
+        prev = ch
+    flush()
+    box.width = x
     return box
 
 
@@ -185,8 +241,14 @@ def layout_sequence(nodes: list[MathNode], font_sz: float, font_fam: str) -> Mat
         )
 
     child_boxes: list[MathLayoutBox] = []
+    prev_char: str | None = None  # None at the start, so a leading sign stays unary
     for node in nodes:
-        b = layout_node(node, font_sz, font_fam)
+        if isinstance(node, MathRun):
+            b = layout_run(node, font_sz, font_fam, prev_char)
+            prev_char = (node.text or "")[-1:] or prev_char
+        else:
+            b = layout_node(node, font_sz, font_fam)
+            prev_char = "x"  # any operand: a following sign is binary
         child_boxes.append(b)
 
     # Determine shared baseline (maximum ascent across children)
@@ -758,7 +820,8 @@ def paint_math(
 
         for op in box.render_ops:
             if isinstance(op, RenderText):
-                font = QFont(op.font_family)
+                # Paint the face layout measured, or glyphs outgrow their boxes (#760).
+                font = QFont(_measured_family(op.font_family) or op.font_family)
                 font.setPointSizeF(op.font_size * zoom * font_dpi_scale)
                 if op.bold:
                     font.setBold(True)

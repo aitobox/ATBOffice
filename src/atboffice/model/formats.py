@@ -289,6 +289,7 @@ WRITER_EXTENSIONS: tuple[str, ...] = (
     ".docx",
     ".docm",
     ".dotx",
+    ".dotm",
     ".doc",
     ".dot",
     ".odt",

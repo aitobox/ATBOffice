@@ -57,7 +57,7 @@ QUIRE_IO_PRIORITY = EXTENSION_PRIORITY + 10
 QUIRE_MARKUP_PRIORITY = SNIFF_PRIORITY - 5
 
 #: Extensions each adapter handles.
-DOCX_EXTENSIONS: tuple[str, ...] = (".docx", ".docm", ".dotx")
+DOCX_EXTENSIONS: tuple[str, ...] = (".docx", ".docm", ".dotx", ".dotm")
 RTF_EXTENSIONS: tuple[str, ...] = (".rtf",)
 HTML_EXTENSIONS: tuple[str, ...] = (".html", ".htm")
 MARKDOWN_EXTENSIONS: tuple[str, ...] = (".md", ".markdown")

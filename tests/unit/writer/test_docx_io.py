@@ -9,6 +9,7 @@ import hashlib
 import io
 import xml.etree.ElementTree as ET
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -487,3 +488,84 @@ def test_unmodified_document_preserves_all_parts() -> None:
         if part_name not in ("word/document.xml", "word/_rels/document.xml.rels"):
             actual_hash = hashlib.sha256(resaved_pkg.read_part(part_name)).hexdigest()
             assert actual_hash == expected_hash, f"Part {part_name} diverged in hash!"
+
+
+# --- #755: macro-enabled templates (.dotm) -------------------------------------------
+
+CT_DOTM = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"
+CT_DOTX = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+CT_DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+
+
+def _package(main_ct: str, vba: bytes | None = None) -> bytes:
+    buf = io.BytesIO()
+    vba_rel = (
+        '<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/'
+        'relationships/vbaProject" Target="vbaProject.bin"/>'
+        if vba is not None
+        else ""
+    )
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/>'
+            f'<Override PartName="/word/document.xml" ContentType="{main_ct}"/></Types>',
+        )
+        zf.writestr(
+            "_rels/.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+            '2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        )
+        zf.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Template text</w:t></w:r></w:p></w:body></w:document>",
+        )
+        zf.writestr(
+            "word/_rels/document.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f"{vba_rel}</Relationships>",
+        )
+        if vba is not None:
+            zf.writestr("word/vbaProject.bin", vba)
+    return buf.getvalue()
+
+
+def test_dotm_opens_and_keeps_macros_and_template_type(tmp_path: Path) -> None:
+    from atboffice.modules.writer.io.adapters import DOCX_EXTENSIONS, read_document
+
+    assert ".dotm" in DOCX_EXTENSIONS
+    vba = b"\xd0\xcf\x11\xe0" + b"VBA" * 64
+    src = tmp_path / "macros.dotm"
+    src.write_bytes(_package(CT_DOTM, vba))
+
+    doc = read_document(src).model
+    assert getattr(doc, "_doc_format", "") == "dotm"
+    doc.main.blocks[0].runs[0].text = "Edited template"
+
+    out = tmp_path / "saved.dotm"
+    write_docx(doc, out)
+    pkg = SourcePackage.from_bytes(out.read_bytes())
+    assert pkg.get_content_type("word/document.xml") == CT_DOTM
+    assert pkg.read_part("word/vbaProject.bin") == vba
+    assert read_docx(out).main.blocks[0].runs[0].text == "Edited template"
+
+
+def test_template_type_follows_the_target_extension(tmp_path: Path) -> None:
+    """A .dotx keeps its template type; saving a document as .dotm makes a template."""
+    dotx = read_docx(_package(CT_DOTX))
+    assert getattr(dotx, "_doc_format", "") == "dotx"
+    saved = SourcePackage.from_bytes(write_docx(dotx))
+    assert saved.get_content_type("word/document.xml") == CT_DOTX
+
+    doc = read_docx(_package(CT_DOCX_MAIN))
+    out = tmp_path / "as_template.dotm"
+    write_docx(doc, out)
+    assert SourcePackage.from_bytes(out.read_bytes()).get_content_type("word/document.xml") == (
+        CT_DOTM
+    )

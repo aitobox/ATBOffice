@@ -317,6 +317,17 @@ def _clone_r_props(r: RunProperties) -> RunProperties:
     return res
 
 
+# Tri-state East Asian typography switches (None = inherit), cascaded like snapToGrid.
+_ASIAN_TYPOGRAPHY_FIELDS = (
+    "kinsoku",
+    "word_wrap",
+    "overflow_punct",
+    "top_line_punct",
+    "auto_space_de",
+    "auto_space_dn",
+)
+
+
 def _merge_p_props_into(
     res: ParagraphProperties, over: ParagraphProperties | None
 ) -> ParagraphProperties:
@@ -335,6 +346,10 @@ def _merge_p_props_into(
         res.contextual = over.contextual
     if over.snap_to_grid is not None:
         res.snap_to_grid = over.snap_to_grid
+    for name in _ASIAN_TYPOGRAPHY_FIELDS:
+        value = getattr(over, name)
+        if value is not None:
+            setattr(res, name, value)
     if over.borders:
         # Each w:pBdr side inherits on its own.
         res.borders = {**res.borders, **over.borders}
@@ -448,8 +463,15 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
     elif over.i_off:
         res_d["i"] = False
         res_d["i_off"] = True
-    if over.u != "none":
+    if over.lang_explicit:
+        res_d["lang"] = over.lang
+        res_d["lang_explicit"] = True
+    if over.lang_ea_explicit:
+        res_d["lang_ea"] = over.lang_ea
+        res_d["lang_ea_explicit"] = True
+    if over.u != "none" or over.u_explicit:
         res_d["u"] = over.u
+        res_d["u_explicit"] = True
     if over.color != "auto":
         res_d["color"] = over.color
     if over.vert != "baseline" or getattr(over, "vert_explicit", False):
@@ -459,6 +481,8 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["highlight"] = over.highlight
     if over.shd is not None:
         res_d["shd"] = over.shd
+    if getattr(over, "bdr", None) is not None:
+        res_d["bdr"] = over.bdr
     if over.strike:
         res_d["strike"] = True
         res_d["strike_off"] = False
@@ -641,6 +665,7 @@ def _has_direct_p_overrides(over: ParagraphProperties | None, base_style: str) -
         or over.bidi is not None
         or over.contextual is not None
         or over.snap_to_grid is not None
+        or any(getattr(over, name) is not None for name in _ASIAN_TYPOGRAPHY_FIELDS)
         or over.borders
         or over.shd is not None
         or over.keep_next
@@ -701,6 +726,9 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or over.i
         or over.i_off
         or over.u != "none"
+        or over.u_explicit
+        or over.lang_explicit
+        or over.lang_ea_explicit
         or over.color != "auto"
         or over.vert != "baseline"
         or getattr(over, "vert_explicit", False)

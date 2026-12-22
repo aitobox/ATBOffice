@@ -39,8 +39,9 @@ if TYPE_CHECKING:
 # Regex pattern for CJK Ideographs and syllabaries
 _CJK_PATTERN = re.compile(r"[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]")
 
-# Regex pattern for Western alphanumeric words
-_WORD_PATTERN = re.compile(r"[A-Za-z0-9]+(?:[-_'][A-Za-z0-9]+)*")
+# Western words as Word counts them: runs of non-space characters that hold at least one
+# letter or digit, so "ROUND(2.345,1)" is one word and a lone "-" none (#764).
+_WORD_PATTERN = re.compile(r"[^\s]*[^\W_][^\s]*")
 
 
 @dataclass

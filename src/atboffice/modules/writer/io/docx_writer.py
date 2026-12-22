@@ -39,6 +39,7 @@ from atboffice.modules.writer.models.document import (
     TabItem,
     Table,
     TextItem,
+    sections,
 )
 from atboffice.modules.writer.models.drawing import (
     ChartItem,
@@ -81,6 +82,12 @@ NS_XML = "http://www.w3.org/XML/1998/namespace"
 
 CT_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 CT_DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
+CT_DOTX = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+CT_DOTM = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"
+#: Main document content type for each package format.
+MAIN_CONTENT_TYPES = {"docm": CT_DOCM, "dotx": CT_DOTX, "dotm": CT_DOTM}
+#: Package format a target extension asks for (.docx keeps what the source was).
+_EXT_FORMATS = {".docm": "docm", ".dotx": "dotx", ".dotm": "dotm"}
 CT_STYLES = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"
 CT_SETTINGS = "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"
 CT_FONTS = "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"
@@ -147,6 +154,58 @@ ET.register_namespace("o", "urn:schemas-microsoft-com:office:office")
 ET.register_namespace("w10", "urn:schemas-microsoft-com:office:word")
 ET.register_namespace("w14", "http://schemas.microsoft.com/office/word/2010/wordml")
 ET.register_namespace("w15", "http://schemas.microsoft.com/office/word/2012/wordml")
+
+
+def _is_header_kind(kind: str | None) -> bool:
+    """True for a header story; the editor names it ``hdr`` and the reader ``header``."""
+    return kind in ("header", "hdr")
+
+
+def _xml_num_id(num_id: object) -> str:
+    """``w:numId`` as Word reads it: a decimal number, ``0`` meaning no list.
+
+    The built-in List Bullet and List Number styles carry the placeholder ids
+    ``__bul``/``__num``, which no numbering definition backs (Quire shows no label
+    for them). Written as is they make ``styles.xml`` invalid and Word refuses the
+    file (#752), so they are saved as ``0``, which Word also shows without a label.
+    """
+    text = str(num_id).strip()
+    return text if text.isdigit() else "0"
+
+
+def _repair_num_ids(xml: bytes) -> bytes:
+    """``xml`` with every non-numeric ``w:numId`` saved as ``0`` (see :func:`_xml_num_id`).
+
+    Files an earlier Quire saved carry ``__bul``/``__num`` in ``styles.xml``; the part is
+    otherwise copied untouched, so this repairs them on the next save. Returns ``xml``
+    itself when there is nothing to repair.
+    """
+    if b"numId" not in xml or b'"__' not in xml:
+        return xml
+    root = ET.fromstring(xml)
+    changed = False
+    for el in root.iter(_w("numId")):
+        val = el.get(_w("val"))
+        if val is not None and _xml_num_id(val) != val:
+            el.set(_w("val"), "0")
+            changed = True
+    return serialize_xml(root, standalone=True) if changed else xml
+
+
+def _hf_reference_kinds(doc: Document) -> dict[str, str]:
+    """``{story id: "hdr" | "ftr"}`` from the sections that reference each story.
+
+    How a section references a story decides whether it is saved as ``<w:hdr>`` or
+    ``<w:ftr>``: a ``headerReference`` whose relationship targets a footer part makes
+    Word refuse the file (#752).
+    """
+    kinds: dict[str, str] = {}
+    for entry in sections(doc):
+        refs = getattr(entry["sect"], "refs", None) or {}
+        for kind in ("hdr", "ftr"):
+            for rid in (refs.get(kind) or {}).values():
+                kinds.setdefault(rid, kind)
+    return kinds
 
 
 def _w(tag: str) -> str:
@@ -314,6 +373,12 @@ class DocxWriter:
 
     def write(self, target: str | Path | io.BytesIO | None = None) -> bytes:
         """Serialize Document and write to file path, BytesIO, or return bytes."""
+        if isinstance(target, (str, Path)):
+            # Saving as a template or macro-enabled file sets its main content type
+            # (#755); vbaProject.bin and other untouched parts are carried as they are.
+            wanted = _EXT_FORMATS.get(Path(target).suffix.lower())
+            if wanted is not None:
+                self.doc_format = wanted
         if self.source_pkg is not None:
             data = self._write_incremental()
         else:
@@ -337,7 +402,7 @@ class DocxWriter:
         main_path = self._main_path
         main_rels_path = get_rels_path(main_path)
 
-        ct = CT_DOCM if self.doc_format == "docm" else CT_DOCX
+        ct = MAIN_CONTENT_TYPES.get(self.doc_format, CT_DOCX)
         writer.replace_part(main_path, doc_xml, ct)
         writer.replace_part(main_rels_path, doc_rels, CT_RELS)
 
@@ -347,7 +412,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri(main_path, rel.target)
-                hf_xml = self._build_hf_xml(story)
+                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 if self.source_pkg.has_part(part_path):
                     writer.replace_part(part_path, hf_xml, part_ct)
@@ -358,7 +423,7 @@ class DocxWriter:
         styles_path = self.doc.keep.get("styles_part") or resolve_part_uri(main_path, "styles.xml")
         if self.source_pkg.has_part(styles_path) and "styles_snapshot" in self.doc.keep:
             original = self.source_pkg.read_part(styles_path)
-            styles_xml = self._patch_styles_xml(original)
+            styles_xml = _repair_num_ids(self._patch_styles_xml(original))
             if styles_xml is not original:
                 writer.replace_part(styles_path, styles_xml, CT_STYLES)
         else:
@@ -414,7 +479,7 @@ class DocxWriter:
         # Build document and relationships
         doc_xml, doc_rels, hf_id_map = self._build_document_and_rels()
 
-        main_ct = CT_DOCM if self.doc_format == "docm" else CT_DOCX
+        main_ct = MAIN_CONTENT_TYPES.get(self.doc_format, CT_DOCX)
         writer.add_part("word/document.xml", doc_xml, main_ct)
         writer.add_part("word/_rels/document.xml.rels", doc_rels, CT_RELS)
 
@@ -424,7 +489,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri("word/document.xml", rel.target)
-                hf_xml = self._build_hf_xml(story)
+                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 writer.add_part(part_path, hf_xml, part_ct)
 
@@ -464,6 +529,25 @@ class DocxWriter:
                 )
         else:
             self.rels = [r for r in self.rels if r.type not in (REL_COMMENTS, REL_COMMENTS_EXT)]
+
+    def _hyperlink_rel_id(self, url: str) -> str:
+        """The id of an external hyperlink relationship to ``url``, added when missing.
+
+        Reusing the relationship the source package (or an earlier link) already has
+        keeps every save from adding another copy of each link's relationship (#752).
+        """
+        for rel in self.rels:
+            if (
+                rel.type == REL_HYPERLINK
+                and rel.target == url
+                and (rel.target_mode or "").lower() == "external"
+            ):
+                return rel.id
+        r_id = self._gen_r_id()
+        self.rels.append(
+            Relationship(id=r_id, type=REL_HYPERLINK, target=url, target_mode="External")
+        )
+        return r_id
 
     def _build_document_and_rels(self) -> tuple[bytes, bytes, dict[str, str]]:
         """Build <w:document> XML and word/_rels/document.xml.rels XML."""
@@ -519,8 +603,9 @@ class DocxWriter:
         hdr_idx = 1
         ftr_idx = 1
         used_targets = {r.target for r in existing_hf_rels.values()}
+        ref_kinds = _hf_reference_kinds(self.doc)
         for old_id, story in self.doc.hf.items():
-            is_hdr = story.kind == "header"
+            is_hdr = ref_kinds.get(old_id, "hdr" if _is_header_kind(story.kind) else "ftr") == "hdr"
             rel_type = REL_HEADER if is_hdr else REL_FOOTER
             if old_id in existing_hf_rels:
                 orig_rel = existing_hf_rels[old_id]
@@ -710,7 +795,7 @@ class DocxWriter:
             ilvl = ET.SubElement(num_pr, _w("ilvl"))
             ilvl.set(_w("val"), str(p_pr.num.lvl))
             num_id = ET.SubElement(num_pr, _w("numId"))
-            num_id.set(_w("val"), str(p_pr.num.id))
+            num_id.set(_w("val"), _xml_num_id(p_pr.num.id))
 
         if p_pr.borders:
             bdr_elem = ET.SubElement(p_pr_elem, _w("pBdr"))
@@ -940,13 +1025,7 @@ class DocxWriter:
                 anchor = link_info.get("anchor", "")
                 h_elem = ET.SubElement(target_container, _w("hyperlink"))
                 if url:
-                    r_id = self._gen_r_id()
-                    self.rels.append(
-                        Relationship(
-                            id=r_id, type=REL_HYPERLINK, target=url, target_mode="External"
-                        )
-                    )
-                    h_elem.set(_r("id"), r_id)
+                    h_elem.set(_r("id"), self._hyperlink_rel_id(url))
                 if anchor:
                     h_elem.set(_w("anchor"), anchor)
                 target_container = h_elem
@@ -958,7 +1037,9 @@ class DocxWriter:
                 if ins_info.date:
                     ins_elem.set(_w("date"), ins_info.date)
                 target_container = ins_elem
-            elif del_info:
+            if del_info:
+                # Text inserted and then deleted is <w:ins><w:del><w:r><w:delText>;
+                # a <w:delText> directly under <w:ins> makes Word refuse the file (#752).
                 del_elem = ET.SubElement(target_container, _w("del"))
                 del_elem.set(_w("id"), self._rev_id())
                 del_elem.set(_w("author"), del_info.author)
@@ -1285,7 +1366,14 @@ class DocxWriter:
             hl_elem = ET.SubElement(r_pr_elem, _w("highlight"))
             hl_elem.set(_w("val"), r_pr.highlight)
 
-        if r_pr.u and r_pr.u != "none":
+        if r_pr.bdr is not None and r_pr.bdr.val not in ("none", "nil"):
+            bdr_elem = ET.SubElement(r_pr_elem, _w("bdr"))
+            bdr_elem.set(_w("val"), r_pr.bdr.val)
+            bdr_elem.set(_w("sz"), str(int(round(r_pr.bdr.sz * 8.0))))
+            bdr_elem.set(_w("space"), str(int(round(r_pr.bdr.space or 0.0))))
+            bdr_elem.set(_w("color"), _clean_hex(r_pr.bdr.color) or "auto")
+
+        if r_pr.u and (r_pr.u != "none" or r_pr.u_explicit):
             u_elem = ET.SubElement(r_pr_elem, _w("u"))
             u_elem.set(_w("val"), r_pr.u)
 
@@ -1433,6 +1521,10 @@ class DocxWriter:
             ):
                 if model_key in tbl_look:
                     look_el.set(_w(xml_key), "1" if tbl_look[model_key] else "0")
+
+        # CT_TblPrBase is a sequence: Word rejects a part whose tblCellMar comes
+        # before tblBorders (#752).
+        enforce_schema_order(tbl_pr_elem, "wordprocessingml_tblpr")
 
         # Table Grid
         if tbl.grid:
@@ -1654,7 +1746,7 @@ class DocxWriter:
         # Page borders (w:pgBorders, between pgMar and cols in schema order)
         if sect.pg_borders:
             pb_elem = ET.SubElement(sect_elem, _w("pgBorders"))
-            pb_elem.set(_w("offsetFrom"), "text")
+            pb_elem.set(_w("offsetFrom"), sect.pg_borders_offset_from or "text")
             for side in ("top", "left", "bottom", "right"):
                 bp = sect.pg_borders.get(side)
                 if bp is not None:
@@ -1663,6 +1755,14 @@ class DocxWriter:
                     b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                     b_el.set(_w("space"), str(int(round(bp.space))))
                     b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
+        # Line numbers (w:lnNumType, after pgBorders)
+        ln_num = getattr(sect, "ln_num", None)
+        if ln_num is not None:
+            ln_elem = ET.SubElement(sect_elem, _w("lnNumType"))
+            for key in ("countBy", "start", "distance", "restart"):
+                if ln_num.get(key) not in (None, ""):
+                    ln_elem.set(_w(key), str(ln_num[key]))
 
         # Columns
         cols = sect.cols
@@ -1685,9 +1785,14 @@ class DocxWriter:
 
         return sect_elem
 
-    def _build_hf_xml(self, story: Story) -> bytes:
-        """Serialize a header or footer story to XML."""
-        root_tag = "hdr" if story.kind == "header" else "ftr"
+    def _build_hf_xml(self, story: Story, header: bool | None = None) -> bytes:
+        """Serialize a header or footer story to XML.
+
+        ``header`` follows the part's relationship type, so the root element always
+        matches the relationship that points at it.
+        """
+        is_header = _is_header_kind(story.kind) if header is None else header
+        root_tag = "hdr" if is_header else "ftr"
         root = ET.Element(_w(root_tag))
 
         self._serialize_block_sequence(root, story.blocks, None)
@@ -2532,7 +2637,9 @@ class DocxWriter:
             for blk in blocks:
                 if isinstance(blk, Paragraph):
                     if blk.p_pr and blk.p_pr.num is not None and blk.p_pr.num.id:
-                        ids.add(str(blk.p_pr.num.id))
+                        xml_id = _xml_num_id(blk.p_pr.num.id)
+                        if xml_id != "0":
+                            ids.add(xml_id)
                 elif isinstance(blk, Table):
                     for row in blk.rows:
                         for cell in row.cells:

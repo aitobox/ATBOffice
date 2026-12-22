@@ -293,6 +293,24 @@ def resolve_float_box(
 
     f_pr = item.float_pr or FloatProperties()
     ow, oh = item.width, item.height
+    areas = {
+        "page": (pw, ph),
+        "margin": (pw - ml - mr, ph - mt - mb),
+        "leftMargin": (ml, mt),
+        "rightMargin": (mr, mb),
+        "insideMargin": (ml, mt),
+        "outsideMargin": (mr, mb),
+        "topMargin": (pw, mt),
+        "bottomMargin": (pw, mb),
+    }
+    # wp14:sizeRelH / sizeRelV: a size given as a share of a page area wins over the
+    # extent, as for a divider line set to 105% of the margin height (#762).
+    if f_pr.size_rel_h is not None and f_pr.size_rel_h[1] > 0:
+        rel, frac = f_pr.size_rel_h
+        ow = areas.get(rel, areas["margin"])[0] * frac
+    if f_pr.size_rel_v is not None and f_pr.size_rel_v[1] > 0:
+        rel, frac = f_pr.size_rel_v
+        oh = areas.get(rel, areas["margin"])[1] * frac
 
     # Horizontal placement
     pos_h = f_pr.pos_h

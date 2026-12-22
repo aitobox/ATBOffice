@@ -45185,5 +45185,120 @@
     "where": [
       "src/atboffice/modules/spreadsheet/views/grid_paint_overlays.py"
     ]
+  },
+  "Character Border": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Character Shading": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Text Effects": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Multilevel List": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Define New Multilevel List...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Restart Each Page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Restart Each Section": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Save & Send": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Apply a border around a set of characters or sentence": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Add background shading behind the selected text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Apply a visual effect to the selected text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Start a multilevel list": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Align text to both margins, adding space between characters as needed": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Insert a chart to illustrate and compare data": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Add line numbers in the margin beside each line of the document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Tile all open program windows side by side on the screen": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "View two documents side by side to compare their contents": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Synchronize the scrolling of two documents so they scroll together": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Reset the window position of the documents being compared side by side so they share the screen equally": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Switch to a different currently open window": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Save the document as a PDF or another file type": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Click to switch between Insert and Overtype mode": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
+  },
+  "All Supported Formats (*.docx *.docm *.dotx *.dotm *.html *.htm *.rtf *.md *.markdown *.txt);;Word Documents (*.docx *.docm *.dotx *.dotm);;Web Pages (*.html *.htm);;Rich Text Format (*.rtf);;Markdown Documents (*.md *.markdown);;Plain Text (*.txt);;Word 97-2003 Documents (*.doc *.dot);;All Files (*.*)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
   }
 }

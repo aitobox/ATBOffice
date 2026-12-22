@@ -159,6 +159,9 @@ def paint_shape(
         text_blocks = layout_shape_text(shape, doc)
         if not text_blocks:
             return
+        if not fits_text(shape):
+            # A text box that does not grow to fit hides the text past its frame (#761).
+            painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
         if text_dir in ("vert", "eaVert", "vert270"):
             painter.save()
             try:

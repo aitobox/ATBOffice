@@ -66,6 +66,7 @@ from atboffice.modules.writer.views import (
 )
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
+from atboffice.ui.components.ribbon_bar import refresh_mirrored_combos
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
 from atboffice.ui.icons import get_office_icon
@@ -155,6 +156,10 @@ class QuireWindow(BaseOfficeWindow):
         # 5. Setup Office 2003 Luna toolbars
         self._setup_toolbars()
         self._bind_action_handlers()
+        # Word 2010 Ribbon commands Quire had no control for (#754).
+        from atboffice.ui.shell.quire_ribbon_commands import install_quire_ribbon_commands
+
+        self.side_by_side = install_quire_ribbon_commands(self)
         self._setup_quire_context_pane()
 
         # 5. Connect document modifications and caret/selection to listeners
@@ -227,7 +232,7 @@ class QuireWindow(BaseOfficeWindow):
         self.status_bar = sb
         sb.add_field("page", min_width=60)
         sb.add_field("section", min_width=50)
-        sb.add_field("page_of", min_width=60)
+        sb.add_field("page_of", min_width=40)
         sb.add_field("at", min_width=80)
         sb.add_field("col", min_width=60)
         sb.add_field(
@@ -241,6 +246,15 @@ class QuireWindow(BaseOfficeWindow):
             min_width=64,
             on_click=self.open_language_dialog,
             tooltip="单击选择语言",
+        )
+        # Word 2010's Insert/Overtype indicator sits with the left-hand fields; a click
+        # toggles it like the Insert key. Kept off the permanent side so the view
+        # buttons and zoom slider keep their room in a narrow window (#754).
+        sb.add_field(
+            "ovr",
+            min_width=30,
+            on_click=self._toggle_overtype_from_status,
+            tooltip="单击在插入和改写模式之间切换",
         )
         # Message area after the fields, as in Word.
         sb.removeWidget(sb.lbl_message)
@@ -317,18 +331,18 @@ class QuireWindow(BaseOfficeWindow):
         stats = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
         sb.set_field("words", safe_tr("{0} 字", stats.words))
 
-        run_pr = self._selection_run_props()
-        lang_code = (
-            getattr(run_pr, "lang_ea", None)
-            or getattr(run_pr, "lang", None)
-            or get_i18n_manager().locale
-        )
-        sb.set_field("lang", str(lang_code))
+        sb.set_field("lang", self._status_language())
 
         trk = sb.field("trk")
         if trk is not None:
             trk.setEnabled(bool(is_tracking(canvas.doc)))
+        sb.set_field("ovr", safe_tr("改写") if getattr(ctl, "overtype", False) else safe_tr("插入"))
         self._sync_status_view_buttons(self.writer_view.view_mode)
+
+    def _toggle_overtype_from_status(self) -> None:
+        ctl = self.writer_view.canvas_view.controller
+        ctl.overtype = not ctl.overtype
+        self.update_status_fields()
 
     def _sync_status_view_buttons(self, vm: ViewMode) -> None:
         sb = getattr(self, "status_bar", None)
@@ -974,6 +988,36 @@ class QuireWindow(BaseOfficeWindow):
         reg.register_alias("viewReading", "view_reading")
         reg.set_handler("pageSetup", self.writer_view._on_page_setup_requested)
 
+    def _status_language(self) -> str:
+        """Language of the text at the caret, as Word's status bar shows it (#764).
+
+        The run's resolved w:lang (styles and document defaults included): its East Asian
+        language beside an ideograph, else its Latin one.
+        """
+        from atboffice.modules.writer.layout.portions import is_cjk_char
+        from atboffice.modules.writer.models.document import ilen
+        from atboffice.modules.writer.models.styles import resolve_r_props
+
+        canvas = self.writer_view.canvas_view
+        p = doc_actions.current_paragraph(canvas)
+        if p is None:
+            return str(get_i18n_manager().locale)
+        offset = canvas.controller.pos.offset
+        item, ch, cur = None, "", 0
+        for it in p.runs:
+            n = ilen(it)
+            if it.t == "text" and cur <= offset <= cur + n:
+                item = it
+                text = getattr(it, "text", "")
+                if text:
+                    # The character before the caret, or the first one at a run start.
+                    ch = text[min(max(offset - cur - 1, 0), len(text) - 1)]
+                break
+            cur += n
+        r_pr = resolve_r_props(canvas.doc, p, item)
+        lang = r_pr.lang_ea if ch and is_cjk_char(ch) else r_pr.lang
+        return str(lang or get_i18n_manager().locale)
+
     def _selection_run_props(self) -> Any:
         from atboffice.modules.writer.models.properties import RunProperties
 
@@ -1382,13 +1426,15 @@ class QuireWindow(BaseOfficeWindow):
             self.set_modified(True)
         return dlg
 
-    def open_bullets_numbering_dialog(self) -> Any:
-        """Format > Bullets and Numbering (#520)."""
+    def open_bullets_numbering_dialog(self, tab: int | None = None) -> Any:
+        """Format > Bullets and Numbering (#520); ``tab`` 2 opens Outline Numbered."""
         from atboffice.modules.writer.dialogs.bullets_numbering import BulletsNumberingDialog
 
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         dlg = BulletsNumberingDialog(num_ref=p.p_pr.num if p is not None else None, parent=self)
+        if tab is not None:
+            dlg.tab_widget.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             result = dlg.get_result()
             self._apply_dialog(lambda: doc_actions.apply_bullets_numbering(canvas, result))
@@ -1688,8 +1734,9 @@ class QuireWindow(BaseOfficeWindow):
     def get_file_filter(self) -> str:
         """Return file filter pattern for Quire save/open dialogs."""
         return safe_tr(
-            "所有支持的格式 (*.docx *.docm *.dotx *.html *.htm *.rtf *.md *.markdown *.txt);;"
-            "Word 文档 (*.docx *.docm *.dotx);;"
+            "所有支持的格式 (*.docx *.docm *.dotx *.dotm *.html *.htm "
+            "*.rtf *.md *.markdown *.txt);;"
+            "Word 文档 (*.docx *.docm *.dotx *.dotm);;"
             "HTML 网页 (*.html *.htm);;"
             "富文本格式 (*.rtf);;"
             "Markdown 文档 (*.md *.markdown);;"
@@ -2886,6 +2933,14 @@ class QuireWindow(BaseOfficeWindow):
             act_sup = self.action_registry.get_action("superscript")
             if act_sup:
                 act_sup.setChecked(bool(r_pr and r_pr.vert == "superscript"))
+            act_bdr = self.action_registry.get_action("charBorder")
+            if act_bdr:
+                bdr = getattr(r_pr, "bdr", None) if r_pr else None
+                act_bdr.setChecked(bdr is not None and bdr.val not in ("none", "nil"))
+            act_shd = self.action_registry.get_action("charShading")
+            if act_shd:
+                shd = getattr(r_pr, "shd", None) if r_pr else None
+                act_shd.setChecked(shd is not None and shd.effective_fill() is not None)
 
             # 2. Paragraph alignment
             jc = eff_p.jc or "left"
@@ -2894,6 +2949,7 @@ class QuireWindow(BaseOfficeWindow):
                 ("alignCenter", "center"),
                 ("alignRight", "right"),
                 ("justify", "both"),
+                ("alignDistribute", "distribute"),
             ]:
                 act = self.action_registry.get_action(aid)
                 if act:
@@ -2919,6 +2975,8 @@ class QuireWindow(BaseOfficeWindow):
                 self.font_combo.blockSignals(True)
                 self.font_combo.setCurrentText(r_pr.font)
                 self.font_combo.blockSignals(False)
+                # The Ribbon's combos mirror the toolbar ones through signals (#757).
+                refresh_mirrored_combos(self.font_combo)
 
             if hasattr(self, "size_combo") and r_pr and r_pr.sz:
                 self.size_combo.blockSignals(True)
@@ -2929,6 +2987,7 @@ class QuireWindow(BaseOfficeWindow):
                 else:
                     self.size_combo.setCurrentText(sz_str)
                 self.size_combo.blockSignals(False)
+                refresh_mirrored_combos(self.size_combo)
 
             if getattr(self, "style_combo", None) is not None:
                 self._sync_style_combo(p.p_pr.style or "Normal")

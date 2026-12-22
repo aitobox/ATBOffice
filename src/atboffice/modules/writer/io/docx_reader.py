@@ -163,6 +163,7 @@ PIC_NAMESPACES = {
 CT_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 CT_DOCM = "application/vnd.ms-word.document.macroEnabled.main+xml"
 CT_DOTX = "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+CT_DOTM = "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"
 
 STRICT_TO_TRANSITIONAL: dict[str, str] = {
     "http://purl.oclc.org/ooxml/wordprocessingml/main": NS_W,
@@ -1272,7 +1273,9 @@ class DocxReader:
 
         self.doc.keep["main_part"] = self.main_path
         ct = self.pkg.get_content_type(self.main_path)
-        if ct == CT_DOCM or self.pkg.has_part("word/vbaProject.bin"):
+        if ct == CT_DOTM:
+            self.doc_format = "dotm"
+        elif ct == CT_DOCM or self.pkg.has_part("word/vbaProject.bin"):
             self.doc_format = "docm"
         elif ct == CT_DOTX:
             self.doc_format = "dotx"
@@ -1872,7 +1875,7 @@ class DocxReader:
         if not self.pkg.has_part(self.main_path):
             raise ValueError(f"Package missing main document part: {self.main_path}")
 
-        root = ET.fromstring(self.pkg.read_part(self.main_path))
+        root = _story_root(self.pkg.read_part(self.main_path))
         bg_elem = _find_elem(root, "background", W_NAMESPACES)
         if bg_elem is not None:
             self.doc.keep["background"] = {
@@ -1897,6 +1900,7 @@ class DocxReader:
                 solid_color=solid_col,
                 media_resolver=self._resolve_rel_bytes,
             )
+            self.doc.background_screen_size = _background_screen_size(bg_elem)
 
         body = _find_elem(root, "body", W_NAMESPACES)
         if body is None:
@@ -1996,6 +2000,7 @@ class DocxReader:
                         id=int(ins_attrs.get("id", "0") or "0"),
                         author=ins_attrs.get("author", "Author") or "Author",
                         date=ins_attrs.get("date", "") or "",
+                        move=_local_tag_str(ins_elem.tag) == "moveTo",
                     )
                 if del_elem is not None:
                     del_attrs = _local_attrs(del_elem)
@@ -2003,6 +2008,7 @@ class DocxReader:
                         id=int(del_attrs.get("id", "0") or "0"),
                         author=del_attrs.get("author", "Author") or "Author",
                         date=del_attrs.get("date", "") or "",
+                        move=_local_tag_str(del_elem.tag) == "moveFrom",
                     )
             if sect_elem is not None:
                 sect = self._parse_sect_pr(sect_elem)
@@ -2268,6 +2274,7 @@ class DocxReader:
                 id=int(rev_attrs.get("id", "0") or "0"),
                 author=rev_attrs.get("author", "Author") or "Author",
                 date=rev_attrs.get("date", "") or "",
+                move=tag in ("moveTo", "moveFrom"),
             )
             rev_r_pr = copy.copy(inherited_r_pr) if inherited_r_pr is not None else _new_r_pr()
             if tag in ("ins", "moveTo"):
@@ -2629,6 +2636,24 @@ class DocxReader:
         )
         return p_pr, r_pr_elem, sect_elem
 
+    @staticmethod
+    def _parse_run_border(elem: ET.Element) -> BorderProperties | None:
+        """``w:rPr/w:bdr`` as a border, ``None`` for ``nil``/``none`` (no box)."""
+        attrs = _local_attrs(elem)
+        val = attrs.get("val") or "none"
+        if val in ("nil", "none"):
+            return None
+        try:
+            space = float(attrs.get("space") or 0.0)
+        except ValueError:
+            space = 0.0
+        return BorderProperties(
+            val=val,
+            sz=_eighths_to_pt(attrs.get("sz", "4")),
+            color=attrs.get("color") or "auto",
+            space=space,
+        )
+
     def _parse_r_pr(self, r_pr_elem: ET.Element) -> RunProperties:
         """Parse <w:rPr> element into RunProperties."""
         return self._parse_r_pr_inner(r_pr_elem, False)[0]
@@ -2685,9 +2710,11 @@ class DocxReader:
                 lang_val = l_attrs.get("val")
                 if lang_val:
                     d["lang"] = lang_val
+                    d["lang_explicit"] = True
                 ea_lang = l_attrs.get("eastAsia")
                 if ea_lang:
                     d["lang_ea"] = ea_lang
+                    d["lang_ea_explicit"] = True
             elif tag == "b":
                 b_val = _bool_val(child, True)
                 d["b"] = b_val
@@ -2705,6 +2732,7 @@ class DocxReader:
             elif tag == "u":
                 u_val = _get_w_attr(child, "val", _W_VAL, "single")
                 d["u"] = u_val if u_val != "none" else "none"
+                d["u_explicit"] = True
             elif tag == "kern":
                 d["kern"] = _hp_to_pt(_get_w_attr(child, "val", _W_VAL))
             elif tag == "spacing":
@@ -2733,6 +2761,10 @@ class DocxReader:
                 d["highlight"] = _get_w_attr(child, "val", _W_VAL)
             elif tag == "shd":
                 d["shd"] = _parse_shd(child, self.theme_colors)
+            elif tag == "bdr":
+                bdr = self._parse_run_border(child)
+                if bdr is not None:
+                    d["bdr"] = bdr
             elif tag == "strike":
                 s_val = _bool_val(child, True)
                 d["strike"] = s_val
@@ -2771,17 +2803,19 @@ class DocxReader:
                     author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
                 )
             elif capture_revs:
-                if tag == "ins" and ins_elem is None:
+                # A moved paragraph mark (moveTo / moveFrom) is shown and numbered like an
+                # inserted / deleted one (#758).
+                if tag in ("ins", "moveTo") and ins_elem is None:
                     wlocal = w_cache.get(ctag)
                     if wlocal is None:
                         wlocal = _w_local_tag(ctag)
-                    if wlocal == "ins":
+                    if wlocal in ("ins", "moveTo"):
                         ins_elem = child
-                elif tag == "del" and del_elem is None:
+                elif tag in ("del", "moveFrom") and del_elem is None:
                     wlocal = w_cache.get(ctag)
                     if wlocal is None:
                         wlocal = _w_local_tag(ctag)
-                    if wlocal == "del":
+                    if wlocal in ("del", "moveFrom"):
                         del_elem = child
 
         r_pr = _OBJ_NEW(RunProperties)
@@ -3188,6 +3222,16 @@ class DocxReader:
                 pg_num_elem = child
             elif local == "pgBorders":
                 sect.pg_borders = _parse_border_set(child, ("top", "left", "bottom", "right"))
+                offset_from = _local_attrs(child).get("offsetFrom")
+                if offset_from in ("page", "text"):
+                    sect.pg_borders_offset_from = offset_from
+            elif local == "lnNumType":
+                ln_attrs = {
+                    k: v
+                    for k, v in _local_attrs(child).items()
+                    if k in ("countBy", "start", "distance", "restart")
+                }
+                sect.ln_num = ln_attrs
 
         if pg_sz_elem is not None:
             sz_attrs = _local_attrs(pg_sz_elem)
@@ -3305,7 +3349,7 @@ class DocxReader:
                         saved_rels = self.cur_rels
                         self.cur_rels = {r.id: r for r in hf_rels_list}
                         try:
-                            root = ET.fromstring(self.pkg.read_part(part_path))
+                            root = _story_root(self.pkg.read_part(part_path))
                             hf_blocks: list[Paragraph | Table] = []
                             self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
@@ -3328,7 +3372,7 @@ class DocxReader:
             return
 
         try:
-            root = ET.fromstring(self.pkg.read_part(fn_path))
+            root = _story_root(self.pkg.read_part(fn_path))
             for fn in root:
                 if _local_tag(fn) != "footnote":
                     continue
@@ -3353,7 +3397,7 @@ class DocxReader:
             return
 
         try:
-            root = ET.fromstring(self.pkg.read_part(en_path))
+            root = _story_root(self.pkg.read_part(en_path))
             for en in root:
                 if _local_tag(en) != "endnote":
                     continue
@@ -3395,7 +3439,7 @@ class DocxReader:
         para_owner: dict[str, str] = {}
         comment_para_ids: dict[str, list[str]] = {}
         try:
-            root = ET.fromstring(self.pkg.read_part(cm_path))
+            root = _story_root(self.pkg.read_part(cm_path))
             for cm in root:
                 if _local_tag(cm) != "comment":
                     continue
@@ -4087,6 +4131,8 @@ class DocxReader:
                 r_pr=r_pr if r_pr is not None else _new_r_pr(),
                 raw_xml=raw_xml,
             )
+            if not any(isinstance(child.tag, str) for child in elem):
+                pic.empty_container = True
             runs.append(pic)
 
     def _parse_vml_style(self, style_str: str) -> dict[str, Any]:
@@ -4116,6 +4162,23 @@ class DocxReader:
             except ValueError:
                 res[k] = v
         return res
+
+
+def _story_root(data: bytes) -> ET.Element:
+    """Parse a story part (body, header, notes, comments), flattening absurdly deep tables.
+
+    Tables nested deeper than Quire keeps (see ``deep_tables``) are unwrapped first, so
+    a part libxml2 would refuse as too deep, or that would exhaust the reader's
+    recursion, still opens with its text (#756).
+    """
+    from atboffice.modules.writer.io.deep_tables import flatten_deep_tables, might_be_too_deep
+
+    if might_be_too_deep(data):
+        flat = flatten_deep_tables(data)
+        if flat != data:
+            logger.warning("Tables nested too deeply to lay out were opened as plain cells")
+            data = flat
+    return ET.fromstring(data)
 
 
 def _custom_note_mark(el: ET.Element | None) -> str:
@@ -4150,3 +4213,20 @@ def read_docx(source: str | Path | bytes | io.BytesIO) -> Document:
 
     reader = DocxReader(pkg)
     return reader.read()
+
+
+def _background_screen_size(bg_elem: Any) -> tuple[float, float] | None:
+    """``o:targetscreensize`` of the ``v:background`` inside ``w:background``, if any."""
+    for child in bg_elem:
+        if _local_tag_str(child.tag) != "background":
+            continue
+        for key, value in child.attrib.items():
+            if _local_tag_str(key) != "targetscreensize":
+                continue
+            try:
+                w_str, h_str = value.split(",", 1)
+                w, h = float(w_str), float(h_str)
+            except ValueError:
+                return None
+            return (w, h) if w > 0 and h > 0 else None
+    return None

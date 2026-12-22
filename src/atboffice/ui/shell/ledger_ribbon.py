@@ -26,8 +26,8 @@ from atboffice.ui.shell.ledger_ribbon_commands import (
     open_function,
     orientation_menu,
     recent_functions_menu,
-    switch_windows_menu,
 )
+from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
 def _menu_actions(window: Any, action_ids: tuple[str, ...]):

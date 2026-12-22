@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QGuiApplication
 
 logger = logging.getLogger(__name__)
 
@@ -733,6 +733,11 @@ _SYMBOL_FALLBACKS: tuple[str, ...] = (
     "DejaVu Sans",
     "Symbola",
     "Arial Unicode MS",
+    # Webdings pictographs (#753) live in the emoji faces where no Symbol face has them.
+    "Segoe UI Emoji",
+    "Apple Color Emoji",
+    "Noto Color Emoji",
+    "Noto Emoji",
 )
 # Symbol-encoded faces have the Symbol writing system but no real Unicode glyphs.
 _SYMBOL_ENCODED = ("symbol", "wingdings", "webdings", "marlett", "ms outlook", "bookshelf")
@@ -913,6 +918,32 @@ def text_font_families(family: str) -> list[str]:
     if has_app:
         _TEXT_FAMILIES_CACHE[family] = tuple(out)
     return out
+
+
+_GLYPH_CACHE: dict[tuple[str, int], bool] = {}
+
+
+def can_draw_char(ch: str, family: str) -> bool:
+    """True when ``family`` or one of its installed stand-ins has a glyph for ``ch``.
+
+    Without a QGuiApplication nothing can be checked, so the answer is True.
+    """
+    if not ch or QGuiApplication.instance() is None:
+        return True
+    key = (family, ord(ch[0]))
+    cached = _GLYPH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    found = False
+    for fam in text_font_families(family):
+        try:
+            if QFontMetricsF(QFont(fam)).inFontUcs4(ord(ch[0])):
+                found = True
+                break
+        except Exception:
+            logger.exception("Could not check %r for U+%04X", fam, ord(ch[0]))
+    _GLYPH_CACHE[key] = found
+    return found
 
 
 def font_style_hint(family: str) -> QFont.StyleHint:

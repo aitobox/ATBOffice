@@ -181,3 +181,90 @@ def test_drawing_plain_text_edge_cases():
     )
     obj_with_text = DrawingObject(raw_xml=xml_with_text)
     assert obj_with_text.plain_text() == "Hello World!"
+
+
+# --- #761: comment-range shading and text box clipping (Comment035.docx) -------------
+
+COMMENT035 = Path("tests/docs/word/craft") / "openxml-sdk__15ef959ac3e1__Comment035.docx"
+
+
+def test_comment_ranges_tag_the_portions_they_cover(qapp):
+    """Text between commentRangeStart and commentRangeEnd carries the comment ids."""
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+    from atboffice.modules.writer.models.document import (
+        CommentRangeEnd,
+        CommentRangeStart,
+        Document,
+        Paragraph,
+        TextItem,
+    )
+
+    doc = Document()
+    doc.comments = {"7": Document().main}
+    first = Paragraph(runs=[TextItem("plain "), CommentRangeStart("7"), TextItem("noted")])
+    middle = Paragraph(runs=[TextItem("still noted")])
+    last = Paragraph(runs=[TextItem("end"), CommentRangeEnd("7"), TextItem(" after")])
+    doc.main.blocks = [first, middle, last]
+    reindex(doc)
+
+    def tagged(p):
+        return {
+            pt.text: pt.comment_ids
+            for pt in decompose_paragraph_to_portions(p, doc)
+            if pt.text.strip()
+        }
+
+    assert tagged(first) == {"plain": (), "noted": ("7",)}
+    assert set(tagged(middle).values()) == {("7",)}
+    assert tagged(last) == {"end": ("7",), "after": ()}
+
+
+def _textbox(doc):
+    from atboffice.modules.writer.models.document import all_paragraphs
+
+    return next(r for p in all_paragraphs(doc) for r in p.runs if type(r).__name__ == "ShapeItem")
+
+
+def test_comment035_text_box_clips_its_overflowing_text(qapp):
+    """Word hides the "Testing" box's text past its 101.25pt frame instead of spilling it."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    from atboffice.modules.writer.views.shape_painter import fits_text, paint_shape
+
+    doc = read_docx(COMMENT035)
+    shape = _textbox(doc)
+    assert not fits_text(shape)
+    clips = []
+
+    def paint_line(painter, origin, layout, x, y):
+        clips.append(painter.clipBoundingRect() if painter.hasClipping() else None)
+
+    image = QImage(400, 400, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    rect = QRectF(10, 10, shape.width, shape.height)
+    try:
+        paint_shape(painter, shape, rect, 1.0, paint_line=paint_line, doc=doc)
+    finally:
+        painter.end()
+    assert clips and all(c is not None and rect.contains(c) for c in clips)
+
+
+def test_comment035_shades_commented_text_in_markup_view(qapp, monkeypatch):
+    """Print layout with comments shown shades every commented span (Word's markup)."""
+    from PySide6.QtGui import QImage
+
+    from atboffice.modules.writer.views.canvas_view import WriterCanvasView
+
+    canvas = WriterCanvasView(doc=read_docx(COMMENT035))
+    canvas.resize(1200, 900)
+    shaded = []
+    original = canvas._paint_comment_range
+
+    def spy(painter, po, *args):
+        shaded.append(po.comment_ids)
+        return original(painter, po, *args)
+
+    monkeypatch.setattr(canvas, "_paint_comment_range", spy)
+    canvas.render(QImage(1200, 900, QImage.Format.Format_ARGB32))
+    assert shaded and all(ids for ids in shaded)

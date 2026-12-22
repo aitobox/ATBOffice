@@ -444,6 +444,9 @@ class Document:
     # shapes take their default colours from it (#569).
     theme_colors: dict[str, str] = field(default_factory=dict)
     background: Any = None
+    # v:background o:targetscreensize (w, h): Word renders a gradient page background
+    # for a screen of this size, which sets the spacing of its diagonal bands (#763).
+    background_screen_size: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if not self.styles:

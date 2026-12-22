@@ -29,6 +29,7 @@ from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segmen
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
+    FieldBeginItem,
     NoteRefItem,
     Paragraph,
     RubyItem,
@@ -196,6 +197,138 @@ def _is_ideograph_em(code: int) -> bool:
     )
 
 
+# Word's grey form-field shading behind legacy form fields (Developer > Legacy Tools).
+FORM_FIELD_SHADING = "#D8D8D8"
+
+
+def _legacy_checkbox(item: Any) -> tuple[bool, float | None] | None:
+    """``(checked, size pt)`` of a legacy FORMCHECKBOX field begin, else None."""
+    ff = getattr(item, "ff_data", None)
+    if not isinstance(ff, dict) or ff.get("type") != "checkbox":
+        return None
+    size = ff.get("size")
+    return bool(ff.get("checked")), float(size) if size else None
+
+
+def _comment_marker(item: Any) -> tuple[str, str] | None:
+    t = getattr(item, "t", "")
+    if t in ("cs", "ce"):
+        return t, str(getattr(item, "comment_id", ""))
+    return None
+
+
+def _comments_open_at(doc: Any, p: Paragraph) -> frozenset[str]:
+    """Comment ranges already open where ``p`` starts (a range may span paragraphs).
+
+    Cached on the document; rebuilt when its paragraphs or comments change in number.
+    """
+    comments = getattr(doc, "comments", None) or {}
+    if not comments:
+        return frozenset()
+    from atboffice.modules.writer.models.document import reindex
+
+    if getattr(doc, "_idx_dirty", False):
+        reindex(doc)
+    stories = [doc.main, *doc.hf.values(), *doc.fn.values(), *doc.en.values()]
+    # Cheap per-call stamp: a full walk happens only when paragraphs or comments change.
+    stamp = (len(comments), tuple((id(s.paras), len(s.paras)) for s in stories))
+    cache = getattr(doc, "_comment_open_cache", None)
+    if cache is None or cache[0] != stamp:
+        open_at: dict[int, frozenset[str]] = {}
+        for story in stories:
+            active: set[str] = set()
+            for para in story.paras:
+                open_at[id(para)] = frozenset(active)
+                for item in para.runs:
+                    marker = _comment_marker(item)
+                    if marker is None:
+                        continue
+                    kind, cid = marker
+                    if kind == "cs":
+                        active.add(cid)
+                    else:
+                        active.discard(cid)
+        cache = (stamp, open_at)
+        doc._comment_open_cache = cache
+    return cache[1].get(id(p), frozenset())
+
+
+def _mark_comment_ranges(portions: list[Portion], p: Paragraph, doc: Any) -> None:
+    """Tag portions inside a comment's range so markup view can shade them (#761)."""
+    active = set(_comments_open_at(doc, p))
+    has_markers = any(_comment_marker(item) for item in p.runs)
+    if not active and not has_markers:
+        return
+    spans: list[tuple[int, int, tuple[str, ...]]] = []
+    offset = 0
+    for item in p.runs:
+        marker = _comment_marker(item)
+        if marker is not None:
+            kind, cid = marker
+            if kind == "cs":
+                active.add(cid)
+            else:
+                active.discard(cid)
+            continue
+        length = ilen(item)
+        if active and length:
+            spans.append((offset, offset + length, tuple(sorted(active))))
+        offset += length
+    if not spans:
+        return
+    span_i = 0
+    for pt in portions:
+        if pt.type not in (PortionType.TEXT, PortionType.BLANK, PortionType.GRAPHIC):
+            continue
+        while span_i < len(spans) and spans[span_i][1] <= pt.char_offset:
+            span_i += 1
+        if span_i < len(spans) and spans[span_i][0] <= pt.char_offset:
+            pt.comment_ids = spans[span_i][2]
+
+
+# Word puts about a quarter em between ideographs and adjacent Latin text or digits.
+AUTOSPACE_EM = 0.25
+
+
+def _autospace_kind(ch: str) -> str:
+    """Classify ``ch`` for East Asian autospacing: "cjk", "latin", "digit" or ""."""
+    code = ord(ch)
+    if _is_ideograph_em(code):
+        return "cjk"
+    if code < 0x2E80:
+        if ch.isdigit():
+            return "digit" if ch.isascii() else ""
+        if ch.isalpha():
+            return "latin"
+    return ""
+
+
+def _apply_east_asian_autospace(portions: list[Portion], *, latin: bool, digits: bool) -> None:
+    """Widen portions where an ideograph meets Latin text (autoSpaceDE) or a digit (autoSpaceDN).
+
+    Word turns both on by default; the gap sits at the end of the left portion so the
+    glyphs keep their positions and line breaking sees the wider text (#759).
+    """
+    if not (latin or digits):
+        return
+    prev: Portion | None = None
+    for pt in portions:
+        if pt.type is not PortionType.TEXT or not pt.text:
+            prev = None
+            continue
+        if prev is not None:
+            left = _autospace_kind(prev.text[-1])
+            right = _autospace_kind(pt.text[0])
+            pair = {left, right}
+            other = (pair - {"cjk"}).pop() if "cjk" in pair and len(pair) == 2 else ""
+            if (other == "latin" and latin) or (other == "digit" and digits):
+                cjk_size = prev.font_size if left == "cjk" else pt.font_size
+                gap = round(cjk_size * AUTOSPACE_EM, 4)
+                prev.autospace += gap
+                prev.width += gap
+        prev = pt
+
+
 def _is_cjk_portion(pt: Portion) -> bool:
     """Return True if ``pt`` is a TEXT portion starting with a CJK character."""
     return pt.type is PortionType.TEXT and bool(pt.text) and is_cjk_char(pt.text[0])
@@ -306,25 +439,85 @@ def _is_symbol_font(font: str) -> bool:
     return any(k in low for k in ("symbol", "wingdings", "webdings"))
 
 
-def _display_math_jc(portions: list[Portion]) -> str | None:
-    """Alignment of a line that holds only a display equation (``m:oMathPara``).
+def _is_math_portion(pt: Portion) -> bool:
+    return pt.type is PortionType.GRAPHIC and isinstance(pt.data, OfficeMathItem)
 
-    Word centres such an equation as a group whatever the paragraph's alignment, unless
+
+def _is_empty_portion(pt: Portion) -> bool:
+    return pt.type in (PortionType.BLANK, PortionType.MARK) or (
+        pt.type is PortionType.TEXT and not pt.text.strip()
+    )
+
+
+def _math_only_paragraph(portions: list[Portion]) -> bool:
+    """True when equations are a paragraph's only content: Word then shows them as display math."""
+    has_math = False
+    for pt in portions:
+        if _is_math_portion(pt):
+            has_math = True
+        elif not _is_empty_portion(pt):
+            return False
+    return has_math
+
+
+def _display_math_jc(portions: list[Portion], math_only: bool = False) -> str | None:
+    """Alignment of a line that holds only display equations.
+
+    An ``m:oMathPara``, or ``m:oMath`` zones that fill their paragraph alone (#760), are
+    display math: Word centres them as a group whatever the paragraph's alignment, unless
     ``m:oMathParaPr/m:jc`` says left or right.
     """
     math_item = None
     for pt in portions:
-        if pt.type is PortionType.BLANK:
+        if _is_empty_portion(pt):
             continue
-        if pt.type is not PortionType.GRAPHIC or math_item is not None:
+        if not _is_math_portion(pt):
             return None
-        if not isinstance(pt.data, OfficeMathItem) or not pt.data.display:
+        if not (pt.data.display or math_only):
             return None
-        math_item = pt.data
+        if math_item is not None and not math_only:
+            return None
+        math_item = math_item or pt.data
     if math_item is None:
         return None
     jc = math_item.jc or "centerGroup"
     return jc if jc in ("left", "right") else "center"
+
+
+# Webdings code -> Unicode, from Microsoft's mapping that Unicode 7.0 encoded the font's
+# pictographs for (alanwood.net/webdings.html). Word draws these from the Webdings face;
+# with no Webdings installed Quire draws the Unicode pictograph instead of a bullet (#753).
+_WEBDINGS_SOURCE = (
+    "21:1F577 22:1F578 23:1F572 24:1F576 25:1F3C6 26:1F396 27:1F587 28:1F5E8 29:1F5E9 "
+    "2A:1F5F0 2B:1F5F1 2C:1F336 2D:1F397 2E:1F67E 2F:1F67C 30:1F5D5 31:1F5D6 32:1F5D7 "
+    "33:23F4 34:23F5 35:23F6 36:23F7 37:23EA 38:23E9 39:23EE 3A:23ED 3B:23F8 3C:23F9 "
+    "3D:23FA 3E:1F5DA 3F:1F5F3 40:1F6E0 41:1F3D7 42:1F3D8 43:1F3D9 44:1F3DA 45:1F3DC "
+    "46:1F3ED 47:1F3DB 48:1F3E0 49:1F3D6 4A:1F3DD 4B:1F6E3 4C:1F50D 4D:1F3D4 4E:1F441 "
+    "4F:1F442 50:1F3DE 51:1F3D5 52:1F6E4 53:1F3DF 54:1F6F3 55:1F56C 56:1F56B 57:1F568 "
+    "58:1F508 59:1F394 5A:1F395 5B:1F5EC 5C:1F67D 5D:1F5ED 5E:1F5EA 5F:1F5EB 60:2B94 "
+    "61:2714 62:1F6B2 63:25A1 64:1F6E1 65:1F4E6 66:1F6F1 67:25A0 68:1F691 69:1F6C8 "
+    "6A:1F6E9 6B:1F6F0 6C:1F7C8 6D:1F574 6E:26AB 6F:1F6E5 70:1F694 71:1F5D8 72:1F5D9 "
+    "73:2753 74:1F6F2 75:1F687 76:1F68D 77:26F3 78:1F6C7 79:2296 7A:1F6AD 7B:1F5EE "
+    "7C:007C 7D:1F5EF 7E:1F5F2 80:1F6B9 81:1F6BA 82:1F6C9 83:1F6CA 84:1F6BC 85:1F47D "
+    "86:1F3CB 87:26F7 88:1F3C2 89:1F3CC 8A:1F3CA 8B:1F3C4 8C:1F3CD 8D:1F3CE 8E:1F698 "
+    "8F:1F5E0 90:1F6E2 91:1F4B0 92:1F3F7 93:1F4B3 94:1F46A 95:1F5E1 96:1F5E2 97:1F5E3 "
+    "98:272F 99:1F584 9A:1F585 9B:1F583 9C:1F586 9D:1F5B9 9E:1F5BA 9F:1F5BB A0:1F575 "
+    "A1:1F570 A2:1F5BD A3:1F5BE A4:1F4CB A5:1F5D2 A6:1F5D3 A7:1F4D6 A8:1F4DA A9:1F5DE "
+    "AA:1F5DF AB:1F5C3 AC:1F5C2 AD:1F5BC AE:1F3AD AF:1F39C B0:1F398 B1:1F399 B2:1F3A7 "
+    "B3:1F4BF B4:1F39E B5:1F4F7 B6:1F39F B7:1F3AC B8:1F4FD B9:1F4F9 BA:1F4FE BB:1F4FB "
+    "BC:1F39A BD:1F39B BE:1F4FA BF:1F4BB C0:1F5A5 C1:1F5A6 C2:1F5A7 C3:1F579 C4:1F3AE "
+    "C5:1F57B C6:1F57C C7:1F4DF C8:1F581 C9:1F580 CA:1F5A8 CB:1F5A9 CC:1F5BF CD:1F5AA "
+    "CE:1F5DC CF:1F512 D0:1F513 D1:1F5DD D2:1F4E5 D3:1F4E4 D4:1F573 D5:1F323 D6:1F324 "
+    "D7:1F325 D8:1F326 D9:2601 DA:1F327 DB:1F328 DC:1F329 DD:1F32A DE:1F32C DF:1F32B "
+    "E0:1F31C E1:1F321 E2:1F6CB E3:1F6CF E4:1F37D E5:1F378 E6:1F6CE E7:1F6CD E8:24C5 "
+    "E9:267F EA:1F6C6 EB:1F588 EC:1F393 ED:1F5E4 EE:1F5E5 EF:1F5E6 F0:1F5E7 F1:1F6EA "
+    "F2:1F43F F3:1F426 F4:1F41F F5:1F415 F6:1F408 F7:1F66C F8:1F66E F9:1F66D FA:1F66F "
+    "FB:1F5FA FC:1F30D FD:1F30F FE:1F30E FF:1F54A "
+)
+_WEBDINGS: dict[int, str] = {
+    int(code, 16): chr(int(cp, 16))
+    for code, cp in (pair.split(":") for pair in _WEBDINGS_SOURCE.split())
+}
 
 
 def map_symbol_char(ch: str, font: str = "") -> str:
@@ -407,9 +600,9 @@ def map_symbol_char(ch: str, font: str = "") -> str:
             return w_map[c_ascii]
         return "•"
 
-    # Webdings: symbol-encoded like Wingdings, but with no Unicode glyphs of its own
+    # Webdings: symbol-encoded like Wingdings; Unicode 7.0 added its pictographs
     if f.startswith("webdings"):
-        return {0x61: "✓", 0x3D: "≡"}.get(code, "•")
+        return _WEBDINGS.get(code, "•")
 
     # Symbol
     if "symbol" in f:
@@ -606,6 +799,7 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             if c[j] is None:
                 c[j] = start_of(j)
 
+        saved_counters = None if revisions.counts_in_numbering(doc, p) else list(c)
         c[lvl] = start_of(lvl) if c[lvl] is None else (c[lvl] + 1)
 
         for j in range(lvl + 1, 9):
@@ -645,6 +839,10 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             text = re.sub(r"%\d+", "", text)
             text = text.replace("%", "")
 
+        if saved_counters is not None:
+            # A tracked-deleted (or, in the Original views, inserted) item shows its number
+            # but the items after it are numbered as if it were not there (#758).
+            c[:] = saved_counters
         p.label = text
         p._lists_checked = True
         p._list_suppressed = False
@@ -657,10 +855,21 @@ def compute_lists(doc: Any, stories: list[Any] | None = None) -> dict[int, dict[
             "pic_bullet": pic_bullet,
         }
 
+    def walk_shape(item: Any) -> None:
+        story = getattr(item, "story", None)
+        if story is not None:
+            walk_blocks(getattr(story, "blocks", []))
+        for child in getattr(item, "children", None) or ():
+            walk_shape(getattr(child, "item", child))
+
     def walk_blocks(blocks: list[Any]) -> None:
         for b in blocks:
             if isinstance(b, Paragraph):
                 visit(b)
+                # Lists in text boxes get their labels too, as "> [Job Title]" (#762).
+                for item in b.runs:
+                    if getattr(item, "story", None) is not None or getattr(item, "children", None):
+                        walk_shape(item)
             elif hasattr(b, "rows"):
                 for r in getattr(b, "rows", []):
                     for cell in getattr(r, "cells", []):
@@ -724,6 +933,12 @@ class Portion:
     letter_spacing: float = 0.0
     # Run shading (w:rPr/w:shd) painted behind the portion, as #RRGGBB.
     shading: str | None = None
+    # Character border (w:rPr/w:bdr): (line style, width pt, #RRGGBB or "auto").
+    border: tuple[str, float, str] | None = None
+    # Gap added after the portion by w:autoSpaceDE / w:autoSpaceDN (already in ``width``).
+    autospace: float = 0.0
+    # Comments whose commentRangeStart/End span covers the portion (shaded in markup).
+    comment_ids: tuple[str, ...] = ()
     # Horizontal glyph scale factor from w:rPr/w:w (1.0 = 100%).
     h_scale: float = 1.0
     # East Asian ruby phonetic guide (w:ruby) rendered above the base text.
@@ -1235,6 +1450,9 @@ def decompose_paragraph_to_portions(
                 font_f = "Arial"
             font_s = label_r_pr.sz or 10.0
             color = label_r_pr.color if label_r_pr.color not in (None, "auto") else "#000000"
+            rev_color, label_u, label_strike = revisions.label_markup(d, p)
+            if rev_color:
+                color = rev_color
             label_bold = bool(label_r_pr.b)
             label_italic = bool(label_r_pr.i)
 
@@ -1283,6 +1501,9 @@ def decompose_paragraph_to_portions(
                         bold=label_bold,
                         italic=label_italic,
                         color=color,
+                        underline="single" if label_u else None,
+                        strikethrough=label_strike,
+                        revised=bool(rev_color),
                         counts_for_height=True,
                         char_offset=0,
                         length=0,
@@ -1578,6 +1799,15 @@ def decompose_paragraph_to_portions(
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.h_scale = h_scale
                         po.width *= h_scale
+            run_bdr = getattr(r_pr, "bdr", None)
+            if run_bdr is not None and run_bdr.val not in ("none", "nil"):
+                bdr_color = str(run_bdr.color or "auto")
+                if len(bdr_color) == 6 and all(c in "0123456789abcdefABCDEF" for c in bdr_color):
+                    bdr_color = f"#{bdr_color}"
+                box = (run_bdr.val, float(run_bdr.sz or 0.5), bdr_color)
+                for po in portions[run_start:]:
+                    if po.type is _PT_TEXT or po.type is _PT_BLANK:
+                        po.border = box
             run_bg = r_pr.shd.effective_fill() if r_pr.shd is not None else None
             # Automatic text colour turns white on a dark run or paragraph background.
             auto_white = r_pr.color in (None, "", "auto") and is_dark_color(run_bg or para_bg)
@@ -1637,6 +1867,30 @@ def decompose_paragraph_to_portions(
             )
             char_offset += 1
 
+        elif isinstance(item, FieldBeginItem) and _legacy_checkbox(item) is not None:
+            # A legacy FORMCHECKBOX field has no result text: Word draws the box itself,
+            # with form-field shading (#764). It takes no character position.
+            checked, box_sz = _legacy_checkbox(item)  # type: ignore[misc]
+            box_sz = box_sz or font_sz
+            glyph = "\u2612" if checked else "\u2610"
+            ascent, descent = compute_font_metrics(box_sz, font_family)
+            portions.append(
+                Portion(
+                    type=PortionType.TEXT,
+                    text=glyph,
+                    width=measure_text_width(glyph, box_sz, font_family),
+                    ascent=ascent,
+                    descent=descent,
+                    font_size=box_sz,
+                    font_family=font_family,
+                    counts_for_height=True,
+                    char_offset=char_offset,
+                    length=0,
+                    shading=FORM_FIELD_SHADING,
+                    data=item,
+                )
+            )
+
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height
             ptab_info = getattr(item, "ptab", None)
@@ -1685,8 +1939,15 @@ def decompose_paragraph_to_portions(
             ):
                 # w:sym codes sit in the private-use area (or 0x20..0xFF) of the symbol font;
                 # map to the Unicode equivalent in a text face so it never paints as a box.
+                webdings = sym_font.lower().startswith("webdings")
                 char = map_symbol_char(char, sym_font)
                 sym_font = font_family if not _is_symbol_font(font_family) else "Times New Roman"
+                if webdings:
+                    from atboffice.utils.font_registry import can_draw_char
+
+                if webdings and not can_draw_char(char, sym_font):
+                    # No installed face has the pictograph: a bullet, not a missing-glyph box.
+                    char = "•"
             elif is_sym_face:
                 sym_font = font_family if not _is_symbol_font(font_family) else "Times New Roman"
             w = measure_char_width(char, font_sz, sym_font)
@@ -1744,6 +2005,25 @@ def decompose_paragraph_to_portions(
             )
             if is_floating:
                 # Floating anchor: zero width in inline text stream
+                portions.append(
+                    Portion(
+                        type=PortionType.GRAPHIC,
+                        text="",
+                        width=0.0,
+                        ascent=0.0,
+                        descent=0.0,
+                        font_size=font_sz,
+                        font_family=font_family,
+                        counts_for_height=False,
+                        char_offset=char_offset,
+                        length=1,
+                        data=item,
+                    )
+                )
+                char_offset += 1
+            elif getattr(item, "empty_container", False):
+                # An empty <w:pict> (#753): kept in the text so it saves, but it takes
+                # no room and draws nothing, as in Word.
                 portions.append(
                     Portion(
                         type=PortionType.GRAPHIC,
@@ -1887,6 +2167,13 @@ def decompose_paragraph_to_portions(
             for pt in portions[start:end]:
                 pt.revised = True
 
+    _mark_comment_ranges(portions, p, d)
+    _apply_east_asian_autospace(
+        portions,
+        latin=getattr(p_pr, "auto_space_de", None) is not False,
+        digits=getattr(p_pr, "auto_space_dn", None) is not False,
+    )
+
     # Empty paragraph or paragraph with no text: provide a Mark portion
     if not portions:
         mark_r_pr = getattr(p, "mark", None) or getattr(p, "r_pr", None)
@@ -1998,6 +2285,7 @@ def layout_paragraph(
     p_pr = _p_pr if _p_pr is not None else resolve_p_props_readonly(d, p, context=table_context)
     sect = section_props or SectionProperties()
     portions = decompose_paragraph_to_portions(p, d, table_context=table_context, _p_pr=p_pr)
+    math_only = _math_only_paragraph(portions)
     if start_char_offset > 0:
         # Rebuild from source metrics when a continuation enters a different-width
         # column. Already justified portions carry expanded spaces and cannot be reused.
@@ -2225,7 +2513,7 @@ def layout_paragraph(
                     has_only_pictures = False
 
         # Handle Justification (jc == 'both') and Horizontal Alignment (center / right)
-        line_jc = _display_math_jc(trimmed_portions) or p_jc
+        line_jc = _display_math_jc(trimmed_portions, math_only) or p_jc
         slack = avail_w - actual_content_width
         if slack < 0.0:
             slack = 0.0
@@ -2651,6 +2939,27 @@ def layout_paragraph(
                     + pt.letter_spacing
                 )
 
+            # Word breaks an over-long hyphenated word after its hyphen ("Turn-" /
+            # "Around"), not in the middle of a part (#762).
+            hyphen_at = max(
+                (
+                    i
+                    for i, c in enumerate(
+                        sub_chars[:-1] if len(sub_chars) == len(pt.text) else sub_chars
+                    )
+                    if c in "-\u2010" and i > 0
+                ),
+                default=-1,
+            )
+            if 0 < hyphen_at + 1 < len(pt.text) and hyphen_at + 1 < len(sub_chars):
+                sub_chars = sub_chars[: hyphen_at + 1]
+                sub_w = measure_text_width(
+                    "".join(sub_chars),
+                    pt.font_size,
+                    pt.font_family,
+                    bold=pt.bold,
+                    italic=pt.italic,
+                ) + pt.letter_spacing * len(sub_chars)
             head_text = "".join(sub_chars)
             tail_text = pt.text[len(sub_chars) :]
 
@@ -2677,6 +2986,7 @@ def layout_paragraph(
                 length=len(head_text),
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
+                border=pt.border,
             )
             tail_pt = Portion(
                 type=pt.type,
@@ -2704,6 +3014,7 @@ def layout_paragraph(
                 length=len(tail_text),
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
+                border=pt.border,
             )
             current_portions.append(head_pt)
             current_width += sub_w

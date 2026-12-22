@@ -423,7 +423,9 @@ def test_display_equation_keeps_its_own_left_alignment(qapp) -> None:
 
 
 def test_inline_equation_follows_the_paragraph_alignment(qapp) -> None:
-    _col, line = _math_line(f"<m:oMath {_M}><m:r><m:t>x=1</m:t></m:r></m:oMath>")
+    _col, line = _math_line(
+        f"<w:r><w:t>Let </w:t></w:r><m:oMath {_M}><m:r><m:t>x=1</m:t></m:r></m:oMath>"
+    )
     assert line.indent_left == 0.0
 
 
@@ -475,3 +477,184 @@ def test_inserted_run_portions_are_marked_revised(qapp) -> None:
     portions = col.regions[0].columns[0].fragments[0].lines[0].portions
     marks = {p.text: p.revised for p in portions if p.text}
     assert marks == {"Kept": False, "added": True}
+
+
+# -- #753 W-09: Webdings clip-art glyphs and empty VML picture containers ------------------
+
+SDSD = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "craft"
+    / "openxml-sdk__8ebf4a8ee5a2__sdsd.docx"
+)
+
+
+def test_webdings_symbols_map_to_their_unicode_pictographs() -> None:
+    from atboffice.modules.writer.layout.portions import map_symbol_char
+
+    assert map_symbol_char("\uf045", "Webdings") == "\U0001f3dc"  # desert
+    assert map_symbol_char("\uf04a", "Webdings") == "\U0001f3dd"  # desert island
+    assert map_symbol_char("\uf049", "Webdings") == "\U0001f3d6"  # beach with umbrella
+    assert map_symbol_char("\uf061", "Webdings") == "\u2714"
+    assert map_symbol_char("\uf020", "Webdings") == " "
+
+
+def test_empty_pict_takes_no_room_and_survives_save(qapp) -> None:
+    from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
+    from atboffice.modules.writer.models.document import Paragraph
+
+    body = "<w:p><w:r><w:t>a</w:t><w:pict></w:pict><w:pict/><w:t>b</w:t></w:r></w:p>"
+    doc = read_docx(io.BytesIO(_docx(body)))
+    para = next(b for b in doc.main.blocks if isinstance(b, Paragraph))
+    pics = [it for it in para.runs if isinstance(it, PictureItem)]
+    assert len(pics) == 2 and all(p.empty_container for p in pics)
+    graphics = [p for p in decompose_paragraph_to_portions(para, doc) if p.data in pics]
+    assert len(graphics) == 2
+    assert all(p.width == 0.0 and p.ascent == 0.0 and not p.counts_for_height for p in graphics)
+
+    out = write_docx(doc)
+    with zipfile.ZipFile(io.BytesIO(out)) as z:
+        assert z.read("word/document.xml").count(b"pict") >= 2
+
+
+def test_sdsd_lays_out_on_three_lines_without_placeholders(qapp) -> None:
+    """sdsd.docx: Word shows three lines of text and clip art, no picture boxes."""
+    from atboffice.modules.writer.layout.pagination import paginate_document
+
+    doc = read_docx(SDSD)
+    runs = [it for b in doc.main.blocks for it in getattr(b, "runs", [])]
+    pics = [it for it in runs if isinstance(it, PictureItem)]
+    assert len(pics) == 4 and all(p.empty_container for p in pics)
+    result = paginate_document(doc)
+    assert result.total_pages == 1
+    fragment = result.pages[0].regions[0].columns[0].fragments[0]
+    assert len(fragment.lines) == 3
+
+
+# -- #758 W-03: formatting-change balloons ---------------------------------------------
+
+OVERLAP = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "craft"
+    / "libreoffice__afa3522eeb39__accept-all-overlap.docx"
+)
+
+
+def test_formatting_changes_get_margin_balloons(qapp, monkeypatch) -> None:
+    canvas = WriterCanvasView(doc=read_docx(OVERLAP))
+    assert canvas._comment_gutter_px() > 0
+    page = canvas.pagination.pages[0]
+    entries = canvas._format_change_balloons(page)
+    assert entries and all(text.endswith(": 加粗") for _k, text, _a, _y in entries)
+    anchors: list[float] = []
+    real = canvas_paint_objects.stack_balloons
+
+    def spy(tops, heights, top, bottom, gap):
+        anchors.extend(tops)
+        return real(tops, heights, top, bottom, gap)
+
+    monkeypatch.setattr(canvas_paint_objects, "stack_balloons", spy)
+    img = QImage(int(page.width) + 400, int(page.height) + 1, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    painter = QPainter(img)
+    try:
+        canvas._paint_comments(painter, QRectF(0, 0, page.width, page.height), page)
+    finally:
+        painter.end()
+    assert len(anchors) == len(entries)
+
+
+# -- #760 W-08: equations alone in a paragraph, n-ary limits and operator spacing -----
+
+MATH_NARY = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "craft"
+    / "libreoffice__a28940fefb5f__math-nary.docx"
+)
+STRESS007 = (
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "craft"
+    / "poi__8bbbd34f1f14__stress007.docx"
+)
+
+
+def _text_ops(item) -> list:
+    from atboffice.modules.writer.layout.math_layout import RenderText
+
+    return [op for op in item.layout_box.render_ops if isinstance(op, RenderText)]
+
+
+def test_equations_alone_in_a_paragraph_are_centred_display_math(qapp) -> None:
+    """math-nary.docx: three m:oMath zones fill the paragraph, so Word centres them."""
+    canvas = WriterCanvasView(doc=read_docx(MATH_NARY))
+    col = canvas.pagination.pages[0].regions[0].columns[0]
+    line = col.fragments[0].lines[0]
+    width = sum(pt.width for pt in line.portions)
+    assert abs(line.indent_left - (col.width - width) / 2.0) < 1.0
+
+
+def test_integral_limits_sit_beside_the_operator_without_overlap(qapp) -> None:
+    """Word sets integral limits beside the sign (m:intLim) and ∏/∑ limits under/over it."""
+    from atboffice.modules.writer.layout.math_layout import layout_math_item
+    from atboffice.modules.writer.layout.portions import measure_text_width
+    from atboffice.modules.writer.models.omml import OfficeMathItem
+
+    doc = read_docx(MATH_NARY)
+    items = [it for it in doc.main.blocks[0].runs if isinstance(it, OfficeMathItem)]
+    assert [it.nodes[0].lim_loc for it in items] == ["subSup", "undOvr", "undOvr"]
+    item = items[0]
+    layout_math_item(item, 12.0, "Liberation Serif")
+    op, sub_sup = _text_ops(item)[0], _text_ops(item)[1:3]
+    op_right = op.x + measure_text_width(op.text, op.font_size, op.font_family)
+    assert all(t.x >= op_right for t in sub_sup)
+
+
+def test_math_operators_get_word_spacing_and_glyphs_do_not_overlap(qapp) -> None:
+    """stress007.docx: relations and binary signs get space; no two glyph runs overlap."""
+    from atboffice.modules.writer.layout.math_layout import layout_math_item
+    from atboffice.modules.writer.layout.portions import measure_text_width
+    from atboffice.modules.writer.models.omml import MathRun, OfficeMathItem
+
+    doc = read_docx(STRESS007)
+    item = next(
+        it
+        for b in doc.main.blocks
+        for it in getattr(b, "runs", [])
+        if isinstance(it, OfficeMathItem)
+    )
+    layout_math_item(item, 12.0, "Liberation Serif")
+    ops = sorted(_text_ops(item), key=lambda o: o.x)
+    on_baseline = [o for o in ops if o.font_size == 12.0]
+    for a, b in zip(on_baseline, on_baseline[1:], strict=False):
+        assert a.x + measure_text_width(a.text, a.font_size, a.font_family) <= b.x + 0.01
+    eq = next(o for o in ops if o.text == "=")
+    before = max(
+        o.x + measure_text_width(o.text, o.font_size, o.font_family) for o in ops if o.x < eq.x
+    )
+    assert eq.x - before >= 12.0 * 5 / 18 - 0.01
+    lead = OfficeMathItem(nodes=[MathRun(text="-x")])
+    layout_math_item(lead, 12.0, "Liberation Serif")
+    assert _text_ops(lead)[0].x == 0.0  # a leading minus is unary: no space
+
+
+def test_canvas_paints_math_at_the_layout_scale(qapp, monkeypatch) -> None:
+    """Glyph positions use the canvas's points-to-pixels scale, as the text around them."""
+    from atboffice.modules.writer.views import canvas_paint
+
+    calls = []
+    monkeypatch.setattr(canvas_paint, "paint_math", lambda *a, **k: calls.append(a))
+    canvas = WriterCanvasView(doc=read_docx(MATH_NARY))
+    canvas.resize(900, 700)
+    image = QImage(900, 700, QImage.Format.Format_ARGB32)
+    canvas.render(image)
+    assert calls
+    zoom, font_scale = calls[0][4], calls[0][5]
+    assert abs(zoom - canvas.pt_to_px(1.0)) < 1e-6
+    assert abs(zoom * font_scale - canvas._font_point_size(1.0)) < 1e-3

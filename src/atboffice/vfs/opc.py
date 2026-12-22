@@ -367,6 +367,10 @@ class SourcePackage:
                             corrupt_parts.add(norm_name)
                 if not parts_data and corrupt_parts:
                     raise ValueError("Not a valid ZIP/OPC package: all parts corrupt")
+        except UnicodeDecodeError as exc:
+            # A UTF-8 flagged entry name that is not UTF-8 (a fuzzed package, #756):
+            # zipfile raises while reading the central directory.
+            raise ValueError("Not a valid ZIP/OPC package: a part name is not valid UTF-8") from exc
         except zipfile.BadZipFile as exc:
             raise ValueError(f"Not a valid ZIP/OPC package: {exc}") from exc
         except Exception as exc:

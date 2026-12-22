@@ -19,6 +19,8 @@ import io
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from atboffice.deep.audit.core import audit_corpus_file, load_package_xml
 from atboffice.deep.audit.word import extract_word_features
 from atboffice.modules.writer.io.docx_reader import read_docx
@@ -198,3 +200,104 @@ def test_document_background_colour_roundtrip():
     res = audit_corpus_file(str(path))
     assert res.get("status") == "ok"
     assert not res.get("feature_losses")
+
+
+# --- #756: corrupt ZIP names and absurdly deep tables ---------------------------------
+
+OFZ4825 = (
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "word"
+    / "invalid"
+    / "libreoffice__33c6ce7e44df__ofz4825-1.docx"
+)
+
+
+def test_invalid_utf8_zip_name_is_a_corrupt_package_error() -> None:
+    from atboffice.modules.writer.io.adapters import read_document
+
+    with pytest.raises(ValueError, match="not valid UTF-8") as info:
+        read_document(OFZ4825)
+    assert not isinstance(info.value, UnicodeDecodeError)
+
+
+def _deep_table_doc(levels: int) -> bytes:
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = ""
+    for i in reversed(range(levels)):
+        body = (
+            "<w:tbl><w:tblPr><w:tblW w:w='5000' w:type='pct'/></w:tblPr>"
+            "<w:tblGrid><w:gridCol w:w='5000'/></w:tblGrid><w:tr><w:tc>"
+            f"<w:tcPr><w:tcW w:w='5000' w:type='dxa'/></w:tcPr>"
+            f"<w:p><w:r><w:t>Nested level {i}</w:t></w:r></w:p>{body}<w:p/></w:tc></w:tr></w:tbl>"
+        )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        )
+        z.writestr(
+            "_rels/.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+            '2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+        )
+        z.writestr(
+            "word/document.xml",
+            f'<w:document xmlns:w="{w}"><w:body>{body}<w:p/></w:body></w:document>',
+        )
+    return buf.getvalue()
+
+
+def _table_depth(block, depth: int = 0) -> int:
+    from atboffice.modules.writer.models.document import Table
+
+    if not isinstance(block, Table):
+        return depth
+    return max(
+        (_table_depth(b, depth + 1) for row in block.rows for c in row.cells for b in c.blocks),
+        default=depth + 1,
+    )
+
+
+def test_tables_nested_thousands_deep_open_with_all_their_text() -> None:
+    from atboffice.modules.writer.io.deep_tables import MAX_TABLE_DEPTH
+    from atboffice.modules.writer.models.document import Paragraph, Table
+
+    doc = read_docx(_deep_table_doc(3000))
+    outer = next(b for b in doc.main.blocks if isinstance(b, Table))
+    assert _table_depth(outer) == MAX_TABLE_DEPTH
+
+    texts: list[str] = []
+
+    def walk(blocks) -> None:
+        for b in blocks:
+            if isinstance(b, Paragraph):
+                t = "".join(getattr(r, "text", "") for r in b.runs)
+                if t:
+                    texts.append(t)
+            elif isinstance(b, Table):
+                for row in b.rows:
+                    for cell in row.cells:
+                        walk(cell.blocks)
+
+    walk(doc.main.blocks)
+    assert len(texts) == 3000
+    assert texts[0] == "Nested level 0" and texts[-1] == "Nested level 2999"
+    # It saves and opens again.
+    assert read_docx(write_docx(doc)) is not None
+
+
+def test_shallow_tables_are_not_rewritten() -> None:
+    from atboffice.modules.writer.io.deep_tables import flatten_deep_tables
+
+    xml = _deep_table_doc(5)
+    with zipfile.ZipFile(io.BytesIO(xml)) as z:
+        part = z.read("word/document.xml")
+    assert flatten_deep_tables(part) == part
