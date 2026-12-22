@@ -42,6 +42,7 @@ from atboffice.modules.spreadsheet.calc.fn_info import (
     FunctionInfo,
     get_function_info,
 )
+from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
 
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
@@ -759,6 +760,10 @@ def launch_function_wizard(
 
     constructed_call = step2.build_call_string()
     full_formula = f"={constructed_call}"
+    # A call left without its required argument (``=SUM()``) is not committed: Excel
+    # refuses it and a saved one stops the workbook opening (issue #778). The formula
+    # goes into the cell editor instead, with the cursor inside the parentheses.
+    incomplete = formula_missing_argument(full_formula) is not None
 
     # Commit formula into editor_controller if available
     if editor_controller is not None:
@@ -774,9 +779,17 @@ def launch_function_wizard(
                 editor_controller._sync_text(before + constructed_call + after)
             else:
                 editor_controller.insert_text(constructed_call)
+        elif incomplete:
+            editor_controller.begin_edit(active_r, active_c, initial_text=full_formula)
+            editor = editor_controller.in_cell_editor
+            close = full_formula.rfind(")")
+            editor.setCursorPosition(close if close > 0 else len(full_formula))
+            editor.setFocus()
         else:
             editor_controller.begin_edit(active_r, active_c, initial_text=full_formula)
             editor_controller.commit()
+    elif incomplete:
+        return None
     elif sheet is not None:
         # Fallback to direct cell assignment
         cell = sheet.get_cell(active_r, active_c)

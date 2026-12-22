@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
+from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name, parse_range
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
@@ -1153,8 +1154,19 @@ def _serialize_sheet_data(
             s_idx = style_manager.get_style_index(cell, cell_xfs.get((r, c)))
             s_attr = f' s="{s_idx}"' if s_idx != 0 else ""
 
-            if cell.formula:
-                f_text = cell.formula.lstrip("=")
+            formula = cell.formula
+            if formula and (fn_name := formula_missing_argument(formula)) is not None:
+                # Excel refuses a workbook holding "=SUM()" (-2146827284, issue #778):
+                # the cell is saved with its value only.
+                logger.warning(
+                    "Cell %s!%s: %s() is missing its required argument; saved as a value",
+                    sheet.name,
+                    c_ref,
+                    fn_name,
+                )
+                formula = ""
+            if formula:
+                f_text = formula.lstrip("=")
                 array = array_formulas.get((r, c))
                 if array is not None and array[1].lstrip("=") == f_text:
                     # Array (CSE) formula from the file, still unedited.
@@ -1390,6 +1402,24 @@ def _cf_sqref(cf: Any) -> str:
     return " ".join(parts) or "A1"
 
 
+_CF_TWO_FORMULA_OPERATORS = frozenset({"between", "notBetween"})
+_CF_FORMULA_TYPES = frozenset({"cellIs", "expression"})
+
+
+def _cf_rule_missing_formula(rule: Any) -> str | None:
+    """Why a cellIs/expression rule cannot be written, or None when it is complete.
+
+    ``between`` and ``notBetween`` need both ``<formula>`` bounds; other cellIs and
+    expression rules need one.
+    """
+    if rule.type not in _CF_FORMULA_TYPES:
+        return None
+    count = sum(1 for f in rule.formula if str(f).strip())
+    if rule.type == "cellIs" and rule.operator in _CF_TWO_FORMULA_OPERATORS:
+        return None if count >= 2 else f"operator {rule.operator} needs 2 formulas, has {count}"
+    return None if count >= 1 else "no formula"
+
+
 def _serialize_conditional_formatting_blocks(
     sheet: SheetDataModel,
     style_manager: StyleManager,
@@ -1405,7 +1435,18 @@ def _serialize_conditional_formatting_blocks(
         x14_entries: list[tuple[Any, str]] = [(rule, _new_x14_id()) for rule in x14_rules]
         x14_icon_formats.append((sqref, x14_entries))
         x14_ids = {id(rule) for rule in x14_rules}
-        main_rules = [rule for rule in cf.rules if id(rule) not in x14_ids]
+        main_rules = []
+        for rule in cf.rules:
+            if id(rule) in x14_ids:
+                continue
+            if (missing := _cf_rule_missing_formula(rule)) is not None:
+                # A malformed rule (``between`` with one bound) makes Excel repair the
+                # file, so it is not written (issue #778).
+                logger.warning(
+                    "Conditional format %s on %s: %s; rule not saved", rule.type, sqref, missing
+                )
+                continue
+            main_rules.append(rule)
         if not main_rules:
             continue
         parts.append(f'<conditionalFormatting sqref="{_xml_escape(sqref)}">')
