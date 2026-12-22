@@ -3,8 +3,8 @@
 - **Original Applications**: Microsoft Office 2010 (`d:\backup\program\office2010\Office14\WINWORD.EXE`, `EXCEL.EXE`, `POWERPNT.EXE`)
 - **Clone Application**: ATBOffice (`Quire`, `Ledger`, `Lectern` — Python 3.12 + PySide6)
 - **Date**: 2026-12-16
-- **Companion Report**: [MSOFFICE2010_DIFF.md](MSOFFICE2010_DIFF.md) (OOXML document-rendering parity across 272 files)
-- **Machine-Readable Outputs**: [msoffice2010_ui_summary.json](msoffice2010_ui_summary.json) | [msoffice2010_ui_matrix.csv](msoffice2010_ui_matrix.csv)
+- **Companion Report**: [2026-12-15-msoffice2010-clone.md](2026-12-15-msoffice2010-clone.md) (OOXML document-rendering parity across 272 files)
+- **Machine-Readable Outputs**: [2026-12-16-msoffice2010-ui-actions-clone-summary.json](2026-12-16-msoffice2010-ui-actions-clone-summary.json) | [2026-12-16-msoffice2010-ui-actions-matrix.csv](2026-12-16-msoffice2010-ui-actions-matrix.csv)
 
 ---
 
@@ -255,7 +255,7 @@ $env:PYTHONPATH = "d:\work\aitobox\ATBOffice\src;d:\work\aitobox\ATBOffice\scrip
   - Expose all `CLASSIC_ONLY` Quire commands directly on their matching Ribbon tabs: Home (`wsFontLarger`, `wsFontSmaller`, `changeCase`, `clearFormats`, `wsSubscript`, shading color picker), Insert (`bookmark`, `crossReference`, `dropCap`), Page Layout (`document_theme`/`theme_selector`, `hyphenation`, `watermark`), Mailings (`envelopes`), and Table Layout (`insertCells`).
 - **Acceptance Criteria**:
   - [ ] 1. `build_quire_ribbon_spec(win).tabs` includes `tab_id == "references"` between `layout` and `mailings`.
-  - [ ] 2. All 22 `CLASSIC_ONLY` Quire actions listed in `msoffice2010_ui_matrix.csv` resolve inside `RibbonSpec` with live handlers and icons.
+  - [ ] 2. All 22 `CLASSIC_ONLY` Quire actions listed in `2026-12-16-msoffice2010-ui-actions-matrix.csv` resolve inside `RibbonSpec` with live handlers and icons.
   - [ ] 3. `QT_QPA_PLATFORM=offscreen pytest tests/ui/test_quire_ribbon.py -v` passes.
 
 ### [TASK-04] feat(quire/commands): Add Home Font/Paragraph/View essentials (`Strikethrough`, `Superscript`, `Blank Page`, `Gridlines`, `Zoom` presets)
@@ -309,7 +309,7 @@ $env:PYTHONPATH = "d:\work\aitobox\ATBOffice\src;d:\work\aitobox\ATBOffice\scrip
   - `src/atboffice/modules/spreadsheet/views/grid_viewport.py`
   - `tests/modules/spreadsheet/test_ledger_views_and_shortcuts.py`
 - **Scope & Specification**:
-  - Add `view_gridlines`, `view_formula_bar`, `view_headers`, `zoom100`, `zoomSelection`, and `view_page_layout` (`页面布局` view matching `MSOFFICE2010_DIFF.md` X-07) to `LedgerWindow` and `ledger_ribbon.py`.
+  - Add `view_gridlines`, `view_formula_bar`, `view_headers`, `zoom100`, `zoomSelection`, and `view_page_layout` (`页面布局` view matching `2026-12-15-msoffice2010-clone.md` X-07) to `LedgerWindow` and `ledger_ribbon.py`.
   - Bind `Ctrl+Shift+L` to `data_filter` (`AutoFilter` toggle) and `Shift+F11` to `insertWorksheet` in `LedgerWindow` / `GridNavigationMixin`.
 - **Acceptance Criteria**:
   - [ ] 1. Toggling `view_gridlines`, `view_formula_bar`, and `view_headers` hides/shows gridlines, `formula_bar`, and row/column headers in `SpreadsheetView`.
@@ -383,14 +383,14 @@ $env:PYTHONPATH = "d:\work\aitobox\ATBOffice\src;d:\work\aitobox\ATBOffice\scrip
   - `scripts/office_diff/extract_atboffice_ui.py`
   - `scripts/office_diff/diff_msoffice_ui.py`
   - `tests/test_msoffice_ui_diff.py`
-  - `docs/clone/MSOFFICE2010_UI_ACTIONS_DIFF.md`
+  - `docs/clone/2026-12-16-msoffice2010-ui-actions-clone.md`
 - **Scope & Specification**:
   - Re-run `extract_atboffice_ui.py`, `run_action_suites.py`, and `diff_msoffice_ui.py` after `[TASK-01]`–`[TASK-09]` land.
   - Confirm `CLASSIC_ONLY` count drops to `0` for `must` items, Status Bar zoom/view items achieve `MATCH`, and overall parity score crosses the `>= 80%` threshold with `0` P0 `must` blockers on core UI actions.
 - **Acceptance Criteria**:
   - [ ] 1. `diff_msoffice_ui.py` reports `0` `CLASSIC_ONLY` `must` items and `0` `STUB_OR_BROKEN` items.
   - [ ] 2. `QT_QPA_PLATFORM=offscreen pytest tests/test_msoffice_ui_diff.py -v` and `ruff check .` pass with exit code `0`.
-  - [ ] 3. `docs/clone/MSOFFICE2010_UI_ACTIONS_DIFF.md` scorecard updated to `SHIPPABLE`.
+  - [ ] 3. `docs/clone/2026-12-16-msoffice2010-ui-actions-clone.md` scorecard updated to `SHIPPABLE`.
 
 ## 7. Post-Remediation Verification (Epic #659)
 

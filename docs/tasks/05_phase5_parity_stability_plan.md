@@ -3,7 +3,7 @@
 
 ## Overview
 
-基于 `.vibeoffice/` 当前检出版本、第四期规划及实际 Python 源码，对 Quire、Ledger、Lectern 的常用工作流重新建立可验证的行为基线，先解决崩溃和数据安全，再逐项还原工具栏及鼠标交互。配套差异与可拆分任务卡见 [`../clone/CLONE_DIFF.md`](../clone/CLONE_DIFF.md)。本文件是项目级实施计划，不代表已经修复或完成运行时全量审计。
+基于 `.vibeoffice/` 当前检出版本、第四期规划及实际 Python 源码，对 Quire、Ledger、Lectern 的常用工作流重新建立可验证的行为基线，先解决崩溃和数据安全，再逐项还原工具栏及鼠标交互。配套差异与可拆分任务卡见 [`../clone/2026-11-03-phase7-clone.md`](../clone/2026-11-03-phase7-clone.md)。本文件是项目级实施计划，不代表已经修复或完成运行时全量审计。
 
 ## Status
 
@@ -87,7 +87,7 @@
 - 对照：`.vibeoffice/public/common/ui.js`、`public/{ledger,quire,lectern}/js/app.js`、各模块 `commands.js`、`public/ledger/js/grid.js` 与 `.vibeoffice/docs/{ledger,quire,lectern,suite,testing}.md`。
 - 公共：`src/atboffice/core/action_registry.py`、`src/atboffice/ui/components/{toolbar,toolbar_buttons}.py`、`src/atboffice/ui/shell/{base_window,main_window}.py`。
 - 模块：`src/atboffice/ui/shell/{ledger,quire,lectern}_{toolbars,window}.py`、`src/atboffice/modules/spreadsheet/views/{grid_viewport,object_layer,sheet_tab_bar}.py` 与实际命令、模型及撤销实现（按取证结果确定）。
-- 验证：`tests/gui/test_grid_viewport.py`、`tests/ui/test_*toolbar*.py`、`tests/gui/test_window_toolbar_docking.py`，以及按问题新增的子进程/真实事件回归；`docs/clone/features.csv`、`docs/clone/CLONE_DIFF.md` 和本计划。
+- 验证：`tests/gui/test_grid_viewport.py`、`tests/ui/test_*toolbar*.py`、`tests/gui/test_window_toolbar_docking.py`，以及按问题新增的子进程/真实事件回归；`docs/clone/features.csv`、`docs/clone/2026-11-03-phase7-clone.md` 和本计划。
 
 ## 验收与执行规则
 

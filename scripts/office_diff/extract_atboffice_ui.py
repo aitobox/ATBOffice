@@ -53,14 +53,35 @@ _FALLBACK_KEYWORDS = (
 _KEY_PATTERN = re.compile(r"(?:Qt\.Key|K)\.Key_[A-Za-z0-9_]+|QKeySequence\([\"']([^\"']+)[\"']\)")
 
 
-def _resolve_handler(registry: Any, canonical_id: str | None) -> Callable[..., Any] | None:
+def _resolve_handler(
+    registry: Any,
+    canonical_id: str | None,
+    command_registry: Any | None = None,
+) -> Callable[..., Any] | None:
     if not canonical_id or registry is None:
         return None
     h = registry._handlers.get(canonical_id)
     if h is not None:
         return h
     spec = registry._specs.get(canonical_id)
-    return getattr(spec, "handler", None) if spec is not None else None
+    if spec is None:
+        return None
+    handler = getattr(spec, "handler", None)
+    if handler is not None:
+        return handler
+    cmd_name = getattr(spec, "command", None)
+    if cmd_name:
+        try:
+            if command_registry is None:
+                from atboffice.control.commands import get_command_registry
+
+                command_registry = get_command_registry()
+            cmd_spec = command_registry.get(cmd_name)
+            if cmd_spec is not None:
+                return getattr(cmd_spec, "run", None)
+        except Exception:
+            return None
+    return None
 
 
 def _clean_text(text: str | None) -> str:
@@ -721,6 +742,12 @@ def main() -> int:
         type=Path,
         default=REPO_ROOT / "screenshots" / "msoffice2010_ui" / "atboffice",
     )
+    parser.add_argument(
+        "--apps",
+        nargs="+",
+        choices=("quire", "ledger", "lectern"),
+        default=["quire", "ledger", "lectern"],
+    )
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     args.screenshots_dir.mkdir(parents=True, exist_ok=True)
@@ -731,7 +758,10 @@ def main() -> int:
         ("ledger", LedgerWindow, build_ledger_ribbon_spec),
         ("lectern", LecternWindow, build_lectern_ribbon_spec),
     ]
+    selected = set(args.apps)
     for app_key, cls, spec_fn in targets:
+        if app_key not in selected:
+            continue
         out_path = extract_app(app_key, cls, spec_fn, args.out_dir, args.screenshots_dir)
         print(f"Wrote {out_path}")
     return 0

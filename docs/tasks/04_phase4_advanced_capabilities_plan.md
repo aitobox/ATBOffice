@@ -194,7 +194,7 @@ flowchart TD
   2. `TASK-442`: 实现内置矢量剪贴画（ClipArt）选择对话框；
   3. `TASK-443`: 实现桌面卡通小狗助手 Scout 浮动小部件；
   4. `TASK-444`: 实现后台版本更新检查器（`updater.py`）；
-  5. `TASK-445`: 运行 `parity.py` 与 `source_diff.py`，更新 `features.csv` 与 `CLONE_DIFF.md`，执行 1100+ 项测试用例，确保 0 失败、0 孤儿控件、0 空桩，达成全功能终态。
+  5. `TASK-445`: 运行 `parity.py` 与 `source_diff.py`，更新 `features.csv` 与 `2026-11-03-phase7-clone.md`，执行 1100+ 项测试用例，确保 0 失败、0 孤儿控件、0 空桩，达成全功能终态。
 
 ---
 
@@ -243,4 +243,4 @@ flowchart TD
 - `src/atboffice/modules/writer/views/review_pane.py` (接线审阅工具栏与标记筛选)
 - `src/atboffice/modules/presentation/views/animation_pane.py` (接线添加效果菜单)
 - `docs/clone/features.csv` (同步更新第四期功能达成状态)
-- `docs/clone/CLONE_DIFF.md` (同步更新对齐审计报告与分值)
+- `docs/clone/2026-11-03-phase7-clone.md` (同步更新对齐审计报告与分值)

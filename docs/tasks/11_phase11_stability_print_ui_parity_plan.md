@@ -1,7 +1,7 @@
 # Task: ATBOffice 第十一期稳定性加固、打印预览重构与全端对齐实施计划 (Phase 11 Implementation Plan)
 
 > **GitHub Tracking**: [Epic #436](https://github.com/aitobox/ATBOffice/issues/436) (`epic:phase11`, Subtasks [#437](https://github.com/aitobox/ATBOffice/issues/437) – [#448](https://github.com/aitobox/ATBOffice/issues/448))  
-> **Spec & Evidence**: [综合对比与稳定性审计报告](../clone/ATBOFFICE_PARITY_AND_STABILITY_AUDIT_2026_11.md)、[双端视觉比对报告](../clone/OFFICE_DOCS_DIFF.md)、[原版架构文档](../../.vibeoffice/docs/suite.md)
+> **Spec & Evidence**: [综合对比与稳定性审计报告](../clone/2026-11-21-parity-stability-audit-clone.md)、[双端视觉比对报告](../clone/OFFICE_DOCS_DIFF.md)、[原版架构文档](../../.vibeoffice/docs/suite.md)
 
 ---
 
@@ -77,4 +77,4 @@ flowchart TD
 - 视觉 Diff：73/73 可比，前景加权平均 **93.79%**（门禁 ≥ 90%），**0 CRITICAL_MISMATCH**；3 份 LAYOUT_DRIFT 由字体回退与幻灯片尺寸缩放导致，作为后续打磨项。
 - 语料审计：154 份 0 崩溃 / 0 超时 / 0 失败 / 0 数据丢失。
 - 控件审计：0 ORPHAN_NO_SIGNAL、0 空桩、0 "正在联调中"兜底、0 重复触发。
-- 详见 [ATBOFFICE_PARITY_AND_STABILITY_AUDIT_2026_11.md](../clone/ATBOFFICE_PARITY_AND_STABILITY_AUDIT_2026_11.md) 第八节与 [OFFICE_DOCS_DIFF.md](../clone/OFFICE_DOCS_DIFF.md)。
+- 详见 [2026-11-21-parity-stability-audit-clone.md](../clone/2026-11-21-parity-stability-audit-clone.md) 第八节与 [OFFICE_DOCS_DIFF.md](../clone/OFFICE_DOCS_DIFF.md)。

@@ -5,7 +5,7 @@
 - **Status**：规划已完成，修复未实施；执行 `atb-clone-diff`，结论 **NOT SHIPPABLE**。
 - 项目级范围、里程碑、估算和门禁见 [第七期计划](../tasks/07_phase7_fidelity_stability_compatibility_plan.md)。
 - [第六期及更早报告快照](archive/CLONE_DIFF_PHASE6_2026-11-02.md) 保留原文；其中 SUPERIOR、零空桩、全量匹配属于历史声明，不是本次结论。
-- [本次可追踪审计摘要](PHASE7_AUDIT_SUMMARY.json) 保存环境、扫描候选、截图统计、语料损失候选及探针结果。
+- [本次可追踪审计摘要](2026-11-03-phase7-audit-summary.json) 保存环境、扫描候选、截图统计、语料损失候选及探针结果。
 
 ## 1. Executive Parity Scorecard
 
@@ -80,7 +80,7 @@
 
 ## 6. Prioritized Remediation Action Plan
 
-以下任务均未开始，TASK 编号保留为规划标识；现已登记至 [Epic #234](https://github.com/aitobox/ATBOffice/issues/234) 及子任务 #235–#247，2026-11-04 已回读核验，见 [任务映射](PHASE7_GITHUB_ISSUES.md)。新增测试文件在目标中以“新增”标识。所有任务共用步骤：先写能失败的回归并确认原因，再实现最小修复、运行指定测试、更新矩阵与证据后独立提交。各卡验收第 1 项就是该任务要先固化的失败场景；不得用断言控件存在替代结果断言。
+以下任务均未开始，TASK 编号保留为规划标识；现已登记至 [Epic #234](https://github.com/aitobox/ATBOffice/issues/234) 及子任务 #235–#247，2026-11-04 已回读核验，见 [任务映射](2026-11-04-phase7-github-issues.md)。新增测试文件在目标中以“新增”标识。所有任务共用步骤：先写能失败的回归并确认原因，再实现最小修复、运行指定测试、更新矩阵与证据后独立提交。各卡验收第 1 项就是该任务要先固化的失败场景；不得用断言控件存在替代结果断言。
 
 ### [TASK-701] test(evidence): 重建可信截图与功能验收基线
 
@@ -341,7 +341,7 @@
 - **Target Files**:
   - `tests/gui/test_phase7_acceptance.py（新增）`
   - `docs/clone/phase7_features.csv（新增）`
-  - `docs/clone/CLONE_DIFF.md`
+  - `docs/clone/2026-11-03-phase7-clone.md`
   - `docs/tasks/07_phase7_fidelity_stability_compatibility_plan.md`
 - **Scope & Specification**: 按主计划全部门禁整合。三编辑器从打开真实语料到编辑、菜单/工具栏、撤销重做、另存重开、取消/关闭重放；保留文件SHA、环境、原生截图、堆栈和命令日志。新证据只能对应本次SHA，不自动继承旧yes。
 - **Acceptance Criteria**:
@@ -370,4 +370,4 @@ PYTHONPATH=src conda run -n ATBOffice python scripts/run_corpus_audit.py --corpu
 
 本次调用现有语料 runner 的外层设60秒总超时，不能据此宣称 runner 已实现逐文件超时。诊断未写回任何样本。短程 GUI 探针加载 Strict DOCX、nested-runs、SimpleWithComments XLSX、master-slides PPTX 并抓图/关闭，4/4退出0；这只证明短程路径未崩溃，不是视觉正确。宏丢失是默认 reader/writer 直接往返实测；保护填充为直接释放处理器探针，两者都须补真实UI回归。
 
-原始日志在本地 `docs/clone/evidence/phase7/`；该目录受现有 `.gitignore` 排除，因此仓库可传播证据以本报告及 `PHASE7_AUDIT_SUMMARY.json` 为准，正式实施需通过CI artifact或明确纳管路径保存原始日志/截图。未运行全量测试、全量原生截图、全部文档参考渲染或长程原生压力，不宣称完成这些验证。
+原始日志在本地 `docs/clone/evidence/phase7/`；该目录受现有 `.gitignore` 排除，因此仓库可传播证据以本报告及 `2026-11-03-phase7-audit-summary.json` 为准，正式实施需通过CI artifact或明确纳管路径保存原始日志/截图。未运行全量测试、全量原生截图、全部文档参考渲染或长程原生压力，不宣称完成这些验证。

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12+、PySide6/Qt6、pytest、pytest-qt、conda 环境 `ATBOffice`；macOS 优先，Fusion 样式及原生菜单栏支持。
 
-**Spec:** [第九期比对分析报告](../clone/OFFICE_DOCS_DIFF.md)、[第七期归档报告](../clone/CLONE_DIFF.md)、[原版架构设计](../../.vibeoffice/docs/architecture.md)。
+**Spec:** [第九期比对分析报告](../clone/OFFICE_DOCS_DIFF.md)、[第七期归档报告](../clone/2026-11-03-phase7-clone.md)、[原版架构设计](../../.vibeoffice/docs/architecture.md)。
 
 **GitHub Tracking:** [Epic #333](https://github.com/aitobox/ATBOffice/issues/333) (Subtasks #334 – #345).
 

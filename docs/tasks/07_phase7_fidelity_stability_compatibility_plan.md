@@ -8,18 +8,18 @@
 
 **Tech Stack:** Python 3.12+、PySide6/Qt6、pytest、pytest-qt、conda `ATBOffice`；macOS 优先，Fusion 样式及原生菜单栏。
 
-**Spec:** [第七期差异审计及任务卡](../clone/CLONE_DIFF.md)、[原始移植设计](../superpowers/specs/2026-10-24-vibeoffice-pyside6-port-design.md)。
+**Spec:** [第七期差异审计及任务卡](../clone/2026-11-03-phase7-clone.md)、[原始移植设计](../superpowers/specs/2026-10-24-vibeoffice-pyside6-port-design.md)。
 
 ## Overview
 
-本期以修复和真实验收为目标。用户已澄清：“右键拖动”实际指 **右键菜单操作缺失、拖动填充功能缺失**；不新增未经要求的右键拖放菜单。本期规划与审计未修改产品源码；后续已按用户要求创建 GitHub Epic 与 13 个子任务，见 [任务索引](../clone/PHASE7_GITHUB_ISSUES.md)。
+本期以修复和真实验收为目标。用户已澄清：“右键拖动”实际指 **右键菜单操作缺失、拖动填充功能缺失**；不新增未经要求的右键拖放菜单。本期规划与审计未修改产品源码；后续已按用户要求创建 GitHub Epic 与 13 个子任务，见 [任务索引](../clone/2026-11-04-phase7-github-issues.md)。
 
 第六期已有大量实现，但完成标记与可验证行为存在差距。本期继承有效成果，重新验证有问题的路径，不重写整套 UI，也不把之前任务重新标记为尚未实现。
 
 ## Status
 
 - 规划日期：2026-11-03；GitHub 任务核验日期：2026-11-04；状态：**规划与任务登记完成，实施未开始**。
-- GitHub：[Epic #234](https://github.com/aitobox/ATBOffice/issues/234)，13 个子任务 #235–#247；[完整映射](../clone/PHASE7_GITHUB_ISSUES.md)。
+- GitHub：[Epic #234](https://github.com/aitobox/ATBOffice/issues/234)，13 个子任务 #235–#247；[完整映射](../clone/2026-11-04-phase7-github-issues.md)。
 - 目标基线：`f423efd2609eefcfb5cb32d5d32f4eaef472a5ee`。
 - 原版基线：`32ff53a5da0e75ebac11acdb0251cd3d8c7bf408`。
 - 本机验证：Python 3.12.0、PySide6 6.11.1，`QT_QPA_PLATFORM=offscreen`。
@@ -57,7 +57,7 @@
 | 填充释放处理器 | 保护模型 A1=7，直接提交 A1:A3 后得到 `[7,7,7]`；此为处理器级探针，并非真实鼠标复现 | 保护检查、事务、完整窗口事件回归 |
 | 稳定性 | 定向 57 测试通过；4 个文档短程加载子进程退出 0；未复现用户崩溃 | 原生长程重放、异常栈与对象生命周期审计 |
 
-原始输出的紧凑版本见 [PHASE7_AUDIT_SUMMARY.json](../clone/PHASE7_AUDIT_SUMMARY.json)。计数型 loss audit 只提示候选损失，必须结合包结构、语义和可视结果确认。
+原始输出的紧凑版本见 [2026-11-03-phase7-audit-summary.json](../clone/2026-11-03-phase7-audit-summary.json)。计数型 loss audit 只提示候选损失，必须结合包结构、语义和可视结果确认。
 
 ## Requirements
 
@@ -102,7 +102,7 @@
 
 ## Implementation Plan
 
-所有 TASK 的完整源码位置、边界、测试命令与验收条件见 [任务卡](../clone/CLONE_DIFF.md#6-prioritized-remediation-action-plan)。每项实施按“增加失败回归 → 确认失败原因 → 最小修复 → 定向回归 → 更新证据 → 独立提交”执行。
+所有 TASK 的完整源码位置、边界、测试命令与验收条件见 [任务卡](../clone/2026-11-03-phase7-clone.md#6-prioritized-remediation-action-plan)。每项实施按“增加失败回归 → 确认失败原因 → 最小修复 → 定向回归 → 更新证据 → 独立提交”执行。
 
 | 里程碑 | 顺序与交付 | 估计 | 退出条件 |
 |---|---|---|---|
