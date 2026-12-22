@@ -485,7 +485,7 @@ SDSD = (
     Path(__file__).resolve().parent
     / "docs"
     / "word"
-    / "docx"
+    / "craft"
     / "openxml-sdk__8ebf4a8ee5a2__sdsd.docx"
 )
 
@@ -538,7 +538,7 @@ OVERLAP = (
     Path(__file__).resolve().parent
     / "docs"
     / "word"
-    / "docx"
+    / "craft"
     / "libreoffice__afa3522eeb39__accept-all-overlap.docx"
 )
 
@@ -573,11 +573,15 @@ MATH_NARY = (
     Path(__file__).resolve().parent
     / "docs"
     / "word"
-    / "docx"
+    / "craft"
     / "libreoffice__a28940fefb5f__math-nary.docx"
 )
 STRESS007 = (
-    Path(__file__).resolve().parent / "docs" / "word" / "docx" / "poi__8bbbd34f1f14__stress007.docx"
+    Path(__file__).resolve().parent
+    / "docs"
+    / "word"
+    / "craft"
+    / "poi__8bbbd34f1f14__stress007.docx"
 )
 
 

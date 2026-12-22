@@ -257,7 +257,7 @@ def test_no_deltext_outside_del_after_overlap_roundtrip():
 
 # --- #758: tracked-change display ------------------------------------------------------
 
-DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "docx"
+DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "craft"
 
 
 def _portions_of(doc, para):

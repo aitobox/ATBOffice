@@ -141,7 +141,7 @@ def test_combos_work_after_language_switch(qtbot) -> None:
 
 # --- #764: status bar word count and language, legacy check boxes --------------------
 
-_WORD_DOCS = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "word" / "docx"
+_WORD_DOCS = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "word" / "craft"
 
 
 def test_status_bar_counts_words_and_shows_the_text_language_like_word(qtbot) -> None:

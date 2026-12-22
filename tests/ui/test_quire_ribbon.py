@@ -249,7 +249,7 @@ TDF123389 = (
     __import__("pathlib").Path(__file__).resolve().parents[1]
     / "docs"
     / "word"
-    / "docx"
+    / "craft"
     / "libreoffice__00028a1beb24__tdf123389.docx"
 )
 

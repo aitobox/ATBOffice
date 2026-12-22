@@ -185,7 +185,7 @@ def test_drawing_plain_text_edge_cases():
 
 # --- #761: comment-range shading and text box clipping (Comment035.docx) -------------
 
-COMMENT035 = DOCX_DIR / "openxml-sdk__15ef959ac3e1__Comment035.docx"
+COMMENT035 = Path("tests/docs/word/craft") / "openxml-sdk__15ef959ac3e1__Comment035.docx"
 
 
 def test_comment_ranges_tag_the_portions_they_cover(qapp):

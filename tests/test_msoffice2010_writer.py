@@ -304,10 +304,11 @@ def test_strict_chart_area_border_and_title_style() -> None:
 # --- #763 W-17/W-18/W-10/W-14 --------------------------------------------------------
 
 HEADER_PIC = DOCX_DIR / "poi__headerPic.docx"
-AQUA = DOCX_DIR / "openxml-sdk__9bf2e1cea171__background_-_aqua_diagonal.docx"
-PAGE_BORDER = DOCX_DIR / "openxml-sdk__6d621badc2bb__PageBorder-3D.docx"
-FLOAT_TABLE = DOCX_DIR / "libreoffice__a9eb33642b27__fdo76583.docx"
-DELETED_FIELD = DOCX_DIR / "libreoffice__4bbae81274bb__tdf70234.docx"
+CRAFT_DIR = Path(__file__).parent / "docs" / "word" / "craft"
+AQUA = CRAFT_DIR / "openxml-sdk__9bf2e1cea171__background_-_aqua_diagonal.docx"
+PAGE_BORDER = CRAFT_DIR / "openxml-sdk__6d621badc2bb__PageBorder-3D.docx"
+FLOAT_TABLE = CRAFT_DIR / "libreoffice__a9eb33642b27__fdo76583.docx"
+DELETED_FIELD = CRAFT_DIR / "libreoffice__4bbae81274bb__tdf70234.docx"
 
 
 def test_headers_are_dimmed_in_print_layout_while_editing_the_body(qapp, monkeypatch) -> None:

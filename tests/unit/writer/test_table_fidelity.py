@@ -368,7 +368,7 @@ def test_cell_rich_text_painting_colors_highlight_dark_bg_and_borders(qapp) -> N
 
 # --- #762 W-16: borderless tables, hyphen breaks, relative-size shapes -----------------
 
-_DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "docx"
+_DOCX_DIR = Path(__file__).resolve().parents[2] / "docs" / "word" / "craft"
 
 
 def _page_ink(tmp_path: Path, body_xml: str, name: str) -> QImage:

@@ -226,7 +226,7 @@ def test_explicit_underline_none_clears_the_style_underline() -> None:
     from atboffice.modules.writer.io.docx_writer import write_docx
     from atboffice.modules.writer.layout.portions import decompose_paragraph_to_portions
 
-    path = "tests/docs/word/docx/poi__b42153a1b2d1__bookmarks.docx"
+    path = "tests/docs/word/craft/poi__b42153a1b2d1__bookmarks.docx"
     for doc in (read_docx(path), read_docx(write_docx(read_docx(path)))):
         title, body = doc.main.blocks[0], doc.main.blocks[3]
         assert {pt.underline for pt in decompose_paragraph_to_portions(title, doc)} == {"single"}
