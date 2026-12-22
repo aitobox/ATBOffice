@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import io
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from atboffice.modules.spreadsheet.io.xlsx_reader import _parse_rels, read_xlsx
+from atboffice.modules.spreadsheet.io.xlsx_strict import to_strict
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 
@@ -251,3 +253,91 @@ def test_new_formatting_on_dirty_save_gets_a_fresh_style() -> None:
     assert got.italic is True and got.font_size == 14
     # Existing styles are untouched
     assert again[0].get_cell(0, 1).bold is True
+
+
+# --- Strict packages keep VML relationships Transitional (issue #777) -------------------
+
+VML_REL = REL + "/vmlDrawing"
+STRICT_VML_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships/vmlDrawing"
+STRICT_REL = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+VML = (
+    '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+    ' xmlns:x="urn:schemas-microsoft-com:office:excel">'
+    '<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
+    '<v:shapetype id="_x0000_t201" coordsize="21600,21600" o:spt="201"'
+    ' path="m,l,21600r21600,l21600,xe"/>'
+    '<v:shape id="CommandButton1" o:spid="_x0000_s1025" type="#_x0000_t201"'
+    " style='position:absolute;width:72pt;height:24pt'>"
+    '<x:ClientData ObjectType="Pict"><x:SizeWithCells/><x:CF>Pict</x:CF></x:ClientData>'
+    "</v:shape></xml>"
+)
+
+
+def _strict_activex_xlsx() -> bytes:
+    """A Strict package whose sheet has an ActiveX VML drawing at ``rId3``.
+
+    As Excel writes it, the drawing's relationship type stays Transitional while every
+    other part and relationship uses the Strict names.
+    """
+    parts = _parts(build_xlsx())
+    sheet = parts["xl/worksheets/data.xml"].decode()
+    sheet = sheet.replace("<worksheet ", f'<worksheet xmlns:r="{NS_R}" ', 1).replace(
+        "</worksheet>", '<legacyDrawing r:id="rId3"/></worksheet>'
+    )
+    parts["xl/worksheets/data.xml"] = sheet.encode()
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b'<Default Extension="xml"',
+        b'<Default Extension="vml" '
+        b'ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
+        b'<Default Extension="xml"',
+    )
+    parts["xl/drawings/vmlDrawing1.vml"] = VML.encode()
+    strict = {
+        name: (to_strict(data) if name.endswith((".xml", ".rels")) else data)
+        for name, data in parts.items()
+    }
+    strict["xl/worksheets/_rels/data.xml.rels"] = (
+        f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="{NS_PKG}">'
+        f'<Relationship Id="rId3" Type="{VML_REL}" Target="../drawings/vmlDrawing1.vml"/>'
+        "</Relationships>"
+    ).encode()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in strict.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_to_strict_keeps_vml_drawing_relationship_transitional() -> None:
+    rels = (
+        f'<Relationship Id="rId3" Type="{VML_REL}"/><Relationship Id="rId2" Type="{REL}/drawing"/>'
+    )
+    out = to_strict(rels.encode()).decode()
+    assert f'Type="{VML_REL}"' in out
+    assert STRICT_VML_REL not in out
+    assert f'Type="{STRICT_REL}/drawing"' in out
+
+
+@pytest.mark.parametrize("add_comment", [False, True])
+def test_strict_save_keeps_rid3_vml_drawing_transitional(add_comment: bool) -> None:
+    data = _strict_activex_xlsx()
+    wb = read_xlsx(data)
+    sheet = wb.sheets[0]
+    sheet.set_cell_value(4, 4, "edited")
+    if add_comment:
+        # A new note appends its own VML relationship next to the comments one.
+        sheet.set_comment(0, 25, "Ledger note", author="ATB")
+    wb.dirty = True
+    sheet.dirty = True
+    parts = _parts(write_xlsx(wb, source_opc=data))
+    rels_xml = parts["xl/worksheets/_rels/data.xml.rels"]
+    rels = {r.get("Id"): r.get("Type") for r in ET.fromstring(rels_xml)}
+    assert rels["rId3"] == VML_REL
+    assert STRICT_VML_REL not in rels.values()
+    assert all(t == VML_REL for t in rels.values() if t.endswith("/vmlDrawing"))
+    # Everything else in the package stays Strict.
+    assert "schemas.openxmlformats.org/spreadsheetml/2006/main" not in (
+        parts["xl/worksheets/data.xml"].decode()
+    )
+    if add_comment:
+        assert STRICT_REL + "/comments" in rels.values()

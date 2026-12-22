@@ -189,12 +189,15 @@ def test_strict_package_stays_strict_after_comment_edit() -> None:
     assert parts["xl/workbook.xml"] == src.read("xl/workbook.xml")
     for name, raw in parts.items():
         if name.endswith((".xml", ".rels")) and name != "[Content_Types].xml":
-            text = raw.decode("utf-8")
+            # VML drawings have no Strict relationship type; Excel keeps it Transitional.
+            text = raw.decode("utf-8").replace(f"{NS_R}/vmlDrawing", "")
             assert "schemas.openxmlformats.org/spreadsheetml/2006/main" not in text, name
             assert "schemas.openxmlformats.org/officeDocument/2006/relationships" not in text, name
             etree.fromstring(raw)  # well formed, no duplicate attributes
     rels = parts["xl/worksheets/_rels/sheet1.xml.rels"].decode()
     assert f'Type="{STRICT_R}/comments"' in rels
+    assert f"{STRICT_R}/vmlDrawing" not in rels
+    assert f'Type="{NS_R}/vmlDrawing"' in rels
     assert parts["xl/comments1.xml"].decode().count(STRICT_NS) == 1
     assert read_xlsx(_zip(parts)).sheets[0].comments[(0, 25)].text == "Ledger note"
 
