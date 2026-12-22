@@ -73,6 +73,8 @@ agents
 .github-agent.yml
 .github-agent-state.yml
 skills-lock.json
+uv.lock
+
 
 # Local copyright filing material
 软件著作权申请资料/
