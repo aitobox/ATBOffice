@@ -50,6 +50,17 @@ def placeholder_nv_to_xml(shape: Shape) -> str:
     return f"<p:nvPr><p:ph{attr_str}/></p:nvPr>"
 
 
+def _line_is_inherited(shape: Shape) -> bool:
+    """True when a placeholder's outline is still the one its layout or master gives it."""
+    inherited = getattr(shape, "_inherited_line", None)
+    return (
+        shape.placeholder is not None
+        and inherited is not None
+        and shape.line is not None
+        and shape.line.to_dict() == inherited
+    )
+
+
 def shape_properties_to_xml(
     shape: Shape,
     design: DesignTemplate | None = None,
@@ -69,7 +80,7 @@ def shape_properties_to_xml(
     ):
         embed_rid = media_resolver(shape.fill.image_path)
     fill_xml = fill_to_xml(shape.fill, design=design, embed_rid=embed_rid)
-    line_xml = line_to_xml(shape.line, design=design)
+    line_xml = "" if _line_is_inherited(shape) else line_to_xml(shape.line, design=design)
     shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
 
     return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}</{tag}>"

@@ -584,6 +584,9 @@ class PptxShapeParserMixin:
         )
         if scene3d is not None:
             setattr(sh, "scene3d", scene3d)
+        if placeholder is not None and style_line is None:
+            # Lets the writer leave out an outline the slide never set itself.
+            setattr(sh, "_inherited_line", ln_base.to_dict())
         return sh
 
     def _parse_pic_element(

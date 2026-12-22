@@ -338,7 +338,7 @@ def line_to_xml(
     tag: str = "a:ln",
 ) -> str:
     """Generate DrawingML line XML (<a:ln>)."""
-    if not line or line.width <= 0:
+    if not line or line.type == "none" or line.width <= 0:
         return f"<{tag}><a:noFill/></{tag}>"
 
     w_emu = pt_to_emu(line.width, default=9525)
