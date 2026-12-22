@@ -559,6 +559,16 @@ class WindowManager(QObject):
             The window showing the document (an existing one if the file is already
             open), or ``None`` if the file failed to open.
         """
+        if Path(path).suffix.lower() == ".atbw":
+            # A Ledger workspace (View > Save Workspace): reopen its workbooks.
+            from atboffice.ui.shell.ledger_window_ops import open_workspace
+
+            try:
+                windows = open_workspace(path)
+            except ValueError:
+                logger.warning("Not an ATBOffice workspace: %s", path, exc_info=True)
+                return None
+            return windows[0] if windows else None
         app_type = self.detect_app_type(path)
         if app_type == "ledger":
             return self.open_ledger(path)

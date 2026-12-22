@@ -265,6 +265,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
         "printPreview",
         "print",
         "export_pdf",
+        "saveAndSend",
         "-",
         "security_options",
         "properties",
@@ -519,6 +520,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="pageSetup", size="large", label="页面设置"),
                         "setPrintArea",
                         RibbonItemSpec(cmd="insert_page_break", size="large", label="分页符"),
+                        RibbonItemSpec(cmd="sheetBackground", size="large", label="背景..."),
                         "printTitles",
                     ),
                 ),
@@ -698,12 +700,19 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="view_normal", size="large", label="普通"),
                         RibbonItemSpec(cmd="view_page_layout", size="large", label="页面布局"),
                         RibbonItemSpec(cmd="view_page_break", size="large", label="分页预览"),
+                        RibbonItemSpec(cmd="customViews", size="large", label="自定义视图..."),
                         "view_fullscreen",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="显示",
-                    items=("view_gridlines", "view_formula_bar", "view_headers", "taskPane"),
+                    items=(
+                        "viewRuler",
+                        "view_gridlines",
+                        "view_formula_bar",
+                        "view_headers",
+                        "taskPane",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="显示比例",
@@ -717,6 +726,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="窗口",
                     items=(
+                        RibbonItemSpec(cmd="newWindow", size="large", label="新建窗口"),
                         "windowSplit",
                         "freezePanes",
                         "freezeTopRow",
@@ -730,6 +740,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "viewSideBySide",
                         "synchronousScrolling",
                         "resetWindowPosition",
+                        RibbonItemSpec(cmd="saveWorkspace", size="large", label="保存工作区..."),
                         RibbonItemSpec(
                             cmd="switchWindows",
                             drop=True,
@@ -769,6 +780,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="数据",
                             items=(
                                 RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
+                                "chart_by_row",
+                                "chart_by_col",
                                 "chart_legend",
                             ),
                         ),
@@ -812,7 +825,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack"),
+                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
                         ),
                     ),
                 ),
@@ -837,7 +850,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack"),
+                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
                         ),
                     ),
                 ),
@@ -866,7 +879,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack", "draw_ungroup"),
+                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
                         ),
                     ),
                 ),
@@ -887,6 +900,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(
                                     cmd="convertToRange", size="large", label="转换为区域"
                                 ),
+                                RibbonItemSpec(cmd="data_pivottable", label="通过数据透视表汇总"),
                                 "removeDuplicates",
                                 "sortDlg",
                                 "autoFilter",

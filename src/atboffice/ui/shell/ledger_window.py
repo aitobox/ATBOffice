@@ -790,7 +790,36 @@ class LedgerWindow(
             doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
+        from atboffice.ui.shell.ledger_window_ops import window_number
+
+        number = window_number(self) if hasattr(self, "spreadsheet_view") else None
+        if number is not None:
+            doc_name = f"{doc_name}:{number}"  # View > New Window, as Excel titles it
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
+
+    def maybe_save_prompt(self) -> bool:
+        """Ask to save, unless another window still shows this workbook (New Window)."""
+        from atboffice.ui.shell.ledger_window_ops import other_windows
+
+        if hasattr(self, "spreadsheet_view") and other_windows(self):
+            return True
+        return super().maybe_save_prompt()
+
+    def set_modified(self, modified: bool) -> None:
+        """Mark the workbook changed or saved, in every window that shows it."""
+        super().set_modified(modified)
+        if getattr(self, "_syncing_modified", False) or not hasattr(self, "spreadsheet_view"):
+            return
+        from atboffice.ui.shell.ledger_window_ops import other_windows
+
+        for other in other_windows(self):
+            if other.is_modified == modified:
+                continue
+            other._syncing_modified = True
+            try:
+                other.set_modified(modified)
+            finally:
+                other._syncing_modified = False
 
     def get_file_filter(self) -> str:
         """Return file filter pattern for Ledger save/open dialogs."""
@@ -802,8 +831,22 @@ class LedgerWindow(
             "TSV 制表符分隔文本 (*.tsv);;"
             "XML 电子表格 (*.xml *.xmlss);;"
             "Excel 97-2003 工作簿 (*.xls *.xlt);;"
+            "ATBOffice 工作区 (*.atbw);;"
             "所有文件 (*.*)"
         )
+
+    def open_file(self, file_path: str | Path) -> bool:
+        """Open a workbook, or reopen the workbooks of a workspace file (.atbw)."""
+        if Path(file_path).suffix.lower() == ".atbw":
+            from atboffice.ui.shell.ledger_window_ops import open_workspace
+
+            try:
+                return bool(open_workspace(file_path))
+            except ValueError:
+                logger.warning("Not an ATBOffice workspace: %s", file_path, exc_info=True)
+                self._show_unreadable_file_error(Path(file_path))
+                return False
+        return super().open_file(file_path)
 
     def _apply_template_result(self, result: Any) -> None:
         """Apply generated template WorkbookModel to Ledger spreadsheet view."""

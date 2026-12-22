@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPixmap,
 )
 
 from atboffice.drawing.numfmt import FormatSegment, FormattedResult, format_value
@@ -359,6 +360,38 @@ class GridPaintMixin:
                 saved
             )
 
+    def _sheet_background_pixmap(self) -> QPixmap | None:
+        """The sheet's background picture as a pixmap, cached per image."""
+        from atboffice.modules.spreadsheet.models.sheet_background import background_of
+
+        bg = background_of(self.model)
+        if bg is None:
+            return None
+        data = bg["data"]
+        cached = getattr(self, "_background_cache", None)
+        if cached is not None and cached[0] is data:
+            return cached[1]
+        pix = QPixmap()
+        if not pix.loadFromData(data):
+            logger.warning("Sheet background picture could not be decoded")
+            pix = None
+        self._background_cache = (data, pix)
+        return pix
+
+    def _paint_sheet_background(
+        self, painter: QPainter, psx: int, psy: int, pane_clip: QRect
+    ) -> None:
+        pix = self._sheet_background_pixmap()
+        if pix is None or pix.isNull():
+            return
+        # Tiles start at A1, so they scroll with the cells.
+        ox = (pane_clip.left() - self.row_header_width + psx) % pix.width()
+        oy = (pane_clip.top() - self.col_header_height + psy) % pix.height()
+        painter.save()
+        painter.setClipRect(pane_clip)
+        painter.drawTiledPixmap(pane_clip, pix, QPoint(ox, oy))
+        painter.restore()
+
     def _paint_pane(
         self,
         painter: QPainter,
@@ -375,6 +408,9 @@ class GridPaintMixin:
         printing = self._printing
         if printing:
             vw, vh = pane_clip.right() + 1, pane_clip.bottom() + 1
+        # 1b. Page Layout > Background, tiled from A1 under the cells (not printed).
+        if not printing:
+            self._paint_sheet_background(painter, psx, psy, pane_clip)
         # 2. Draw Selection Overlays
         painter.save()
         painter.setClipRect(pane_clip)

@@ -73,6 +73,7 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     FloatingObject,
 )
 from atboffice.modules.spreadsheet.models.pivot_model import read_pivots_from_zip
+from atboffice.modules.spreadsheet.models.sheet_background import image_mime
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -1136,6 +1137,34 @@ def _parse_sheet_view_state(sv_el: ET.Element, sheet: SheetDataModel) -> None:
         vs.sqref = _attr(sel_el, "sqref") or vs.active_cell
 
 
+def _read_custom_views(
+    wb_root: ET.Element, wb: WorkbookModel, sheet_entries: list[tuple[str, Any, dict[str, Any]]]
+) -> None:
+    """Assemble View > Custom Views from workbook.xml and each sheet's part (#768)."""
+    from atboffice.modules.spreadsheet.models.custom_views import CustomView
+
+    cwv_el = _find_child(wb_root, "customWorkbookViews")
+    id_to_name = {meta.get("sheet_id"): name for name, _part, meta in sheet_entries}
+    views = []
+    for el in _find_children(cwv_el, "customWorkbookView"):
+        name = _attr(el, "name") or ""
+        guid = (_attr(el, "guid") or "").upper()
+        if not name or not guid:
+            continue
+        view = CustomView(
+            name=name, guid=guid, active_sheet=id_to_name.get(_attr(el, "activeSheetId"))
+        )
+        for sheet in wb.sheets:
+            sheet_view = (sheet.extra.get("custom_sheet_views") or {}).get(guid)
+            if sheet_view is not None:
+                view.sheets[sheet.name] = sheet_view
+        views.append(view)
+    for sheet in wb.sheets:
+        sheet.extra.pop("custom_sheet_views", None)
+    if views:
+        wb.extra["custom_views"] = views
+
+
 def _parse_breaks(breaks_el: ET.Element | None) -> list[int]:
     """Return sorted break ids of ``<rowBreaks>``/``<colBreaks>`` (first index of the next page)."""
     out: set[int] = set()
@@ -1465,6 +1494,19 @@ def _parse_worksheet(
                                 "top_left_cell": _attr(pane_el, "topLeftCell"),
                                 "active_pane": _attr(pane_el, "activePane"),
                             }
+
+    # 0b1. View > Custom Views: this sheet's part of each named view, by guid.
+    csv_el = _find_child(root, "customSheetViews")
+    if csv_el is not None:
+        from atboffice.modules.spreadsheet.models.custom_views import parse_custom_sheet_view
+
+        parsed_views = {}
+        for cv_el in _find_children(csv_el, "customSheetView"):
+            guid, sheet_view = parse_custom_sheet_view(cv_el, _attr, _find_child)
+            if guid:
+                parsed_views[guid.upper()] = sheet_view
+        if parsed_views:
+            sheet.extra["custom_sheet_views"] = parsed_views
 
     # 0b2. Stored manual page breaks (<rowBreaks>/<colBreaks>)
     sheet.view_state.row_breaks = _parse_breaks(_find_child(root, "rowBreaks"))
@@ -2022,6 +2064,20 @@ def _parse_worksheet(
         f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     )
     ws_rels = _parse_rels(zip_file, ws_rels_path)
+    # Page Layout > Background: <picture r:id> names the tiled sheet background image.
+    pic_el = _find_child(root, "picture")
+    if pic_el is not None:
+        pic_rid = next(
+            (v for k, v in pic_el.attrib.items() if k == "id" or k.endswith("}id")), None
+        )
+        pic_target = ws_rels[pic_rid][1] if (pic_rid and pic_rid in ws_rels) else ""
+        try:
+            pic_data = zip_file.read(pic_target) if pic_target else b""
+        except KeyError:
+            pic_data = b""
+        mime = image_mime(pic_data)
+        if mime:
+            sheet.extra["background"] = {"data": pic_data, "mime": mime}
     hl_container = _find_child(root, "hyperlinks")
     if hl_container is not None:
         for hl_el in _find_children(hl_container, "hyperlink"):
@@ -2950,6 +3006,7 @@ def read_xlsx(
             sheet_model.view_state.excel_window_pt = window_pt
             sheet_model.dirty = False
         fill_table_slicer_items(list(wb))
+        _read_custom_views(wb_root, wb, sheet_entries)
 
         # Set active sheet index
         if 0 <= active_tab_idx < len(wb):

@@ -191,6 +191,19 @@ class TabColorParams:
     color: str = ""
 
 
+@dataclass
+class BackgroundParams:
+    """Tile a picture behind a worksheet's cells (Page Layout > Background).
+
+    Attributes:
+        image_path: A PNG, JPEG, GIF or BMP file; an empty string removes the background.
+        sheet: Sheet name; the active sheet when omitted.
+    """
+
+    image_path: str = ""
+    sheet: str | None = None
+
+
 def _span(start: int, count: int, limit: int, what: str) -> tuple[int, int]:
     """0-based first line and count, checked against the sheet's size."""
     if count < 1:
@@ -452,6 +465,53 @@ def tab_color(session: DocumentSession, params: TabColorParams) -> dict[str, Any
     return {"sheet": sheet.name, "color": color}
 
 
+def sheet_background(session: DocumentSession, params: BackgroundParams) -> dict[str, Any]:
+    """Body of ``ledger.sheet.background``."""
+    from pathlib import Path
+
+    from atboffice.modules.spreadsheet.models.sheet_background import (
+        background_of,
+        image_mime,
+        set_background,
+    )
+
+    led = ledger(session)
+    sheet = sheet_of(session, params.sheet)
+    # Excel greys Background out on a protected sheet.
+    check_sheet(sheet)
+    new: dict[str, Any] | None = None
+    if params.image_path:
+        path = Path(params.image_path)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise CommandError(
+                ERROR_INVALID_PARAMS,
+                safe_tr("无法读取图片文件：{0}").format(str(exc)),
+                detail={"image_path": params.image_path, "error": str(exc)},
+            ) from exc
+        mime = image_mime(data)
+        if mime is None:
+            raise CommandError(
+                ERROR_INVALID_PARAMS,
+                safe_tr("所选文件不是可识别的图片格式。"),
+                detail={"image_path": params.image_path},
+            )
+        new = {"data": data, "mime": mime}
+    before = background_of(sheet)
+    if before is None and new is None:
+        return {"sheet": sheet.name, "background": False}
+
+    set_background(sheet, new)
+    led.record_change(
+        "sheet_background",
+        lambda: set_background(sheet, before),
+        lambda: set_background(sheet, new),
+        label=safe_tr("工作表背景"),
+    )
+    return {"sheet": sheet.name, "background": new is not None}
+
+
 def commands() -> list[CommandSpec]:
     """The row, column and sheet commands."""
 
@@ -486,5 +546,12 @@ def commands() -> list[CommandSpec]:
             tab_color,
             TabColorParams,
             "设置或清除工作表标签颜色",
+        ),
+        spec(
+            "ledger.sheet.background",
+            "工作表背景",
+            sheet_background,
+            BackgroundParams,
+            "将图片平铺为工作表背景，或删除背景",
         ),
     ]
