@@ -293,6 +293,9 @@ class Table:
     spec: Any = None
     # Header-row AutoFilter of the table (criteria per column), created on first use.
     auto_filter: Any = None
+    # Table Style Options changed in Ledger: the writer updates the table part's
+    # <tableStyleInfo> on save (#779).
+    style_dirty: bool = False
 
     @property
     def has_header(self) -> bool:

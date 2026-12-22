@@ -27,6 +27,20 @@ from atboffice.ui.shell.ledger_ribbon_commands import (
     orientation_menu,
     recent_functions_menu,
 )
+from atboffice.ui.shell.ledger_ribbon_tools import (
+    align_menu,
+    calc_options_menu,
+    effects_menu,
+    fit_height_combo,
+    fit_scale_spin,
+    fit_width_combo,
+    other_charts_menu,
+    quick_styles_menu,
+    rotate_menu,
+    shape_height_box,
+    shape_outline_button,
+    shape_width_box,
+)
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -213,7 +227,49 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
 
     def _draw_fill_btn(parent: QWidget) -> QWidget:
         return make_ribbon_color_button(
-            "fill", "#CFE0FB", "填充颜色", window._apply_drawing_fill_color, parent
+            "fill", "#CFE0FB", "形状填充", window._apply_drawing_fill_color, parent
+        )
+
+    def _object_arrange_items() -> tuple[RibbonItemSpec | str, ...]:
+        return (
+            "bringToFront",
+            "sendToBack",
+            RibbonItemSpec(cmd="selectionPane", label="选择窗格..."),
+            RibbonItemSpec(
+                cmd="objAlignMenu", label="对齐", drop=True, menu_builder=align_menu(window)
+            ),
+            "draw_group",
+            "draw_ungroup",
+            RibbonItemSpec(
+                cmd="objRotateMenu", label="旋转", drop=True, menu_builder=rotate_menu(window)
+            ),
+        )
+
+    def _object_size_group() -> RibbonGroupSpec:
+        return RibbonGroupSpec(
+            label="大小",
+            launcher="objSizeProps",
+            items=(
+                RibbonItemSpec(widget_factory=shape_height_box(window), label="形状高度"),
+                RibbonItemSpec(widget_factory=shape_width_box(window), label="形状宽度"),
+                "objSizeProps",
+            ),
+        )
+
+    def _shape_style_items() -> tuple[RibbonItemSpec | str, ...]:
+        return (
+            RibbonItemSpec(
+                cmd="shapeQuickStyles",
+                size="large",
+                label="快速样式",
+                drop=True,
+                menu_builder=quick_styles_menu(window),
+            ),
+            RibbonItemSpec(widget_factory=_draw_fill_btn),
+            RibbonItemSpec(widget_factory=shape_outline_button(window)),
+            RibbonItemSpec(
+                cmd="shapeEffects", label="形状效果", drop=True, menu_builder=effects_menu(window)
+            ),
         )
 
     def _formula_category_menu(category: str):
@@ -488,6 +544,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
                         "insertChart",
                         "insertPivotChart",
+                        RibbonItemSpec(
+                            cmd="otherCharts",
+                            label="其他图表",
+                            drop=True,
+                            menu_builder=other_charts_menu(window),
+                        ),
+                        "allChartTypes",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -528,8 +591,17 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     ),
                 ),
                 RibbonGroupSpec(
+                    label="调整为合适大小",
+                    launcher="pageSetup",
+                    items=(
+                        RibbonItemSpec(widget_factory=fit_width_combo(window), label="宽度:"),
+                        RibbonItemSpec(widget_factory=fit_height_combo(window), label="高度:"),
+                        RibbonItemSpec(widget_factory=fit_scale_spin(window), label="缩放比例:"),
+                    ),
+                ),
+                RibbonGroupSpec(
                     label="排列",
-                    items=("bringToFront", "sendToBack"),
+                    items=_object_arrange_items(),
                 ),
                 RibbonGroupSpec(
                     label="边框",
@@ -608,7 +680,22 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "removeArrows",
                         "traceError",
                         "evaluateFormula",
+                        "showFormulas",
                         RibbonItemSpec(cmd="watchWindow", size="large", label="监视窗口"),
+                    ),
+                ),
+                RibbonGroupSpec(
+                    label="计算",
+                    items=(
+                        RibbonItemSpec(
+                            cmd="calcOptionsMenu",
+                            size="large",
+                            label="计算选项",
+                            drop=True,
+                            menu_builder=calc_options_menu(window),
+                        ),
+                        "calcNow",
+                        "calcSheet",
                     ),
                 ),
             ),
@@ -680,6 +767,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="rev_insertComment", size="large", label="新建批注"),
                         "deleteComment",
+                        "prevComment",
+                        "nextComment",
                         "showHideComment",
                         "showComments",
                     ),
@@ -783,6 +872,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="数据",
                             items=(
                                 RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
+                                RibbonItemSpec(
+                                    cmd="chartSwitchRowCol", size="large", label="切换行/列"
+                                ),
                                 "chart_by_row",
                                 "chart_by_col",
                                 "chart_legend",
@@ -828,8 +920,10 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
+                            items=_object_arrange_items(),
                         ),
+                        RibbonGroupSpec(label="形状样式", items=_shape_style_items()),
+                        _object_size_group(),
                     ),
                 ),
             ),
@@ -853,8 +947,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
+                            items=_object_arrange_items(),
                         ),
+                        _object_size_group(),
                     ),
                 ),
             ),
@@ -878,12 +973,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="形状样式",
                             launcher="formatObject",
-                            items=(RibbonItemSpec(widget_factory=_draw_fill_btn),),
+                            items=_shape_style_items(),
                         ),
                         RibbonGroupSpec(
                             label="排列",
-                            items=("bringToFront", "sendToBack", "draw_group", "draw_ungroup"),
+                            items=_object_arrange_items(),
                         ),
+                        _object_size_group(),
                     ),
                 ),
             ),
@@ -910,8 +1006,16 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             ),
                         ),
                         RibbonGroupSpec(
-                            label="表样式选项",
-                            items=("totalRow", "insertRows", "insertCols"),
+                            label="表格样式选项",
+                            items=(
+                                "totalRow",
+                                "tableBandedRows",
+                                "tableFirstColumn",
+                                "tableLastColumn",
+                                "tableBandedColumns",
+                                "insertRows",
+                                "insertCols",
+                            ),
                         ),
                     ),
                 ),

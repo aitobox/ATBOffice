@@ -3259,6 +3259,40 @@ def _replace_section(xml_bytes: bytes, tag: str, fragment: str, order: list[str]
     return serialize_lxml(root)
 
 
+_TABLE_STYLE_FLAGS = (
+    ("showFirstColumn", "show_first_column"),
+    ("showLastColumn", "show_last_column"),
+    ("showRowStripes", "show_row_stripes"),
+    ("showColumnStripes", "show_column_stripes"),
+)
+
+
+def _patch_table_style_info(data: bytes, info: Any) -> bytes | None:
+    """The table part with its ``<tableStyleInfo>`` flags set from ``info``.
+
+    Everything else in the part is kept. Returns None when the part cannot be read.
+    """
+    try:
+        root = LET.fromstring(data)
+    except LET.XMLSyntaxError:
+        logger.warning("Table part is not well-formed XML; its style options were not saved")
+        return None
+    ns = root.nsmap.get(None) or NS_MAIN
+    si = root.find(f"{{{ns}}}tableStyleInfo")
+    if info is None:
+        return None
+    if si is None:
+        si = LET.SubElement(root, f"{{{ns}}}tableStyleInfo")
+        ext = root.find(f"{{{ns}}}extLst")
+        if ext is not None:  # schema order: tableStyleInfo before extLst
+            ext.addprevious(si)
+        if info.name:
+            si.set("name", info.name)
+    for attr, field_name in _TABLE_STYLE_FLAGS:
+        si.set(attr, "1" if getattr(info, field_name, False) else "0")
+    return LET.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 def _rel_type_is(rel_type: str, name: str) -> bool:
     return rel_type.rsplit("/", 1)[-1] == name
 
@@ -3809,6 +3843,19 @@ def write_xlsx(
     # 5b. Pivot parts (lossless carry or modified)
     if pivots:
         write_pivots_to_package(pkg_writer, workbook, pivots)
+
+    # 5b2. Table Style Options changed in Ledger (#779)
+    if source_pkg is not None:
+        for sheet in workbook.sheets:
+            for table in getattr(sheet, "tables", None) or []:
+                part = getattr(table, "part", None)
+                if not (getattr(table, "style_dirty", False) and part):
+                    continue
+                if not source_pkg.has_part(part):
+                    continue
+                patched = _patch_table_style_info(source_pkg.read_part(part), table.style_info)
+                if patched is not None:
+                    pkg_writer.replace_part(part, patched)
 
     # 5c. Preserve vbaProject.bin if XLSM
     if is_xlsm and source_pkg and source_pkg.has_part("xl/vbaProject.bin"):

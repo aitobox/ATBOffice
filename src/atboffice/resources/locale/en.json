@@ -45395,5 +45395,150 @@
     "where": [
       "src/atboffice/ui/shell/quire_window.py"
     ]
+  },
+  "{0} page(s)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Other Charts": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "All Chart Types...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Switch Row/Column": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Glow": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Outer Shadow": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "No Effect": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Size and Properties...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Calculation Options": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Fill - Orange": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Fill - Purple": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Fill - Red": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Fill - Green": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Fill - Blue": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Colored Outline - Blue": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Light 1 Outline": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Quick Styles": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "You've entered too few arguments for this function.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/editor_controller.py"
+    ]
+  },
+  "Enter every value the condition needs.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/dialogs/conditional_format_dialog.py"
+    ]
+  },
+  "First Column": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Last Column": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Banded Rows": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Banded Columns": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Scale:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Scale to Fit": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Selection and Visibility": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Selection Pane...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Flip Vertical": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
+  },
+  "Flip Horizontal": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon_tools.py"
+    ]
   }
 }
