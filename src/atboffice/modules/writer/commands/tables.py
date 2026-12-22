@@ -22,7 +22,7 @@ from atboffice.modules.writer.commands._common import (
     quire,
     resolve_range,
 )
-from atboffice.modules.writer.commands.session import WRITER
+from atboffice.modules.writer.commands.session import WRITER, QuireSession
 from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
@@ -41,6 +41,7 @@ from atboffice.modules.writer.models.table import (
     insert_rows,
     merge_cells,
 )
+from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
 #: Largest table one command creates.
 MAX_ROWS = 1000
@@ -280,6 +281,69 @@ def merge(session: DocumentSession, params: MergeCellsParams) -> dict[str, Any]:
     return {"table": params.table, "range": [r0, c0, r1, c1]}
 
 
+@dataclass
+class TableStyleOptionsParams:
+    """Table Style Options: which parts of its style a table shows.
+
+    An option left as None keeps its setting. ``table`` left out means the table the
+    caret is in, which may be a nested one.
+    """
+
+    table: int | None = None
+    header_row: bool | None = None
+    total_row: bool | None = None
+    banded_rows: bool | None = None
+    first_column: bool | None = None
+    last_column: bool | None = None
+    banded_columns: bool | None = None
+
+
+# parameter, w:tblLook flag, whether the flag turns the option off
+STYLE_OPTIONS: tuple[tuple[str, str, bool], ...] = (
+    ("header_row", "firstRow", False),
+    ("total_row", "lastRow", False),
+    ("banded_rows", "noHBand", True),
+    ("first_column", "firstCol", False),
+    ("last_column", "lastCol", False),
+    ("banded_columns", "noVBand", True),
+)
+
+
+def style_options_of(table: Table) -> dict[str, bool]:
+    """The Table Style Options ``table`` has on."""
+    look = table.tbl_pr.look or DEFAULT_TBL_LOOK
+    return {param: bool(look.get(flag)) != negated for param, flag, negated in STYLE_OPTIONS}
+
+
+def _caret_table(q: QuireSession) -> Table:
+    inf = info(q.document, q.pos.para_id) or {}
+    for parent in inf.get("parents") or ():
+        if isinstance(parent, dict) and "tbl" in parent:
+            return parent["tbl"]  # type: ignore[no-any-return]
+    raise CommandError(ERROR_INVALID_PARAMS, "the caret is not in a table; say which with table")
+
+
+def style_options(session: DocumentSession, params: TableStyleOptionsParams) -> dict[str, Any]:
+    q = quire(session)
+    table = _caret_table(q) if params.table is None else table_of(q.document, params.table)
+    look = {**DEFAULT_TBL_LOOK, **table.tbl_pr.look}
+    for param, flag, negated in STYLE_OPTIONS:
+        value = getattr(params, param)
+        if value is not None:
+            look[flag] = value != negated
+
+    def mutate() -> bool:
+        if style_options_of(table) == {
+            param: look[flag] != negated for param, flag, negated in STYLE_OPTIONS
+        }:
+            return False
+        table.tbl_pr.look = look
+        return True
+
+    q.edit(mutate, "表格样式选项")
+    return style_options_of(table)
+
+
 def commands() -> list[CommandSpec]:
     def spec(name: str, label: str, run: Any, model: type, summary: str) -> CommandSpec:
         return CommandSpec(
@@ -327,5 +391,12 @@ def commands() -> list[CommandSpec]:
             merge,
             MergeCellsParams,
             "Merge a rectangular block of table cells.",
+        ),
+        spec(
+            "quire.table.style_options",
+            "表格样式选项",
+            style_options,
+            TableStyleOptionsParams,
+            "Show or hide a table style's header row, total row, bands and end columns.",
         ),
     ]

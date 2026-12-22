@@ -46,6 +46,7 @@ from atboffice.modules.writer.models.document import (
 )
 from atboffice.modules.writer.models.document import plain_text as ptext
 from atboffice.modules.writer.models.properties import RunProperties
+from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection, split_paragraph
 
 # ---------------------------------------------------------------------------
@@ -1419,10 +1420,7 @@ def table_autoformat(canvas: Any, settings: dict[str, Any]) -> None:
         "lastRow": bool(settings.get("last_row", False)),
         "lastCol": bool(settings.get("last_col", False)),
     }
-    if isinstance(look, dict):
-        look.update(flags)
-    else:
-        tbl.tbl_pr.look = flags  # type: ignore[attr-defined]
+    tbl.tbl_pr.look = {**DEFAULT_TBL_LOOK, **(look or {}), **flags}
 
 
 def table_formula(canvas: Any, formula: str, number_format: str) -> None:

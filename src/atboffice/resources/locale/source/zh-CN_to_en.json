@@ -9739,5 +9739,6 @@
   "您提供的密码不正确。请确认未按下 Caps Lock 键，并使用正确的大小写。": "The password you supplied is not correct. Verify that the CAPS LOCK key is off and be sure to use the correct capitalization.",
   "请输入密码以获取写权限，或以只读方式打开。": "Enter password for write access, or open read only.",
   "只能在文档正文中插入脚注或尾注。": "Footnotes and endnotes can only be inserted in the body of the document.",
-  "打开一个包含当前文档视图的新窗口": "Open a new window containing a view of the current document"
+  "打开一个包含当前文档视图的新窗口": "Open a new window containing a view of the current document",
+  "选择表格样式的哪些部分应用于此表格": "Choose which parts of the table style apply to this table"
 }

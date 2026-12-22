@@ -45585,5 +45585,10 @@
     "where": [
       "src/atboffice/ui/shell/quire_ribbon_commands.py"
     ]
+  },
+  "Choose which parts of the table style apply to this table": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
   }
 }

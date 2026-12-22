@@ -107,6 +107,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "insert_page_break": "pageBreak",
         "table_insert": "table",
         "tb_table_drop": "table",
+        "tableHeaderRow": "table",
+        "tableTotalRow": "table",
+        "tableBandedRows": "table",
+        "tableFirstColumn": "table",
+        "tableLastColumn": "table",
+        "tableBandedColumns": "table",
         "autoshapes_menu": "autoshapes",
         "insertComment": "comment",
         "insert_page_number": "pageNum",
@@ -708,6 +714,17 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     tab_id="tableDesign",
                     label="设计",
                     groups=(
+                        RibbonGroupSpec(
+                            label="表格样式选项",
+                            items=(
+                                "tableHeaderRow",
+                                "tableFirstColumn",
+                                "tableTotalRow",
+                                "tableLastColumn",
+                                "tableBandedRows",
+                                "tableBandedColumns",
+                            ),
+                        ),
                         RibbonGroupSpec(
                             label="表格样式",
                             items=(

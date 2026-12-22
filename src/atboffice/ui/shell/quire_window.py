@@ -72,6 +72,7 @@ from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+from atboffice.ui.shell.quire_ribbon_commands import sync_table_options
 from atboffice.ui.shell.quire_toolbars import (
     build_quire_toolbars,
     retranslate_quire_toolbars,
@@ -2948,6 +2949,8 @@ class QuireWindow(BaseOfficeWindow):
                     cur_off += r_len
                 r_pr = resolve_r_props_readonly(canvas.doc, p, item)
             eff_p = resolve_p_props_readonly(canvas.doc, p)
+
+            sync_table_options(self)
 
             # 1. Bold, Italic, Underline
             act_b = self.action_registry.get_action("bold")

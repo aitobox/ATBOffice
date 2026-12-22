@@ -8247,5 +8247,6 @@
   "The workbook was opened read-only.": "已以只读方式打开工作簿。",
   "Enter password for write access, or open read only.": "请输入密码以获取写权限，或以只读方式打开。",
   "Footnotes and endnotes can only be inserted in the body of the document.": "只能在文档正文中插入脚注或尾注。",
-  "Open a new window containing a view of the current document": "打开一个包含当前文档视图的新窗口"
+  "Open a new window containing a view of the current document": "打开一个包含当前文档视图的新窗口",
+  "Choose which parts of the table style apply to this table": "选择表格样式的哪些部分应用于此表格"
 }
