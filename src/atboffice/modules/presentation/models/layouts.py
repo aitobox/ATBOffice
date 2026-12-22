@@ -220,14 +220,17 @@ def layout_frames(key: str, design: DesignTemplate) -> list[dict[str, Any]]:
     if key == "contentOverText":
         return [ttl, frame("obj", 1, top), frame("body", 2, bot)]
     if key == "vertText":
-        return [ttl, frame("body", 1, {"x": bx, "y": by, "w": bw, "h": bh}, extra={"vert": "vert"})]
+        return [
+            ttl,
+            frame("body", 1, {"x": bx, "y": by, "w": bw, "h": bh}, extra={"vert": "eaVert"}),
+        ]
     if key == "vertTitleText":
         tw_col = bw * 0.22
         return [
             {
                 "type": "title",
                 "idx": 0,
-                "vert": "vert",
+                "vert": "eaVert",
                 "x": bx + bw - tw_col,
                 "y": ty,
                 "w": tw_col,
@@ -237,7 +240,7 @@ def layout_frames(key: str, design: DesignTemplate) -> list[dict[str, Any]]:
                 "body",
                 1,
                 {"x": bx, "y": ty, "w": bw - tw_col - gap, "h": by + bh - ty},
-                extra={"vert": "vert"},
+                extra={"vert": "eaVert"},
             ),
         ]
 
