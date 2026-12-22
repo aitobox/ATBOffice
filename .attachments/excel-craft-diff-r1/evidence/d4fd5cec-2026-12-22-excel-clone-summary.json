@@ -1,0 +1,139 @@
+{
+  "app": "excel",
+  "atb_app": "Ledger",
+  "office_exe": "EXCEL.EXE",
+  "generated_at": "2026-12-22T16:45:07+0800",
+  "verdict": "NOT SHIPPABLE",
+  "verdict_reasons": [
+    "UI parity score 71.33% < 80.0%",
+    "2 edit-reopen repair/failure(s) in EXCEL.EXE"
+  ],
+  "ui_parity": {
+    "total_extracted": 366,
+    "scored_controls": 316,
+    "out_of_scope": 50,
+    "score_pct": 71.33,
+    "verdict": "NOT SHIPPABLE",
+    "by_status": {
+      "MATCH": 200,
+      "MISSING": 116,
+      "OUT_OF_SCOPE": 50
+    },
+    "p0_blockers": [],
+    "p0_ribbon_gaps": []
+  },
+  "ui_audit_live": {
+    "app": "excel",
+    "atb_app": "ledger",
+    "office_exe": "d:\\backup\\program\\office2010\\Office14\\EXCEL.EXE",
+    "captures": {
+      "excel": {
+        "ok": true,
+        "summary": "Pictured \"Microsoft Excel - libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx\" (2693×1424) after 22 s."
+      },
+      "ledger_ribbon": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx — ATBOffice Ledger \" (2713×1737) after 16 s."
+      },
+      "ledger_classic": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx — ATBOffice Ledger \" (2713×1737) after 16 s."
+      }
+    },
+    "walkthroughs": {
+      "ledger_ribbon": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 2028."
+      },
+      "ledger_classic": {
+        "ok": true,
+        "summary": "Ran 5 of 5 UI step(s) against pid 10500."
+      },
+      "excel": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 10812."
+      }
+    },
+    "sample_doc": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\excel\\libreoffice__00d9d234ca0c__tdf123139_applyAlignment.xlsx",
+    "extract_atboffice_ui_rc": 0,
+    "extract_atboffice_ui_tail": "Wrote D:\\work\\aitobox\\ATBOffice\\screenshots\\excel_craft_diff\\ui_evidence\\atboffice_ledger.json\n\n",
+    "diff_msoffice_ui_rc": 0,
+    "diff_msoffice_ui_tail": "Overall: 69.86% | Verdict: NOT SHIPPABLE | Scored: 899 (OOS: 124) | P0 blockers: 43\n\n",
+    "edit_actions_rc": 0,
+    "edit_actions_tail": "increaseFont', 'insertCellsMenu', 'insertColsMenu', 'insertRowsMenu', 'insertTable', 'insertWorksheet', 'insert_picture', 'insert_shape', 'moveCopySheet', 'newWindow', 'orientClockwise', 'orientCounterclockwise', 'orientRotateDown', 'orientRotateUp', 'orientVertical', 'orientationMenu', 'outlineClear', 'outlineUngroup', 'printTitles', 'recentFunctions', 'removeDuplicates', 'resetWindowPosition', 'rowAutoFit', 'rowHeight', 'rowHide', 'rowUnhide', 'save', 'saveAndSend', 'saveWorkspace', 'security_options', 'setPrintArea', 'sheetBackground', 'sheetHide', 'sheetRename', 'sheetTabColor', 'sheetUnhide', 'sheet_zoom', 'switchWindows', 'synchronousScrolling', 'tb_drawing', 'theme_apple', 'theme_paper', 'theme_style_classic', 'theme_style_paper', 'theme_style_ribbon', 'totalRow', 'unfreezePanes', 'validation', 'validation_dlg', 'viewRuler', 'viewSideBySide', 'view_formula_bar', 'view_gridlines', 'view_headers', 'view_page_layout', 'windowSplitVertical', 'wrapText', 'zoom100', 'zoomSelection']\n\n"
+  },
+  "edit_actions_suite": {
+    "ok": true,
+    "steps_passed": null,
+    "steps_total": null,
+    "roundtrip_passed": null,
+    "roundtrip_total": null,
+    "fallback_toasts": []
+  },
+  "corpus": {
+    "app": "excel",
+    "total_files": 954,
+    "elapsed_secs": 78.14,
+    "archive_compare_mode": "all",
+    "status_counts": {
+      "ok": 927,
+      "open_error": 16,
+      "corrupt_or_invalid": 3,
+      "encrypted": 7,
+      "timeout": 1
+    },
+    "roundtrip_ok": 927,
+    "archive_compare_ok": 927,
+    "archive_compare_failed": 0,
+    "xml_valid": 922,
+    "critical_drop_files": 0,
+    "critical_drop_prefixes": {},
+    "by_ext": {
+      ".xlsm": {
+        "ok": 29,
+        "total": 30,
+        "roundtrip_ok": 29,
+        "open_error": 1
+      },
+      ".xlsx": {
+        "ok": 851,
+        "total": 877,
+        "roundtrip_ok": 851,
+        "open_error": 15,
+        "corrupt_or_invalid": 3,
+        "encrypted": 7,
+        "timeout": 1
+      },
+      ".xltm": {
+        "ok": 2,
+        "total": 2,
+        "roundtrip_ok": 2
+      },
+      ".xltx": {
+        "ok": 45,
+        "total": 45,
+        "roundtrip_ok": 45
+      }
+    },
+    "csv_path": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-excel-corpus-954.csv"
+  },
+  "tier2_broken_count": 0,
+  "tier2_visual_count": 55,
+  "tier2_edit_reopen_summary": {
+    "com_error": 2,
+    "clean_open": 8
+  },
+  "paired_actions": {
+    "total": 4,
+    "passed": 3,
+    "failed": 1
+  },
+  "feature_gaps_ui_counts": {
+    "MISSING": 116
+  },
+  "output_paths": {
+    "diff_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-excel-clone.md",
+    "todo_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-excel-todo.md",
+    "summary_json": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-22-excel-clone-summary.json"
+  }
+}
