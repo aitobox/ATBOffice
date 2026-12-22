@@ -57,6 +57,7 @@ from atboffice.modules.writer.models.properties import (
     pt_to_dxa,
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
+from atboffice.modules.writer.models.table_look import look_attrs
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
     PackageWriter,
@@ -885,9 +886,9 @@ class DocxWriter:
             lvl_elem = ET.SubElement(p_pr_elem, _w("outlineLvl"))
             lvl_elem.set(_w("val"), str(p_pr.outline_level))
 
-        # Check for paragraph mark styling and revisions in pPr/rPr
         _write_cnf_style(p_pr_elem, p_pr.cnf)
 
+        # Check for paragraph mark styling and revisions in pPr/rPr
         mark_ins = getattr(p, "mark_ins", None) if p else None
         mark_del = getattr(p, "mark_del", None) if p else None
         p_r_pr = getattr(p, "r_pr", None) if p else None
@@ -1496,33 +1497,11 @@ class DocxWriter:
             cb_el.set(_w("val"), str(col_band))
 
         # Table Look (w:tblLook)
-        tbl_look = getattr(tbl.tbl_pr, "look", None)
-        if tbl_look:
+        look = look_attrs(tbl.tbl_pr.look, tbl.tbl_pr.look_src)
+        if look:
             look_el = ET.SubElement(tbl_pr_elem, _w("tblLook"))
-            bits = 0
-            if tbl_look.get("firstRow"):
-                bits |= 0x0020
-            if tbl_look.get("lastRow"):
-                bits |= 0x0040
-            if tbl_look.get("firstCol"):
-                bits |= 0x0080
-            if tbl_look.get("lastCol"):
-                bits |= 0x0100
-            if tbl_look.get("noHBand"):
-                bits |= 0x0200
-            if tbl_look.get("noVBand"):
-                bits |= 0x0400
-            look_el.set(_w("val"), f"{bits:04X}")
-            for model_key, xml_key in (
-                ("firstRow", "firstRow"),
-                ("lastRow", "lastRow"),
-                ("firstCol", "firstColumn"),
-                ("lastCol", "lastColumn"),
-                ("noHBand", "noHBand"),
-                ("noVBand", "noVBand"),
-            ):
-                if model_key in tbl_look:
-                    look_el.set(_w(xml_key), "1" if tbl_look[model_key] else "0")
+            for name, value in look.items():
+                look_el.set(_w(name), value)
 
         # CT_TblPrBase is a sequence: Word rejects a part whose tblCellMar comes
         # before tblBorders (#752).
@@ -1545,10 +1524,8 @@ class DocxWriter:
                 shell_xml = ctrl.get("shell_xml")
                 if shell_xml:
                     try:
-                or tr_pr.cnf
                         sdt_elem = ET.fromstring(shell_xml)
                         sc = sdt_elem.find(f"{{{NS_W}}}sdtContent")
-                _write_cnf_style(tr_pr_elem, tr_pr.cnf)
                         if sc is None:
                             sc = ET.SubElement(sdt_elem, _w("sdtContent"))
                         row_stack.append((sdt_elem, sc, ctrl))
@@ -1568,8 +1545,10 @@ class DocxWriter:
                 or tr_pr.cant_split
                 or grid_before > 0
                 or grid_after > 0
+                or tr_pr.cnf
             ):
                 tr_pr_elem = ET.SubElement(tr_elem, _w("trPr"))
+                _write_cnf_style(tr_pr_elem, tr_pr.cnf)
                 if grid_before > 0:
                     gb_el = ET.SubElement(tr_pr_elem, _w("gridBefore"))
                     gb_el.set(_w("val"), str(grid_before))
@@ -1588,7 +1567,6 @@ class DocxWriter:
             # Cells
             cell_stack: list[tuple[ET.Element | None, ET.Element, dict[str, Any] | None]] = [
                 (None, tr_elem, None)
-                _write_cnf_style(tc_pr_elem, tc_pr.cnf)
             ]
             for cell in row.cells:
                 tc_pr = cell.tc_pr
@@ -1610,6 +1588,7 @@ class DocxWriter:
                 _, curr_cell_container, _ = cell_stack[-1]
                 tc_elem = ET.SubElement(curr_cell_container, _w("tc"))
                 tc_pr_elem = ET.SubElement(tc_elem, _w("tcPr"))
+                _write_cnf_style(tc_pr_elem, tc_pr.cnf)
 
                 if tc_pr.w:
                     tc_w = ET.SubElement(tc_pr_elem, _w("tcW"))
@@ -1654,8 +1633,6 @@ class DocxWriter:
                             side_elem.set(_w("w"), str(pt_to_dxa(tc_pr.tc_mar[side])))
                             side_elem.set(_w("type"), "dxa")
 
-                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
-
                 # Cell Borders (w:tcBorders)
                 if tc_pr.borders:
                     bds_elem = ET.SubElement(tc_pr_elem, _w("tcBorders"))
@@ -1676,6 +1653,8 @@ class DocxWriter:
                             b_el.set(_w("sz"), str(int(round(bp.sz * 8.0))))
                             b_el.set(_w("space"), "0")
                             b_el.set(_w("color"), _clean_hex(bp.color) or "auto")
+
+                enforce_schema_order(tc_pr_elem, "wordprocessingml_tcpr")
 
                 # Cell Blocks
                 self._serialize_block_sequence(tc_elem, cell.blocks, hf_id_map)
@@ -2808,14 +2787,6 @@ class DocxWriter:
                 st.set(_w("val"), str(lvl.get("start", 1)))
                 fmt = ET.SubElement(lvl_el, _w("numFmt"))
                 fmt.set(_w("val"), str(lvl.get("fmt") or "decimal"))
-def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
-    """Write ``w:cnfStyle`` back with the attributes it was read with (#792)."""
-    if cnf:
-        el = ET.SubElement(parent, _w("cnfStyle"))
-        for name, value in cnf.items():
-            el.set(_w(name), value)
-
-
                 txt = ET.SubElement(lvl_el, _w("lvlText"))
                 txt.set(_w("val"), str(lvl.get("text") or f"%{idx + 1}."))
                 jc = ET.SubElement(lvl_el, _w("lvlJc"))
@@ -2835,6 +2806,14 @@ def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
             ref_el.set(_w("val"), str(num_def.get("abs") or "0"))
 
         return serialize_xml(root, standalone=True)
+
+
+def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:
+    """Write ``w:cnfStyle`` back with the attributes it was read with (#792)."""
+    if cnf:
+        el = ET.SubElement(parent, _w("cnfStyle"))
+        for name, value in cnf.items():
+            el.set(_w(name), value)
 
 
 def _write_shd(parent: ET.Element, shd: Any) -> None:
