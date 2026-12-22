@@ -407,8 +407,8 @@ def _title_text_props(
             if spec is not None:
                 props["color"] = spec["c"]
         # Underline and drop shadow of the title text (#772).
-        if "u" not in props and rpr.get("u") is not None:
-            props["u"] = rpr.get("u") not in ("none", "0", "false")
+        if "u" not in props and rpr.get("u") not in (None, "none", "0", "false"):
+            props["u"] = True
         if "shadow" not in props:
             shdw = rpr.find("a:effectLst/a:outerShdw", ns)
             if shdw is not None:

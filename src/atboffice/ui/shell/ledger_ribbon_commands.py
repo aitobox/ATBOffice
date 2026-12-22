@@ -394,6 +394,7 @@ def install_ledger_ribbon_commands(window: LedgerWindow) -> SideBySide:
         checkable=True,
         checked=True,
         enabled=False,
+        icon=get_office_icon("ruler"),
     )
     _register(
         window,
