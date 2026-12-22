@@ -393,7 +393,7 @@ class GridPaintMixin:
         painter.drawTiledPixmap(pane_clip, pix, QPoint(ox, oy))
         painter.restore()
 
-    def _paint_pane(
+    def _paint_selection_shade(
         self,
         painter: QPainter,
         pr_start: int,
@@ -404,15 +404,12 @@ class GridPaintMixin:
         psy: int,
         pane_clip: QRect,
     ) -> None:
-        """Render gridlines, selection, cells, and indicators for a single pane."""
-        vw, vh = self._view_size()
+        """The translucent shade over a selected range, drawn over the cells as Excel does.
+
+        Excel 2010 tints the selection over cell fills (an explicit white fill included)
+        and text; drawn under the cells, a filled range showed no selection at all (#781).
+        """
         printing = self._printing
-        if printing:
-            vw, vh = pane_clip.right() + 1, pane_clip.bottom() + 1
-        # 1b. Page Layout > Background, tiled from A1 under the cells (not printed).
-        if not printing:
-            self._paint_sheet_background(painter, psx, psy, pane_clip)
-        # 2. Draw Selection Overlays
         painter.save()
         painter.setClipRect(pane_clip)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -435,13 +432,37 @@ class GridPaintMixin:
             shade.setFillRule(Qt.FillRule.OddEvenFill)
             shade.addRect(QRectF(x1, y1, x2 - x1 - 1, y2 - y1 - 1))
             if rg.contains(act_r, act_c):
-                ax1 = self.row_header_width + self.geometry_mapper.col_pos(act_c) - psx
-                ay1 = self.col_header_height + self.geometry_mapper.row_pos(act_r) - psy
-                ax2 = self.row_header_width + self.geometry_mapper.col_pos(act_c + 1) - psx
-                ay2 = self.col_header_height + self.geometry_mapper.row_pos(act_r + 1) - psy
+                # The active cell stays clear; a merged active cell stays clear whole.
+                get_merge = getattr(self.model, "get_merge_range", None)
+                merge = get_merge(act_r, act_c) if callable(get_merge) else None
+                mr1, mc1, mr2, mc2 = merge or (act_r, act_c, act_r, act_c)
+                ax1 = self.row_header_width + self.geometry_mapper.col_pos(mc1) - psx
+                ay1 = self.col_header_height + self.geometry_mapper.row_pos(mr1) - psy
+                ax2 = self.row_header_width + self.geometry_mapper.col_pos(mc2 + 1) - psx
+                ay2 = self.col_header_height + self.geometry_mapper.row_pos(mr2 + 1) - psy
                 shade.addRect(QRectF(ax1, ay1, ax2 - ax1, ay2 - ay1))
             painter.drawPath(shade)
         painter.restore()
+
+    def _paint_pane(
+        self,
+        painter: QPainter,
+        pr_start: int,
+        pr_end: int,
+        pc_start: int,
+        pc_end: int,
+        psx: int,
+        psy: int,
+        pane_clip: QRect,
+    ) -> None:
+        """Render gridlines, cells, the selection shade and indicators for a single pane."""
+        vw, vh = self._view_size()
+        printing = self._printing
+        if printing:
+            vw, vh = pane_clip.right() + 1, pane_clip.bottom() + 1
+        # 1b. Page Layout > Background, tiled from A1 under the cells (not printed).
+        if not printing:
+            self._paint_sheet_background(painter, psx, psy, pane_clip)
 
         # 2b. Draw AutoFill Drag Preview Rectangle
         if self._fill_preview_range is not None and not printing:
@@ -573,6 +594,11 @@ class GridPaintMixin:
         painter.restore()
         if printing:
             return  # editing aids below (active cell, handles, buttons, comments) never print
+
+        # 4a. Selection shade over the cells, as Excel draws it
+        self._paint_selection_shade(
+            painter, pr_start, pr_end, pc_start, pc_end, psx, psy, pane_clip
+        )
 
         # 4b. Dynamic-array spill border (blue) while the active cell is inside the spill
         self._paint_spill_border(painter, psx, psy, pane_clip)
