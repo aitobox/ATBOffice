@@ -39,6 +39,7 @@ from atboffice.modules.writer.models.document import (
     Table,
     TextItem,
     ilen,
+    info,
     paras_between,
     plen,
     reindex,
@@ -352,8 +353,20 @@ def insert_hyperlink(canvas: Any, data: dict[str, Any]) -> None:
     insert_items(canvas, [TextItem(text, r_pr)])
 
 
+def can_insert_note(canvas: Any) -> bool:
+    """True when the caret is in the document body, the only place Word allows a note.
+
+    Word reports a file whose note, header or text box holds a note reference as
+    corrupt (#788).
+    """
+    inf = info(canvas.doc, canvas.controller.pos.para_id)
+    return bool(inf) and inf.get("story") is canvas.doc.main and inf.get("owner") is None
+
+
 def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
     """Insert → Reference → Footnote/Endnote: a reference mark and an empty note story."""
+    if not can_insert_note(canvas):
+        return
     kind = "en" if settings.get("type") == "endnote" else "fn"
     notes = canvas.doc.en if kind == "en" else canvas.doc.fn
     numeric = [int(k) for k in notes if str(k).lstrip("-").isdigit()]
@@ -666,6 +679,36 @@ def insert_table_of_contents(canvas: Any, data: dict[str, Any]) -> None:
     update_table_of_contents(canvas)
 
 
+def _toc_field_end(blocks: list[Any], start: int, begin: Any) -> tuple[int, Any]:
+    """``(block index, item)`` of the field end that closes ``begin`` in ``blocks[start]``.
+
+    Every entry holds a nested PAGEREF field, so the first field end met is not the
+    TOC's (#788). An unclosed TOC runs to its last ``TOC n`` paragraph.
+    """
+    depth = 0
+    for idx in range(start, len(blocks)):
+        if not isinstance(blocks[idx], Paragraph):
+            continue
+        for item in blocks[idx].runs:
+            kind = getattr(item, "t", "")
+            if item is begin:
+                depth = 1
+            elif depth and kind == "fb":
+                depth += 1
+            elif depth and kind == "fe":
+                depth -= 1
+                if depth == 0:
+                    return idx, item
+    last = start
+    while (
+        last + 1 < len(blocks)
+        and isinstance(blocks[last + 1], Paragraph)
+        and re.match(r"(?i)toc\s*\d", blocks[last + 1].p_pr.style or "")
+    ):
+        last += 1
+    return last, None
+
+
 def update_table_of_contents(canvas: Any) -> bool:
     """References → Update Table: rebuild the TOC entries with current page numbers."""
     doc = canvas.doc
@@ -683,14 +726,9 @@ def update_table_of_contents(canvas: Any) -> bool:
         )
         if begin is None:
             continue
-        end_idx = i
-        while end_idx < len(blocks) and not (
-            isinstance(blocks[end_idx], Paragraph)
-            and any(getattr(it, "t", "") == "fe" for it in blocks[end_idx].runs)
-        ):
-            end_idx += 1
+        end_idx, end_item = _toc_field_end(blocks, i, begin)
         if end_idx == i:  # the field ends in its first paragraph: keep that paragraph
-            block.runs = [it for it in block.runs if getattr(it, "t", "") != "fe"]
+            block.runs = [it for it in block.runs if it is not end_item]
         instr = str(getattr(begin, "instr", "") or 'TOC \\o "1-3" \\h \\z \\u').strip()
         options = _toc_options(doc)
         if "\\n" in instr:

@@ -45575,5 +45575,10 @@
     "where": [
       "src/atboffice/modules/spreadsheet/dialogs/write_password_dialog.py"
     ]
+  },
+  "Footnotes and endnotes can only be inserted in the body of the document.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_window.py"
+    ]
   }
 }

@@ -8188,5 +8188,6 @@
   "&Read Only": "&Schreibgeschützt",
   "Read-Only File": "Schreibgeschützte Datei",
   "The workbook was opened read-only.": "Die Arbeitsmappe wurde schreibgeschützt geöffnet.",
-  "Enter password for write access, or open read only.": "Geben Sie das Kennwort für den Schreibzugriff ein, oder öffnen Sie die Datei schreibgeschützt."
+  "Enter password for write access, or open read only.": "Geben Sie das Kennwort für den Schreibzugriff ein, oder öffnen Sie die Datei schreibgeschützt.",
+  "Footnotes and endnotes can only be inserted in the body of the document.": "Fuß- und Endnoten können nur im Textkörper des Dokuments eingefügt werden."
 }

@@ -1740,8 +1740,7 @@ class DocxWriter:
         pg_mar.set(_w("left"), str(pt_to_dxa(sect.ml)))
         pg_mar.set(_w("header"), str(pt_to_dxa(sect.hdr)))
         pg_mar.set(_w("footer"), str(pt_to_dxa(sect.ftr)))
-        if sect.gutter:
-            pg_mar.set(_w("gutter"), str(pt_to_dxa(sect.gutter)))
+        pg_mar.set(_w("gutter"), str(pt_to_dxa(sect.gutter or 0.0)))  # required by the schema
 
         # Page borders (w:pgBorders, between pgMar and cols in schema order)
         if sect.pg_borders:
@@ -2710,6 +2709,11 @@ class DocxWriter:
             el.set(_w("id"), str(nid))
             blocks = list(getattr(story, "blocks", None) or []) or [Paragraph()]
             self._serialize_block_sequence(el, blocks)
+
+        # A note must not refer to another note: Word calls such a file corrupt (#788).
+        for ref in [*root.iter(_w("footnoteReference")), *root.iter(_w("endnoteReference"))]:
+            logger.warning("Left out a note reference inside %s.xml", root_tag)
+            ref.getparent().remove(ref)
 
         return serialize_xml(root, standalone=True)
 

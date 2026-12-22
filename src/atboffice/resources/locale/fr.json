@@ -8188,5 +8188,6 @@
   "&Read Only": "&Lecture seule",
   "Read-Only File": "Fichier en lecture seule",
   "The workbook was opened read-only.": "Le classeur a été ouvert en lecture seule.",
-  "Enter password for write access, or open read only.": "Entrez le mot de passe pour l'accès en écriture, ou ouvrez en lecture seule."
+  "Enter password for write access, or open read only.": "Entrez le mot de passe pour l'accès en écriture, ou ouvrez en lecture seule.",
+  "Footnotes and endnotes can only be inserted in the body of the document.": "Les notes de bas de page et de fin ne peuvent être insérées que dans le corps du document."
 }

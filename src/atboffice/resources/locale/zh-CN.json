@@ -8245,5 +8245,6 @@
   "&Read Only": "只读(&R)",
   "Read-Only File": "只读文件",
   "The workbook was opened read-only.": "已以只读方式打开工作簿。",
-  "Enter password for write access, or open read only.": "请输入密码以获取写权限，或以只读方式打开。"
+  "Enter password for write access, or open read only.": "请输入密码以获取写权限，或以只读方式打开。",
+  "Footnotes and endnotes can only be inserted in the body of the document.": "只能在文档正文中插入脚注或尾注。"
 }

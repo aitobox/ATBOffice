@@ -1494,9 +1494,16 @@ class QuireWindow(BaseOfficeWindow):
             )
         return dlg
 
-    def open_footnote_dialog(self) -> FootnoteDialog:
-        dlg = FootnoteDialog(self)
+    def open_footnote_dialog(self) -> FootnoteDialog | None:
         canvas = self.writer_view.canvas_view
+        if not doc_actions.can_insert_note(canvas):
+            QMessageBox.information(
+                self,
+                safe_tr("脚注和尾注"),
+                safe_tr("只能在文档正文中插入脚注或尾注。"),
+            )
+            return None
+        dlg = FootnoteDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_dialog(
                 lambda: doc_actions.insert_footnote(canvas, dlg.get_footnote_settings())
