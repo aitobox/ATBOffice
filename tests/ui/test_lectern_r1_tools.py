@@ -8,9 +8,10 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QAccessible, QImage, QKeyEvent
-from PySide6.QtWidgets import QApplication, QDialog, QInputDialog
+from PySide6.QtWidgets import QApplication, QDialog, QInputDialog, QMenu
 
 from atboffice.core.settings import AppSettings
+from atboffice.core.window_manager import WindowManager
 from atboffice.modules.presentation.io.pptx_writer import write_pptx
 from atboffice.modules.presentation.models.media_item import MediaItem
 from atboffice.modules.presentation.models.shape import Shape
@@ -64,7 +65,9 @@ MORE_CONTROLS = {
 @pytest.fixture
 def win(qapp: QApplication):
     AppSettings.reset_instance()
+    WindowManager.reset_instance()  # closing its last window would open a Start Center
     window = LecternWindow()
+    WindowManager.get_instance().register_window(window)
     window.show()
     qapp.processEvents()
     yield window
@@ -72,6 +75,12 @@ def win(qapp: QApplication):
         other.set_modified(False)
         other.close()
     window.close()
+    WindowManager.reset_instance()
+    # Closed windows that stay around make every later style change slower.
+    for widget in qapp.topLevelWidgets():
+        if isinstance(widget, (LecternWindow, SlideShowView)):
+            widget.deleteLater()
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     qapp.processEvents()
     AppSettings.reset_instance()
 
@@ -470,7 +479,7 @@ def test_add_reorder_and_trigger_animations(win) -> None:
     assert [a.sid for a in win.presentation.slides[0].animations] == ["b", "a"]
     assert format_tools.move_animation(win, -1) is None
     menu = format_tools.build_trigger_menu(win)
-    _trigger(menu.actions()[1].menu(), "A")
+    _trigger(menu.findChildren(QMenu)[0], "A")
     assert win.presentation.slides[0].animations[0].trigger_sid == "a"
 
 
