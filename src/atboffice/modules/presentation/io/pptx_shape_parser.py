@@ -472,6 +472,8 @@ class PptxShapeParserMixin:
             self._apply_placeholder_text_inheritance(text_body, placeholder, layout_info, lp, mp)
         elif placeholder is None and text_body is not None:
             self._apply_shape_text_inheritance(text_body, layout_info, shape_elem=elem)
+            if text_body.vert == "horz":
+                text_body.vert = None  # the default
 
         shape_type = (
             "text"
@@ -2021,6 +2023,12 @@ class PptxShapeParserMixin:
             out["fov"] = fov
         if bevel_t is not None:
             out["bevel_t"] = bevel_t
+        # Written back as it was read: the model covers only part of the markup.
+        out["xml"] = "".join(
+            ET.tostring(el, encoding="unicode").strip()
+            for el in (s3d_el, sp3d_el)
+            if el is not None
+        )
         return out
 
 

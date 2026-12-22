@@ -83,7 +83,9 @@ def shape_properties_to_xml(
     line_xml = "" if _line_is_inherited(shape) else line_to_xml(shape.line, design=design)
     shadow_xml = shadow_to_xml(shape.shadow, design=design, glow=getattr(shape, "glow", None))
 
-    return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}</{tag}>"
+    xml_3d = (getattr(shape, "scene3d", None) or {}).get("xml", "")
+
+    return f"<{tag}>{xfrm_xml}{geom_xml}{fill_xml}{line_xml}{shadow_xml}{xml_3d}</{tag}>"
 
 
 _TBL_FLAGS = ("firstRow", "firstCol", "lastRow", "lastCol", "bandRow", "bandCol")
