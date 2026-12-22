@@ -16,7 +16,7 @@
 | 10 | fix(quire/comments): comment-range shading, textbox clamp | #761 | — | done |
 | 11 | fix(quire/tables): borderless header table, divider, hyphen breaks, bullets, bookmark underline | #762 | — | done |
 | 12 | fix(quire/paint): dim headers, aqua gradient, 3D border, floating table fill, field colour | #763 | — | done |
-| 13 | fix(quire/polish): status bar word count/language, legacy checkboxes | #764 | — | todo |
+| 13 | fix(quire/polish): status bar word count/language, legacy checkboxes | #764 | — | done |
 | 14 | fix(quire/a11y): Ribbon TabItem roles, dstrike, vertical offsets | #765 | — | todo |
 
 Rules: one branch, one PR; issue-scoped commits; no per-subtask PR. Fixtures live outside the repo

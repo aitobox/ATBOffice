@@ -29,6 +29,7 @@ from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segmen
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
+    FieldBeginItem,
     NoteRefItem,
     Paragraph,
     RubyItem,
@@ -194,6 +195,19 @@ def _is_ideograph_em(code: int) -> bool:
         or 0x1100 <= code <= 0x11FF
         or 0xF900 <= code <= 0xFAFF
     )
+
+
+# Word's grey form-field shading behind legacy form fields (Developer > Legacy Tools).
+FORM_FIELD_SHADING = "#D8D8D8"
+
+
+def _legacy_checkbox(item: Any) -> tuple[bool, float | None] | None:
+    """``(checked, size pt)`` of a legacy FORMCHECKBOX field begin, else None."""
+    ff = getattr(item, "ff_data", None)
+    if not isinstance(ff, dict) or ff.get("type") != "checkbox":
+        return None
+    size = ff.get("size")
+    return bool(ff.get("checked")), float(size) if size else None
 
 
 def _comment_marker(item: Any) -> tuple[str, str] | None:
@@ -1850,6 +1864,30 @@ def decompose_paragraph_to_portions(
                 )
             )
             char_offset += 1
+
+        elif isinstance(item, FieldBeginItem) and _legacy_checkbox(item) is not None:
+            # A legacy FORMCHECKBOX field has no result text: Word draws the box itself,
+            # with form-field shading (#764). It takes no character position.
+            checked, box_sz = _legacy_checkbox(item)  # type: ignore[misc]
+            box_sz = box_sz or font_sz
+            glyph = "\u2612" if checked else "\u2610"
+            ascent, descent = compute_font_metrics(box_sz, font_family)
+            portions.append(
+                Portion(
+                    type=PortionType.TEXT,
+                    text=glyph,
+                    width=measure_text_width(glyph, box_sz, font_family),
+                    ascent=ascent,
+                    descent=descent,
+                    font_size=box_sz,
+                    font_family=font_family,
+                    counts_for_height=True,
+                    char_offset=char_offset,
+                    length=0,
+                    shading=FORM_FIELD_SHADING,
+                    data=item,
+                )
+            )
 
         elif isinstance(item, TabItem):
             # Tab portion: does not count for raising line height

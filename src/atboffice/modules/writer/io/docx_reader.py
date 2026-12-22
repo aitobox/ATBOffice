@@ -2710,9 +2710,11 @@ class DocxReader:
                 lang_val = l_attrs.get("val")
                 if lang_val:
                     d["lang"] = lang_val
+                    d["lang_explicit"] = True
                 ea_lang = l_attrs.get("eastAsia")
                 if ea_lang:
                     d["lang_ea"] = ea_lang
+                    d["lang_ea_explicit"] = True
             elif tag == "b":
                 b_val = _bool_val(child, True)
                 d["b"] = b_val

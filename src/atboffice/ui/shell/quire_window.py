@@ -330,13 +330,7 @@ class QuireWindow(BaseOfficeWindow):
         stats = calculate_document_statistics(canvas.doc, pagination=canvas.pagination)
         sb.set_field("words", safe_tr("{0} 字", stats.words))
 
-        run_pr = self._selection_run_props()
-        lang_code = (
-            getattr(run_pr, "lang_ea", None)
-            or getattr(run_pr, "lang", None)
-            or get_i18n_manager().locale
-        )
-        sb.set_field("lang", str(lang_code))
+        sb.set_field("lang", self._status_language())
 
         trk = sb.field("trk")
         if trk is not None:
@@ -992,6 +986,37 @@ class QuireWindow(BaseOfficeWindow):
         reg.register_alias("docMap", "view_doc_map")
         reg.register_alias("viewReading", "view_reading")
         reg.set_handler("pageSetup", self.writer_view._on_page_setup_requested)
+
+    def _status_language(self) -> str:
+        """Language of the text at the caret, as Word's status bar shows it (#764).
+
+        The run's resolved w:lang (styles and document defaults included): its East Asian
+        language beside an ideograph, else its Latin one.
+        """
+        from atboffice.modules.writer.layout.portions import is_cjk_char
+        from atboffice.modules.writer.models.document import ilen
+        from atboffice.modules.writer.models.styles import resolve_r_props
+
+        canvas = self.writer_view.canvas_view
+        p = doc_actions.current_paragraph(canvas)
+        if p is None:
+            return str(get_i18n_manager().locale)
+        offset = canvas.controller.pos.offset
+        item, ch, cur = None, "", 0
+        for it in p.runs:
+            n = ilen(it)
+            if it.t == "text" and cur <= offset <= cur + n:
+                item = it
+                text = getattr(it, "text", "")
+                local = min(max(offset - cur - 1, 0), len(text) - 1)
+                ch = text[local] if text else ""
+                if offset - cur < n:
+                    ch = text[offset - cur] if text else ch
+                break
+            cur += n
+        r_pr = resolve_r_props(canvas.doc, p, item)
+        lang = r_pr.lang_ea if ch and is_cjk_char(ch) else r_pr.lang
+        return str(lang or get_i18n_manager().locale)
 
     def _selection_run_props(self) -> Any:
         from atboffice.modules.writer.models.properties import RunProperties

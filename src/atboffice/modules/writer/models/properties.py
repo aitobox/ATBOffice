@@ -332,6 +332,10 @@ class RunProperties:
     w_scale_explicit: bool = field(default=False, repr=False, compare=False)
     position_explicit: bool = field(default=False, repr=False, compare=False)
     vert_explicit: bool = field(default=False, repr=False, compare=False)
+    # True when w:lang set the language (val / eastAsia), so it cascades like other
+    # properties even when it equals the default (#764).
+    lang_explicit: bool = field(default=False, repr=False, compare=False)
+    lang_ea_explicit: bool = field(default=False, repr=False, compare=False)
     # True when w:u was set, so an explicit w:u="none" clears a style's underline (#762).
     u_explicit: bool = field(default=False, repr=False)
     # True when a toggle (strike, bold, italic, caps, ...) is explicitly off, so the run

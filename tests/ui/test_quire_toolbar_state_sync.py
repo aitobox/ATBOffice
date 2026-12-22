@@ -137,3 +137,58 @@ def test_combos_work_after_language_switch(qtbot) -> None:
         mgr.set_locale(original)
         win.retranslate_ui()
     win.set_modified(False)
+
+
+# --- #764: status bar word count and language, legacy check boxes --------------------
+
+_WORD_DOCS = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "word" / "docx"
+
+
+def test_status_bar_counts_words_and_shows_the_text_language_like_word(qtbot) -> None:
+    """tdf123389: Word shows 23 words and English (US), from the document's w:lang."""
+    from atboffice.modules.writer.io.docx_reader import read_docx
+
+    doc = read_docx(_WORD_DOCS / "libreoffice__00028a1beb24__tdf123389.docx")
+    win = _window(qtbot, doc)
+    first = next(
+        p for p in doc.main.paras if "2.345" in "".join(getattr(r, "text", "") for r in p.runs)
+    )
+    _caret(win, first, 1)
+    win.update_status_fields()
+    assert "23" in win.status_bar.field("words").text()
+    assert win.status_bar.field("lang").text() == "en-US"
+
+
+def test_status_bar_language_follows_east_asian_text(qtbot) -> None:
+    """Beside an ideograph the status bar shows the run's East Asian language."""
+    from atboffice.modules.writer.models.properties import RunProperties
+
+    r_pr = RunProperties()
+    r_pr.lang, r_pr.lang_explicit = "en-US", True
+    r_pr.lang_ea, r_pr.lang_ea_explicit = "ja-JP", True
+    p = Paragraph(runs=[TextItem("日本語", r_pr)])
+    doc = Document()
+    doc.main.blocks = [p]
+    win = _window(qtbot, doc)
+    _caret(win, p, 1)
+    win.update_status_fields()
+    assert win.status_bar.field("lang").text() == "ja-JP"
+
+
+def test_legacy_form_check_boxes_are_drawn(qtbot) -> None:
+    """tdf151548: FORMCHECKBOX fields show shaded boxes, not nothing, and take no offset."""
+    from atboffice.modules.writer.io.docx_reader import read_docx
+    from atboffice.modules.writer.layout.portions import (
+        FORM_FIELD_SHADING,
+        decompose_paragraph_to_portions,
+    )
+
+    doc = read_docx(_WORD_DOCS / "libreoffice__1c322d44a550__tdf151548_tabNavigation.docm")
+    legacy_row = next(
+        p
+        for p in doc.main.blocks
+        if "".join(getattr(r, "text", "") for r in getattr(p, "runs", [])).count("legacy") == 3
+    )
+    boxes = [pt for pt in decompose_paragraph_to_portions(legacy_row, doc) if pt.text == "\u2610"]
+    assert len(boxes) == 3
+    assert all(pt.length == 0 and pt.shading == FORM_FIELD_SHADING for pt in boxes)
