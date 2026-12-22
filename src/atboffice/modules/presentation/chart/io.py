@@ -172,8 +172,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             f'<c:view3D><c:rotX val="{int(round(float(v3.get("rotX", 15))))}"/>'
             f'<c:rotY val="{int(round(float(v3.get("rotY", 20))))}"/>'
             f'<c:depthPercent val="{int(round(float(v3.get("depth", 100))))}"/>'
-            f'<c:rAngAx val="0"/></c:view3D>'
         )
+        # Right-angle axes (oblique view) unless the chart was read in perspective.
+        if v3.get("rAngAx", True):
+            view3d_xml += '<c:rAngAx val="1"/></c:view3D>'
+        else:
+            persp = int(round(float(v3.get("perspective", 30))))
+            view3d_xml += f'<c:rAngAx val="0"/><c:perspective val="{persp}"/></c:view3D>'
+
     ax3 = 50010003
     if deep:
         ax_ids += f'<c:axId val="{ax3}"/>'
@@ -529,11 +535,18 @@ def _parse_view3d(v3: ET.Element | None, ns: dict[str, str]) -> dict[str, Any]:
         except (TypeError, ValueError):
             return default
 
-    return {
+    out: dict[str, Any] = {
         "rotX": num("rotX", 15.0),
         "rotY": num("rotY", 20.0),
         "depth": num("depthPercent", 100.0),
     }
+    # Without right-angle axes (an absent rAngAx is off) Office draws the chart in
+    # perspective (#770); the keys are only kept then.
+    r_ang = v3.find("c:rAngAx", ns) if v3 is not None else None
+    if r_ang is None or (r_ang.get("val") or "1") not in ("1", "true"):
+        out["rAngAx"] = False
+        out["perspective"] = num("perspective", 30.0)
+    return out
 
 
 def _extract_sp_pr_color(

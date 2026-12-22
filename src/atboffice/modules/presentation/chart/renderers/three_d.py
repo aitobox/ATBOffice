@@ -1,10 +1,13 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Oblique 3-D geometry for column and bar charts (``c:bar3DChart``).
+"""3-D geometry for column and bar charts (``c:bar3DChart``).
 
-The chart is seen obliquely: depth is a 2-D offset ``(dx, dy)`` derived from
-the ``c:view3D`` rotation angles, the way the reference renderer draws it.
+With right-angle axes (``c:rAngAx`` on) the chart is seen obliquely: depth is a
+2-D offset ``(dx, dy)`` derived from the ``c:view3D`` rotation angles, the way
+the reference renderer draws it. Without them Excel draws in perspective
+(``c:perspective``, a field of view in half degrees): the back of the plot is
+smaller and every depth edge runs toward one vanishing point (#770).
 """
 
 from __future__ import annotations
@@ -21,6 +24,66 @@ BAR_KINDS = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
 WALL_LINE = "#BFBFBF"
 
 Offset = tuple[float, float]
+
+
+class Depth(tuple):  # type: ignore[type-arg]
+    """The ``(dx, dy)`` offset of the back of the plot from its front.
+
+    In perspective it also carries the vanishing point and the scale of the back
+    plane; :meth:`at` places a point at a depth ``w`` (0 = front, 1 = back).
+    It compares equal to the plain ``(dx, dy)`` tuple.
+    """
+
+    vp: QPointF | None
+    back: float
+
+    def __new__(cls, dx: float, dy: float, vp: QPointF | None = None, back: float = 1.0) -> Depth:
+        obj = super().__new__(cls, (float(dx), float(dy)))
+        obj.vp = vp
+        obj.back = back
+        return obj
+
+    @property
+    def perspective(self) -> bool:
+        return self.vp is not None and self.back < 1.0
+
+    def at(self, x: float, y: float, w: float) -> QPointF:
+        """Screen position of the front-plane point ``(x, y)`` moved back by ``w``."""
+        if not self.perspective or self.vp is None:
+            return QPointF(x + w * self[0], y + w * self[1])
+        # 1/z grows linearly with depth, so the scale does too in 1/scale.
+        f = 1.0 / (1.0 + w * (1.0 / self.back - 1.0))
+        return QPointF(self.vp.x() + (x - self.vp.x()) * f, self.vp.y() + (y - self.vp.y()) * f)
+
+
+def as_depth(dep: Offset) -> Depth:
+    return dep if isinstance(dep, Depth) else Depth(dep[0], dep[1])
+
+
+def uses_perspective(view3d: dict[str, Any] | None) -> bool:
+    """Excel draws in perspective when right-angle axes are off."""
+    if not view3d:
+        return False
+    return not view3d.get("rAngAx", True) and float(view3d.get("perspective", 30) or 0) > 0
+
+
+def with_perspective(dep: Offset, front: QRectF, view3d: dict[str, Any]) -> Depth:
+    """``dep`` with the vanishing point and back scale of ``view3d``'s perspective.
+
+    The eye sits at the distance that gives the front plot box the field of view
+    ``perspective / 2`` degrees; the box is as deep as its oblique offset is long,
+    doubled for the foreshortening of a view at Excel's default angles.
+    """
+    dx, dy = dep[0], dep[1]
+    if not uses_perspective(view3d) or (dx == 0 and dy == 0):
+        return as_depth(dep)
+    fov = math.radians(max(1.0, min(240.0, float(view3d.get("perspective", 30)))) / 2.0)
+    eye = (max(front.width(), front.height()) / 2.0) / math.tan(fov / 2.0)
+    deep = 2.0 * math.hypot(dx, dy)
+    back = eye / (eye + deep)
+    centre = front.center()
+    vp = QPointF(centre.x() + dx / (1.0 - back), centre.y() + dy / (1.0 - back))
+    return Depth(dx, dy, vp, back)
 
 
 def is_3d_bar(chart: ChartData) -> bool:
@@ -87,19 +150,34 @@ def depth_grid_segments(
     dy: float,
     positions: list[float],
     horizontal: bool,
+    depth: Depth | None = None,
 ) -> list[tuple[QPointF, QPointF]]:
     """Value gridlines on the back wall plus their run across the side wall/floor."""
+    d = depth if depth is not None else Depth(dx, dy)
     segs: list[tuple[QPointF, QPointF]] = []
     if horizontal:
         for x in positions:
-            segs.append((QPointF(x + dx, rect.top() + dy), QPointF(x + dx, rect.bottom() + dy)))
-            segs.append((QPointF(x, rect.bottom()), QPointF(x + dx, rect.bottom() + dy)))
+            segs.append((d.at(x, rect.top(), 1.0), d.at(x, rect.bottom(), 1.0)))
+            segs.append((QPointF(x, rect.bottom()), d.at(x, rect.bottom(), 1.0)))
     else:
-        side_x = rect.left() if dx >= 0 else rect.right()
+        side_x = _side_x(rect, d, horizontal)
         for y in positions:
-            segs.append((QPointF(rect.left() + dx, y + dy), QPointF(rect.right() + dx, y + dy)))
-            segs.append((QPointF(side_x, y), QPointF(side_x + dx, y + dy)))
+            segs.append((d.at(rect.left(), y, 1.0), d.at(rect.right(), y, 1.0)))
+            segs.append((QPointF(side_x, y), d.at(side_x, y, 1.0)))
     return segs
+
+
+def _side_x(rect: QRectF, d: Depth, horizontal: bool) -> float:
+    """x of the side wall: the edge whose depth line runs inward, as the eye sees it."""
+    if horizontal:
+        return rect.left()
+    if d.perspective:
+        return (
+            rect.left()
+            if d.at(rect.left(), rect.center().y(), 1.0).x() > rect.left()
+            else (rect.right())
+        )
+    return rect.left() if d[0] >= 0 else rect.right()
 
 
 def draw_walls(
@@ -108,17 +186,19 @@ def draw_walls(
     dx: float,
     dy: float,
     horizontal: bool,
+    depth: Depth | None = None,
 ) -> None:
     """Outline the back wall, side wall and floor of the 3-D plot."""
+    d = depth if depth is not None else Depth(dx, dy)
     x0, y0, x1, y1 = rect.left(), rect.top(), rect.right(), rect.bottom()
-    back = [(x0 + dx, y0 + dy), (x1 + dx, y0 + dy), (x1 + dx, y1 + dy), (x0 + dx, y1 + dy)]
-    floor = [(x0, y1), (x1, y1), (x1 + dx, y1 + dy), (x0 + dx, y1 + dy)]
-    side_x = x0 if (horizontal or dx >= 0) else x1
-    side = [(side_x, y0), (side_x + dx, y0 + dy), (side_x + dx, y1 + dy), (side_x, y1)]
+    back = [d.at(x0, y0, 1), d.at(x1, y0, 1), d.at(x1, y1, 1), d.at(x0, y1, 1)]
+    floor = [QPointF(x0, y1), QPointF(x1, y1), d.at(x1, y1, 1), d.at(x0, y1, 1)]
+    side_x = _side_x(rect, d, horizontal)
+    side = [QPointF(side_x, y0), d.at(side_x, y0, 1), d.at(side_x, y1, 1), QPointF(side_x, y1)]
     painter.setPen(QPen(QColor(WALL_LINE), 0.75))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     for pts in (back, side, floor):
-        painter.drawPolygon(QPolygonF([QPointF(px, py) for px, py in pts]))
+        painter.drawPolygon(QPolygonF(pts))
 
 
 def shade(color: QColor, amount: float) -> QColor:
@@ -137,10 +217,21 @@ def draw_box(
     color: QColor,
     dx: float,
     dy: float,
+    *,
+    depth: Depth | None = None,
+    w0: float = 0.0,
+    w1: float = 1.0,
 ) -> None:
-    """A box: the front face, then a lighter top and a darker side."""
+    """A box: the front face, then a lighter top and a darker side.
+
+    With ``depth`` in perspective the box spans depths ``w0`` to ``w1`` of the plot
+    and its faces are drawn from their projected corners.
+    """
     edge = QPen(color.darker(110), 0.5)
     painter.setPen(edge)
+    if depth is not None and depth.perspective:
+        _draw_box_perspective(painter, front, color, depth, w0, w1)
+        return
     painter.setBrush(QBrush(color))
     painter.drawRect(front)
     bx, by, bw, bh = front.x(), front.y(), front.width(), front.height()
@@ -150,3 +241,29 @@ def draw_box(
     for pts, col in ((top, shade(color, 0.25)), (side, shade(color, -0.25))):
         painter.setBrush(QBrush(col))
         painter.drawPolygon(QPolygonF([QPointF(px, py) for px, py in pts]))
+
+
+def _draw_box_perspective(
+    painter: QPainter, front: QRectF, color: QColor, d: Depth, w0: float, w1: float
+) -> None:
+    x0, y0, x1, y1 = front.left(), front.top(), front.right(), front.bottom()
+
+    def quad(w: float) -> list[QPointF]:
+        return [d.at(x0, y0, w), d.at(x1, y0, w), d.at(x1, y1, w), d.at(x0, y1, w)]
+
+    f, b = quad(w0), quad(w1)
+    faces: list[tuple[list[QPointF], QColor]] = []
+    # A face shows when its far edge lies beyond its near one, as seen from the eye.
+    if b[0].y() < f[0].y():
+        faces.append(([f[0], f[1], b[1], b[0]], shade(color, 0.25)))
+    elif b[3].y() > f[3].y():
+        faces.append(([f[3], f[2], b[2], b[3]], shade(color, -0.1)))
+    if b[1].x() > f[1].x():
+        faces.append(([f[1], b[1], b[2], f[2]], shade(color, -0.25)))
+    elif b[0].x() < f[0].x():
+        faces.append(([f[0], b[0], b[3], f[3]], shade(color, -0.25)))
+    for pts, col in faces:
+        painter.setBrush(QBrush(col))
+        painter.drawPolygon(QPolygonF(pts))
+    painter.setBrush(QBrush(color))
+    painter.drawPolygon(QPolygonF(f))

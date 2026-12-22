@@ -42,12 +42,14 @@ from atboffice.modules.presentation.chart.renderers.extra_kinds import (
 )
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
+    as_depth,
     depth_grid_segments,
     depth_offset,
     draw_walls,
     is_3d_bar,
     shrink_for_depth,
     value_scale_opts,
+    with_perspective,
 )
 from atboffice.modules.presentation.chart.scale import format_val, scale
 
@@ -554,7 +556,8 @@ class ChartPainter:
             len(chart.series or []),
             horizontal,
         )
-        return shrink_for_depth(plot_rect, *dep), dep
+        front = shrink_for_depth(plot_rect, *dep)
+        return front, with_perspective(dep, front, chart.view3d)
 
     @classmethod
     def _draw_depth_grid(
@@ -567,11 +570,15 @@ class ChartPainter:
         horizontal: bool,
     ) -> None:
         """Walls and floor of a 3-D plot with the value gridlines on its walls."""
-        draw_walls(painter, plot_rect, dep[0], dep[1], horizontal)
+        depth = as_depth(dep)
+        draw_walls(painter, plot_rect, dep[0], dep[1], horizontal, depth=depth)
         if not chart.grid_y:
             return
         painter.setPen(QPen(QColor("#D9D9D9"), 0.75))
-        for p1, p2 in depth_grid_segments(plot_rect, dep[0], dep[1], positions, horizontal):
+        segments = depth_grid_segments(
+            plot_rect, dep[0], dep[1], positions, horizontal, depth=depth
+        )
+        for p1, p2 in segments:
             painter.drawLine(p1, p2)
 
     @classmethod

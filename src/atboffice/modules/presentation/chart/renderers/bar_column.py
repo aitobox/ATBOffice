@@ -12,6 +12,7 @@ from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import get_series_color, label_text
 from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
 from atboffice.modules.presentation.chart.renderers.three_d import (
+    Depth,
     draw_box,
     is_deep,
     value_scale_opts,
@@ -25,8 +26,13 @@ def _paint_bar(
     col: QColor,
     dep: tuple[float, float],
     shape: str = "box",
+    w0: float = 0.0,
+    w1: float = 1.0,
 ) -> None:
-    """A flat bar, a box when the chart is seen in 3-D, or a cone/cylinder/pyramid."""
+    """A flat bar, a box when the chart is seen in 3-D, or a cone/cylinder/pyramid.
+
+    In perspective the box spans depths ``w0`` to ``w1`` of the plot.
+    """
     if shape != "box":
         painter.setPen(QPen(col.darker(110), 0.5))
         painter.setBrush(QBrush(col))
@@ -36,6 +42,8 @@ def _paint_bar(
         painter.setPen(QPen(col.darker(110), 0.5))
         painter.setBrush(QBrush(col))
         painter.drawRect(rect)
+    elif isinstance(dep, Depth) and dep.perspective:
+        draw_box(painter, rect, col, dep[0], dep[1], depth=dep, w0=w0, w1=w1)
     else:
         draw_box(painter, rect, col, dep[0], dep[1])
 
@@ -177,7 +185,13 @@ def draw_columns(
         by = min(y_val, y_zero)
         bh = abs(y_val - y_zero)
         bar_rect = QRectF(bx, by, bar_w, bh)
-        if deep:
+        if deep and isinstance(dep, Depth) and dep.perspective:
+            row = si / n_series
+            _paint_bar(painter, bar_rect, col, dep, w0=row, w1=row + 0.75 / n_series)
+            front = dep.at(bar_rect.left(), bar_rect.top(), row)
+            far = dep.at(bar_rect.right(), bar_rect.bottom(), row)
+            bar_rect = QRectF(front, far)
+        elif deep:
             row = si / n_series
             bar_rect.translate(dep[0] * row, dep[1] * row)
             depth = 0.75 / n_series
