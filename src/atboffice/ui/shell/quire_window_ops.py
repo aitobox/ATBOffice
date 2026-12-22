@@ -94,6 +94,7 @@ def share_document_state(window: Any) -> None:
 def leave_document(window: Any) -> None:
     """Take ``window`` off a document that other windows still show."""
     if other_windows(window):
+        window.writer_view.set_split(False)
         canvas = window.writer_view.canvas_view
         canvas.link.leave(canvas)
 

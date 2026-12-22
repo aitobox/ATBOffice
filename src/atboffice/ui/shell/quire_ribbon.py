@@ -135,6 +135,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "window_zoom": "zoom",
         "view_fullscreen": "fullScreen",
         "window_bring_all": "arrangeAll",
+        "windowSplit": "split",
         "window_minimize": "collapse",
         "tbl_dash_style": "dashStyle",
         "tbl_line_weight": "lineStyle",
@@ -680,6 +681,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="newWindow", size="large", label="新建窗口"),
                         "arrangeAll",
+                        "windowSplit",
                         "window_bring_all",
                         "window_minimize",
                         "viewSideBySide",

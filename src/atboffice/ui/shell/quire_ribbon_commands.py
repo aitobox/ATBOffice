@@ -197,6 +197,31 @@ def save_and_send_menu(window: QuireWindow) -> QMenu:
     return menu
 
 
+def _register_split(window: QuireWindow) -> None:
+    """View > Window > Split (Alt+Ctrl+S), checked while the window is split (#790)."""
+    view = window.writer_view
+    _register(
+        window,
+        "windowSplit",
+        "拆分(&S)",
+        lambda: view.set_split(view.split_canvas is None),
+        tip="将窗口拆分为可分别滚动的两个窗格",
+        icon=get_office_icon("split"),
+    )
+    action = window.action_registry.get_action("windowSplit")
+    if action is None:
+        return
+    action.setCheckable(True)
+    action.setShortcut("Alt+Ctrl+S")
+    window.addAction(action)
+
+    def show_state(split: bool) -> None:
+        action.setChecked(split)
+        action.setToolTip(safe_tr("取消拆分") if split else safe_tr("拆分"))
+
+    view.split_changed.connect(show_state)
+
+
 def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     """Register the commands above on ``window``; returns its side-by-side state."""
     _register(
@@ -282,6 +307,7 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
         tip="打开一个包含当前文档视图的新窗口",
         icon=get_office_icon("newWindow"),
     )
+    _register_split(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731
     side = SideBySide(
