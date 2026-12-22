@@ -180,6 +180,9 @@ class CaretController(QObject):
 
         # Page whose header / footer the caret is being shown in (#517).
         self.hf_page: int | None = None
+        # Text width of Web Layout (points), None on paper. Kept per view: windows on one
+        # document can differ (#789).
+        self.web_width: float | None = None
         # Author recorded on Track Changes revisions and comments (#518).
         self.revision_author: str = "User"
 
@@ -1677,6 +1680,7 @@ class CaretController(QObject):
         repagination via ``prev_result`` + ``dirty_para_ids`` when supported.
         """
         self._last_edit_structural = structural
+        self.doc._web_layout_width = self.web_width  # type: ignore[attr-defined]
         if structural:
             reindex(self.doc)
         else:

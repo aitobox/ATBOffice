@@ -45580,5 +45580,10 @@
     "where": [
       "src/atboffice/ui/shell/quire_window.py"
     ]
+  },
+  "Open a new window containing a view of the current document": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
   }
 }

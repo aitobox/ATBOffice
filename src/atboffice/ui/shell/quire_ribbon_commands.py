@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QDialog, QMenu
 from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell.quire_window_ops import new_window
 from atboffice.ui.shell.window_arrange import SideBySide, arrange_all
 
 if TYPE_CHECKING:
@@ -271,6 +272,15 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
         lambda: None,
         tip="在文档每一行旁边的边距中添加行号",
         icon=get_office_icon("numbering"),
+    )
+
+    _register(
+        window,
+        "newWindow",
+        "新建窗口",
+        lambda: new_window(window),
+        tip="打开一个包含当前文档视图的新窗口",
+        icon=get_office_icon("newWindow"),
     )
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731

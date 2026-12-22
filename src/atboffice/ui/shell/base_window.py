@@ -119,6 +119,7 @@ class BaseOfficeWindow(QMainWindow):
             self.current_theme = "apple"
             self.current_style = "classic"
         self._session: Any | None = None
+        self._bound_undo_service: UndoService | None = None
         self._session_hook_remover: Any | None = None
         self._session_observer_remover: Any | None = None
         self._agent_indicator: Any | None = None
@@ -1180,9 +1181,12 @@ class BaseOfficeWindow(QMainWindow):
         marks the current position as clean.
         """
         svc = self.undo_service()
-        if svc is None or getattr(svc, "_bound_window", None) is self:
+        if svc is None or svc is self._bound_undo_service:
             return
-        svc._bound_window = self  # type: ignore[attr-defined]
+        old = self._bound_undo_service
+        if old is not None and is_alive(old):
+            old.stack.cleanChanged.disconnect(self._on_undo_clean_changed)
+        self._bound_undo_service = svc
         svc.stack.cleanChanged.connect(self._on_undo_clean_changed)
 
     def _on_undo_clean_changed(self, clean: bool) -> None:

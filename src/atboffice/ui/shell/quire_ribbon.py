@@ -678,9 +678,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="窗口",
                     items=(
+                        RibbonItemSpec(cmd="newWindow", size="large", label="新建窗口"),
+                        "arrangeAll",
                         "window_bring_all",
                         "window_minimize",
-                        "arrangeAll",
                         "viewSideBySide",
                         "synchronousScrolling",
                         "resetWindowPosition",

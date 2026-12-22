@@ -76,6 +76,12 @@ from atboffice.ui.shell.quire_toolbars import (
     build_quire_toolbars,
     retranslate_quire_toolbars,
 )
+from atboffice.ui.shell.quire_window_ops import (
+    leave_document,
+    other_windows,
+    share_document_state,
+    window_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1736,7 +1742,27 @@ class QuireWindow(BaseOfficeWindow):
             doc_name = f"{self.default_doc_name} [{tag}: {safe_tr(self.active_template.name)}]"
         else:
             doc_name = self.default_doc_name
+        number = window_number(self)
+        if number is not None:
+            doc_name = f"{doc_name}:{number}"  # View > New Window, as Word titles it
         self.setWindowTitle(f"{doc_name} — {self.app_name} [*]")
+
+    def set_modified(self, modified: bool) -> None:
+        """Mark the document changed or saved, in every window that shows it."""
+        super().set_modified(modified)
+        share_document_state(self)
+
+    def show_modified(self, modified: bool) -> None:
+        """Show the saved state another window on this document has."""
+        super().set_modified(modified)
+
+    def maybe_save_prompt(self) -> bool:
+        """Ask to save, unless another window still shows this document (New Window)."""
+        return bool(other_windows(self)) or super().maybe_save_prompt()
+
+    def cleanup_resources(self) -> None:
+        leave_document(self)
+        super().cleanup_resources()
 
     def get_file_filter(self) -> str:
         """Return file filter pattern for Quire save/open dialogs."""
@@ -1764,6 +1790,9 @@ class QuireWindow(BaseOfficeWindow):
 
     def new_file(self) -> bool:
         """Create a new untitled blank document on canvas."""
+        if other_windows(self):  # they keep the document as it is, unsaved changes too
+            leave_document(self)
+            self.show_modified(False)
         if not super().new_file():
             return False
         from atboffice.modules.writer.models.document import Document

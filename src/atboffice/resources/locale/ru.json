@@ -8189,5 +8189,6 @@
   "Read-Only File": "Файл только для чтения",
   "The workbook was opened read-only.": "Книга открыта только для чтения.",
   "Enter password for write access, or open read only.": "Введите пароль для доступа на запись или откройте только для чтения.",
-  "Footnotes and endnotes can only be inserted in the body of the document.": "Обычные и концевые сноски можно вставлять только в основной текст документа."
+  "Footnotes and endnotes can only be inserted in the body of the document.": "Обычные и концевые сноски можно вставлять только в основной текст документа.",
+  "Open a new window containing a view of the current document": "Открыть новое окно с представлением текущего документа"
 }

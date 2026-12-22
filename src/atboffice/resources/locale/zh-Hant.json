@@ -8246,5 +8246,6 @@
   "Read-Only File": "唯讀檔案",
   "The workbook was opened read-only.": "已以唯讀方式開啟活頁簿。",
   "Enter password for write access, or open read only.": "請輸入密碼以取得寫入權限，或以唯讀方式開啟。",
-  "Footnotes and endnotes can only be inserted in the body of the document.": "只能在文件本文中插入註腳或章節附註。"
+  "Footnotes and endnotes can only be inserted in the body of the document.": "只能在文件本文中插入註腳或章節附註。",
+  "Open a new window containing a view of the current document": "開啟一個包含目前文件檢視的新視窗"
 }
