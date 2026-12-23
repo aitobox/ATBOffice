@@ -473,3 +473,62 @@ def test_table_commands_refuse_bad_rows(quire) -> None:
     assert not quire.run_command("quire.table.split", {"row": 9}).ok
     assert not quire.run_command("quire.table.header_rows", {"rows": 9}).ok
     assert not quire.run_command("quire.table.split", {"table": 5}).ok
+
+
+# -- Insert > Table size grid (#838) -------------------------------------------------
+
+
+def _grid(window):
+    from atboffice.ui.components.ribbon_bar import find_toolbar_menu
+    from atboffice.ui.components.table_grid_picker import TableGridPicker
+
+    menu = find_toolbar_menu(window, "standard", tooltip_src="插入表格")
+    return menu, menu.findChild(TableGridPicker)
+
+
+def test_insert_table_menu_starts_with_a_size_grid(quire) -> None:
+    quire.set_theme("blue", style="ribbon")
+    menu, grid = _grid(quire)
+    actions = menu.actions()
+    assert actions[0].defaultWidget() is grid
+    assert quire.action_registry.get_action("insertTable_dialog") in actions
+    insert = next(t for t in quire.ribbon_bar.spec.tabs if t.tab_id == "insert")
+    item = next(
+        i for g in insert.groups for i in g.items if getattr(i, "cmd", None) == "tb_table_drop"
+    )
+    assert item.menu_builder() is menu
+
+
+def test_clicking_a_grid_cell_inserts_that_table(quire, qtbot) -> None:
+    menu, grid = _grid(quire)
+    menu.popup(quire.mapToGlobal(quire.rect().center()))
+    centre = grid.cell_rect(2, 4).center().toPoint()
+    qtbot.mouseMove(grid, centre)
+    assert grid.dimensions() == (3, 5)
+    assert "5" in grid.accessibleName() and "3" in grid.accessibleName()
+    qtbot.mouseClick(grid, Qt.MouseButton.LeftButton, pos=centre)
+    assert not menu.isVisible()
+    table = next(b for b in _canvas(quire).doc.main.blocks if isinstance(b, Table))
+    assert (len(table.rows), len(table.grid)) == (3, 5)
+    assert table.tbl_pr.style == "TableGrid" and table.tbl_pr.borders["top"].val == "single"
+    quire.undo()  # one step
+    assert not any(isinstance(b, Table) for b in _canvas(quire).doc.main.blocks)
+
+
+def test_grid_works_from_the_keyboard(quire, qtbot) -> None:
+    picked: list[tuple[int, int]] = []
+    _menu, grid = _grid(quire)
+    grid.picked.connect(lambda r, c: picked.append((r, c)))
+    for key in (Qt.Key.Key_Down, Qt.Key.Key_Right, Qt.Key.Key_Right, Qt.Key.Key_Down):
+        qtbot.keyClick(grid, key)
+    assert grid.dimensions() == (2, 3)
+    qtbot.keyClick(grid, Qt.Key.Key_Return)
+    assert picked == [(2, 3)]
+
+
+def test_a_click_beside_the_grid_inserts_nothing(quire, qtbot) -> None:
+    from PySide6.QtCore import QPoint
+
+    _menu, grid = _grid(quire)
+    qtbot.mouseClick(grid, Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+    assert not any(isinstance(b, Table) for b in _canvas(quire).doc.main.blocks)
