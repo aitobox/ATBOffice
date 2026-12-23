@@ -49,7 +49,6 @@ def db_select(
 
     # Build criteria rules
     rules: list[list[tuple[int, Callable[[Any], bool]]]] = []
-    date1904 = ctx.date1904 if ctx else False
     for r in range(crit.r1 + 1, crit.r2 + 1):
         row_rule: list[tuple[int, Callable[[Any], bool]]] = []
         for k, ch in enumerate(c_headers):
@@ -60,7 +59,7 @@ def db_select(
             if ch not in headers:
                 continue
             target_col = headers.index(ch)
-            matcher = build_criteria_matcher(v, date1904)
+            matcher = build_criteria_matcher(v, ctx)
             row_rule.append((target_col, matcher))
         if row_rule:
             rules.append(row_rule)

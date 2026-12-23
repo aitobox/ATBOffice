@@ -797,7 +797,7 @@ def fn_vlookup(
     found_row = -1
     if not approx:
         # Exact match
-        pred = build_criteria_matcher(lookup_val, ctx)
+        pred = build_criteria_matcher(lookup_val, ctx, typed=False)
         for r in range(table.rows):
             key = get_table_cell(table, r, 0)
             if pred(key):
@@ -856,7 +856,7 @@ def fn_hlookup(
 
     found_col = -1
     if not approx:
-        pred = build_criteria_matcher(lookup_val, ctx)
+        pred = build_criteria_matcher(lookup_val, ctx, typed=False)
         for c in range(table.cols):
             key = get_table_cell(table, 0, c)
             if pred(key):
@@ -904,7 +904,7 @@ def fn_match(
         mt = math.trunc(m_num)  # type: ignore
 
     if mt == 0:
-        pred = build_criteria_matcher(lookup_val, ctx)
+        pred = build_criteria_matcher(lookup_val, ctx, typed=False)
         for i, val in enumerate(vec):
             if pred(val):
                 return i + 1
