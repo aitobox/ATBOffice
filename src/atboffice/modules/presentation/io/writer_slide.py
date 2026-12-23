@@ -11,6 +11,7 @@ from collections.abc import Callable
 from atboffice.modules.presentation.io.writer_shapes import shape_to_xml
 from atboffice.modules.presentation.io.writer_text import LINK_RESOLVER
 from atboffice.modules.presentation.io.writer_timing import timing_to_xml
+from atboffice.modules.presentation.io.writer_transition import transition_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     NS_A,
     NS_P,
@@ -21,67 +22,12 @@ from atboffice.modules.presentation.io.xml_utils import (
     hf_ext_to_xml,
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
-from atboffice.modules.presentation.models.slide import Slide, Transition
+from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
 from atboffice.vfs.order import enforce_schema_order
 
 #: The id of every ``<p:sp>``: the shapes a build list may name.
 _SP_ID = re.compile(r'<p:sp\b[^>]*>\s*<p:nvSpPr\b[^>]*>\s*<p:cNvPr\b[^>]*?\sid="(\d+)"')
-
-
-def transition_to_xml(trans: Transition | None) -> str:
-    """Generate transition element (<p:transition>)."""
-    if not trans or (
-        trans.type == "none" and trans.click and trans.after is None and not trans.sound
-    ):
-        return ""
-
-    attrs: list[str] = [f'spd="{trans.speed or "fast"}"']
-    if not trans.click:
-        attrs.append('advClick="0"')
-    if trans.after is not None:
-        attrs.append(f'advTm="{int(round(trans.after * 1000))}"')
-
-    t_type = trans.type
-    child = ""
-    if t_type in ("fade", "circle", "diamond", "dissolve", "newsflash", "plus", "wedge"):
-        child = f"<p:{t_type}/>"
-    elif t_type in ("wipe", "push", "cover", "pull"):
-        d = trans.dir or "l"
-        child = f'<p:{t_type} dir="{d}"/>'
-    elif t_type in ("blinds", "checker", "randomBar", "comb"):
-        d = trans.dir or "horz"
-        child = f'<p:{t_type} dir="{d}"/>'
-    elif t_type == "split":
-        o = trans.orient or "horz"
-        d = trans.dir or "out"
-        child = f'<p:split orient="{o}" dir="{d}"/>'
-    elif t_type == "wheel":
-        spokes = trans.spokes or 4
-        child = f'<p:wheel spokes="{spokes}"/>'
-    elif t_type == "zoom":
-        d = trans.dir or "in"
-        child = f'<p:zoom dir="{d}"/>'
-    elif t_type == "cut":
-        thru = ' thruBlk="1"' if trans.thruBlk else ""
-        child = f"<p:cut{thru}/>"
-    elif t_type == "strips":
-        d = trans.dir or "ld"
-        child = f'<p:strips dir="{d}"/>'
-    elif t_type == "random":
-        child = "<p:random/>"
-    elif t_type != "none":
-        child = f"<p:{t_type}/>"
-
-    sound_xml = ""
-    if getattr(trans, "sound", ""):
-        from xml.sax.saxutils import quoteattr
-
-        sound_xml = (
-            f"<p:sndAc><p:stSnd><p:snd name={quoteattr(str(trans.sound))}/></p:stSnd></p:sndAc>"
-        )
-
-    return f"<p:transition {' '.join(attrs)}>{child}{sound_xml}</p:transition>"
 
 
 def slide_bg_to_xml(
@@ -155,7 +101,7 @@ def slide_to_xml(
     sp_tree = f"<p:spTree>{grp_root}{shapes_xml}</p:spTree>"
     c_sld = f"<p:cSld>{slide_bg_to_xml(slide, design, media_resolver)}{sp_tree}</p:cSld>"
     clr_map = "<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>"
-    trans_xml = transition_to_xml(slide.transition)
+    trans_xml = transition_to_xml(slide.transition, media_resolver)
     timing_xml = timing_to_xml(slide, resolved_ids, frozenset(_SP_ID.findall(shapes_xml)))
     hf_ext = hf_ext_to_xml(getattr(slide, "hf", None))
 

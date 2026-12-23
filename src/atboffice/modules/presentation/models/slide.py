@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 from atboffice.modules.presentation.models.comment import Comment
@@ -15,6 +15,26 @@ from atboffice.modules.presentation.models.custom_layouts import is_custom_key
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.layouts import layout_frames, make_placeholder
 from atboffice.modules.presentation.models.shape import Fill, Shape
+
+#: Milliseconds each speed plays for, as PowerPoint times ``p:transition/@spd``.
+TRANSITION_SPEEDS = {"fast": 500, "med": 750, "slow": 1000}
+
+
+def speed_for(ms: int) -> str:
+    """The speed whose time is nearest above ``ms``: PowerPoint saves 0.7 s as "med"."""
+    return next((name for name, limit in TRANSITION_SPEEDS.items() if ms <= limit), "slow")
+
+
+@dataclass(frozen=True)
+class TransitionSource:
+    """The markup a transition was loaded from, and the values that were read from it.
+
+    PowerPoint has effects Lectern does not know (``p14:vortex``, Morph...). A transition
+    nobody changed is saved as it was loaded, so these are kept.
+    """
+
+    xml: str
+    values: tuple[Any, ...]
 
 
 @dataclass
@@ -29,8 +49,19 @@ class Transition:
     thruBlk: bool = False
     spokes: int | None = None
     orient: str | None = None
-    dur: int | None = None
+    dur: int | None = None  # milliseconds; None plays for as long as ``speed`` says
     sound: str = ""
+    sound_key: str = ""  # the sound's file in the deck's media, when it is not a built-in one
+    source: TransitionSource | None = field(default=None, repr=False, compare=False)
+
+    def values(self) -> tuple[Any, ...]:
+        """Every setting, for telling whether the transition changed since it was loaded."""
+        return tuple(getattr(self, f.name) for f in fields(self) if f.name != "source")
+
+    @property
+    def length_ms(self) -> int:
+        """How long the effect plays."""
+        return self.dur if self.dur is not None else TRANSITION_SPEEDS.get(self.speed, 500)
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -51,6 +82,8 @@ class Transition:
             d["dur"] = self.dur
         if self.sound:
             d["sound"] = self.sound
+        if self.sound_key:
+            d["sound_key"] = self.sound_key
         return d
 
     @classmethod
@@ -68,6 +101,7 @@ class Transition:
             orient=str(data["orient"]) if data.get("orient") is not None else None,
             dur=int(data["dur"]) if data.get("dur") is not None else None,
             sound=str(data.get("sound", "") or ""),
+            sound_key=str(data.get("sound_key", "") or ""),
         )
 
 

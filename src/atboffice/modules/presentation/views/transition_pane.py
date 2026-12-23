@@ -32,11 +32,12 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.models.slide import Slide, Transition
+from atboffice.modules.presentation.models.slide import Slide, Transition, speed_for
 from atboffice.modules.presentation.slideshow.transitions import (
     TRANSITION_CATALOGUE,
     TransitionEffect,
 )
+from atboffice.modules.presentation.tools.transition_sounds import TRANSITION_SOUNDS
 
 if TYPE_CHECKING:
     from atboffice.modules.presentation.models.presentation import Presentation
@@ -202,15 +203,7 @@ class SlideTransitionPane(QWidget):
         curr_val = self.combo_sound.currentData()
         self._updating_ui = True
         self.combo_sound.clear()
-        for label, code in (
-            ("[无声音]", ""),
-            ("鼓掌", "applause"),
-            ("钟声", "chime"),
-            ("咔嗒声", "click"),
-            ("爆炸", "explosion"),
-            ("激光", "laser"),
-            ("嗖嗖声", "whoosh"),
-        ):
+        for code, label in TRANSITION_SOUNDS.items():
             self.combo_sound.addItem(safe_tr(label), code)
         self.combo_sound.setEnabled(True)
         idx = self.combo_sound.findData(curr_val if curr_val is not None else "")
@@ -291,7 +284,7 @@ class SlideTransitionPane(QWidget):
         )
 
         # Speed
-        spd = trans.speed or "fast"
+        spd = speed_for(trans.length_ms)
         idx = self.combo_speed.findData(spd)
         if idx >= 0:
             self.combo_speed.setCurrentIndex(idx)
@@ -346,6 +339,7 @@ class SlideTransitionPane(QWidget):
         spd = self.combo_speed.itemData(idx)
         if spd and self.slide.transition:
             self.slide.transition.speed = spd
+            self.slide.transition.dur = None  # a speed replaces an exact duration
             self.transitionChanged.emit(self.slide.transition)
             if self.chk_auto_preview.isChecked():
                 self.previewRequested.emit()
@@ -355,8 +349,10 @@ class SlideTransitionPane(QWidget):
             return
         if self.slide.transition is None:
             self.slide.transition = Transition()
-        snd = self.combo_sound.itemData(idx)
-        self.slide.transition.sound = str(snd or "")
+        snd = str(self.combo_sound.itemData(idx) or "")
+        if snd != self.slide.transition.sound:
+            self.slide.transition.sound = snd
+            self.slide.transition.sound_key = ""
         self.transitionChanged.emit(self.slide.transition)
 
     def _on_click_toggled(self, checked: bool) -> None:

@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io.pptx_common import (
     REL_AUTHORS_MODERN,
     REL_COMMENT_AUTHORS,
@@ -39,7 +40,12 @@ from atboffice.modules.presentation.models.presentation import (
 from atboffice.modules.presentation.models.shape import (
     Shape,
 )
-from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
+from atboffice.modules.presentation.models.slide import (
+    Animation,
+    Slide,
+    Transition,
+    TransitionSource,
+)
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -331,6 +337,42 @@ class PptxSlideExtrasMixin:
         if data is not None:
             self.media_map[part_path] = data
         return data
+
+    def _read_transition(
+        self, slide_xml: ET.Element, slide_path: str, rel_map: dict[str, Any]
+    ) -> Transition | None:
+        """The slide's transition, also from ``mc:AlternateContent``, where PowerPoint
+        2010 and later write one with an exact duration or a newer effect."""
+        holder = _get_child(slide_xml, "transition")
+        elem = holder
+        exact: ET.Element | None = None
+        if holder is None:
+            for block in filter(mce.is_alternate_content, slide_xml):
+                branches = [
+                    (_local_tag(b.tag), t)
+                    for b in block
+                    if (t := _get_child(b, "transition")) is not None
+                ]
+                if not branches:
+                    continue
+                holder = block
+                exact = next((t for name, t in branches if name == "Choice"), None)
+                elem = next((t for name, t in branches if name == "Fallback"), exact)
+                break
+        if holder is None or elem is None:
+            return None
+        if exact is not None and self._parse_transition(exact).type != "none":
+            elem = exact  # an effect both branches name; only this one has every setting
+        trans = self._parse_transition(elem)
+        trans.dur = safe_int(_get_attr(exact if exact is not None else elem, "dur"), 0) or None
+        snd = next((el for el in elem.iter() if _local_tag(el.tag) == "snd"), None)
+        rel = rel_map.get(_get_attr(snd, "embed") or "")
+        if rel is not None:
+            part = _resolve_path(slide_path, rel.target)
+            if self._read_media_part(part) is not None:
+                trans.sound_key = part
+        trans.source = TransitionSource(ET.tostring(holder, encoding="unicode"), trans.values())
+        return trans
 
     def _parse_transition(self, trans_elem: ET.Element | None) -> Transition:
         """Parse slide transition timing and type."""

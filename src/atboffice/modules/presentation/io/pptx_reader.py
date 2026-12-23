@@ -734,14 +734,14 @@ class PptxReader(
             )
 
         # 2. Slide Transition
-        trans_elem = _get_child(slide_xml, "transition")
-        if trans_elem is not None:
-            try:
-                slide.transition = self._parse_transition(trans_elem)
-            except Exception as exc:
-                self._warnings.append(
-                    LoadWarning(scope="transition", location=slide_path, message=str(exc))
-                )
+        try:
+            slide.transition = (
+                self._read_transition(slide_xml, slide_path, rel_map) or slide.transition
+            )
+        except Exception as exc:
+            self._warnings.append(
+                LoadWarning(scope="transition", location=slide_path, message=str(exc))
+            )
 
         # 3. Slide Speaker Notes
         try:

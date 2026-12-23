@@ -40,6 +40,7 @@ from atboffice.modules.presentation.io.writer_templates import (
     patch_handout_master_xml,
     patch_notes_master_xml,
 )
+from atboffice.modules.presentation.io.writer_transition import SOUND_KEY
 from atboffice.modules.presentation.io.xml_utils import (
     ATB_HF_EXT_URI,
     CT_APP,
@@ -101,13 +102,14 @@ from atboffice.modules.presentation.models.presentation import (
     NotesMasterSettings,
     Presentation,
 )
-from atboffice.modules.presentation.models.slide import Slide
+from atboffice.modules.presentation.models.slide import Slide, Transition
 from atboffice.modules.presentation.smartart.io import (
     colors_xml,
     data_xml,
     layout_xml,
     style_xml,
 )
+from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, SourcePackage
 from atboffice.vfs.order import enforce_schema_order
@@ -144,6 +146,7 @@ class PptxWriter:
             else presentation.get_design_for_slide(None)
         )
         self._media_counter = 1
+        self._sound_files: dict[str, str] = {}
         self._chart_counter = 1
         self._diagram_counter = 0
         self._created_notes_master = False
@@ -695,6 +698,9 @@ class PptxWriter:
                     f"../charts/chart{c_idx}.xml",
                 )
 
+            if media_key == SOUND_KEY:
+                return self._transition_sound_rel(slide.transition, slide_rels)
+
             decoded = decode_data_uri(media_key)
             if decoded is not None:
                 uri_bytes, uri_ext = decoded
@@ -732,6 +738,27 @@ class PptxWriter:
             return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
 
         return media_resolver
+
+    def _transition_sound_rel(
+        self, trans: Transition | None, slide_rels: RelationshipBuilder
+    ) -> str:
+        """Embed the transition's sound once per deck; its relationship id, "" without one."""
+        if trans is None or not trans.sound:
+            return ""
+        key = trans.sound_key or trans.sound
+        if self.source_pkg is not None and self.source_pkg.has_part(key):
+            return slide_rels.add(REL_AUDIO, posixpath.relpath(key, "ppt/slides"))
+        if key not in self._sound_files:
+            data = self.pres.props.get("_media_map", {}).get(trans.sound_key)
+            if data is None and not trans.sound_key:
+                data = builtin_sound(trans.sound)
+            if data is None:
+                return ""
+            name = f"audio{self._media_counter}.wav"
+            self._media_counter += 1
+            self.pkg_writer.replace_part(f"ppt/media/{name}", data, content_type="audio/x-wav")
+            self._sound_files[key] = name
+        return slide_rels.add(REL_AUDIO, f"../media/{self._sound_files[key]}")
 
     def _link_rel(self, key: str, slide_rels: RelationshipBuilder) -> str:
         """Relationship for an ``hlink:<url>`` or ``sldjump:<slide id|part:name>`` key."""
