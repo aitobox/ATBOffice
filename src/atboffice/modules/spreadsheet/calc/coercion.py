@@ -177,6 +177,8 @@ def build_criteria_matcher(
     """
     if isinstance(crit, Ref):
         crit = crit.cell_value(crit.r1, crit.c1)
+    if crit is None and typed:
+        crit = 0  # an empty criterion cell means the number 0; only "" and "=" find blanks
     if crit is None or crit == "":
         return lambda v: v is None or v == ""
     if isinstance(crit, bool):

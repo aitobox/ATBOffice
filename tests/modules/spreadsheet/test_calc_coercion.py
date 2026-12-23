@@ -167,3 +167,48 @@ def test_criteria_read_dates(formula: str, expected: Any) -> None:
 def test_criteria_dates_follow_the_1904_system() -> None:
     match = coercion.build_criteria_matcher("=2018-01-02", EvalContext(date1904=True))
     assert match(coercion.date_to_serial(2018, 1, 2, date1904=True))
+
+
+# ------------------------------------------------- empty criterion cells (#876)
+
+
+def _criteria_book() -> WorkbookModel:
+    """A1:A5 hold 0, 7, nothing, ="" and "x"; B1:B5 hold 1..5; C1 is empty."""
+    wb = WorkbookModel()
+    sheet = wb.sheets[0]
+    sheet.set_cell_value(0, 0, 0)
+    sheet.set_cell_value(1, 0, 7)
+    sheet.ensure_cell(3, 0).formula = '""'
+    sheet.set_cell_value(4, 0, "x")
+    for r in range(5):
+        sheet.set_cell_value(r, 1, r + 1)
+    wb.recalculate()
+    return wb
+
+
+@pytest.mark.parametrize(
+    ("formula", "expected"),
+    [
+        ("COUNTIF(A1:A5,C1)", 1),  # finds the 0, not the blanks
+        ("COUNTIF($A:$A,C1)", 1),
+        ("COUNTIFS(A1:A5,C1)", 1),
+        ("COUNTIFS($A:$A,C1,$B:$B,1)", 1),
+        ("SUMIF(A1:A5,C1,B1:B5)", 1),
+        ("SUMIFS($B:$B,$A:$A,C1)", 1),
+        ("AVERAGEIF(A1:A5,C1,B1:B5)", 1),
+        ("AVERAGEIFS(B1:B5,A1:A5,C1)", 1),
+        ("COUNTIF(D:D,C1)", 0),
+        ('COUNTIF(A1:A5,"")', 2),  # text criteria still find blanks
+        ('COUNTIF(A1:A5,"=")', 2),
+        ('COUNTIF($A:$A,"")', 1048576 - 3),
+        ("COUNTIF(A1:A5,A4)", 2),  # a cell holding ="" is empty text, not a blank
+    ],
+)
+def test_empty_criterion_cell_means_zero(formula: str, expected: Any) -> None:
+    assert _eval(formula, _criteria_book()) == expected
+
+
+def test_whole_column_rule_with_an_empty_criterion_does_not_fire() -> None:
+    """The rule of 5ba20cb53b837.xlsx: ``COUNTIF($C:$C,$C6)>1`` with C6 empty."""
+    wb = _criteria_book()
+    assert _eval("COUNTIF($C:$C,$C6)>1", wb) is False
