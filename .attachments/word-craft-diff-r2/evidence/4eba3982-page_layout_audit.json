@@ -1,0 +1,494 @@
+{
+  "A_table_insert": {
+    "default_show_gridlines": false,
+    "ribbon_insert_table_menu": [
+      "插入表格(&I)...",
+      "插入列在左侧",
+      "插入行在上方"
+    ],
+    "table_model": {
+      "style": "TableNormal",
+      "borders": {},
+      "cell_00_borders": {},
+      "cell_00_shd": "ShadingProperties(val='clear', color='auto', fill='auto', theme_attrs={})",
+      "grid": [
+        156.0,
+        156.0,
+        156.0
+      ],
+      "rows": 3,
+      "cols": 3,
+      "w": 468.0,
+      "w_type": "dxa",
+      "layout": "fixed",
+      "layout_cell_00_borders": [
+        {
+          "top": {
+            "val": "none",
+            "sz": 0.5,
+            "color": "auto",
+            "space": 0.0
+          },
+          "bottom": {
+            "val": "none",
+            "sz": 0.5,
+            "color": "auto",
+            "space": 0.0
+          },
+          "left": {
+            "val": "none",
+            "sz": 0.5,
+            "color": "auto",
+            "space": 0.0
+          },
+          "right": {
+            "val": "none",
+            "sz": 0.5,
+            "color": "auto",
+            "space": 0.0
+          }
+        }
+      ]
+    },
+    "diff_default_vs_blank": {
+      "diff_pixels": 139913,
+      "total_pixels": 599352,
+      "diff_pct": 23.344
+    },
+    "diff_gridlines_vs_blank": {
+      "diff_pixels": 30139,
+      "total_pixels": 1010672,
+      "diff_pct": 2.9821
+    },
+    "command_bus_table_insert": {
+      "ok": true,
+      "error": "",
+      "style": "TableNormal",
+      "borders_count": 0,
+      "cell_00_borders_count": 0
+    },
+    "doc_has_TableGrid_style": true,
+    "doc_style_ids_sample": [
+      "Normal",
+      "Heading1",
+      "Heading2",
+      "Heading3",
+      "Heading4",
+      "Heading5",
+      "Heading6",
+      "Heading7",
+      "Heading8",
+      "Heading9",
+      "Title",
+      "Subtitle",
+      "BodyText",
+      "Quote",
+      "PlainText",
+      "TOC1",
+      "TOC2",
+      "TOC3",
+      "TOC4",
+      "TOC5"
+    ],
+    "docx_saved": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\a1_table_inserted.docx",
+    "pngs": [
+      "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\a0_blank.png",
+      "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\a1_table_inserted_default.png",
+      "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\a2_table_with_gridlines.png"
+    ]
+  },
+  "B_image_wrap": {
+    "insert_ok": true,
+    "ribbon_pic_wrap_menu": [
+      "嵌入型",
+      "四周型",
+      "紧密型",
+      "穿越型",
+      "上下型",
+      "衬于文字下方",
+      "浮于文字上方"
+    ],
+    "initial_float_pr": null,
+    "initial_size": {
+      "w": 134.98312710911136,
+      "h": 89.98875140607424
+    },
+    "modes": {
+      "inline": {
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "inline"
+        },
+        "float_pr": null,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_inline_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_inline.docx"
+      },
+      "wrap_square": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "square"
+        },
+        "float_pr": {
+          "wrap": "square",
+          "behind": false,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": false,
+          "poly_len": 0
+        },
+        "overlapping_lines": 0,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_square_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_square.docx"
+      },
+      "wrap_tight": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "tight"
+        },
+        "float_pr": {
+          "wrap": "tight",
+          "behind": false,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": true,
+          "poly_len": 93
+        },
+        "overlapping_lines": 5,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_tight_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_tight.docx"
+      },
+      "wrap_through": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "through"
+        },
+        "float_pr": {
+          "wrap": "through",
+          "behind": false,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": true,
+          "poly_len": 93
+        },
+        "overlapping_lines": 5,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_through_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_through.docx"
+      },
+      "wrap_top_bottom": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "topBottom"
+        },
+        "float_pr": {
+          "wrap": "topBottom",
+          "behind": false,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": true,
+          "poly_len": 93
+        },
+        "overlapping_lines": 0,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_top_bottom_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_top_bottom.docx"
+      },
+      "wrap_behind": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "behind"
+        },
+        "float_pr": {
+          "wrap": "behind",
+          "behind": true,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": true,
+          "poly_len": 93
+        },
+        "overlapping_lines": 4,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_behind_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_behind.docx"
+      },
+      "wrap_front": {
+        "ok": true,
+        "box": {
+          "x": 90.0,
+          "y": 235.15,
+          "w": 134.98,
+          "h": 89.99,
+          "wrap": "inFront"
+        },
+        "float_pr": {
+          "wrap": "inFront",
+          "behind": false,
+          "pos_h": {
+            "rel": "margin",
+            "offset": 0.0,
+            "align": null,
+            "percent": null
+          },
+          "pos_v": {
+            "rel": "paragraph",
+            "offset": 38.35174859392572,
+            "align": null,
+            "percent": null
+          },
+          "dist": {
+            "t": 0.0,
+            "b": 0.0,
+            "l": 9.0,
+            "r": 9.0
+          },
+          "has_polygon": true,
+          "poly_len": 93
+        },
+        "overlapping_lines": 4,
+        "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_front_quire.png",
+        "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\b_wrap_front.docx"
+      }
+    }
+  },
+  "C_drag_and_handles": {
+    "C1_inline_drag": {
+      "before_box": {
+        "x": 90.0,
+        "y": 227.35,
+        "w": 104.99,
+        "h": 67.49,
+        "wrap": "inline"
+      },
+      "target_delta_pt": [
+        150.0,
+        80.0
+      ],
+      "after_box": {
+        "x": 90.0,
+        "y": 320.95,
+        "w": 104.99,
+        "h": 67.49,
+        "wrap": "inline"
+      },
+      "after_float_pr": null,
+      "snapped_to_text_or_back": true
+    },
+    "C2_floating_square_drag": {
+      "before_box": {
+        "x": 90.0,
+        "y": 320.95,
+        "w": 104.99,
+        "h": 67.49,
+        "wrap": "square"
+      },
+      "target_delta_pt": [
+        140.0,
+        70.0
+      ],
+      "mid_has_drag": true,
+      "mid_preview_box": [
+        159.75,
+        356.2,
+        104.99,
+        67.49
+      ],
+      "mid_live_reflow": false,
+      "after_box": {
+        "x": 230.25,
+        "y": 390.7,
+        "w": 104.99,
+        "h": 67.49,
+        "wrap": "square"
+      },
+      "actual_delta_pt": [
+        140.25,
+        69.75
+      ],
+      "after_float_pr": {
+        "wrap": "square",
+        "behind": false,
+        "pos_h": {
+          "rel": "margin",
+          "offset": 140.25,
+          "align": null,
+          "percent": null
+        },
+        "pos_v": {
+          "rel": "paragraph",
+          "offset": 193.9,
+          "align": null,
+          "percent": null
+        },
+        "dist": {
+          "t": 0.0,
+          "b": 0.0,
+          "l": 9.0,
+          "r": 9.0
+        },
+        "has_polygon": false,
+        "poly_len": 0
+      }
+    },
+    "C3_resize_rotate": {
+      "before_resize": {
+        "x": 230.25,
+        "y": 390.7,
+        "w": 104.99,
+        "h": 67.49,
+        "wrap": "square"
+      },
+      "after_resize": {
+        "x": 230.25,
+        "y": 390.7,
+        "w": 144.74,
+        "h": 97.49,
+        "wrap": "square"
+      },
+      "after_rotate_deg": 70.6
+    },
+    "C4_table_handles": {
+      "has_table_move_handle": false,
+      "has_table_corner_resize": false,
+      "has_divider_resize": true
+    },
+    "C5_shape_insert_drag": {
+      "error": "'WriterCanvasView' object has no attribute 'set_shape_tool'"
+    }
+  },
+  "D_columns_float_table": {
+    "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\d_2col_float_table_quire.png",
+    "docx": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\d_2col_float_table.docx"
+  },
+  "E_corpus_page_layout_renders": {
+    "wd-focus-05-wrap-square-image": {
+      "ok": true,
+      "fixture": "tests/docs/full_corpus/word/libreoffice__eb6174d384ba__textAndImage.docx",
+      "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\wd-focus-05-wrap-square-image_quire.png",
+      "pages": 1
+    },
+    "wd-focus-06-wrap-tight-image": {
+      "ok": true,
+      "fixture": "tests/docs/full_corpus/word/libreoffice__d862f635240c__tdf95970.docx",
+      "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\wd-focus-06-wrap-tight-image_quire.png",
+      "pages": 1
+    },
+    "wd-focus-07-wrap-topbottom-image": {
+      "ok": true,
+      "fixture": "tests/docs/full_corpus/word/libreoffice__c528bfb69673__skipimages.docx",
+      "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\wd-focus-07-wrap-topbottom-image_quire.png",
+      "pages": 2
+    },
+    "wd-focus-08-floating-table-columns": {
+      "ok": true,
+      "fixture": "tests/docs/full_corpus/word/libreoffice__a68747925ca8__floating-table-section-columns.docx",
+      "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\wd-focus-08-floating-table-columns_quire.png",
+      "pages": 1
+    },
+    "wd-focus-09-anchor-position": {
+      "ok": true,
+      "fixture": "tests/docs/full_corpus/word/libreoffice__11488e00e02f__anchor-position.docx",
+      "png": "d:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\page_layout_r2\\wd-focus-09-anchor-position_quire.png",
+      "pages": 1
+    }
+  }
+}
