@@ -5,15 +5,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import (
     QPoint,
 )
 from PySide6.QtGui import (
+    QAction,
     QContextMenuEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QMenu,
 )
 
@@ -24,6 +27,11 @@ if TYPE_CHECKING:
 from atboffice.modules.spreadsheet.views.grid_types import (
     HitResult,
     HitZone,
+)
+from atboffice.modules.spreadsheet.views.object_menu import (
+    add_command,
+    build_object_menu,
+    window_command,
 )
 
 
@@ -81,8 +89,9 @@ class GridMenuMixin:
         is_whole_cols = pr.min_r == 0 and pr.max_r == self.selection.max_rows - 1
         is_whole_rows = pr.min_c == 0 and pr.max_c == self.selection.max_cols - 1
 
+        # A right-click in a cell of whole selected rows or columns opens their menu.
         if hit.zone == HitZone.COL_HEADER or (
-            is_whole_cols and hit.zone != HitZone.ROW_HEADER and hit.zone != HitZone.CELL
+            is_whole_cols and not is_whole_rows and hit.zone != HitZone.ROW_HEADER
         ):
             col = hit.col if hit.col is not None else pr.min_c
             menu = self._build_col_header_menu(col)
@@ -100,292 +109,185 @@ class GridMenuMixin:
 
         menu.exec(global_pos)
 
-    def _build_col_header_menu(self, col: int) -> QMenu:
-        """Build Luna-styled context menu for column headers."""
+    # -- parts shared by the menus --------------------------------------------------
+
+    def _item(
+        self, menu: QMenu, text: str, run: Callable[[], Any] | None, shortcut: str = ""
+    ) -> QAction:
+        """Add a command; without ``run`` it is greyed out."""
+        action = add_command(menu, text, run)
+        if shortcut:
+            action.setShortcut(shortcut)
+        return action
+
+    def _add_clipboard_items(self, menu: QMenu) -> None:
+        self._item(menu, safe_tr("剪切(&T)"), self.cut, "Ctrl+X")
+        self._item(menu, safe_tr("复制(&C)"), self.copy, "Ctrl+C")
+        self._item(menu, safe_tr("粘贴(&P)"), self.paste, "Ctrl+V")
+        self._add_paste_options(menu)
+        self._item(menu, safe_tr("选择性粘贴(&S)…"), self.paste_special)
+        menu.addSeparator()
+
+    def _add_paste_options(self, menu: QMenu) -> None:
+        """Paste Options: Values, Formulas, Transpose and Formatting without the dialog."""
+        clip = self._internal_clipboard
+        cut = bool(clip and clip.get("is_cut"))  # cut cells only move, as in Excel
+        cells = self.copied_cells() is not None
+        text = bool(QApplication.clipboard().text())
+
+        def paste(**options: Any) -> Callable[[], Any]:
+            return lambda: self.paste_special(options)
+
+        options = menu.addMenu(safe_tr("粘贴选项(&V)"))
+        options.setEnabled(not cut and (cells or text))
+        usable = cells or text
+        self._item(options, safe_tr("值(&V)"), paste(what="values") if usable else None)
+        self._item(options, safe_tr("公式(&F)"), paste(what="formulas") if cells else None)
+        transpose = paste(what="all", transpose=True) if usable else None
+        self._item(options, safe_tr("转置(&T)"), transpose)
+        self._item(options, safe_tr("格式(&R)"), paste(what="formats") if cells else None)
+
+    def _add_sort_and_filter(self, menu: QMenu, r: int, c: int) -> None:
+        sort = menu.addMenu(safe_tr("排序(&O)"))
+        self._item(sort, safe_tr("升序(&S)"), window_command(self, "sortAsc"))
+        self._item(sort, safe_tr("降序(&O)"), window_command(self, "sortDesc"))
+        self._item(sort, safe_tr("自定义排序(&U)…"), self.open_sort_dialog)
+
+        flt = menu.addMenu(safe_tr("筛选(&E)"))
+        by_value = self.can_filter_by_cell_value(r, c)
+        self._item(
+            flt,
+            safe_tr("按所选单元格的值筛选(&V)"),
+            (lambda: self.filter_by_cell_value(r, c)) if by_value else None,
+        )
+        filtered = self.has_filter_criteria(r, c)
+        self._item(
+            flt,
+            safe_tr("清除此列的筛选(&C)"),
+            (lambda: self.clear_filter_at(r, c)) if filtered else None,
+        )
+        flt.addSeparator()
+        toggle = self._item(flt, safe_tr("自动筛选(&F)"), window_command(self, "autoFilter"))
+        toggle.setCheckable(True)
+        toggle.setChecked(getattr(self.model, "auto_filter", None) is not None)
+
+    def _add_insert_copied(self, menu: QMenu) -> None:
+        """Insert Copied Cells, shown only while copied cells are on the clipboard (Excel)."""
+        if self.can_insert_copied_cells():
+            self._item(menu, safe_tr("插入复制的单元格(&B)…"), self.insert_copied_cells)
+
+    def _build_line_menu(
+        self,
+        insert: Callable[[], Any],
+        delete: Callable[[], Any],
+        size_items: list[tuple[str, Callable[[], Any], str]],
+    ) -> QMenu:
+        """The menu of whole rows or columns; ``size_items`` are their own commands."""
         menu = QMenu(self)
-        act_cut = menu.addAction(safe_tr("剪切(&T)"))
-        act_cut.setShortcut("Ctrl+X")
-        act_cut.triggered.connect(self.cut)
-
-        act_copy = menu.addAction(safe_tr("复制(&C)"))
-        act_copy.setShortcut("Ctrl+C")
-        act_copy.triggered.connect(self.copy)
-
-        act_paste = menu.addAction(safe_tr("粘贴(&P)"))
-        act_paste.setShortcut("Ctrl+V")
-        act_paste.triggered.connect(self.paste)
-
-        act_ps = menu.addAction(safe_tr("选择性粘贴(&S)…"))
-        act_ps.triggered.connect(self.paste_special)
-
+        self._add_clipboard_items(menu)
+        self._item(menu, safe_tr("插入(&I)"), insert)
+        self._add_insert_copied(menu)
+        self._item(menu, safe_tr("删除(&D)"), delete)
+        self._item(menu, safe_tr("清除内容(&N)"), self.clear_contents, "Del")
         menu.addSeparator()
-
-        act_ins = menu.addAction(safe_tr("插入(&I)"))
-        act_ins.triggered.connect(self.insert_selected_cols)
-
-        act_del = menu.addAction(safe_tr("删除(&D)"))
-        act_del.triggered.connect(self.delete_selected_cols)
-
-        act_clear = menu.addAction(safe_tr("清除内容(&N)"))
-        act_clear.setShortcut("Del")
-        act_clear.triggered.connect(self.clear_contents)
-
-        menu.addSeparator()
-
-        act_fmt = menu.addAction(safe_tr("设置单元格格式(&F)…"))
-        act_fmt.setShortcut("Ctrl+1")
-        act_fmt.triggered.connect(lambda: self.open_format_cells_dialog())
-
-        act_cw = menu.addAction(safe_tr("列宽(&C)…"))
-        act_cw.triggered.connect(self.set_col_width_dialog)
-
-        act_autofit_col = menu.addAction(safe_tr("最适合的列宽(&A)"))
-        act_autofit_col.triggered.connect(self.autofit_selected_cols)
-
-        act_std_cw = menu.addAction(safe_tr("标准列宽(&S)…"))
-        act_std_cw.triggered.connect(self.set_standard_col_width_dialog)
-
-        act_hide = menu.addAction(safe_tr("隐藏(&H)"))
-        act_hide.setShortcut("Ctrl+0")
-        act_hide.triggered.connect(self.hide_selected_cols)
-
-        act_unhide = menu.addAction(safe_tr("取消隐藏(&U)"))
-        act_unhide.setShortcut("Ctrl+Shift+)")
-        act_unhide.triggered.connect(self.unhide_selected_cols)
-
+        self._item(
+            menu, safe_tr("设置单元格格式(&F)…"), lambda: self.open_format_cells_dialog(), "Ctrl+1"
+        )
+        for text, run, shortcut in size_items:
+            self._item(menu, text, run, shortcut)
         return menu
+
+    # -- the menus ------------------------------------------------------------------
+
+    def _build_col_header_menu(self, col: int) -> QMenu:
+        """Build Luna-styled context menu for column headers and whole-column selections."""
+        return self._build_line_menu(
+            self.insert_selected_cols,
+            self.delete_selected_cols,
+            [
+                (safe_tr("列宽(&W)…"), self.set_col_width_dialog, ""),
+                (safe_tr("最适合的列宽(&A)"), self.autofit_selected_cols, ""),
+                (safe_tr("标准列宽(&G)…"), self.set_standard_col_width_dialog, ""),
+                (safe_tr("隐藏(&H)"), self.hide_selected_cols, "Ctrl+0"),
+                (safe_tr("取消隐藏(&U)"), self.unhide_selected_cols, "Ctrl+Shift+)"),
+            ],
+        )
 
     def _build_row_header_menu(self, row: int) -> QMenu:
-        """Build Luna-styled context menu for row headers."""
-        menu = QMenu(self)
-        act_cut = menu.addAction(safe_tr("剪切(&T)"))
-        act_cut.setShortcut("Ctrl+X")
-        act_cut.triggered.connect(self.cut)
-
-        act_copy = menu.addAction(safe_tr("复制(&C)"))
-        act_copy.setShortcut("Ctrl+C")
-        act_copy.triggered.connect(self.copy)
-
-        act_paste = menu.addAction(safe_tr("粘贴(&P)"))
-        act_paste.setShortcut("Ctrl+V")
-        act_paste.triggered.connect(self.paste)
-
-        act_ps = menu.addAction(safe_tr("选择性粘贴(&S)…"))
-        act_ps.triggered.connect(self.paste_special)
-
-        menu.addSeparator()
-
-        act_ins = menu.addAction(safe_tr("插入(&I)"))
-        act_ins.triggered.connect(self.insert_selected_rows)
-
-        act_del = menu.addAction(safe_tr("删除(&D)"))
-        act_del.triggered.connect(self.delete_selected_rows)
-
-        act_clear = menu.addAction(safe_tr("清除内容(&N)"))
-        act_clear.setShortcut("Del")
-        act_clear.triggered.connect(self.clear_contents)
-
-        menu.addSeparator()
-
-        act_fmt = menu.addAction(safe_tr("设置单元格格式(&F)…"))
-        act_fmt.setShortcut("Ctrl+1")
-        act_fmt.triggered.connect(lambda: self.open_format_cells_dialog())
-
-        act_rh = menu.addAction(safe_tr("行高(&R)…"))
-        act_rh.triggered.connect(self.set_row_height_dialog)
-
-        act_autofit_row = menu.addAction(safe_tr("最适合的行高(&A)"))
-        act_autofit_row.triggered.connect(self.autofit_selected_rows)
-
-        act_hide = menu.addAction(safe_tr("隐藏(&H)"))
-        act_hide.setShortcut("Ctrl+9")
-        act_hide.triggered.connect(self.hide_selected_rows)
-
-        act_unhide = menu.addAction(safe_tr("取消隐藏(&U)"))
-        act_unhide.setShortcut("Ctrl+Shift+(")
-        act_unhide.triggered.connect(self.unhide_selected_rows)
-
-        return menu
+        """Build Luna-styled context menu for row headers and whole-row selections."""
+        return self._build_line_menu(
+            self.insert_selected_rows,
+            self.delete_selected_rows,
+            [
+                (safe_tr("行高(&R)…"), self.set_row_height_dialog, ""),
+                (safe_tr("最适合的行高(&A)"), self.autofit_selected_rows, ""),
+                (safe_tr("隐藏(&H)"), self.hide_selected_rows, "Ctrl+9"),
+                (safe_tr("取消隐藏(&U)"), self.unhide_selected_rows, "Ctrl+Shift+("),
+            ],
+        )
 
     def _build_cell_menu(self, r: int, c: int) -> QMenu:
         """Build Luna-styled context menu for worksheet cells."""
         menu = QMenu(self)
-        act_cut = menu.addAction(safe_tr("剪切(&T)"))
-        act_cut.setShortcut("Ctrl+X")
-        act_cut.triggered.connect(self.cut)
-
-        act_copy = menu.addAction(safe_tr("复制(&C)"))
-        act_copy.setShortcut("Ctrl+C")
-        act_copy.triggered.connect(self.copy)
-
-        act_paste = menu.addAction(safe_tr("粘贴(&P)"))
-        act_paste.setShortcut("Ctrl+V")
-        act_paste.triggered.connect(self.paste)
-
-        act_ps = menu.addAction(safe_tr("选择性粘贴(&S)…"))
-        act_ps.triggered.connect(self.paste_special)
-
+        self._add_clipboard_items(menu)
+        self._item(menu, safe_tr("插入(&I)…"), self.insert_cells_dialog, "Ctrl+Shift++")
+        self._add_insert_copied(menu)
+        self._item(menu, safe_tr("删除(&D)…"), self.delete_cells_dialog, "Ctrl+-")
+        self._item(menu, safe_tr("清除内容(&N)"), self.clear_contents, "Del")
         menu.addSeparator()
 
-        act_ins = menu.addAction(safe_tr("插入(&I)…"))
-        act_ins.setShortcut("Ctrl+Shift++")
-        act_ins.triggered.connect(self.insert_cells_dialog)
-
-        act_del = menu.addAction(safe_tr("删除(&D)…"))
-        act_del.setShortcut("Ctrl+-")
-        act_del.triggered.connect(self.delete_cells_dialog)
-
-        act_clear = menu.addAction(safe_tr("清除内容(&N)"))
-        act_clear.setShortcut("Del")
-        act_clear.triggered.connect(self.clear_contents)
-
+        self._add_sort_and_filter(menu, r, c)
         menu.addSeparator()
 
-        # Comment actions
-        cm = self.model.get_comment(r, c)
-        if cm is not None:
-            act_edit_cm = menu.addAction(safe_tr("编辑批注(&M)"))
-            act_edit_cm.setShortcut("Shift+F2")
-            act_edit_cm.triggered.connect(lambda: self.edit_comment(r, c))
-
-            act_del_cm = menu.addAction(safe_tr("删除批注(&M)"))
-            act_del_cm.triggered.connect(lambda: self.delete_comment(r, c))
-
-            act_show_cm = menu.addAction(safe_tr("显示/隐藏批注(&O)"))
-            act_show_cm.triggered.connect(lambda: self.toggle_comment_visibility(r, c))
+        if self.model.get_comment(r, c) is not None:
+            self._item(menu, safe_tr("编辑批注(&M)"), lambda: self.edit_comment(r, c), "Shift+F2")
+            self._item(menu, safe_tr("删除批注(&J)"), lambda: self.delete_comment(r, c))
+            self._item(
+                menu, safe_tr("显示/隐藏批注(&X)"), lambda: self.toggle_comment_visibility(r, c)
+            )
         else:
-            act_ins_cm = menu.addAction(safe_tr("插入批注(&M)"))
-            act_ins_cm.setShortcut("Shift+F2")
-            act_ins_cm.triggered.connect(lambda: self.insert_comment(r, c))
-
+            self._item(menu, safe_tr("插入批注(&M)"), lambda: self.insert_comment(r, c), "Shift+F2")
         menu.addSeparator()
 
-        act_fmt = menu.addAction(safe_tr("设置单元格格式(&F)…"))
-        act_fmt.setShortcut("Ctrl+1")
-        act_fmt.triggered.connect(lambda: self.open_format_cells_dialog())
-
-        act_pick = menu.addAction(safe_tr("从下拉列表中选择(&K)…"))
-        act_pick.setShortcut("Alt+Down")
-        act_pick.triggered.connect(self.pick_list)
-
-        act_watch = menu.addAction(safe_tr("添加监视(&W)"))
-        act_watch.triggered.connect(lambda: self.add_watch(r, c))
-
+        self._item(
+            menu, safe_tr("设置单元格格式(&F)…"), lambda: self.open_format_cells_dialog(), "Ctrl+1"
+        )
+        self._item(menu, safe_tr("从下拉列表中选择(&K)…"), self.pick_list, "Alt+Down")
+        self._item(menu, safe_tr("定义名称(&A)…"), window_command(self, "defineName"))
+        self._item(menu, safe_tr("添加监视(&W)"), lambda: self.add_watch(r, c))
         menu.addSeparator()
 
-        # PivotTable conditional branch
         pvt = self.pivot_table_at(r, c)
         if pvt is not None:
-            act_refresh_pvt = menu.addAction(safe_tr("刷新数据(&R)"))
-            act_refresh_pvt.triggered.connect(lambda: self.refresh_pivot_table(pvt))
-
-            act_show_fields = menu.addAction(safe_tr("显示字段列表(&L)"))
-            act_show_fields.triggered.connect(lambda: self.show_pivot_field_list(pvt))
-
-            act_pvt_chart = menu.addAction(safe_tr("插入数据透视图(&C)…"))
-            act_pvt_chart.triggered.connect(lambda: self.insert_pivot_chart_for(pvt))
-
-            act_pvt_wizard = menu.addAction(safe_tr("数据透视表向导(&W)…"))
-            act_pvt_wizard.triggered.connect(lambda: self.open_pivot_wizard_for(pvt))
-
+            self._item(menu, safe_tr("刷新数据(&R)"), lambda: self.refresh_pivot_table(pvt))
+            self._item(menu, safe_tr("显示字段列表(&Y)"), lambda: self.show_pivot_field_list(pvt))
+            self._item(
+                menu, safe_tr("插入数据透视图(&G)…"), lambda: self.insert_pivot_chart_for(pvt)
+            )
+            self._item(
+                menu, safe_tr("数据透视表向导(&Z)…"), lambda: self.open_pivot_wizard_for(pvt)
+            )
             menu.addSeparator()
 
-        # Table / List conditional branch
         tbl = self.table_at(r, c)
         if tbl is not None:
             list_menu = menu.addMenu(safe_tr("列表(&L)"))
-            act_tot = list_menu.addAction(safe_tr("汇总行(&T)"))
-            act_tot.triggered.connect(lambda: self.toggle_total_row(tbl))
-            act_conv = list_menu.addAction(safe_tr("转换为区域(&R)"))
-            act_conv.triggered.connect(lambda: self.convert_table_to_range(tbl))
+            self._item(list_menu, safe_tr("汇总行(&T)"), lambda: self.toggle_total_row(tbl))
+            self._item(
+                list_menu, safe_tr("转换为区域(&R)"), lambda: self.convert_table_to_range(tbl)
+            )
         else:
-            act_create_list = menu.addAction(safe_tr("创建列表(&L)…"))
-            act_create_list.setShortcut("Ctrl+L")
-            act_create_list.triggered.connect(self.create_list)
-
+            self._item(menu, safe_tr("创建列表(&L)…"), self.create_list, "Ctrl+L")
         menu.addSeparator()
 
-        # Hyperlink actions
-        has_link = self._has_hyperlink(r, c)
-        if has_link:
-            act_edit_hl = menu.addAction(safe_tr("编辑超链接(&H)…"))
-            act_edit_hl.triggered.connect(lambda: self.edit_hyperlink(r, c))
-
-            act_open_hl = menu.addAction(safe_tr("打开超链接(&O)"))
-            act_open_hl.triggered.connect(lambda: self.open_hyperlink(r, c))
-
-            act_rem_hl = menu.addAction(safe_tr("删除超链接(&R)"))
-            act_rem_hl.triggered.connect(lambda: self.remove_hyperlink(r, c))
+        if self._has_hyperlink(r, c):
+            self._item(menu, safe_tr("编辑超链接(&H)…"), lambda: self.edit_hyperlink(r, c))
+            self._item(menu, safe_tr("打开超链接(&Q)"), lambda: self.open_hyperlink(r, c))
+            self._item(menu, safe_tr("删除超链接(&U)"), lambda: self.remove_hyperlink(r, c))
         else:
-            act_ins_hl = menu.addAction(safe_tr("超链接(&I)…"))
-            act_ins_hl.setShortcut("Ctrl+K")
-            act_ins_hl.triggered.connect(lambda: self.insert_hyperlink(r, c))
-
+            self._item(menu, safe_tr("超链接(&H)…"), lambda: self.insert_hyperlink(r, c), "Ctrl+K")
         return menu
 
     def _build_object_menu(self, obj: Any) -> QMenu:
-        """Build context menu for floating objects (shapes, pictures, charts)."""
-        menu = QMenu(self)
-        act_cut = menu.addAction(safe_tr("剪切(&T)"))
-        act_cut.triggered.connect(self.cut)
-
-        act_copy = menu.addAction(safe_tr("复制(&C)"))
-        act_copy.triggered.connect(self.copy)
-
-        act_paste = menu.addAction(safe_tr("粘贴(&P)"))
-        act_paste.triggered.connect(self.paste)
-
-        act_del = menu.addAction(safe_tr("删除(&D)"))
-        act_del.triggered.connect(self.clear_contents)
-
-        menu.addSeparator()
-
-        kind = getattr(obj, "kind", None)
-        if kind == "chart":
-            act_chart_type = menu.addAction(safe_tr("图表类型(&Y)…"))
-            act_chart_type.triggered.connect(lambda: self.open_chart_type_dialog(obj))
-            act_chart_src = menu.addAction(safe_tr("源数据(&S)..."))
-            act_chart_src.triggered.connect(lambda: self.open_chart_source_dialog(obj))
-            act_chart_opts = menu.addAction(safe_tr("图表选项(&O)…"))
-            act_chart_opts.triggered.connect(lambda: self.open_chart_options_dialog(obj))
-            menu.addSeparator()
-        elif kind == "shape":
-            act_edit_txt = menu.addAction(safe_tr("编辑文字(&X)"))
-            act_edit_txt.triggered.connect(lambda: self.edit_object_text(obj))
-            menu.addSeparator()
-
-        order_menu = menu.addMenu(safe_tr("叠放次序(&R)"))
-        if self.object_layer is not None:
-            order_menu.addAction(
-                safe_tr("置于顶层(&T)"),
-                lambda: self.object_layer.bring_to_front(obj),
-            )
-            order_menu.addAction(
-                safe_tr("置于底层(&K)"),
-                lambda: self.object_layer.send_to_back(obj),
-            )
-            order_menu.addAction(
-                safe_tr("上移一层(&F)"),
-                lambda: self.object_layer.bring_forward(obj),
-            )
-            order_menu.addAction(
-                safe_tr("下移一层(&B)"),
-                lambda: self.object_layer.send_backward(obj),
-            )
-
-        menu.addSeparator()
-
-        fmt_label = safe_tr("设置对象格式(&O)…")
-        if kind == "image":
-            fmt_label = safe_tr("设置图片格式(&O)…")
-        elif kind == "chart":
-            fmt_label = safe_tr("设置图表区域格式(&O)…")
-        elif kind == "shape" and getattr(obj, "tx_box", False):
-            fmt_label = safe_tr("设置文本框格式(&O)…")
-        elif kind == "shape":
-            fmt_label = safe_tr("设置自选图形格式(&O)…")
-
-        act_fmt = menu.addAction(fmt_label)
-        act_fmt.triggered.connect(lambda: self.open_format_object_dialog(obj))
-
-        return menu
+        """The context menu of a floating object, the same as the object layer's."""
+        return build_object_menu(self.object_layer, obj, self)
