@@ -2509,6 +2509,8 @@ _VML_NOTE_SHAPETYPE = (
     " </v:shapetype>\r\n"
 )
 _VML_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
+# Shapes VML names by their form instead of a <v:shape> type, e.g. the line of a split header
+_VML_OTHER_RE = re.compile(r"<v:(?:line|rect|oval|roundrect|polyline|curve|arc|image|group)\b")
 _VML_SHAPE_ID_RE = re.compile(r"_x0000_s(\d+)")
 _VML_IDMAP_RE = re.compile(r'(<o:idmap\b[^>]*\bdata=")([^"]*)(")')
 
@@ -2561,7 +2563,8 @@ def _vml_without_notes(vml: bytes) -> tuple[str, bool]:
         kept_other = True
         return m.group(0)
 
-    return _VML_SHAPE_RE.sub(_drop_note, text), kept_other
+    text = _VML_SHAPE_RE.sub(_drop_note, text)
+    return text, kept_other or _VML_OTHER_RE.search(text) is not None
 
 
 def vml_has_non_note_shapes(vml: bytes) -> bool:

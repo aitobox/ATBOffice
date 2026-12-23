@@ -59,6 +59,7 @@ _CAPTIONED = {"formCheckbox", "formRadio", "formButton", "formLabel", "formToggl
 _ASCII_RUN = re.compile(rb"[A-Za-z][\x20-\x7e]{1,}")
 
 _SHAPE_RE = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
+_LINE_RE = re.compile(r"<v:line\b([^>]*?)(?:/>|>([\s\S]*?)</v:line>)", re.IGNORECASE)
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -283,4 +284,52 @@ def parse_form_controls(
                 text_align="center" if kind in ("formButton", "formToggle") else "left",
             )
         )
+    controls += _vml_lines(vml, len(controls))
     return controls
+
+
+def _xml_attr(text: str, name: str) -> str:
+    m = re.search(rf"\b{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", text, re.IGNORECASE)
+    return (m.group(1) or m.group(2) or "") if m else ""
+
+
+def _vml_lines(vml: str, first_index: int) -> list[FloatingObject]:
+    """Lines drawn with the old Drawing toolbar, e.g. across a split header cell (#880).
+
+    They are shown only; like the controls they stay in the file's own VML part.
+    """
+    lines: list[FloatingObject] = []
+    for m in _LINE_RE.finditer(vml):
+        attrs, body = m.group(1), m.group(2) or ""
+        if _xml_attr(attrs, "stroked").lower() in ("f", "false"):
+            continue
+        anchor = _anchor(_tag(body, "Anchor"))
+        abs_rect = _style_rect(attrs) if anchor is None else None
+        if anchor is None and abs_rect is None:
+            continue
+        stroke = re.search(r"<v:stroke\b[^>]*>", body, re.IGNORECASE)
+        color = _xml_attr(attrs, "strokecolor") or (
+            _xml_attr(stroke.group(0), "color") if stroke else ""
+        )
+        hex_color = re.match(r"#[0-9a-fA-F]{6}\b", color)
+        flip = re.search(r"\bflip\s*:\s*([xy ]+)", _xml_attr(attrs, "style"))
+        flips = flip.group(1) if flip else ""
+        index = first_index + len(lines)
+        lines.append(
+            FloatingObject(
+                id=index + 1,
+                name=_xml_attr(attrs, "id") or "Line",
+                kind="line",
+                anchor_type=AnchorType.TWO_CELL if anchor else AnchorType.ABSOLUTE,
+                from_point=anchor[0] if anchor else CellAnchorPoint(),
+                to_point=anchor[1] if anchor else CellAnchorPoint(),
+                abs_rect=abs_rect or (0, 0, 120, 80),
+                fill_type="none",
+                line_color=hex_color.group(0) if hex_color else "#000000",
+                line_width=_px(_xml_attr(attrs, "strokeweight")) or 1.0,
+                flip_h="x" in flips,
+                flip_v="y" in flips,
+                z_index=index,
+            )
+        )
+    return lines

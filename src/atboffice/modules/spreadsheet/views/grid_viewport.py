@@ -798,6 +798,9 @@ class GridViewport(
 
     def resizeEvent(self, event: Any) -> None:
         super().resizeEvent(event)
+        if self.object_layer is not None:
+            # The view's own resize comes before its layout has sized the viewport.
+            self.object_layer.setGeometry(self.viewport().rect())
         gutter = getattr(self, "outline_gutter", None)
         if gutter is not None:
             gutter.relayout()

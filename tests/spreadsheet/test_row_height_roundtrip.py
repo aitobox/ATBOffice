@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -132,3 +133,30 @@ def test_heights_follow_sorted_rows() -> None:
     book.undo()
     assert row_heights.height_attrs(sheet, 0) == ' ht="20.3"'
     assert row_heights.height_attrs(sheet, 2) == ""
+
+
+@pytest.mark.parametrize("name", ["openxml-sdk__NoExtDataB1.xlsx", "poi__49156.xlsx"])
+def test_excel_workbooks_keep_every_row_height_attribute(name: str) -> None:
+    """The workbooks of the audit: no ht added to rows 2-26, no customHeight to cached rows."""
+    source = (Path(__file__).parents[1] / "docs" / "excel" / "xlsx" / name).read_bytes()
+    wb = read_xlsx(source)
+    for sheet in wb.sheets:
+        sheet.dirty = True
+    saved = write_xlsx(wb)
+
+    def heights(data: bytes) -> tuple[set[str], dict[str, dict[str, str]]]:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            xml = z.read("xl/worksheets/sheet1.xml").decode()
+            parts = set(z.namelist())
+        rows = {}
+        for tag in re.findall(r"<row ([^>]*?)/?>", xml):
+            attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+            found = {k: attrs[k] for k in ("ht", "customHeight", "hidden") if k in attrs}
+            if found:
+                rows[attrs["r"]] = found
+        return parts, rows
+
+    parts, rows = heights(source)
+    saved_parts, saved_rows = heights(saved)
+    assert saved_rows == rows
+    assert parts <= saved_parts

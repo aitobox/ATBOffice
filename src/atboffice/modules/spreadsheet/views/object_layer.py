@@ -700,7 +700,10 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 rect = self.get_object_rect(ctrl)
                 if rect.intersects(visible):
                     painter.setClipRect(self._object_clip(ctrl, cells))
-                    paint_form_control(painter, ctrl, rect)
+                    if ctrl.kind == "line":  # a VML line, not a control (#880)
+                        self._paint_object(painter, ctrl, rect)
+                    else:
+                        paint_form_control(painter, ctrl, rect)
             painter.setClipRect(cells)
 
             # Draw selection adornments if an object is selected
