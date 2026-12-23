@@ -145,6 +145,11 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "window_minimize": "collapse",
         "tbl_dash_style": "dashStyle",
         "tbl_line_weight": "lineStyle",
+        "tbl_line_color": "lineColor",
+        "tableSplit": "splitTable",
+        "tableRepeatHeader": "table",
+        "convertTableToText": "table",
+        "tableFormula": "fx",
         "table_select": "selectTable",
         "table_properties": "tableProps",
         "tbl_insert_row_above": "rowAbove",
@@ -739,13 +744,23 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 RibbonItemSpec(
                                     cmd="tbl_dash_style",
+                                    label="笔样式",
                                     drop=True,
                                     menu_builder=_menu_from(window, "tables", tooltip_src="线型"),
                                 ),
                                 RibbonItemSpec(
                                     cmd="tbl_line_weight",
+                                    label="笔划粗细",
                                     drop=True,
                                     menu_builder=_menu_from(window, "tables", tooltip_src="粗细"),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="tbl_line_color",
+                                    label="笔颜色",
+                                    drop=True,
+                                    menu_builder=_menu_from(
+                                        window, "tables", tooltip_src="边框颜色"
+                                    ),
                                 ),
                                 RibbonItemSpec(
                                     cmd="tableBorderBtn",
@@ -768,6 +783,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             label="表",
                             items=(
                                 "table_select",
+                                RibbonItemSpec(cmd="view_gridlines", label="查看网格线"),
                                 RibbonItemSpec(
                                     cmd="table_properties", size="large", label="表格属性"
                                 ),
@@ -793,7 +809,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="合并",
-                            items=("mergeCells", "splitCells"),
+                            items=("mergeCells", "splitCells", "tableSplit"),
                         ),
                         RibbonGroupSpec(
                             label="单元格大小",
@@ -813,7 +829,14 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="数据",
-                            items=("sortAsc", "sortDesc", "autoSum"),
+                            items=(
+                                "sortAsc",
+                                "sortDesc",
+                                "autoSum",
+                                "tableRepeatHeader",
+                                RibbonItemSpec(cmd="convertTableToText", label="转换为文本"),
+                                RibbonItemSpec(cmd="tableFormula", label="公式"),
+                            ),
                         ),
                     ),
                 ),

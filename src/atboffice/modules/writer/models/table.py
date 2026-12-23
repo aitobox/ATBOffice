@@ -718,6 +718,35 @@ def split_cell_at_x(table: Table, row_idx: int, col_idx: int, cut_pt: float) -> 
     return right_cell
 
 
+def split_table_at(table: Table, row_idx: int) -> Table:
+    """Cut ``table`` above row ``row_idx`` and return the new table with the rows below.
+
+    A cell merged down across the cut stays merged on both sides.
+    """
+    if not 0 < row_idx < len(table.rows):
+        raise ValueError(f"cannot split above row {row_idx} of {len(table.rows)}")
+    for entry in table_map(table)[row_idx]:
+        if entry.is_hidden:  # it continues a merge from above: here it starts its own
+            entry.cell.tc_pr.v_merge = "restart"
+    lower = Table(
+        grid=list(table.grid), rows=table.rows[row_idx:], tbl_pr=copy.deepcopy(table.tbl_pr)
+    )
+    table.rows = table.rows[:row_idx]
+    for part in (table, lower):
+        clean_merges(part)
+    return lower
+
+
+def header_row_count(table: Table) -> int:
+    """How many leading rows repeat at the top of each page."""
+    count = 0
+    for row in table.rows:
+        if not row.tr_pr.tbl_header:
+            break
+        count += 1
+    return count
+
+
 def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, col_idx: int) -> None:
     """Apply the Table Properties dialog's result to ``table``.
 

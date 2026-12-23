@@ -353,3 +353,123 @@ def test_ui_audit_matches_shortcuts_in_any_modifier_order() -> None:
     assert _norm_shortcut("Ctrl+Shift+:") == "ctrl+shift+:"
     assert _norm_shortcut("Ctrl++") == "ctrl++"
     assert _norm_shortcut("F7") == "f7"
+
+
+# -- Table Tools: pen, split, repeated header rows, gridlines (#834) ----------------
+
+
+def _table_in(window, rows: int = 4, cols: int = 3) -> Table:
+    canvas = _canvas(window)
+    canvas.insert_table(rows, cols)
+    window._sync_toolbar_states()
+    return canvas.get_current_table_context()["tbl"]
+
+
+def _caret_in(window, table: Table, row: int, col: int = 0) -> None:
+    pos = DocPos(table.rows[row].cells[col].blocks[0].id, 0)
+    _canvas(window).controller.set_pos(pos)
+    window._sync_toolbar_states()
+
+
+def _labels(window, tab_id: str) -> set[str]:
+    """Labels of the controls on a Table Tools tab, as drawn."""
+    window.set_theme("blue", style="ribbon")
+    table = next(c for c in window.ribbon_bar.spec.contextual if c.set_id == "table")
+    tab = next(t for t in table.tabs if t.tab_id == tab_id)
+    out = set()
+    for group in tab.groups:
+        for item in group.items:
+            label = getattr(item, "label", None)
+            if label is None:
+                label = window.action_registry.get_spec(getattr(item, "cmd", item)).label
+            out.add(label)
+    return out
+
+
+def test_table_tabs_offer_words_layout_controls(quire) -> None:
+    assert {"笔样式", "笔划粗细", "笔颜色"} <= _labels(quire, "tableDesign")
+    assert {
+        "查看网格线",
+        "拆分表格",
+        "重复标题行",
+        "转换为文本",
+        "公式",
+    } <= _labels(quire, "tableLayout")
+
+
+def test_split_table_cuts_above_the_caret_and_undoes(quire) -> None:
+    table = _table_in(quire)
+    _caret_in(quire, table, 2)
+    quire.action_registry.trigger_action("tableSplit")
+    blocks = _canvas(quire).doc.main.blocks
+    tables = [b for b in blocks if isinstance(b, Table)]
+    assert [len(t.rows) for t in tables] == [2, 2]
+    at = next(i for i, b in enumerate(blocks) if b is tables[0])
+    assert blocks[at + 2] is tables[1]
+    assert _canvas(quire).controller.pos.para_id == blocks[at + 1].id  # the caret is between
+    quire.undo()
+    assert [len(b.rows) for b in _canvas(quire).doc.main.blocks if isinstance(b, Table)] == [4]
+
+
+def test_split_above_the_first_row_makes_room_before_the_table(quire) -> None:
+    table = _table_in(quire)
+    _caret_in(quire, table, 0)
+    before = len(_canvas(quire).doc.main.blocks)
+    quire.action_registry.trigger_action("tableSplit")
+    blocks = _canvas(quire).doc.main.blocks
+    assert len(blocks) == before + 1
+    assert [len(b.rows) for b in blocks if isinstance(b, Table)] == [4]
+
+
+def test_split_keeps_a_vertical_merge_on_both_sides(quire) -> None:
+    from atboffice.modules.writer.models.table import merge_cells, table_map
+
+    table = _table_in(quire)
+    merge_cells(table, 0, 3, 0, 0)
+    _caret_in(quire, table, 2, 1)
+    assert quire.run_command("quire.table.split").ok
+    for part in [b for b in _canvas(quire).doc.main.blocks if isinstance(b, Table)]:
+        first = table_map(part)[0][0]
+        assert (first.rowspan, first.is_hidden) == (2, False)
+
+
+def test_split_in_a_nested_table_stays_in_its_cell(quire) -> None:
+    from atboffice.modules.writer.models.document import reindex
+    from atboffice.modules.writer.models.table import create_simple_table
+
+    outer = _table_in(quire, 1, 1)
+    inner = create_simple_table(3, 1)
+    outer.rows[0].cells[0].blocks.insert(0, inner)
+    reindex(_canvas(quire).doc)
+    _caret_in(quire, inner, 1)
+    assert quire.run_command("quire.table.split").ok
+    cell = outer.rows[0].cells[0]
+    assert [len(b.rows) for b in cell.blocks if isinstance(b, Table)] == [1, 2]
+
+
+def test_repeat_header_rows_toggles_and_saves(quire, tmp_path) -> None:
+    reg = quire.action_registry
+    table = _table_in(quire)
+    _caret_in(quire, table, 2)
+    reg.trigger_action("tableRepeatHeader")  # needs the first row, as in Word
+    assert not any(r.tr_pr.tbl_header for r in table.rows)
+    assert not reg.get_action("tableRepeatHeader").isChecked()
+
+    _caret_in(quire, table, 0)
+    reg.trigger_action("tableRepeatHeader")
+    assert [r.tr_pr.tbl_header for r in table.rows] == [True, False, False, False]
+    assert reg.get_action("tableRepeatHeader").isChecked()
+    assert quire.save_file(tmp_path / "header.docx")
+    saved = next(b for b in read_docx(tmp_path / "header.docx").main.blocks if isinstance(b, Table))
+    assert [r.tr_pr.tbl_header for r in saved.rows] == [True, False, False, False]
+
+    _caret_in(quire, _canvas(quire).doc.main.blocks[1], 3)
+    reg.trigger_action("tableRepeatHeader")
+    assert not any(r.tr_pr.tbl_header for r in _canvas(quire).doc.main.blocks[1].rows)
+
+
+def test_table_commands_refuse_bad_rows(quire) -> None:
+    _table_in(quire)
+    assert not quire.run_command("quire.table.split", {"row": 9}).ok
+    assert not quire.run_command("quire.table.header_rows", {"rows": 9}).ok
+    assert not quire.run_command("quire.table.split", {"table": 5}).ok

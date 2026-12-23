@@ -28,6 +28,7 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
     Table,
     TextItem,
+    all_stories,
     info,
     reindex,
 )
@@ -40,6 +41,7 @@ from atboffice.modules.writer.models.table import (
     insert_cols,
     insert_rows,
     merge_cells,
+    split_table_at,
 )
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
 
@@ -317,7 +319,7 @@ def style_options_of(table: Table) -> dict[str, bool]:
 
 def _caret_table(q: QuireSession) -> Table:
     inf = info(q.document, q.pos.para_id) or {}
-    for parent in inf.get("parents") or ():
+    for parent in reversed(inf.get("parents") or ()):  # innermost table first
         if isinstance(parent, dict) and "tbl" in parent:
             return parent["tbl"]  # type: ignore[no-any-return]
     raise CommandError(ERROR_INVALID_PARAMS, "the caret is not in a table; say which with table")
@@ -342,6 +344,109 @@ def style_options(session: DocumentSession, params: TableStyleOptionsParams) -> 
 
     q.edit(mutate, "表格样式选项")
     return style_options_of(table)
+
+
+@dataclass
+class SplitTableParams:
+    """Split a table in two above row ``row``.
+
+    ``table`` left out means the table the caret is in, and ``row`` left out the caret's
+    row. Splitting above the first row puts an empty paragraph before the table, as Word
+    does to make room above a table that starts the document.
+    """
+
+    table: int | None = None
+    row: int | None = None
+
+
+def _caret_row(q: QuireSession, table: Table) -> int:
+    inf = info(q.document, q.pos.para_id) or {}
+    for parent in inf.get("parents") or ():
+        if isinstance(parent, dict) and parent.get("tbl") is table:
+            return next((i for i, r in enumerate(table.rows) if r is parent.get("row")), 0)
+    raise CommandError(ERROR_INVALID_PARAMS, "the caret is not in the table; say which row")
+
+
+def _blocks_holding(doc: Document, table: Table) -> list[Any]:
+    """The block list ``table`` is in: a story's, or a cell's for a nested table."""
+
+    def search(blocks: list[Any]) -> list[Any] | None:
+        for block in blocks:
+            if block is table:
+                return blocks
+            if isinstance(block, Table):
+                for row in block.rows:
+                    for cell in row.cells:
+                        found = search(cell.blocks)
+                        if found is not None:
+                            return found
+        return None
+
+    for story in all_stories(doc):
+        found = search(story.blocks)
+        if found is not None:
+            return found
+    raise CommandError(ERROR_INVALID_PARAMS, "the table is not in the document")
+
+
+def split_table(session: DocumentSession, params: SplitTableParams) -> dict[str, Any]:
+    q = quire(session)
+    doc = q.document
+    table = _caret_table(q) if params.table is None else table_of(doc, params.table)
+    row = _caret_row(q, table) if params.row is None else params.row
+    if not 0 <= row < len(table.rows):
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            f"row {row} does not exist; the table has {len(table.rows)} row(s)",
+            detail={"row": row, "rows": len(table.rows)},
+        )
+    blocks = _blocks_holding(doc, table)
+
+    def mutate() -> None:
+        at = next(i for i, b in enumerate(blocks) if b is table)
+        between = Paragraph()
+        if row == 0:
+            blocks.insert(at, between)
+        else:
+            blocks[at + 1 : at + 1] = [between, split_table_at(table, row)]
+        reindex(doc)
+        q.set_selection(DocPos(between.id, 0))
+
+    q.edit(mutate, "拆分表格")
+    return {"split": row > 0, "rows": len(table.rows), "tables": len(main_tables(doc))}
+
+
+@dataclass
+class HeaderRowsParams:
+    """Repeat the first ``rows`` rows of a table at the top of each page (0 = none).
+
+    ``table`` left out means the table the caret is in.
+    """
+
+    rows: int = 1
+    table: int | None = None
+
+
+def header_rows(session: DocumentSession, params: HeaderRowsParams) -> dict[str, Any]:
+    q = quire(session)
+    table = _caret_table(q) if params.table is None else table_of(q.document, params.table)
+    if not 0 <= params.rows <= len(table.rows):
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            f"cannot repeat {params.rows} rows; the table has {len(table.rows)}",
+            detail={"rows": len(table.rows)},
+        )
+
+    def mutate() -> bool:
+        wanted = [i < params.rows for i in range(len(table.rows))]
+        if wanted == [bool(r.tr_pr.tbl_header) for r in table.rows]:
+            return False
+        for r, on in zip(table.rows, wanted, strict=True):
+            r.tr_pr.tbl_header = on
+        return True
+
+    q.edit(mutate, "重复标题行")
+    return {"rows": params.rows}
 
 
 def commands() -> list[CommandSpec]:
@@ -398,5 +503,19 @@ def commands() -> list[CommandSpec]:
             style_options,
             TableStyleOptionsParams,
             "Show or hide a table style's header row, total row, bands and end columns.",
+        ),
+        spec(
+            "quire.table.split",
+            "拆分表格",
+            split_table,
+            SplitTableParams,
+            "Split a table in two above a row.",
+        ),
+        spec(
+            "quire.table.header_rows",
+            "重复标题行",
+            header_rows,
+            HeaderRowsParams,
+            "Repeat a table's first rows at the top of each page.",
         ),
     ]

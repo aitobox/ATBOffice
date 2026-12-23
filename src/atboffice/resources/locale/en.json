@@ -46655,5 +46655,50 @@
     "where": [
       "src/atboffice/ui/shell/lectern_window.py"
     ]
+  },
+  "Pen Style": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon.py"
+    ]
+  },
+  "Pen Color": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon.py"
+    ]
+  },
+  "Convert to Text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon.py"
+    ]
+  },
+  "Repeat Header Rows": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Split the table in two above the current row": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Repeat the table's header rows at the top of each page": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Place the cursor in the first row of the table first": {
+    "where": [
+      "src/atboffice/ui/shell/quire_ribbon_commands.py"
+    ]
+  },
+  "Layout Options": {
+    "where": [
+      "src/atboffice/modules/writer/views/layout_options.py"
+    ]
+  },
+  "Move Table": {
+    "where": [
+      "src/atboffice/modules/writer/views/table_handles.py"
+    ]
   }
 }
