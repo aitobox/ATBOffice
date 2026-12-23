@@ -8403,5 +8403,14 @@
   "Chinese Conversion": "Преобразование китайского письма",
   "Edit Theme": "Изменить тему",
   "Background Styles": "Стили фона",
-  "Accept All": "Принять все"
+  "Accept All": "Принять все",
+  "Pen Style": "Стиль пера",
+  "Pen Color": "Цвет пера",
+  "Convert to Text": "Преобразовать в текст",
+  "Repeat Header Rows": "Повторить строки заголовков",
+  "Split the table in two above the current row": "Разбить таблицу на две над текущей строкой",
+  "Repeat the table's header rows at the top of each page": "Повторять строки заголовков таблицы вверху каждой страницы",
+  "Place the cursor in the first row of the table first": "Сначала поместите курсор в первую строку таблицы",
+  "Layout Options": "Параметры разметки",
+  "Move Table": "Переместить таблицу"
 }

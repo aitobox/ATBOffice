@@ -8403,5 +8403,14 @@
   "Chinese Conversion": "Conversion du chinois",
   "Edit Theme": "Modifier le thème",
   "Background Styles": "Styles d'arrière-plan",
-  "Accept All": "Tout accepter"
+  "Accept All": "Tout accepter",
+  "Pen Style": "Style du stylet",
+  "Pen Color": "Couleur du stylet",
+  "Convert to Text": "Convertir en texte",
+  "Repeat Header Rows": "Répéter les lignes d'en-tête",
+  "Split the table in two above the current row": "Fractionner le tableau en deux au-dessus de la ligne active",
+  "Repeat the table's header rows at the top of each page": "Répéter les lignes d'en-tête du tableau en haut de chaque page",
+  "Place the cursor in the first row of the table first": "Placez d'abord le curseur dans la première ligne du tableau",
+  "Layout Options": "Options de mise en page",
+  "Move Table": "Déplacer le tableau"
 }

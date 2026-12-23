@@ -8460,5 +8460,14 @@
   "Chinese Conversion": "中文簡繁轉換",
   "Edit Theme": "編輯主題",
   "Background Styles": "背景樣式",
-  "Accept All": "全部接受"
+  "Accept All": "全部接受",
+  "Pen Style": "筆樣式",
+  "Pen Color": "筆色彩",
+  "Convert to Text": "轉換為文字",
+  "Repeat Header Rows": "重複標題列",
+  "Split the table in two above the current row": "在游標所在列上方將表格分割為兩個",
+  "Repeat the table's header rows at the top of each page": "在每一頁頂端重複表格的標題列",
+  "Place the cursor in the first row of the table first": "請先將游標置於表格首列",
+  "Layout Options": "版面配置選項",
+  "Move Table": "移動表格"
 }

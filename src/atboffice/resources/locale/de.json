@@ -8403,5 +8403,14 @@
   "Chinese Conversion": "Chinesische Konvertierung",
   "Edit Theme": "Design bearbeiten",
   "Background Styles": "Hintergrundformate",
-  "Accept All": "Alle annehmen"
+  "Accept All": "Alle annehmen",
+  "Pen Style": "Stiftart",
+  "Pen Color": "Stiftfarbe",
+  "Convert to Text": "In Text konvertieren",
+  "Repeat Header Rows": "Überschriftenzeilen wiederholen",
+  "Split the table in two above the current row": "Die Tabelle über der aktuellen Zeile in zwei teilen",
+  "Repeat the table's header rows at the top of each page": "Die Überschriftenzeilen der Tabelle oben auf jeder Seite wiederholen",
+  "Place the cursor in the first row of the table first": "Setzen Sie den Cursor zuerst in die erste Zeile der Tabelle",
+  "Layout Options": "Layoutoptionen",
+  "Move Table": "Tabelle verschieben"
 }

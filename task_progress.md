@@ -1,30 +1,27 @@
-# Epic #819: PowerPoint vs Lectern R2 parity (#820–#829)
+# Epic #830: Word vs Quire R2 page layout and typesetting (#831–#841)
 
-**Branch:** `agent/epic-819-powerpoint-craft-diff-r2` (base `main@bbacffe2`)
+**Branch:** `agent/epic-830-word-craft-diff-r2` (base `main@38f6e79d`)
 
 One branch, one PR; issue-scoped commits in topological order.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #820 | Inserted tables | done: Medium Style 2 on the first accent its white header text reads on (accent 1 on Office themes), content-area placement, thumbnail refresh, grid contrast on dark slides |
-| #821 | Text boxes | done: no fill, no line by default |
-| #822 | Dragging | done: Alt bypasses all snapping; a small nudge leaves the edge it was aligned to |
-| #823 | Handles | done: a selected shape's handles sit on a layer above every shape |
-| #824 | Status bar spelling | done: scored in Chinese and English |
-| #825 | Pictures, prompts | done: free-area placement; a prompt hides when an object touches its text |
-| #826 | Table dragging | done: move cursor on the frame, no cell left selected after a drag |
-| #827 | Ribbon controls | done: 4 table and 4 Slide Master controls, plus Hide Background Graphics on Design |
-| #828 | Capture harness | done in code: `--refresh-atb`, fresh `*_ui_before.json`, empty Office baselines rejected and captured again |
-| #829 | Round 3 scenarios | done: `scripts/office_diff/scenarios/powerpoint_round3.json` |
+| #831 | Inserted tables | done: Table Grid style and 0.5 pt borders on every table Quire creates; HTML paste stays borderless |
+| #832 | Inline picture on the grid | done: the baseline stays inside its line |
+| #833 | Ghost of rotated pictures | done: the zero-size anchor paints nothing |
+| #834 | Table Tools controls | done: pen style, weight and colour, View Gridlines, Split Table, Repeat Header Rows, Convert to Text, Formula |
+| #835 | Tight and through wrapping | done: a word that does not fit beside the object moves on; a corner in the leading no longer splits a line |
+| #836 | Floating table in columns | done: full width, columns balance above and below it |
+| #837 | Mirrored pictures | done: read, painted, saved, and followed by the wrap outline |
+| #838 | Table size grid | done: 10 x 8 in Insert > Table, mouse and keyboard |
+| #839 | Dragging objects | done: Layout Options button, throttled live reflow, Escape cancels |
+| #840 | Table handles | done: move (floats the table) and corner resize |
+| #841 | Diff harness | done: captures and suite files carry a code stamp; damaged source parts are listed apart; `word_round3.json` |
 
-Also fixed: cell margins were dropped on save; the master's date, footer and number
-placeholders were not written.
+Also fixed: table commands in a nested table act on that table, not the outer one.
 
-Rescoring the R2 control matrix gives 96.26 % and no P0 blocker (R2: 92.98 %, 1 blocker).
+`scenarios/word.json` and `tests/test_office_craft_diff_v2.py` are not in this repository. An
+insert without a place now goes to the end, so `word.json` gets the `at_end` behaviour too.
 
-`scenarios/powerpoint.json` and `tests/test_office_craft_diff_v2.py` are still not in this
-repository, so the new scenarios and tests have files of their own.
-
-Not run here, they need Windows with Office 2010: live `POWERPNT.EXE` reopen, paired actions
-with SSIM, `ui-audit`, `tier2-visual-edit`, `core-archives-compare`, and the new capture of
-the `test.ppsx` baseline.
+Not run here, they need Windows with Word 2010: live `WINWORD.EXE` reopen, visual pairs,
+`core-archives-compare`, `ui-audit` (the 80 % gate) and `page_layout_audit.py`.

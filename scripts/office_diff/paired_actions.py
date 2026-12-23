@@ -339,6 +339,8 @@ def _apply_atb_ops_and_save(
             params = {
                 k: last_shape if v == "$last" else v for k, v in (op.get("params") or {}).items()
             }
+            if cmd == "quire.text.insert" and not params.keys() & {"range", "at_end"}:
+                params["at_end"] = True  # where Word's Content.InsertAfter puts it (#841)
             res = bus.execute(sid, cmd, params, origin="script")
             if res.ok and isinstance(res.data, dict) and cmd.endswith(".insert"):
                 last_shape = str(res.data.get("shape_id") or res.data.get("id") or "")

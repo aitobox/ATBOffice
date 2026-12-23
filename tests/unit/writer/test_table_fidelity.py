@@ -390,8 +390,9 @@ def test_borderless_table_draws_no_cell_lines(tmp_path: Path, qapp) -> None:
         '<w:tr><w:trPr><w:trHeight w:hRule="exact" w:val="793"/></w:trPr>'
         "<w:tc><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
     )
-    with_table = _page_ink(tmp_path, table, "table")
-    without = _page_ink(tmp_path, "<w:p/><w:p/>", "plain")
+    # The caret starts in the first paragraph; in the table it would show the handles (#840).
+    with_table = _page_ink(tmp_path, "<w:p/>" + table, "table")
+    without = _page_ink(tmp_path, "<w:p/><w:p/><w:p/>", "plain")
     assert with_table == without
 
 

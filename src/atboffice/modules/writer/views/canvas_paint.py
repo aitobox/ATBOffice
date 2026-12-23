@@ -48,6 +48,7 @@ from atboffice.modules.writer.models.styles import (
     resolve_p_props_readonly,
     style_resolution_scope,
 )
+from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -210,6 +211,9 @@ class CanvasPaintMixin:
                 # 5.06 Selected floating object: frame and sizing handles
                 self._paint_float_selection(painter, p_idx, rect_vp, page)
 
+                # 5.07 Move and resize handles of the table in use (#840)
+                table_handles.paint(self, painter, p_idx, rect_vp)
+
                 # 5.1 Paint Comment Balloons & Range Annotations
                 if self.show_comments and paper_view:
                     self._paint_comments(painter, rect_vp, page)
@@ -222,6 +226,9 @@ class CanvasPaintMixin:
                         QPointF(0.0, clip_vp.top()),
                         QPointF(float(self.viewport().width()), clip_vp.top()),
                     )
+
+            # The Layout Options button of the selected object, over every page (#839)
+            layout_options.paint_badge(self, painter)
 
             # 5.2 Formatting marks (¶ at each paragraph end) when toggled on
             if self.show_formatting_marks:
@@ -992,6 +999,10 @@ class CanvasPaintMixin:
                     "picture",
                     "img",
                 ):
+                    if po.width <= 0 or po.ascent <= 0:
+                        # The anchor of a floating picture takes no room in the line; the
+                        # picture itself paints from the page's float boxes (#833).
+                        continue
                     pic_h_px = self.pt_to_px(po.ascent)
                     dest_rect = QRectF(cur_px, baseline_px - pic_h_px, adv_px, pic_h_px)
                     if float(getattr(po.data, "rotation", 0.0) or 0.0) % 360.0:

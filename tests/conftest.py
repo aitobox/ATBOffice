@@ -221,8 +221,46 @@ def pytest_runtest_logfinish(nodeid: str, location: tuple) -> None:
     """
     from PySide6.QtCore import QCoreApplication, QEvent
 
+    _delete_leftover_windows(closed_only=True)
     if QCoreApplication.instance() is not None:
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def pytest_runtest_logstart(nodeid: str, location: tuple) -> None:
+    """Drop windows a finished module never closed, before the next module starts."""
+    global _current_module
+    module = nodeid.split("::", 1)[0]
+    if _current_module not in (None, module):
+        _delete_leftover_windows(closed_only=False)
+    _current_module = module
+
+
+_current_module: str | None = None
+
+
+def _delete_leftover_windows(*, closed_only: bool) -> None:
+    """Delete editor windows that tests left behind.
+
+    ``close()`` only hides an editor window. Kept for the rest of the run, each one adds
+    about a thousand widgets that every later theme change and widget walk must visit, and
+    the suite slows down from minutes to hours. A module may share one open window between
+    its tests, so windows still open are only deleted once the module is over.
+    """
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        return
+    from atboffice.core.window_manager import WindowManager
+    from atboffice.ui.shell.base_window import BaseOfficeWindow
+
+    manager = WindowManager._instance
+    for window in app.topLevelWidgets():
+        if not isinstance(window, BaseOfficeWindow):
+            continue
+        if closed_only and not getattr(window, "_is_closed", False):
+            continue
+        if manager is not None:
+            manager._active_windows.discard(window)
+        window.deleteLater()
 
 
 @pytest.fixture(autouse=True)

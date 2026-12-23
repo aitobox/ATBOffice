@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.table_grid_picker import add_table_grid
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
@@ -469,7 +470,7 @@ class QuireToolBarCluster:
 
         self._add(tb, "hyperlink", "插入超链接(&I)...", "插入超链接 (Ctrl+K)", "Ctrl+K")
         self._add(tb, "tb_tables", "表格和边框(&B)", "显示或隐藏表格和边框工具栏")
-        self._add_drop(
+        table_btn = self._add_drop(
             tb,
             "插入表格",
             [
@@ -478,6 +479,7 @@ class QuireToolBarCluster:
                 "插入行在上方",
             ],
         )
+        add_table_grid(table_btn.menu(), self._insert_table_of)
         self._add_drop(tb, "分栏", ["一栏", "两栏", "三栏", "偏左", "偏右"])
         self._add(tb, "tb_drawing", "绘图(&D)", "显示或隐藏绘图工具栏")
         self._add(tb, "docMap", "文档结构图(&D)", "显示或隐藏文档结构图", checkable=True)
@@ -605,6 +607,12 @@ class QuireToolBarCluster:
         tb.addWidget(font_color_btn)
 
         return tb
+
+    def _insert_table_of(self, rows: int, cols: int) -> None:
+        """Insert the table size picked in the grid of Insert > Table."""
+        canvas = self.window.writer_view.canvas_view
+        self.window._apply_dialog(lambda: canvas.insert_table(rows, cols))
+        canvas.setFocus()
 
     def _build_tables_toolbar(self) -> OfficeToolBar:
         tb = OfficeToolBar(safe_tr("表格和边框"), self.window)

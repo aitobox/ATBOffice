@@ -267,6 +267,57 @@ def _register_table_options(window: QuireWindow) -> None:
         )
 
 
+def split_table(window: QuireWindow) -> None:
+    """Table Tools > Layout > Split Table, above the caret's row (#834)."""
+    if window.writer_view.canvas_view.get_current_table_context() is None:
+        window.show_status_message(safe_tr("请先将光标置于表格中"))
+        return
+    window.run_command("quire.table.split")
+
+
+def toggle_header_rows(window: QuireWindow) -> None:
+    """Table Tools > Layout > Repeat Header Rows for the first rows, down to the selection's end.
+
+    As in Word it takes the first row to turn it on; turning it off works from any row.
+    """
+    from atboffice.modules.writer.models.table import header_row_count
+
+    canvas = window.writer_view.canvas_view
+    ctx = canvas.get_current_table_context()
+    if ctx is None:
+        window.show_status_message(safe_tr("请先将光标置于表格中"))
+    elif header_row_count(ctx["tbl"]):
+        window.run_command("quire.table.header_rows", {"rows": 0})
+    else:
+        first, last = _selected_rows(canvas, ctx)
+        if first > 0:
+            window.show_status_message(safe_tr("请先将光标置于表格首行"))
+        else:
+            window.run_command("quire.table.header_rows", {"rows": last + 1})
+    sync_table_layout_checks(window)
+
+
+def _selected_rows(canvas: Any, ctx: dict[str, Any]) -> tuple[int, int]:
+    """First and last row of the caret's table that the selection touches."""
+    from atboffice.modules.writer.models.document import info
+
+    rows = [ctx["row_idx"]]
+    for pos in (canvas.controller.selection.anchor, canvas.controller.selection.focus):
+        for parent in (info(canvas.doc, pos.para_id) or {}).get("parents") or ():
+            if isinstance(parent, dict) and parent.get("tbl") is ctx["tbl"]:
+                rows += [i for i, r in enumerate(ctx["tbl"].rows) if r is parent.get("row")]
+    return min(rows), max(rows)
+
+
+def sync_table_layout_checks(window: QuireWindow) -> None:
+    """Check Repeat Header Rows while the caret's table repeats some."""
+    from atboffice.modules.writer.models.table import header_row_count
+
+    ctx = window.writer_view.canvas_view.get_current_table_context()
+    on = ctx is not None and header_row_count(ctx["tbl"]) > 0
+    window.action_registry.set_checked("tableRepeatHeader", on)
+
+
 def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     """Register the commands above on ``window``; returns its side-by-side state."""
     _register(
@@ -354,6 +405,23 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     )
     _register_split(window)
     _register_table_options(window)
+    _register(
+        window,
+        "tableSplit",
+        "拆分表格",
+        lambda: split_table(window),
+        tip="在光标所在行上方将表格拆分为两个",
+        icon=get_office_icon("splitTable"),
+    )
+    _register(
+        window,
+        "tableRepeatHeader",
+        "重复标题行",
+        lambda: toggle_header_rows(window),
+        tip="在每一页顶端重复表格的标题行",
+        checkable=True,
+        icon=get_office_icon("insertTable"),
+    )
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731
     side = SideBySide(

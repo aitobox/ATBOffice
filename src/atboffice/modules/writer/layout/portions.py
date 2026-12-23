@@ -2377,6 +2377,7 @@ def layout_paragraph(
     # Line height used to test lines against floats before they are packed: the tallest
     # text of the paragraph, so no line's real extent reaches into an obstacle (#515).
     est_line_h = mark_natural_height or 14.0
+    line_inset = 0.0  # leading above and below the text of such a line
     if has_floats:
         for po in portions:
             if po.counts_for_height and po.type is PortionType.TEXT:
@@ -2385,6 +2386,7 @@ def layout_paragraph(
                     po.font_size * get_line_factor(po.font_family),
                     po.ascent + po.descent,
                 )
+        est_text_h = est_line_h
         if line_rule == "exact":
             est_line_h = line_mult
         elif line_rule == "atLeast":
@@ -2393,6 +2395,7 @@ def layout_paragraph(
             est_line_h *= line_mult
             if doc_grid_active and doc_grid_pitch > 0:  # lines snap up to the grid pitch
                 est_line_h = doc_grid_pitch * max(1, math.ceil(est_line_h / doc_grid_pitch - 0.02))
+        line_inset = max(0.0, (est_line_h - est_text_h) / 2.0)
 
     def get_line_constraints() -> tuple[float, float]:
         nonlocal cur_line_top, row_seg_count, row_seg_index
@@ -2411,6 +2414,7 @@ def layout_paragraph(
                 y=line_abs_y,
                 line_height=est_h,
                 float_boxes=float_boxes,
+                text_inset=line_inset,
             )
             if not segs:
                 # No usable span beside the obstacle(s): continue below them, never on top.
@@ -2452,6 +2456,45 @@ def layout_paragraph(
             return first_line_available if line_idx == 0 else subsequent_line_available
         w, _ = get_line_constraints()
         return w
+
+    def skip_narrow_spans(needed: float) -> float:
+        """Move on to the first free span beside the floats that takes ``needed`` points.
+
+        Word never breaks a word to fit a gap beside an object, nor runs it over the
+        object: it tries the row's next gap, then lower rows (#835). Returns the width
+        found; a word wider than the whole line stays where it is, to be broken.
+        """
+        nonlocal cur_line_top, row_seg_index, row_seg_count, row_height
+        avail = target_available_width()
+        open_w = first_line_available if line_idx == 0 else subsequent_line_available
+        if needed > open_w:
+            return avail
+        # Lines keep to the document grid; without one a small step finds the closest fit.
+        step = est_line_h if doc_grid_active else max(1.0, est_line_h / 4.0)
+        for _ in range(200):
+            if needed <= avail:
+                break
+            if row_seg_index + 1 < row_seg_count:
+                row_seg_index += 1
+            else:
+                cur_line_top += row_height if row_height > 0.0 else step
+                row_seg_index = row_seg_count = 0
+                row_height = 0.0
+            avail = target_available_width()
+        return avail
+
+    def _word_width_at(start: int) -> float:
+        """Width of the unbreakable word starting at portion ``start``, across run changes."""
+        total = 0.0
+        for po in portions[start:]:
+            if po.type is not PortionType.TEXT or not po.text:
+                break
+            if total > 0.0 and is_cjk_char(po.text[0]):
+                break
+            total += po.width
+            if is_cjk_char(po.text[-1]):
+                break
+        return total
 
     def target_indent_left() -> float:
         if not has_floats:
@@ -2610,7 +2653,9 @@ def layout_paragraph(
                     height = max(height, grid_steps * pitch)
                 natural_line = eff_max_sz * get_line_factor(dominant_font)
                 top_padding = max(0.0, (height - natural_line) / 2.0)
-                baseline = top_padding + ascent
+                # The padding centres the text height; under a picture taller than the text
+                # it would push the baseline out of the line, into the next one (#832).
+                baseline = max(ascent, min(top_padding + ascent, height - descent))
             else:
                 dominant_font = first_counting.font_family if first_counting else mark_font
                 dominant_sz = first_counting.font_size if first_counting else mark_sz
@@ -2909,6 +2954,11 @@ def layout_paragraph(
             if pt_type is PortionType.BLANK:
                 idx += 1
                 continue
+            if has_floats:
+                avail_w = target_available_width()  # the new line's, not the last one's
+
+        if has_floats and not current_portions and pt_type is PortionType.TEXT:
+            avail_w = max(skip_narrow_spans(_word_width_at(idx)), tab_overhang_limit)
 
         # If a single word on an empty line exceeds available width, break it character-by-character
         if (

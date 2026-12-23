@@ -216,6 +216,8 @@ class PictureItem(DrawingObject):
     contrast: float = 0.0
     grayscale: bool = False
     washout: bool = False
+    flip_h: bool = False  # a:xfrm/@flipH: mirrored left to right, before the rotation
+    flip_v: bool = False
 
     def __init__(
         self,
@@ -237,6 +239,8 @@ class PictureItem(DrawingObject):
         grayscale: bool = False,
         washout: bool = False,
         raw_xml: str | None = None,
+        flip_h: bool = False,
+        flip_v: bool = False,
     ) -> None:
         super().__init__(
             id=id,
@@ -258,6 +262,8 @@ class PictureItem(DrawingObject):
         self.brightness = float(brightness)
         self.contrast = float(contrast)
         self.grayscale = bool(grayscale)
+        self.flip_h = bool(flip_h)
+        self.flip_v = bool(flip_v)
         self.washout = bool(washout)
 
 

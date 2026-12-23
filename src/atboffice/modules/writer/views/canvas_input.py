@@ -46,6 +46,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
+from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
     Selection,
@@ -313,6 +314,10 @@ class CanvasInputMixin:
             self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if layout_options.press_badge(self, pos_pt):
+                return
+            if table_handles.press(self, *self._page_and_viewport(pos_pt)):
+                return
             hit = self._hit_test_table_divider(pos_pt)
             if hit is not None:
                 self._resizing_table = True
@@ -409,10 +414,13 @@ class CanvasInputMixin:
             self._float_drag.lock_aspect = bool(
                 event.modifiers() & Qt.KeyboardModifier.ShiftModifier
             )
+            self._float_reflow.pointer_moved(page_idx)
             self.viewport().update()
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        if table_handles.move(self, page_idx, pt_doc):
+            return
         text_drag = getattr(self, "_text_drag", None)
         if text_drag is not None and event.buttons() & Qt.MouseButton.LeftButton:
             text_drag["target"] = self.controller.canvas_to_pos(page_idx, pt_doc)
@@ -422,6 +430,10 @@ class CanvasInputMixin:
             )
             return
         if self._marquee_move(page_idx, pt_doc):
+            return
+        if not event.buttons() and (
+            layout_options.hover_badge(self, pos_pt) or table_handles.hover(self, page_idx, pos_pt)
+        ):
             return
         if not self._in_edited_shape(page_idx, pt_doc) and self._float_hover_cursor(
             pos_pt, page_idx=page_idx, pt_doc=pt_doc
@@ -509,6 +521,10 @@ class CanvasInputMixin:
             if self._marquee is not None:
                 page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
                 self._marquee_release(page_idx, pt_doc)
+                return
+
+            if self._table_drag is not None:
+                table_handles.release(self, *self.viewport_to_doc_coords(pos_pt))
                 return
 
             if self._float_drag is not None:
@@ -789,6 +805,19 @@ class CanvasInputMixin:
             pt.y() + self.px_to_pt(dst.top() - src.top()),
         )
 
+    def cancel_float_drag(self) -> bool:
+        """Drop the drag in progress without moving the object. False when there is none."""
+        if self._float_drag is None:
+            return False
+        self._float_drag = None
+        self._float_reflow.finish()
+        self.viewport().update()
+        return True
+
+    def _page_and_viewport(self, vp_pt: QPoint) -> tuple[int, QPoint, QPointF]:
+        page_idx, pt = self.viewport_to_doc_coords(vp_pt)
+        return page_idx, vp_pt, pt
+
     def _float_press(
         self, page_idx: int, pt: QPointF, ctrl: bool = False, shift: bool = False
     ) -> bool:
@@ -844,6 +873,7 @@ class CanvasInputMixin:
         drag = self._float_drag
         if drag is None:
             return
+        self._float_reflow.finish()
         drop_page = drag.page_index if page_idx is None else page_idx
         drop_pt = QPointF(pt)
         pt = self._to_drag_page(drop_page, pt)
@@ -1000,6 +1030,8 @@ class CanvasInputMixin:
         key = event.key()
         if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             return self.delete_selected_float()
+        if key == Qt.Key.Key_Escape and self.cancel_float_drag():
+            return True  # the object stays where it was, and selected
         if key == Qt.Key.Key_Escape:
             self.select_float(None, None)
             self.set_object_select_mode(False)
@@ -1322,6 +1354,9 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if event.key() == Qt.Key.Key_Escape and table_handles.cancel(self):
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape and self.shape_tool is not None:
             self.start_shape_tool(None)
             event.accept()
@@ -1736,6 +1771,8 @@ class CanvasInputMixin:
         sect = self.doc.sect
         text_w = max(72.0, sect.pg_w - sect.ml - sect.mr)
         tbl = create_simple_table(n_rows, n_cols, col_widths=[text_w / n_cols] * n_cols)
+        # HTML tables have no borders of their own; Word pastes them without a grid.
+        tbl.tbl_pr.style, tbl.tbl_pr.borders = "TableNormal", {}
         for r, (row, spans) in enumerate(zip(src.rows, src.spans, strict=True)):
             cells = tbl.rows[r].cells
             new_cells = []

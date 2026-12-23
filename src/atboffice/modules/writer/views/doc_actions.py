@@ -1676,15 +1676,13 @@ def convert_text_to_table(canvas: Any) -> bool:
 
 def convert_table_to_text(canvas: Any) -> bool:
     """Table > Convert > Table to Text: each row becomes a tab-separated paragraph."""
+    from atboffice.modules.writer.models.table import blocks_holding
+
     ctx = canvas.get_current_table_context()
     if ctx is None:
         return False
     tbl = ctx["tbl"]
-    holder = story_blocks_of(canvas.doc, current_paragraph(canvas))
-    blocks = next(
-        (b for b in (holder, canvas.doc.main.blocks) if any(x is tbl for x in b)),
-        None,
-    )
+    blocks = blocks_holding(canvas.doc, tbl)
     if blocks is None:
         return False
     new_paras: list[Paragraph] = []

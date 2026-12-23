@@ -2360,6 +2360,10 @@ class DocxWriter:
         xfrm = ET.SubElement(sp_pr, _a("xfrm"))
         if item.rotation:
             xfrm.set("rot", str(int(round(float(item.rotation) * 60000))))
+        if getattr(item, "flip_h", False):
+            xfrm.set("flipH", "1")
+        if getattr(item, "flip_v", False):
+            xfrm.set("flipV", "1")
         off = ET.SubElement(xfrm, _a("off"))
         off.set("x", "0")
         off.set("y", "0")

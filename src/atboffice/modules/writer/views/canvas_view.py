@@ -81,6 +81,7 @@ from atboffice.modules.writer.views.caret_controller import (
     CaretController,
     Selection,
 )
+from atboffice.modules.writer.views.float_reflow import FloatReflow
 from atboffice.modules.writer.views.view_modes import ViewMode
 
 if TYPE_CHECKING:
@@ -170,6 +171,9 @@ class WriterCanvasView(
         self.shape_tool: str | None = None  # AutoShape drawn by the next click-drag (#569)
         self._shape_draw: tuple[int, QPointF, QPointF] | None = None
         self._float_drag: Any = None
+        self._float_reflow = FloatReflow(self)  # text moves aside while dragging (#839)
+        self._table_hover: int | None = None  # id of the table under the pointer (#840)
+        self._table_drag: Any = None
         self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
         self.reading_pages: int = 2  # Reading Layout: one or two pages side by side
         self.hf_edit_kind: str | None = None  # header/footer being edited (body dimmed)
@@ -249,7 +253,9 @@ class WriterCanvasView(
         self._float_sel = None
         self._float_more = []
         self._marquee = None
-        self._float_drag = None
+        self.cancel_float_drag()
+        self._table_hover = None
+        self._table_drag = None
         self.hf_edit_kind = None
         self._ime_preedit = ""
         self._ime_cursor = 0

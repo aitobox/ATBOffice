@@ -503,6 +503,7 @@ def calculate_line_segments(
     line_height: float,
     float_boxes: list[FloatBox],
     min_segment_width: float = 18.0,
+    text_inset: float = 0.0,
 ) -> list[tuple[float, float]]:
     """Calculate available horizontal text spans on a line given floating obstacles.
 
@@ -513,12 +514,16 @@ def calculate_line_segments(
         line_height: Height of the line.
         float_boxes: List of active FloatBoxes on the page.
         min_segment_width: Minimum width to consider a span valid for text.
+        text_inset: Leading above and below the text within ``line_height``. A tight or
+            through outline is tested against the text itself, so a corner that only
+            reaches into the leading does not split the line (#835).
 
     Returns:
         List of (start_x, end_x) tuples where text can be placed.
         Empty list indicates line cannot be placed at this vertical position (e.g. topBottom wrap).
     """
     segments: list[tuple[float, float]] = [(col_left, col_right)]
+    ink_top, ink_bottom = y + text_inset, y + line_height - text_inset
 
     # Filter obstacles that overlap line vertically
     for fb in float_boxes:
@@ -541,12 +546,12 @@ def calculate_line_segments(
         # through also lets text into the polygon's open (concave) areas.
         obstacles = [(box_l - fb.dist.left, box_r + fb.dist.right)]
         if fb.polygon and fb.wrap_mode == WrapMode.THROUGH:
-            runs = polygon_intervals(fb.polygon, y, y + line_height)
+            runs = polygon_intervals(fb.polygon, ink_top, ink_bottom)
             if not runs:
                 continue  # the outline does not reach this line
             obstacles = [(a - fb.dist.left, b + fb.dist.right) for a, b in runs]
         elif fb.polygon and fb.wrap_mode == WrapMode.TIGHT:
-            span = polygon_span(fb.polygon, y, y + line_height)
+            span = polygon_span(fb.polygon, ink_top, ink_bottom)
             if span is None:
                 continue  # the outline does not reach this line
             obstacles = [(span[0] - fb.dist.left, span[1] + fb.dist.right)]

@@ -8403,5 +8403,14 @@
   "Chinese Conversion": "중국어 변환",
   "Edit Theme": "테마 편집",
   "Background Styles": "배경 스타일",
-  "Accept All": "모두 적용"
+  "Accept All": "모두 적용",
+  "Pen Style": "펜 스타일",
+  "Pen Color": "펜 색",
+  "Convert to Text": "텍스트로 변환",
+  "Repeat Header Rows": "머리글 행 반복",
+  "Split the table in two above the current row": "커서가 있는 행 위에서 표를 둘로 나눕니다",
+  "Repeat the table's header rows at the top of each page": "각 페이지 위쪽에 표의 머리글 행을 반복합니다",
+  "Place the cursor in the first row of the table first": "먼저 표의 첫 번째 행에 커서를 놓으세요",
+  "Layout Options": "레이아웃 옵션",
+  "Move Table": "표 이동"
 }

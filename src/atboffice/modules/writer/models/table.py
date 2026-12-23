@@ -11,13 +11,16 @@ from typing import Any
 
 from atboffice.modules.writer.models.document import (
     Cell,
+    Document,
     Paragraph,
     Row,
     Table,
     TextItem,
+    all_stories,
     plen,
 )
 from atboffice.modules.writer.models.properties import (
+    BorderProperties,
     CellProperties,
     RowProperties,
     TableProperties,
@@ -36,13 +39,25 @@ class CellMapEntry:
     is_hidden: bool = False
 
 
+def grid_borders() -> dict[str, BorderProperties]:
+    """Borders of Word's Insert Table: a single 0.5 pt line around and between the cells."""
+    return {
+        side: BorderProperties(val="single", sz=0.5, color="auto")
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV")
+    }
+
+
 def create_simple_table(
     rows: int,
     cols: int,
     width: float = 468.0,
     col_widths: list[float] | None = None,
 ) -> Table:
-    """Create a standard N x M table with paragraphs initialized in each cell."""
+    """Create a standard N x M table with paragraphs initialized in each cell.
+
+    It has the Table Grid style, as in Word. The borders are also set on the table,
+    because a document's Table Grid style may be missing or define none (#831).
+    """
     rows = max(1, rows)
     cols = max(1, cols)
     if col_widths and len(col_widths) == cols:
@@ -62,7 +77,9 @@ def create_simple_table(
     return Table(
         grid=grid,
         rows=table_rows,
-        tbl_pr=TableProperties(w=sum(grid), w_type="dxa"),
+        tbl_pr=TableProperties(
+            style="TableGrid", w=sum(grid), w_type="dxa", borders=grid_borders()
+        ),
     )
 
 
@@ -701,6 +718,90 @@ def split_cell_at_x(table: Table, row_idx: int, col_idx: int, cut_pt: float) -> 
     row.cells.insert(col_idx + 1, right_cell)
     clean_merges(table)
     return right_cell
+
+
+def blocks_holding(doc: Document, table: Table) -> list[Any] | None:
+    """The block list ``table`` is in: a story's, or a cell's for a nested table."""
+
+    def search(blocks: list[Any]) -> list[Any] | None:
+        for block in blocks:
+            if block is table:
+                return blocks
+            if isinstance(block, Table):
+                for row in block.rows:
+                    for cell in row.cells:
+                        found = search(cell.blocks)
+                        if found is not None:
+                            return found
+        return None
+
+    return next((b for b in (search(st.blocks) for st in all_stories(doc)) if b is not None), None)
+
+
+def split_table_at(table: Table, row_idx: int) -> Table:
+    """Cut ``table`` above row ``row_idx`` and return the new table with the rows below.
+
+    A cell merged down across the cut stays merged on both sides.
+    """
+    if not 0 < row_idx < len(table.rows):
+        raise ValueError(f"cannot split above row {row_idx} of {len(table.rows)}")
+    for entry in table_map(table)[row_idx]:
+        if entry.is_hidden:  # it continues a merge from above: here it starts its own
+            entry.cell.tc_pr.v_merge = "restart"
+    lower = Table(
+        grid=list(table.grid), rows=table.rows[row_idx:], tbl_pr=copy.deepcopy(table.tbl_pr)
+    )
+    table.rows = table.rows[:row_idx]
+    # A content control around the table still starts above it and now ends below both.
+    lower.tbl_pr.sdts, table.tbl_pr.sdte = [], []
+    for part in (table, lower):
+        clean_merges(part)
+    return lower
+
+
+def float_table_at(table: Table, x: float, y: float, vert_anchor: str) -> None:
+    """Make ``table`` float ``x`` points from the page's left edge.
+
+    ``y`` is counted from the top of the paragraph after the table (``vert_anchor``
+    "text") or of the page ("page"). Its distances to the text are kept.
+    """
+
+    def twips(value: float) -> str:
+        return str(round(value * 20.0) or 1)  # Word takes 0 as "not set"
+
+    tblp = dict(table.tbl_pr.tblp or {"leftFromText": "180", "rightFromText": "180"})
+    tblp.pop("tblpXSpec", None)
+    tblp.pop("tblpYSpec", None)
+    tblp.update(horzAnchor="page", vertAnchor=vert_anchor, tblpX=twips(x), tblpY=twips(y))
+    table.tbl_pr.tblp = tblp
+
+
+def scale_table(table: Table, width: float | None, row_heights: dict[int, float]) -> None:
+    """Make ``table`` ``width`` points wide, its columns in proportion, and set the least
+    height of the rows in ``row_heights``. ``width`` None keeps the columns."""
+    total = sum(table.grid)
+    if width is not None and total > 0:
+        factor = width / total
+        table.grid = [round(w * factor, 2) for w in table.grid]
+        for row in table.rows:
+            for cell in row.cells:
+                if cell.tc_pr.w > 0 and getattr(cell.tc_pr, "w_type", "dxa") != "pct":
+                    cell.tc_pr.w = round(cell.tc_pr.w * factor, 2)
+        table.tbl_pr.w, table.tbl_pr.w_type = round(sum(table.grid), 2), "dxa"
+    for i, height in row_heights.items():
+        if 0 <= i < len(table.rows):
+            table.rows[i].tr_pr.h = round(height, 2)
+            table.rows[i].tr_pr.h_rule = "atLeast"
+
+
+def header_row_count(table: Table) -> int:
+    """How many leading rows repeat at the top of each page."""
+    count = 0
+    for row in table.rows:
+        if not row.tr_pr.tbl_header:
+            break
+        count += 1
+    return count
 
 
 def apply_table_properties(table: Table, props: dict[str, Any], row_idx: int, col_idx: int) -> None:

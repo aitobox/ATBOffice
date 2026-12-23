@@ -463,11 +463,14 @@ class CanvasEditingMixin:
         self.refresh_layout()
 
     def get_current_table_context(self) -> dict[str, Any] | None:
-        """Return table, row, cell and grid coordinates if caret is within a table."""
+        """Return table, row, cell and grid coordinates if caret is within a table.
+
+        In a nested table that is the innermost one, as in Word.
+        """
         inf = info(self.doc, self.controller.pos.para_id)
         if not inf or not inf.get("parents"):
             return None
-        for parent in inf["parents"]:
+        for parent in reversed(inf["parents"]):
             if isinstance(parent, dict) and "tbl" in parent:
                 tbl = parent["tbl"]
                 cell = parent.get("cell")

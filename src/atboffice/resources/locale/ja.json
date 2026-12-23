@@ -8403,5 +8403,14 @@
   "Chinese Conversion": "中国語の変換",
   "Edit Theme": "テーマの編集",
   "Background Styles": "背景のスタイル",
-  "Accept All": "すべて承諾"
+  "Accept All": "すべて承諾",
+  "Pen Style": "ペンのスタイル",
+  "Pen Color": "ペンの色",
+  "Convert to Text": "表の解除",
+  "Repeat Header Rows": "タイトル行の繰り返し",
+  "Split the table in two above the current row": "カーソルのある行の上で表を 2 つに分割します",
+  "Repeat the table's header rows at the top of each page": "各ページの先頭に表のタイトル行を繰り返します",
+  "Place the cursor in the first row of the table first": "先に表の最初の行にカーソルを置いてください",
+  "Layout Options": "レイアウト オプション",
+  "Move Table": "表の移動"
 }

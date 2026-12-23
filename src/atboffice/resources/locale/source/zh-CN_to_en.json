@@ -9953,5 +9953,15 @@
   "无法打开“{0}”: {1}": "\"{0}\" could not be opened: {1}",
   "中文简繁转换": "Chinese Conversion",
   "编辑主题": "Edit Theme",
-  "背景样式": "Background Styles"
+  "背景样式": "Background Styles",
+  "笔样式": "Pen Style",
+  "笔划粗细": "Pen Weight",
+  "笔颜色": "Pen Color",
+  "转换为文本": "Convert to Text",
+  "重复标题行": "Repeat Header Rows",
+  "在光标所在行上方将表格拆分为两个": "Split the table in two above the current row",
+  "在每一页顶端重复表格的标题行": "Repeat the table's header rows at the top of each page",
+  "请先将光标置于表格首行": "Place the cursor in the first row of the table first",
+  "布局选项": "Layout Options",
+  "移动表格": "Move Table"
 }
