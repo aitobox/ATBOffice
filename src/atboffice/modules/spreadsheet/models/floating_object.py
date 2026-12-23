@@ -122,6 +122,9 @@ class FloatingObject:
     # WordArt styling of the text (#772): "fill" (a DmlFill), "line" (colour, alpha,
     # width px), "shadow", "glow". Read from the file; not part of to_dict().
     text_effects: dict[str, Any] | None = None
+    # Runs of text that differ in font, size or colour (models.shape_text); None when the
+    # fields above describe all of the text.
+    text_runs: dict[str, Any] | None = None
     # Pre-rotation xfrm extent in pixels when twoCellAnchor stores the post-rotation AABB
     xfrm_size: tuple[float, float] | None = None
     # Form controls (#637): 0 unchecked, 1 checked, 2 mixed
@@ -235,6 +238,8 @@ class FloatingObject:
             d["text_insets"] = list(self.text_insets)
         if not self.text_wrap:
             d["text_wrap"] = False
+        if self.text_runs is not None:
+            d["text_runs"] = copy.deepcopy(self.text_runs)
         if self.xfrm_size is not None:
             d["xfrm_size"] = list(self.xfrm_size)
         if self.children:
@@ -316,6 +321,7 @@ class FloatingObject:
             text_upright=bool(data.get("text_upright", False)),
             text_vert=str(data.get("text_vert", "horz") or "horz"),
             text_wrap=bool(data.get("text_wrap", True)),
+            text_runs=copy.deepcopy(data.get("text_runs")),
             text_insets=(
                 tuple(int(v) for v in data["text_insets"])  # type: ignore[arg-type]
                 if data.get("text_insets")

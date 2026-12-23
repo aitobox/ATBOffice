@@ -43,6 +43,7 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     object_sheet_rect,  # noqa: F401  (re-exported)
     set_object_sheet_rect,
 )
+from atboffice.modules.spreadsheet.models.shape_text import retext, text_lines
 from atboffice.modules.spreadsheet.views.object_interaction import (
     ObjectInteractionMixin,
     rotated_contains,
@@ -56,6 +57,7 @@ from atboffice.modules.spreadsheet.views.object_painting import (
     paint_image,
     paint_slicer,
 )
+from atboffice.modules.spreadsheet.views.shape_text_painting import natural_width, paint_text_lines
 from atboffice.platform.cursors import get_safe_cursor
 
 if TYPE_CHECKING:
@@ -85,7 +87,9 @@ def shape_text_font(obj: FloatingObject, dpi: float = 96.0) -> QFont:
     return font
 
 
-def shape_text_rect(obj: FloatingObject, rect: QRect | QRectF, font: QFont) -> QRectF:
+def shape_text_rect(
+    obj: FloatingObject, rect: QRect | QRectF, font: QFont, dpi: float = 96.0
+) -> QRectF:
     """The rectangle a shape's text is laid out in: the box less its text margins.
 
     A one-line label the box was sized for in Office stays on one line when the face
@@ -98,7 +102,12 @@ def shape_text_rect(obj: FloatingObject, rect: QRect | QRectF, font: QFont) -> Q
     if text_rect.width() <= 0 or text_rect.height() <= 0:
         return box
     if getattr(obj, "text_wrap", True) and obj.text and "\n" not in obj.text:
-        natural = QFontMetricsF(font).horizontalAdvance(obj.text)
+        lines = text_lines(obj)
+        natural = (
+            QFontMetricsF(font).horizontalAdvance(obj.text)
+            if lines is None
+            else natural_width(lines, font, dpi)
+        )
         if text_rect.width() < natural <= box.width():
             text_rect = QRectF(box.left(), text_rect.top(), box.width(), text_rect.height())
     return text_rect
@@ -833,9 +842,11 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             # Sheet pixels are 96 dpi: size the text in pixels, as the grid sizes rows and
             # columns, so a screen at another DPI does not enlarge it relative to its box.
             device = painter.device()
-            font = shape_text_font(obj, device.logicalDpiY() if device is not None else 96)
+            dpi = device.logicalDpiY() if device is not None else 96
+            font = shape_text_font(obj, dpi)
             painter.setFont(font)
-            text_rect = shape_text_rect(obj, rect, font)
+            lines = text_lines(obj)
+            text_rect = shape_text_rect(obj, rect, font, dpi)
             h_align = {
                 "center": Qt.AlignmentFlag.AlignHCenter,
                 "right": Qt.AlignmentFlag.AlignRight,
@@ -852,6 +863,12 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 # fallback face must not push the last character onto a hidden line.
                 flags |= int(Qt.TextFlag.TextDontClip)
 
+            def draw(box: QRectF) -> None:
+                if lines is None:
+                    painter.drawText(box, flags, obj.text)
+                else:
+                    paint_text_lines(painter, lines, box, font, flags=flags, dpi=dpi)
+
             vert = getattr(obj, "text_vert", "horz") or "horz"
             if vert in ("vert", "eaVert", "vert270"):
                 angle = -90.0 if vert == "vert270" else 90.0
@@ -864,13 +881,13 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     float(text_rect.height()),
                     float(text_rect.width()),
                 )
-                painter.drawText(swapped, flags, obj.text)
+                draw(swapped)
             elif getattr(obj, "text_effects", None):
                 from atboffice.modules.spreadsheet.views.object_painting import paint_wordart_text
 
                 paint_wordart_text(painter, obj, text_rect, font, flags)
             else:
-                painter.drawText(text_rect, flags, obj.text)
+                draw(text_rect)
         finally:
             painter.restore()
 
@@ -1209,7 +1226,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
             idx = next((i for i, o in enumerate(before) if o.id == target.id), None)
             if idx is not None:
                 before[idx].text = target.text
-            target.text = new_text
+            retext(target, new_text)
             self._record_layer_snapshot(before, "编辑文字")
             self.mark_dirty()
         self.update()

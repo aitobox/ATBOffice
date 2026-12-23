@@ -24,6 +24,7 @@ from atboffice.modules.spreadsheet.calc.solver import (
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
+from atboffice.modules.spreadsheet.io.xlsx_shape_text import shape_text_body_xml
 from atboffice.modules.spreadsheet.io.xlsx_strict import (
     is_strict_workbook,
     restore_strict,
@@ -2346,27 +2347,7 @@ def _object_xml(
     # Text body
     tx_body = ""
     if getattr(obj, "text", "") or obj.kind == "textbox":
-        txt_clean = _hex6(getattr(obj, "text_color", "#000000"), "000000")
-        p_items = []
-        for line in (getattr(obj, "text", "") or "").split("\n"):
-            f_name = _xml_escape(getattr(obj, "font_family", "Calibri"))
-            p_items.append(
-                f"<a:p><a:r>"
-                f'<a:rPr lang="en-US" sz="{getattr(obj, "font_size", 11) * 100}">'
-                f'<a:solidFill><a:srgbClr val="{txt_clean}"/></a:solidFill>'
-                f'<a:latin typeface="{f_name}"/>'
-                f"</a:rPr>"
-                f"<a:t>{_xml_escape(line)}</a:t>"
-                f"</a:r></a:p>"
-            )
-        wrap_attr = "" if getattr(obj, "text_wrap", True) else ' wrap="none"'
-        tx_body = (
-            f"<xdr:txBody>"
-            f'<a:bodyPr vertOverflow="clip" horzOverflow="clip"{wrap_attr}/>'
-            f"<a:lstStyle/>"
-            f"{''.join(p_items)}"
-            f"</xdr:txBody>"
-        )
+        tx_body = shape_text_body_xml(obj)
 
     nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (
