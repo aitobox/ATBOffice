@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from atboffice.modules.presentation.models.presentation import Presentation
 from atboffice.modules.presentation.models.shape import Fill, Line, PlaceholderInfo, Shape
 from atboffice.modules.presentation.models.slide import Slide
-from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.models.text import Paragraph, TextBody
 from atboffice.modules.presentation.tools import placement, table_ops
 from atboffice.modules.presentation.tools.pictures import picture_shape_from_bytes
 from atboffice.modules.presentation.views.shape_item import (
@@ -135,6 +135,14 @@ def test_table_style_follows_added_and_removed_rows() -> None:
     table_ops.delete_rows(tbl, 0, 0)
     run = tbl["rows"][0]["cells"][0]["tx"].paragraphs[0].runs[0]
     assert run.bold and run.color == "lt1"
+
+
+def test_restyling_keeps_the_size_an_empty_cell_has() -> None:
+    tbl = table_ops.new_table(2, 2, 200.0, 40.0)
+    small = Paragraph(end_props={"sz": 9.0})
+    tbl["rows"][1]["cells"][0]["tx"] = TextBody(paragraphs=[small])
+    table_ops.insert_row(tbl, 2)
+    assert [r.size for r in small.runs] == [9.0]
 
 
 def test_default_table_style_survives_save_and_load(tmp_path) -> None:

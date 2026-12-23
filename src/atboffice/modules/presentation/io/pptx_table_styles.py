@@ -374,7 +374,8 @@ def restyle(tbl: dict[str, Any]) -> bool:
             cell["bd"] = {k: v for k, v in (cell.get("bd") or {}).items() if k in kept}
             for para in getattr(cell.get("tx"), "paragraphs", None) or []:
                 if not para.runs:  # text typed here later takes the style from this run
-                    para.runs.append(TextRun(text="", size=TABLE_TEXT_SIZE))
+                    size = float(para.end_props.get("sz") or TABLE_TEXT_SIZE)
+                    para.runs.append(TextRun(text="", size=size))
     flags = {k: bool(tbl.get(k)) for k in TABLE_FLAGS}
     if not any(k in tbl for k in TABLE_FLAGS):
         flags.update(firstRow=True, bandRow=True)  # what the writer saves for such a table
