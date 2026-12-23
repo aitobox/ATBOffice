@@ -1,0 +1,250 @@
+[
+  {
+    "id": "ppt-focus-r3-01-ea-vert-textbox",
+    "tier": "focus:ea_vert_text",
+    "topic": "ea_vert_text",
+    "title": "Vertical East Asian text box with Latin digits",
+    "fixture": "tests/docs/powerpoint/pptx/openxml-sdk__sldsz-Slide Size-type-b4iso.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "vert": "eaVert",
+        "x": 40,
+        "y": 60,
+        "w": 120,
+        "h": 300,
+        "size": 24,
+        "text": "春眠不觉晓\n处处闻啼鸟 2026"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 40,
+          "y": 60,
+          "w": 120,
+          "h": 300,
+          "text": "春眠不觉晓\n处处闻啼鸟 2026",
+          "name": "R3 vertical"
+        }
+      },
+      {
+        "cmd": "lectern.text.format_run",
+        "params": {
+          "slide": 0,
+          "shape_id": "$last",
+          "format": {
+            "size": 24
+          }
+        }
+      },
+      {
+        "cmd": "lectern.text.set_body",
+        "params": {
+          "slide": 0,
+          "shape_id": "$last",
+          "vert": "eaVert"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r3-02-ea-vert-layout-text",
+    "tier": "focus:ea_vert_text",
+    "topic": "ea_vert_text",
+    "title": "Vertical text box beside a horizontal one, anchored to the middle",
+    "fixture": "tests/docs/powerpoint/pptx/libreoffice__tdf143129.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 2,
+        "x": 200,
+        "y": 60,
+        "w": 240,
+        "h": 60,
+        "text": "横排 Horizontal"
+      },
+      {
+        "op": "add_textbox",
+        "slide": 2,
+        "vert": "eaVert",
+        "x": 480,
+        "y": 60,
+        "w": 100,
+        "h": 260,
+        "text": "春眠不觉晓\n处处闻啼鸟 2026"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 1,
+          "type": "text",
+          "x": 200,
+          "y": 60,
+          "w": 240,
+          "h": 60,
+          "text": "横排 Horizontal"
+        }
+      },
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 1,
+          "type": "text",
+          "x": 480,
+          "y": 60,
+          "w": 100,
+          "h": 260,
+          "text": "春眠不觉晓\n处处闻啼鸟 2026"
+        }
+      },
+      {
+        "cmd": "lectern.text.set_body",
+        "params": {
+          "slide": 1,
+          "shape_id": "$last",
+          "vert": "eaVert"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r3-03-transitions",
+    "tier": "focus:animations_transitions",
+    "topic": "animations_transitions",
+    "title": "Fade and push transitions, one with automatic advance",
+    "fixture": "tests/docs/powerpoint/pptx/libreoffice__tdf143129.pptx",
+    "office_ops": [
+      {
+        "op": "set_transition",
+        "slide": 1,
+        "effect": 3849,
+        "duration": 0.7
+      },
+      {
+        "op": "set_transition",
+        "slide": 2,
+        "effect": 3853,
+        "duration": 1.0,
+        "after": 3
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.transition.set",
+        "params": {
+          "slides": [
+            0
+          ],
+          "type": "fade",
+          "duration_ms": 700
+        }
+      },
+      {
+        "cmd": "lectern.transition.set",
+        "params": {
+          "slides": [
+            1
+          ],
+          "type": "push",
+          "dir": "l",
+          "duration_ms": 1000,
+          "after": 3
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": false,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r3-04-animations",
+    "tier": "focus:animations_transitions",
+    "topic": "animations_transitions",
+    "title": "Entrance on click, then an emphasis after it",
+    "fixture": "tests/docs/powerpoint/pptx/openxml-sdk__sldsz-Slide Size-type-b4iso.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "text": "R3 animated"
+      },
+      {
+        "op": "add_animation",
+        "slide": 1,
+        "effect": 10,
+        "trigger": 1
+      },
+      {
+        "op": "add_animation",
+        "slide": 1,
+        "effect": 61,
+        "trigger": 3
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 36,
+          "y": 36,
+          "w": 160,
+          "h": 42,
+          "text": "R3 animated"
+        }
+      },
+      {
+        "cmd": "lectern.animation.add",
+        "params": {
+          "slide": 0,
+          "shape_id": "$last",
+          "cls": "entr",
+          "eff": "fade"
+        }
+      },
+      {
+        "cmd": "lectern.animation.add",
+        "params": {
+          "slide": 0,
+          "shape_id": "$last",
+          "cls": "emph",
+          "eff": "spin",
+          "start": "after"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": false,
+      "compare_saved_archives": true
+    }
+  }
+]

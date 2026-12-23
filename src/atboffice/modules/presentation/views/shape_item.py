@@ -10,6 +10,7 @@ import dataclasses
 import math
 from typing import TYPE_CHECKING, Any
 
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
@@ -48,6 +49,7 @@ from atboffice.drawing.scene3d import (
     paint_extrusion_walls,
     scene3d_transform,
 )
+from atboffice.modules.presentation.models.designs import contrast_ratio
 from atboffice.modules.presentation.models.layouts import PROMPTS
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
@@ -108,6 +110,14 @@ if TYPE_CHECKING:
 
 HANDLE_SIZE = 8.0
 ROT_HANDLE_OFFSET = 24.0
+#: Below this contrast with the background, a plain table's grid takes another colour.
+MIN_GRID_CONTRAST = 2.0
+#: Handles of selected shapes: above shapes and comment markers, below guide lines.
+HANDLE_LAYER_Z = 9000.0
+#: Width of the ring that drags a table, inside and outside its border.
+TABLE_FRAME_IN = 4.0
+TABLE_FRAME_OUT = 2.0
+TABLE_GRIDLINE_COLOR = QColor(128, 128, 128)
 
 
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
@@ -305,6 +315,36 @@ class TransformHandleItem(QGraphicsItem):
             super().mouseReleaseEvent(event)
 
 
+class HandleLayer(QGraphicsItem):
+    """Holds a selected shape's handles above every other shape of the slide.
+
+    A child item is drawn and hit with its parent, so handles left on a shape that sits
+    behind another would be out of reach. The layer copies the shape's place and turn,
+    which keeps handle positions in the shape's own coordinates.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, True)
+        self.setZValue(HANDLE_LAYER_Z)
+
+    def boundingRect(self) -> QRectF:
+        return QRectF()
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        """Nothing of its own to draw."""
+
+    def follow(self, item: QGraphicsItem) -> None:
+        self.setPos(item.pos())
+        self.setTransformOriginPoint(item.transformOriginPoint())
+        self.setRotation(item.rotation())
+
+
 class ShapeGraphicsItem(QGraphicsObject):
     """Interactive canvas item representing a presentation Shape."""
 
@@ -344,10 +384,12 @@ class ShapeGraphicsItem(QGraphicsObject):
         self._table_divider_drag: tuple[str, int, QPointF, list[float], list[float]] | None = None
         self._drag_initial_tbl_cols: list[float] = []
         self._drag_initial_tbl_rows: list[float] = []
+        self._press_pos = QPointF(self.pos())
         self.retranslate_ui()
 
         # Handles
         self._handles: list[TransformHandleItem] = []
+        self._handle_layer: HandleLayer | None = None
         self._syncing_geometry: bool = False
         self.crop_mode: bool = False
         self._drag_start_scene_pos = QPointF()
@@ -459,8 +501,34 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def _update_handles_visibility(self, selected: bool | None = None) -> None:
         visible = self.isSelected() if selected is None else bool(selected)
+        self._lift_handles(visible)
         for hd in self._handles:
             hd.setVisible(visible)
+
+    def _lift_handles(self, lift: bool) -> None:
+        """Move the handles to a layer above all shapes, or back onto this one."""
+        scene = self.scene()
+        layer = self._handle_layer
+        if lift and scene is not None and self.parentItem() is None:
+            if layer is None:
+                layer = self._handle_layer = HandleLayer()
+                scene.addItem(layer)
+            layer.follow(self)
+            for hd in self._handles:
+                hd.setParentItem(layer)
+        elif layer is not None:
+            self._handle_layer = None
+            if not shiboken6.isValid(layer):  # the scene was cleared
+                return
+            for hd in self._handles:
+                hd.setParentItem(self)
+            if layer.scene() is not None:
+                layer.scene().removeItem(layer)
+
+    def _sync_handle_layer(self) -> None:
+        layer = getattr(self, "_handle_layer", None)
+        if layer is not None and shiboken6.isValid(layer):
+            layer.follow(self)
 
     def boundingRect(self) -> QRectF:
         pad = HANDLE_SIZE + 2.0
@@ -475,7 +543,10 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def shape(self) -> QPainterPath:
         path = QPainterPath()
-        path.addRect(0.0, 0.0, max(1.0, self.model.w), max(1.0, self.model.h))
+        rect = QRectF(0.0, 0.0, max(1.0, self.model.w), max(1.0, self.model.h))
+        if self.model.tbl:  # the frame a table is dragged by reaches a little outside it
+            rect.adjust(-TABLE_FRAME_OUT, -TABLE_FRAME_OUT, TABLE_FRAME_OUT, TABLE_FRAME_OUT)
+        path.addRect(rect)
         return path
 
     def paint(
@@ -898,8 +969,8 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _is_covered_by_content(self) -> bool:
         """True when an object stacked above (a chart, picture, table, ...) hides this one.
 
-        It counts once the object covers most of the placeholder: the prompt and dashed
-        frame would only show through a see-through chart as clutter over its content.
+        It counts once the object covers most of the placeholder or touches its prompt:
+        the prompt and dashed frame would only show around it, or through it, as clutter.
         """
         scene = self.scene()
         if scene is None:
@@ -908,6 +979,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         if mine.isEmpty():
             return False
         area = mine.width() * mine.height()
+        prompt = self._prompt_rect()
         for item in scene.items(mine, Qt.ItemSelectionMode.IntersectsItemBoundingRect):
             if item is self:
                 return False
@@ -921,7 +993,19 @@ class ShapeGraphicsItem(QGraphicsObject):
             over = item.sceneBoundingRect().intersected(mine)
             if over.width() * over.height() >= 0.5 * area:
                 return True
+            body = item.mapRectToScene(QRectF(0.0, 0.0, item.model.w, item.model.h))
+            if prompt is not None and not item.model.is_connector and body.intersects(prompt):
+                return True
         return False
+
+    def _prompt_rect(self) -> QRectF | None:
+        """Scene rectangle the prompt's text takes up, by estimate."""
+        from atboffice.modules.presentation.tools.placement import text_box
+
+        ph = self.model.placeholder
+        prompt = build_prompt_body(self.model.text, ph.type if ph else None)
+        box = text_box(self.model, prompt) if prompt is not None else None
+        return QRectF(*box) if box is not None else None
 
     def _paint_placeholder_prompt(self, painter: QPainter, w: float, h: float) -> None:
         """Draw the empty placeholder's prompt in its inherited text style."""
@@ -1016,12 +1100,23 @@ class ShapeGraphicsItem(QGraphicsObject):
                 return ("row", idx)
         return None
 
+    def _on_table_frame(self, pos: QPointF) -> bool:
+        """True on the ring along a table's outer border, which drags the whole table."""
+        if not self.model.tbl or self.is_editing_text:
+            return False
+        w, h = max(1.0, self.model.w), max(1.0, self.model.h)
+        inner = QRectF(0.0, 0.0, w, h)
+        dx, dy = min(TABLE_FRAME_IN, w / 6.0), min(TABLE_FRAME_IN, h / 6.0)
+        return self.shape().contains(pos) and not inner.adjusted(dx, dy, -dx, -dy).contains(pos)
+
     def hoverMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         div = self._hit_table_divider(event.pos())
         if div is not None:
             self.setCursor(
                 Qt.CursorShape.SplitHCursor if div[0] == "col" else Qt.CursorShape.SplitVCursor
             )
+        elif self._on_table_frame(event.pos()):
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
         else:
             self.unsetCursor()
         super().hoverMoveEvent(event)
@@ -1062,9 +1157,14 @@ class ShapeGraphicsItem(QGraphicsObject):
                 self._table_divider_drag = (div[0], div[1], event.pos(), orig_cols, orig_rows)
                 event.accept()
                 return
-            self._select_table_cell_at(
-                event.pos(), extend=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-            )
+            if self._on_table_frame(event.pos()):
+                self.table_sel = None  # the frame picks the whole table
+                self.update()
+            else:
+                self._select_table_cell_at(
+                    event.pos(), extend=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+                )
+        self._press_pos = self.pos()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -1097,6 +1197,9 @@ class ShapeGraphicsItem(QGraphicsObject):
             event.accept()
             return
         super().mouseMoveEvent(event)
+        if self.table_sel is not None and self.pos() != self._press_pos:
+            self.table_sel = None  # the press moved the table; it did not pick a cell
+            self.update()
 
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
         if getattr(self, "_table_divider_drag", None) is not None:
@@ -1125,6 +1228,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         else:
             self.table_sel = table_ops.span_of(tbl, r, c)
         self.update()
+        cells_picked = getattr(self.scene(), "cellSelectionChanged", None)
+        if cells_picked is not None:
+            cells_picked.emit()
         return hit
 
     def _paint_table_selection(self, painter: QPainter, w: float) -> None:
@@ -1397,6 +1503,25 @@ class ShapeGraphicsItem(QGraphicsObject):
 
         painter.restore()
 
+    def _grid_color(self) -> QColor:
+        """The text colour, or white or black where the slide's background hides it."""
+        grid = self._resolve_color("tx1")
+        slide = getattr(self.scene(), "slide", None)
+        bg = getattr(slide, "bg", None) or getattr(self._design(), "bg", None)
+        if bg is None:
+            return grid
+        if bg.type == "solid":
+            token = bg.color
+        elif bg.type == "grad" and bg.stops:
+            token = bg.stops[len(bg.stops) // 2].get("c")
+        else:
+            return grid
+        back = self._resolve_color(token)
+        if contrast_ratio(grid.name(), back.name()) >= MIN_GRID_CONTRAST:
+            return grid
+        best = max(("#FFFFFF", "#000000"), key=lambda c: contrast_ratio(c, back.name()))
+        return QColor(best)
+
     def _paint_table(
         self,
         painter: QPainter,
@@ -1419,6 +1544,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         tot_cols_w = sum(cols)
         sx = (w / tot_cols_w) if tot_cols_w > 0.001 else 1.0
 
+        from atboffice.modules.presentation.tools import table_ops
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 
         col_ws = [
@@ -1461,6 +1587,15 @@ class ShapeGraphicsItem(QGraphicsObject):
                 painter.fillRect(cell_rect, fill_c)
             elif c_fill and hasattr(c_fill, "color") and c_fill.color:
                 painter.fillRect(cell_rect, self._resolve_color(c_fill.color))
+
+        # View Gridlines: where a cell has no border, in the edit view only
+        if getattr(self.scene(), "show_table_gridlines", False):
+            pen = QPen(TABLE_GRIDLINE_COLOR, 1.0, Qt.PenStyle.DashLine)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for _cell, cell_rect in placed:
+                painter.drawRect(cell_rect)
 
         # Pass 2: borders and text
         for cell, cell_rect in placed:
@@ -1508,9 +1643,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                         painter.setPen(pen)
                         painter.drawLine(p1, p2)
             elif not styled:
-                # A table with no style and no borders shows a thin grid in the
-                # text colour, as PowerPoint draws it (black on the default theme).
-                grid = self._resolve_color("tx1")
+                # A table with no style and no borders shows a thin grid in the text
+                # colour (black on the default theme), or one the background shows.
+                grid = self._grid_color()
                 for p1, p2 in (
                     (cell_rect.topLeft(), cell_rect.bottomLeft()),
                     (cell_rect.topRight(), cell_rect.bottomRight()),
@@ -1524,6 +1659,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             # Text (the in-place cell editor draws the cell being edited)
             if cell is self._editing_cell:
                 continue
+            left, top, right, bottom = table_ops.cell_insets(cell)
+            pad_rect = cell_rect.adjusted(left, top, -right, -bottom)
             cell_tx = cell.get("tx")
             if isinstance(cell_tx, dict):
                 try:
@@ -1531,7 +1668,6 @@ class ShapeGraphicsItem(QGraphicsObject):
                 except Exception:
                     cell_tx = None
             if cell_tx and hasattr(cell_tx, "is_empty") and not cell_tx.is_empty():
-                pad_rect = cell_rect.adjusted(6.0, 3.0, -6.0, -3.0)
                 ShapeTextEditorItem.render_static_text(
                     painter, cell_tx, pad_rect, self._resolve_color
                 )
@@ -1540,7 +1676,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 font = QFont("Arial", 11)
                 painter.setFont(font)
                 painter.drawText(
-                    cell_rect.adjusted(6.0, 3.0, -6.0, -3.0),
+                    pad_rect,
                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                     str(cell["text"]),
                 )
@@ -1912,12 +2048,23 @@ class ShapeGraphicsItem(QGraphicsObject):
                     for kid in self.model.kids:
                         kid.translate(dx, dy)
         elif change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            self._sync_handle_layer()
             # Connection sites are mapped through the item's position, so attached
             # connectors are rerouted once the item has actually moved.
             sc = self.scene()
             if sc and hasattr(sc, "update_connected_connectors"):
                 sc.update_connected_connectors(self.model.id)
             self.geometryChanged.emit()
+        elif change in (
+            QGraphicsItem.GraphicsItemChange.ItemRotationHasChanged,
+            QGraphicsItem.GraphicsItemChange.ItemTransformOriginPointHasChanged,
+        ):
+            self._sync_handle_layer()
+        elif change in (
+            QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged,
+            QGraphicsItem.GraphicsItemChange.ItemVisibleHasChanged,
+        ):
+            self._update_handles_visibility(self.isSelected() and self.isVisible())
         return super().itemChange(change, value)
 
     def get_connection_sites_scene(self) -> list[tuple[float, float]]:

@@ -412,6 +412,8 @@ SEMANTIC_ALIASES: dict[str, list[str]] = {
     "重命名": ["renameMaster", "sheetRename"],
     "保留": ["preserveMaster"],
     "关闭母版视图": ["closeMaster"],
+    "内容": ["insertContentPlaceholder"],
+    "标题": ["layoutTitle"],
     "编辑形状": ["autoshapes_menu"],
 }
 
@@ -751,6 +753,15 @@ def _match_status_bar_item(
             "status": "MATCH",
             "credit": 1.0,
             "matched_action_id": "status:lang",
+            "surface": "status_bar",
+        }
+    if norm.startswith(("拼写检查", "spelling")) and "spelling" in fields:
+        # Office's name carries the result ("拼写检查 无错误", "Spelling No Errors").
+        return {
+            **base_row,
+            "status": "MATCH",
+            "credit": 1.0,
+            "matched_action_id": "status:spelling",
             "surface": "status_bar",
         }
     if norm.startswith("改写") and "ovr" in fields:

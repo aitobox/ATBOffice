@@ -102,6 +102,8 @@ class SlideScene(QGraphicsScene):
     commentClicked = Signal(object)
     shapeCreated = Signal(object)
     toolChanged = Signal(object)
+    #: Other cells of the selected table were picked.
+    cellSelectionChanged = Signal()
     #: The slide's shapes were edited on the canvas (moved, resized, deleted...).
     contentEdited = Signal()
     #: Selected shapes were moved with the arrow keys (consecutive nudges are one undo step).
@@ -138,6 +140,7 @@ class SlideScene(QGraphicsScene):
         self._comment_items: list[CommentMarkerItem] = []
         self._is_dragging_item = False
         self._dragged_item: ShapeGraphicsItem | None = None
+        self._drag_start_pos: QPointF | None = None
         self._active_connector_updates: set[str] = set()
         self._is_loading_slide: bool = False
         # Empty placeholders show prompt text and a dashed outline: an editing aid
@@ -146,6 +149,7 @@ class SlideScene(QGraphicsScene):
         self.export_mode: bool = export_mode
         self.show_grid: bool = False
         self.show_guides: bool = False
+        self.show_table_gridlines: bool = False
         self.show_markup: bool = True  # comment markers
         self.grid_spacing: float = 36.0  # points
         self.snap_to_grid: bool = False
@@ -821,8 +825,15 @@ class SlideScene(QGraphicsScene):
 
         if isinstance(item, ShapeGraphicsItem):
             self._dragged_item = item
+            self._drag_start_pos = item.pos()
             self._is_dragging_item = True
         super().mousePressEvent(event)
+
+    def _update_empty_placeholders(self) -> None:
+        """Repaint prompts: they show or hide as objects move off and onto them."""
+        for item in self._items_by_id.values():
+            if is_alive(item) and item._is_empty_placeholder():
+                item.update()
 
     def _start_draw_preview(self, pos: QPointF) -> None:
         self._clear_draw_preview()
@@ -891,6 +902,8 @@ class SlideScene(QGraphicsScene):
                 self._dragged_item.model.h,
             )
 
+            # Alt moves freely: nothing snaps, to objects or to the grid.
+            free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
             # Target rects from other shapes
             target_rects: list[QRectF] = []
             for other in self._items_by_id.values():
@@ -904,14 +917,18 @@ class SlideScene(QGraphicsScene):
                         )
                     )
 
-            dx, dy, guides = self.guide_controller.calculate_snap(
-                moving_rect, target_rects, self.slide_width, self.slide_height
-            )
-
-            if not self.snap_to_objects:
-                dx = dy = 0.0
+            dx = dy = 0.0
+            if self.snap_to_objects and not free:
+                dx, dy, _guides = self.guide_controller.calculate_snap(
+                    moving_rect,
+                    target_rects,
+                    self.slide_width,
+                    self.slide_height,
+                    start=self._drag_start_pos,
+                )
+            else:
                 self.guide_controller.clear_guides(self)
-            if self.snap_to_grid and event.modifiers() != Qt.KeyboardModifier.AltModifier:
+            if self.snap_to_grid and not free:
                 # An edge that already met another object stays there.
                 step = max(1.0, self.grid_spacing)
                 if abs(dx) <= 0.001:
@@ -924,6 +941,7 @@ class SlideScene(QGraphicsScene):
                 self._dragged_item.setPos(new_pos)
 
             self.guide_controller.render_guides(self)
+            self._update_empty_placeholders()
 
     @guard_qt_event("lectern_scene", "mouse_release")
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -951,6 +969,7 @@ class SlideScene(QGraphicsScene):
         before = getattr(self, "_press_fingerprint", None)
         self._press_fingerprint = None
         if before is not None and before != self.geometry_fingerprint():
+            self._update_empty_placeholders()
             self.contentEdited.emit()
 
     # ------------------------------------------------------------------

@@ -1295,12 +1295,14 @@ class PptxShapeParserMixin:
                     "bd": bd,
                     "own": own,
                 }
-                # Top and bottom cell margins (default 0.05 inch), for the row's height.
-                mar_tb = sum(
-                    emu_to_pt(_get_attr(tc_pr, attr), default=3.6) for attr in ("marT", "marB")
-                )
-                if abs(mar_tb - 7.2) > 0.01:
-                    cell["mar_tb"] = mar_tb
+                # Cell margins; a side left out has the default.
+                if any(_get_attr(tc_pr, a) for a in ("marL", "marT", "marR", "marB")):
+                    cell["mar"] = [
+                        emu_to_pt(_get_attr(tc_pr, attr), default=default)
+                        for attr, default in zip(
+                            ("marL", "marT", "marR", "marB"), tstyles.DEFAULT_CELL_MARGINS
+                        )
+                    ]
                 for key, attr in (("gs", "gridSpan"), ("rs", "rowSpan")):
                     span = safe_int(_get_attr(tc_elem, attr, "1"), 1)
                     if span > 1:
@@ -2169,6 +2171,7 @@ def _grow_rows_to_fit_text(
             tx = cell.get("tx")
             if not isinstance(tx, TextBody):
                 continue
+            mar = cell.get("mar") or tstyles.DEFAULT_CELL_MARGINS
             text_h = 0.0
             for p in tx.paragraphs or []:
                 style = other_style.get(p.level) or default_style.get(p.level) or {}
@@ -2177,6 +2180,6 @@ def _grow_rows_to_fit_text(
                     max(sizes) if sizes else float(p.end_props.get("sz") or style.get("sz", 18.0))
                 )
                 text_h += size * 1.2
-            needed = max(needed, text_h + float(cell.get("mar_tb", 7.2)))
+            needed = max(needed, text_h + mar[1] + mar[3])
         if needed > float(row.get("h", 0.0)) + 0.01:
             row["h"] = round(needed, 2)

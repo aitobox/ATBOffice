@@ -25,14 +25,18 @@ from atboffice.modules.presentation.commands._common import (
     spec_factory,
 )
 from atboffice.modules.presentation.commands.session import SCOPE_SHAPES
+from atboffice.modules.presentation.io.pptx_table_styles import (
+    DEFAULT_CELL_MARGINS,
+    TABLE_FLAGS,
+    restyle,
+)
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import TextBody
-from atboffice.modules.presentation.tools import table_ops
+from atboffice.modules.presentation.tools import placement, table_ops
 
 MAX_ROWS = 75  # PowerPoint's Insert Table limits
 MAX_COLS = 75
-#: Table-wide options (PowerPoint's Table Style Options).
-TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
+MAX_MARGIN = 144.0
 _GUID = re.compile(r"^\{[0-9A-Fa-f-]{36}\}$")
 
 
@@ -62,7 +66,10 @@ def set_cell_text(tbl: dict[str, Any], row: int, col: int, text: str) -> None:
 
 @dataclass
 class InsertTableParams:
-    """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text)."""
+    """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text).
+
+    Without a position it goes to the content area, clear of the slide's text.
+    """
 
     slide: int
     rows: int = 2
@@ -86,10 +93,9 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
         )
     pres = s.presentation
     slide = slide_of(pres, params.slide)
-    w = params.w if params.w is not None else pres.w * 0.8
-    h = params.h if params.h is not None else min(pres.h * 0.7, 30.0 * rows)
+    x, y, w, h = placement.table_box(pres, slide, rows, params.w, params.h)
     with s.edit(kind="canvas"):
-        tbl = table_ops.new_table(rows, cols, w, h)
+        tbl = table_ops.new_table(rows, cols, w, h, pres.get_design_for_slide(slide))
         for r, values in enumerate(params.data):
             for c, value in enumerate(values):
                 set_cell_text(tbl, r, c, value)
@@ -97,8 +103,8 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
             id=new_shape_id(slide, "tbl"),
             type="table",
             name=f"Table {len(slide.shapes) + 1}",
-            x=params.x if params.x is not None else (pres.w - w) / 2.0,
-            y=params.y if params.y is not None else (pres.h - h) / 2.0,
+            x=params.x if params.x is not None else x,
+            y=params.y if params.y is not None else y,
             w=w,
             h=h,
             tbl=tbl,
@@ -239,11 +245,103 @@ def set_style(session: DocumentSession, params: SetTableStyleParams) -> dict[str
                 current.update(firstRow=True, bandRow=True)  # what a new table shows
             current.update({k: bool(v) for k, v in params.options.items()})
             tbl.update(current)
+        restyle(tbl)
     return {
         "shape_id": shape.id,
         "style_id": tbl.get("style_id", ""),
         "options": {f: bool(tbl.get(f)) for f in TABLE_FLAGS if f in tbl},
     }
+
+
+@dataclass
+class TableSizeParams:
+    """Set the ``height`` of rows and the ``width`` of columns, in points.
+
+    ``rows`` and ``cols`` are ``[first, last]``; all of them when left out. A row stays
+    as high as its text needs.
+    """
+
+    slide: int
+    shape_id: str
+    height: float | None = None
+    width: float | None = None
+    rows: list[int] = field(default_factory=list)
+    cols: list[int] = field(default_factory=list)
+
+
+def _span(picked: list[int], total: int, what: str) -> tuple[int, int]:
+    if not picked:
+        return 0, total - 1
+    first, last = picked[0], picked[-1]
+    if len(picked) > 2 or not 0 <= first <= last < total:
+        raise invalid(f"{what} is [first, last] within 0..{total - 1}", **{what: total})
+    return first, last
+
+
+def set_size(session: DocumentSession, params: TableSizeParams) -> dict[str, Any]:
+    s = lectern(session)
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    for name, value in (("height", params.height), ("width", params.width)):
+        if value is not None and value <= 0:
+            raise invalid(f"{name} must be above 0", **{name: value})
+    if params.height is None and params.width is None:
+        raise invalid("give a height, a width or both")
+    n_rows, n_cols = table_ops.dims(tbl)
+    r1, r2 = _span(params.rows, n_rows, "rows")
+    c1, c2 = _span(params.cols, n_cols, "cols")
+    with s.edit(kind="canvas"):
+        if params.width is not None:
+            shape.w = table_ops.set_col_width(tbl, shape.w, c1, c2, params.width)
+        if params.height is not None:
+            table_ops.set_row_height(tbl, shape.w, r1, r2, params.height)
+            shape.h = table_ops.table_height(tbl)
+    return shape_summary(shape)
+
+
+@dataclass
+class CellMarginsParams:
+    """Set the space around the text of cells, in points (``None`` keeps a side).
+
+    ``rows`` and ``cols`` are ``[first, last]``; the whole table when left out.
+    """
+
+    slide: int
+    shape_id: str
+    left: float | None = None
+    top: float | None = None
+    right: float | None = None
+    bottom: float | None = None
+    rows: list[int] = field(default_factory=list)
+    cols: list[int] = field(default_factory=list)
+
+
+def set_margins(session: DocumentSession, params: CellMarginsParams) -> dict[str, Any]:
+    s = lectern(session)
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    sides = (params.left, params.top, params.right, params.bottom)
+    if any(v is not None and not 0 <= v <= MAX_MARGIN for v in sides):
+        raise invalid(f"a cell margin is 0..{MAX_MARGIN:g} points")
+    n_rows, n_cols = table_ops.dims(tbl)
+    r1, r2 = _span(params.rows, n_rows, "rows")
+    c1, c2 = _span(params.cols, n_cols, "cols")
+    changed = 0
+    with s.edit(kind="canvas"):
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                if table_ops.origin_of(tbl, r, c) != (r, c):
+                    continue
+                now = table_ops.cell(tbl, r, c).get("mar") or DEFAULT_CELL_MARGINS
+                left, top, right, bottom = (n if v is None else v for v, n in zip(sides, now))
+                table_ops.set_margins(tbl, (r, c, r, c), (left, top, right, bottom))
+                changed += 1
+        for r in range(r1, r2 + 1):  # a row grows where its text no longer fits
+            table_ops.set_row_height(tbl, shape.w, r, r, float(tbl["rows"][r]["h"]))
+        shape.h = table_ops.table_height(tbl)
+    return {"shape_id": shape.id, "cells": changed}
 
 
 def commands() -> list[CommandSpec]:
@@ -297,5 +395,19 @@ def commands() -> list[CommandSpec]:
             set_style,
             SetTableStyleParams,
             "Apply a table style and its options (header row, banded rows, ...).",
+        ),
+        spec(
+            "lectern.table.set_size",
+            "单元格大小",
+            set_size,
+            TableSizeParams,
+            "Set the height of rows and the width of columns.",
+        ),
+        spec(
+            "lectern.table.set_margins",
+            "单元格边距",
+            set_margins,
+            CellMarginsParams,
+            "Set the margins around the text of cells.",
         ),
     ]

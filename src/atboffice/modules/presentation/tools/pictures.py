@@ -11,6 +11,7 @@ from typing import Any
 from PySide6.QtGui import QImage
 
 from atboffice.modules.presentation.models.shape import Line, Shape
+from atboffice.modules.presentation.tools import placement
 
 IMAGE_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "webp")
 
@@ -57,8 +58,9 @@ def picture_shape_from_bytes(
 ) -> Shape:
     """Create a picture shape whose bytes live in the presentation media map.
 
-    ``box`` (x, y, w, h) fits the picture inside that rectangle; otherwise it is centred
-    on the slide at its natural size (capped at 80 % of the slide).
+    ``box`` (x, y, w, h) fits the picture inside that rectangle; otherwise it has its
+    natural size (capped at 80 % of the slide) and goes to the middle of the slide, or
+    beside the text and objects already there (:func:`placement.picture_box`).
     Raises ValueError when ``data`` is not a decodable image.
     """
     size = image_size(data)
@@ -78,7 +80,7 @@ def picture_shape_from_bytes(
         x, y = bx + (bw - w) / 2.0, by + (bh - h) / 2.0
     else:
         w, h = fit_size(size[0], size[1], slide_w * 0.8, slide_h * 0.8)
-        x, y = (slide_w - w) / 2.0, (slide_h - h) / 2.0
+        x, y, w, h = placement.picture_box(presentation, slide, w, h)
 
     sid = unique_shape_id(slide, "pic")
     return Shape(

@@ -361,3 +361,22 @@ def test_ledger_fill_colour_widget_matches_shading() -> None:
     )
     assert res["status"] == "MATCH"
     assert res["credit"] == 1.0
+
+
+def test_spelling_status_field_matches_office_in_both_languages() -> None:
+    def status(name: str, fields: list[dict]) -> str:
+        data = _sample_atb_data()
+        data["chrome_and_shortcuts"] = {"chrome": {"status_bar": {"fields": fields}}}
+        return match_control(
+            app="powerpoint",
+            section="status_bar",
+            tab="StatusBar",
+            group="StatusBar",
+            control_name=name,
+            atb_data=data,
+        )["status"]
+
+    field = [{"key": "spelling", "text": "Spelling No Errors"}]
+    for name in ("拼写检查 无错误", "拼写检查 有错误", "Spelling No Errors"):
+        assert status(name, field) == "MATCH"
+        assert status(name, []) != "MATCH"

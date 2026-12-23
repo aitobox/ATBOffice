@@ -228,18 +228,25 @@ def set_bullets(session: DocumentSession, params: SetBulletsParams) -> dict[str,
 
 
 ANCHORS = ("t", "ctr", "b")
+#: Values of ``a:bodyPr vert`` that the text painter draws.
+TEXT_DIRECTIONS = ("horz", "eaVert", "vert", "vert270", "wordArtVert")
 MAX_COLUMNS = 16
 
 
 @dataclass
 class SetTextBodyParams:
-    """Text box layout: vertical ``anchor`` (t, ctr, b) and number of ``columns``."""
+    """Text box layout: vertical ``anchor`` (t, ctr, b) and number of ``columns``.
+
+    ``vert`` turns the text: horz, eaVert (upright East Asian columns), vert, vert270
+    or wordArtVert.
+    """
 
     slide: int
     shape_id: str
     anchor: str | None = None
     columns: int | None = None
     column_gap: float | None = None
+    vert: str | None = None
 
 
 def set_text_body(session: DocumentSession, params: SetTextBodyParams) -> dict[str, Any]:
@@ -251,11 +258,15 @@ def set_text_body(session: DocumentSession, params: SetTextBodyParams) -> dict[s
         raise invalid(f"columns is 1..{MAX_COLUMNS}", columns=params.columns)
     if params.column_gap is not None and params.column_gap < 0:
         raise invalid("column gap cannot be negative", column_gap=params.column_gap)
+    if params.vert is not None and params.vert not in TEXT_DIRECTIONS:
+        raise invalid(f"unknown text direction {params.vert!r}", allowed=list(TEXT_DIRECTIONS))
     shape = shape_of(slide_of(s.presentation, params.slide), params.shape_id)
     with s.edit(kind="canvas"):
         body = _text_body(shape)
         if params.anchor is not None:
             body.anchor = params.anchor
+        if params.vert is not None:
+            body.vert = None if params.vert == "horz" else params.vert
         if params.columns is not None:
             body.cols = int(params.columns)
             body.has_explicit_cols = True

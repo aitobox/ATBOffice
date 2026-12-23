@@ -15,6 +15,7 @@ from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.deck_lists_xml import read_deck_lists
 from atboffice.modules.presentation.io.layout_parts import (
     custom_layout_key,
+    footer_kinds,
     is_custom_layout_part,
 )
 from atboffice.modules.presentation.io.pptx_common import (  # noqa: F401  re-exported
@@ -835,4 +836,5 @@ def _design_snapshot(design: Any) -> dict[str, Any]:
         "fonts": dict(design.fonts),
         "bg": design.bg.to_dict() if design.bg is not None else None,
         "effects": copy.deepcopy(design.effects),
+        "footers": footer_kinds(design),
     }

@@ -604,6 +604,27 @@ def is_blank_canvas(img: QImage, tolerance: int = 1) -> bool:
     return len(set(colors)) <= tolerance
 
 
+def is_empty_office_window(img: QImage) -> bool:
+    """True for a capture of Office's main window with no document open in it.
+
+    The Ribbon is busy and the whole area below it, edge to edge, has one flat colour that
+    is neither white nor black. A captured document canvas has no such Ribbon-and-void.
+    """
+    if img.isNull() or img.width() < 64 or img.height() < 64:
+        return False
+    w, h = img.width(), img.height()
+
+    def colors(y0: float, y1: float) -> set[int]:
+        return {
+            img.pixel(x, y) & 0xFFFFFF
+            for y in range(int(h * y0), int(h * y1), max(1, h // 100))
+            for x in range(0, w, max(1, w // 200))
+        }
+
+    below = colors(0.45, 0.9)
+    return len(below) == 1 and not below & {0xFFFFFF, 0} and len(colors(0.0, 0.35)) > 64
+
+
 def _compute_mae_and_diff_map(
     rgb_a: Any,
     rgb_b: Any,

@@ -257,6 +257,18 @@ def apply_color_mods(hex_color: str, mods: list[dict[str, Any]] | None) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+def contrast_ratio(a: str, b: str) -> float:
+    """WCAG contrast of two ``#RRGGBB`` colours: 1 (the same) to 21 (black on white)."""
+
+    def luminance(c: str) -> float:
+        parts = [int(c[i : i + 2], 16) / 255.0 for i in (1, 3, 5)]
+        lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((luminance(a), luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def split_color_token(c: str) -> tuple[str, list[dict[str, Any]]]:
     """Split ``slot|tint=75000,lumMod=50000`` into the slot and DrawingML color transforms."""
     base, _, mod_str = c.partition("|")

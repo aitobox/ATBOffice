@@ -144,7 +144,11 @@ def _cell_properties_xml(cell: dict, design: DesignTemplate | None) -> str:
             parts.append("<a:noFill/>")
     tx = cell.get("tx")
     anchor = getattr(tx, "anchor", None) if tx is not None else None
-    attrs = f' anchor="{anchor}"' if anchor in ("ctr", "b") else ""
+    attrs = "".join(
+        f' {name}="{pt_to_emu(value)}"'
+        for name, value in zip(("marL", "marT", "marR", "marB"), cell.get("mar") or ())
+    )
+    attrs += f' anchor="{anchor}"' if anchor in ("ctr", "b") else ""
     return f"<a:tcPr{attrs}>{''.join(parts)}</a:tcPr>" if parts else f"<a:tcPr{attrs}/>"
 
 

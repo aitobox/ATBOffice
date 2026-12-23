@@ -58,19 +58,26 @@ def load_scenarios(
     tier: str = "all",
     scenario_id: str = "",
 ) -> list[dict[str, Any]]:
-    """Load and validate declarative scenarios for ``app``."""
+    """Load and validate declarative scenarios for ``app``.
+
+    The library is ``<app>.json`` plus one ``<app>_*.json`` for each later round.
+    """
     profile = get_app_profile(app)
     base_dir = scenarios_dir if scenarios_dir is not None else SCENARIOS_DIR
-    path = base_dir / f"{profile.key}.json"
-    if not path.is_file():
-        raise FileNotFoundError(f"Scenario library not found: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        raise ValueError(f"Scenario library must be a JSON list: {path}")
+    main = base_dir / f"{profile.key}.json"
+    paths = [p for p in (main, *sorted(base_dir.glob(f"{profile.key}_*.json"))) if p.is_file()]
+    if not paths:
+        raise FileNotFoundError(f"Scenario library not found: {main}")
+    entries: list[tuple[Path, int, Any]] = []
+    for path in paths:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            raise ValueError(f"Scenario library must be a JSON list: {path}")
+        entries += [(path, idx, item) for idx, item in enumerate(data)]
 
     seen_ids: set[str] = set()
     validated: list[dict[str, Any]] = []
-    for idx, item in enumerate(data):
+    for path, idx, item in entries:
         if not isinstance(item, dict):
             raise ValueError(f"Scenario #{idx} in {path.name} is not a JSON object")
         missing = [k for k in REQUIRED_SCENARIO_KEYS if k not in item]
@@ -291,7 +298,10 @@ def compare_paired_saves(
 def _apply_atb_ops_and_save(
     profile: AppProfile, src: Path, dst: Path, atb_ops: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Execute ``atb_ops`` on ``src`` via Control ``CommandBus`` and save to ``dst``."""
+    """Execute ``atb_ops`` on ``src`` via Control ``CommandBus`` and save to ``dst``.
+
+    A ``"$last"`` parameter stands for the shape the previous insert made.
+    """
     from atboffice.control.commands import get_command_bus
     from atboffice.control.session import get_session_manager
     from atboffice.model.formats import ReadOptions, WriteOptions
@@ -300,6 +310,7 @@ def _apply_atb_ops_and_save(
     sm = get_session_manager()
     bus = get_command_bus()
     ops_log: list[dict[str, Any]] = []
+    last_shape = ""
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     if profile.key == "word":
@@ -325,8 +336,12 @@ def _apply_atb_ops_and_save(
     try:
         for op in atb_ops:
             cmd = str(op["cmd"])
-            params = dict(op.get("params") or {})
+            params = {
+                k: last_shape if v == "$last" else v for k, v in (op.get("params") or {}).items()
+            }
             res = bus.execute(sid, cmd, params, origin="script")
+            if res.ok and isinstance(res.data, dict) and cmd.endswith(".insert"):
+                last_shape = str(res.data.get("shape_id") or res.data.get("id") or "")
             ops_log.append({"cmd": cmd, "ok": bool(res.ok), "error": str(res.error or "")})
 
         if profile.key == "word":
@@ -496,8 +511,29 @@ def _edit_and_save(app, pids, wd):
                 sl = doc.Slides(int(op.get("slide", 1)))
                 kind = op.get("op")
                 if kind == "add_textbox":
-                    shp = sl.Shapes.AddTextbox(1, 36, 36, 160, 42)
+                    # msoTextOrientation: 1 horizontal, 6 vertical East Asian
+                    orient = 6 if op.get("vert") == "eaVert" else 1
+                    box = [float(op.get(k, d)) for k, d in (("x", 36), ("y", 36), ("w", 160), ("h", 42))]
+                    shp = sl.Shapes.AddTextbox(orient, *box)
+                    if op.get("vert"):
+                        shp.TextFrame.AutoSize = 0
+                        shp.Left, shp.Top, shp.Width, shp.Height = box
                     shp.TextFrame.TextRange.Text = str(op.get("text", ""))
+                    if op.get("size"):
+                        shp.TextFrame.TextRange.Font.Size = float(op["size"])
+                elif kind == "set_transition":
+                    tr = sl.SlideShowTransition
+                    tr.EntryEffect = int(op["effect"])  # PpEntryEffect
+                    tr.Duration = float(op.get("duration", 0.7))
+                    if op.get("after") is not None:
+                        tr.AdvanceOnTime = -1
+                        tr.AdvanceTime = float(op["after"])
+                elif kind == "add_animation":
+                    # Shape counted from the last one; MsoAnimEffect and MsoAnimTriggerType
+                    shp = sl.Shapes(sl.Shapes.Count - int(op.get("from_last", 0)))
+                    sl.TimeLine.MainSequence.AddEffect(
+                        shp, int(op["effect"]), 0, int(op.get("trigger", 1))
+                    )
                 elif kind == "set_notes":
                     sl.NotesPage.Shapes.Placeholders(2).TextFrame.TextRange.Text = str(op.get("text", ""))
                 elif kind == "add_comment":

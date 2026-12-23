@@ -2365,6 +2365,7 @@ class LecternWorkspace(QWidget):
         self.scene.snap_to_grid = bool(options["snap_to_grid"])
         self.scene.snap_to_objects = bool(options["snap_to_objects"])
         self.scene.show_guides = bool(options["show_guides"])
+        self.scene.show_table_gridlines = bool(options["show_table_gridlines"])
         self.set_grid_visible(bool(options["show_grid"]))
 
     def set_view_color_mode(self, mode: str) -> None:

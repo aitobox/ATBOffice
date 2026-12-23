@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -27,6 +29,9 @@ import win32print
 import win32process
 import win32ui
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from show_files import editable_copy  # noqa: E402
 
 APP_CLASSES = {
     "word": "OpusApp",
@@ -602,6 +607,7 @@ def capture_app_batch(
     pids: list[int] = []
     watchdog = ModalDialogWatchdog([])
     watchdog.start()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="office_capture_"))
 
     try:
         app_obj, pids = _launch_office_app(app_name)
@@ -638,7 +644,7 @@ def capture_app_batch(
             watchdog.warnings.clear()
             doc_obj = None
             try:
-                doc_obj = _open_and_configure(app_name, app_obj, fpath)
+                doc_obj = _open_and_configure(app_name, app_obj, editable_copy(fpath, tmp_dir))
                 main_hwnd = _find_main_hwnd(app_name, app_obj, pids)
                 if main_hwnd:
                     _position_window(main_hwnd, phys_w, phys_h)
@@ -649,6 +655,8 @@ def capture_app_batch(
                     raise RuntimeError(f"Could not locate {app_name} main window HWND")
 
                 canvas_hwnd = _find_canvas_hwnd(main_hwnd, app_name)
+                if app_name == "powerpoint" and canvas_hwnd == main_hwnd:
+                    raise RuntimeError("PowerPoint shows no document window")
                 img = _capture_hwnd_printwindow(canvas_hwnd)
                 if dpi_scale > 1.01:
                     norm_w = max(1, int(round(img.width / dpi_scale)))
@@ -709,6 +717,7 @@ def capture_app_batch(
     finally:
         watchdog.stop()
         _quit_office_app(app_name, app_obj, pids)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return results
 

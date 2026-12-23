@@ -12,6 +12,7 @@ Cells (plain dicts inside ``Shape.tbl["rows"][i]["cells"]``) receive:
 ``fill`` ``{"t": "solid", "c": str, "a": float}`` or ``{"t": "none"}``; ``bd`` ``{"l"|"r"|"t"|"b":
 {"c": str | None, "w": float, "dash": str}}`` (``w == 0`` means "no border"); and ``own``
 ``{"fill": bool, "bd": [sides]}`` marking properties that came from the cell's own ``tcPr``.
+``sty`` holds the text properties the style gave the cell, so another style can take them back.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.modules.presentation.models.designs import contrast_ratio
+from atboffice.modules.presentation.models.text import TextRun
 from atboffice.vfs import etree as ET
 
 ColorFn = Callable[[ET.Element], tuple[str | None, float]]
@@ -41,8 +44,14 @@ STYLE_PARTS = (
 
 TABLE_GRID = "{5940675A-B579-460E-94D1-54222C63F5DA}"
 NO_STYLE_NO_GRID = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"
+#: Medium Style 2 - Accent 1, which PowerPoint gives a new table.
+DEFAULT_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"
+#: Size of table text in PowerPoint's default text style.
+TABLE_TEXT_SIZE = 18.0
+#: WCAG's limit for large text, which a header row's bold 18 pt is.
+MIN_HEADER_CONTRAST = 3.0
 MEDIUM_STYLE_2 = {
-    "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}": "accent1",
+    DEFAULT_STYLE: "accent1",
     "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}": "accent2",
     "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}": "accent3",
     "{00A15C55-8517-42AA-B614-E9B94910E393}": "accent4",
@@ -50,6 +59,12 @@ MEDIUM_STYLE_2 = {
     "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}": "accent6",
     "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}": "dk1",
 }
+
+#: Table-wide options (PowerPoint's Table Style Options).
+TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
+
+#: Left, top, right and bottom margin of a cell that sets none (0.1 and 0.05 inch), in points.
+DEFAULT_CELL_MARGINS = (7.2, 3.6, 7.2, 3.6)
 
 _FILL_TAGS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
 _CELL_SIDES = (("l", "lnL"), ("r", "lnR"), ("t", "lnT"), ("b", "lnB"))
@@ -306,7 +321,79 @@ def apply_table_style(
             for key, line in bd.items():
                 if key not in own.get("bd", []):
                     cell_bd[key] = copy.deepcopy(line)
-            _apply_text_style(cell.get("tx"), tx)
+            before = cell.get("sty") or {}
+            if tx != before:
+                _remove_text_style(cell.get("tx"), before)
+                _apply_text_style(cell.get("tx"), tx)
+                cell["sty"] = tx
+
+
+def readable_style(color_of: HexFn) -> str:
+    """The first Medium Style 2 whose header shows its white text; ``color_of`` gives hex.
+
+    That is PowerPoint's default (Accent 1) on Office themes. The accent 1 of older designs
+    is often too pale for white text, and the next accents are tried.
+    """
+    text = color_of("lt1")
+    for style_id, accent in MEDIUM_STYLE_2.items():
+        if contrast_ratio(text, color_of(accent)) >= MIN_HEADER_CONTRAST:
+            return style_id
+    return DEFAULT_STYLE
+
+
+def style_new_table(tbl: dict[str, Any], style_id: str = DEFAULT_STYLE) -> None:
+    """Give an in-app table built-in style ``style_id``, with a header row and banded rows."""
+    tbl["style_id"] = style_id
+    tbl.update(firstRow=True, bandRow=True)
+    restyle(tbl)
+
+
+def restyle(tbl: dict[str, Any]) -> bool:
+    """Lay the table's style out over its cells again, after its style, options or grid changed.
+
+    Fills, borders and text formatting a cell owns stay. Returns False, changing nothing,
+    for a style that only the file's ``tableStyles.xml`` describes.
+    """
+    style_id = normalize_style_id(tbl.get("style_id"))
+    parts: dict[str, Any] | None = {}
+    if style_id:
+        # Colours stay theme slots with their tint, so the table follows a theme change.
+        parts = builtin_style(style_id, lambda slot: slot, lambda c, v: f"{c}|tint={v:g}")
+    if parts is None:
+        return False
+    rows = tbl.get("rows") or []
+    for row in rows:
+        for cell in row.get("cells") or []:
+            own = cell.get("own")
+            if own is None:
+                own = {"fill": bool(cell.get("fill")), "bd": list(cell.get("bd") or {})}
+                cell["own"] = own
+            if not own.get("fill"):
+                cell["fill"] = {"t": "none"}
+            kept = own.get("bd") or []
+            cell["bd"] = {k: v for k, v in (cell.get("bd") or {}).items() if k in kept}
+            for para in getattr(cell.get("tx"), "paragraphs", None) or []:
+                if not para.runs:  # text typed here later takes the style from this run
+                    size = float(para.end_props.get("sz") or TABLE_TEXT_SIZE)
+                    para.runs.append(TextRun(text="", size=size))
+    flags = {k: bool(tbl.get(k)) for k in TABLE_FLAGS}
+    if not any(k in tbl for k in TABLE_FLAGS):
+        flags.update(firstRow=True, bandRow=True)  # what the writer saves for such a table
+    n_cols = len(tbl.get("cols") or []) or max((len(r.get("cells") or []) for r in rows), default=0)
+    apply_table_style(rows, n_cols, parts, flags)
+    return True
+
+
+def _remove_text_style(text_body: Any, tx: dict[str, Any]) -> None:
+    """Undo :func:`_apply_text_style` where the text still looks as the style left it."""
+    for para in getattr(text_body, "paragraphs", None) or []:
+        for run in para.runs:
+            if tx.get("color") and run.color == tx["color"]:
+                run.color = None
+            if tx.get("b"):
+                run.bold = False
+            if tx.get("i"):
+                run.italic = False
 
 
 def _apply_text_style(text_body: Any, tx: dict[str, Any]) -> None:

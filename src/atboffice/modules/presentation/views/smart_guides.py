@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPen
 from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsScene
 
@@ -20,6 +20,11 @@ class GuideLine:
     coord: float
     start: float
     end: float
+
+
+def _same(a: float, b: float) -> bool:
+    """Equal up to the two decimals a shape's position is stored with."""
+    return abs(a - b) < 0.02
 
 
 class SmartGuideController:
@@ -40,8 +45,13 @@ class SmartGuideController:
         target_rects: list[QRectF],
         slide_width: float,
         slide_height: float,
+        start: QPointF | None = None,
     ) -> tuple[float, float, list[GuideLine]]:
-        """Calculate magnetic snap delta (dx, dy) and generate active guide lines."""
+        """Calculate magnetic snap delta (dx, dy) and generate active guide lines.
+
+        ``start`` is the top-left corner the drag began at. A line the shape already met
+        there does not pull it back, or it could never be moved by a few points.
+        """
         best_dx: float | None = None
         min_dist_x = self.snap_threshold + 1.0
         active_v_guide: GuideLine | None = None
@@ -66,6 +76,8 @@ class SmartGuideController:
         for mx, align_type in moving_x_points:
             for tx, t_top, t_bot in x_targets:
                 dist = abs(mx - tx)
+                if start is not None and _same(moving_rect.left() + tx - mx, start.x()):
+                    continue
                 if dist <= self.snap_threshold and dist < min_dist_x:
                     min_dist_x = dist
                     if align_type == "left":
@@ -103,6 +115,8 @@ class SmartGuideController:
         for my, align_type in moving_y_points:
             for ty, t_left, t_right in y_targets:
                 dist = abs(my - ty)
+                if start is not None and _same(moving_rect.top() + ty - my, start.y()):
+                    continue
                 if dist <= self.snap_threshold and dist < min_dist_y:
                     min_dist_y = dist
                     if align_type == "top":

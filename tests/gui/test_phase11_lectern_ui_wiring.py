@@ -234,7 +234,7 @@ def test_table_pen_borders_shading_valign(win) -> None:
     item.table_sel = (0, 0, 2, 2)
     reg.trigger_action("tbl_border_outside")
     assert shape.tbl["rows"][0]["cells"][0]["bd"]["t"] == {"w": 3.0, "c": "#FF0000", "dash": "dash"}
-    assert "b" not in shape.tbl["rows"][0]["cells"][0]["bd"]
+    assert "b" not in shape.tbl["rows"][0]["cells"][0]["own"]["bd"]  # the style's own line
     item.table_sel = (1, 1, 1, 1)
     reg.trigger_action("tbl_shade_yellow")
     assert shape.tbl["rows"][1]["cells"][1]["fill"] == {"t": "solid", "c": "#FFFF99"}
