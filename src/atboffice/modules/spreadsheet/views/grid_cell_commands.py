@@ -32,6 +32,7 @@ from atboffice.modules.spreadsheet.models.excel_units import (
     px_to_chars,
     width_to_px,
 )
+from atboffice.modules.spreadsheet.models.row_heights import record_autofit
 from atboffice.modules.spreadsheet.models.selection_model import (
     SelectionRange,
 )
@@ -468,6 +469,7 @@ class GridCellCommandsMixin:
             return False
         for r, h in after.items():
             geo.set_row_height(r, h)
+            record_autofit(self.model, r, h)
             auto.add(r)
         self._record_entry({"action": "row_resize", "before_sizes": before, "after_sizes": after})
         self.mark_dirty()

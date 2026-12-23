@@ -477,6 +477,7 @@ class GridViewport(
         if not getattr(geo, "zero_height", False) or geo.default_row_height > 0:
             return
         from atboffice.modules.spreadsheet.models.excel_units import font_row_pt
+        from atboffice.modules.spreadsheet.models.row_heights import record_auto
 
         def_fam = getattr(model, "default_font_family", "Arial")
         def_sz = getattr(model, "default_font_size", 10)
@@ -505,6 +506,7 @@ class GridViewport(
         for r in rows:
             if 0 <= r < geo.max_rows and r not in hidden and r not in custom:
                 geo.set_row_height(r, fallback_h)
+                record_auto(model, r, fallback_h)
 
     def set_model_and_selection(self, model: SheetDataModel, selection: SelectionModel) -> None:
         """Switch active SheetDataModel and SelectionModel."""

@@ -696,8 +696,9 @@ def test_xlsx_auto_row_height_large_font_multiline_and_roundtrip() -> None:
         out_sheet = ET.fromstring(zf.read("xl/worksheets/sheet1.xml"))
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     rows = {int(el.attrib["r"]): el.attrib for el in out_sheet.findall(".//s:row", ns)}
-    assert "ht" in rows[1] and "customHeight" not in rows[1]
-    assert "ht" in rows[2] and "customHeight" not in rows[2]
+    # the file gives these rows no height, so neither does the save (#875)
+    assert "ht" not in rows[1] and "customHeight" not in rows[1]
+    assert "ht" not in rows[2] and "customHeight" not in rows[2]
     assert "ht" in rows[3] and rows[3].get("customHeight") == "1"
 
 

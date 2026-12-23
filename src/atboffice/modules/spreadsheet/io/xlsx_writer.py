@@ -39,6 +39,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
 )
 from atboffice.modules.spreadsheet.models.excel_units import DEFAULT_MDW, px_to_width
 from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_package
+from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
@@ -1096,7 +1097,7 @@ def _serialize_sheet_data(
             rows_dict[r] = []
         rows_dict[r].append((c, cell))
 
-    auto_rows = sheet.extra.get("auto_row_heights") or ()
+    thick_rows: dict[int, str] = sheet.extra.get(THICK) or {}
     outline_rows = sheet.extra.get("outline_rows") or {}
     cell_xfs: dict[tuple[int, int], int] = sheet.extra.get("xlsx_cell_xfs") or {}
     row_xfs: dict[int, int] = sheet.extra.get("xlsx_row_xfs") or {}
@@ -1111,6 +1112,7 @@ def _serialize_sheet_data(
         | set(outline_rows.keys())
         | set(row_styles.keys())
         | set(row_xfs.keys())
+        | set(thick_rows.keys())
     )
 
     for r in sorted(all_row_indices):
@@ -1123,14 +1125,9 @@ def _serialize_sheet_data(
             max_c = c_list[-1][0] + 1
             row_attrs.append(f'spans="{min_c}:{max_c}"')
 
-        if r in sheet.geometry.custom_row_heights:
-            ht_px = sheet.geometry.row_size(r)
-            # exact inverse of the reader's round(pt / 0.75): px * 0.75 is a 0.25 pt multiple
-            ht_str = f"{ht_px * 0.75:g}"
-            if r in auto_rows:
-                row_attrs.append(f'ht="{ht_str}"')
-            else:
-                row_attrs.append(f'ht="{ht_str}" customHeight="1"')
+        size_attrs = height_attrs(sheet, r) + thick_rows.get(r, "")
+        if size_attrs:
+            row_attrs.append(size_attrs.strip())
 
         if r in sheet.geometry.hidden_rows:
             row_attrs.append('hidden="1"')
