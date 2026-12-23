@@ -2610,7 +2610,9 @@ def layout_paragraph(
                     height = max(height, grid_steps * pitch)
                 natural_line = eff_max_sz * get_line_factor(dominant_font)
                 top_padding = max(0.0, (height - natural_line) / 2.0)
-                baseline = top_padding + ascent
+                # The padding centres the text height; under a picture taller than the text
+                # it would push the baseline out of the line, into the next one (#832).
+                baseline = max(ascent, min(top_padding + ascent, height - descent))
             else:
                 dominant_font = first_counting.font_family if first_counting else mark_font
                 dominant_sz = first_counting.font_size if first_counting else mark_sz
