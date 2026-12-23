@@ -717,6 +717,8 @@ def test_excel_cjk_mdw_measurements() -> None:
     assert excel_mdw("宋体", 11) == 8
     assert excel_mdw("SimSun", 11) == 8
     assert excel_mdw("微软雅黑", 11) == 8
+    # 宋体 digits are half an em: Excel 2010 draws a width of 9 at 12pt as 72px (#877)
+    assert [excel_mdw("宋体", pt) for pt in (9, 10, 12, 14)] == [6, 7, 8, 10]
 
 
 def test_flowchart_alternate_process_maps_to_round_rect() -> None:

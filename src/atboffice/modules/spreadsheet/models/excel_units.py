@@ -39,17 +39,15 @@ _MDW_PER_PT: dict[str, float] = {
     # the shape's own a:xfrm width only at 8px. The 7px (SimSun) and 9px (DengXian) of a
     # browser reference made Ledger's columns ~12% too narrow or too wide, so shapes
     # anchored to cells shrank (their one-line CJK labels wrapped) or ran off screen.
-    "宋体": 8.0 / 11.0,
-    "simsun": 8.0 / 11.0,
-    "新宋体": 8.0 / 11.0,
-    "nsimsun": 8.0 / 11.0,
     "等线": 8.0 / 11.0,
     "dengxian": 8.0 / 11.0,
     "微软雅黑": 8.0 / 11.0,
     "microsoft yahei": 8.0 / 11.0,
-    "黑体": 8.0 / 11.0,
-    "simhei": 8.0 / 11.0,
 }
+
+# Faces whose digits are exactly half an em wide: 8px at 11pt (a 15px em) and still 8px at
+# 12pt (16px), where a width per point would give 9 (#877).
+_HALF_EM_DIGITS = frozenset({"宋体", "simsun", "新宋体", "nsimsun", "黑体", "simhei"})
 
 # Row height (pt) Excel gives the default font at common sizes
 _ROW_PT: dict[str, dict[int, float]] = {
@@ -103,6 +101,8 @@ def excel_mdw(font_family: str | None, font_size: float | None) -> int:
     """Maximum digit width in pixels for a font."""
     name = (font_family or "Arial").strip().lower()
     sz = font_size or 11
+    if name in _HALF_EM_DIGITS:
+        return max(5, math.ceil(round(sz * 96 / 72) / 2))
     k = _MDW_PER_PT.get(name, 7.0 / 11.0)
     return max(5, int(round(k * sz)))
 

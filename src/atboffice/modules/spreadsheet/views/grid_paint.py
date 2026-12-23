@@ -296,6 +296,9 @@ class GridPaintMixin:
             painter, start_row, end_row, start_col, end_col, scroll_x, scroll_y, vw, vh
         )
 
+        # 6b. Workspace past the last visible column or row (everything after it hidden)
+        self._paint_past_sheet_end(painter, panes[0][4], panes[0][5], vw, vh)
+
         # 7. Draw Resize Guide Line (on top of headers and grid)
         if self._drag_mode == HitZone.COL_RESIZE and self._resize_preview_pos is not None:
             painter.save()

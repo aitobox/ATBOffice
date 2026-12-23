@@ -216,8 +216,10 @@ def test_logo_frame_comes_from_its_cells(qapp):
     logo = next(o for o in objs if o.kind == "image")
     assert logo.lock_aspect
     frame = _sheet_rect(logo, sheet)
-    assert (frame.width(), frame.height()) == (193, 47)
-    assert object_sheet_rect(logo, sheet.geometry)[2:] == (193, 47)
+    # 宋体 12pt digits are 8px wide in Excel 2010, so the cells give 173px; the 193px of the
+    # file's own a:ext came from a machine that measured them at 9px (#877).
+    assert (frame.width(), frame.height()) == (173, 47)
+    assert object_sheet_rect(logo, sheet.geometry)[2:] == (173, 47)
 
 
 def test_picture_fills_a_frame_of_other_proportions(qapp):

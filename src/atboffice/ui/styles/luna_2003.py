@@ -728,6 +728,9 @@ class ThemeTokens:
     highlight: str = "#316AC5"
     #: Background of panes and dialogs (the classic 3D face color).
     face: str = "#ECE9D8"
+    #: Empty workspace around a document that ends before its window does, and its edge.
+    workspace: str = "#C0C0C0"
+    workspace_edge: str = "#909090"
 
 
 def normalize_theme(theme: str | None) -> str:
@@ -880,6 +883,17 @@ def ui_colors(theme: str | None = "apple") -> UiColors:
         notice_border="#ACA899",
         notice_text="#5C4A00",
     )
+
+
+def current_theme_tokens(widget: QWidget | None = None) -> ThemeTokens:
+    """Color tokens of the theme of ``widget``'s window, else of the default theme."""
+    node = widget
+    while node is not None:
+        theme = getattr(node, "current_theme", None)
+        if isinstance(theme, str) and theme:
+            return theme_tokens(theme)
+        node = node.parentWidget()
+    return theme_tokens()
 
 
 def current_ui_colors(widget: QWidget | None = None) -> UiColors:

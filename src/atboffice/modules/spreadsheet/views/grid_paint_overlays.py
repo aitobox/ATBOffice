@@ -31,7 +31,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
-from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER
+from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
 if TYPE_CHECKING:
@@ -230,6 +230,34 @@ class GridOverlayPaintMixin:
                     )
                 )
         return blank
+
+    def _paint_past_sheet_end(
+        self, painter: QPainter, scroll_x: int, scroll_y: int, vw: int, vh: int
+    ) -> None:
+        """Fill the window past the sheet's last visible column and row with the workspace color.
+
+        Dashboards hide every column after their last one; Excel then shows its gray
+        workspace there, headers included, instead of white paper.
+        """
+        if self._view_mode == "page_layout":
+            return  # draws its own desk around the pages
+        geo = self.geometry_mapper
+        end_x = self.row_header_width + geo.col_pos(geo.max_cols) - scroll_x
+        end_y = self.col_header_height + geo.row_pos(geo.max_rows) - scroll_y
+        if end_x >= vw and end_y >= vh:
+            return
+        tokens = current_theme_tokens(self)
+        color = QColor(tokens.workspace)
+        end_x, end_y = max(0, end_x), max(0, end_y)
+        painter.save()
+        painter.setPen(QPen(QColor(tokens.workspace_edge), 1))
+        if end_x < vw:
+            painter.fillRect(end_x, 0, vw - end_x, vh, color)
+            painter.drawLine(end_x, 0, end_x, min(vh, end_y))
+        if end_y < vh:
+            painter.fillRect(0, end_y, vw, vh - end_y, color)
+            painter.drawLine(0, end_y, min(vw, end_x), end_y)
+        painter.restore()
 
     def _paint_page_layout_sheets(
         self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
