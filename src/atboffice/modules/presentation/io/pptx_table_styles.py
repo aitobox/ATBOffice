@@ -63,6 +63,9 @@ MEDIUM_STYLE_2 = {
 #: Table-wide options (PowerPoint's Table Style Options).
 TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
 
+#: Left, top, right and bottom margin of a cell that sets none (0.1 and 0.05 inch), in points.
+DEFAULT_CELL_MARGINS = (7.2, 3.6, 7.2, 3.6)
+
 _FILL_TAGS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
 _CELL_SIDES = (("l", "lnL"), ("r", "lnR"), ("t", "lnT"), ("b", "lnB"))
 

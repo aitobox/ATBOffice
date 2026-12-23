@@ -170,6 +170,23 @@ def set_background(session: DocumentSession, params: SetBackgroundParams) -> dic
 
 
 @dataclass
+class HideGraphicsParams:
+    """Hide the master's background graphics on ``slides``, or show them again."""
+
+    slides: list[int] = field(default_factory=list)
+    hidden: bool = True
+
+
+def hide_graphics(session: DocumentSession, params: HideGraphicsParams) -> dict[str, Any]:
+    s = lectern(session)
+    picked = _picked(s.presentation, params.slides or [s.selection.slide_index])
+    with s.edit(kind="canvas") as deck:
+        for i in picked:
+            deck.slides[i].hide_master = params.hidden
+    return {"slides": picked, "hidden": params.hidden}
+
+
+@dataclass
 class SetHideParams:
     """Hide ``slides`` in the slide show, or show them again."""
 
@@ -245,6 +262,13 @@ def commands() -> list[CommandSpec]:
             set_layout,
             SetLayoutParams,
             "Re-apply a slide layout, keeping the slides' text and content.",
+        ),
+        spec(
+            "lectern.slide.hide_graphics",
+            "隐藏背景图形",
+            hide_graphics,
+            HideGraphicsParams,
+            "Hide the master's background graphics on slides, or show them again.",
         ),
         spec(
             "lectern.slide.set_background",

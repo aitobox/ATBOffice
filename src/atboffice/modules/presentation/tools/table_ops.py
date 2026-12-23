@@ -25,12 +25,16 @@ from typing import Any
 
 from atboffice.modules.presentation.io import pptx_table_styles
 from atboffice.modules.presentation.models.designs import DesignTemplate, resolve_color
+from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import TextBody
+from atboffice.modules.presentation.tools.placement import text_box
 
 Rect = tuple[int, int, int, int]
 
 MIN_ROW_H = 12.0
 MIN_COL_W = 12.0
+#: Space the editor draws around the text of a cell that sets no margins of its own.
+CELL_INSETS = (6.0, 3.0, 6.0, 3.0)
 
 
 def empty_cell() -> dict[str, Any]:
@@ -56,6 +60,12 @@ def ensure_tx(cl: dict[str, Any]) -> TextBody:
         body = TextBody.from_plain_text(str(cl.get("text") or ""))
     cl["tx"] = body
     return body
+
+
+def cell_insets(cl: dict[str, Any]) -> tuple[float, float, float, float]:
+    """Space around the cell's text: left, top, right, bottom."""
+    left, top, right, bottom = cl.get("mar") or CELL_INSETS
+    return float(left), float(top), float(right), float(bottom)
 
 
 def _own(cl: dict[str, Any]) -> dict[str, Any]:
@@ -408,6 +418,48 @@ def apply_shading(tbl: dict[str, Any], rect: Rect, color: str | None) -> None:
         cl = cell(tbl, r, c)
         cl["fill"] = {"t": "solid", "c": color} if color else {"t": "none"}
         _own(cl)["fill"] = True
+
+
+def set_margins(
+    tbl: dict[str, Any], rect: Rect, margins: tuple[float, float, float, float]
+) -> None:
+    """Give the cells of ``rect`` left, top, right and bottom margins, in points."""
+    normalize(tbl)
+    for r, c in _origins(tbl, expand_to_merges(tbl, rect)):
+        cell(tbl, r, c)["mar"] = [float(m) for m in margins]
+
+
+def text_height(tbl: dict[str, Any], width: float, r: int, c: int) -> float:
+    """Height the text of cell (``r``, ``c``) needs with its margins, by estimate."""
+    cl = cell(tbl, r, c)
+    left, top, right, bottom = cell_insets(cl)
+    _x, _y, w, _h = cell_rect(tbl, width, r, c)
+    body = copy.copy(ensure_tx(cl))
+    body.insets = (left, 0.0, right, 0.0)
+    box = text_box(Shape(id="", type="text", w=w, h=0.0, text=body))
+    return (box[3] if box is not None else 0.0) + top + bottom
+
+
+def set_row_height(tbl: dict[str, Any], width: float, r1: int, r2: int, height: float) -> None:
+    """Make rows ``r1``..``r2`` ``height`` high, or as high as their text needs."""
+    normalize(tbl)
+    n_cols = dims(tbl)[1]
+    for r in range(r1, r2 + 1):
+        need = [
+            text_height(tbl, width, r, c)
+            for c in range(n_cols)
+            if span_of(tbl, r, c) == (r, c, r, span_of(tbl, r, c)[3]) and cell_plain_text(tbl, r, c)
+        ]
+        tbl["rows"][r]["h"] = round(max(MIN_ROW_H, height, *need), 2)
+
+
+def set_col_width(tbl: dict[str, Any], width: float, c1: int, c2: int, col_w: float) -> float:
+    """Make columns ``c1``..``c2`` ``col_w`` wide; returns the table's new width."""
+    normalize(tbl)
+    cols = scaled_cols(tbl, width)
+    cols[c1 : c2 + 1] = [max(MIN_COL_W, col_w)] * (c2 - c1 + 1)
+    tbl["cols"] = [round(c, 2) for c in cols]
+    return float(sum(tbl["cols"]))
 
 
 VALIGN_CODES = {"top": "t", "middle": "ctr", "bottom": "b"}

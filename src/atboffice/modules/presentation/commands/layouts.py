@@ -18,7 +18,7 @@ from atboffice.modules.presentation.models.custom_layouts import (
     CustomLayout,
     new_layout_key,
 )
-from atboffice.modules.presentation.models.designs import DesignTemplate
+from atboffice.modules.presentation.models.designs import DEFAULT_PH_FRACTIONS, DesignTemplate
 from atboffice.modules.presentation.models.layouts import LAYOUTS, layout_frames
 
 
@@ -176,6 +176,82 @@ def delete_layout(session: DocumentSession, params: DeleteLayoutParams) -> dict[
     return {"deleted": params.layout}
 
 
+@dataclass
+class LayoutTitleParams:
+    """Show or remove the title placeholder of custom layout ``layout``."""
+
+    layout: str
+    show: bool = True
+
+
+def set_layout_title(session: DocumentSession, params: LayoutTitleParams) -> dict[str, Any]:
+    s = lectern(session)
+    _find(s.presentation, params.layout)
+    with s.edit(kind="layout") as deck:
+        design, layout = _find(deck, params.layout)
+        frames = [f for f in layout.frames if f["type"] not in ("title", "ctrTitle")]
+        if params.show:
+            old = [f for f in layout.frames if f not in frames]
+            title = layout_frames("titleOnly", design)[0]
+            frames = [*(old or [title]), *frames]
+        deck.update_layout(design, layout, frames)
+    return _summary(design, layout)
+
+
+@dataclass
+class LayoutGraphicsParams:
+    """Hide the master's graphics on custom layout ``layout``, or show them again."""
+
+    layout: str
+    hidden: bool = True
+
+
+def hide_layout_graphics(session: DocumentSession, params: LayoutGraphicsParams) -> dict[str, Any]:
+    s = lectern(session)
+    _find(s.presentation, params.layout)
+    with s.edit(kind="layout") as deck:
+        design, layout = _find(deck, params.layout)
+        layout.hides_master = params.hidden
+        for slide in deck.slides:
+            if slide.layout == layout.key and deck.get_design_for_slide(slide) is design:
+                slide.layout_hides_master = params.hidden
+    return {"layout": layout.key, "hidden": params.hidden}
+
+
+@dataclass
+class MasterFootersParams:
+    """Which footer placeholders the slide master of ``design_id`` has.
+
+    ``None`` leaves one as it is; without ``design_id`` it is the first slide's design.
+    """
+
+    design_id: str | None = None
+    date: bool | None = None
+    footer: bool | None = None
+    number: bool | None = None
+
+
+def set_master_footers(session: DocumentSession, params: MasterFootersParams) -> dict[str, Any]:
+    s = lectern(session)
+    pres = s.presentation
+    first = pres.slides[0] if pres.slides else None
+    design_id = _design(pres, params.design_id, first).id
+    wanted = {"dt": params.date, "ftr": params.footer, "sldNum": params.number}
+    with s.edit(kind="layout") as deck:
+        design = deck.designs[design_id]
+        for kind, show in wanted.items():
+            if show:
+                fx, fy, fw, fh = DEFAULT_PH_FRACTIONS[kind]
+                box = (fx * deck.w, fy * deck.h, fw * deck.w, fh * deck.h)
+                design.placeholder_frames.setdefault(kind, box)
+            elif show is not None:
+                design.placeholder_frames.pop(kind, None)
+    return {
+        "design_id": design_id,
+        "placeholders": [k for k in wanted if k in design.placeholder_frames],
+    }
+
+
 def commands() -> list[CommandSpec]:
     spec = spec_factory(SCOPE_THEME)
     return [
@@ -214,5 +290,26 @@ def commands() -> list[CommandSpec]:
             delete_layout,
             DeleteLayoutParams,
             "Delete a custom layout no slide uses.",
+        ),
+        spec(
+            "lectern.layout.set_title",
+            "标题占位符",
+            set_layout_title,
+            LayoutTitleParams,
+            "Show or remove the title placeholder of a custom layout.",
+        ),
+        spec(
+            "lectern.layout.hide_graphics",
+            "隐藏背景图形",
+            hide_layout_graphics,
+            LayoutGraphicsParams,
+            "Hide the master's background graphics on a custom layout.",
+        ),
+        spec(
+            "lectern.master.set_footers",
+            "母版版式",
+            set_master_footers,
+            MasterFootersParams,
+            "Choose the date, footer and slide number placeholders of the slide master.",
         ),
     ]

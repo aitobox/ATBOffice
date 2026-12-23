@@ -49,6 +49,7 @@ from atboffice.ui.shell.lectern_format_tools import (
 from atboffice.ui.shell.lectern_format_tools import (
     build_effects_menu as build_picture_effects_menu,
 )
+from atboffice.ui.shell.lectern_layout_tools import build_cell_margins_menu, cell_size_box
 from atboffice.ui.shell.lectern_review_tools import build_accept_menu, build_convert_menu
 from atboffice.ui.shell.lectern_ribbon_actions import (
     build_align_text_menu,
@@ -216,6 +217,13 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "slideshow_media_controls": "movie",
         "showResolution": "setupShow",
         "showOnMonitor": "slideshow",
+        # Table layout and Slide Master controls (#827)
+        "tbl_view_gridlines": "grid",
+        "cellMargins": "tableProps",
+        "masterLayout": "layout",
+        "insertContentPlaceholder": "textBox",
+        "layoutTitle": "textBox",
+        "hideBackgroundGraphics": "background",
         # Contextual tabs, Review and Animations (#812)
         "picRemoveBackground": "transparentColor",
         "picCorrections": "moreBright",
@@ -628,6 +636,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="formatBackground", size="large", label="设置背景格式"),
                         "background",
+                        "hideBackgroundGraphics",
                         "slideOrientation",
                         "pageSetup",
                     ),
@@ -885,6 +894,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                     build_placeholder_menu,
                                     size="large",
                                 ),
+                                "masterLayout",
+                                "insertContentPlaceholder",
+                                "layoutTitle",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -903,6 +915,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                     cmd="formatBackground", size="large", label="背景样式"
                                 ),
                                 RibbonItemSpec(cmd="headerFooter", label="页脚"),
+                                "hideBackgroundGraphics",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -1277,6 +1290,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(
                                     cmd="tbl_select_table", size="large", label="选择表格"
                                 ),
+                                "tbl_view_gridlines",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -1296,11 +1310,21 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="单元格大小",
-                            items=("distRows", "distCols"),
+                            items=(
+                                RibbonItemSpec(widget_factory=cell_size_box(window, "height")),
+                                RibbonItemSpec(widget_factory=cell_size_box(window, "width")),
+                                "distRows",
+                                "distCols",
+                            ),
                         ),
                         RibbonGroupSpec(
                             label="对齐方式",
-                            items=("cellTop", "cellMiddle", "cellBottom"),
+                            items=(
+                                "cellTop",
+                                "cellMiddle",
+                                "cellBottom",
+                                _drop("cellMargins", "单元格边距", build_cell_margins_menu),
+                            ),
                         ),
                     ),
                 ),

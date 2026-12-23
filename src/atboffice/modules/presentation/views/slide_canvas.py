@@ -102,6 +102,8 @@ class SlideScene(QGraphicsScene):
     commentClicked = Signal(object)
     shapeCreated = Signal(object)
     toolChanged = Signal(object)
+    #: Other cells of the selected table were picked.
+    cellSelectionChanged = Signal()
     #: The slide's shapes were edited on the canvas (moved, resized, deleted...).
     contentEdited = Signal()
     #: Selected shapes were moved with the arrow keys (consecutive nudges are one undo step).
@@ -147,6 +149,7 @@ class SlideScene(QGraphicsScene):
         self.export_mode: bool = export_mode
         self.show_grid: bool = False
         self.show_guides: bool = False
+        self.show_table_gridlines: bool = False
         self.show_markup: bool = True  # comment markers
         self.grid_spacing: float = 36.0  # points
         self.snap_to_grid: bool = False

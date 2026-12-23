@@ -131,9 +131,19 @@ def _append_shapes(tree: ET.Element, added: list[ET.Element]) -> None:
             tree.append(top)
 
 
-def _footer_shapes(design: DesignTemplate) -> list[ET.Element]:
+def footer_kinds(design: DesignTemplate) -> list[str]:
+    """The footer placeholders (dt, ftr, sldNum) the design's master has."""
+    return [kind for kind, *_rest in _FOOTERS if kind in design.placeholder_frames]
+
+
+def _footer_shapes(design: DesignTemplate, on_master: bool = False) -> list[ET.Element]:
+    """The footer placeholders of a layout, or those the design's own master has."""
     out = []
     for ph_type, size, idx, name, default in _FOOTERS:
+        if on_master:
+            idx -= 8  # PowerPoint numbers them 2 to 4 on a master
+            if ph_type not in design.placeholder_frames:
+                continue
         body = (
             '<a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">'
             '<a:rPr lang="en-US"/><a:t>‹#›</a:t></a:fld></a:p>'
@@ -166,6 +176,32 @@ def _parse(xml_bytes: bytes) -> tuple[ET.Element, bool]:
         for plain, strict_uri in _STRICT:
             xml_bytes = xml_bytes.replace(b'"' + strict_uri + b'"', b'"' + plain + b'"')
     return ET.fromstring(xml_bytes), strict
+
+
+def sync_master_footers(xml_bytes: bytes, design: DesignTemplate) -> bytes:
+    """Give a slide master the footer placeholders its design has, and no others.
+
+    One that is there already stays as it is.
+    """
+    root, strict = _parse(xml_bytes)
+    tree = root.find(f"{_P}cSld/{_P}spTree")
+    if tree is None:
+        return xml_bytes
+    kinds = {kind for kind, *_rest in _FOOTERS}
+    here: set[str] = set()
+    for sp in tree.findall(f"{_P}sp"):
+        at = _placeholder_at(sp)
+        if at is None or at[0] not in kinds:
+            continue
+        if at[0] in design.placeholder_frames:
+            here.add(at[0])
+        else:
+            tree.remove(sp)
+    new = [
+        sp for sp in _footer_shapes(design, on_master=True) if _placeholder_at(sp)[0] not in here
+    ]
+    _append_shapes(tree, new)
+    return _to_bytes(root, strict)
 
 
 def _to_bytes(root: ET.Element, strict: bool = False) -> bytes:
@@ -217,6 +253,11 @@ def patch_layout_xml(
         return xml_bytes
     if layout.name != original.name:
         c_sld.set("name", layout.name)
+    if layout.hides_master != original.hides_master:
+        if layout.hides_master:
+            root.set("showMasterSp", "0")
+        else:
+            root.attrib.pop("showMasterSp", None)
     if layout.bg is not None and layout.bg != original.bg:
         if layout.bg.type in ("none", "solid", "grad", "patt"):
             set_part_background(root, layout.bg, design)

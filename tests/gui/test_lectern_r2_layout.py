@@ -177,7 +177,7 @@ def test_insert_table_goes_to_the_content_area_and_refreshes_the_thumbnail(
     qtbot, monkeypatch
 ) -> None:
     win = LecternWindow()
-    qtbot.addWidget(win)
+    qtbot.addWidget(win)  # closed and freed with the test
     ws = win.presentation_view.workspace
     ws.current_slide.layout = "text"
     ws.current_slide.shapes.clear()

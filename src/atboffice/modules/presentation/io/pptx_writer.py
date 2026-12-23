@@ -16,7 +16,11 @@ from typing import Any
 
 from atboffice.modules.presentation.io.data_uri import decode_data_uri, image_content_type
 from atboffice.modules.presentation.io.deck_lists_xml import write_deck_lists
-from atboffice.modules.presentation.io.layout_parts import LayoutPartWriter
+from atboffice.modules.presentation.io.layout_parts import (
+    LayoutPartWriter,
+    footer_kinds,
+    sync_master_footers,
+)
 from atboffice.modules.presentation.io.writer_patch import (
     patch_master_bg_xml,
     patch_pres_props_xml,
@@ -226,7 +230,9 @@ class PptxWriter:
 
         master_xml = build_slide_master_xml(self.primary_design, layout_entries)
         self.pkg_writer.replace_part(
-            master_part, master_xml.encode("utf-8"), content_type=CT_SLIDE_MASTER
+            master_part,
+            sync_master_footers(master_xml.encode("utf-8"), self.primary_design),
+            content_type=CT_SLIDE_MASTER,
         )
         master_rels_path = "ppt/slideMasters/_rels/slideMaster1.xml.rels"
         self.pkg_writer.replace_part(
@@ -854,6 +860,12 @@ class PptxWriter:
                 self.pkg_writer.replace_part(
                     master,
                     patch_master_bg_xml(self.source_pkg.read_part(master), design),
+                    content_type=CT_SLIDE_MASTER,
+                )
+            if footer_kinds(design) != orig["footers"] and self.source_pkg.has_part(master):
+                self.pkg_writer.replace_part(
+                    master,
+                    sync_master_footers(self.pkg_writer.read_part(master), design),
                     content_type=CT_SLIDE_MASTER,
                 )
 

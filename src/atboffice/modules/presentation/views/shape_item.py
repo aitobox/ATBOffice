@@ -117,6 +117,7 @@ HANDLE_LAYER_Z = 9000.0
 #: Width of the ring that drags a table, inside and outside its border.
 TABLE_FRAME_IN = 4.0
 TABLE_FRAME_OUT = 2.0
+TABLE_GRIDLINE_COLOR = QColor(128, 128, 128)
 
 
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
@@ -1227,6 +1228,9 @@ class ShapeGraphicsItem(QGraphicsObject):
         else:
             self.table_sel = table_ops.span_of(tbl, r, c)
         self.update()
+        cells_picked = getattr(self.scene(), "cellSelectionChanged", None)
+        if cells_picked is not None:
+            cells_picked.emit()
         return hit
 
     def _paint_table_selection(self, painter: QPainter, w: float) -> None:
@@ -1540,6 +1544,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         tot_cols_w = sum(cols)
         sx = (w / tot_cols_w) if tot_cols_w > 0.001 else 1.0
 
+        from atboffice.modules.presentation.tools import table_ops
         from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 
         col_ws = [
@@ -1582,6 +1587,15 @@ class ShapeGraphicsItem(QGraphicsObject):
                 painter.fillRect(cell_rect, fill_c)
             elif c_fill and hasattr(c_fill, "color") and c_fill.color:
                 painter.fillRect(cell_rect, self._resolve_color(c_fill.color))
+
+        # View Gridlines: where a cell has no border, in the edit view only
+        if getattr(self.scene(), "show_table_gridlines", False):
+            pen = QPen(TABLE_GRIDLINE_COLOR, 1.0, Qt.PenStyle.DashLine)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for _cell, cell_rect in placed:
+                painter.drawRect(cell_rect)
 
         # Pass 2: borders and text
         for cell, cell_rect in placed:
@@ -1645,6 +1659,8 @@ class ShapeGraphicsItem(QGraphicsObject):
             # Text (the in-place cell editor draws the cell being edited)
             if cell is self._editing_cell:
                 continue
+            left, top, right, bottom = table_ops.cell_insets(cell)
+            pad_rect = cell_rect.adjusted(left, top, -right, -bottom)
             cell_tx = cell.get("tx")
             if isinstance(cell_tx, dict):
                 try:
@@ -1652,7 +1668,6 @@ class ShapeGraphicsItem(QGraphicsObject):
                 except Exception:
                     cell_tx = None
             if cell_tx and hasattr(cell_tx, "is_empty") and not cell_tx.is_empty():
-                pad_rect = cell_rect.adjusted(6.0, 3.0, -6.0, -3.0)
                 ShapeTextEditorItem.render_static_text(
                     painter, cell_tx, pad_rect, self._resolve_color
                 )
@@ -1661,7 +1676,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 font = QFont("Arial", 11)
                 painter.setFont(font)
                 painter.drawText(
-                    cell_rect.adjusted(6.0, 3.0, -6.0, -3.0),
+                    pad_rect,
                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                     str(cell["text"]),
                 )

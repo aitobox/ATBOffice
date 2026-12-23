@@ -36,6 +36,7 @@ LECTERN_OPTION_DEFAULTS: dict[str, Any] = {
     "grid_spacing": 36.0,
     "show_grid": False,
     "show_guides": False,
+    "show_table_gridlines": False,
 }
 
 

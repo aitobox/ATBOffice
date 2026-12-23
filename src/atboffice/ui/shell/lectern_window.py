@@ -149,6 +149,7 @@ class LecternWindow(BaseOfficeWindow):
         """PowerPoint 2010 Ribbon commands added for parity (#727)."""
         from atboffice.ui.shell.lectern_deck_tools import install_deck_tools
         from atboffice.ui.shell.lectern_format_tools import install_format_tools
+        from atboffice.ui.shell.lectern_layout_tools import install_layout_tools
         from atboffice.ui.shell.lectern_review_tools import install_review_tools
         from atboffice.ui.shell.lectern_ribbon_actions import (
             register_lectern_ribbon_actions,
@@ -158,6 +159,7 @@ class LecternWindow(BaseOfficeWindow):
         register_lectern_ribbon_actions(self)
         install_deck_tools(self)
         install_format_tools(self)
+        install_layout_tools(self)
         install_review_tools(self)
         self.presentation_view.presentation_loaded.connect(lambda _p: sync_show_option_checks(self))
 

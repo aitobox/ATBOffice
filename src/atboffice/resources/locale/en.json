@@ -9877,6 +9877,11 @@
       "ledger/js/app.js:648"
     ]
   },
+  "Choose the placeholders on the slide master": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "Content (Vertical)": {
     "where": [
       "runtime:LecternWindow:slide_master"
@@ -14105,6 +14110,11 @@
   "Custom Lists": {
     "where": [
       "ledger/js/dialogs.js:824"
+    ]
+  },
+  "Custom Margins...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Custom Views": {
@@ -20867,6 +20877,11 @@
       "ledger/js/panes.js:136"
     ]
   },
+  "Hide Background Graphics": {
+    "where": [
+      "src/atboffice/modules/presentation/commands/layouts.py"
+    ]
+  },
   "Hide Detail": {
     "where": [
       "ledger/js/app.js:1183"
@@ -22163,6 +22178,11 @@
       "runtime:lectern"
     ]
   },
+  "Insert a content placeholder in the current layout": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "Insert a copy of the current slide after it": {
     "where": [
       "runtime:lectern"
@@ -23305,6 +23325,11 @@
       "lectern/js/panes.js:538",
       "ledger/js/panes.js:71",
       "quire/js/panes.js:76"
+    ]
+  },
+  "Leave out the background graphics of the master": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Leave the range empty to keep the chart's current series.": {
@@ -25742,6 +25767,11 @@
   "Names, comments and hyperlinks": {
     "where": [
       "ledger/js/panes.js:96"
+    ]
+  },
+  "Narrow": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Narrow horizontal": {
@@ -29168,6 +29198,11 @@
   "Place the insertion point in a text box first": {
     "where": [
       "src/atboffice/ui/shell/lectern_commands.py:801"
+    ]
+  },
+  "Placeholders": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/master_layout_dialog.py"
     ]
   },
   "Plaid": {
@@ -34889,6 +34924,11 @@
       "runtime:LecternWindow:spec.tip"
     ]
   },
+  "Select the slide master first": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "Select the table range: the formula and input values must be included.": {
     "where": [
       "ledger/js/dialogs2.js:743"
@@ -35177,6 +35217,11 @@
     "where": [
       "src/atboffice/ui/shell/ledger_window.py:387",
       "runtime:LedgerWindow:spec.tip"
+    ]
+  },
+  "Set the space between the text and the borders of cells": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Set the text font, size, style and effects": {
@@ -35779,6 +35824,11 @@
       "lectern/js/dialogs.js:842"
     ]
   },
+  "Show or hide dashed lines for table cells without borders": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "Show or hide data labels on chart series": {
     "where": [
       "epic-659"
@@ -35909,6 +35959,11 @@
       "runtime:QuireWindow:spec.tip",
       "runtime:LedgerWindow:spec.tip",
       "runtime:LecternWindow:spec.tip"
+    ]
+  },
+  "Show or remove the title placeholder in the current layout": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Show plain or formatted text": {
@@ -38557,6 +38612,16 @@
       "quire/js/mailmerge.js:285"
     ]
   },
+  "Table Column Width": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
+  "Table Row Height": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "Text (Vertical)": {
     "where": [
       "runtime:LecternWindow:slide_master"
@@ -40936,6 +41001,11 @@
       "lectern/js/model.js:419"
     ]
   },
+  "Title Placeholder": {
+    "where": [
+      "src/atboffice/modules/presentation/commands/layouts.py"
+    ]
+  },
   "Title Slide": {
     "where": [
       "lectern/js/model.js:418"
@@ -42779,6 +42849,11 @@
       "src/atboffice/modules/presentation/views/workspace.py:1144"
     ]
   },
+  "View Gridlines": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
+    ]
+  },
   "View Merged Data": {
     "where": [
       "quire/js/commands.js:556"
@@ -43213,6 +43288,11 @@
       "lectern/js/dialogs.js:424",
       "ledger/js/drawing.js:444",
       "quire/js/dialogs3.js:98"
+    ]
+  },
+  "Wide": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_layout_tools.py"
     ]
   },
   "Wide Downward Diagonal": {

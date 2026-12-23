@@ -18,9 +18,6 @@ from atboffice.modules.presentation.views.text_editor import ShapeTextEditorItem
 if TYPE_CHECKING:
     from atboffice.modules.presentation.views.shape_item import ShapeGraphicsItem
 
-# Same padding the table painter uses around cell text
-CELL_INSETS = (6.0, 3.0, 6.0, 3.0)
-
 
 class TableCellEditorItem(ShapeTextEditorItem):
     """Edits the text of cell (row, col) and commits it back into the table model.
@@ -40,7 +37,7 @@ class TableCellEditorItem(ShapeTextEditorItem):
         self._cell_origin = QPointF(x, y)
 
         proxy_body = copy.deepcopy(self._cell_body)
-        proxy_body.insets = CELL_INSETS
+        proxy_body.insets = table_ops.cell_insets(self.cell)
         self._proxy = Shape(
             id=f"{shape_item.model.id}#r{self.row}c{self.col}",
             type="text",
@@ -144,7 +141,8 @@ class TableCellEditorItem(ShapeTextEditorItem):
             return
         _r1, _c1, r2, _c2 = table_ops.span_of(tbl, self.row, self.col)
         _x, _y, _w, cell_h = table_ops.cell_rect(tbl, self.shape_item.model.w, self.row, self.col)
-        needed = self.document().size().height() + CELL_INSETS[1] + CELL_INSETS[3]
+        _left, top, _right, bottom = table_ops.cell_insets(self.cell)
+        needed = self.document().size().height() + top + bottom
         if needed > cell_h + 0.5:
             rows[r2]["h"] = float(rows[r2].get("h", 30.0)) + (needed - cell_h)
             new_h = table_ops.table_height(tbl)
