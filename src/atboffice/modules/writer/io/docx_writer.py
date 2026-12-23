@@ -17,6 +17,7 @@ from atboffice.modules.writer.io.docx_reader import (
     normalize_strict_namespaces,
 )
 from atboffice.modules.writer.io.drawing_patch import NS_WP14, patch_drawing_geometry
+from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -413,7 +414,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri(main_path, rel.target)
-                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 if self.source_pkg.has_part(part_path):
                     writer.replace_part(part_path, hf_xml, part_ct)
@@ -454,7 +455,7 @@ class DocxWriter:
             if self.doc.comments:
                 cm_rel = next((r for r in self.rels if r.type == REL_COMMENTS), None)
                 target_cm = resolve_part_uri(main_path, cm_rel.target) if cm_rel else comments_part
-                comments_xml = self._build_comments_xml()
+                comments_xml = self._build_comments_xml(target_cm)
                 if self.source_pkg.has_part(target_cm):
                     writer.replace_part(target_cm, comments_xml, CT_COMMENTS)
                 else:
@@ -490,7 +491,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri("word/document.xml", rel.target)
-                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 writer.add_part(part_path, hf_xml, part_ct)
 
@@ -500,7 +501,9 @@ class DocxWriter:
 
         # Comments, footnotes, endnotes, numbering parts when present
         if self.doc.comments:
-            writer.add_part("word/comments.xml", self._build_comments_xml(), CT_COMMENTS)
+            writer.add_part(
+                "word/comments.xml", self._build_comments_xml("word/comments.xml"), CT_COMMENTS
+            )
         self._write_notes_and_numbering_parts(writer, incremental=False)
 
         # Add styles, settings, fontTable
@@ -630,7 +633,7 @@ class DocxWriter:
             hf_id_map[old_id] = new_id
 
         # Build Document XML
-        root = ET.Element(_w("document"))
+        root = self._story_root("document", self._main_path)
 
         # Serialize document background if preserved
         bg_info = self.doc.keep.get("background")
@@ -659,7 +662,7 @@ class DocxWriter:
         sect_elem = self._serialize_sect_pr(self.doc.sect, hf_id_map)
         body.append(sect_elem)
 
-        doc_xml = serialize_xml(root, standalone=True)
+        doc_xml = self._story_xml(root, self._main_path)
 
         self._sync_comments_rels()
         self._sync_notes_and_numbering_rels()
@@ -1770,7 +1773,18 @@ class DocxWriter:
 
         return sect_elem
 
-    def _build_hf_xml(self, story: Story, header: bool | None = None) -> bytes:
+    def _story_root(self, tag: str, part_path: str) -> ET.Element:
+        """The root of a rebuilt story part, with the ignorable prefixes the source declared."""
+        ignorable = self.doc.keep.get("mc_ignorable") or {}
+        return story_element(_w(tag), ignorable.get(part_path))
+
+    def _story_xml(self, root: ET.Element, part_path: str) -> bytes:
+        """Serialize a story part with ``mc:Ignorable`` back on its root (#867)."""
+        ignorable = self.doc.keep.get("mc_ignorable") or {}
+        apply_ignorable(root, ignorable.get(part_path))
+        return serialize_xml(root, standalone=True)
+
+    def _build_hf_xml(self, story: Story, part_path: str, header: bool | None = None) -> bytes:
         """Serialize a header or footer story to XML.
 
         ``header`` follows the part's relationship type, so the root element always
@@ -1778,11 +1792,11 @@ class DocxWriter:
         """
         is_header = _is_header_kind(story.kind) if header is None else header
         root_tag = "hdr" if is_header else "ftr"
-        root = ET.Element(_w(root_tag))
+        root = self._story_root(root_tag, part_path)
 
         self._serialize_block_sequence(root, story.blocks, None)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _style_element(self, st: Style) -> ET.Element:
         """Serialize one style definition as ``<w:style>``."""
@@ -2587,9 +2601,9 @@ class DocxWriter:
             shdw.set("rotWithShape", "0")
             self._write_srgb(shdw, str(spec["color"]), float(spec["alpha"]))
 
-    def _build_comments_xml(self) -> bytes:
+    def _build_comments_xml(self, part_path: str) -> bytes:
         """Serialize ``doc.comments`` into ``word/comments.xml``."""
-        root = ET.Element(_w("comments"))
+        root = self._story_root("comments", part_path)
         for cid, cm in self.doc.comments.items():
             cm_el = ET.SubElement(root, _w("comment"))
             cm_el.set(_w("id"), str(cid))
@@ -2616,7 +2630,7 @@ class DocxWriter:
                 cm_el.set(_w("date"), date)
             self._serialize_block_sequence(cm_el, blocks)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _referenced_num_ids(self) -> set[str]:
         """Collect all numbering IDs referenced by paragraphs across the document."""
@@ -2664,28 +2678,33 @@ class DocxWriter:
             )
 
     def _write_notes_and_numbering_parts(self, writer: PackageWriter, incremental: bool) -> None:
-        def _emit(rel_type: str, default_name: str, payload: bytes, ct: str) -> None:
+        def _path(rel_type: str, default_name: str) -> str:
             rel = next((r for r in self.rels if r.type == rel_type), None)
-            part_path = resolve_part_uri(self._main_path, rel.target if rel else default_name)
+            return resolve_part_uri(self._main_path, rel.target if rel else default_name)
+
+        def _emit(part_path: str, payload: bytes, ct: str) -> None:
             if incremental and self.source_pkg is not None and self.source_pkg.has_part(part_path):
                 writer.replace_part(part_path, payload, ct)
             else:
                 writer.add_part(part_path, payload, ct)
 
         if self.doc.fn:
-            _emit(REL_FOOTNOTES, "footnotes.xml", self._build_notes_xml("fn"), CT_FOOTNOTES)
+            path = _path(REL_FOOTNOTES, "footnotes.xml")
+            _emit(path, self._build_notes_xml("fn", path), CT_FOOTNOTES)
         if self.doc.en:
-            _emit(REL_ENDNOTES, "endnotes.xml", self._build_notes_xml("en"), CT_ENDNOTES)
+            path = _path(REL_ENDNOTES, "endnotes.xml")
+            _emit(path, self._build_notes_xml("en", path), CT_ENDNOTES)
         if self._needs_numbering_xml():
-            _emit(REL_NUMBERING, "numbering.xml", self._build_numbering_xml(), CT_NUMBERING)
+            path = _path(REL_NUMBERING, "numbering.xml")
+            _emit(path, self._build_numbering_xml(), CT_NUMBERING)
 
-    def _build_notes_xml(self, kind: str) -> bytes:
+    def _build_notes_xml(self, kind: str, part_path: str) -> bytes:
         is_en = kind == "en"
         root_tag = "endnotes" if is_en else "footnotes"
         item_tag = "endnote" if is_en else "footnote"
         notes = self.doc.en if is_en else self.doc.fn
 
-        root = ET.Element(_w(root_tag))
+        root = self._story_root(root_tag, part_path)
         for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
             sep_el = ET.SubElement(root, _w(item_tag))
             sep_el.set(_w("type"), sep_type)
@@ -2705,7 +2724,7 @@ class DocxWriter:
             logger.warning("Left out a note reference inside %s.xml", root_tag)
             ref.getparent().remove(ref)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _build_numbering_xml(self) -> bytes:
         root = ET.Element(_w("numbering"))

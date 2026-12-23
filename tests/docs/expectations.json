@@ -304,6 +304,25 @@
     }
   },
   {
+    "file": "libreoffice__tdf154478.docx",
+    "path": "tests/docs/word/docx/libreoffice__tdf154478.docx",
+    "format": "docx",
+    "app": "word",
+    "category": "valid",
+    "source": "libreoffice",
+    "license": "MPL-2.0",
+    "sha256": "2af13d3cd96caefbf45b149bd87cfb44e55a6a548eb3b65608e1387d54be605b",
+    "size": 46878,
+    "notes": "Valid OOXML production test document",
+    "expectations": {
+      "parse": "ok",
+      "model": "ok",
+      "render": "ok",
+      "roundtrip": "ok",
+      "expected_status": "ok"
+    }
+  },
+  {
     "file": "libreoffice__tdf154751_dualStrikethrough.docx",
     "path": "tests/docs/word/docx/libreoffice__tdf154751_dualStrikethrough.docx",
     "format": "docx",

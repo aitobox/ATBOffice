@@ -28,6 +28,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_vml_shape,
     parse_wsp,
 )
+from atboffice.modules.writer.io.markup_compat import read_ignorable
 from atboffice.modules.writer.io.vml_style import (
     VML_LENGTH_KEYS,
     vml_css_length_pt,
@@ -1253,6 +1254,12 @@ class DocxReader:
         else:
             self.doc_format = "docx"
 
+    def _read_story_root(self, part_path: str) -> ET.Element:
+        """Parse a story part and remember what its root lists in ``mc:Ignorable`` (#867)."""
+        root = _story_root(self.pkg.read_part(part_path))
+        self.doc.keep.setdefault("mc_ignorable", {})[part_path] = read_ignorable(root)
+        return root
+
     def _load_document_relationships(self) -> None:
         """Load relationship entries for main document part."""
         rels_list = self.pkg.get_relationships(self.main_path)
@@ -1846,7 +1853,7 @@ class DocxReader:
         if not self.pkg.has_part(self.main_path):
             raise ValueError(f"Package missing main document part: {self.main_path}")
 
-        root = _story_root(self.pkg.read_part(self.main_path))
+        root = self._read_story_root(self.main_path)
         bg_elem = _find_elem(root, "background", W_NAMESPACES)
         if bg_elem is not None:
             self.doc.keep["background"] = {
@@ -3329,7 +3336,7 @@ class DocxReader:
                         saved_rels = self.cur_rels
                         self.cur_rels = {r.id: r for r in hf_rels_list}
                         try:
-                            root = _story_root(self.pkg.read_part(part_path))
+                            root = self._read_story_root(part_path)
                             hf_blocks: list[Paragraph | Table] = []
                             self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
@@ -3352,7 +3359,7 @@ class DocxReader:
             return
 
         try:
-            root = _story_root(self.pkg.read_part(fn_path))
+            root = self._read_story_root(fn_path)
             for fn in root:
                 if _local_tag(fn) != "footnote":
                     continue
@@ -3377,7 +3384,7 @@ class DocxReader:
             return
 
         try:
-            root = _story_root(self.pkg.read_part(en_path))
+            root = self._read_story_root(en_path)
             for en in root:
                 if _local_tag(en) != "endnote":
                     continue
@@ -3419,7 +3426,7 @@ class DocxReader:
         para_owner: dict[str, str] = {}
         comment_para_ids: dict[str, list[str]] = {}
         try:
-            root = _story_root(self.pkg.read_part(cm_path))
+            root = self._read_story_root(cm_path)
             for cm in root:
                 if _local_tag(cm) != "comment":
                     continue
