@@ -204,7 +204,10 @@ class PptxSlideExtrasMixin:
                 dtag = _local_tag(descendant.tag)
                 if dtag == "spTgt":
                     spid = _get_attr(descendant, "spid")
-                    prg = _get_child(descendant, "pRg")
+                    # <p:txEl><p:pRg/></p:txEl>; decks Lectern saved earlier lack the txEl.
+                    prg = next(
+                        (el for el in descendant.iter() if _local_tag(el.tag) == "pRg"), None
+                    )
                     if prg is not None:
                         st = _get_attr(prg, "st")
                         if st is not None:
@@ -247,9 +250,10 @@ class PptxSlideExtrasMixin:
                     start = "with"
 
             dur_val = _get_attr(ctn, "dur")
-            dur = 500
             if dur_val and dur_val != "indefinite":
                 dur = safe_int(dur_val, 500)
+            else:
+                dur = _behaviour_length(ctn) or 500
 
             delay = 0
             for cond in ctn.iter():
@@ -628,6 +632,24 @@ class PptxSlideExtrasMixin:
                     LoadWarning(scope="comments", location=part_path, message=str(exc))
                 )
                 continue
+
+
+def _behaviour_length(effect: ET.Element) -> int:
+    """Milliseconds until the last behaviour of an effect ends.
+
+    PowerPoint gives the effect node itself no duration. A one-millisecond ``p:set`` only
+    switches a property, so 0 means that nothing plays over time.
+    """
+    end = 0
+    for ctn in effect.iter():
+        if ctn is effect or _local_tag(ctn.tag) != "cTn":
+            continue
+        dur = safe_int(_get_attr(ctn, "dur"), 0)
+        if dur <= 1:
+            continue
+        cond = _get_child(_get_child(ctn, "stCondLst"), "cond")
+        end = max(end, dur + max(0, safe_int(_get_attr(cond, "delay"), 0)))
+    return end
 
 
 def _parse_motion_path(path: str) -> list[list[float]]:
