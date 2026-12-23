@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,12 @@ def auto_wrap_polygon(canvas: Any, item: Any) -> list[tuple[float, float]]:
                         ch * max(0.01, 1.0 - top - bottom),
                     ).toRect()
                     image = image.copy(rect)
+                flip_h = bool(getattr(item, "flip_h", False))
+                flip_v = bool(getattr(item, "flip_v", False))
+                if flip_h or flip_v:  # the outline follows the picture as it is drawn
+                    image = image.transformed(
+                        QTransform.fromScale(-1.0 if flip_h else 1.0, -1.0 if flip_v else 1.0)
+                    )
         if image is not None:
             poly = outline_from_image(image)
             if poly:

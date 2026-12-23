@@ -272,12 +272,17 @@ class CanvasObjectPaintMixin:
                 else:
                     src_rect = QRectF(0.0, 0.0, pw, ph)
 
-                # Handle rotation
+                # Handle rotation and mirroring
                 rot = float(getattr(pic, "rotation", 0.0) or 0.0)
-                if rot != 0.0:
+                flip_h = bool(getattr(pic, "flip_h", False))
+                flip_v = bool(getattr(pic, "flip_v", False))
+                turned = rot != 0.0 or flip_h or flip_v
+                if turned:
                     center = dest_rect.center()
                     painter.translate(center)
                     painter.rotate(rot)
+                    # DrawingML mirrors the picture in its own box, then rotates it (#837).
+                    painter.scale(-1.0 if flip_h else 1.0, -1.0 if flip_v else 1.0)
                     draw_box = QRectF(
                         -dest_rect.width() / 2.0,
                         -dest_rect.height() / 2.0,
@@ -291,7 +296,7 @@ class CanvasObjectPaintMixin:
                 if line is not None and getattr(line, "visible", False):
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.setPen(outline_pen(line, self.pt_to_px(1.0)))
-                    if rot != 0.0:
+                    if turned:
                         painter.drawRect(draw_box)
                     else:
                         painter.drawRect(dest_rect)

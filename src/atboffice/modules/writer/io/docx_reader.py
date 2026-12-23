@@ -3548,6 +3548,7 @@ class DocxReader:
         image_part = ""
         crop = Crop()
         rotation = 0.0
+        flip_h = flip_v = False
         brightness = contrast = 0.0
         mode = "auto"
 
@@ -3579,6 +3580,8 @@ class DocxReader:
                         rotation = float(rot_str) / 60000.0
                     except ValueError:
                         rotation = 0.0
+                flip_h = _get_attr(gd, "flipH") in ("1", "true")
+                flip_v = _get_attr(gd, "flipV") in ("1", "true")
             elif tag == "lum":
                 lum = _local_attrs(gd)
                 brightness = _pct_attr(lum.get("bright"))
@@ -3598,6 +3601,8 @@ class DocxReader:
             width=width_pt,
             height=height_pt,
             rotation=rotation,
+            flip_h=flip_h,
+            flip_v=flip_v,
             float_pr=float_pr,
             r_pr=r_pr if r_pr is not None else _new_r_pr(),
             image_part=image_part,
