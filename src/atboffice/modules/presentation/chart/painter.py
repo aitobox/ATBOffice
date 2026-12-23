@@ -13,12 +13,14 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
     QFontMetricsF,
     QPainter,
     QPen,
 )
 
 from atboffice.drawing.dml_painter import build_gradient_brush
+from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers import (
     draw_areas,
@@ -38,12 +40,13 @@ from atboffice.modules.presentation.chart.renderers.bar_column import (
     bar_slot,
     draw_bars_perspective,
 )
-from atboffice.modules.presentation.chart.renderers.common import chart_font
+from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, chart_font
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
     draw_stock,
     draw_surface,
 )
+from atboffice.modules.presentation.chart.renderers.line_area import line_marker, line_on_edges
 from atboffice.modules.presentation.chart.renderers.scatter_bubble import scatter_marker, xy_scales
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Projection,
@@ -102,6 +105,23 @@ def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
         return False
     lum = (0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()) / 255.0
     return lum < 0.45
+
+
+def _axis_font(chart: ChartData, key: str) -> QFont:
+    """Label font of an axis: the size the file gives it, else a little under the chart's."""
+    font = chart_font()
+    own = (chart.ax.get(key) or {}).get("sz")
+    font.setPointSizeF(float(own) if own else max(7.0, chart.fsz * 0.85))
+    return font
+
+
+def _label_step(widths: list[float], slot: float) -> int:
+    """Smallest ``k`` for which every ``k``-th label clears the next one drawn."""
+    for step in range(1, len(widths)):
+        shown = widths[::step]
+        if all((a + b) / 2.0 <= slot * step for a, b in zip(shown, shown[1:], strict=False)):
+            return step
+    return max(1, len(widths))
 
 
 class ChartPainter:
@@ -189,7 +209,9 @@ class ChartPainter:
             for si, s in enumerate(chart.series):
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"
                 col = get_series_color(s, si)
-                if chart.kind == "scatter":
+                if chart.kind.startswith("line") or (chart.kind == "combo" and s.secondary):
+                    legend_items.append((s_name, col, LINE_KEY + line_marker(chart, s)))
+                elif chart.kind == "scatter":
                     # A scatter legend shows the series' marker, as PowerPoint does.
                     legend_items.append((s_name, col, scatter_marker(s, si)))
                 else:
@@ -201,9 +223,11 @@ class ChartPainter:
             legend_items,
             chart.legend,
             rem_rect,
-            font_size=max(8.0, base_fsz * 0.9),
+            font_size=float((chart.ax or {}).get("legendSize") or max(8.0, base_fsz * 0.9)),
             text_color=leg_text_col,
         )
+
+        plot_area = draw_axis_titles(painter, chart, plot_area, default_text_hex)
 
         # 5. Gridlines & Axes for Cartesian types
         kind = chart.kind
@@ -337,10 +361,11 @@ class ChartPainter:
         Returns the front plot rectangle and the 3-D depth offset ``(dx, dy)``,
         which is ``(0, 0)`` for flat charts.
         """
-        font = chart_font()
-        font.setPointSizeF(max(7.0, chart.fsz * 0.85))
+        font = _axis_font(chart, "v")
         painter.setFont(font)
         fm = QFontMetricsF(font)
+        cat_font = _axis_font(chart, "c")
+        cat_fm = QFontMetricsF(cat_font)
         hide_cat = bool((chart.ax.get("c") or {}).get("delete"))
         hide_val = bool((chart.ax.get("v") or {}).get("delete"))
         dark_bg = _is_dark_bg(chart.bg) or _is_dark_bg(chart.plot_bg)
@@ -389,7 +414,7 @@ class ChartPainter:
                 opts=value_scale_opts(chart),
             )
             # Left margin for category names
-            max_cat_w = max([fm.horizontalAdvance(c) for c in cats] + [20.0])
+            max_cat_w = max([cat_fm.horizontalAdvance(c) for c in cats] + [20.0])
             left_margin = min(max_cat_w + 8.0, area.width() * 0.35)
             bottom_margin = fm.height() + 8.0
 
@@ -427,6 +452,7 @@ class ChartPainter:
                 )
 
             # Draw category labels on left
+            painter.setFont(cat_font)
             slot_h = plot_rect.height() / max(1, len(cats))
             for ci, cat in enumerate(cats):
                 cy = plot_rect.top() + bar_slot(chart, ci, len(cats)) * slot_h
@@ -455,8 +481,8 @@ class ChartPainter:
             # Measure left value label width
             max_lbl_w = max([fm.horizontalAdvance(format_val(t)) for t in ticks] + [24.0])
             left_margin = max_lbl_w + 6.0
-            group_h = fm.height() + 6.0  # one row per outer level of a multi-level axis
-            bottom_margin = fm.height() + 8.0 + group_h * len(chart.cat_groups)
+            group_h = cat_fm.height() + 6.0  # one row per outer level of a multi-level axis
+            bottom_margin = cat_fm.height() + 8.0 + group_h * len(chart.cat_groups)
 
             plot_rect = QRectF(
                 area.left() + left_margin,
@@ -492,15 +518,20 @@ class ChartPainter:
                     tick_str,
                 )
 
-            # Draw category labels along bottom
+            # Draw category labels along bottom: every one while they fit side by side
+            painter.setFont(cat_font)
             n_cats = len(chart.cats or [""])
             slot_w = plot_rect.width() / max(1, n_cats)
-            step = max(1, math.ceil(26.0 / max(1.0, slot_w))) if n_cats > 16 else 1
-            lbl_w = max(slot_w, 26.0)
+            widths = [cat_fm.horizontalAdvance(str(c)) for c in chart.cats]
+            step = _label_step(widths, slot_w) if n_cats > 16 else 1
+            lbl_w = max(slot_w * step, max([*widths, 26.0]) if n_cats > 16 else 26.0)
+            on_edges = line_on_edges(chart)
             for ci, cat in enumerate(chart.cats):
                 if ci % step != 0:
                     continue
                 cx = plot_rect.left() + ci * slot_w
+                if on_edges:
+                    cx = plot_rect.left() + ci * plot_rect.width() / max(1, n_cats - 1) - slot_w / 2
                 painter.setPen(QPen(cat_lbl_col))
                 painter.drawText(
                     QRectF(
@@ -512,7 +543,7 @@ class ChartPainter:
 
             if chart.cat_groups and not hide_cat:
                 cls._draw_category_groups(
-                    painter, chart, plot_rect, slot_w, fm.height() + 6.0, group_h, cat_lbl_col
+                    painter, chart, plot_rect, slot_w, cat_fm.height() + 6.0, group_h, cat_lbl_col
                 )
 
             # Axis lines

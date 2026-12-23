@@ -8,7 +8,7 @@ from __future__ import annotations
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
-from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
     draw_label,
@@ -18,6 +18,20 @@ from atboffice.modules.presentation.chart.renderers.common import (
     smooth_path,
 )
 from atboffice.modules.presentation.chart.scale import scale
+
+
+def line_on_edges(chart: ChartData) -> bool:
+    """Whether a line chart starts and ends on the plot's edges (``crossBetween="midCat"``).
+
+    Otherwise each point sits in the middle of its category, over its label.
+    """
+    return chart.kind.startswith("line") and bool((chart.ax.get("v") or {}).get("midCat"))
+
+
+def line_marker(chart: ChartData, s: SeriesData) -> str:
+    """The marker symbol of a line series; "none" without one."""
+    own = s.marker.get("sym") if s.marker else None
+    return str(own or ("circle" if chart.kind == "lineMarkers" else "none"))
 
 
 def draw_lines(
@@ -52,12 +66,12 @@ def draw_lines(
     min_v, max_v = sc["min"], sc["max"]
     val_range = max_v - min_v if max_v != min_v else 1.0
 
-    slot_w = plot_rect.width() / max(1, n_cats - 1 if n_cats > 1 else 1)
+    on_edges = line_on_edges(chart) and n_cats > 1
 
     def cat_x(ci: int) -> float:
-        if n_cats <= 1:
-            return plot_rect.center().x()
-        return plot_rect.left() + ci * slot_w
+        if on_edges:
+            return plot_rect.left() + ci * plot_rect.width() / (n_cats - 1)
+        return plot_rect.left() + (ci + 0.5) * plot_rect.width() / n_cats
 
     def val_y(v: float) -> float:
         ratio = (v - min_v) / val_range
@@ -65,8 +79,11 @@ def draw_lines(
 
     for si, s in enumerate(series):
         col = get_series_color(s, si)
-        pen = QPen(col, 2.0)
-        painter.setPen(pen)
+        spec = s.line or {}
+        width = float(spec.get("w") or 2.0)
+        round_ends = (Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        pen = QPen(QBrush(col), max(0.75, width), *round_ends)
+        painter.setPen(Qt.PenStyle.NoPen if spec.get("type") == "none" else pen)
 
         pts: list[QPointF] = []
         for ci in range(n_cats):
@@ -87,8 +104,8 @@ def draw_lines(
         painter.drawPath(path)
 
         # Draw markers if lineMarkers or custom marker
-        show_marker = chart.kind == "lineMarkers" or (s.marker and s.marker.get("sym") != "none")
-        sym = (s.marker.get("sym") if s.marker else None) or ("circle" if show_marker else "none")
+        sym = line_marker(chart, s)
+        show_marker = sym != "none"
         m_size = (
             max(3.0, min(10.0, float(s.marker.get("size", 6.0) or 6.0)))
             if isinstance(s.marker, dict)

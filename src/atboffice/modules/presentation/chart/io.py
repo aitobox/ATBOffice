@@ -14,6 +14,7 @@ from typing import Any
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import parse_fill_element, resolve_color, theme_map
+from atboffice.modules.presentation.chart.axis_xml import axis_title_xml
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import (
     labels_xml,
@@ -204,20 +205,25 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     cat_orient = "maxMin" if (c.ax.get("c") or {}).get("rev") else "minMax"
     cat_del = int(bool((c.ax.get("c") or {}).get("delete")))
     val_del = int(bool((c.ax.get("v") or {}).get("delete")))
+    is_bar = kind in ("bar", "barStacked", "barPct")
     cat_ax = (
         f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
-        f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/><c:majorTickMark val="out"/>'
+        f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/>'
+        f'{axis_title_xml(c.ax.get("c"), vertical=is_bar)}<c:majorTickMark val="out"/>'
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
     )
     grid_xml = "<c:majorGridlines/>" if c.grid_y else ""
+    # Points on the edges of the plot: areas and scatters unless the file says otherwise.
+    mid_cat = (c.ax.get("v") or {}).get("midCat", kind.startswith(("area", "scatter", "bubble")))
     val_ax = (
         f'<c:valAx><c:axId val="{ax2}"/><c:scaling><c:orientation val="minMax"/>'
         f'</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
+        f"{axis_title_xml(c.ax.get('v'), vertical=not is_bar)}"
         f'<c:numFmt formatCode="General" sourceLinked="1"/>'
         f'<c:majorTickMark val="out"/><c:minorTickMark val="none"/>'
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax1}"/><c:crosses val="autoZero"/>'
-        f"</c:valAx>"
+        f'<c:crossBetween val="{"midCat" if mid_cat else "between"}"/></c:valAx>'
     )
 
     bar_kinds = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
@@ -964,6 +970,13 @@ def parse_chart_xml(
                     smooth_el = ser.find("c:smooth", ns)
                     smooth = smooth_el is not None and smooth_el.get("val", "1") in ("1", "true")
 
+            if kind.startswith("line") and ser_sp is not None:
+                ln_el = ser_sp.find("a:ln", ns)
+                if ln_el is not None and ln_el.find("a:noFill", ns) is not None:
+                    line_spec = {"type": "none"}
+                elif ln_el is not None and (ln_el.get("w") or "").isdigit():
+                    line_spec = {"type": "solid", "w": int(ln_el.get("w", "0")) / 9525}
+
             def color_of(sp_pr: Any) -> str:
                 return _extract_sp_pr_color(sp_pr, ns, dml_theme)
 
@@ -1012,6 +1025,19 @@ def parse_chart_xml(
         if cat_ln_spec is not None:
             ax_styles.setdefault("c", {})["line"] = cat_ln_spec
     val_ax_el = plot_elem.find("c:valAx", ns)
+    if kind.startswith("line") and val_ax_el is not None:
+        cross = val_ax_el.find("c:crossBetween", ns)
+        if cross is not None and cross.get("val") == "midCat":
+            ax_styles.setdefault("v", {})["midCat"] = True
+    xy_axes = plot_elem.findall("c:valAx", ns) if kind in ("scatter", "bubble") else []
+    if len(xy_axes) > 1:  # the X axis of a scatter chart is stored like a category axis
+        along = [ax for ax in xy_axes if _ax_pos(ax, ns) in ("b", "t")]
+        up = [ax for ax in xy_axes if ax not in along]
+        titled = (("c", along[0] if along else None), ("v", up[0] if up else None))
+    else:
+        titled = (("c", cat_ax_el), ("v", val_ax_el))
+    for key, ax_el in titled:
+        _read_axis_text(ax_el, key, ns, dml_theme, ax_styles)
     if val_ax_el is not None:
         val_tx = val_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
         val_spec = _color_of(val_tx, ns, dml_theme) if val_tx is not None else None
@@ -1031,6 +1057,9 @@ def parse_chart_xml(
         leg_spec = _color_of(leg_tx, ns, dml_theme) if leg_tx is not None else None
         if leg_spec is not None:
             ax_styles["legendColor"] = leg_spec["c"]
+        leg_size = _text_size(legend_elem, ns)
+        if leg_size is not None:
+            ax_styles["legendSize"] = leg_size
 
     plot_bg = _parse_sp_fill_spec(plot_elem.find("c:spPr", ns), ns, dml_theme)
 
@@ -1063,6 +1092,56 @@ def parse_chart_xml(
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
     return chart
+
+
+def _ax_pos(axis: ET.Element, ns: dict[str, str]) -> str:
+    pos = axis.find("c:axPos", ns)
+    return str(pos.get("val", "")) if pos is not None else ""
+
+
+def _text_size(el: ET.Element, ns: dict[str, str]) -> float | None:
+    """Text size in points an axis or legend states for itself (``c:txPr``), or None."""
+    rpr = el.find("c:txPr//a:defRPr", ns)
+    raw = rpr.get("sz") if rpr is not None else None
+    try:
+        return max(1.0, int(raw) / 100.0) if raw else None
+    except ValueError:
+        logger.debug("Ignoring malformed chart text size %r", raw)
+        return None
+
+
+def _read_axis_text(
+    axis: ET.Element | None,
+    key: str,
+    ns: dict[str, str],
+    theme: dict[str, str] | None,
+    ax_styles: dict[str, Any],
+) -> None:
+    """Label size and title of one axis into ``ax_styles[key]`` (see ``axis_titles``)."""
+    if axis is None:
+        return
+    size = _text_size(axis, ns)
+    if size is not None:
+        ax_styles.setdefault(key, {})["sz"] = size
+    title = axis.find("c:title", ns)
+    if title is None:
+        return
+    text = "\n".join(
+        "".join(t.text or "" for t in p.findall(".//a:t", ns)) for p in title.findall(".//a:p", ns)
+    ).strip()
+    text = text or (title.findtext("c:tx//c:v", "", ns) or "")
+    if not text:
+        text = safe_tr("坐标轴标题")
+    props = _title_text_props(title, ns, theme)
+    rprs = [*title.findall(".//a:r/a:rPr", ns), *title.findall(".//a:defRPr", ns)]
+    if next((r.get("cap") for r in rprs if r.get("cap") is not None), None) == "all":
+        text = text.upper()
+    body = next(iter(title.findall(".//a:bodyPr", ns)), None)
+    if body is not None and body.get("rot") == "0":
+        props["flat"] = True
+    entry = ax_styles.setdefault(key, {})
+    entry["title"] = text
+    entry["titleTx"] = props
 
 
 def _read_tick_marks(

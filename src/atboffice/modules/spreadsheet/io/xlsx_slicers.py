@@ -88,6 +88,95 @@ def slicer_style_colors(style: str, theme_colors: Sequence[str] | None) -> dict[
     }
 
 
+def _dxf_color(el: ET.Element | None, theme_colors: Sequence[str]) -> str | None:
+    """``rgb`` or ``theme`` + ``tint`` of a colour element as #RRGGBB."""
+    from atboffice.modules.spreadsheet.models.color_utils import apply_tint
+
+    if el is None:
+        return None
+    rgb = _attr(el, "rgb")
+    if len(rgb) >= 6:
+        return f"#{rgb[-6:]}"
+    idx = _int_attr(el, "theme")
+    if idx is None or not 0 <= idx < len(theme_colors):
+        return None
+    try:
+        return apply_tint(theme_colors[idx], float(_attr(el, "tint") or 0.0))
+    except ValueError:
+        logger.debug("Ignoring malformed slicer tint %r", _attr(el, "tint"))
+        return theme_colors[idx]
+
+
+def _dxf_look(dxf: ET.Element | None, theme_colors: Sequence[str]) -> dict[str, str]:
+    """Text, fill and line colours one differential format sets."""
+    found = {
+        "text": _child(_child(dxf, "font"), "color"),
+        # a differential pattern fill paints its *background* colour
+        "fill": _child(_child(_child(dxf, "fill"), "patternFill"), "bgColor"),
+        "line": next(
+            (
+                color
+                for side in ("left", "top", "right", "bottom")
+                if (color := _child(_child(_child(dxf, "border"), side), "color")) is not None
+            ),
+            None,
+        ),
+    }
+    colors = {role: _dxf_color(el, theme_colors) for role, el in found.items()}
+    return {role: color for role, color in colors.items() if color}
+
+
+def custom_slicer_styles(
+    zip_file: zipfile.ZipFile, theme_colors: Sequence[str] | None
+) -> dict[str, dict[str, str]]:
+    """Slicer styles the workbook defines itself, as colours by role (#879).
+
+    Excel's Duplicate Slicer Style writes the frame and header of a style as a
+    ``tableStyle`` over the workbook's ``dxfs`` and its buttons as an
+    ``x14:slicerStyle`` of the same name over ``x14:dxfs``.
+    """
+    from atboffice.modules.spreadsheet.models.color_utils import DEFAULT_THEME_COLORS
+
+    root = _xml(zip_file, "xl/styles.xml")
+    if root is None:
+        return {}
+    theme = list(theme_colors or DEFAULT_THEME_COLORS)
+    dxfs = _children(_child(root, "dxfs"), "dxf")
+    ext_dxfs: list[ET.Element] = []
+    button_styles: list[ET.Element] = []
+    for ext in _children(_child(root, "extLst"), "ext"):
+        ext_dxfs += _children(_child(ext, "dxfs"), "dxf")
+        button_styles += _children(_child(ext, "slicerStyles"), "slicerStyle")
+
+    def look(element: ET.Element, formats: list[ET.Element]) -> dict[str, str]:
+        i = _int_attr(element, "dxfId")
+        return _dxf_look(formats[i], theme) if i is not None and 0 <= i < len(formats) else {}
+
+    out: dict[str, dict[str, str]] = {}
+    for style in button_styles:
+        colors = out.setdefault(_attr(style, "name"), {})
+        for el in _children(_child(style, "slicerStyleElements"), "slicerStyleElement"):
+            prefix = {"selectedItemWithData": "on", "unselectedItemWithData": "off"}.get(
+                _attr(el, "type")
+            )
+            if prefix:
+                colors.update({f"{prefix}_{k}": v for k, v in look(el, ext_dxfs).items()})
+    for style in _children(_child(root, "tableStyles"), "tableStyle"):
+        name = _attr(style, "name")
+        if name not in out:
+            continue  # a style for tables or PivotTables
+        for el in _children(style, "tableStyleElement"):
+            part = look(el, dxfs)
+            if _attr(el, "type") == "wholeTable":
+                roles = {"text": "off_text", "fill": "background", "line": "border"}
+                for key, role in roles.items():
+                    if key in part:
+                        out[name].setdefault(role, part[key])
+            elif _attr(el, "type") == "headerRow":
+                out[name].update({f"header_{k}": v for k, v in part.items()})
+    return out
+
+
 def _local(tag: object) -> str:
     return str(tag).rsplit("}", 1)[-1]
 
@@ -263,6 +352,7 @@ def read_slicers(
             if root is not None and _attr(root, "name"):
                 caches[_attr(root, "name")] = root
     pivot_parts = _pivot_cache_parts(zip_file, workbook_rels)
+    own_styles = custom_slicer_styles(zip_file, theme_colors)
     out: dict[str, SlicerInfo] = {}
     for part in slicer_parts:
         root = _xml(zip_file, part)
@@ -272,7 +362,9 @@ def read_slicers(
                 continue
             info = SlicerInfo(caption=_attr(sl, "caption") or name)
             info.show_caption = _attr(sl, "showCaption") not in ("0", "false")
-            info.colors = slicer_style_colors(_attr(sl, "style"), theme_colors)
+            style = _attr(sl, "style")
+            own = own_styles.get(style)
+            info.colors = own if own is not None else slicer_style_colors(style, theme_colors)
             row_height = _int_attr(sl, "rowHeight")
             if row_height is not None:
                 info.row_height = max(8, round(row_height / _EMU_PER_PX))

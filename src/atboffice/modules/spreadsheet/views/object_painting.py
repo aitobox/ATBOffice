@@ -530,7 +530,8 @@ def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     painter.save()
     try:
         painter.setPen(QPen(color("border", _SLICER_BORDER), 1))
-        painter.setBrush(QBrush(_SLICER_BG))
+        background = color("background", _SLICER_BG)
+        painter.setBrush(QBrush(background))
         painter.drawRect(rect)
         painter.setClipRect(rect.adjusted(1, 1, 0, 0), Qt.ClipOperation.IntersectClip)
         font = QFont(obj.font_family or "Calibri")
@@ -539,7 +540,16 @@ def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
         if info is not None and info.show_caption:
             icon = 16 if info.filtered else 0
             band = QRect(rect.left() + 8, rect.top(), rect.width() - 16 - icon, _SLICER_HEADER)
-            painter.setPen(_SLICER_TEXT)
+            if "header_fill" in colors:
+                painter.fillRect(
+                    QRect(rect.left() + 1, rect.top() + 1, rect.width() - 1, _SLICER_HEADER),
+                    color("header_fill", background),
+                )
+            if "header_line" in colors:
+                painter.setPen(QPen(color("header_line", _SLICER_BORDER), 1))
+                y = rect.top() + _SLICER_HEADER
+                painter.drawLine(band.left(), y, rect.right() - 8, y)
+            painter.setPen(color("header_text", color("off_text", _SLICER_TEXT)))
             caption = painter.fontMetrics().elidedText(
                 info.caption, Qt.TextElideMode.ElideRight, band.width()
             )
@@ -554,7 +564,7 @@ def paint_slicer(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
                 line, fill = color("on_line", _SLICER_ON_LINE), color("on_fill", _SLICER_ON_FILL)
                 text_color = color("on_text", _SLICER_TEXT)
             else:
-                line, fill = color("off_line", _SLICER_OFF_LINE), color("off_fill", _SLICER_BG)
+                line, fill = color("off_line", _SLICER_OFF_LINE), color("off_fill", background)
                 text_color = color("off_text", _SLICER_TEXT)
             painter.setPen(QPen(line, 1))
             painter.setBrush(QBrush(fill))

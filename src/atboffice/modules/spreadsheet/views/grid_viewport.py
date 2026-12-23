@@ -411,6 +411,7 @@ class GridViewport(
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
         self._update_scrollbars()
+        self._redo_initial_reveal()
         self.viewport().update()
         self.zoom_changed.emit(self._zoom)
 
@@ -801,12 +802,26 @@ class GridViewport(
         if gutter is not None:
             gutter.relayout()
         self._update_scrollbars()
-        if self._initial_active_reveal is not None and (
-            self.verticalScrollBar().value() == 0 or self.horizontalScrollBar().value() == 0
-        ):
-            self._reveal_on_paint = self._initial_active_reveal
+        self._redo_initial_reveal()
         if self.editor_controller is not None:
             self.editor_controller.reposition_editor()
+
+    def _redo_initial_reveal(self) -> None:
+        """Bring the opened sheet's active cell into view again, from A1.
+
+        Until the person scrolls or selects, a resize or zoom leaves the sheet where it
+        would have opened at that size: scrolled no further than the active cell needs
+        (#879). Scrolling on from the old position would hide rows for no reason.
+        """
+        if self._initial_active_reveal is None:
+            return
+        self._updating_scrollbars = True
+        try:
+            self.verticalScrollBar().setValue(0)
+            self.horizontalScrollBar().setValue(0)
+        finally:
+            self._updating_scrollbars = False
+        self._reveal_on_paint = self._initial_active_reveal
 
     def _used_scroll_extent(self) -> tuple[int, int]:
         """Return (bottom_y, right_x) grid coordinates for used cells, merges, and drawings."""
