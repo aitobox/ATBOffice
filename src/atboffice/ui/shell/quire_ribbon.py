@@ -532,7 +532,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         "draw_order_back",
                         "selectionPane",
                         RibbonItemSpec(
-                            cmd="draw_group",
+                            cmd="objectGroup",
                             drop=True,
                             menu_builder=group_menu(window),
                         ),
@@ -947,7 +947,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "picRotate",
                                 "selectionPane",
                                 RibbonItemSpec(
-                                    cmd="draw_group",
+                                    cmd="objectGroup",
                                     label="组合",
                                     drop=True,
                                     menu_builder=group_menu(window),
@@ -1058,7 +1058,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "draw_align_center",
                                 "selectionPane",
                                 RibbonItemSpec(
-                                    cmd="draw_group",
+                                    cmd="objectGroup",
                                     label="组合",
                                     drop=True,
                                     menu_builder=group_menu(window),

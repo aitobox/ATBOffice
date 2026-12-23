@@ -203,7 +203,7 @@ def install_layout_tools(window: QuireWindow) -> None:
     for aid, label, menu, icon, tip in (
         ("pageColor", "页面颜色", page_color_menu, "fillColor", "选择页面的背景颜色"),
         ("themeEffects", "效果", theme_effects_menu, "shadowStyle", "更改当前主题的效果"),
-        ("draw_group", "组合", group_menu, "group", "将对象组合到一起，以便将其作为单个对象处理"),
+        ("objectGroup", "组合", group_menu, "group", "将对象组合到一起，以便将其作为单个对象处理"),
     ):
         register(
             window,

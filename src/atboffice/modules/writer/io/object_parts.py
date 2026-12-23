@@ -272,12 +272,16 @@ def is_new_object(item: Any) -> bool:
     return isinstance(raw, dict) and isinstance(raw.get("ole"), dict)
 
 
+def _part_name(writer: DocxWriter, target: str) -> str:
+    return str(resolve_part_uri(writer._main_path, target))
+
+
 def _add_part(writer: DocxWriter, stem: str, ext: str, data: bytes, content_type: str) -> str:
     """Add a part under a free name; returns its target relative to the document."""
     index = 1
     while True:
         target = f"{stem}{index}.{ext}"
-        path = resolve_part_uri(writer._main_path, target)
+        path = _part_name(writer, target)
         in_source = writer.source_pkg is not None and writer.source_pkg.has_part(path)
         if not in_source and path not in writer._added_media:
             writer._added_media[path] = (data, content_type)
@@ -366,7 +370,7 @@ def theme_part(writer: DocxWriter) -> tuple[str, bytes] | None:
     rel = next((r for r in writer.rels if r.type == REL_THEME), None)
     if rows is None or rel is None:
         return None
-    path = resolve_part_uri(writer._main_path, rel.target)
+    path = _part_name(writer, rel.target)
     if writer.source_pkg is not None and writer.source_pkg.has_part(path):
         root = ET.fromstring(writer.source_pkg.read_part(path))
     else:

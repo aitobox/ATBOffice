@@ -47,7 +47,7 @@ def _fields(item: PictureItem) -> dict[str, Any]:
     return {name: getattr(item, name) for name in _PICTURE_FIELDS}
 
 
-def as_member(item: PictureItem) -> ShapeItem:
+def as_member(item: Any) -> ShapeItem:
     """``item`` as a group holds it: a picture becomes a shape that shows the picture."""
     if isinstance(item, ShapeItem):
         return item

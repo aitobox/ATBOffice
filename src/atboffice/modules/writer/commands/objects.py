@@ -204,15 +204,17 @@ def group_objects(session: DocumentSession, params: GroupObjectsParams) -> dict[
     first_box = boxes[id(first)][1]
 
     def mutate() -> int:
-        assert first.float_pr is not None
+        assert first.float_pr is not None  # checked above
+        place = shifted(
+            first.float_pr, first_box.x, first_box.y, left - first_box.x, top - first_box.y
+        )
+        place.z_index = max(box.z_index for _item, box in placed)
         group = ShapeItem(
             name=f"Group {sum(1 for _ in anchored_objects(doc)) + 1}",
             width=round(right - left, 2),
             height=round(bottom - top, 2),
             r_pr=first.r_pr,
-            float_pr=shifted(
-                first.float_pr, first_box.x, first_box.y, left - first_box.x, top - first_box.y
-            ),
+            float_pr=place,
             children=[
                 ShapeChild(
                     as_member(shape_view(item) if object_kind(item) == "text_box" else item),
@@ -222,7 +224,6 @@ def group_objects(session: DocumentSession, params: GroupObjectsParams) -> dict[
                 for item, box in placed
             ],
         )
-        group.float_pr.z_index = max(box.z_index for _item, box in placed)
         at = next(i for i, r in enumerate(anchor.runs) if r is first)
         anchor.runs[at] = group
         gone = {id(item) for item, _box in placed}
@@ -242,6 +243,7 @@ class UngroupObjectsParams:
 
 
 def ungroup_objects(session: DocumentSession, params: UngroupObjectsParams) -> dict[str, Any]:
+    from atboffice.modules.writer.io.drawing_patch import FLIP, mark_raw_edit
     from atboffice.modules.writer.io.object_parts import split_group_xml
 
     q = quire(session)
@@ -266,11 +268,15 @@ def ungroup_objects(session: DocumentSession, params: UngroupObjectsParams) -> d
                 dx, dy = member_place(group, child)
                 item = as_object(child.item)
                 item.raw_xml = xml or item.raw_xml
-                item.float_pr = shifted(group.float_pr, x, y, dx, dy)
-                item.float_pr.z_index = group.float_pr.z_index + order
+                assert group.float_pr is not None  # checked above
+                place = shifted(group.float_pr, x, y, dx, dy)
+                place.z_index = group.float_pr.z_index + order
+                item.float_pr = place
                 item.rotation = (item.rotation + group.rotation) % 360.0
                 item.flip_h ^= group.flip_h
                 item.flip_v ^= group.flip_v
+                if group.flip_h or group.flip_v:
+                    mark_raw_edit(item, FLIP)
                 item.r_pr = group.r_pr
                 out.append(item)
             at = next(i for i, r in enumerate(para.runs) if r is group)

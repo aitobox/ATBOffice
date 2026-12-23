@@ -96,9 +96,9 @@ def test_ribbon_offers_the_new_layout_and_insert_controls(quire):
     def ids(tab: str) -> set[str]:
         return {getattr(i, "cmd", i) for g in tabs[tab].groups for i in g.items}
 
-    assert {"pageColor", "themeEffects", "selectionPane", "draw_group"} <= ids("layout")
+    assert {"pageColor", "themeEffects", "selectionPane", "objectGroup"} <= ids("layout")
     assert "insertObject" in ids("insert")
-    for aid in ("pageColor", "themeEffects", "selectionPane", "draw_group", "insertObject"):
+    for aid in ("pageColor", "themeEffects", "selectionPane", "objectGroup", "insertObject"):
         assert quire.action_registry.has_command(aid)
 
 
@@ -304,6 +304,34 @@ def test_a_group_round_trips_and_ungroups_after_reopening(quire, picture):
         for b in p.float_boxes
     }
     assert {k: pytest.approx(v, abs=0.3) for k, v in before.items()} == boxes
+
+
+def test_ungrouping_a_flipped_group_mirrors_its_members(quire):
+    from atboffice.modules.writer.commands.objects import UngroupObjectsParams, ungroup_objects
+    from atboffice.modules.writer.commands.session import QuireSession
+
+    _two_shapes(quire)
+    quire.run_command("quire.object.group", {"objects": [0, 1]})
+    group = _objects(_canvas(quire).doc)[0]
+    group.flip_h = True
+    doc = read_docx(_saved(quire))
+    ungroup_objects(QuireSession(model=doc), UngroupObjectsParams([0]))
+    first, second = _objects(read_docx(write_docx(doc)))
+    assert first.flip_h and second.flip_h and not first.flip_v
+    # "first" was at the left edge of the group and is now at its right edge.
+    assert first.float_pr.pos_h.offset - second.float_pr.pos_h.offset == pytest.approx(180, abs=0.5)
+
+
+def test_a_hidden_text_box_stays_hidden_when_saved():
+    from atboffice.modules.writer.models.document import Document, Paragraph
+    from atboffice.modules.writer.models.drawing import TextBoxItem
+
+    box = TextBoxItem(name="note", float_pr=FloatProperties())
+    doc = Document()
+    doc.main.blocks = [Paragraph(runs=[box])]
+    write_docx(doc)
+    box.hidden = True
+    assert _objects(read_docx(write_docx(doc)))[0].hidden
 
 
 def test_group_refuses_one_object_or_an_inline_one(quire):

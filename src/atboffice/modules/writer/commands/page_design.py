@@ -90,11 +90,10 @@ def _restyle(doc: Document, rows: list[dict[str, Any] | None]) -> None:
             if not 1 <= ref <= len(rows):
                 continue
             item.raw_data = dict(item.raw_data or {})
-            style = rows[ref - 1]
-            if style is None:
+            shadow = Shadow.from_dict(rows[ref - 1])
+            if shadow is None:
                 item.raw_data.pop("shadow", None)
             else:
-                shadow = Shadow.from_dict(style)
                 item.raw_data["shadow"] = {
                     "blur": shadow.blur,
                     "dist": shadow.dist,

@@ -53,6 +53,7 @@ LINE_WIDTH = "line_width"
 LINE_DASH = "line_dash"
 NAME = "name"
 EFFECTS = "effects"
+FLIP = "flip"
 TEXT_ANCHOR = "text_anchor"
 PICTURE = "picture"  # written by DocxWriter, which owns the media parts
 
@@ -532,6 +533,12 @@ def _patch_container(container: Any, item: Any) -> None:
     edits = _raw_edits(item)
     if edits:
         _patch_fill_line(container, item, edits)
+        if FLIP in edits and xfrm is not None:
+            for attr, on in (("flipH", item.flip_h), ("flipV", item.flip_v)):
+                if on:
+                    xfrm.set(attr, "1")
+                else:
+                    xfrm.attrib.pop(attr, None)
         if EFFECTS in edits:
             _patch_effects(container, item)
         if TEXT_ANCHOR in edits:

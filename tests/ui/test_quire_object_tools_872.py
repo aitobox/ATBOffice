@@ -102,7 +102,7 @@ def _ids(win, set_id: str) -> tuple[set[str], set[str]]:
 
 
 def test_format_tabs_offer_words_controls(quire):
-    shared = {"selectionPane", "draw_group", "objectSizePosition"}
+    shared = {"selectionPane", "objectGroup", "objectSizePosition"}
     ids, boxes = _ids(quire, "picture")
     assert shared | {"pictureBorder", "pictureEffects", "changePicture", "compressPictures"} <= ids
     assert boxes == {"形状高度", "形状宽度"}

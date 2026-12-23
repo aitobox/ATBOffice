@@ -62,6 +62,7 @@ def shape_view(item: Any) -> ShapeItem:
     )
     cached = getattr(item, "_shape_view", None)
     if cached is not None and cached[0] == key:
+        cached[1].hidden = item.hidden
         return cached[1]
     view = ShapeItem(
         id=item.id,
@@ -77,6 +78,7 @@ def shape_view(item: Any) -> ShapeItem:
         insets=tuple(item.internal_margins),
         v_anchor=_V_ANCHORS.get(item.vertical_align, "t"),
     )
+    view.hidden = item.hidden
     item._shape_view = (key, view)
     return view
 
