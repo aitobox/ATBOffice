@@ -122,7 +122,7 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
         if kind == "blank":
             continue
         if kind != "data":
-            view.row_roles[r] = ("subtotal", min(repeat, 2))
+            view.row_roles[r] = ("subtotal", repeat)
             continue
         deepest = repeat + len(xs) - 1
         for level in range(repeat, deepest + 1):
@@ -134,10 +134,10 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
             if show_drill:
                 view.buttons.append((r, cols[level]))
             if tabular[level]:
-                view.heading_cells[(r, cols[level])] = min(level, 2)
+                view.heading_cells[(r, cols[level])] = level
             elif level == deepest:
                 # outline / compact: the row is this item's heading (subtotal at top)
-                view.row_roles[r] = ("heading", min(level, 2))
+                view.row_roles[r] = ("heading", level)
 
     col_items = _children(_child(root, "colItems"), "i")
     if any(ci.get("t") == "grand" for ci in col_items) and col_fields != [_DATA_FIELD]:

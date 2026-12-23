@@ -64,6 +64,60 @@ def test_round3_covers_core_and_both_topics() -> None:
         assert ids & {s["id"] for s in load_scenarios("excel", tier=tier)}
 
 
+ROUND4 = json.loads((SCENARIOS_DIR / "excel_round4.json").read_text(encoding="utf-8"))
+
+
+def test_round4_covers_comments_validation_and_row_heights() -> None:
+    for tier in ("core", "focus:comments", "focus:data_validation"):
+        assert any(s in ROUND4 for s in load_scenarios("excel", tier=tier))
+    assert all(s["verify"]["row_heights"] for s in ROUND4)
+    assert all((craft.REPO_ROOT / s["fixture"]).is_file() for s in ROUND4)
+
+
+@pytest.mark.parametrize("scenario", ROUND4, ids=[s["id"] for s in ROUND4])
+def test_round4_scenario_keeps_parts_heights_and_its_topic(
+    scenario: dict[str, Any], tmp_path: Path
+) -> None:
+    src, dst = craft.REPO_ROOT / scenario["fixture"], tmp_path / "out.xlsx"
+    res = _apply_atb_ops_and_save(craft.get_app_profile("excel"), src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    semantics = inspect_ooxml_semantics("excel", dst, scenario["verify"]["xml_checks"])
+    assert semantics["ok"], semantics
+    assert paired_actions.row_height_changes(src, dst) == []
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("excel", n)}
+        assert critical <= set(after.namelist())
+
+        def text(zf: zipfile.ZipFile, part: str) -> bytes:
+            return b"".join(zf.read(n) for n in zf.namelist() if n.startswith(part))
+
+        rules = b"<dataValidation "
+        kept = text(after, "xl/worksheets/").count(rules)
+        assert kept == text(before, "xl/worksheets/").count(rules)
+        if scenario["topic"] == "data_validation":
+            assert kept > 0
+        if scenario["topic"] == "comments":
+            comments = text(after, "xl/comments")
+            assert b"Round 4 comment" in comments
+            assert (
+                comments.count(b"<comment ") == text(before, "xl/comments").count(b"<comment ") + 1
+            )
+
+
+def test_changed_row_heights_are_reported(tmp_path: Path) -> None:
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    paths = []
+    for name, row in (("a", '<row r="1"/><row r="2" ht="20"/>'), ("b", '<row r="1" ht="14.25"/>')):
+        path = tmp_path / f"{name}.xlsx"
+        with zipfile.ZipFile(path, "w") as zf:
+            xml = f'<worksheet xmlns="{ns}"><sheetData>{row}</sheetData></worksheet>'
+            zf.writestr("xl/worksheets/sheet1.xml", xml)
+        paths.append(path)
+    assert paired_actions.row_height_changes(paths[0], paths[0]) == []
+    changes = paired_actions.row_height_changes(*paths)
+    assert [c.split(":")[1] for c in changes] == ["1", "2"]
+
+
 def test_a_scenario_can_replace_one_of_an_earlier_round(tmp_path: Path) -> None:
     item: dict[str, Any] = {k: "" for k in ("topic", "title", "fixture")}
     item |= {"tier": "core", "office_ops": [], "atb_ops": [], "verify": {}}

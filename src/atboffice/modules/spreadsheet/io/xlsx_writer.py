@@ -24,12 +24,13 @@ from atboffice.modules.spreadsheet.calc.solver import (
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
+from atboffice.modules.spreadsheet.io.xlsx_shape_text import shape_text_body_xml
 from atboffice.modules.spreadsheet.io.xlsx_strict import (
     is_strict_workbook,
     restore_strict,
     transitional_view,
 )
-from atboffice.modules.spreadsheet.io.xlsx_tables import table_part_xml
+from atboffice.modules.spreadsheet.io.xlsx_tables import patch_table_part, table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
@@ -39,6 +40,7 @@ from atboffice.modules.spreadsheet.models.color_utils import (
 )
 from atboffice.modules.spreadsheet.models.excel_units import DEFAULT_MDW, px_to_width
 from atboffice.modules.spreadsheet.models.pivot_model import write_pivots_to_package
+from atboffice.modules.spreadsheet.models.row_heights import THICK, height_attrs
 from atboffice.modules.spreadsheet.models.sheet_background import MEDIA_EXT, background_of
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
@@ -1096,7 +1098,7 @@ def _serialize_sheet_data(
             rows_dict[r] = []
         rows_dict[r].append((c, cell))
 
-    auto_rows = sheet.extra.get("auto_row_heights") or ()
+    thick_rows: dict[int, str] = sheet.extra.get(THICK) or {}
     outline_rows = sheet.extra.get("outline_rows") or {}
     cell_xfs: dict[tuple[int, int], int] = sheet.extra.get("xlsx_cell_xfs") or {}
     row_xfs: dict[int, int] = sheet.extra.get("xlsx_row_xfs") or {}
@@ -1111,6 +1113,7 @@ def _serialize_sheet_data(
         | set(outline_rows.keys())
         | set(row_styles.keys())
         | set(row_xfs.keys())
+        | set(thick_rows.keys())
     )
 
     for r in sorted(all_row_indices):
@@ -1123,14 +1126,9 @@ def _serialize_sheet_data(
             max_c = c_list[-1][0] + 1
             row_attrs.append(f'spans="{min_c}:{max_c}"')
 
-        if r in sheet.geometry.custom_row_heights:
-            ht_px = sheet.geometry.row_size(r)
-            # exact inverse of the reader's round(pt / 0.75): px * 0.75 is a 0.25 pt multiple
-            ht_str = f"{ht_px * 0.75:g}"
-            if r in auto_rows:
-                row_attrs.append(f'ht="{ht_str}"')
-            else:
-                row_attrs.append(f'ht="{ht_str}" customHeight="1"')
+        size_attrs = height_attrs(sheet, r) + thick_rows.get(r, "")
+        if size_attrs:
+            row_attrs.append(size_attrs.strip())
 
         if r in sheet.geometry.hidden_rows:
             row_attrs.append('hidden="1"')
@@ -2349,27 +2347,7 @@ def _object_xml(
     # Text body
     tx_body = ""
     if getattr(obj, "text", "") or obj.kind == "textbox":
-        txt_clean = _hex6(getattr(obj, "text_color", "#000000"), "000000")
-        p_items = []
-        for line in (getattr(obj, "text", "") or "").split("\n"):
-            f_name = _xml_escape(getattr(obj, "font_family", "Calibri"))
-            p_items.append(
-                f"<a:p><a:r>"
-                f'<a:rPr lang="en-US" sz="{getattr(obj, "font_size", 11) * 100}">'
-                f'<a:solidFill><a:srgbClr val="{txt_clean}"/></a:solidFill>'
-                f'<a:latin typeface="{f_name}"/>'
-                f"</a:rPr>"
-                f"<a:t>{_xml_escape(line)}</a:t>"
-                f"</a:r></a:p>"
-            )
-        wrap_attr = "" if getattr(obj, "text_wrap", True) else ' wrap="none"'
-        tx_body = (
-            f"<xdr:txBody>"
-            f'<a:bodyPr vertOverflow="clip" horzOverflow="clip"{wrap_attr}/>'
-            f"<a:lstStyle/>"
-            f"{''.join(p_items)}"
-            f"</xdr:txBody>"
-        )
+        tx_body = shape_text_body_xml(obj)
 
     nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (
@@ -2531,6 +2509,8 @@ _VML_NOTE_SHAPETYPE = (
     " </v:shapetype>\r\n"
 )
 _VML_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
+# Shapes VML names by their form instead of a <v:shape> type, e.g. the line of a split header
+_VML_OTHER_RE = re.compile(r"<v:(?:line|rect|oval|roundrect|polyline|curve|arc|image|group)\b")
 _VML_SHAPE_ID_RE = re.compile(r"_x0000_s(\d+)")
 _VML_IDMAP_RE = re.compile(r'(<o:idmap\b[^>]*\bdata=")([^"]*)(")')
 
@@ -2583,7 +2563,8 @@ def _vml_without_notes(vml: bytes) -> tuple[str, bool]:
         kept_other = True
         return m.group(0)
 
-    return _VML_SHAPE_RE.sub(_drop_note, text), kept_other
+    text = _VML_SHAPE_RE.sub(_drop_note, text)
+    return text, kept_other or _VML_OTHER_RE.search(text) is not None
 
 
 def vml_has_non_note_shapes(vml: bytes) -> bool:
@@ -3136,6 +3117,26 @@ def _replace_worksheet_section(
             insert_in_order(root, el, _WORKSHEET_ORDER)
 
 
+def _splice_outline_pr(root: LET._Element, settings: dict[str, str], ns: str | None) -> None:
+    """Bring ``<sheetPr><outlinePr>`` in line with the sheet's outline settings."""
+    pr = find_local(root, "sheetPr")
+    old = find_local(pr, "outlinePr") if pr is not None else None
+    if (dict(old.attrib) if old is not None else {}) == settings:
+        return
+    prefix = f"{{{ns}}}" if ns else ""
+    if pr is None:
+        pr = LET.Element(f"{prefix}sheetPr")
+        root.insert(0, pr)
+    if old is not None:
+        pr.remove(old)
+    if settings:
+        el = LET.Element(f"{prefix}outlinePr")
+        for key, value in settings.items():
+            el.set(key, str(value))
+        # schema order: tabColor, outlinePr, pageSetUpPr
+        pr.insert(1 if find_local(pr, "tabColor") is not None else 0, el)
+
+
 def _splice_dirty_worksheet_extras(
     ws_bytes: bytes,
     sheet: SheetDataModel,
@@ -3159,6 +3160,7 @@ def _splice_dirty_worksheet_extras(
             tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
             tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
             pr.insert(0, tc)  # tabColor is sheetPr's first child
+    _splice_outline_pr(root, extra.get("outline_pr") or {}, ns)
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
@@ -3171,24 +3173,47 @@ def _splice_dirty_worksheet_extras(
     return serialize_lxml(root)
 
 
+_SHEET_DATA_OPEN = re.compile(rb"<((?:[\w.\-]+:)?)sheetData\b[^>]*?(/?)>")
+
+
+def _without_rows(worksheet: bytes) -> bytes:
+    """``worksheet`` with an empty ``<sheetData/>``, as given when it cannot be found as text."""
+    m = _SHEET_DATA_OPEN.search(worksheet)
+    if m is None:
+        return worksheet
+    end = m.end()
+    if not m.group(2):
+        close = b"</" + m.group(1) + b"sheetData>"
+        end = worksheet.rfind(close) + len(close)
+        if end < m.end():
+            return worksheet
+    return worksheet[: m.start()] + b"<" + m.group(1) + b"sheetData/>" + worksheet[end:]
+
+
 def _splice_sheet_data(original: bytes, sheet_data_xml: str, dim_ref: str) -> bytes:
     """Replace ``<sheetData>`` (and the dimension) of an original worksheet, keeping the rest.
 
     Works on the parsed tree, so prefixed markup (``<x:sheetData>``) and Strict
     namespaces are handled and nothing outside ``sheetData`` is re-serialized by hand.
+    Only the rows stay text, old and new: lxml takes minutes to take the hundreds of
+    thousands of cells of a large sheet out of a tree or to put them into one (#882).
     """
-    root = parse_lxml(original)
+    root = parse_lxml(_without_rows(original))
     ns = namespace_of(root)
-    new_sd = parse_fragment(sheet_data_xml, ns)[0]
     old = find_local(root, "sheetData")
     if old is None:
-        insert_in_order(root, new_sd, _WORKSHEET_ORDER)
-    else:
-        root.replace(old, new_sd)
+        old = LET.Element(f"{{{ns}}}sheetData" if ns else "sheetData")
+        insert_in_order(root, old, _WORKSHEET_ORDER)
+    mark = LET.Comment(f"sheetData {uuid.uuid4().hex}")
+    root.replace(old, mark)
     dim = find_local(root, "dimension")
     if dim is not None:
         dim.set("ref", dim_ref)
-    return serialize_lxml(root)
+    if ns and root.nsmap.get(None) != ns:  # the sheet's own elements carry a prefix
+        sheet_data_xml = sheet_data_xml.replace("<sheetData", f'<sheetData xmlns="{ns}"', 1)
+    return serialize_lxml(root).replace(
+        LET.tostring(mark, with_tail=False), sheet_data_xml.encode("utf-8"), 1
+    )
 
 
 def _splice_conditional_formatting(
@@ -3918,11 +3943,12 @@ def write_xlsx(
         for sheet in workbook.sheets:
             for table in getattr(sheet, "tables", None) or []:
                 part = getattr(table, "part", None)
-                if not (getattr(table, "style_dirty", False) and part):
+                if not part or not source_pkg.has_part(part):
                     continue
-                if not source_pkg.has_part(part):
-                    continue
-                patched = _patch_table_style_info(source_pkg.read_part(part), table.style_info)
+                data = source_pkg.read_part(part)
+                patched = patch_table_part(data, table, sheet)
+                if getattr(table, "style_dirty", False):
+                    patched = _patch_table_style_info(patched or data, table.style_info) or patched
                 if patched is not None:
                     pkg_writer.replace_part(part, patched)
 

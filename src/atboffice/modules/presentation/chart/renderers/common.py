@@ -25,8 +25,9 @@ from atboffice.utils.font_registry import with_glyph_fallbacks
 
 
 def chart_font() -> QFont:
-    """The chart text face: sans-serif, with per-script fallbacks for CJK and other titles."""
-    font = QFont("sans-serif")
+    """The chart text face: Calibri, Office's body font (Carlito where it is missing), with
+    per-script fallbacks for CJK and other titles."""
+    font = QFont("Calibri")
     font.setStyleHint(QFont.StyleHint.SansSerif)
     return with_glyph_fallbacks(font)
 
@@ -176,8 +177,27 @@ def draw_marker(
         painter.drawRect(QRectF(x - r, y - r, size, size))
 
 
+#: Prefix of a legend item's symbol for a line series: a piece of line under its marker.
+LINE_KEY = "line:"
+_LINE_KEY_WIDTH = 26.0
+
+
+def _swatch_width(items: Sequence[tuple[str, QColor] | tuple[str, QColor, str]]) -> float:
+    """Width of the legend's key column: wider when a key shows a piece of line."""
+    lines = any(len(item) > 2 and str(item[2]).startswith(LINE_KEY) for item in items)
+    return _LINE_KEY_WIDTH if lines else 10.0
+
+
 def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[str]) -> None:
-    """A legend key: the series' marker symbol when it has one, else a filled square."""
+    """A legend key: a piece of the series' line, its marker symbol, else a filled square."""
+    if sym and sym[0].startswith(LINE_KEY):
+        y = rect.center().y()
+        painter.setPen(QPen(col, 2.5))
+        painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+        marker = sym[0].removeprefix(LINE_KEY)
+        draw_marker(painter, marker, rect.center().x(), y, 7.0, col, stroke_col=None)
+        return
+    rect = QRectF(rect.center().x() - 5.0, rect.top(), 10.0, rect.height())
     if sym and sym[0] not in ("", "none"):
         c = rect.center()
         draw_marker(painter, sym[0], c.x(), c.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))
@@ -249,7 +269,9 @@ def draw_legend(
     fm = QFontMetricsF(font)
 
     pad = 8.0
+    text_h = max(14.0, fm.height())
     sw_size = 10.0
+    sw_w = _swatch_width(items)
     gap = 4.0
     item_spacing = 12.0
 
@@ -258,7 +280,7 @@ def draw_legend(
     if legend_pos in ("r", "l"):
         max_item_w = 0.0
         for name, *_ in items:
-            max_item_w = max(max_item_w, sw_size + gap + fm.horizontalAdvance(name))
+            max_item_w = max(max_item_w, sw_w + gap + fm.horizontalAdvance(name))
         leg_w = min(max_item_w + pad * 2, chart_rect.width() * 0.35)
 
         if legend_pos == "r":
@@ -279,7 +301,8 @@ def draw_legend(
             rem_rect.setLeft(chart_rect.left() + leg_w + pad)
 
         # Draw vertical items centered vertically
-        total_h = len(items) * (sw_size + gap) + (len(items) - 1) * gap
+        row_h = max(sw_size + gap * 2, fm.height() + 3.0)
+        total_h = len(items) * row_h - gap
         cur_y = (
             leg_rect.top() + pad
             if top_aligned
@@ -288,18 +311,18 @@ def draw_legend(
         x0 = leg_rect.left() + pad
 
         for name, col, *sym in items:
-            _draw_swatch(painter, QRectF(x0, cur_y, sw_size, sw_size), col, sym)
+            _draw_swatch(painter, QRectF(x0, cur_y, sw_w, sw_size), col, sym)
 
             painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(
-                x0 + sw_size + gap,
-                cur_y - 1,
-                leg_rect.width() - pad * 2 - sw_size - gap,
-                sw_size + 4,
+                x0 + sw_w + gap,
+                cur_y + (sw_size - text_h) / 2.0,
+                leg_rect.width() - pad * 2 - sw_w - gap,
+                text_h,
             )
             align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
             painter.drawText(text_rect, align, name)
-            cur_y += sw_size + gap * 2
+            cur_y += row_h
 
     elif legend_pos in ("b", "t"):
         line_h = sw_size + gap
@@ -318,20 +341,20 @@ def draw_legend(
             rem_rect.setTop(chart_rect.top() + leg_h + pad)
 
         # Measure horizontal layout
-        item_widths = [sw_size + gap + fm.horizontalAdvance(name) for name, *_ in items]
+        item_widths = [sw_w + gap + fm.horizontalAdvance(name) for name, *_ in items]
         total_w = sum(item_widths) + max(0, len(items) - 1) * item_spacing
         cur_x = max(leg_rect.left() + pad, leg_rect.center().x() - total_w / 2.0)
         cur_y = leg_rect.center().y() - sw_size / 2.0
 
         for (name, col, *sym), iw in zip(items, item_widths, strict=False):
-            _draw_swatch(painter, QRectF(cur_x, cur_y, sw_size, sw_size), col, sym)
+            _draw_swatch(painter, QRectF(cur_x, cur_y, sw_w, sw_size), col, sym)
 
             painter.setPen(QPen(text_color or QColor("#333333")))
             text_rect = QRectF(
-                cur_x + sw_size + gap,
-                cur_y - 2,
-                iw - sw_size - gap,
-                sw_size + 4,
+                cur_x + sw_w + gap,
+                cur_y + (sw_size - text_h) / 2.0,
+                iw - sw_w - gap,
+                text_h,
             )
             align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
             painter.drawText(text_rect, align, name)

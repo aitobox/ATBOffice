@@ -957,8 +957,11 @@ class GridMouseMixin:
                 new_h = self._resize_preview_size
                 before_sizes = dict(self._resize_orig_sizes)
                 after_sizes = {r: new_h for r in self._resize_targets}
+                auto_rows = self.model.extra.get("auto_height_rows")
                 for r in self._resize_targets:
                     self.geometry_mapper.set_row_height(r, new_h)
+                    if isinstance(auto_rows, set):
+                        auto_rows.discard(r)
                 self._record_entry(
                     {
                         "action": "row_resize",

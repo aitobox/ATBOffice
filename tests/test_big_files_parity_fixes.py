@@ -696,8 +696,9 @@ def test_xlsx_auto_row_height_large_font_multiline_and_roundtrip() -> None:
         out_sheet = ET.fromstring(zf.read("xl/worksheets/sheet1.xml"))
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     rows = {int(el.attrib["r"]): el.attrib for el in out_sheet.findall(".//s:row", ns)}
-    assert "ht" in rows[1] and "customHeight" not in rows[1]
-    assert "ht" in rows[2] and "customHeight" not in rows[2]
+    # the file gives these rows no height, so neither does the save (#875)
+    assert "ht" not in rows[1] and "customHeight" not in rows[1]
+    assert "ht" not in rows[2] and "customHeight" not in rows[2]
     assert "ht" in rows[3] and rows[3].get("customHeight") == "1"
 
 
@@ -716,6 +717,8 @@ def test_excel_cjk_mdw_measurements() -> None:
     assert excel_mdw("宋体", 11) == 8
     assert excel_mdw("SimSun", 11) == 8
     assert excel_mdw("微软雅黑", 11) == 8
+    # 宋体 digits are half an em: Excel 2010 draws a width of 9 at 12pt as 72px (#877)
+    assert [excel_mdw("宋体", pt) for pt in (9, 10, 12, 14)] == [6, 7, 8, 10]
 
 
 def test_flowchart_alternate_process_maps_to_round_rect() -> None:

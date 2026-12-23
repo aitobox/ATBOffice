@@ -180,6 +180,11 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_object_tools import install_ledger_object_tools
 
         install_ledger_object_tools(self)
+        from atboffice.ui.shell.ledger_design_tools import install_ledger_design_tools
+
+        install_ledger_design_tools(self)
+        self.action_registry.set_session_provider(self._command_session_id)
+        self.action_registry.action_triggered.connect(self._after_command_action)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
         for aid, shortcut in (
@@ -1488,6 +1493,17 @@ class LedgerWindow(
         view = getattr(self, "spreadsheet_view", None)
         grid = getattr(view, "grid", None)
         return getattr(grid, "history", None)
+
+    def _command_session_id(self) -> str | None:
+        """The session that actions bound to a command run on."""
+        session = self.ensure_session()
+        return session.session_id if session is not None else None
+
+    def _after_command_action(self, action_id: str) -> None:
+        """Follow a command-bound action: show what it changed, as run_ledger_command does."""
+        spec = self.action_registry.get_spec(action_id)
+        if spec is not None and spec.command is not None:
+            self._refresh_after_cell_edit()
 
     def ensure_session(self) -> Any | None:
         """The document session, with the grid's selection and undo recorder bound to it.

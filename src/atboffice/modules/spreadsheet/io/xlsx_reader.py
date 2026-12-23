@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import copy
+import gc
 import io
 import logging
 import math
 import re
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -73,6 +75,7 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     FloatingObject,
 )
 from atboffice.modules.spreadsheet.models.pivot_model import read_pivots_from_zip
+from atboffice.modules.spreadsheet.models.row_heights import THICK, record_auto, record_stored
 from atboffice.modules.spreadsheet.models.sheet_background import image_mime
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
@@ -1293,10 +1296,9 @@ def _auto_fit_loaded_rows(
             row_max_px[r] = need_px
 
     if row_max_px:
-        auto_rows = sheet.extra.setdefault("auto_row_heights", set())
         for r, px in row_max_px.items():
             sheet.geometry.set_row_height(r, px)
-            auto_rows.add(r)
+            record_auto(sheet, r, px)
 
 
 _RE_EMPTY_CELL_SAMPLE = re.compile(rb'<c\s+r="[A-Z]+\d+"\s+s="(\d+)"\s*/>')
@@ -1657,18 +1659,31 @@ def _parse_worksheet(
                 except ValueError:
                     logger.debug("Ignoring malformed row number", exc_info=True)
 
+            fixed_height = (row_el.get("customHeight") or _attr(row_el, "customHeight")) in (
+                "1",
+                "true",
+            )
             ht_str = row_el.get("ht") or _attr(row_el, "ht")
             if ht_str:
                 try:
                     # points to pixels like ledger/js M.ptToPx: round(pt * 96 / 72)
                     ht_px = int(round(float(ht_str) / 0.75))
                     sheet.geometry.set_row_height(curr_r, ht_px)
+                    record_stored(sheet, curr_r, max(0, ht_px), ht_str.strip(), fixed=fixed_height)
                     explicit_custom_rows.add(curr_r)
                 except (ValueError, OverflowError):
                     logger.debug("Ignoring malformed row height", exc_info=True)
 
-            if (row_el.get("customHeight") or _attr(row_el, "customHeight")) in ("1", "true"):
+            if fixed_height:
                 explicit_custom_rows.add(curr_r)
+
+            thick = "".join(
+                f' {name}="1"'
+                for name in ("thickTop", "thickBot")
+                if row_el.get(name) in ("1", "true")
+            )
+            if thick:
+                sheet.extra.setdefault(THICK, {})[curr_r] = thick
 
             if (row_el.get("hidden") or _attr(row_el, "hidden")) in ("1", "true"):
                 sheet.geometry.hidden_rows.add(curr_r)
@@ -2715,6 +2730,23 @@ def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:
     return out
 
 
+@contextmanager
+def _paused_gc() -> Iterator[None]:
+    """Hold the cycle collector while a file is loaded.
+
+    Each new batch of cells starts it, and it then walks every cell made so far: half the
+    time of opening a sheet with 660,000 cells (#882). Nothing it could free is made here.
+    """
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
+
+
+@_paused_gc()
 def read_xlsx(
     source: str | Path | bytes | BinaryIO,
     workbook: WorkbookModel | None = None,

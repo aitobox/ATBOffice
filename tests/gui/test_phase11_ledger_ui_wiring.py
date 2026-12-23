@@ -351,7 +351,7 @@ def _unbound_visible_actions(win: LedgerWindow) -> list[str]:
     out = []
     for aid, spec in reg._specs.items():
         act = reg._actions.get(aid)
-        if spec.handler is None and not reg.is_whitelisted_action(aid):
+        if (spec.handler is None and spec.command is None) and not reg.is_whitelisted_action(aid):
             if act is not None and act.isVisible() and act.isEnabled():
                 out.append(aid)
     return sorted(out)

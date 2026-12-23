@@ -423,7 +423,9 @@ class SheetGeometry:
                     return r
                 pos = next_pos
                 r += 1
-            return self.max_rows - 1
+            while r > 0 and self.row_size(r) <= 0:
+                r -= 1  # past the end: the last visible row, not the hidden ones after it
+            return r
         else:
             r = approx
             while r > 0 and pos > y:
@@ -465,7 +467,9 @@ class SheetGeometry:
                     return c
                 pos = next_pos
                 c += 1
-            return self.max_cols - 1
+            while c > 0 and self.col_size(c) <= 0:
+                c -= 1  # past the end: the last visible column, not the hidden ones after it
+            return c
         else:
             c = approx
             while c > 0 and pos > x:

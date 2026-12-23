@@ -296,6 +296,9 @@ class GridPaintMixin:
             painter, start_row, end_row, start_col, end_col, scroll_x, scroll_y, vw, vh
         )
 
+        # 6b. Workspace past the last visible column or row (everything after it hidden)
+        self._paint_past_sheet_end(painter, panes[0][4], panes[0][5], vw, vh)
+
         # 7. Draw Resize Guide Line (on top of headers and grid)
         if self._drag_mode == HitZone.COL_RESIZE and self._resize_preview_pos is not None:
             painter.save()
@@ -512,6 +515,7 @@ class GridPaintMixin:
             for r in range(pr_start, pr_end + 2):
                 y = self.col_header_height + self.geometry_mapper.row_pos(r) - psy
                 painter.drawLine(self.row_header_width, y, vw, y)
+            self._erase_pivot_gridlines(painter, psx, psy, pane_clip)
             painter.restore()
 
         # 3.5 Draw Dynamic PivotTable Bands, Headers, Subtotals & Grand Totals
@@ -1180,6 +1184,7 @@ class GridPaintMixin:
             items.append((mr1, mc1, anchor_cell, m, QRect(mx, my, mw, mh), cf_res))
 
         has_tables = bool(getattr(self.model, "tables", None))
+        has_pivots = bool(getattr(self.model, "pivot_views", None))
         # (r1, c1, r2, c2) of every conditional format: blank cells there are painted too.
         cf_rects = [rg for cf in self.model.conditional_formats for rg in cf.ranges]
         for r in range(pr_start, pr_end + 1):
@@ -1191,9 +1196,11 @@ class GridPaintMixin:
                 if (r, c) in merge_by_cell:
                     continue
                 cell = self.model.get_cell(r, c)
+                if cell is None and has_pivots and pivot_style_at(self.model, r, c) is not None:
+                    pass  # empty cells of a PivotTable carry its bands too (#880)
                 # Empty cells inside a table still paint the table style, and
                 # empty cells under a filled row/column style paint that fill.
-                if (
+                elif (
                     cell is None
                     and not (has_tables and self.model.table_at(r, c))
                     and self._default_fill_at(r, c) is None
@@ -1210,6 +1217,25 @@ class GridPaintMixin:
                 items.append((r, c, cell, None, QRect(col_x, row_y, col_w, row_h), cf_res))
 
         return items, merge_by_cell
+
+    def _erase_pivot_gridlines(
+        self, painter: QPainter, psx: int, psy: int, pane_clip: QRect
+    ) -> None:
+        """Take the gridlines off styled PivotTables: Excel shows only the style's own lines."""
+        views = getattr(self.model, "pivot_views", None)
+        if not views or self._sheet_background_pixmap() is not None:
+            return
+        geo = self.geometry_mapper
+        for view in views:
+            if view.style is None:
+                continue
+            left = self.row_header_width + geo.col_pos(view.c1) - psx
+            right = self.row_header_width + geo.col_pos(view.c2 + 1) - psx
+            top = self.col_header_height + geo.row_pos(view.r1) - psy
+            bottom = self.col_header_height + geo.row_pos(view.r2 + 1) - psy
+            inside = QRect(left + 1, top + 1, right - left - 1, bottom - top - 1) & pane_clip
+            if not inside.isEmpty():
+                painter.fillRect(inside, Qt.GlobalColor.white)
 
     def _default_fill_at(self, r: int, c: int) -> str | None:
         """Row/column default-style fill an empty cell inherits (hides gridlines)."""

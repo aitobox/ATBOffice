@@ -58,6 +58,7 @@ class AdjustPictureParams:
         contrast: -100 (flat grey) to 100; 0 is the picture's own.
         recolor: ``grayscale``, ``sepia``, ``washout``, ``black_white``, or empty for none.
         effect: ``blur``, ``soften``, ``mosaic``, ``pencil``, ``photocopy``, or empty.
+        remove_background: Make the area round the subject transparent.
         sheet: Sheet name; the active sheet when omitted.
     """
 
@@ -66,6 +67,49 @@ class AdjustPictureParams:
     contrast: int | None = None
     recolor: str | None = None
     effect: str | None = None
+    remove_background: bool | None = None
+    sheet: str | None = None
+
+
+@dataclass
+class CropPictureParams:
+    """Crop: hide parts at the edges of a picture, the rest keeping its size and place.
+
+    Attributes:
+        object_id: The picture's id on its sheet.
+        left: Percent of the whole picture's width to cut from the left.
+        top: Percent of the whole picture's height to cut from the top.
+        right: Percent to cut from the right.
+        bottom: Percent to cut from the bottom.
+        sheet: Sheet name; the active sheet when omitted.
+    """
+
+    object_id: int
+    left: float = 0.0
+    top: float = 0.0
+    right: float = 0.0
+    bottom: float = 0.0
+    sheet: str | None = None
+
+
+#: Where Picture Layout puts the caption.
+CAPTION_LAYOUTS = ("below", "overlay", "right")
+
+
+@dataclass
+class CaptionPictureParams:
+    """Picture Layout: group a picture with a caption.
+
+    Attributes:
+        object_id: The picture's id on its sheet.
+        layout: ``below`` the picture, ``overlay`` on its lower edge, or ``right`` of it.
+        text: The caption; the picture's name when empty.
+        sheet: Sheet name; the active sheet when omitted.
+    """
+
+    object_id: int
+    layout: str = "below"
+    text: str = ""
     sheet: str | None = None
 
 
@@ -181,10 +225,7 @@ def _fitted_frame(sheet: Any, obj: Any, data: bytes) -> dict[str, Any]:
     set_object_sheet_rect(
         fitted, sheet.geometry, x, y, round(image.width() * scale), round(image.height() * scale)
     )
-    return {
-        name: getattr(fitted, name)
-        for name in ("from_point", "to_point", "abs_rect", "anchor_resolved")
-    }
+    return _anchors(fitted)
 
 
 def change_picture(session: DocumentSession, params: ChangePictureParams) -> dict[str, Any]:
@@ -229,7 +270,6 @@ def _unreadable(object_id: int) -> CommandError:
 def adjust_picture(session: DocumentSession, params: AdjustPictureParams) -> dict[str, Any]:
     """Body of ``ledger.picture.adjust``."""
     from atboffice.modules.presentation.tools.picture_effects import ARTISTIC_EFFECTS
-    from atboffice.modules.spreadsheet.tools.picture_adjust import adjusted
 
     sheet, obj = _picture(session, params.object_id, params.sheet)
     settings = dict(obj.image_adjust)
@@ -247,19 +287,134 @@ def adjust_picture(session: DocumentSession, params: AdjustPictureParams) -> dic
         value = getattr(params, name)
         if value is not None:
             settings[name] = max(-100, min(100, int(value)))
+    if params.remove_background is not None:
+        settings["remove_background"] = params.remove_background
     settings = {name: value for name, value in settings.items() if value}
-    original = obj.image_original or obj.image_data
-    values: dict[str, Any]
-    if settings:
-        try:
-            data = adjusted(original, settings)
-        except ValueError:
-            raise _unreadable(obj.id) from None
-        values = {"image_data": data, "image_mime": "image/png", "image_original": original}
-    else:
-        values = _original_picture(obj)
+    values = _with_adjustments(obj, settings)
     _record(session, sheet, obj.id, "调整图片", {**values, "image_adjust": settings})
     return {"sheet": sheet.name, "object_id": obj.id, "adjust": settings}
+
+
+def _with_adjustments(obj: Any, settings: dict[str, Any]) -> dict[str, Any]:
+    """The picture fields of ``obj`` with ``settings`` applied to its own picture."""
+    from atboffice.modules.spreadsheet.tools.picture_adjust import adjusted
+
+    if not settings:
+        return _original_picture(obj)
+    original = obj.image_original or obj.image_data
+    try:
+        data = adjusted(original, settings)
+    except ValueError as exc:
+        if settings.get("remove_background") and "background" in str(exc):
+            raise CommandError(
+                ERROR_INVALID_PARAMS,
+                safe_tr("在此图片中找不到可删除的背景。"),
+                detail={"object_id": obj.id},
+            ) from None
+        raise _unreadable(obj.id) from None
+    return {"image_data": data, "image_mime": "image/png", "image_original": original}
+
+
+def _cropped_frame(sheet: Any, obj: Any, crop: tuple[float, ...]) -> dict[str, Any]:
+    """The anchors of ``obj`` when ``crop`` replaces its crop and the rest keeps its scale."""
+    old = tuple(obj.image_adjust.get("crop") or (0.0, 0.0, 0.0, 0.0))
+    if old == crop:
+        return {}
+    x, y, w, h = object_sheet_rect(obj, sheet.geometry)
+    full_w, full_h = w / (1 - old[0] - old[2]), h / (1 - old[1] - old[3])
+    framed = obj.clone()
+    set_object_sheet_rect(
+        framed,
+        sheet.geometry,
+        max(0, round(x + (crop[0] - old[0]) * full_w)),
+        max(0, round(y + (crop[1] - old[1]) * full_h)),
+        max(1, round((1 - crop[0] - crop[2]) * full_w)),
+        max(1, round((1 - crop[1] - crop[3]) * full_h)),
+    )
+    return _anchors(framed)
+
+
+def _anchors(obj: Any) -> dict[str, Any]:
+    names = ("from_point", "to_point", "abs_rect", "anchor_resolved")
+    return {name: getattr(obj, name) for name in names}
+
+
+def crop_picture(session: DocumentSession, params: CropPictureParams) -> dict[str, Any]:
+    """Body of ``ledger.picture.crop``."""
+    sheet, obj = _picture(session, params.object_id, params.sheet)
+    sides = {name: float(getattr(params, name)) for name in ("left", "top", "right", "bottom")}
+    crop = tuple(value / 100.0 for value in sides.values())
+    if min(crop) < 0 or crop[0] + crop[2] > 0.99 or crop[1] + crop[3] > 0.99:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            safe_tr("裁剪量必须为 0 到 99%，并且两侧之和小于 100%。"),
+            detail=sides,
+        )
+    settings = {name: value for name, value in obj.image_adjust.items() if name != "crop"}
+    if any(crop):
+        settings["crop"] = list(crop)
+    values = {
+        **_with_adjustments(obj, settings),
+        **_cropped_frame(sheet, obj, crop),
+        "image_adjust": settings,
+    }
+    _record(session, sheet, obj.id, "裁剪图片", values)
+    return {"sheet": sheet.name, "object_id": obj.id, "crop": sides}
+
+
+def caption_picture(session: DocumentSession, params: CaptionPictureParams) -> dict[str, Any]:
+    """Body of ``ledger.picture.caption``."""
+    from atboffice.modules.spreadsheet.models.floating_object import AnchorType, FloatingObject
+
+    sheet, obj = _picture(session, params.object_id, params.sheet)
+    if params.layout not in CAPTION_LAYOUTS:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            f"layout must be one of {', '.join(CAPTION_LAYOUTS)}, not {params.layout!r}",
+            detail={"layout": params.layout},
+        )
+    x, y, w, h = object_sheet_rect(obj, sheet.geometry)
+    band = max(24, min(48, round(h * 0.2)))
+    cx, cy, cw, ch = x, y + h, w, band
+    if params.layout == "overlay":
+        cy = y + max(0, h - band)
+    elif params.layout == "right":
+        cx, cy, cw, ch = x + w, y, max(90, round(w * 0.6)), h
+    gw, gh = max(x + w, cx + cw) - x, max(y + h, cy + ch) - y
+    dark = params.layout == "overlay"
+    first = max(o.id for o in sheet.drawings) + 1
+    caption = FloatingObject(
+        id=first,
+        name=safe_tr("标题"),
+        kind="textbox",
+        text=params.text or obj.name,
+        text_color="#FFFFFF" if dark else "#000000",
+        text_align="center",
+        text_valign="center",
+        fill_type="solid" if dark else "none",
+        fill_color="#000000",
+        fill_alpha=0.55 if dark else 1.0,
+        line_visible=False,
+        z_index=obj.z_index + 1,
+        group_frac=((cx - x) / gw, (cy - y) / gh, cw / gw, ch / gh),
+    )
+    with ledger(session).structure_edit("picture_layout", label=safe_tr("图片版式")):
+        index = next(i for i, o in enumerate(sheet.drawings) if o.id == obj.id)
+        picture = obj.clone()
+        picture.group_frac = (0.0, 0.0, w / gw, h / gh)
+        sheet.drawings[index] = FloatingObject(
+            id=first + 1,
+            name=safe_tr("组合 {0}").format(first + 1),
+            kind="group",
+            fill_type="none",
+            line_visible=False,
+            anchor_type=AnchorType.ABSOLUTE,
+            abs_rect=(x, y, gw, gh),
+            z_index=obj.z_index,
+            children=[picture, caption],
+        )
+        sheet.dirty = True
+    return {"sheet": sheet.name, "group": first + 1}
 
 
 def _original_picture(obj: Any) -> dict[str, Any]:
@@ -277,6 +432,7 @@ def reset_picture(session: DocumentSession, params: PictureParams) -> dict[str, 
     sheet, obj = _picture(session, params.object_id, params.sheet)
     values = {
         **_original_picture(obj),
+        **_cropped_frame(sheet, obj, (0.0, 0.0, 0.0, 0.0)),
         "image_adjust": {},
         "line_visible": False,
         "shadow": None,
@@ -354,6 +510,22 @@ def commands() -> list[CommandSpec]:
             params_model=AdjustPictureParams,
             kind=SPREADSHEET,
             summary="调整图片的亮度、对比度、颜色和艺术效果",
+        ),
+        CommandSpec(
+            name="ledger.picture.crop",
+            label="裁剪图片",
+            run=crop_picture,
+            params_model=CropPictureParams,
+            kind=SPREADSHEET,
+            summary="按百分比裁去图片的边缘，其余部分大小和位置不变",
+        ),
+        CommandSpec(
+            name="ledger.picture.caption",
+            label="图片版式",
+            run=caption_picture,
+            params_model=CaptionPictureParams,
+            kind=SPREADSHEET,
+            summary="为图片添加标题并与图片组合",
         ),
         CommandSpec(
             name="ledger.picture.compress",

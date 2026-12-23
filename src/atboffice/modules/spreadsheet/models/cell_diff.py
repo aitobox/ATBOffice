@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from atboffice.modules.spreadsheet.models.row_heights import restore_row_records, row_records
 from atboffice.modules.spreadsheet.models.selection_model import SelectionRange
 from atboffice.modules.spreadsheet.models.sheet_model import CellComment, CellData
 
@@ -29,6 +30,7 @@ SHEET_PARTS: tuple[str, ...] = (
     "data_validations",
     "conditional_formats",
     "row_heights",
+    "row_records",
     "geometry",
     "styles",
 )
@@ -115,6 +117,7 @@ def sheet_parts(model: Any) -> dict[str, Any]:
         "data_validations": copy.deepcopy(model.data_validations),
         "conditional_formats": copy.deepcopy(model.conditional_formats),
         "row_heights": dict(model.geometry.custom_row_heights),
+        "row_records": row_records(model),
         "geometry": geometry_state(model.geometry),
         "styles": copy_styles(model),
     }
@@ -164,6 +167,9 @@ def apply_side(model: Any, entry: dict[str, Any], *, undo: bool) -> set[str]:
     if f"{side}_row_heights" in entry:
         model.geometry.custom_row_heights = dict(entry[f"{side}_row_heights"])
         restored.add("row_heights")
+    if f"{side}_row_records" in entry:
+        restore_row_records(model, entry[f"{side}_row_records"])
+        restored.add("row_records")
     if hasattr(model, "comments") and f"{side}_comments" in entry:
         model.comments = {
             k: CellComment(**v.__dict__) for k, v in entry[f"{side}_comments"].items()

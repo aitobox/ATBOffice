@@ -1,0 +1,182 @@
+[
+  {
+    "id": "xl-core-r4-01-row-heights",
+    "tier": "core",
+    "topic": "row_heights",
+    "title": "Rows without a stored height stay without one beside a 3-D bar chart",
+    "fixture": "tests/docs/excel/xlsx/openxml-sdk__NoExtDataB1.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Row height check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Row height check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/charts/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-core-r4-02-cached-row-heights",
+    "tier": "core",
+    "topic": "row_heights",
+    "title": "Cached row heights do not become fixed ones",
+    "fixture": "tests/docs/excel/xlsx/poi__49156.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Cached height check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Cached height check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/styles.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r4-01-comments",
+    "tier": "focus:comments",
+    "topic": "comments",
+    "title": "A second comment beside the comments of the file",
+    "fixture": "tests/docs/excel/xlsx/poi__SimpleWithComments.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Comment check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_comment",
+        "cell": "Z3",
+        "text": "Round 4 comment"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Comment check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.comment.set",
+        "params": {
+          "cell": "Z3",
+          "text": "Round 4 comment"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/comments"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r4-02-data-validation",
+    "tier": "focus:data_validation",
+    "topic": "data_validation",
+    "title": "Values beside cells with data validation",
+    "fixture": "tests/docs/excel/xlsx/libreoffice__totalsRowFunction.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Validation check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Validation check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/tables/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  }
+]

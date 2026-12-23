@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import zipfile
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.drawing.dml import (
@@ -29,6 +29,7 @@ from atboffice.drawing.shape_style import (
     resolve_shape_line,
 )
 from atboffice.modules.spreadsheet.models.floating_object import FloatingObject
+from atboffice.modules.spreadsheet.models.shape_text import make_text_runs
 from atboffice.vfs import etree as ET
 
 EMU_PER_PX = 9525
@@ -389,6 +390,7 @@ class _ParsedTextStyle:
     insets: tuple[int, int, int, int] | None = None
     wrap: bool = True
     effects: dict[str, Any] | None = None
+    lines: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _text_effects(r_pr: ET.Element | None, ctx: DrawingContext) -> dict[str, Any] | None:
@@ -419,6 +421,27 @@ def _text_effects(r_pr: ET.Element | None, ctx: DrawingContext) -> dict[str, Any
     return out or None
 
 
+def _run_style(
+    r_pr: ET.Element | None, base: dict[str, Any], ctx: DrawingContext
+) -> dict[str, Any]:
+    """The format of a run: ``base`` with what its ``rPr`` states."""
+    out = dict(base)
+    if r_pr is None:
+        return out
+    size = _int_attr(r_pr, "sz")
+    if size:
+        out["size"] = max(1.0, size / 100.0)
+    out["family"] = _pick_typeface(r_pr) or out["family"]
+    if "b" in r_pr.attrib:
+        out["bold"] = _bool_attr(r_pr, "b")
+    if "i" in r_pr.attrib:
+        out["italic"] = _bool_attr(r_pr, "i")
+    color = first_color(child(r_pr, "solidFill"), ctx.theme)
+    if color is not None:
+        out["color"] = color[0]
+    return out
+
+
 def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _ParsedTextStyle:
     lines: list[str] = []
     font_sz, font_fam, txt_col = 11, "Calibri", default_color
@@ -432,6 +455,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
     insets: tuple[int, int, int, int] | None = None
     wrap = True
     effects: dict[str, Any] | None = None
+    styled: list[dict[str, Any]] = []
 
     tx_body = child(sp_el, "txBody")
     if tx_body is not None:
@@ -484,8 +508,29 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
             if res is not None:
                 txt_col = res[0]
             effects = _text_effects(def_r_pr, ctx) or effects
+        # What a run of this paragraph has unless it says otherwise; unlike the fields
+        # above, which end up describing the text as a whole, nothing carries over from
+        # the run before.
+        run_base: dict[str, Any] = {
+            "size": 11.0,
+            "family": "Calibri",
+            "bold": False,
+            "italic": False,
+            "color": default_color,
+        }
+        if def_r_pr is not None:
+            run_base = _run_style(def_r_pr, run_base, ctx)
+        own_align = _ALGN_MAP.get(p_pr.get("algn", "")) if p_pr is not None else None
+        line: dict[str, Any] = {"align": own_align or "left", "runs": []}
+        styled.append(line)
         parts: list[str] = []
         for r_el in p_el:
+            if local_name(r_el.tag) == "br":
+                lines.append("".join(parts))
+                parts = []
+                line = {"align": line["align"], "runs": []}
+                styled.append(line)
+                continue
             if local_name(r_el.tag) not in ("r", "fld"):
                 continue
             r_pr = child(r_el, "rPr")
@@ -507,6 +552,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
             t_el = child(r_el, "t")
             if t_el is not None and t_el.text:
                 parts.append(t_el.text)
+                line["runs"].append({"text": t_el.text, **_run_style(r_pr, run_base, ctx)})
         lines.append("".join(parts))
 
     return _ParsedTextStyle(
@@ -523,6 +569,7 @@ def _parse_text(sp_el: ET.Element, ctx: DrawingContext, default_color: str) -> _
         insets=insets,
         wrap=wrap,
         effects=effects,
+        lines=styled,
     )
 
 
@@ -596,6 +643,7 @@ def _parse_sp(
     obj.text_insets = ts.insets
     obj.text_wrap = ts.wrap
     obj.text_effects = ts.effects
+    obj.text_runs = make_text_runs(obj, ts.lines)
 
     is_tb = _bool_attr(c_nv_sp, "txBox")
     white = obj.fill_type == "solid" and obj.fill_color.upper() in ("#FFFFFF", "#FFF")
@@ -659,6 +707,7 @@ _SIGNATURE_ATTRS = (
     "text_vert",
     "text_insets",
     "text_wrap",
+    "text_runs",
     "xfrm_size",
     "z_index",
 )

@@ -28,6 +28,7 @@ def ledger_commands() -> list[CommandSpec]:
         read,
         sheet_tools,
         structure,
+        table_design,
         views,
     )
 
@@ -44,6 +45,7 @@ def ledger_commands() -> list[CommandSpec]:
         read,
         views,
         sheet_tools,
+        table_design,
     ):
         specs.extend(group.commands())
     return specs

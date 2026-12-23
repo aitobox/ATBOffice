@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from atboffice.modules.spreadsheet.models.row_heights import remap_rows
+
 if TYPE_CHECKING:
     from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 
@@ -226,6 +228,8 @@ def sort_sheet_range(
             model.geometry.set_row_height(dest_r, rec["height"])
         elif dest_r in model.geometry.custom_row_heights:
             del model.geometry.custom_row_heights[dest_r]
+
+    remap_rows(model, lambda r: new_row.get(r, r))
 
     # Hyperlinks on sorted rows follow them.
     for lk in model.links:
