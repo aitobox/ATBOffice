@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import cell_name
+from atboffice.modules.spreadsheet.models.floating_object import set_object_sheet_rect
 from atboffice.modules.spreadsheet.models.sheet_model import (
     CellData,
 )
@@ -513,14 +514,6 @@ class LedgerObjectsMixin:
         model = self.spreadsheet_view.model
         w = min(image.width(), 640)
         h = max(1, round(image.height() * w / max(1, image.width())))
-        cols, width_px = 0, 0
-        while width_px < w and cols < 60:
-            width_px += model.geometry.col_size(c + cols)
-            cols += 1
-        rows, height_px = 0, 0
-        while height_px < h and rows < 200:
-            height_px += model.geometry.row_size(r + rows)
-            rows += 1
         layer = self.spreadsheet_view.object_layer
         obj_id, z_idx = self._next_object_id_and_z()
         obj = FloatingObject(
@@ -528,13 +521,13 @@ class LedgerObjectsMixin:
             name=name or "Picture",
             kind="image",
             anchor_type=AnchorType.TWO_CELL,
-            from_point=CellAnchorPoint(col=c, row=r),
-            to_point=CellAnchorPoint(col=c + max(1, cols), row=r + max(1, rows)),
             image_data=data,
             image_mime=mime,
             z_index=z_idx,
             lock_aspect=True,
         )
+        geom = model.geometry
+        set_object_sheet_rect(obj, geom, geom.col_pos(c), geom.row_pos(r), w, h)
 
         def _add_img() -> None:
             layer.add_object(obj)

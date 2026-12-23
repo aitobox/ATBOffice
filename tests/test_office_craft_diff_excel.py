@@ -122,3 +122,33 @@ def test_archive_evidence_goes_into_the_project(
     )
     assert projects == [cany, cany]
     assert [res[k]["evidence_id"] for k in ("orig_vs_atb", "office_vs_atb")] == ["ev_1", "ev_2"]
+
+
+def test_ledger_is_captured_at_100_percent_like_excel(qapp: Any, tmp_path: Path) -> None:
+    """The Excel baseline ignores the saved zoom, so a zoomed sheet looked oversized (#848)."""
+    from PySide6.QtGui import QImage
+
+    from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
+    from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
+    from scripts.office_diff.capture import capture_single_document
+    from scripts.office_diff.models import DocumentTarget
+
+    baseline = tmp_path / "msoffice"
+    baseline.mkdir()
+    pictures = []
+    for zoom in (100, 160):
+        wb = WorkbookModel()
+        wb.sheets[0].set_cell_value(1, 1, "Text")
+        wb.sheets[0].extra["zoom"] = zoom
+        wb.sheets[0].view_state.zoom_scale = zoom
+        path = tmp_path / f"zoom{zoom}.xlsx"
+        write_xlsx(wb, path)
+        blank = QImage(700, 300, QImage.Format.Format_RGB32)
+        assert blank.save(str(baseline / f"{path.name}.png"))
+        target = DocumentTarget(path.name, path, "xlsx", "excel", "ok", True)
+        res = capture_single_document(
+            target, tmp_path / "out", (1280, 720), canvas_only=True, baseline_dir=baseline
+        )
+        assert (res.status, res.width, res.height) == ("captured", 700, 300), res.error
+        pictures.append(QImage(str(res.screenshot_path)))
+    assert pictures[0] == pictures[1]
