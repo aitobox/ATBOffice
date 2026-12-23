@@ -93,6 +93,8 @@ class TableGridPicker(QWidget):
         tokens = theme_tokens()
         painter = QPainter(self)
         palette = self.palette()
+        fill = QColor(tokens.highlight)
+        fill.setAlpha(90)
         painter.setPen(palette.windowText().color())
         painter.drawText(
             QRectF(_MARGIN, _MARGIN, self.width() - 2 * _MARGIN, self._caption_height()),
@@ -102,8 +104,8 @@ class TableGridPicker(QWidget):
         for row in range(GRID_ROWS):
             for col in range(GRID_COLS):
                 lit = row < self._rows and col < self._cols
-                painter.setPen(QColor(tokens.hot_border if lit else tokens.menu_border))
-                painter.setBrush(QColor(tokens.hot_b) if lit else palette.base())
+                painter.setPen(QColor(tokens.highlight if lit else tokens.menu_border))
+                painter.setBrush(fill if lit else palette.base())
                 painter.drawRect(self.cell_rect(row, col))
         painter.end()
 

@@ -2469,13 +2469,15 @@ def layout_paragraph(
         open_w = first_line_available if line_idx == 0 else subsequent_line_available
         if needed > open_w:
             return avail
+        # Lines keep to the document grid; without one a small step finds the closest fit.
+        step = est_line_h if doc_grid_active else max(1.0, est_line_h / 4.0)
         for _ in range(200):
             if needed <= avail:
                 break
             if row_seg_index + 1 < row_seg_count:
                 row_seg_index += 1
             else:
-                cur_line_top += row_height if row_height > 0.0 else max(1.0, est_line_h / 4.0)
+                cur_line_top += row_height if row_height > 0.0 else step
                 row_seg_index = row_seg_count = 0
                 row_height = 0.0
             avail = target_available_width()

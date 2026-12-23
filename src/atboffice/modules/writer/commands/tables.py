@@ -28,12 +28,12 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
     Table,
     TextItem,
-    all_stories,
     info,
     reindex,
 )
 from atboffice.modules.writer.models.position import DocPos
 from atboffice.modules.writer.models.table import (
+    blocks_holding,
     cell_at,
     create_simple_table,
     delete_cols,
@@ -367,28 +367,6 @@ def _caret_row(q: QuireSession, table: Table) -> int:
     raise CommandError(ERROR_INVALID_PARAMS, "the caret is not in the table; say which row")
 
 
-def _blocks_holding(doc: Document, table: Table) -> list[Any]:
-    """The block list ``table`` is in: a story's, or a cell's for a nested table."""
-
-    def search(blocks: list[Any]) -> list[Any] | None:
-        for block in blocks:
-            if block is table:
-                return blocks
-            if isinstance(block, Table):
-                for row in block.rows:
-                    for cell in row.cells:
-                        found = search(cell.blocks)
-                        if found is not None:
-                            return found
-        return None
-
-    for story in all_stories(doc):
-        found = search(story.blocks)
-        if found is not None:
-            return found
-    raise CommandError(ERROR_INVALID_PARAMS, "the table is not in the document")
-
-
 def split_table(session: DocumentSession, params: SplitTableParams) -> dict[str, Any]:
     q = quire(session)
     doc = q.document
@@ -400,7 +378,9 @@ def split_table(session: DocumentSession, params: SplitTableParams) -> dict[str,
             f"row {row} does not exist; the table has {len(table.rows)} row(s)",
             detail={"row": row, "rows": len(table.rows)},
         )
-    blocks = _blocks_holding(doc, table)
+    blocks = blocks_holding(doc, table)
+    if blocks is None:
+        raise CommandError(ERROR_INVALID_PARAMS, "the table is not in the document")
 
     def mutate() -> None:
         at = next(i for i, b in enumerate(blocks) if b is table)

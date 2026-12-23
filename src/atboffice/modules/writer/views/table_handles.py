@@ -363,7 +363,7 @@ def paint(canvas: Any, painter: QPainter, page_idx: int, page_rect: QRectF) -> N
         return
     tokens = theme_tokens()
     painter.save()
-    painter.setPen(QPen(QColor(tokens.menu_border), 1.0))
+    painter.setPen(QPen(QColor(tokens.highlight), 1.0))
     painter.setBrush(QColor(tokens.menu_face))
     for box in boxes:
         if box.first:

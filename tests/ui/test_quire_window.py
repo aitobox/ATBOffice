@@ -447,6 +447,29 @@ def test_split_in_a_nested_table_stays_in_its_cell(quire) -> None:
     assert [len(b.rows) for b in cell.blocks if isinstance(b, Table)] == [1, 2]
 
 
+def test_converting_a_nested_table_leaves_the_outer_one(quire) -> None:
+    from atboffice.modules.writer.models.document import reindex
+    from atboffice.modules.writer.models.table import create_simple_table
+
+    outer = _table_in(quire, 1, 1)
+    outer.rows[0].cells[0].blocks.insert(0, create_simple_table(3, 1))
+    reindex(_canvas(quire).doc)
+    _caret_in(quire, outer.rows[0].cells[0].blocks[0], 1)
+    quire.action_registry.trigger_action("convertTableToText")
+    assert outer in _canvas(quire).doc.main.blocks
+    assert not any(isinstance(b, Table) for b in outer.rows[0].cells[0].blocks)
+
+
+def test_split_keeps_a_content_control_around_both_tables() -> None:
+    from atboffice.modules.writer.models.table import create_simple_table, split_table_at
+
+    table = create_simple_table(2, 1)
+    table.tbl_pr.sdts, table.tbl_pr.sdte = [{"key": "k"}], ["k"]
+    lower = split_table_at(table, 1)
+    assert (table.tbl_pr.sdts, table.tbl_pr.sdte) == ([{"key": "k"}], [])
+    assert (lower.tbl_pr.sdts, lower.tbl_pr.sdte) == ([], ["k"])
+
+
 def test_repeat_header_rows_toggles_and_saves(quire, tmp_path) -> None:
     reg = quire.action_registry
     table = _table_in(quire)

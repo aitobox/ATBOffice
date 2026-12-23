@@ -11,10 +11,12 @@ from typing import Any
 
 from atboffice.modules.writer.models.document import (
     Cell,
+    Document,
     Paragraph,
     Row,
     Table,
     TextItem,
+    all_stories,
     plen,
 )
 from atboffice.modules.writer.models.properties import (
@@ -718,6 +720,24 @@ def split_cell_at_x(table: Table, row_idx: int, col_idx: int, cut_pt: float) -> 
     return right_cell
 
 
+def blocks_holding(doc: Document, table: Table) -> list[Any] | None:
+    """The block list ``table`` is in: a story's, or a cell's for a nested table."""
+
+    def search(blocks: list[Any]) -> list[Any] | None:
+        for block in blocks:
+            if block is table:
+                return blocks
+            if isinstance(block, Table):
+                for row in block.rows:
+                    for cell in row.cells:
+                        found = search(cell.blocks)
+                        if found is not None:
+                            return found
+        return None
+
+    return next((b for b in (search(st.blocks) for st in all_stories(doc)) if b is not None), None)
+
+
 def split_table_at(table: Table, row_idx: int) -> Table:
     """Cut ``table`` above row ``row_idx`` and return the new table with the rows below.
 
@@ -732,6 +752,8 @@ def split_table_at(table: Table, row_idx: int) -> Table:
         grid=list(table.grid), rows=table.rows[row_idx:], tbl_pr=copy.deepcopy(table.tbl_pr)
     )
     table.rows = table.rows[:row_idx]
+    # A content control around the table still starts above it and now ends below both.
+    lower.tbl_pr.sdts, table.tbl_pr.sdte = [], []
     for part in (table, lower):
         clean_merges(part)
     return lower
