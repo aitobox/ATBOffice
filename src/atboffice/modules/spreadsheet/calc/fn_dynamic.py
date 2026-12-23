@@ -295,7 +295,7 @@ def fn_xlookup(
     for i in indices:
         item = lookup_items[i]
         if mm == 0:
-            if compare_excel_values(item, lookup_value) == 0:
+            if compare_excel_values(item, lookup_value, blank_coerces=False) == 0:
                 found_idx = i
                 break
         elif mm == 2 and isinstance(lookup_value, str) and isinstance(item, str):
@@ -304,14 +304,14 @@ def fn_xlookup(
                 found_idx = i
                 break
         elif mm in (-1, 1):
-            if compare_excel_values(item, lookup_value) == 0:
+            if compare_excel_values(item, lookup_value, blank_coerces=False) == 0:
                 found_idx = i
                 break
 
     if found_idx == -1 and mm in (-1, 1):
         candidates = []
         for i, item in enumerate(lookup_items):
-            cmp = compare_excel_values(item, lookup_value)
+            cmp = compare_excel_values(item, lookup_value, blank_coerces=False)
             if mm == -1 and cmp < 0:
                 candidates.append((item, i))
             elif mm == 1 and cmp > 0:

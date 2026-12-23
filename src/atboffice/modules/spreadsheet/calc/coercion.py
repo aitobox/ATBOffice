@@ -456,14 +456,32 @@ def yearfrac(s: float, e: float, basis: int = 0, date1904: bool = False) -> floa
     return NUM
 
 
-def compare_excel_values(left: Any, right: Any) -> int:
+def _blank_as(other: Any) -> Any:
+    """What an empty cell counts as when compared with ``other``: "", 0 or FALSE."""
+    if isinstance(other, str):
+        return ""
+    if isinstance(other, bool):
+        return False
+    if isinstance(other, (int, float)):
+        return 0
+    return None
+
+
+def compare_excel_values(left: Any, right: Any, blank_coerces: bool = True) -> int:
     """Compare two values according to Excel comparison semantics.
 
-    Order: Numbers < Text < Booleans.
+    Order: Numbers < Text < Booleans. An empty cell (``None``) takes the empty value of
+    the other operand's type, so it equals "", 0 and FALSE (issue #843). Lookups pass
+    ``blank_coerces=False``: there an empty cell matches only an empty lookup value.
     Within types: numbers compared with tolerance, text case-insensitively.
     Returns -1 if left < right, 0 if left == right, 1 if left > right.
     """
-    if left == right:
+    if blank_coerces:
+        if left is None:
+            left = _blank_as(right)
+        elif right is None:
+            right = _blank_as(left)
+    if left is None and right is None:
         return 0
 
     def type_order(v: Any) -> int:
