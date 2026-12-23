@@ -42,11 +42,21 @@ if str(SRC_ROOT) not in sys.path:
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.office_diff.freshness import (  # noqa: E402
+    code_fingerprint,
+    is_fresh,
+    unreadable_parts,
+    write_stamp,
+)
+
 DEFAULT_CRAFT_CLI = Path(r"d:\backup\program\craft-anything\craft-anything-cli.exe")
 DEFAULT_OFFICE_DIR = Path(r"d:\backup\program\office2010\Office14")
 BASE_PY = Path(r"C:\Users\Administrator\Anaconda3\python.exe")
 ATB_PY = Path(r"C:\Users\Administrator\Anaconda3\envs\ATBOffice\python.exe")
 PRIOR_DIFF_MD = REPO_ROOT / "docs" / "clone" / "2026-12-15-msoffice2010-clone.md"
+
+#: Name of the file that says which code made a directory's results.
+STAMP_NAME = ".{}_code_stamp"
 
 CORPUS_CSV_FIELDS: tuple[str, ...] = (
     "app",
@@ -76,6 +86,7 @@ CORPUS_CSV_FIELDS: tuple[str, ...] = (
     "parts_unchanged",
     "critical_removed_count",
     "critical_removed",
+    "source_corrupt_parts",
     "removed_sample",
 )
 
@@ -1126,6 +1137,9 @@ def _run_corpus_batch_on_worker(
                 row["parts_moved"] = cmp_res.get("moved", 0)
                 row["parts_unchanged"] = cmp_res.get("unchanged", 0)
                 crit = cmp_res.get("critical_removed", [])
+                damaged = unreadable_parts(src) if crit else set()
+                row["source_corrupt_parts"] = ";".join(sorted(damaged)[:15])
+                crit = [part for part in crit if part not in damaged]
                 row["critical_removed_count"] = len(crit)
                 row["critical_removed"] = ";".join(crit[:15])
                 row["removed_sample"] = ";".join(cmp_res.get("removed_sample", [])[:15])
@@ -1143,6 +1157,7 @@ def _run_corpus_batch_on_worker(
                 row["parts_unchanged"] = 0
                 row["critical_removed_count"] = 0
                 row["critical_removed"] = ""
+                row["source_corrupt_parts"] = ""
                 row["removed_sample"] = ""
             results.append(row)
     finally:
@@ -1206,6 +1221,51 @@ def _find_latest_corpus_csv(docs_dir: Path, app: str) -> Path | None:
         return None
     matches.sort(key=lambda p: (p.stat().st_mtime, p.name))
     return matches[-1]
+
+
+def run_edit_suite(profile: AppProfile, work_root: Path) -> dict[str, Any]:
+    """Run the app's edit-action suite into ``work_root/action_suite``.
+
+    The file of an earlier run is deleted first, so a suite that fails leaves none to be
+    taken for its result.
+    """
+    script = REPO_ROOT / profile.edit_actions_script
+    if not script.is_file():
+        return {}
+    print(f"[suite:{profile.key}] Running {profile.edit_actions_script}...")
+    out_dir = work_root / "action_suite"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = out_dir / STAMP_NAME.format(profile.key)
+    for old in (out_dir / f"action_suite{profile.primary_ext}", stamp):
+        old.unlink(missing_ok=True)
+    fingerprint = code_fingerprint(REPO_ROOT)
+    env = dict(os.environ)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["PYTHONPATH"] = f"{SRC_ROOT}{os.pathsep}{REPO_ROOT / 'scripts'}"
+    if not ATB_PY.is_file():
+        return {"edit_actions_rc": None, "edit_actions_tail": f"{ATB_PY} not found"}
+    proc = subprocess.run(
+        [
+            str(ATB_PY),
+            str(script),
+            "--out-dir",
+            str(out_dir),
+            "--report-json",
+            str(work_root / f"{script.stem}_report.json"),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=240,
+    )
+    if proc.returncode == 0:
+        write_stamp(stamp, fingerprint)
+    return {
+        "edit_actions_rc": proc.returncode,
+        "edit_actions_tail": (proc.stdout + "\n" + proc.stderr)[-1000:],
+    }
 
 
 def cmd_ui_audit(args: argparse.Namespace) -> int:
@@ -1421,30 +1481,7 @@ def cmd_ui_audit(args: argparse.Namespace) -> int:
         summary["diff_msoffice_ui_rc"] = proc_diff.returncode
         summary["diff_msoffice_ui_tail"] = (proc_diff.stdout + "\n" + proc_diff.stderr)[-800:]
 
-    suite_script = REPO_ROOT / profile.edit_actions_script
-    if suite_script.is_file():
-        print(f"[ui-audit:{profile.key}] Running {profile.edit_actions_script}...")
-        suite_out = work_root / "action_suite"
-        suite_out.mkdir(parents=True, exist_ok=True)
-        suite_report = work_root / f"{Path(profile.edit_actions_script).stem}_report.json"
-        proc_suite = subprocess.run(
-            [
-                str(ATB_PY),
-                str(suite_script),
-                "--out-dir",
-                str(suite_out),
-                "--report-json",
-                str(suite_report),
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=240,
-        )
-        summary["edit_actions_rc"] = proc_suite.returncode
-        summary["edit_actions_tail"] = (proc_suite.stdout + "\n" + proc_suite.stderr)[-1000:]
+    summary.update(run_edit_suite(profile, work_root))
 
     out_json = work_root / "ui_audit_summary.json"
     out_json.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1515,6 +1552,7 @@ def cmd_corpus_sweep(args: argparse.Namespace) -> int:
     status_counts: Counter[str] = Counter()
     crit_prefix_counts: Counter[str] = Counter()
     crit_files = 0
+    source_corrupt = sorted(str(r.get("file")) for r in all_rows if r.get("source_corrupt_parts"))
     rt_ok = 0
     xml_ok = 0
     ac_ok = 0
@@ -1554,6 +1592,8 @@ def cmd_corpus_sweep(args: argparse.Namespace) -> int:
         "archive_compare_failed": ac_failed,
         "xml_valid": xml_ok,
         "critical_drop_files": crit_files,
+        # Parts missing from these were already unreadable in the source file (#841).
+        "source_corrupt_files": source_corrupt,
         "critical_drop_prefixes": dict(crit_prefix_counts.most_common()),
         "by_ext": {ext: dict(cnt) for ext, cnt in sorted(by_ext.items())},
         "csv_path": str(out_csv),
@@ -1603,7 +1643,7 @@ def _apply_atboffice_edits_and_save(profile: AppProfile, src: Path, dst: Path) -
             r1 = bus.execute(
                 sid,
                 "quire.text.insert",
-                {"text": "ATBOffice Quire round-trip edit check."},
+                {"text": "ATBOffice Quire round-trip edit check.", "at_end": True},
                 origin="script",
             )
             edits_run.append(
@@ -1986,6 +2026,19 @@ def drop_stale_captures(manifest: list[dict[str, Any]], atb_dir: Path, diff_dir:
         (diff_dir / f"{entry['file']}_diff.png").unlink(missing_ok=True)
 
 
+def drop_outdated_captures(atb_dir: Path, diff_dir: Path, stamp: Path, fingerprint: str) -> int:
+    """Delete every cached ATBOffice picture and heat map that other code made.
+
+    Returns how many pictures went. The Office baselines do not depend on our code.
+    """
+    if is_fresh(stamp, fingerprint):
+        return 0
+    pictures = list(atb_dir.glob("*.png"))
+    for old in [*pictures, *diff_dir.glob("*_diff.png")]:
+        old.unlink(missing_ok=True)
+    return len(pictures)
+
+
 def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
     profile = get_app_profile(args.app)
     paths = _resolve_paths(args, profile)
@@ -2033,8 +2086,15 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
             + ("captured again" if ok else "left out")
         )
 
+    atb_app_dir = atb_canvas_dir / profile.corpus_subdir
+    fingerprint = code_fingerprint(REPO_ROOT)
+    capture_stamp = atb_app_dir / STAMP_NAME.format(profile.key)
+    outdated = drop_outdated_captures(atb_app_dir, diff_dir, capture_stamp, fingerprint)
+    if outdated:
+        print(f"[tier2:{profile.key}] The code changed: rendering {outdated} pictures again")
     if args.refresh_atb:
-        drop_stale_captures(manifest, atb_canvas_dir / profile.corpus_subdir, diff_dir)
+        drop_stale_captures(manifest, atb_app_dir, diff_dir)
+    write_stamp(capture_stamp, fingerprint)
 
     from scripts.office_diff.capture import run_isolated_capture
     from scripts.office_diff.models import DocumentTarget
@@ -2180,6 +2240,10 @@ out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding=
     edit_dir.mkdir(parents=True, exist_ok=True)
     edit_candidates: list[dict[str, Any]] = []
     suite_file = work_root / "action_suite" / f"action_suite{profile.primary_ext}"
+    suite_stamp = suite_file.parent / STAMP_NAME.format(profile.key)
+    if suite_file.is_file() and (args.refresh_atb or not is_fresh(suite_stamp, fingerprint)):
+        print(f"[tier2:{profile.key}] {suite_file.name} is from other code")
+        run_edit_suite(profile, work_root)
     if suite_file.is_file():
         edit_candidates.append(
             {
@@ -2520,8 +2584,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_t2.add_argument("--skip-ms-live", action="store_true")
     p_t2.add_argument(
         "--refresh-atb",
+        "--force-recapture",
         action="store_true",
-        help="Render every ATBOffice picture again instead of reusing cached ones",
+        help="Render every ATBOffice picture and the action suite again, even when the "
+        "code has not changed since they were made",
     )
     p_t2.set_defaults(func=cmd_tier2_visual_edit)
 

@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QImage
 
 from scripts.office_diff import office_craft_diff as craft
 from scripts.office_diff.comparator import is_empty_office_window
+from scripts.office_diff.freshness import write_stamp
 from scripts.office_diff.paired_actions import (
     SCENARIOS_DIR,
     _apply_atb_ops_and_save,
@@ -86,6 +87,8 @@ def test_tier2_reuses_or_refreshes_cached_pictures(tmp_path, monkeypatch, refres
     entry |= {"category": "core", "prior_issue": ""}
     monkeypatch.setattr(craft, "select_tier2_targets", lambda *a, **k: [entry])
     monkeypatch.setattr(craft, "BASE_PY", tmp_path / "none")
+    monkeypatch.setattr(craft, "code_fingerprint", lambda _repo: "same-code")
+    write_stamp(cached.parent / craft.STAMP_NAME.format("powerpoint"), "same-code")
     calls = []
 
     def render(target, out_dir, **_kw):
