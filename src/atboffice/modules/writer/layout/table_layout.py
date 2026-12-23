@@ -27,6 +27,7 @@ from atboffice.modules.writer.models.document import (
     Row,
     Table,
 )
+from atboffice.modules.writer.models.drawing import WrapMode
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     ParagraphProperties,
@@ -42,6 +43,10 @@ from atboffice.modules.writer.models.styles import (
 )
 from atboffice.modules.writer.models.table import table_map
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
+
+_TEXT_WRAPS = (WrapMode.SQUARE, WrapMode.TIGHT, WrapMode.THROUGH, WrapMode.TOP_BOTTOM)
+# Word sets no text beside an object where less than an inch is left (points).
+_MIN_WRAP_WIDTH = 72.0
 
 
 @dataclass
@@ -425,6 +430,27 @@ def resolve_cell_style(
     }
 
 
+def _wrapped_float_bottom(p: Paragraph, pl: ParagraphLayout, top: float, inner_w: float) -> float:
+    """How far down a cell reaches for the objects anchored in ``p``, or 0 (#868).
+
+    Word grows a row until it holds every object that is laid out in the cell and wraps
+    text. Where an object leaves less than an inch beside it, the line that anchors it
+    goes below the object.
+    """
+    bottom = 0.0
+    for run in p.runs:
+        f_pr = getattr(run, "float_pr", None)
+        if f_pr is None or not f_pr.layout_in_cell or f_pr.use_simple_pos:
+            continue
+        if f_pr.wrap not in _TEXT_WRAPS or f_pr.pos_v.rel not in ("paragraph", "line"):
+            continue
+        end = top + float(f_pr.pos_v.offset or 0.0) + run.height + f_pr.dist.bottom
+        if f_pr.wrap == WrapMode.TOP_BOTTOM or inner_w - run.width < _MIN_WRAP_WIDTH:
+            end += pl.lines[0].height if pl.lines else 0.0
+        bottom = max(bottom, end)
+    return bottom
+
+
 def layout_table(
     table: Table,
     container_width: float,
@@ -561,6 +587,7 @@ def _layout_table_impl(
             items: list[ParagraphLayout | TableLayout] = []
             item_tops: list[float] = []
             cur_p_y = c_mar_t
+            float_bottom = 0.0
             cell_blocks = entry.cell.blocks
             prev_pl: ParagraphLayout | None = None
             for b_idx, block in enumerate(cell_blocks):
@@ -595,6 +622,9 @@ def _layout_table_impl(
                     p_layouts.append(playout)
                     items.append(playout)
                     item_tops.append(cur_p_y - c_mar_t)
+                    float_bottom = max(
+                        float_bottom, _wrapped_float_bottom(block, playout, cur_p_y, inner_w)
+                    )
                     cur_p_y += (
                         playout.height
                         + playout.effective_space_before
@@ -616,7 +646,7 @@ def _layout_table_impl(
                     cur_p_y += inner_tl.height
                     prev_pl = None
 
-            total_h = cur_p_y + c_mar_b
+            total_h = max(cur_p_y, float_bottom) + c_mar_b
             cell_content_heights[id(entry.cell)] = total_h
 
             resolved_bds = resolve_cell_borders(

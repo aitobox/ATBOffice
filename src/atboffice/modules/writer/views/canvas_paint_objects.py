@@ -19,11 +19,13 @@ from PySide6.QtGui import (
     QFont,
     QImage,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.dml_painter import paint_blurred_path_effect
 from atboffice.modules.presentation.chart.painter import ChartPainter
 from atboffice.modules.writer.layout.pagination import (
     Page,
@@ -211,7 +213,7 @@ class CanvasObjectPaintMixin:
         is_vector: bool = False,
     ) -> None:
         """Render a PictureItem onto the canvas with DPR awareness, cropping, and rotation."""
-        if dest_rect.width() <= 0 or dest_rect.height() <= 0:
+        if dest_rect.width() <= 0 or dest_rect.height() <= 0 or getattr(pic, "hidden", False):
             return
 
         if isinstance(pic, ShapeItem) and not pic.image_part:
@@ -334,7 +336,16 @@ class CanvasObjectPaintMixin:
         return cached
 
     def _paint_object_shadow(self, painter: QPainter, item: Any, rect: QRectF) -> None:
-        """Offset drop shadow behind a picture (Picture/Drawing toolbar Shadow)."""
+        """Glow and offset drop shadow behind a picture (Picture Effects, Shadow button)."""
+        raw = getattr(item, "raw_data", None)
+        glow = raw.get("glow") if isinstance(raw, dict) else None
+        if isinstance(glow, dict):
+            path = QPainterPath()
+            path.addRect(rect)
+            color = QColor(str(glow.get("color", "#FFC000")))
+            color.setAlphaF(max(0.0, min(1.0, float(glow.get("alpha", 0.6)))))
+            radius = self.pt_to_px(float(glow.get("rad", 4.0)))
+            paint_blurred_path_effect(painter, path, color, radius, expand_px=max(1.0, radius / 2))
         spec = picture_effects.shadow_spec(item)
         if spec is None:
             return
@@ -489,7 +500,7 @@ class CanvasObjectPaintMixin:
     ) -> None:
         """Render a floating drawing, picture, or shape object on screen canvas."""
         item = fb.item
-        if not item:
+        if not item or getattr(item, "hidden", False):
             return
         x_px = page_rect.left() + self.pt_to_px(fb.x)
         y_px = page_rect.top() + self.pt_to_px(fb.y)

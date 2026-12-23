@@ -76,6 +76,7 @@ from atboffice.ui.shell.quire_ribbon_commands import (
     sync_table_layout_checks,
     sync_table_options,
 )
+from atboffice.ui.shell.quire_table_tools import run_ribbon_syncs, sync_cell_alignment
 from atboffice.ui.shell.quire_toolbars import (
     build_quire_toolbars,
     retranslate_quire_toolbars,
@@ -163,6 +164,11 @@ class QuireWindow(BaseOfficeWindow):
         self.writer_view.reading_toolbar.find_requested.connect(self.open_find_dialog)
         self.writer_view.reading_toolbar.research_requested.connect(self.open_research)
 
+        # Ribbon boxes that follow the caret: (widget, function that updates it).
+        self.ribbon_syncs: list[tuple[Any, Callable[[], None]]] = []
+        self.action_registry.set_session_provider(self._command_session_id)
+        self.action_registry.action_triggered.connect(self._after_command_action)
+
         # 5. Setup Office 2003 Luna toolbars
         self._setup_toolbars()
         self._bind_action_handlers()
@@ -177,6 +183,7 @@ class QuireWindow(BaseOfficeWindow):
             self._on_document_modified
         )
         self.writer_view.canvas_view.float_selected.connect(self._on_quire_float_selected)
+        self.writer_view.canvas_view.float_selected.connect(lambda _item: run_ribbon_syncs(self))
         self.writer_view.canvas_view.table_tool_changed.connect(self._on_table_tool_changed)
         for aid in ("drawTable", "eraser"):
             act = self.action_registry.get_action(aid)
@@ -1011,7 +1018,7 @@ class QuireWindow(BaseOfficeWindow):
         canvas = self.writer_view.canvas_view
         p = doc_actions.current_paragraph(canvas)
         if p is None:
-            return str(get_i18n_manager().locale)
+            return str(get_i18n_manager().current_locale)
         offset = canvas.controller.pos.offset
         item, ch, cur = None, "", 0
         for it in p.runs:
@@ -1336,6 +1343,17 @@ class QuireWindow(BaseOfficeWindow):
         elif result.error is not None:
             self.statusBar().showMessage(result.error.message, 5000)
         return result
+
+    def _command_session_id(self) -> str | None:
+        """The session that actions bound to a command run on."""
+        session = self.ensure_session()
+        return session.session_id if session is not None else None
+
+    def _after_command_action(self, action_id: str) -> None:
+        """Follow a command-bound action: its check mark and boxes show the new state."""
+        spec = self.action_registry.get_spec(action_id)
+        if spec is not None and spec.command is not None:
+            self._sync_toolbar_states()
 
     def _apply_bookmarks(self, dlg: Any) -> None:
         canvas = self.writer_view.canvas_view
@@ -2956,6 +2974,8 @@ class QuireWindow(BaseOfficeWindow):
 
             sync_table_options(self)
             sync_table_layout_checks(self)
+            sync_cell_alignment(self)
+            run_ribbon_syncs(self)
 
             # 1. Bold, Italic, Underline
             act_b = self.action_registry.get_action("bold")

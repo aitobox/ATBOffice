@@ -12,6 +12,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     draw_marker,
     get_series_color,
     resolve_color,
+    slice_color,
     wrap_text,
 )
 from atboffice.modules.presentation.chart.renderers.line_area import (
@@ -38,5 +39,6 @@ __all__ = [
     "draw_scatter_bubble",
     "get_series_color",
     "resolve_color",
+    "slice_color",
     "wrap_text",
 ]

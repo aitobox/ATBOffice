@@ -17,6 +17,17 @@ from atboffice.modules.writer.io.docx_reader import (
     normalize_strict_namespaces,
 )
 from atboffice.modules.writer.io.drawing_patch import NS_WP14, patch_drawing_geometry
+from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
+from atboffice.modules.writer.io.object_parts import (
+    CT_THEME,
+    build_group,
+    build_object,
+    is_new_object,
+    picture_was_changed,
+    relink_picture,
+    sync_theme_rel,
+    theme_part,
+)
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -303,7 +314,12 @@ _SETTINGS_ORDER = (
     "evenAndOddHeaders",
 )
 # Page Setup toggles kept in settings.xml (#579).
-_ON_OFF_SETTINGS = ("mirrorMargins", "gutterAtTop", "evenAndOddHeaders")
+_ON_OFF_SETTINGS = (
+    "mirrorMargins",
+    "gutterAtTop",
+    "evenAndOddHeaders",
+    "displayBackgroundShape",
+)
 
 
 def _set_on_off_setting(root: ET.Element, name: str, on: bool) -> None:
@@ -413,7 +429,7 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri(main_path, rel.target)
-                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 if self.source_pkg.has_part(part_path):
                     writer.replace_part(part_path, hf_xml, part_ct)
@@ -429,6 +445,13 @@ class DocxWriter:
                 writer.replace_part(styles_path, styles_xml, CT_STYLES)
         else:
             writer.replace_part(styles_path, self._build_styles_xml(), CT_STYLES)
+
+        theme = theme_part(self)
+        if theme is not None:
+            if self.source_pkg.has_part(theme[0]):
+                writer.replace_part(*theme, CT_THEME)
+            else:
+                writer.add_part(*theme, CT_THEME)
 
         # Added media parts (newly inserted pictures without raw_xml)
         for part_path, (media_bytes, media_ct) in self._added_media.items():
@@ -454,7 +477,7 @@ class DocxWriter:
             if self.doc.comments:
                 cm_rel = next((r for r in self.rels if r.type == REL_COMMENTS), None)
                 target_cm = resolve_part_uri(main_path, cm_rel.target) if cm_rel else comments_part
-                comments_xml = self._build_comments_xml()
+                comments_xml = self._build_comments_xml(target_cm)
                 if self.source_pkg.has_part(target_cm):
                     writer.replace_part(target_cm, comments_xml, CT_COMMENTS)
                 else:
@@ -490,9 +513,13 @@ class DocxWriter:
             rel = next((r for r in self.rels if r.id == new_id), None)
             if rel:
                 part_path = resolve_part_uri("word/document.xml", rel.target)
-                hf_xml = self._build_hf_xml(story, header=rel.type == REL_HEADER)
+                hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 writer.add_part(part_path, hf_xml, part_ct)
+
+        theme = theme_part(self)
+        if theme is not None:
+            writer.add_part(*theme, CT_THEME)
 
         # Added media parts
         for part_path, (media_bytes, media_ct) in self._added_media.items():
@@ -500,7 +527,9 @@ class DocxWriter:
 
         # Comments, footnotes, endnotes, numbering parts when present
         if self.doc.comments:
-            writer.add_part("word/comments.xml", self._build_comments_xml(), CT_COMMENTS)
+            writer.add_part(
+                "word/comments.xml", self._build_comments_xml("word/comments.xml"), CT_COMMENTS
+            )
         self._write_notes_and_numbering_parts(writer, incremental=False)
 
         # Add styles, settings, fontTable
@@ -630,10 +659,16 @@ class DocxWriter:
             hf_id_map[old_id] = new_id
 
         # Build Document XML
-        root = ET.Element(_w("document"))
+        root = self._story_root("document", self._main_path)
 
         # Serialize document background if preserved
         bg_info = self.doc.keep.get("background")
+        if bg_info and self.doc.background != bg_info.get("fill"):
+            bg_info = None  # Page Color replaced or removed the source's background (#871)
+        if bg_info is None and getattr(self.doc.background, "kind", "") == "solid":
+            color = _clean_hex(self.doc.background.color)
+            if color:
+                ET.SubElement(root, _w("background")).set(_w("color"), color)
         if bg_info:
             raw_xml = bg_info.get("raw_xml")
             if raw_xml:
@@ -659,10 +694,11 @@ class DocxWriter:
         sect_elem = self._serialize_sect_pr(self.doc.sect, hf_id_map)
         body.append(sect_elem)
 
-        doc_xml = serialize_xml(root, standalone=True)
+        doc_xml = self._story_xml(root, self._main_path)
 
         self._sync_comments_rels()
         self._sync_notes_and_numbering_rels()
+        sync_theme_rel(self)
 
         # Build document.xml.rels
         rels_elem = ET.Element(
@@ -967,11 +1003,7 @@ class DocxWriter:
             # 2. Check for PictureItem with raw_xml
             if isinstance(item, PictureItem) and item.raw_xml:
                 try:
-                    raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
-                    elem = ET.fromstring(raw)
-                    patch_drawing_geometry(elem, item)
-                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
-                        self._sync_txbx_content(elem, item)
+                    elem = self._stored_drawing(item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -1093,11 +1125,7 @@ class DocxWriter:
         if isinstance(item, PictureItem):
             if item.raw_xml:
                 try:
-                    raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
-                    elem = ET.fromstring(raw)
-                    patch_drawing_geometry(elem, item)
-                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
-                        self._sync_txbx_content(elem, item)
+                    elem = self._stored_drawing(item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -1770,7 +1798,18 @@ class DocxWriter:
 
         return sect_elem
 
-    def _build_hf_xml(self, story: Story, header: bool | None = None) -> bytes:
+    def _story_root(self, tag: str, part_path: str) -> ET.Element:
+        """The root of a rebuilt story part, with the ignorable prefixes the source declared."""
+        ignorable = self.doc.keep.get("mc_ignorable") or {}
+        return story_element(_w(tag), ignorable.get(part_path))
+
+    def _story_xml(self, root: ET.Element, part_path: str) -> bytes:
+        """Serialize a story part with ``mc:Ignorable`` back on its root (#867)."""
+        ignorable = self.doc.keep.get("mc_ignorable") or {}
+        apply_ignorable(root, ignorable.get(part_path))
+        return serialize_xml(root, standalone=True)
+
+    def _build_hf_xml(self, story: Story, part_path: str, header: bool | None = None) -> bytes:
         """Serialize a header or footer story to XML.
 
         ``header`` follows the part's relationship type, so the root element always
@@ -1778,11 +1817,11 @@ class DocxWriter:
         """
         is_header = _is_header_kind(story.kind) if header is None else header
         root_tag = "hdr" if is_header else "ftr"
-        root = ET.Element(_w(root_tag))
+        root = self._story_root(root_tag, part_path)
 
         self._serialize_block_sequence(root, story.blocks, None)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _style_element(self, st: Style) -> ET.Element:
         """Serialize one style definition as ``<w:style>``."""
@@ -2004,7 +2043,11 @@ class DocxWriter:
 
     def _needs_settings_sync(self) -> bool:
         settings = getattr(self.doc, "settings", None) or {}
-        return bool(settings.get("watermark") or settings.get("autoHyphenation"))
+        return bool(
+            settings.get("watermark")
+            or settings.get("autoHyphenation")
+            or settings.get("displayBackgroundShape")
+        )
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
@@ -2150,6 +2193,8 @@ class DocxWriter:
         doc_pr = ET.SubElement(container, _wp("docPr"))
         doc_pr.set("id", str(doc_id))
         doc_pr.set("name", name)
+        if item.hidden:
+            doc_pr.set("hidden", "1")
         if descr:
             doc_pr.set("descr", descr)
         ET.SubElement(container, _wp("cNvGraphicFramePr"))
@@ -2167,6 +2212,17 @@ class DocxWriter:
                 pct = ET.SubElement(el, f"{{{NS_WP14}}}{pct_tag}")
                 pct.text = str(int(round(rel[1] * 100000)))
         return drawing_el, graphic_data
+
+    def _stored_drawing(self, item: PictureItem) -> ET.Element:
+        """The XML ``item`` was read with, brought up to date with the model."""
+        assert item.raw_xml is not None
+        elem = ET.fromstring(normalize_strict_namespaces(item.raw_xml) or item.raw_xml)
+        patch_drawing_geometry(elem, item)
+        if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
+            self._sync_txbx_content(elem, item)
+        if picture_was_changed(item):
+            relink_picture(self, elem, item)
+        return elem
 
     def _rev_id(self) -> str:
         self._rev_seq += 1
@@ -2188,6 +2244,8 @@ class DocxWriter:
 
     def _build_shape_drawing_elem(self, item: ShapeItem) -> ET.Element:
         """Build ``<w:drawing>`` containing ``<wps:wsp>`` for a newly created ``ShapeItem``."""
+        if item.children:
+            return build_group(self, item)
         doc_id = self._alloc_drawing_id(int(getattr(item, "id", 0) or 0))
         name = item.name or f"Shape {doc_id}"
         descr = getattr(item, "alt_text", "") or ""
@@ -2287,6 +2345,8 @@ class DocxWriter:
 
     def _build_picture_drawing_elem(self, item: PictureItem) -> ET.Element | None:
         """Build ``<w:drawing>`` containing ``<pic:pic>`` and register media part/relationship."""
+        if is_new_object(item):
+            return build_object(self, item)
         raw_data = item.raw_data if isinstance(item.raw_data, dict) else {}
         img_bytes = raw_data.get("bytes")
         if isinstance(img_bytes, bytearray):
@@ -2587,9 +2647,9 @@ class DocxWriter:
             shdw.set("rotWithShape", "0")
             self._write_srgb(shdw, str(spec["color"]), float(spec["alpha"]))
 
-    def _build_comments_xml(self) -> bytes:
+    def _build_comments_xml(self, part_path: str) -> bytes:
         """Serialize ``doc.comments`` into ``word/comments.xml``."""
-        root = ET.Element(_w("comments"))
+        root = self._story_root("comments", part_path)
         for cid, cm in self.doc.comments.items():
             cm_el = ET.SubElement(root, _w("comment"))
             cm_el.set(_w("id"), str(cid))
@@ -2616,7 +2676,7 @@ class DocxWriter:
                 cm_el.set(_w("date"), date)
             self._serialize_block_sequence(cm_el, blocks)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _referenced_num_ids(self) -> set[str]:
         """Collect all numbering IDs referenced by paragraphs across the document."""
@@ -2664,28 +2724,33 @@ class DocxWriter:
             )
 
     def _write_notes_and_numbering_parts(self, writer: PackageWriter, incremental: bool) -> None:
-        def _emit(rel_type: str, default_name: str, payload: bytes, ct: str) -> None:
+        def _path(rel_type: str, default_name: str) -> str:
             rel = next((r for r in self.rels if r.type == rel_type), None)
-            part_path = resolve_part_uri(self._main_path, rel.target if rel else default_name)
+            return resolve_part_uri(self._main_path, rel.target if rel else default_name)
+
+        def _emit(part_path: str, payload: bytes, ct: str) -> None:
             if incremental and self.source_pkg is not None and self.source_pkg.has_part(part_path):
                 writer.replace_part(part_path, payload, ct)
             else:
                 writer.add_part(part_path, payload, ct)
 
         if self.doc.fn:
-            _emit(REL_FOOTNOTES, "footnotes.xml", self._build_notes_xml("fn"), CT_FOOTNOTES)
+            path = _path(REL_FOOTNOTES, "footnotes.xml")
+            _emit(path, self._build_notes_xml("fn", path), CT_FOOTNOTES)
         if self.doc.en:
-            _emit(REL_ENDNOTES, "endnotes.xml", self._build_notes_xml("en"), CT_ENDNOTES)
+            path = _path(REL_ENDNOTES, "endnotes.xml")
+            _emit(path, self._build_notes_xml("en", path), CT_ENDNOTES)
         if self._needs_numbering_xml():
-            _emit(REL_NUMBERING, "numbering.xml", self._build_numbering_xml(), CT_NUMBERING)
+            path = _path(REL_NUMBERING, "numbering.xml")
+            _emit(path, self._build_numbering_xml(), CT_NUMBERING)
 
-    def _build_notes_xml(self, kind: str) -> bytes:
+    def _build_notes_xml(self, kind: str, part_path: str) -> bytes:
         is_en = kind == "en"
         root_tag = "endnotes" if is_en else "footnotes"
         item_tag = "endnote" if is_en else "footnote"
         notes = self.doc.en if is_en else self.doc.fn
 
-        root = ET.Element(_w(root_tag))
+        root = self._story_root(root_tag, part_path)
         for sep_id, sep_type in (("-1", "separator"), ("0", "continuationSeparator")):
             sep_el = ET.SubElement(root, _w(item_tag))
             sep_el.set(_w("type"), sep_type)
@@ -2705,7 +2770,7 @@ class DocxWriter:
             logger.warning("Left out a note reference inside %s.xml", root_tag)
             ref.getparent().remove(ref)
 
-        return serialize_xml(root, standalone=True)
+        return self._story_xml(root, part_path)
 
     def _build_numbering_xml(self) -> bytes:
         root = ET.Element(_w("numbering"))

@@ -554,13 +554,16 @@ class CanvasPaintMixin:
         """Tab leaders in the text colour at a line weight that prints (Q40).
 
         ``dot`` and ``middleDot`` are round dots on the baseline / at mid x-height,
-        ``hyphen`` a dashed line, ``underscore`` a thin and ``heavy`` a thick rule.
+        ``hyphen`` a row of hyphens at the height and pitch of the font's own (#869),
+        ``underscore`` a thin and ``heavy`` a thick rule.
         """
         weight = self.pt_to_px(1.5 if leader == "heavy" else 0.5)
         pen = QPen(color, max(weight, 0.5))
         y = baseline
         if leader == "middleDot":
             y = baseline - fm.xHeight() / 2.0
+        elif leader == "hyphen":
+            y = baseline - fm.xHeight() * 0.45
         elif leader in ("underscore", "heavy"):
             y = baseline + max(1.0, fm.underlinePos())
         if leader in ("dot", "middleDot"):
@@ -569,8 +572,15 @@ class CanvasPaintMixin:
             pen.setStyle(Qt.PenStyle.CustomDashLine)
             pen.setDashPattern([0.01, 2.5])  # one dot every 2.5 pen widths
         elif leader == "hyphen":
+            # The pattern counts in pen widths: three quarters of a hyphen's advance is
+            # ink. Whole hyphens only, set against the text after the tab, as Word does.
+            width = max(fm.xHeight() * 0.16, 0.8)
+            pitch = max(fm.horizontalAdvance("-"), 3.0 * width)
+            pen.setWidthF(width)
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)
             pen.setStyle(Qt.PenStyle.CustomDashLine)
-            pen.setDashPattern([3.0, 2.0])
+            pen.setDashPattern([0.75 * pitch / width, 0.25 * pitch / width])
+            x1 = x2 - pitch * int((x2 - x1) / pitch)
         painter.save()
         painter.setPen(pen)
         painter.drawLine(QPointF(x1, y), QPointF(x2, y))

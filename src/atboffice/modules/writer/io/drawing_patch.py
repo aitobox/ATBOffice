@@ -51,6 +51,11 @@ FILL = "fill"
 LINE_COLOR = "line_color"
 LINE_WIDTH = "line_width"
 LINE_DASH = "line_dash"
+NAME = "name"
+EFFECTS = "effects"
+FLIP = "flip"
+TEXT_ANCHOR = "text_anchor"
+PICTURE = "picture"  # written by DocxWriter, which owns the media parts
 
 _WRAP_TAGS = ("wrapNone", "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom")
 _WRAP_TAG_MODE = {
@@ -339,6 +344,21 @@ def _patch_crop(container: Any, item: Any) -> None:
             src.attrib.pop(key, None)
 
 
+def _patch_identity(container: Any, item: Any) -> None:
+    """The object's name, when it was edited, and whether it is shown (#871)."""
+    doc_pr = container.find(_wp("docPr"))
+    if doc_pr is None:
+        return
+    if NAME in _raw_edits(item) and item.name:
+        doc_pr.set("name", item.name)
+    hidden = bool(getattr(item, "hidden", False))
+    if (doc_pr.get("hidden") in ("1", "true")) != hidden:
+        if hidden:
+            doc_pr.set("hidden", "1")
+        else:
+            doc_pr.attrib.pop("hidden", None)
+
+
 def _patch_alt_text(container: Any, item: Any) -> None:
     if not hasattr(item, "alt_text"):
         return
@@ -385,6 +405,48 @@ def _replace_fill(parent: Any, new: Any, after: tuple[str, ...]) -> None:
     _insert_after(parent, new, after)
 
 
+def effect_list(item: Any) -> Any:
+    """``a:effectLst`` for the glow and shadow of ``item``; empty for neither (#872)."""
+    from atboffice.modules.writer.models.picture_style import shadow_spec
+
+    out = ET.Element(_a("effectLst"))
+    raw = getattr(item, "raw_data", None)
+    glow = raw.get("glow") if isinstance(raw, dict) else None
+    if isinstance(glow, dict):
+        el = ET.SubElement(out, _a("glow"))
+        el.set("rad", str(pt_to_emu(float(glow.get("rad", 4.0)))))
+        el.append(_solid_fill(glow.get("color"), float(glow.get("alpha", 0.6)))[0])
+    spec = shadow_spec(item)
+    if spec is not None:
+        el = ET.SubElement(out, _a("outerShdw"))
+        el.set("blurRad", str(pt_to_emu(float(spec["blur"]))))
+        el.set("dist", str(pt_to_emu(float(spec["dist"]))))
+        el.set("dir", str(int(round(float(spec["angle"]) % 360 * 60000))))
+        el.set("algn", "tl")
+        el.set("rotWithShape", "0")
+        el.append(_solid_fill(spec["color"], float(spec["alpha"]))[0])
+    return out
+
+
+def _patch_effects(container: Any, item: Any) -> None:
+    sp_pr = _top_sp_pr(container)
+    if sp_pr is None:
+        return
+    for old in list(sp_pr):
+        if isinstance(old.tag, str) and _local(old.tag) in ("effectLst", "effectDag"):
+            sp_pr.remove(old)
+    # Also when empty: without a list of its own the shape takes the theme's effects.
+    after = ("xfrm", "custGeom", "prstGeom", *_FILL_TAGS, "ln")
+    _insert_after(sp_pr, effect_list(item), after)
+
+
+def _patch_text_anchor(container: Any, item: Any) -> None:
+    for el in container.iter():
+        if isinstance(el.tag, str) and _local(el.tag) == "bodyPr":
+            el.set("anchor", str(getattr(item, "v_anchor", "t") or "t"))
+            return
+
+
 def _patch_fill_line(container: Any, item: Any, edits: set[str]) -> None:
     sp_pr = _top_sp_pr(container)
     if sp_pr is None:
@@ -427,6 +489,7 @@ def _patch_container(container: Any, item: Any) -> None:
         extent.set("cx", str(cx))
         extent.set("cy", str(cy))
 
+    _patch_identity(container, item)
     fp = getattr(item, "float_pr", None)
     if _local(container.tag) == "anchor" and fp is not None:
         z = str(max(0, int(getattr(fp, "z_index", 0) or 0)))
@@ -470,6 +533,16 @@ def _patch_container(container: Any, item: Any) -> None:
     edits = _raw_edits(item)
     if edits:
         _patch_fill_line(container, item, edits)
+        if FLIP in edits and xfrm is not None:
+            for attr, on in (("flipH", item.flip_h), ("flipV", item.flip_v)):
+                if on:
+                    xfrm.set(attr, "1")
+                else:
+                    xfrm.attrib.pop(attr, None)
+        if EFFECTS in edits:
+            _patch_effects(container, item)
+        if TEXT_ANCHOR in edits:
+            _patch_text_anchor(container, item)
 
 
 # --- VML -------------------------------------------------------------------------
@@ -614,6 +687,11 @@ def _patch_vml_shape(shape: Any, item: Any) -> None:
             style.set("rotation", f"{rotation:g}")
         else:
             style.drop("rotation")
+    if (style.get("visibility") == "hidden") != bool(getattr(item, "hidden", False)):
+        if item.hidden:
+            style.set("visibility", "hidden")
+        else:
+            style.drop("visibility")
     fp = getattr(item, "float_pr", None)
     if fp is None:
         for key in _VML_FLOAT_KEYS:  # inline: drop the floating placement

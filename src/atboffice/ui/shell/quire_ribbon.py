@@ -21,11 +21,24 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.quire_layout_tools import (
+    group_menu,
+    page_color_menu,
+    theme_effects_menu,
+)
+from atboffice.ui.shell.quire_object_tools import (
+    align_text_menu,
+    effects_menu,
+    fill_menu,
+    object_size_box,
+    outline_menu,
+)
 from atboffice.ui.shell.quire_ribbon_commands import (
     LINE_NUMBER_CHOICES,
     multilevel_list_menu,
     text_effects_menu,
 )
+from atboffice.ui.shell.quire_table_tools import CELL_ALIGNMENTS, autofit_menu, cell_size_box
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -157,7 +170,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "tbl_insert_col_left": "colLeft",
         "tbl_insert_col_right": "colRight",
         "table_delete": "deleteTable",
-        "tbl_align_menu": "alignTop",
         "pic_color_mode": "colorPic",
         "pic_wrap_mode": "textWrap",
     }
@@ -206,24 +218,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
     def _font_color_btn(parent: QWidget) -> QWidget:
         return make_ribbon_color_button(
             "font", "#FF0000", "字体颜色", canvas.set_font_color, parent
-        )
-
-    def _draw_fill_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
-            "fill",
-            "#CFE0FB",
-            "填充颜色",
-            canvas.set_float_fill_color,
-            parent,
-        )
-
-    def _draw_line_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
-            "line",
-            "#1D4F9E",
-            "线条颜色",
-            canvas.set_float_line_color,
-            parent,
         )
 
     qat = (
@@ -462,6 +456,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         "dropCap",
                         "insertWordArt",
                         "insert_date_time",
+                        "insertObject",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -479,7 +474,14 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="主题",
-                    items=(RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),),
+                    items=(
+                        RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),
+                        RibbonItemSpec(
+                            cmd="themeEffects",
+                            drop=True,
+                            menu_builder=theme_effects_menu(window),
+                        ),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="页面设置",
@@ -513,6 +515,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="页面背景",
                     items=(
                         RibbonItemSpec(cmd="watermark", size="large", label="水印"),
+                        RibbonItemSpec(
+                            cmd="pageColor",
+                            size="large",
+                            label="页面颜色",
+                            drop=True,
+                            menu_builder=page_color_menu(window),
+                        ),
                         RibbonItemSpec(cmd="format_borders", size="large", label="边框和底纹"),
                     ),
                 ),
@@ -521,6 +530,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         "draw_order_front",
                         "draw_order_back",
+                        "selectionPane",
+                        RibbonItemSpec(
+                            cmd="objectGroup",
+                            drop=True,
+                            menu_builder=group_menu(window),
+                        ),
                     ),
                 ),
             ),
@@ -813,18 +828,43 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="单元格大小",
-                            items=("distRows", "distCols"),
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="tableAutofit",
+                                    size="large",
+                                    label="自动调整",
+                                    drop=True,
+                                    menu_builder=autofit_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "height")
+                                        ),
+                                        "distRows",
+                                    )
+                                ),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "width")
+                                        ),
+                                        "distCols",
+                                    )
+                                ),
+                            ),
                         ),
                         RibbonGroupSpec(
                             label="对齐方式",
                             items=(
-                                RibbonItemSpec(
-                                    cmd="tbl_align_menu",
-                                    drop=True,
-                                    menu_builder=_menu_from(window, "tables", tooltip_src="对齐"),
+                                *(
+                                    RibbonItemSpec(
+                                        row=tuple(row[0] for row in CELL_ALIGNMENTS[i : i + 3])
+                                    )
+                                    for i in (0, 3, 6)
                                 ),
-                                "draw_align_center",
                                 "textDirection",
+                                "tableCellMargins",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -867,7 +907,27 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=_menu_from(window, "picture", tooltip_src="颜色"),
                                 ),
+                                "changePicture",
+                                "compressPictures",
                                 "picReset",
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="图片样式",
+                            launcher="formatObject",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="pictureBorder",
+                                    label="图片边框",
+                                    drop=True,
+                                    menu_builder=outline_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="pictureEffects",
+                                    label="图片效果",
+                                    drop=True,
+                                    menu_builder=effects_menu(window),
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -885,12 +945,24 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "draw_order_front",
                                 "draw_order_back",
                                 "picRotate",
+                                "selectionPane",
+                                RibbonItemSpec(
+                                    cmd="objectGroup",
+                                    label="组合",
+                                    drop=True,
+                                    menu_builder=group_menu(window),
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
                             label="大小",
                             launcher="formatObject",
-                            items=(RibbonItemSpec(cmd="picCrop", size="large", label="裁剪"),),
+                            items=(
+                                RibbonItemSpec(cmd="picCrop", size="large", label="裁剪"),
+                                RibbonItemSpec(widget_factory=object_size_box(window, "height")),
+                                RibbonItemSpec(widget_factory=object_size_box(window, "width")),
+                                "objectSizePosition",
+                            ),
                         ),
                     ),
                 ),
@@ -922,15 +994,31 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "drawLine",
                                 "drawArrow",
                                 "selectObjects",
-                                "textBox",
+                                RibbonItemSpec(cmd="textBox", label="绘制文本框"),
                             ),
                         ),
                         RibbonGroupSpec(
                             label="形状样式",
                             launcher="formatObject",
                             items=(
-                                RibbonItemSpec(widget_factory=_draw_fill_btn),
-                                RibbonItemSpec(widget_factory=_draw_line_btn),
+                                RibbonItemSpec(
+                                    cmd="shapeFill",
+                                    label="形状填充",
+                                    drop=True,
+                                    menu_builder=fill_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="shapeOutline",
+                                    label="形状轮廓",
+                                    drop=True,
+                                    menu_builder=outline_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="shapeEffects",
+                                    label="形状效果",
+                                    drop=True,
+                                    menu_builder=effects_menu(window),
+                                ),
                                 RibbonItemSpec(
                                     cmd="draw_shadow_style",
                                     drop=True,
@@ -952,10 +1040,40 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             ),
                         ),
                         RibbonGroupSpec(
+                            label="文本",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="alignObjectText",
+                                    label="对齐文本",
+                                    drop=True,
+                                    menu_builder=align_text_menu(window),
+                                ),
+                            ),
+                        ),
+                        RibbonGroupSpec(
                             label="排列",
                             items=(
                                 "draw_order_front",
                                 "draw_order_back",
+                                "draw_align_center",
+                                "selectionPane",
+                                RibbonItemSpec(
+                                    cmd="objectGroup",
+                                    label="组合",
+                                    drop=True,
+                                    menu_builder=group_menu(window),
+                                ),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="大小",
+                            launcher="formatObject",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="objectSizePosition", size="large", label="大小"
+                                ),
+                                RibbonItemSpec(widget_factory=object_size_box(window, "height")),
+                                RibbonItemSpec(widget_factory=object_size_box(window, "width")),
                             ),
                         ),
                     ),

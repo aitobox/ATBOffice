@@ -1,0 +1,209 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Per-point fills (``c:dPt``) and data labels (``c:dLbls``) of a chart series (#868).
+
+A label format is a plain dict: ``show`` (bool), ``kind`` ("value", "percent",
+"category", "series", or several joined by "+"), ``pos`` (``c:dLblPos``), ``sz`` in
+points, ``b``, ``color`` and ``face``. A series format may hold ``pts``: the formats of
+single points, keyed by the point index as text.
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+from collections.abc import Callable
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+# Label content flags, in the order Office writes the parts of one label.
+_SHOW = (
+    ("series", "showSerName"),
+    ("category", "showCatName"),
+    ("value", "showVal"),
+    ("percent", "showPercent"),
+)
+_TRUE = ("1", "true")
+
+ColorOf = Callable[[Any], str]
+
+
+def _flag(parent: Any, tag: str, ns: dict[str, str]) -> bool | None:
+    el = parent.find(f"c:{tag}", ns)
+    return None if el is None else el.get("val", "1") in _TRUE
+
+
+def _index(el: Any, ns: dict[str, str]) -> int | None:
+    idx = el.find("c:idx", ns)
+    try:
+        value = int(idx.get("val", "")) if idx is not None else -1
+    except ValueError:
+        logger.debug("Ignoring a chart point with a malformed index", exc_info=True)
+        return None
+    return value if value >= 0 else None
+
+
+def parse_point_colors(ser: Any, ns: dict[str, str], color_of: ColorOf) -> dict[int, str]:
+    """``{point index: "#RRGGBB"}`` for the points of ``c:ser`` that set their own fill."""
+    out: dict[int, str] = {}
+    for d_pt in ser.findall("c:dPt", ns):
+        idx = _index(d_pt, ns)
+        color = color_of(d_pt.find("c:spPr", ns))
+        if idx is not None and color:
+            out[idx] = color
+    return out
+
+
+def _text_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, Any]:
+    r_pr = el.find("c:txPr//a:defRPr", ns)
+    if r_pr is None:
+        return {}
+    out: dict[str, Any] = {}
+    try:
+        if r_pr.get("sz"):
+            out["sz"] = int(r_pr.get("sz")) / 100.0
+    except ValueError:
+        logger.debug("Ignoring a malformed chart label size", exc_info=True)
+    if r_pr.get("b") is not None:
+        out["b"] = r_pr.get("b") in _TRUE
+    color = color_of(r_pr)
+    if color:
+        out["color"] = color
+    latin = r_pr.find("a:latin", ns)
+    face = latin.get("typeface", "") if latin is not None else ""
+    if face and not face.startswith("+"):
+        out["face"] = face
+    return out
+
+
+def _label_format(el: Any, ns: dict[str, str], color_of: ColorOf) -> dict[str, Any]:
+    out = _text_format(el, ns, color_of)
+    if _flag(el, "delete", ns):
+        out["show"] = False
+        return out
+    kinds = [kind for kind, tag in _SHOW if _flag(el, tag, ns)]
+    out["show"] = bool(kinds)
+    if kinds:
+        out["kind"] = "+".join(kinds)
+    pos = el.find("c:dLblPos", ns)
+    if pos is not None and pos.get("val"):
+        out["pos"] = pos.get("val")
+    return out
+
+
+def parse_labels(
+    d_lbls: Any, ns: dict[str, str], color_of: ColorOf, default_color: str = ""
+) -> dict[str, Any] | None:
+    """The label format of a ``c:dLbls`` element; None when it shows no label at all."""
+    if d_lbls is None:
+        return None
+    out = _label_format(d_lbls, ns, color_of)
+    pts: dict[str, dict[str, Any]] = {}
+    for d_lbl in d_lbls.findall("c:dLbl", ns):
+        idx = _index(d_lbl, ns)
+        if idx is not None:
+            pts[str(idx)] = _label_format(d_lbl, ns, color_of)
+    if not out["show"] and not any(p["show"] for p in pts.values()):
+        return None
+    if default_color:
+        out.setdefault("color", default_color)
+    if pts:
+        out["pts"] = pts
+    return out
+
+
+def lift_common_labels(chart: Any) -> None:
+    """Move labels every series shows to ``chart.labels`` / ``chart.lbl_kind``.
+
+    That is the switch the chart dialogs work with, so turning labels off there also
+    hides labels that came from a file. A chart where only some series are labelled
+    keeps them on those series.
+    """
+    formats = [s.lbl for s in chart.series]
+    if not formats or not all(f and f.get("show") for f in formats):
+        return
+    kinds = {f.get("kind") for f in formats}
+    if len(kinds) != 1:
+        return
+    chart.labels = True
+    chart.lbl_kind = str(kinds.pop())
+    for f in formats:
+        del f["show"], f["kind"]
+
+
+def label_for(chart: Any, series: Any, ci: int) -> dict[str, Any] | None:
+    """The format of the label on point ``ci``, or None when it has no label."""
+    base = dict(series.lbl or {})
+    pts = base.pop("pts", None) or {}
+    if not chart.labels and not base.get("show") and not pts:
+        return None
+    # A series switched on for itself; otherwise the chart's own switch decides.
+    out = {"show": bool(chart.labels), "kind": chart.lbl_kind} | base
+    point = pts.get(str(ci))
+    if point is not None and ("show" in base or chart.labels):
+        out |= point
+    return out if out["show"] else None
+
+
+def _color_xml(color: Any) -> str:
+    text = str(color or "").lstrip("#")
+    if len(text) != 6:
+        return ""
+    return f'<a:solidFill><a:srgbClr val="{html.escape(text.upper())}"/></a:solidFill>'
+
+
+def point_colors_xml(colors: dict[int, str]) -> str:
+    """``c:dPt`` elements for the points with their own fill."""
+    return "".join(
+        f'<c:dPt><c:idx val="{i}"/><c:bubble3D val="0"/><c:spPr>{_color_xml(c)}</c:spPr></c:dPt>'
+        for i, c in sorted(colors.items())
+        if _color_xml(c)
+    )
+
+
+def _format_xml(fmt: dict[str, Any], is_pie: bool) -> str:
+    if not fmt.get("show"):
+        return '<c:delete val="1"/>'
+    kinds = str(fmt.get("kind") or ("percent" if is_pie else "value")).split("+")
+    attrs = ""
+    if fmt.get("sz"):
+        attrs += f' sz="{round(float(fmt["sz"]) * 100)}"'
+    if "b" in fmt:
+        attrs += f' b="{int(bool(fmt["b"]))}"'
+    body = _color_xml(fmt.get("color"))
+    if fmt.get("face"):
+        body += f'<a:latin typeface="{html.escape(str(fmt["face"]))}"/>'
+    text = ""
+    if attrs or body:
+        text = (
+            f"<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{body}</a:defRPr>"
+            '</a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+        )
+    pos = f'<c:dLblPos val="{html.escape(str(fmt["pos"]))}"/>' if fmt.get("pos") else ""
+    shows = "".join(
+        f'<c:{tag} val="{int(kind in kinds)}"/>'
+        for kind, tag in (
+            ("value", "showVal"),
+            ("category", "showCatName"),
+            ("series", "showSerName"),
+            ("percent", "showPercent"),
+        )
+    )
+    return f'{text}{pos}<c:showLegendKey val="0"/>{shows}<c:showBubbleSize val="0"/>'
+
+
+def labels_xml(chart: Any, series: Any) -> str:
+    """``c:dLbls`` of one series, or "" when it shows no labels."""
+    base = dict(series.lbl or {})
+    pts = base.pop("pts", None) or {}
+    if not chart.labels and not base.get("show") and not (pts and "show" in base):
+        return ""
+    is_pie = chart.kind in ("pie", "doughnut")
+    whole = {"show": bool(chart.labels), "kind": chart.lbl_kind} | base
+    singles = "".join(
+        f'<c:dLbl><c:idx val="{int(i)}"/>{_format_xml(whole | p, is_pie)}</c:dLbl>'
+        for i, p in sorted(pts.items(), key=lambda item: int(item[0]))
+    )
+    return f"<c:dLbls>{singles}{_format_xml(whole, is_pie)}</c:dLbls>"

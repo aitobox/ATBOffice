@@ -37,6 +37,8 @@ SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Courier New": ("Liberation Mono", "Cousine", "Courier"),
     "Consolas": ("Liberation Mono", "Cousine", "DejaVu Sans Mono"),
     "Tahoma": ("Arial", "Helvetica", "Arimo", "Liberation Sans"),
+    # Drawn to the same wide proportions; Carlito, the default, sets it a fifth narrower.
+    "Verdana": ("DejaVu Sans", "Bitstream Vera Sans"),
 }
 
 _registered = False

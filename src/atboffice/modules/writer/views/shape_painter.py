@@ -133,6 +133,8 @@ def paint_shape(
             if shape.fill is not None and shape.fill.kind != "none":
                 painter.fillRect(rect, fill_brush(shape.fill, rect))
             for ch in shape.children:
+                if ch.item.hidden:
+                    continue
                 child_rect = QRectF(
                     rect.left() + ch.x * sx,
                     rect.top() + ch.y * sy,

@@ -31,6 +31,7 @@ from atboffice.modules.presentation.chart.renderers import (
     draw_scatter_bubble,
     get_series_color,
     resolve_color,
+    slice_color,
     wrap_text,
 )
 from atboffice.modules.presentation.chart.renderers.bar_column import (
@@ -183,11 +184,7 @@ class ChartPainter:
         if chart.kind in ("pie", "doughnut"):
             # Slices are the categories
             for ci, cat in enumerate(cats):
-                if chart.pie_colors and ci < len(chart.pie_colors):
-                    col = resolve_color(chart.pie_colors[ci])
-                else:
-                    col = resolve_color(None, "#4472C4")
-                legend_items.append((cat, col))
+                legend_items.append((cat, slice_color(chart, ci)))
         else:
             for si, s in enumerate(chart.series):
                 s_name = str(s.name) if s.name is not None else f"Series {si + 1}"

@@ -207,6 +207,49 @@ def test_round3_word_scenario_keeps_the_controls(scenario, tmp_path) -> None:
     assert new.rindex(text) > new.rindex(b"</w:sdt>")
 
 
+WORD_R4 = json.loads((SCENARIOS_DIR / "word_round4.json").read_text(encoding="utf-8"))
+
+
+def test_round4_word_covers_the_three_topics() -> None:
+    topics = ("embeddings", "charts", "comments")
+    assert [s["topic"] for s in WORD_R4] == list(topics)
+    for topic in topics:
+        assert any(s in WORD_R4 for s in load_scenarios("word", tier=f"focus:{topic}"))
+    assert all(op["params"]["at_end"] is True for s in WORD_R4 for op in s["atb_ops"])
+    assert {s["id"] for s in WORD_R4} <= {s["id"] for s in load_scenarios("word", tier="all")}
+
+
+@pytest.mark.parametrize("scenario", WORD_R4, ids=[s["id"] for s in WORD_R4])
+def test_round4_word_scenario_keeps_every_critical_part(scenario, tmp_path) -> None:
+    src, dst = craft.REPO_ROOT / scenario["fixture"], tmp_path / "out.docx"
+    res = _apply_atb_ops_and_save(craft.get_app_profile("word"), src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    assert inspect_ooxml_semantics("word", dst, scenario["verify"]["xml_checks"])["ok"]
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("word", n)}
+        assert critical <= set(after.namelist())
+        kept = [n for n in before.namelist() if n.startswith(("word/embeddings/", "word/charts/"))]
+        assert all(before.read(n) == after.read(n) for n in kept)
+        body = after.read("word/document.xml")
+    assert scenario["atb_ops"][0]["params"]["text"].strip().encode() in body
+
+
+def test_suite_counts_come_from_the_result_lists() -> None:
+    suite = {
+        "steps": [{"status": "PASS"}, {"status": "FAIL"}, {"status": "PASS"}],
+        "roundtrip_checks": [{"status": "PASS"}],
+    }
+    assert craft.suite_counts(suite) == {
+        "steps_passed": 2,
+        "steps_total": 3,
+        "roundtrip_passed": 1,
+        "roundtrip_total": 1,
+    }
+    counted = craft.suite_counts({**suite, "steps_passed": 7, "steps_total": 8})
+    assert (counted["steps_passed"], counted["steps_total"]) == (7, 8)
+    assert set(craft.suite_counts({}).values()) == {None}
+
+
 def test_an_insert_without_a_place_goes_to_the_end(tmp_path) -> None:
     dst = tmp_path / "out.docx"
     ops = [{"cmd": "quire.text.insert", "params": {"text": "At the very end."}}]

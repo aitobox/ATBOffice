@@ -28,6 +28,7 @@ from atboffice.modules.writer.io.docx_shapes import (
     parse_vml_shape,
     parse_wsp,
 )
+from atboffice.modules.writer.io.markup_compat import read_ignorable
 from atboffice.modules.writer.io.vml_style import (
     VML_LENGTH_KEYS,
     vml_css_length_pt,
@@ -634,6 +635,26 @@ def _outer_shadow(
         except ValueError:
             return None
     return None
+
+
+def _glow(container: ET.Element, theme: dict[str, str]) -> dict[str, Any] | None:
+    """The ``a:glow`` of a picture as radius (points), colour and alpha."""
+    from atboffice.drawing.shape_style import parse_effect_lst
+
+    sp_pr = next((el for el in container.iter() if _local_tag_str(el.tag) == "spPr"), None)
+    effects = parse_effect_lst(sp_pr, theme)
+    return effects.glow if effects is not None else None
+
+
+def _picture_border(container: ET.Element, theme: dict[str, str]) -> Any:
+    """The visible outline of a picture (``pic:spPr/a:ln``), or None (#872)."""
+    from atboffice.drawing.shape_style import resolve_shape_line
+
+    sp_pr = next((el for el in container.iter() if _local_tag_str(el.tag) == "spPr"), None)
+    if sp_pr is None or not any(_local_tag_str(el.tag) == "ln" for el in sp_pr):
+        return None
+    line = resolve_shape_line(sp_pr, None, theme)
+    return line if line is not None and line.visible else None
 
 
 def _local_attrs(elem: ET.Element) -> dict[str, str]:
@@ -1253,6 +1274,12 @@ class DocxReader:
         else:
             self.doc_format = "docx"
 
+    def _read_story_root(self, part_path: str) -> ET.Element:
+        """Parse a story part and remember what its root lists in ``mc:Ignorable`` (#867)."""
+        root = _story_root(self.pkg.read_part(part_path))
+        self.doc.keep.setdefault("mc_ignorable", {})[part_path] = read_ignorable(root)
+        return root
+
     def _load_document_relationships(self) -> None:
         """Load relationship entries for main document part."""
         rels_list = self.pkg.get_relationships(self.main_path)
@@ -1846,7 +1873,7 @@ class DocxReader:
         if not self.pkg.has_part(self.main_path):
             raise ValueError(f"Package missing main document part: {self.main_path}")
 
-        root = _story_root(self.pkg.read_part(self.main_path))
+        root = self._read_story_root(self.main_path)
         bg_elem = _find_elem(root, "background", W_NAMESPACES)
         if bg_elem is not None:
             self.doc.keep["background"] = {
@@ -1872,6 +1899,7 @@ class DocxReader:
                 media_resolver=self._resolve_rel_bytes,
             )
             self.doc.background_screen_size = _background_screen_size(bg_elem)
+            self.doc.keep["background"]["fill"] = self.doc.background
 
         body = _find_elem(root, "body", W_NAMESPACES)
         if body is None:
@@ -3329,7 +3357,7 @@ class DocxReader:
                         saved_rels = self.cur_rels
                         self.cur_rels = {r.id: r for r in hf_rels_list}
                         try:
-                            root = _story_root(self.pkg.read_part(part_path))
+                            root = self._read_story_root(part_path)
                             hf_blocks: list[Paragraph | Table] = []
                             self._collect_story_blocks(root, hf_blocks)
                             if not hf_blocks:
@@ -3352,7 +3380,7 @@ class DocxReader:
             return
 
         try:
-            root = _story_root(self.pkg.read_part(fn_path))
+            root = self._read_story_root(fn_path)
             for fn in root:
                 if _local_tag(fn) != "footnote":
                     continue
@@ -3377,7 +3405,7 @@ class DocxReader:
             return
 
         try:
-            root = _story_root(self.pkg.read_part(en_path))
+            root = self._read_story_root(en_path)
             for en in root:
                 if _local_tag(en) != "endnote":
                     continue
@@ -3419,7 +3447,7 @@ class DocxReader:
         para_owner: dict[str, str] = {}
         comment_para_ids: dict[str, list[str]] = {}
         try:
-            root = _story_root(self.pkg.read_part(cm_path))
+            root = self._read_story_root(cm_path)
             for cm in root:
                 if _local_tag(cm) != "comment":
                     continue
@@ -3497,6 +3525,7 @@ class DocxReader:
         name = ""
         alt_text = ""
         doc_id = 0
+        hidden = False
         found_extent = False
         found_doc_pr = False
         for c in container:
@@ -3514,6 +3543,7 @@ class DocxReader:
             elif c_tag == "docPr" and not found_doc_pr:
                 d_attrs = _local_attrs(c)
                 name = d_attrs.get("name", "")
+                hidden = d_attrs.get("hidden") in ("1", "true")
                 alt_text = d_attrs.get("descr", "") or d_attrs.get("title", "")
                 try:
                     doc_id = int(d_attrs.get("id", "0") or "0")
@@ -3536,6 +3566,7 @@ class DocxReader:
             shape.float_pr = float_pr
             shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
             shape.raw_xml = raw_xml
+            shape.hidden = hidden
             shadow = _outer_shadow(container, self.theme_colors)
             if shadow is not None and isinstance(shape, ShapeItem):
                 if not isinstance(shape.raw_data, dict):
@@ -3622,6 +3653,13 @@ class DocxReader:
             extra["shadow"] = shadow
         if extra:
             pic.raw_data = {**(pic.raw_data or {}), **extra}
+        pic.hidden = hidden
+        glow = _glow(container, self.theme_colors)
+        if glow is not None:
+            pic.raw_data = {**(pic.raw_data or {}), "glow": glow}
+        border = _picture_border(container, self.theme_colors)
+        if border is not None:
+            pic.line = border  # type: ignore[attr-defined]
         runs.append(pic)
 
     def _blip_part(self, pic: ET.Element) -> str:
@@ -4089,6 +4127,7 @@ class DocxReader:
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
                     vml_shape.raw_xml = raw_xml
+                    vml_shape.hidden = props.get("visibility") == "hidden"
                     if vml_shape.autofit == "shape":
                         self._fit_text_shapes.append(vml_shape)
                     runs.append(vml_shape)
@@ -4105,6 +4144,7 @@ class DocxReader:
                     alt_text=alt_text,
                     raw_xml=raw_xml,
                 )
+                pic.hidden = props.get("visibility") == "hidden"
                 runs.append(pic)
 
         # If no specific shape matched inside <w:pict>, retain the entire pict raw XML

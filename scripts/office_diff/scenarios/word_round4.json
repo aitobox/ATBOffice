@@ -1,0 +1,91 @@
+[
+  {
+    "id": "wd-focus-r4-01-embedded-workbook-insert",
+    "tier": "focus:embeddings",
+    "topic": "embeddings",
+    "title": "Text after a document with an embedded workbook",
+    "fixture": "tests/docs/word/craft/libreoffice__032d1e4f585b__tdf129054.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Embedded object round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Embedded object round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r4-02-chart-in-cell-insert",
+    "tier": "focus:charts",
+    "topic": "charts",
+    "title": "Text after a pie chart inside a table cell",
+    "fixture": "tests/docs/word/craft/libreoffice__02220d7bc652__floattable-overlap-cell.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Embedded chart round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Embedded chart round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/charts/chart1.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r4-03-commented-text-insert",
+    "tier": "focus:comments",
+    "topic": "comments",
+    "title": "Text after a document with comments",
+    "fixture": "tests/docs/word/craft/openxml-sdk__15ef959ac3e1__Comment035.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Comment round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Comment round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/comments.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]

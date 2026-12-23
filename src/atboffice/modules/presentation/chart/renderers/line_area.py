@@ -9,7 +9,9 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
+    draw_label,
     draw_marker,
     get_series_color,
     label_text,
@@ -98,15 +100,11 @@ def draw_lines(
             for pt in pts:
                 draw_marker(painter, sym, pt.x(), pt.y(), m_size, col, stroke_col=stroke)
 
-        if chart.labels:
-            painter.setPen(QPen(QColor("#333333")))
-            for ci, pt in enumerate(pts):
-                val_str = label_text(chart, s, ci, s.vals[ci])
-                painter.drawText(
-                    QRectF(pt.x() - 25, pt.y() - 16, 50, 14),
-                    int(Qt.AlignmentFlag.AlignCenter),
-                    val_str,
-                )
+        for ci, pt in enumerate(pts):
+            fmt = label_for(chart, s, ci)
+            if fmt is not None:
+                text = label_text(chart, s, ci, s.vals[ci], kind=fmt.get("kind"))
+                draw_label(painter, fmt, QPointF(pt.x(), pt.y() - 9), text)
 
 
 def draw_areas(

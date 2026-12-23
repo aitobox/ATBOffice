@@ -310,8 +310,18 @@ def parse_group(
             )
             if name == "cxnSp":
                 item.fill = DmlFill(kind="none")
+        _read_identity(c, item)
         group.children.append(ShapeChild(item=item, x=(cx.x - ch_x) * sx, y=(cx.y - ch_y) * sy))
     return group
+
+
+def _read_identity(member: ET.Element, item: ShapeItem) -> None:
+    """Name and visibility of a group member, from its ``cNvPr`` (#871)."""
+    holder = child(member, "nvPicPr") if local_name(member.tag) == "pic" else member
+    c_nv_pr = child(holder, "cNvPr")
+    if c_nv_pr is not None:
+        item.name = c_nv_pr.get("name", "") or item.name
+        item.hidden = c_nv_pr.get("hidden") in ("1", "true")
 
 
 # ---------------------------------------------------------------------------

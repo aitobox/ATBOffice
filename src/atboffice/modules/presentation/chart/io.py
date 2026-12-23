@@ -15,6 +15,13 @@ from typing import Any
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import parse_fill_element, resolve_color, theme_map
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
+from atboffice.modules.presentation.chart.point_format import (
+    labels_xml,
+    lift_common_labels,
+    parse_labels,
+    parse_point_colors,
+    point_colors_xml,
+)
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
 
@@ -165,6 +172,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             hex_c = s.color.lstrip("#")
             sp_pr = f'<c:spPr><a:solidFill><a:srgbClr val="{hex_c}"/></a:solidFill></c:spPr>'
 
+        points = "" if kind == "surface" else point_colors_xml(s.point_colors) + labels_xml(c, s)
         if kind in ("scatter", "bubble"):
             xs = s.xs or [float(k + 1) for k in range(len(s.vals))]
             x_xml = val_xml(xs, tag="c:xVal")
@@ -177,14 +185,14 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
                 fill = sp_pr[len("<c:spPr>") : -len("</c:spPr>")] if sp_pr else ""
                 sp_pr = f"<c:spPr>{fill}{ln}</c:spPr>" if (fill or ln) else ""
                 smooth = f'<c:smooth val="{1 if s.smooth else 0}"/>'
-                ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{smooth}"
+                ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{smooth}"
             else:
-                ser_body = f"{tx_xml}{sp_pr}{x_xml}{y_xml}{bubble_sz}"
+                ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{bubble_sz}"
         else:
             vals_xml = (
                 val_ref_xml(s.vals, s_ref["values"]) if s_ref.get("values") else val_xml(s.vals)
             )
-            ser_body = f"{tx_xml}{sp_pr}{cat_xml()}{vals_xml}"
+            ser_body = f"{tx_xml}{sp_pr}{points}{cat_xml()}{vals_xml}"
 
         ser_xmls.append(f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/>{ser_body}</c:ser>')
 
@@ -510,12 +518,14 @@ def _apply_worksheet_defaults(
     chart_elem: ET.Element,
     ns: dict[str, str],
     theme: dict[str, str] | None = None,
+    *,
+    implicit_fill: bool = True,
 ) -> None:
     """Fill in what Excel draws for a worksheet chart when the file leaves it implicit."""
     sp_pr = root.find("c:spPr", ns)
     dml_theme = theme or theme_map(None)
 
-    chart.bg = {"c": WORKSHEET_CHART_FILL}
+    chart.bg = {"c": WORKSHEET_CHART_FILL} if implicit_fill else None
     if sp_pr is not None:
         if sp_pr.find("a:noFill", ns) is not None:
             chart.bg = None
@@ -734,6 +744,7 @@ def parse_chart_xml(
     xml_content: str | bytes,
     *,
     worksheet_defaults: bool = False,
+    implicit_fill: bool = True,
     theme_accents: Sequence[str] | None = None,
     auto_title: bool = False,
 ) -> ChartData:
@@ -741,9 +752,10 @@ def parse_chart_xml(
 
     With ``worksheet_defaults``, implicit chart-area and automatic-title
     properties resolve the way Excel draws them on a worksheet; ``auto_title``
-    applies only the automatic title (PowerPoint). ``theme_accents`` (accent1..
-    accent6 as "#RRGGBB") resolve series scheme colours and colour series that
-    set none.
+    applies only the automatic title (PowerPoint). ``implicit_fill`` off leaves a
+    chart area without a fill of its own transparent, as Word does (#868).
+    ``theme_accents`` (accent1..accent6 as "#RRGGBB") resolve series scheme colours
+    and colour series that set none.
     """
     if isinstance(xml_content, str):
         root = ET.fromstring(xml_content)
@@ -776,7 +788,9 @@ def parse_chart_xml(
     if plot_elem is None:
         empty_chart = ChartData(title=title, legend=legend)
         if worksheet_defaults:
-            _apply_worksheet_defaults(empty_chart, root, chart_elem, ns, dml_theme)
+            _apply_worksheet_defaults(
+                empty_chart, root, chart_elem, ns, dml_theme, implicit_fill=implicit_fill
+            )
         return empty_chart
 
     # Determine kind from plot children
@@ -950,6 +964,17 @@ def parse_chart_xml(
                     smooth_el = ser.find("c:smooth", ns)
                     smooth = smooth_el is not None and smooth_el.get("val", "1") in ("1", "true")
 
+            def color_of(sp_pr: Any) -> str:
+                return _extract_sp_pr_color(sp_pr, ns, dml_theme)
+
+            # Label text without a colour of its own: the chart's text colour, else black
+            # on a pie, whose built-in labels are white.
+            lbl_color = color_of(root.find("c:txPr//a:defRPr", ns))
+            if not lbl_color and kind in ("pie", "doughnut"):
+                lbl_color = "#000000"
+            d_lbls = ser.find("c:dLbls", ns)
+            if d_lbls is None:
+                d_lbls = chart_type_elem.find("c:dLbls", ns)
             series_list.append(
                 SeriesData(
                     name=ser_name,
@@ -961,6 +986,8 @@ def parse_chart_xml(
                     marker=marker_dict,
                     smooth=smooth,
                     secondary=id(ser) in secondary_ids,
+                    point_colors=parse_point_colors(ser, ns, color_of),
+                    lbl=parse_labels(d_lbls, ns, color_of, lbl_color),
                 )
             )
 
@@ -1020,12 +1047,15 @@ def parse_chart_xml(
         view3d=view3d,
         cat_groups=cat_groups,
     )
+    lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
     if title_elem is not None:
         chart.title_tx = _title_text_props(title_elem, ns, dml_theme)
     if worksheet_defaults:
-        _apply_worksheet_defaults(chart, root, chart_elem, ns, dml_theme)
+        _apply_worksheet_defaults(
+            chart, root, chart_elem, ns, dml_theme, implicit_fill=implicit_fill
+        )
     elif auto_title:
         _resolve_auto_title(chart, chart_elem, ns)
     if not worksheet_defaults and chart.bg is None:

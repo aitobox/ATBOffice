@@ -1,0 +1,307 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Picture Tools and Drawing Tools > Format: styles, size and pictures (#872)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QWidget
+
+from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.commands.object_format import DASHES, OBJECT_EFFECTS, is_picture
+from atboffice.modules.writer.dialogs.table_options import PT_PER_CM
+from atboffice.modules.writer.views.canvas_object_commands import selected_float_or_hint
+from atboffice.ui.shell.quire_layout_tools import (
+    add_item,
+    choose_color,
+    popup,
+    register,
+    selected_objects,
+)
+from atboffice.ui.shell.quire_table_tools import add_ribbon_sync, size_spin
+
+if TYPE_CHECKING:
+    from atboffice.ui.shell.quire_window import QuireWindow
+
+_COLORS: tuple[tuple[str, str], ...] = (
+    ("白色", "#FFFFFF"),
+    ("黑色", "#000000"),
+    ("红色", "#C00000"),
+    ("橙色", "#F79646"),
+    ("黄色", "#FFC000"),
+    ("绿色", "#00B050"),
+    ("蓝色", "#0070C0"),
+    ("紫色", "#7030A0"),
+)
+_WEIGHTS = (0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0)
+_DASH_NAMES = {
+    "solid": "实线",
+    "dot": "圆点",
+    "sysDot": "方点",
+    "dash": "短划线",
+    "dashDot": "划线-点",
+    "lgDash": "长划线",
+    "lgDashDot": "长划线-点",
+    "lgDashDotDot": "长划线-点-点",
+}
+_PICTURE_FILTER = "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.emf *.wmf *.svg"
+
+
+def _selected(window: QuireWindow) -> Any | None:
+    """The selected object; says that one must be selected when there is none."""
+    canvas = window.writer_view.canvas_view
+    return selected_float_or_hint(canvas, status_cb=window.show_status_message)
+
+
+def style(window: QuireWindow, **values: Any) -> Any:
+    """Restyle every selected object."""
+    if _selected(window) is None:
+        return None
+    return window.run_command("quire.object.style", {"objects": selected_objects(window), **values})
+
+
+def _color_of(window: QuireWindow, what: str) -> str | None:
+    """The fill or outline colour of the selected object, "none" when it has none."""
+    part = getattr(window.writer_view.canvas_view.selected_float(), what, None)
+    if part is None:
+        return None
+    shown = part.visible if what == "line" else part.kind != "none"
+    return str(part.color).upper() if shown else "none"
+
+
+def _add_colors(menu: QMenu, window: QuireWindow, what: str, none: str, more: str) -> None:
+    now = _color_of(window, what)
+    for label, color in _COLORS:
+        add_item(
+            menu,
+            label,
+            lambda c=color: style(window, **{what: c}),
+            checked=now == color,
+            color=color,
+        )
+    menu.addSeparator()
+    add_item(menu, none, lambda: style(window, **{what: "none"}), checked=now == "none")
+
+    def pick() -> None:
+        start = now if now and now != "none" else "#FFFFFF"
+        color = choose_color(window, start, "形状填充" if what == "fill" else "形状轮廓")
+        if color is not None:
+            style(window, **{what: color})
+
+    add_item(menu, more, pick)
+
+
+def fill_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Shape Fill."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        _add_colors(menu, window, "fill", "无填充", "其他填充颜色...")
+        return menu
+
+    return build
+
+
+def outline_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Shape Outline and Picture Border: colour, weight and dashes."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        _add_colors(menu, window, "line", "无轮廓", "其他轮廓颜色...")
+        menu.addSeparator()
+        line = getattr(window.writer_view.canvas_view.selected_float(), "line", None)
+        weights = menu.addMenu(safe_tr("粗细"))
+        for width in _WEIGHTS:
+            act = weights.addAction(safe_tr("{0} 磅", f"{width:g}"))
+            act.setCheckable(True)
+            act.setChecked(line is not None and line.visible and line.width == width)
+            act.triggered.connect(lambda _c=False, w=width: style(window, line_width=w))
+        dashes = menu.addMenu(safe_tr("虚线线型"))
+        for dash in DASHES:
+            add_item(
+                dashes,
+                _DASH_NAMES[dash],
+                lambda d=dash: style(window, line_dash=d),
+                checked=line is not None and line.visible and (line.dash or "solid") == dash,
+            )
+        return menu
+
+    return build
+
+
+def effects_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Shape Effects and Picture Effects: shadows and glows."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        for key, (label, _shadow, _glow) in OBJECT_EFFECTS.items():
+            add_item(menu, label, lambda k=key: style(window, effect=k))
+        return menu
+
+    return build
+
+
+def align_text_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Align Text: top, middle or bottom of the shape."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        item = window.writer_view.canvas_view.selected_float()
+        now = getattr(item, "v_anchor", None)
+        for label, vertical, anchor in (
+            ("顶端对齐", "top", "t"),
+            ("中部对齐", "center", "ctr"),
+            ("底端对齐", "bottom", "b"),
+        ):
+
+            def run(v: str = vertical) -> None:
+                if _selected(window) is not None:
+                    params = {"objects": selected_objects(window), "vertical": v}
+                    window.run_command("quire.object.align_text", params)
+
+            add_item(menu, label, run, checked=now == anchor)
+        return menu
+
+    return build
+
+
+def object_size_box(window: QuireWindow, which: str) -> Callable[[QWidget | None], QWidget]:
+    """A Shape Height / Shape Width box in centimetres that follows the selection."""
+    is_height = which == "height"
+    canvas = window.writer_view.canvas_view
+
+    def build(parent: QWidget | None) -> QWidget:
+        spin = size_spin(
+            parent,
+            f"Quire_Object{'Height' if is_height else 'Width'}Spin",
+            "高度" if is_height else "宽度",
+            "形状高度" if is_height else "形状宽度",
+        )
+
+        def sync() -> None:
+            item = canvas.selected_float()
+            spin.blockSignals(True)
+            spin.setEnabled(item is not None)
+            if item is not None:
+                spin.setValue(float(getattr(item, which)) / PT_PER_CM)
+            spin.blockSignals(False)
+
+        def apply(cm: float) -> None:
+            numbers = selected_objects(window)
+            if cm > 0 and numbers:
+                params = {"objects": numbers, which: round(cm * PT_PER_CM, 2)}
+                window.run_command("quire.object.set_size", params)
+            sync()
+
+        spin.valueChanged.connect(apply)
+        add_ribbon_sync(window, sync, spin)
+        sync()
+        return spin
+
+    return build
+
+
+# -- pictures ------------------------------------------------------------------------------
+
+
+def _selected_pictures(window: QuireWindow) -> list[int]:
+    canvas = window.writer_view.canvas_view
+    if _selected(window) is None:
+        return []
+    if not any(is_picture(i) for i in canvas.selected_floats()):
+        window.show_status_message(safe_tr("请先选择一张图片"))
+        return []
+    return selected_objects(window)
+
+
+def change_picture(window: QuireWindow) -> Any:
+    numbers = _selected_pictures(window)
+    if not numbers:
+        return None
+    path, _filter = QFileDialog.getOpenFileName(
+        window, safe_tr("更改图片"), "", f"{safe_tr('图片')} ({_PICTURE_FILTER})"
+    )
+    if not path:
+        return None
+    return window.run_command("quire.picture.change", {"object": numbers[0], "path": path})
+
+
+def compress_pictures(window: QuireWindow) -> Any:
+    from atboffice.ui.shell.lectern_format_tools import CompressPicturesDialog
+
+    numbers = _selected_pictures(window)
+    if not numbers:
+        return None
+    dialog = CompressPicturesDialog(window)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    params = {
+        "objects": numbers if dialog.only_selected.isChecked() else None,
+        "ppi": dialog.group.checkedId(),
+        "delete_cropped": dialog.delete_cropped.isChecked(),
+    }
+    result = window.run_command("quire.picture.compress", params)
+    if result is not None and result.ok:
+        saved = int(result.data["saved_bytes"])
+        window.show_status_message(
+            safe_tr("图片已压缩，节省 {0} KB", saved // 1024)
+            if saved
+            else safe_tr("图片已经足够小，没有更改")
+        )
+    return result
+
+
+# -- registration ------------------------------------------------------------------------------
+
+
+def install_object_tools(window: QuireWindow) -> None:
+    """Register the commands above on ``window``."""
+    for aid, label, menu, icon, tip in (
+        ("shapeFill", "形状填充", fill_menu, "fillColor", "选择形状的填充颜色"),
+        ("shapeOutline", "形状轮廓", outline_menu, "lineColor", "选择形状轮廓的颜色、宽度和线型"),
+        ("shapeEffects", "形状效果", effects_menu, "shadowStyle", "对形状应用阴影或发光"),
+        ("alignObjectText", "对齐文本", align_text_menu, "alignTop", "更改形状中文本的垂直位置"),
+        ("pictureBorder", "图片边框", outline_menu, "lineColor", "选择图片边框的颜色、宽度和线型"),
+        ("pictureEffects", "图片效果", effects_menu, "shadowStyle", "对图片应用阴影或发光"),
+    ):
+        register(
+            window,
+            aid,
+            label,
+            lambda m=menu: popup(window, m(window)),
+            icon,
+            tip=tip,
+            is_drop=True,
+        )
+    for aid, label, handler, icon, tip in (
+        (
+            "changePicture",
+            "更改图片...",
+            change_picture,
+            "insertPicture",
+            "更改为另一张图片，保留格式",
+        ),
+        ("compressPictures", "压缩图片...", compress_pictures, "picCrop", "减小文档中图片的大小"),
+    ):
+        register(window, aid, label, lambda h=handler: h(window), icon, tip=tip)
+    register(
+        window,
+        "objectSizePosition",
+        "大小和位置...",
+        window.open_format_object_dialog,
+        "formatObject",
+        tip="设置对象的大小、位置和文字环绕",
+    )
+
+
+__all__ = [
+    "align_text_menu",
+    "effects_menu",
+    "fill_menu",
+    "install_object_tools",
+    "object_size_box",
+    "outline_menu",
+]

@@ -1,36 +1,28 @@
-# Epic #855: PowerPoint vs Lectern R3 parity (#856–#863)
+# Epic #866: Word vs Quire R3 parity (#867–#873)
 
-**Branch:** `agent/epic-855-powerpoint-craft-diff-r3` (base `main@6cd2c614`)
+**Branch:** `agent/epic-866-word-craft-diff-r3` (base `main@ce71c256`)
 
 One branch, one PR; issue-scoped commits in topological order.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #856 | Strict OOXML | done: decks are edited through a Transitional view and saved Strict in every part, percentages included |
-| #857 | Gate 4 and the COM helper | done: paired reopen failures count; tables, eaVert and the edited slide's picture |
-| #858 | Stored normAutofit | done: text is laid out unhinted and indents are not scaled |
-| #859 | Animation timeline | done: after-previous pars, previous/next conditions, build list, lengths read from behaviours |
-| #860 | Transition duration | done: `p14:dur` in `mc:AlternateContent`; unknown effects and sounds survive an edit |
-| #861 | Vertical text | done: stacked text breaks into PowerPoint's columns; CR line breaks; quote forms |
-| #862 | Remaining ribbon controls | done: sound, after, delay, more options, object, equation |
-| #863 | Slide pane and dark master | done: no tint, inherited text margins, monospaced stand-in for Poppins |
+| #867 | `mc:Ignorable` | done: read from every story part and restored on the rebuilt root; later-version prefixes the content brings along are listed too |
+| #868 | Charts in Word files | done: point fills, percentage labels, legend keys, transparent areas; a row grows to hold a wrapped object |
+| #869 | Fonts and hyphen leaders | done: leader at mid x-height with the font's own hyphen pitch; Verdana falls back to DejaVu Sans |
+| #870 | Table Tools Layout | done: AutoFit, cell size boxes, nine alignments, Table Options |
+| #871 | Page Layout and Insert Object | done: Page Color, Effects, Selection Pane, Group, embedded and linked files |
+| #872 | Picture and Drawing Tools | done: fill, outline, effects, size, text alignment, change and compress pictures |
+| #873 | Round 4 scenarios | done: embeddings, charts, comments; suite counts derived from the result lists |
 
-The bodies of #856, #859 and #860 on GitHub are copies of #863's. Their scope was taken from
-the titles, the Epic and the attached files that PowerPoint saved.
+Where the issue and the attached files differ:
 
-Where the issue and PowerPoint's own output differ:
+- #869 asks for Body Text in serif Times New Roman. `styles.xml` of `complex2010.docx` sets Body Text
+  to Tahoma, and the attached Word 2010 picture shows Tahoma. The style's own face is kept, and
+  tests cover the docDefaults, Normal, Body Text and run cascade.
 
-- #857 gives `msoTextOrientationVerticalFarEast` the value 6. Microsoft documents 4, which is used.
-- #861: the attached text box is `wordArtVert`, so only stacked text got the taller advance. `eaVert`
-  advances by one em in the reference picture, as before.
-- #861 asks for corner brackets in place of curly quotes. PowerPoint draws turned curly quotes in
-  the Mid-Autumn reference picture. The issue was followed.
-- #863 calls the cover's faces monospaced. They are Poppins, which PowerPoint 2010 shows in Courier
-  New where it is not installed.
+Found on the way and fixed: chart data labels were never written to files; the status bar's language
+fallback raised an exception; picture borders and glows were lost from view after reopening; editing
+the look of an embedded object dropped its file.
 
-Found on the way and fixed: `50%` in Strict files was read as 50 instead of 50000; the duration
-boxes stored seconds as milliseconds; effect directions were saved with the wrong codes; editing a
-slide dropped its embedded objects and flattened its formulas.
-
-Not run here, they need Windows with Office 2010 and craft-anything-cli: live `POWERPNT.EXE`
-reopen, `paired-actions`, `ui-audit`, `core-archives-compare` and the `mae_sim` scores.
+Not run here, they need Windows with Office 2010 and craft-anything-cli: live `WINWORD.EXE` reopen,
+`paired-actions`, `ui-audit`, `core-archives-compare` and the `mae_sim` scores.

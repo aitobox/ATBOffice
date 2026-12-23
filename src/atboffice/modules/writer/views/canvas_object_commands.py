@@ -83,6 +83,8 @@ def _clear_stale_raw_xml(item: Any) -> None:
     """Drop cached verbatim DrawingML XML on edited shapes/pictures so saves reflect edits."""
     if isinstance(item, ChartItem) or getattr(item, "children", None):
         return
+    if "OLEObject" in (getattr(item, "raw_xml", None) or ""):
+        return  # an embedded file is only in that XML
     if hasattr(item, "raw_xml"):
         item.raw_xml = None
 

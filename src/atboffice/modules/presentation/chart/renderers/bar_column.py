@@ -5,11 +5,17 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
+from PySide6.QtCore import QRectF
+from PySide6.QtGui import QBrush, QColor, QFontMetricsF, QPainter, QPen
 
-from atboffice.modules.presentation.chart.model import ChartData
-from atboffice.modules.presentation.chart.renderers.common import get_series_color, label_text
+from atboffice.modules.presentation.chart.model import ChartData, SeriesData
+from atboffice.modules.presentation.chart.point_format import label_for
+from atboffice.modules.presentation.chart.renderers.common import (
+    draw_label,
+    get_series_color,
+    label_text,
+    point_color,
+)
 from atboffice.modules.presentation.chart.renderers.extra_kinds import shape_path
 from atboffice.modules.presentation.chart.renderers.three_d import (
     Depth,
@@ -19,7 +25,10 @@ from atboffice.modules.presentation.chart.renderers.three_d import (
     is_deep,
     value_scale_opts,
 )
-from atboffice.modules.presentation.chart.scale import format_val, scale
+from atboffice.modules.presentation.chart.scale import scale
+
+# Label positions (c:dLblPos) on the bar itself rather than past its end.
+_INSIDE = ("ctr", "inEnd", "inBase")
 
 
 def _paint_bar(
@@ -62,6 +71,24 @@ def _draw_order(n_cats: int, n_series: int, deep: bool) -> list[tuple[int, int]]
     if deep:
         return [(ci, si) for si in reversed(range(n_series)) for ci in range(n_cats)]
     return [(ci, si) for ci in range(n_cats) for si in range(n_series)]
+
+
+def _stacked_label(
+    painter: QPainter,
+    chart: ChartData,
+    s: SeriesData,
+    ci: int,
+    v: float,
+    is_pct: bool,
+    bar_rect: QRectF,
+) -> None:
+    """The label in the middle of one stacked segment."""
+    fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
+    if fmt is None:
+        return
+    kind = fmt.get("kind") or "value"
+    text = f"{v:.1f}%" if is_pct and kind == "value" else label_text(chart, s, ci, v, kind=kind)
+    draw_label(painter, fmt, bar_rect.center(), text, "#FFFFFF")
 
 
 def draw_columns(
@@ -142,7 +169,7 @@ def draw_columns(
 
             for si, s in enumerate(series):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
-                col = get_series_color(s, si)
+                col = point_color(s, si, ci)
 
                 if is_pct:
                     pct = (v / total) * 100.0 if total > 0 else 0.0
@@ -163,14 +190,8 @@ def draw_columns(
                         cur_neg_y += h_px
 
                 _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
-                if chart.labels and bar_rect.height() > 12:
-                    lbl_text = (
-                        label_text(chart, s, ci, v)
-                        if chart.lbl_kind not in ("", "value")
-                        else (f"{v:.1f}%" if is_pct else format_val(v))
-                    )
-                    painter.setPen(QPen(QColor("#FFFFFF")))
-                    painter.drawText(bar_rect, int(Qt.AlignmentFlag.AlignCenter), lbl_text)
+                if bar_rect.height() > 12:
+                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
         return
 
     # Clustered: side by side, or one depth row per series for standard 3-D
@@ -180,7 +201,7 @@ def draw_columns(
         s = series[si]
         cat_left = plot_rect.left() + ci * slot_w + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
-        col = get_series_color(s, si)
+        col = point_color(s, si, ci)
 
         bx = cat_left + (0.0 if deep else si * bar_w)
         y_val = val_to_y(v)
@@ -201,14 +222,12 @@ def draw_columns(
         else:
             _paint_bar(painter, bar_rect, col, dep, chart.bar_shape)
 
-        if chart.labels:
-            painter.setPen(QPen(QColor("#333333")))
-            lbl_y = bar_rect.top() - 12 if v >= 0 else bar_rect.bottom() + 2
-            painter.drawText(
-                QRectF(bar_rect.left() - 10, lbl_y, bar_w + 20, 12),
-                int(Qt.AlignmentFlag.AlignCenter),
-                label_text(chart, s, ci, v),
-            )
+        fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
+        if fmt is not None:
+            center = bar_rect.center()
+            if fmt.get("pos") not in _INSIDE:
+                center.setY(bar_rect.top() - 6 if v >= 0 else bar_rect.bottom() + 8)
+            draw_label(painter, fmt, center, label_text(chart, s, ci, v, kind=fmt.get("kind")))
 
 
 def draw_bars(
@@ -292,7 +311,7 @@ def draw_bars(
 
             for si, s in enumerate(series):
                 v = s.vals[ci] if ci < len(s.vals) else 0.0
-                col = get_series_color(s, si)
+                col = point_color(s, si, ci)
 
                 if is_pct:
                     pct = (v / total) * 100.0 if total > 0 else 0.0
@@ -313,6 +332,8 @@ def draw_bars(
                         cur_neg_x -= w_px
 
                 _paint_bar(painter, bar_rect, col, dep)
+                if bar_rect.width() > 16:
+                    _stacked_label(painter, chart, s, ci, v, is_pct, bar_rect)
         return
 
     deep = dep != (0.0, 0.0) and is_deep(chart)
@@ -325,7 +346,7 @@ def draw_bars(
         s = series[si]
         cat_top = slot_top(ci) + cat_pad
         v = s.vals[ci] if ci < len(s.vals) else 0.0
-        col = get_series_color(s, si)
+        col = point_color(s, si, ci)
 
         by = cat_top + (0.0 if deep else si * bar_h)
         x_val = val_to_x(v)
@@ -339,6 +360,14 @@ def draw_bars(
             _paint_bar(painter, bar_rect, col, (dep[0] * depth, dep[1] * depth))
         else:
             _paint_bar(painter, bar_rect, col, dep)
+        fmt = label_for(chart, s, ci) if ci < len(s.vals) else None
+        if fmt is not None:
+            text = label_text(chart, s, ci, v, kind=fmt.get("kind"))
+            center = bar_rect.center()
+            if fmt.get("pos") not in _INSIDE:
+                half = QFontMetricsF(painter.font()).horizontalAdvance(text) / 2.0 + 4.0
+                center.setX(bar_rect.right() + half if v >= 0 else bar_rect.left() - half)
+            draw_label(painter, fmt, center, text)
 
 
 def draw_bars_perspective(
