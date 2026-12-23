@@ -992,6 +992,10 @@ class CanvasPaintMixin:
                     "picture",
                     "img",
                 ):
+                    if po.width <= 0 or po.ascent <= 0:
+                        # The anchor of a floating picture takes no room in the line; the
+                        # picture itself paints from the page's float boxes (#833).
+                        continue
                     pic_h_px = self.pt_to_px(po.ascent)
                     dest_rect = QRectF(cur_px, baseline_px - pic_h_px, adv_px, pic_h_px)
                     if float(getattr(po.data, "rotation", 0.0) or 0.0) % 360.0:
