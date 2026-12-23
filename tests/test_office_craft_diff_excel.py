@@ -1,0 +1,124 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Office diff harness for Ledger: fresh suite files, scenarios and evidence (#845, #850, #851)."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import sys
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.office_diff import office_craft_diff as craft
+from scripts.office_diff import paired_actions
+from scripts.office_diff.feature_gaps import load_ui_gaps
+from scripts.office_diff.paired_actions import (
+    SCENARIOS_DIR,
+    _apply_atb_ops_and_save,
+    inspect_ooxml_semantics,
+    load_scenarios,
+)
+
+_SCRIPTS_DIR = str(craft.REPO_ROOT / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+
+@pytest.mark.parametrize("ext", ["docx", "xlsx", "pptx"])
+def test_action_suite_replaces_the_file_of_an_earlier_run(
+    qapp: Any, tmp_path: Path, ext: str
+) -> None:
+    old = tmp_path / f"action_suite.{ext}"
+    with zipfile.ZipFile(old, "w") as zf:
+        zf.writestr("stale.txt", "earlier run")
+    os.utime(old, (1_700_000_000, 1_700_000_000))
+    report = importlib.import_module(f"edit_actions_{ext}").run_suite(tmp_path)
+    assert report.ok, report.unexpected_dialogs
+    assert old.stat().st_mtime > 1_700_000_000
+    with zipfile.ZipFile(old) as zf:
+        assert "stale.txt" not in zf.namelist()
+
+
+def test_save_step_fails_when_nothing_is_written(tmp_path: Path) -> None:
+    common = importlib.import_module("action_suite_common")
+    target = tmp_path / "action_suite.xlsx"
+    target.write_bytes(b"earlier run")
+    harness = common.ActionSuiteHarness("xlsx", target)
+    harness.trigger = lambda *_a: None  # a Save As that is declined
+    with pytest.raises(AssertionError, match="did not write"):
+        harness.save_as_new_file(None, target)
+
+
+ROUND3 = json.loads((SCENARIOS_DIR / "excel_round3.json").read_text(encoding="utf-8"))
+
+
+def test_round3_covers_core_and_both_topics() -> None:
+    ids = {s["id"] for s in ROUND3}
+    for tier in ("core", "focus:pivot_tables", "focus:charts"):
+        assert ids & {s["id"] for s in load_scenarios("excel", tier=tier)}
+
+
+def test_a_scenario_can_replace_one_of_an_earlier_round(tmp_path: Path) -> None:
+    item: dict[str, Any] = {k: "" for k in ("topic", "title", "fixture")}
+    item |= {"tier": "core", "office_ops": [], "atb_ops": [], "verify": {}}
+    first = [{**item, "id": "locked"}, {**item, "id": "kept"}]
+    (tmp_path / "excel.json").write_text(json.dumps(first), encoding="utf-8")
+    later = [{**item, "id": "open", "replaces": "locked"}]
+    (tmp_path / "excel_round3.json").write_text(json.dumps(later), encoding="utf-8")
+    assert [s["id"] for s in load_scenarios("excel", tmp_path)] == ["kept", "open"]
+
+
+@pytest.mark.parametrize("scenario", ROUND3, ids=[s["id"] for s in ROUND3])
+def test_round3_scenario_keeps_every_critical_part(
+    scenario: dict[str, Any], tmp_path: Path
+) -> None:
+    src, dst = craft.REPO_ROOT / scenario["fixture"], tmp_path / "out.xlsx"
+    if not src.is_file():
+        pytest.skip("the full corpus is not in the repository")
+    with zipfile.ZipFile(src) as zf:
+        before = set(zf.namelist())
+        assert b"<fileSharing" not in zf.read("xl/workbook.xml"), "needs a password in Excel"
+    res = _apply_atb_ops_and_save(craft.get_app_profile("excel"), src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    semantics = inspect_ooxml_semantics("excel", dst, scenario["verify"]["xml_checks"])
+    assert semantics["ok"], semantics
+    with zipfile.ZipFile(dst) as zf:
+        removed = before - set(zf.namelist())
+    assert not [p for p in removed if craft.is_critical_part("excel", p)]
+
+
+def test_ui_gaps_are_named_from_the_control_name_column(tmp_path: Path) -> None:
+    matrix = tmp_path / "ui_matrix.csv"
+    matrix.write_text(
+        "app,tab,control_name,priority,status\n"
+        "excel,布局,图表标题,must,MISSING\n"
+        "excel,开始,保存,must,MATCH\n",
+        encoding="utf-8",
+    )
+    assert [(g["tab"], g["label"]) for g in load_ui_gaps(matrix, "excel")] == [("布局", "图表标题")]
+
+
+def test_archive_evidence_goes_into_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    projects = []
+
+    def cli(_args: list[str], **kw: Any) -> dict[str, Any]:
+        projects.append(kw.get("project_cany"))
+        return {"id": f"ev_{len(projects)}", "result": {}}
+
+    monkeypatch.setattr(craft, "run_craft_json", cli)
+    office = tmp_path / "office.xlsx"
+    office.write_bytes(b"")
+    cany = tmp_path / "excel_diff.cany"
+    res = paired_actions.compare_paired_saves(
+        "excel", tmp_path / "a.xlsx", tmp_path / "b.xlsx", office_saved=office, project_cany=cany
+    )
+    assert projects == [cany, cany]
+    assert [res[k]["evidence_id"] for k in ("orig_vs_atb", "office_vs_atb")] == ["ev_1", "ev_2"]

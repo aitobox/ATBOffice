@@ -175,6 +175,11 @@ def scan_corpus_features(app: str, corpus_dir: Path, *, limit: int = 0) -> dict[
     }
 
 
+def _first_filled(row: dict[str, Any], *columns: str) -> str:
+    """The first of ``columns`` with text in it (``ui_matrix.csv`` has ``control_name``)."""
+    return next((v for c in columns if (v := str(row.get(c) or "").strip())), "")
+
+
 def load_ui_gaps(ui_matrix_csv: Path | None, app: str) -> list[dict[str, Any]]:
     """Extract ``MISSING``, ``STUB_OR_BROKEN``, and ``CLASSIC_ONLY`` controls for ``app``."""
     if ui_matrix_csv is None or not ui_matrix_csv.is_file():
@@ -191,7 +196,7 @@ def load_ui_gaps(ui_matrix_csv: Path | None, app: str) -> list[dict[str, Any]]:
                 gaps.append(
                     {
                         "tab": str(row.get("tab", row.get("ms_tab", ""))).strip(),
-                        "label": str(row.get("label", row.get("ms_label", ""))).strip(),
+                        "label": _first_filled(row, "control_name", "label", "ms_label"),
                         "status": status,
                         "priority": str(row.get("priority", row.get("tier", "P1"))).strip(),
                     }

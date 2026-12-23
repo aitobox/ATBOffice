@@ -646,6 +646,7 @@ def _compare_archive_pair(
     craft_cli: Path = DEFAULT_CRAFT_CLI,
     mode: str = "all",
     timeout: int = 25,
+    project_cany: Path | None = None,
 ) -> dict[str, Any]:
     if mode == "changed":
         sig_orig = _zip_signature(orig)
@@ -679,6 +680,7 @@ def _compare_archive_pair(
             timeout=timeout,
             allow_run=False,
             clean_room=False,
+            project_cany=project_cany,
         )
         return parse_archive_compare_output(app, payload)
     except Exception as exc:
