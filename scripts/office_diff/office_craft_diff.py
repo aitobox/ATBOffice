@@ -2319,6 +2319,8 @@ out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding=
 
 
 def cmd_report(args: argparse.Namespace) -> int:
+    from scripts.office_diff.paired_actions import paired_reopen_failures
+
     profile = get_app_profile(args.app)
     paths = _resolve_paths(args, profile)
     work_root = paths["work_root"]
@@ -2339,6 +2341,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     ui_pct = float(app_ui.get("score_pct", 0.0))
     ui_p0 = len(app_ui.get("p0_blockers") or [])
     reopen_bad = sum(1 for r in reopen if r.get("reopen_status") not in ("clean_open", None))
+    paired_reopen_bad = paired_reopen_failures(paired)
+    reopen_bad += len(paired_reopen_bad)
     crit_drops = int(corpus.get("critical_drop_files", 0))
     verdict, reasons = compute_shippability_verdict(
         profile.key,
@@ -2369,6 +2373,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         "corpus": corpus,
         "tier2_broken_count": args.broken_count,
         "tier2_visual_count": len(visual),
+        "reopen_repair_or_fail_count": reopen_bad,
         "tier2_edit_reopen_summary": dict(
             Counter(r.get("reopen_status", "unknown") for r in reopen)
         ),
@@ -2376,6 +2381,7 @@ def cmd_report(args: argparse.Namespace) -> int:
             "total": paired.get("total", 0),
             "passed": paired.get("passed", 0),
             "failed": paired.get("failed", 0),
+            "reopen_failures": paired_reopen_bad,
         }
         if paired
         else {},

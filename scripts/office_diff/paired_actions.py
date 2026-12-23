@@ -418,16 +418,55 @@ def _verify_atb_reopen(profile: AppProfile, path: Path) -> dict[str, Any]:
         return {"ok": False, "unit_count": 0, "error": f"{type(exc).__name__}: {exc}"[:300]}
 
 
-def _run_office_paired_com(
-    profile: AppProfile,
-    src: Path,
-    office_saved: Path,
-    atb_saved: Path,
-    office_ops: list[dict[str, Any]],
-    shots_dir: Path,
-) -> dict[str, Any]:
-    """Run Origin Office COM edit+save AND reopen ``atb_saved`` with ``BASE_PY``."""
-    helper = r"""
+#: ``bodyPr/@vert`` -> MsoTextOrientation, as the Office object model numbers them.
+_TEXT_ORIENTATIONS = {
+    "horz": 1,  # msoTextOrientationHorizontal
+    "vert270": 2,  # msoTextOrientationUpward
+    "vert": 3,  # msoTextOrientationDownward
+    "eaVert": 4,  # msoTextOrientationVerticalFarEast
+    "wordArtVert": 5,  # msoTextOrientationVertical
+}
+_POWERPOINT_OPS = frozenset(
+    {"add_textbox", "add_table", "set_transition", "add_animation", "set_notes", "add_comment"}
+)
+
+
+def prepare_office_ops(app: str, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The scenario's ``office_ops`` with what the COM helper needs filled in.
+
+    An operation the PowerPoint helper does not know raises ``ValueError``: skipping it
+    would compare ATBOffice's edit with an Office file that was never edited.
+    """
+    if app != "powerpoint":
+        return ops
+    prepared = []
+    for op in ops:
+        if op.get("op") not in _POWERPOINT_OPS:
+            raise ValueError(f"Unknown PowerPoint operation: {op.get('op')!r}")
+        vert = op.get("vert") or "horz"
+        if vert not in _TEXT_ORIENTATIONS:
+            raise ValueError(f"Unknown text direction: {vert!r}")
+        prepared.append({**op, "orientation": _TEXT_ORIENTATIONS[vert]})
+    return prepared
+
+
+def paired_reopen_failures(summary: dict[str, Any]) -> list[str]:
+    """Ids of the scenarios whose ATBOffice file Office did not open cleanly.
+
+    A scenario that never reached Office (a headless run) is not a reopen failure.
+    """
+    failed = []
+    for scenario in summary.get("scenarios") or []:
+        reopened = (scenario.get("bidirectional_reopen") or {}).get("atb_in_office")
+        if reopened is None:
+            continue
+        if reopened.get("status") not in ("clean_open", "skipped"):
+            failed.append(str(scenario.get("id", "")))
+    return failed
+
+
+#: Runs under ``BASE_PY`` (pywin32): edits in Office, then reopens ATBOffice's file.
+_COM_HELPER = r"""
 import json, sys, time
 from pathlib import Path
 import pythoncom
@@ -452,6 +491,12 @@ shots_dir = Path(sys.argv[8])
 shots_dir.mkdir(parents=True, exist_ok=True)
 
 res = {"office_edit": {"ok": False}, "reopen_atb_in_office": {"status": "skipped"}}
+
+def _show_edited_slide(doc):
+    # The picture must show the slide the scenario edits, not always the first one.
+    slides = [int(op.get("slide", 1)) for op in ops]
+    if app_key == "powerpoint" and slides:
+        doc.Windows(1).View.GotoSlide(min(slides[-1], doc.Slides.Count))
 
 def _with_app(fn):
     pythoncom.CoInitialize()
@@ -533,16 +578,23 @@ def _edit_and_save(app, pids, wd):
                 sl = doc.Slides(int(op.get("slide", 1)))
                 kind = op.get("op")
                 if kind == "add_textbox":
-                    # msoTextOrientation: 1 horizontal, 6 vertical East Asian
-                    orient = 6 if op.get("vert") == "eaVert" else 1
                     box = [float(op.get(k, d)) for k, d in (("x", 36), ("y", 36), ("w", 160), ("h", 42))]
-                    shp = sl.Shapes.AddTextbox(orient, *box)
+                    shp = sl.Shapes.AddTextbox(int(op["orientation"]), *box)
                     if op.get("vert"):
                         shp.TextFrame.AutoSize = 0
                         shp.Left, shp.Top, shp.Width, shp.Height = box
                     shp.TextFrame.TextRange.Text = str(op.get("text", ""))
                     if op.get("size"):
                         shp.TextFrame.TextRange.Font.Size = float(op["size"])
+                elif kind == "add_table":
+                    cells = op.get("data") or []
+                    rows = int(op.get("rows") or len(cells) or 2)
+                    cols = int(op.get("cols") or max([len(r) for r in cells] or [2]))
+                    box = [float(op.get(k, d)) for k, d in (("x", 36), ("y", 120), ("w", 480), ("h", 120))]
+                    table = sl.Shapes.AddTable(rows, cols, *box).Table
+                    for r_idx, row in enumerate(cells[:rows]):
+                        for c_idx, val in enumerate(row[:cols]):
+                            table.Cell(r_idx + 1, c_idx + 1).Shape.TextFrame.TextRange.Text = str(val)
                 elif kind == "set_transition":
                     tr = sl.SlideShowTransition
                     tr.EntryEffect = int(op["effect"])  # PpEntryEffect
@@ -561,6 +613,7 @@ def _edit_and_save(app, pids, wd):
                 elif kind == "add_comment":
                     sl.Comments.Add(40, 40, "ATBAudit", "AA", str(op.get("text", "")))
             doc.SaveAs(str(office_saved))
+            _show_edited_slide(doc)
         time.sleep(0.8)
         png_path = ""
         hwnd = _find_main_hwnd(app_key, app, pids)
@@ -591,6 +644,7 @@ def _reopen_atb(app, pids, wd):
             doc = app.Workbooks.Open(str(atb_saved), UpdateLinks=0, ReadOnly=True, IgnoreReadOnlyRecommended=True, CorruptLoad=0)
         else:
             doc = app.Presentations.Open(str(atb_saved), ReadOnly=True, Untitled=False, WithWindow=True)
+            _show_edited_slide(doc)
         time.sleep(1.0)
         dialogs = list(getattr(wd, "dismissed", []) or [])
         repair_hit = any(any(k in str(d).lower() for k in ("修复", "repair", "problem", "损坏", "corrupt")) for d in dialogs)
@@ -618,6 +672,17 @@ res["office_edit"] = _with_app(_edit_and_save)
 res["reopen_atb_in_office"] = _with_app(_reopen_atb)
 out_json.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
 """
+
+
+def _run_office_paired_com(
+    profile: AppProfile,
+    src: Path,
+    office_saved: Path,
+    atb_saved: Path,
+    office_ops: list[dict[str, Any]],
+    shots_dir: Path,
+) -> dict[str, Any]:
+    """Run Origin Office COM edit+save AND reopen ``atb_saved`` with ``BASE_PY``."""
     ops_file = shots_dir / f"{office_saved.stem}_ops.json"
     out_json = shots_dir / f"{office_saved.stem}_com_result.json"
     shots_dir.mkdir(parents=True, exist_ok=True)
@@ -626,7 +691,7 @@ out_json.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf
         [
             str(BASE_PY),
             "-c",
-            helper,
+            _COM_HELPER,
             str(REPO_ROOT / "scripts" / "office_diff"),
             profile.key,
             str(src),
@@ -697,6 +762,13 @@ def run_paired_scenarios(
             results.append(rec)
             continue
 
+        try:
+            office_ops = prepare_office_ops(profile.key, list(sc["office_ops"]))
+        except ValueError as exc:
+            rec["error"] = f"bad_office_ops:{exc}"
+            results.append(rec)
+            continue
+
         atb_saved = saves_dir / f"{sid}_atb{fixture.suffix}"
         office_saved = saves_dir / f"{sid}_office{fixture.suffix}"
         verify = dict(sc.get("verify") or {})
@@ -740,7 +812,12 @@ def run_paired_scenarios(
 
             # Pillar 2c: Origin Office COM edit/save + reopen ATB save.
             com_res = _run_office_paired_com(
-                profile, fixture, office_saved, atb_saved, list(sc["office_ops"]), shots_dir
+                profile,
+                fixture,
+                office_saved,
+                atb_saved,
+                office_ops,
+                shots_dir,
             )
             rec["office_edit"] = com_res.get("office_edit", {})
             atb_in_office = com_res.get("reopen_atb_in_office", {})
