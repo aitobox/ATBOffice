@@ -1798,7 +1798,10 @@ def _parse_worksheet(
                 else:
                     if v_el is not None:
                         val_str = v_el.text
-                    parsed_value = _parse_cell_value(val_str, cell_type, sst)
+                    if v_el is None and formula_str is None:
+                        parsed_value = None  # no value stored: a blank cell, whatever its type
+                    else:
+                        parsed_value = _parse_cell_value(val_str, cell_type, sst)
                     if (
                         cell_type == "s"
                         and isinstance(parsed_value, SharedString)
