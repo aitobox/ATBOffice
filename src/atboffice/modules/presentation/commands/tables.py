@@ -25,14 +25,13 @@ from atboffice.modules.presentation.commands._common import (
     spec_factory,
 )
 from atboffice.modules.presentation.commands.session import SCOPE_SHAPES
+from atboffice.modules.presentation.io.pptx_table_styles import TABLE_FLAGS, restyle
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import TextBody
-from atboffice.modules.presentation.tools import table_ops
+from atboffice.modules.presentation.tools import placement, table_ops
 
 MAX_ROWS = 75  # PowerPoint's Insert Table limits
 MAX_COLS = 75
-#: Table-wide options (PowerPoint's Table Style Options).
-TABLE_FLAGS = ("firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol")
 _GUID = re.compile(r"^\{[0-9A-Fa-f-]{36}\}$")
 
 
@@ -62,7 +61,10 @@ def set_cell_text(tbl: dict[str, Any], row: int, col: int, text: str) -> None:
 
 @dataclass
 class InsertTableParams:
-    """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text)."""
+    """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text).
+
+    Without a position it goes to the content area, clear of the slide's text.
+    """
 
     slide: int
     rows: int = 2
@@ -86,10 +88,9 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
         )
     pres = s.presentation
     slide = slide_of(pres, params.slide)
-    w = params.w if params.w is not None else pres.w * 0.8
-    h = params.h if params.h is not None else min(pres.h * 0.7, 30.0 * rows)
+    x, y, w, h = placement.table_box(pres, slide, rows, params.w, params.h)
     with s.edit(kind="canvas"):
-        tbl = table_ops.new_table(rows, cols, w, h)
+        tbl = table_ops.new_table(rows, cols, w, h, pres.get_design_for_slide(slide))
         for r, values in enumerate(params.data):
             for c, value in enumerate(values):
                 set_cell_text(tbl, r, c, value)
@@ -97,8 +98,8 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
             id=new_shape_id(slide, "tbl"),
             type="table",
             name=f"Table {len(slide.shapes) + 1}",
-            x=params.x if params.x is not None else (pres.w - w) / 2.0,
-            y=params.y if params.y is not None else (pres.h - h) / 2.0,
+            x=params.x if params.x is not None else x,
+            y=params.y if params.y is not None else y,
             w=w,
             h=h,
             tbl=tbl,
@@ -239,6 +240,7 @@ def set_style(session: DocumentSession, params: SetTableStyleParams) -> dict[str
                 current.update(firstRow=True, bandRow=True)  # what a new table shows
             current.update({k: bool(v) for k, v in params.options.items()})
             tbl.update(current)
+        restyle(tbl)
     return {
         "shape_id": shape.id,
         "style_id": tbl.get("style_id", ""),

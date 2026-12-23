@@ -1552,6 +1552,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     cursor.insertText(run.text, char_fmt)
                 else:
                     cursor.setCharFormat(char_fmt)
+                    if cursor.block().length() <= 1:  # typing into it starts in this format
+                        cursor.setBlockCharFormat(char_fmt)
 
         cursor.endEditBlock()
 

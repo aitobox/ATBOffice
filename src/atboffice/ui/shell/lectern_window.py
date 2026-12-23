@@ -1093,6 +1093,12 @@ class LecternWindow(BaseOfficeWindow):
         elif not body.paragraphs[0].runs:
             body.paragraphs[0].runs = [TextRun(text="")]
 
+    @staticmethod
+    def _any_run_has(bodies: list[Any], attr: str) -> bool:
+        """Whether text in ``bodies`` has ``attr``; empty runs count only when there is no text."""
+        runs = [r for b in bodies for p in b.paragraphs for r in p.runs]
+        return any(getattr(r, attr) for r in ([r for r in runs if r.text] or runs))
+
     def _selected_text_bodies(self, item: Any) -> list[Any]:
         """Return target TextBody list for either a regular shape or a selected table."""
         shape = getattr(item, "model", None)
@@ -1124,7 +1130,7 @@ class LecternWindow(BaseOfficeWindow):
                     item._text_editor.set_bold()
                     touched = True
                 elif bodies := self._selected_text_bodies(item):
-                    curr = any(r.bold for b in bodies for p in b.paragraphs for r in p.runs)
+                    curr = self._any_run_has(bodies, "bold")
                     for b in bodies:
                         self._ensure_body_run(b)
                         for p in b.paragraphs:
@@ -1144,7 +1150,7 @@ class LecternWindow(BaseOfficeWindow):
                     item._text_editor.set_italic()
                     touched = True
                 elif bodies := self._selected_text_bodies(item):
-                    curr = any(r.italic for b in bodies for p in b.paragraphs for r in p.runs)
+                    curr = self._any_run_has(bodies, "italic")
                     for b in bodies:
                         self._ensure_body_run(b)
                         for p in b.paragraphs:
@@ -1164,7 +1170,7 @@ class LecternWindow(BaseOfficeWindow):
                     item._text_editor.set_underline()
                     touched = True
                 elif bodies := self._selected_text_bodies(item):
-                    curr = any(r.underline for b in bodies for p in b.paragraphs for r in p.runs)
+                    curr = self._any_run_has(bodies, "underline")
                     for b in bodies:
                         self._ensure_body_run(b)
                         for p in b.paragraphs:
@@ -1540,7 +1546,7 @@ class LecternWindow(BaseOfficeWindow):
         Without ``rows``/``cols`` the Insert Table dialog asks for them first.
         """
         from atboffice.modules.presentation.models.shape import Shape
-        from atboffice.modules.presentation.tools import table_ops
+        from atboffice.modules.presentation.tools import placement, table_ops
 
         ws = getattr(self.presentation_view, "workspace", None)
         if not ws or not ws.current_slide:
@@ -1558,13 +1564,8 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.modules.presentation.tools.pictures import unique_shape_id
 
         pres = getattr(self.presentation_view, "presentation", None)
-        sw = float(getattr(pres, "w", 960.0) or 960.0)
-        sh = float(getattr(pres, "h", 540.0) or 540.0)
         tid = unique_shape_id(slide, "tbl")
-        w = min(360.0, sw * 0.85)
-        h = min(160.0, sh * 0.85)
-        x = (sw - w) / 2.0
-        y = (sh - h) / 2.0
+        x, y, w, h = placement.table_box(pres, slide, rows)
         tbl_shape = Shape(
             id=tid,
             type="table",
@@ -1573,7 +1574,7 @@ class LecternWindow(BaseOfficeWindow):
             y=y,
             w=w,
             h=h,
-            tbl=table_ops.new_table(rows, cols, w, h),
+            tbl=table_ops.new_table(rows, cols, w, h, pres.get_design_for_slide(slide)),
         )
         slide.shapes.append(tbl_shape)
         ws.scene.load_slide(slide)
@@ -1581,6 +1582,8 @@ class LecternWindow(BaseOfficeWindow):
         if item:
             ws.scene.clearSelection()
             item.setSelected(True)
+        if ws.view_mode != "master" and hasattr(ws, "_refresh_current_thumbnail"):
+            ws._refresh_current_thumbnail()
         ws.content_edited.emit("table")
         self.set_modified(True)
         self.show_status_message(safe_tr("已插入表格"))

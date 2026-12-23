@@ -23,6 +23,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from atboffice.modules.presentation.io import pptx_table_styles
+from atboffice.modules.presentation.models.designs import DesignTemplate, resolve_color
 from atboffice.modules.presentation.models.text import TextBody
 
 Rect = tuple[int, int, int, int]
@@ -257,6 +259,12 @@ def _unmerge_crossing_col(tbl: dict[str, Any], at: int) -> None:
             split(tbl, r, c1)
 
 
+def _restyle(tbl: dict[str, Any]) -> None:
+    """Header, bands and borders follow the new grid of a table that has a style."""
+    if tbl.get("style_id"):
+        pptx_table_styles.restyle(tbl)
+
+
 def insert_row(tbl: dict[str, Any], at: int, height: float | None = None) -> None:
     """Insert an empty row so it becomes index ``at`` (0..n_rows)."""
     normalize(tbl)
@@ -268,6 +276,7 @@ def insert_row(tbl: dict[str, Any], at: int, height: float | None = None) -> Non
         at,
         {"h": float(height or ref.get("h", 30.0)), "cells": [empty_cell() for _ in range(n_cols)]},
     )
+    _restyle(tbl)
 
 
 def insert_col(tbl: dict[str, Any], at: int, width: float | None = None) -> None:
@@ -281,6 +290,7 @@ def insert_col(tbl: dict[str, Any], at: int, width: float | None = None) -> None
     cols.insert(at, float(width or ref))
     for row in tbl["rows"]:
         row["cells"].insert(at, empty_cell())
+    _restyle(tbl)
 
 
 def delete_rows(tbl: dict[str, Any], r1: int, r2: int) -> bool:
@@ -294,6 +304,7 @@ def delete_rows(tbl: dict[str, Any], r1: int, r2: int) -> bool:
     _unmerge_crossing_row(tbl, r2 + 1)
     # merges starting inside but extending beyond are already split by the line above
     del tbl["rows"][r1 : r2 + 1]
+    _restyle(tbl)
     return True
 
 
@@ -308,6 +319,7 @@ def delete_cols(tbl: dict[str, Any], c1: int, c2: int) -> bool:
     del tbl["cols"][c1 : c2 + 1]
     for row in tbl["rows"]:
         del row["cells"][c1 : c2 + 1]
+    _restyle(tbl)
     return True
 
 
@@ -415,12 +427,22 @@ def cell_plain_text(tbl: dict[str, Any], r: int, c: int) -> str:
     return ensure_tx(cell(tbl, r, c)).plain_text
 
 
-def new_table(rows: int, cols: int, width: float, height: float) -> dict[str, Any]:
-    """Grid for Insert > Table (cells empty, like PowerPoint)."""
+def new_table(
+    rows: int, cols: int, width: float, height: float, design: DesignTemplate | None = None
+) -> dict[str, Any]:
+    """Grid for Insert > Table: empty cells in PowerPoint's default, opaque table style.
+
+    ``design`` picks the accent of the style, so that the header row's text is readable.
+    """
     rows, cols = max(1, rows), max(1, cols)
-    return {
+    tbl: dict[str, Any] = {
         "cols": [width / cols] * cols,
         "rows": [
             {"h": height / rows, "cells": [empty_cell() for _ in range(cols)]} for _ in range(rows)
         ],
     }
+    style_id = pptx_table_styles.DEFAULT_STYLE
+    if design is not None:
+        style_id = pptx_table_styles.readable_style(lambda slot: resolve_color(slot, design))
+    pptx_table_styles.style_new_table(tbl, style_id)
+    return tbl

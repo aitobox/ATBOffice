@@ -49,6 +49,7 @@ from atboffice.drawing.scene3d import (
     scene3d_transform,
 )
 from atboffice.modules.presentation.models.layouts import PROMPTS
+from atboffice.modules.presentation.models.designs import contrast_ratio
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 from atboffice.modules.presentation.models.theme_effects import theme_shadow
@@ -109,6 +110,13 @@ if TYPE_CHECKING:
 HANDLE_SIZE = 8.0
 ROT_HANDLE_OFFSET = 24.0
 
+#: Below this contrast with the background, a plain table's grid takes another colour.
+MIN_GRID_CONTRAST = 2.0
+#: Handles of selected shapes: above shapes and comment markers, below guide lines.
+HANDLE_LAYER_Z = 9000.0
+#: Width of the ring that drags a table, inside and outside its border.
+TABLE_FRAME_IN = 4.0
+TABLE_FRAME_OUT = 2.0
 
 # Edit-view outline of an empty placeholder (original: 1px dashed rgba(90,90,90,.75)).
 PLACEHOLDER_OUTLINE_COLOR = QColor(90, 90, 90, 191)
@@ -1491,6 +1499,25 @@ class ShapeGraphicsItem(QGraphicsObject):
                         length = max(1e-6, math.hypot(dx, dy))
                         nx, ny = -dy / length * off, dx / length * off
                         painter.setPen(QPen(color, sub_w))
+    def _grid_color(self) -> QColor:
+        """The text colour, or white or black where the slide's background hides it."""
+        grid = self._resolve_color("tx1")
+        slide = getattr(self.scene(), "slide", None)
+        bg = getattr(slide, "bg", None) or getattr(self._design(), "bg", None)
+        if bg is None:
+            return grid
+        if bg.type == "solid":
+            token = bg.color
+        elif bg.type == "grad" and bg.stops:
+            token = bg.stops[len(bg.stops) // 2].get("c")
+        else:
+            return grid
+        back = self._resolve_color(token)
+        if contrast_ratio(grid.name(), back.name()) >= MIN_GRID_CONTRAST:
+            return grid
+        best = max(("#FFFFFF", "#000000"), key=lambda c: contrast_ratio(c, back.name()))
+        return QColor(best)
+
                         painter.drawLine(
                             QPointF(p1.x() + nx, p1.y() + ny), QPointF(p2.x() + nx, p2.y() + ny)
                         )
@@ -1508,9 +1535,9 @@ class ShapeGraphicsItem(QGraphicsObject):
                         painter.setPen(pen)
                         painter.drawLine(p1, p2)
             elif not styled:
-                # A table with no style and no borders shows a thin grid in the
-                # text colour, as PowerPoint draws it (black on the default theme).
-                grid = self._resolve_color("tx1")
+                # A table with no style and no borders shows a thin grid in the text
+                # colour (black on the default theme), or one the background shows.
+                grid = self._grid_color()
                 for p1, p2 in (
                     (cell_rect.topLeft(), cell_rect.bottomLeft()),
                     (cell_rect.topRight(), cell_rect.bottomRight()),
