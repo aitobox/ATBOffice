@@ -119,6 +119,7 @@ def _inherit_cap(r: Run, *sources: Any) -> None:
 
 
 # Master and layout shapes that are drawn on every slide using them.
+_INSET_ATTRS = ("lIns", "tIns", "rIns", "bIns")
 _DECORATION_TAGS = ("sp", "cxnSp", "pic", "graphicFrame", "grpSp", "AlternateContent")
 _OTHER_STYLE_PLACEHOLDERS = frozenset({"dt", "ftr", "sldNum", "hdr"})
 
@@ -527,6 +528,14 @@ class PptxTextParserMixin:
         lp_tb = lp.text_body if lp else None
         mp_tb = mp.text_body if mp else None
 
+        text_body.insets = tuple(
+            next(
+                (tb.insets[side] for tb in (text_body, lp_tb, mp_tb) if tb and tb.own_insets[side]),
+                text_body.insets[side],
+            )
+            for side in range(4)
+        )
+
         if text_body.anchor == "t":
             if lp_tb and lp_tb.anchor != "t":
                 text_body.anchor = lp_tb.anchor
@@ -792,6 +801,7 @@ class PptxTextParserMixin:
 
         body_pr = _get_child(tx_body, "bodyPr")
         insets = (7.2, 3.6, 7.2, 3.6)
+        own_insets = (False, False, False, False)
         wrap = True
         anchor = "t"
         anchor_ctr = False
@@ -813,6 +823,7 @@ class PptxTextParserMixin:
             r_ins = emu_to_pt(_get_attr(body_pr, "rIns"), default=7.2)
             b_ins = emu_to_pt(_get_attr(body_pr, "bIns"), default=3.6)
             insets = (l_ins, t_ins, r_ins, b_ins)
+            own_insets = tuple(_get_attr(body_pr, a) is not None for a in _INSET_ATTRS)
 
             anchor_val = _get_attr(body_pr, "anchor")
             if anchor_val:
@@ -916,6 +927,7 @@ class PptxTextParserMixin:
         return TextBody(
             paragraphs=paragraphs,
             insets=insets,
+            own_insets=own_insets,
             wrap=wrap,
             anchor=anchor,
             anchor_ctr=anchor_ctr,

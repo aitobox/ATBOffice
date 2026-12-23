@@ -76,7 +76,7 @@ from atboffice.modules.presentation.views.vertical_layout import (
     COLUMN_MODES,
     render_vertical_text,
 )
-from atboffice.utils.font_registry import font_style_hint, stand_in_scale, text_font_families
+from atboffice.utils.font_registry import font_style_hint, slide_font_families, stand_in_scale
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +126,7 @@ def _set_run_families(char_fmt: QTextCharFormat, family: str) -> None:
     a face of the same kind is used (a monospace face for Courier New, Carlito for
     Calibri) rather than whatever the platform's default happens to be.
     """
-    char_fmt.setFontFamilies(text_font_families(family))
+    char_fmt.setFontFamilies(slide_font_families(family))
     char_fmt.setFontStyleHint(font_style_hint(family))
     # Hinted advances are whole pixels, so on Windows a line held more text than in
     # PowerPoint and wrapped elsewhere. Lay slide text out with the font's own widths.

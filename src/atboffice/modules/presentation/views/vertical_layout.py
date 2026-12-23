@@ -27,7 +27,7 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
 )
 from atboffice.modules.presentation.views.vertical_text import VERTICAL_FORMS, vertical_glyph
-from atboffice.utils.font_registry import font_style_hint, text_font_families
+from atboffice.utils.font_registry import font_style_hint, slide_font_families
 
 # a:bodyPr vert modes set in columns; the value says whether columns run right to left.
 COLUMN_MODES: dict[str, bool] = {
@@ -112,7 +112,7 @@ def _run_cells(
 ) -> list[_Cell]:
     family = run.font_ea or run.font or "Tahoma"
     font = QFont(family)
-    font.setFamilies(text_font_families(family))
+    font.setFamilies(slide_font_families(family))
     font.setStyleHint(font_style_hint(family))
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     font.setPixelSize(max(1, int(round(size))))
@@ -123,7 +123,7 @@ def _run_cells(
     color = resolve("hlink") if run.link else resolve(run.color)
     latin = QFont(font)
     if run.font and run.font != family:
-        latin.setFamilies(text_font_families(run.font))
+        latin.setFamilies(slide_font_families(run.font))
         latin.setStyleHint(font_style_hint(run.font))
     spc = (run.spc or 0.0) * scale
     text = text.replace("\r\n", "\n").replace("\r", "\n")

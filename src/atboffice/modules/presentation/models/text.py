@@ -405,6 +405,10 @@ class TextBody:
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
+    # Which of ``insets`` the file states; the others come from the layout and master.
+    own_insets: tuple[bool, bool, bool, bool] = dataclasses.field(
+        default=(False, False, False, False), repr=False, compare=False
+    )
     cols: int = 1
     col_gap: float = 0.0
     rtl_col: bool = False

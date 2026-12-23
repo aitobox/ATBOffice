@@ -75,6 +75,17 @@ from atboffice.modules.presentation.views.slide_canvas import (
 from atboffice.ui.styles.luna_2003 import current_ui_colors, ui_font
 
 
+def thumbnail_icon(pixmap: QPixmap) -> QIcon:
+    """``pixmap`` as an icon that looks the same when its item is selected.
+
+    Qt tints a selected item's icon with the highlight colour, which would wash over the
+    slide; the frame around the item shows the selection instead.
+    """
+    icon = QIcon(pixmap)
+    icon.addPixmap(pixmap, QIcon.Mode.Selected)
+    return icon
+
+
 def render_slide_thumbnail(
     slide: Slide,
     presentation: Presentation,
@@ -2095,7 +2106,7 @@ class LecternWorkspace(QWidget):
                 pixmap = placeholder
             section = starts.get(idx)
             item = QListWidgetItem(
-                QIcon(pixmap), f"{idx + 1}" if section is None else f"{idx + 1}  {section}"
+                thumbnail_icon(pixmap), f"{idx + 1}" if section is None else f"{idx + 1}  {section}"
             )
             if section is not None:
                 item.setToolTip(safe_tr("节: {0}").format(section))
@@ -2130,7 +2141,7 @@ class LecternWorkspace(QWidget):
             item = self.thumbnail_list.item(idx)
             if item is not None:
                 pixmap = render_slide_thumbnail(slides[idx], self.presentation, width=160)
-                item.setIcon(QIcon(pixmap))
+                item.setIcon(thumbnail_icon(pixmap))
                 item.setSizeHint(QSize(160, pixmap.height() + 24))
         if end < len(slides):
             QTimer.singleShot(
@@ -2146,7 +2157,7 @@ class LecternWorkspace(QWidget):
             s = self.current_slide
             pixmap = render_slide_thumbnail(s, self.presentation, width=160)
             item = self.thumbnail_list.item(idx)
-            item.setIcon(QIcon(pixmap))
+            item.setIcon(thumbnail_icon(pixmap))
 
     @property
     def is_auto_fit(self) -> bool:
@@ -2441,14 +2452,14 @@ class LecternWorkspace(QWidget):
         # 1. Slide master
         sm = build_master_slide(self.presentation, design, master_kind="slide")
         sm_pix = render_slide_thumbnail(sm, self.presentation, width=160)
-        item1 = QListWidgetItem(QIcon(sm_pix), safe_tr("1 幻灯片母版"))
+        item1 = QListWidgetItem(thumbnail_icon(sm_pix), safe_tr("1 幻灯片母版"))
         item1.setSizeHint(QSize(160, sm_pix.height() + 24))
         self.thumbnail_list.addItem(item1)
 
         # 2. Title master
         tm = build_master_slide(self.presentation, design, master_kind="title")
         tm_pix = render_slide_thumbnail(tm, self.presentation, width=160)
-        item2 = QListWidgetItem(QIcon(tm_pix), safe_tr("2 标题母版"))
+        item2 = QListWidgetItem(thumbnail_icon(tm_pix), safe_tr("2 标题母版"))
         item2.setSizeHint(QSize(160, tm_pix.height() + 24))
         self.thumbnail_list.addItem(item2)
 
