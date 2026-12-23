@@ -57,25 +57,6 @@
     }
   },
   {
-    "file": "libreoffice__floattable-overlap-cell.docx",
-    "path": "tests/docs/word/docx/libreoffice__floattable-overlap-cell.docx",
-    "format": "docx",
-    "app": "word",
-    "category": "valid",
-    "source": "libreoffice",
-    "license": "MPL-2.0",
-    "sha256": "9fa3dedd1f1d716aa5a043b5bae54a2a5e696adfc94b63a3fa3c3dfd6c62c97f",
-    "size": 26200,
-    "notes": "Valid OOXML production test document",
-    "expectations": {
-      "parse": "ok",
-      "model": "ok",
-      "render": "ok",
-      "roundtrip": "ok",
-      "expected_status": "ok"
-    }
-  },
-  {
     "file": "libreoffice__forum-mso-en-4208.docx",
     "path": "tests/docs/word/docx/libreoffice__forum-mso-en-4208.docx",
     "format": "docx",
@@ -323,25 +304,6 @@
     }
   },
   {
-    "file": "libreoffice__tdf154478.docx",
-    "path": "tests/docs/word/docx/libreoffice__tdf154478.docx",
-    "format": "docx",
-    "app": "word",
-    "category": "valid",
-    "source": "libreoffice",
-    "license": "MPL-2.0",
-    "sha256": "2af13d3cd96caefbf45b149bd87cfb44e55a6a548eb3b65608e1387d54be605b",
-    "size": 46878,
-    "notes": "Valid OOXML production test document",
-    "expectations": {
-      "parse": "ok",
-      "model": "ok",
-      "render": "ok",
-      "roundtrip": "ok",
-      "expected_status": "ok"
-    }
-  },
-  {
     "file": "libreoffice__tdf154751_dualStrikethrough.docx",
     "path": "tests/docs/word/docx/libreoffice__tdf154751_dualStrikethrough.docx",
     "format": "docx",
@@ -446,25 +408,6 @@
     "license": "MIT",
     "sha256": "167d4ecab381d6855601bddfab40daf43dd5ceb0d2aaa449cf24897092138619",
     "size": 28831,
-    "notes": "Valid OOXML production test document",
-    "expectations": {
-      "parse": "ok",
-      "model": "ok",
-      "render": "ok",
-      "roundtrip": "ok",
-      "expected_status": "ok"
-    }
-  },
-  {
-    "file": "openxml-sdk__complex2010.docx",
-    "path": "tests/docs/word/docx/openxml-sdk__complex2010.docx",
-    "format": "docx",
-    "app": "word",
-    "category": "valid",
-    "source": "openxml-sdk",
-    "license": "MIT",
-    "sha256": "752e6a16a622527017691f3269fc50b665eeef2e5e68daa1226fed8232ef31c5",
-    "size": 236104,
     "notes": "Valid OOXML production test document",
     "expectations": {
       "parse": "ok",

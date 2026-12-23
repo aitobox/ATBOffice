@@ -17,7 +17,10 @@ from atboffice.modules.writer.layout.portions import layout_paragraph
 from atboffice.modules.writer.models.document import all_paragraphs, plain_text
 from atboffice.modules.writer.views.canvas_paint import CanvasPaintMixin
 
-FIXTURE = Path(__file__).resolve().parents[3] / "docs/word/docx/openxml-sdk__complex2010.docx"
+FIXTURE = (
+    Path(__file__).resolve().parents[3]
+    / "docs/word/craft/openxml-sdk__c2b7024786e1__complex2010.docx"
+)
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 

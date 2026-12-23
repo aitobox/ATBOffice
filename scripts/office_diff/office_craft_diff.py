@@ -2318,6 +2318,26 @@ out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding=
     return 0
 
 
+def suite_counts(suite: dict[str, Any]) -> dict[str, int | None]:
+    """Passed and total steps and round-trip checks of an edit-action suite report.
+
+    The suites write the results as lists; a report that already carries the counters
+    keeps them. A count is None when the report has neither (#873).
+    """
+    out: dict[str, int | None] = {}
+    for prefix, key in (("steps", "steps"), ("roundtrip", "roundtrip_checks")):
+        results = suite.get(key)
+        rows = results if isinstance(results, list) else None
+        passed = suite.get(f"{prefix}_passed")
+        total = suite.get(f"{prefix}_total")
+        if passed is None and rows is not None:
+            passed = sum(1 for r in rows if isinstance(r, dict) and r.get("status") == "PASS")
+        if total is None and rows is not None:
+            total = len(rows)
+        out[f"{prefix}_passed"], out[f"{prefix}_total"] = passed, total
+    return out
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     from scripts.office_diff.paired_actions import paired_reopen_failures
 
@@ -2364,10 +2384,7 @@ def cmd_report(args: argparse.Namespace) -> int:
         "ui_audit_live": ui_audit,
         "edit_actions_suite": {
             "ok": suite.get("ok"),
-            "steps_passed": suite.get("steps_passed"),
-            "steps_total": suite.get("steps_total"),
-            "roundtrip_passed": suite.get("roundtrip_passed"),
-            "roundtrip_total": suite.get("roundtrip_total"),
+            **suite_counts(suite),
             "fallback_toasts": suite.get("fallback_toasts"),
         },
         "corpus": corpus,

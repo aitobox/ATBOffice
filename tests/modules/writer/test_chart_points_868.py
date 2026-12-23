@@ -21,7 +21,8 @@ from atboffice.modules.writer.layout.table_layout import layout_table
 from atboffice.modules.writer.models.drawing import ChartItem
 
 FIXTURE = (
-    Path(__file__).resolve().parents[2] / "docs/word/docx/libreoffice__floattable-overlap-cell.docx"
+    Path(__file__).resolve().parents[2]
+    / "docs/word/craft/libreoffice__02220d7bc652__floattable-overlap-cell.docx"
 )
 GREEN, RED = "#92d050", "#ff0000"
 

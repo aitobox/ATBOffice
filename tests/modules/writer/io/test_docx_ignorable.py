@@ -21,7 +21,7 @@ from atboffice.modules.writer.io.markup_compat import (
 from atboffice.modules.writer.models.document import Document, Paragraph, Story, TextItem
 from atboffice.vfs import etree as ET
 
-DOCS = Path(__file__).resolve().parents[3] / "docs" / "word" / "docx"
+DOCS = Path(__file__).resolve().parents[3] / "docs" / "word"
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
 W16SE = "http://schemas.microsoft.com/office/word/2015/wordml/symex"
@@ -54,7 +54,9 @@ def _assert_word_2010_can_read(root: ET.Element) -> None:
                 assert uri in ignorable, name
 
 
-@pytest.mark.parametrize("name", ["poi__60316.docx", "libreoffice__tdf154478.docx"])
+@pytest.mark.parametrize(
+    "name", ["docx/poi__60316.docx", "craft/libreoffice__022c7f947eb9__tdf154478.docx"]
+)
 def test_ignorable_round_trip(name):
     source = (DOCS / name).read_bytes()
     before = _story_roots(source)
@@ -73,14 +75,14 @@ def test_ignorable_round_trip(name):
 
 
 def test_ignorable_w15_content_is_kept():
-    doc = read_docx(DOCS / "poi__60316.docx")
+    doc = read_docx(DOCS / "docx/poi__60316.docx")
     root = _story_roots(write_docx(doc))["word/document.xml"]
     assert any(ET.QName(el).namespace == W15 for el in root.iter())
     assert "w15" in _listed(root)
 
 
 def test_ignorable_edited_comments_and_notes():
-    doc = read_docx(DOCS / "poi__60316.docx")
+    doc = read_docx(DOCS / "docx/poi__60316.docx")
     doc.fn["1"] = Story(kind="footnote", blocks=[Paragraph(runs=[TextItem("note")])])
     doc.comments["9"] = {"author": "A", "text": "hello"}
     for root in _story_roots(write_docx(doc)).values():
