@@ -196,8 +196,12 @@ def test_edited_shape_is_serialized_from_model() -> None:
     shape.x += 20
     out = write_pptx(pres)
     xml = _slide_xml(out)
-    assert _ac_count(xml) == 0
+    # Written anew: the formula with a14, and plain text for programs without it (#862).
+    assert _ac_count(xml) == 1
+    assert "m:oMath" in xml.split("<mc:Fallback")[0]
+    assert "m:oMath" not in xml.split("<mc:Fallback")[1]
     reread = read_pptx(out)
+    assert reread.slides[0].shapes[0].x == pytest.approx(shape.x, abs=0.01)
     assert any(PARTIAL in _all_text(s) for s in reread.slides[0].shapes)
 
 

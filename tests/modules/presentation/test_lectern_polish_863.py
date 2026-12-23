@@ -18,6 +18,7 @@ from atboffice.modules.presentation.views.workspace import (
     LecternWorkspace,
     thumbnail_icon,
 )
+from atboffice.ui.styles.luna_2003 import current_ui_colors
 from atboffice.utils.font_registry import font_design, slide_font_families
 
 DECK = Path(__file__).parents[2] / "docs/powerpoint/pptx/libreoffice__master-slides.pptx"
@@ -43,8 +44,11 @@ def test_the_selected_slide_is_shown_opaque_in_an_accent_frame(qtbot) -> None:
     shot = pane.viewport().grab().toImage()
     rect = pane.visualItemRect(pane.item(0))
     row = [shot.pixelColor(x, rect.center().y()) for x in range(rect.left(), rect.right())]
-    # The frame at the left edge is blue; most of the row is the white slide itself.
-    assert any(c.blue() > c.red() + 60 for c in row[:12])
+    # The frame at the left edge has the accent; most of the row is the white slide itself.
+    accent = QColor(current_ui_colors(pane).accent)
+    assert any(
+        max(abs(a - b) for a, b in zip(c.getRgb(), accent.getRgb())) < 40 for c in row[:12]
+    ), [c.name() for c in row[:12]]
     assert sum(c == QColor("white") for c in row) > len(row) / 2
 
 
