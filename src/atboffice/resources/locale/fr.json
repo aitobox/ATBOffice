@@ -8491,5 +8491,20 @@
   "Set the direction, amount and timing of the selected object's animation": "Définir la direction, la quantité et le minutage de l’animation de l’objet sélectionné",
   "Add a slide first": "Ajoutez d’abord une diapositive",
   "Object...": "Objet...",
-  "After:": "Après :"
+  "After:": "Après :",
+  "AutoFit Contents": "Ajustement automatique du contenu",
+  "AutoFit Window": "Ajustement automatique de la fenêtre",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "Ajuster les colonnes du tableau au contenu ou à la fenêtre, ou fixer leur largeur",
+  "Cell Margins...": "Marges de la cellule...",
+  "Set the table's default cell margins and the spacing between cells": "Définir les marges par défaut des cellules et l'espacement entre elles",
+  "Align Top Left": "Aligner en haut à gauche",
+  "Align Top Center": "Aligner en haut au centre",
+  "Align Top Right": "Aligner en haut à droite",
+  "Align Center Left": "Aligner au centre à gauche",
+  "Align Center Right": "Aligner au centre à droite",
+  "Align Bottom Left": "Aligner en bas à gauche",
+  "Align Bottom Center": "Aligner en bas au centre",
+  "Align Bottom Right": "Aligner en bas à droite",
+  "Allow &spacing between cells": "Autori&ser l'espacement entre les cellules",
+  "Fixed Column Width": "Largeur de colonne fixe"
 }

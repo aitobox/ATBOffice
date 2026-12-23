@@ -8491,5 +8491,20 @@
   "Set the direction, amount and timing of the selected object's animation": "選択したオブジェクトのアニメーションの方向、量、タイミングを設定します",
   "Add a slide first": "先にスライドを追加してください",
   "Object...": "オブジェクト...",
-  "After:": "後:"
+  "After:": "後:",
+  "AutoFit Contents": "文字列の幅に合わせる",
+  "AutoFit Window": "ウィンドウ サイズに合わせる",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "表の列幅を文字列またはウィンドウに合わせるか、固定します",
+  "Cell Margins...": "セルの配置...",
+  "Set the table's default cell margins and the spacing between cells": "表の既定のセル余白とセルの間隔を設定します",
+  "Align Top Left": "上揃え (左)",
+  "Align Top Center": "上揃え (中央)",
+  "Align Top Right": "上揃え (右)",
+  "Align Center Left": "両端揃え (中央)",
+  "Align Center Right": "中央揃え (右)",
+  "Align Bottom Left": "下揃え (左)",
+  "Align Bottom Center": "下揃え (中央)",
+  "Align Bottom Right": "下揃え (右)",
+  "Allow &spacing between cells": "セルの間隔を指定する(&S)",
+  "Fixed Column Width": "列の幅を固定する"
 }

@@ -47105,5 +47105,20 @@
   },
   "After:": {
     "where": []
-  }
+  },
+  "AutoFit Contents": "AutoFit Contents",
+  "AutoFit Window": "AutoFit Window",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "Resize the table's columns to fit the contents or the window, or keep them at a fixed width",
+  "Cell Margins...": "Cell Margins...",
+  "Set the table's default cell margins and the spacing between cells": "Set the table's default cell margins and the spacing between cells",
+  "Align Top Left": "Align Top Left",
+  "Align Top Center": "Align Top Center",
+  "Align Top Right": "Align Top Right",
+  "Align Center Left": "Align Center Left",
+  "Align Center Right": "Align Center Right",
+  "Align Bottom Left": "Align Bottom Left",
+  "Align Bottom Center": "Align Bottom Center",
+  "Align Bottom Right": "Align Bottom Right",
+  "Allow &spacing between cells": "Allow &spacing between cells",
+  "Fixed Column Width": "Fixed Column Width"
 }

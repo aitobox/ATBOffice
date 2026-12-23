@@ -26,6 +26,7 @@ from atboffice.ui.shell.quire_ribbon_commands import (
     multilevel_list_menu,
     text_effects_menu,
 )
+from atboffice.ui.shell.quire_table_tools import CELL_ALIGNMENTS, autofit_menu, cell_size_box
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -157,7 +158,6 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "tbl_insert_col_left": "colLeft",
         "tbl_insert_col_right": "colRight",
         "table_delete": "deleteTable",
-        "tbl_align_menu": "alignTop",
         "pic_color_mode": "colorPic",
         "pic_wrap_mode": "textWrap",
     }
@@ -813,18 +813,43 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         ),
                         RibbonGroupSpec(
                             label="单元格大小",
-                            items=("distRows", "distCols"),
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="tableAutofit",
+                                    size="large",
+                                    label="自动调整",
+                                    drop=True,
+                                    menu_builder=autofit_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "height")
+                                        ),
+                                        "distRows",
+                                    )
+                                ),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "width")
+                                        ),
+                                        "distCols",
+                                    )
+                                ),
+                            ),
                         ),
                         RibbonGroupSpec(
                             label="对齐方式",
                             items=(
-                                RibbonItemSpec(
-                                    cmd="tbl_align_menu",
-                                    drop=True,
-                                    menu_builder=_menu_from(window, "tables", tooltip_src="对齐"),
+                                *(
+                                    RibbonItemSpec(
+                                        row=tuple(row[0] for row in CELL_ALIGNMENTS[i : i + 3])
+                                    )
+                                    for i in (0, 3, 6)
                                 ),
-                                "draw_align_center",
                                 "textDirection",
+                                "tableCellMargins",
                             ),
                         ),
                         RibbonGroupSpec(
@@ -956,6 +981,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 "draw_order_front",
                                 "draw_order_back",
+                                "draw_align_center",
                             ),
                         ),
                     ),

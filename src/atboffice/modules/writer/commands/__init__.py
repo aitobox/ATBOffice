@@ -23,11 +23,12 @@ def quire_commands() -> list[CommandSpec]:
         read,
         review,
         sections,
+        table_layout,
         tables,
         text,
     )
 
     specs: list[CommandSpec] = []
-    for group in (read, text, format, insert, tables, review, sections):
+    for group in (read, text, format, insert, tables, table_layout, review, sections):
         specs.extend(group.commands())
     return specs

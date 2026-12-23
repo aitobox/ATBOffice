@@ -8491,5 +8491,20 @@
   "Set the direction, amount and timing of the selected object's animation": "Настроить направление, величину и время анимации выбранного объекта",
   "Add a slide first": "Сначала добавьте слайд",
   "Object...": "Объект...",
-  "After:": "После:"
+  "After:": "После:",
+  "AutoFit Contents": "Автоподбор по содержимому",
+  "AutoFit Window": "Автоподбор по ширине окна",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "Подогнать ширину столбцов таблицы по содержимому или окну либо зафиксировать её",
+  "Cell Margins...": "Поля ячейки...",
+  "Set the table's default cell margins and the spacing between cells": "Задать поля ячеек по умолчанию и интервалы между ячейками",
+  "Align Top Left": "Выровнять сверху по левому краю",
+  "Align Top Center": "Выровнять сверху по центру",
+  "Align Top Right": "Выровнять сверху по правому краю",
+  "Align Center Left": "Выровнять по середине слева",
+  "Align Center Right": "Выровнять по середине справа",
+  "Align Bottom Left": "Выровнять снизу по левому краю",
+  "Align Bottom Center": "Выровнять снизу по центру",
+  "Align Bottom Right": "Выровнять снизу по правому краю",
+  "Allow &spacing between cells": "Интервалы между &ячейками",
+  "Fixed Column Width": "Фиксированная ширина столбца"
 }

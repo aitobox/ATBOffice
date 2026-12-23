@@ -10047,5 +10047,19 @@
   "链接(&L)": "&Link",
   "此动画效果没有方向选项": "This animation effect has no direction options",
   "设置所选对象动画效果的方向、数量和计时": "Set the direction, amount and timing of the selected object's animation",
-  "请先添加幻灯片": "Add a slide first"
+  "请先添加幻灯片": "Add a slide first",
+  "根据内容自动调整表格": "AutoFit Contents",
+  "根据窗口自动调整表格": "AutoFit Window",
+  "根据内容或窗口调整表格的列宽，或固定列宽": "Resize the table's columns to fit the contents or the window, or keep them at a fixed width",
+  "单元格边距...": "Cell Margins...",
+  "设置表格的默认单元格边距和单元格间距": "Set the table's default cell margins and the spacing between cells",
+  "靠上两端对齐": "Align Top Left",
+  "靠上居中对齐": "Align Top Center",
+  "靠上右对齐": "Align Top Right",
+  "中部两端对齐": "Align Center Left",
+  "中部右对齐": "Align Center Right",
+  "靠下两端对齐": "Align Bottom Left",
+  "靠下居中对齐": "Align Bottom Center",
+  "靠下右对齐": "Align Bottom Right",
+  "允许调整单元格间距(&S)": "Allow &spacing between cells"
 }

@@ -8548,5 +8548,20 @@
   "Set the direction, amount and timing of the selected object's animation": "设置所选对象动画效果的方向、数量和计时",
   "Add a slide first": "请先添加幻灯片",
   "Object...": "对象...",
-  "After:": "之后："
+  "After:": "之后：",
+  "AutoFit Contents": "根据内容自动调整表格",
+  "AutoFit Window": "根据窗口自动调整表格",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "根据内容或窗口调整表格的列宽，或固定列宽",
+  "Cell Margins...": "单元格边距...",
+  "Set the table's default cell margins and the spacing between cells": "设置表格的默认单元格边距和单元格间距",
+  "Align Top Left": "靠上两端对齐",
+  "Align Top Center": "靠上居中对齐",
+  "Align Top Right": "靠上右对齐",
+  "Align Center Left": "中部两端对齐",
+  "Align Center Right": "中部右对齐",
+  "Align Bottom Left": "靠下两端对齐",
+  "Align Bottom Center": "靠下居中对齐",
+  "Align Bottom Right": "靠下右对齐",
+  "Allow &spacing between cells": "允许调整单元格间距(&S)",
+  "Fixed Column Width": "固定列宽"
 }

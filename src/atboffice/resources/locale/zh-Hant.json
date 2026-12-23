@@ -8548,5 +8548,20 @@
   "Set the direction, amount and timing of the selected object's animation": "設定所選物件動畫效果的方向、數量和計時",
   "Add a slide first": "請先新增投影片",
   "Object...": "物件...",
-  "After:": "之後："
+  "After:": "之後：",
+  "AutoFit Contents": "自動調整成內容大小",
+  "AutoFit Window": "自動調整成視窗大小",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "依內容或視窗調整表格欄寬，或固定欄寬",
+  "Cell Margins...": "儲存格邊界...",
+  "Set the table's default cell margins and the spacing between cells": "設定表格的預設儲存格邊界與間距",
+  "Align Top Left": "靠上左右對齊",
+  "Align Top Center": "靠上置中對齊",
+  "Align Top Right": "靠上靠右對齊",
+  "Align Center Left": "置中左右對齊",
+  "Align Center Right": "置中靠右對齊",
+  "Align Bottom Left": "靠下左右對齊",
+  "Align Bottom Center": "靠下置中對齊",
+  "Align Bottom Right": "靠下靠右對齊",
+  "Allow &spacing between cells": "允許儲存格間距(&S)",
+  "Fixed Column Width": "固定欄寬"
 }

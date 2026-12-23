@@ -8491,5 +8491,20 @@
   "Set the direction, amount and timing of the selected object's animation": "선택한 개체의 애니메이션 방향, 양 및 타이밍을 설정합니다",
   "Add a slide first": "먼저 슬라이드를 추가하세요",
   "Object...": "개체...",
-  "After:": "이후:"
+  "After:": "이후:",
+  "AutoFit Contents": "내용에 자동으로 맞춤",
+  "AutoFit Window": "창에 자동으로 맞춤",
+  "Resize the table's columns to fit the contents or the window, or keep them at a fixed width": "표의 열 너비를 내용이나 창에 맞추거나 고정합니다",
+  "Cell Margins...": "셀 여백...",
+  "Set the table's default cell margins and the spacing between cells": "표의 기본 셀 여백과 셀 간격을 설정합니다",
+  "Align Top Left": "왼쪽 위 맞춤",
+  "Align Top Center": "위쪽 가운데 맞춤",
+  "Align Top Right": "오른쪽 위 맞춤",
+  "Align Center Left": "왼쪽 가운데 맞춤",
+  "Align Center Right": "오른쪽 가운데 맞춤",
+  "Align Bottom Left": "왼쪽 아래 맞춤",
+  "Align Bottom Center": "아래쪽 가운데 맞춤",
+  "Align Bottom Right": "오른쪽 아래 맞춤",
+  "Allow &spacing between cells": "셀 간격 허용(&S)",
+  "Fixed Column Width": "고정 열 너비"
 }

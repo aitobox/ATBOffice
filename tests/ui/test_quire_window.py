@@ -378,7 +378,9 @@ def _labels(window, tab_id: str) -> set[str]:
     tab = next(t for t in table.tabs if t.tab_id == tab_id)
     out = set()
     for group in tab.groups:
-        for item in group.items:
+        for item in (p for i in group.items for p in (getattr(i, "row", None) or (i,))):
+            if getattr(item, "widget_factory", None) is not None:
+                continue
             label = getattr(item, "label", None)
             if label is None:
                 label = window.action_registry.get_spec(getattr(item, "cmd", item)).label
