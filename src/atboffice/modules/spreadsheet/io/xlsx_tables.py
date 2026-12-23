@@ -1,11 +1,11 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Read Excel tables (``xl/tables/table*.xml``) and custom ``<tableStyles>``.
+"""Read and write Excel tables (``xl/tables/table*.xml``), read custom ``<tableStyles>``.
 
 Port of ``ledger/js/xlsx-read.js`` ``readTable`` and the ``tableStyles`` branch of
-``readStyles``. Table parts themselves are carried verbatim by the writer through the
-source package, so only the information needed for rendering is modelled here.
+``readStyles``. Table parts of the opened file are carried verbatim by the writer through
+the source package; :func:`table_part_xml` writes the tables made in Ledger.
 """
 
 from __future__ import annotations
@@ -15,7 +15,9 @@ import zipfile
 from collections.abc import Sequence
 from typing import Any
 
-from atboffice.modules.spreadsheet.calc.references import parse_range
+from lxml import etree as LET
+
+from atboffice.modules.spreadsheet.calc.references import cell_name, parse_range
 from atboffice.modules.spreadsheet.models.sheet_model import (
     SheetDataModel,
     Table,
@@ -25,6 +27,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 from atboffice.modules.spreadsheet.models.table_style import resolve_table_style
 from atboffice.vfs import etree as ET
 
+_NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 logger = logging.getLogger(__name__)
 
 _R_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -176,3 +179,52 @@ def parse_worksheet_tables(
         )
         if table is not None:
             sheet.tables.append(table)
+
+
+def table_part_xml(table: Table, sheet: SheetDataModel, table_id: int, name: str) -> bytes:
+    """``xl/tables/tableN.xml`` for a table made in Ledger."""
+    from atboffice.modules.spreadsheet.tools.tables import unique_name
+
+    ref = f"{cell_name(table.r1, table.c1)}:{cell_name(table.r2, table.c2)}"
+    root = LET.Element(f"{{{_NS_MAIN}}}table", nsmap={None: _NS_MAIN})
+    for key, value in (("id", table_id), ("name", name), ("displayName", name), ("ref", ref)):
+        root.set(key, str(value))
+    if not table.header_row_count:
+        root.set("headerRowCount", "0")
+    if table.totals_row_count:
+        root.set("totalsRowCount", str(table.totals_row_count))
+    else:
+        root.set("totalsRowShown", "0")
+    if table.has_auto_filter and table.header_row_count:
+        last = table.r2 - table.totals_row_count
+        LET.SubElement(root, f"{{{_NS_MAIN}}}autoFilter").set(
+            "ref", f"{cell_name(table.r1, table.c1)}:{cell_name(last, table.c2)}"
+        )
+    columns = LET.SubElement(root, f"{{{_NS_MAIN}}}tableColumns")
+    taken: set[str] = set()
+    old = list(table.columns)
+    for i, c in enumerate(range(table.c1, table.c2 + 1)):
+        # Excel repairs a file whose column names differ from the headings in the cells.
+        shown = sheet.get_cell_value(table.r1, c) if table.header_row_count else None
+        heading = str(shown) if shown not in (None, "") else old[i].name if i < len(old) else ""
+        column = LET.SubElement(columns, f"{{{_NS_MAIN}}}tableColumn")
+        column.set("id", str(i + 1))
+        column.set("name", unique_name(heading or f"Column{i + 1}", taken).replace("\n", "_x000a_"))
+        if i < len(old) and old[i].totals_row_label:
+            column.set("totalsRowLabel", str(old[i].totals_row_label))
+        if i < len(old) and old[i].totals_row_function:
+            column.set("totalsRowFunction", str(old[i].totals_row_function))
+    columns.set("count", str(len(columns)))
+    info = table.style_info
+    if info is not None:
+        style = LET.SubElement(root, f"{{{_NS_MAIN}}}tableStyleInfo")
+        if info.name:
+            style.set("name", info.name)
+        for key, on in (
+            ("showFirstColumn", info.show_first_column),
+            ("showLastColumn", info.show_last_column),
+            ("showRowStripes", info.show_row_stripes),
+            ("showColumnStripes", info.show_column_stripes),
+        ):
+            style.set(key, "1" if on else "0")
+    return LET.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)

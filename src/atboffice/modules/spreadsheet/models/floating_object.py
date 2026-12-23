@@ -131,6 +131,10 @@ class FloatingObject:
     group_frac: tuple[float, float, float, float] | None = None
     # Excel 2010 slicer (kind "slicer"): an io.xlsx_slicers.SlicerInfo
     slicer: Any = None
+    # Picture adjustments made here: the picture before them, and what is applied to it
+    # ("brightness", "contrast", "recolor", "effect"). A save keeps only the result.
+    image_original: bytes | None = None
+    image_adjust: dict[str, Any] = field(default_factory=dict)
     # Hyperlink on the object: {"target", "location", "tooltip"}; None without one
     hyperlink: dict[str, str] | None = None
     # False until the layer has derived abs_rect from from/to cells (twoCellAnchor

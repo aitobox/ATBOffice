@@ -300,6 +300,10 @@ def _parse_pic(el: ET.Element, ctx: DrawingContext) -> FloatingObject:
         lock_aspect=_bool_attr(pic_locks, "noChangeAspect"),
     )
     _apply_line(obj, child(el, "spPr"), None, ctx)
+    eff = parse_effect_lst(child(el, "spPr"), ctx.theme, theme_fmt=ctx.theme_fmt)
+    if eff is not None:
+        obj.shadow = dict(eff.outer_shadow) if eff.outer_shadow is not None else None
+        obj.glow = dict(eff.glow) if eff.glow is not None else None
     xf = element_xfrm(el)
     if xf is not None:
         obj.flip_h, obj.flip_v = xf.flip_h, xf.flip_v

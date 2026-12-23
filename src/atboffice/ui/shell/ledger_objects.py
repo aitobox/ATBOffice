@@ -525,6 +525,7 @@ class LedgerObjectsMixin:
             image_mime=mime,
             z_index=z_idx,
             lock_aspect=True,
+            line_visible=False,
         )
         geom = model.geometry
         set_object_sheet_rect(obj, geom, geom.col_pos(c), geom.row_pos(r), w, h)

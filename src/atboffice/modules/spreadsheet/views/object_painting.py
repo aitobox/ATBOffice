@@ -220,7 +220,17 @@ def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
 
     img = decode_picture_bytes(bytes(obj.image_data)) if obj.image_data else None
     if img is not None:
+        outline = QPainterPath()
+        outline.addRect(QRectF(rect))
+        paint_outer_effects(painter, obj, outline)
+        if obj.flip_h or obj.flip_v:
+            img = img.mirrored(obj.flip_h, obj.flip_v)
         painter.drawImage(QRectF(rect), img)
+        if obj.line_visible:
+            painter.save()
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)  # the picture border, with the pen already set
+            painter.restore()
         return
     # Undecodable picture: neutral frame instead of a shape-colored box.
     painter.save()

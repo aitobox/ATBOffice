@@ -62,7 +62,7 @@ from atboffice.modules.presentation.chart.scale import format_val, scale
 
 def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
     """Build a QBrush from a solid or gradient chart background spec."""
-    if not spec:
+    if not spec or spec.get("t") == "none":
         return QBrush(Qt.BrushStyle.NoBrush)
     if spec.get("t") == "grad" and spec.get("stops"):
         stops = [
@@ -88,7 +88,7 @@ def _fill_brush_for_spec(spec: dict[str, Any] | None, rect: QRectF) -> QBrush:
 
 def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
     """Return True when the chart background fill is dark enough to need light text."""
-    if not spec:
+    if not spec or spec.get("t") == "none":
         return False
     col: QColor | None = None
     if spec.get("t") == "grad" and spec.get("stops"):

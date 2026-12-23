@@ -152,35 +152,24 @@ class GridDataMixin:
         return None
 
     def create_list(self) -> None:
-        """Create a list/table from current selection."""
-        pr = self.selection.primary_range
-        if not hasattr(self.model, "tables"):
-            self.model.tables = []
-        from atboffice.modules.spreadsheet.models.sheet_model import Table, TableColumn
+        """Insert > Table: make the selection, or the data round the cell, a table."""
+        from atboffice.modules.spreadsheet.tools import tables
 
-        next_id = 1 + max((getattr(t, "id", 0) for t in self.model.tables), default=0)
-        columns = []
-        for i, c in enumerate(range(pr.min_c, pr.max_c + 1), start=1):
-            head = self.model.get_cell_value(pr.min_r, c)
-            columns.append(
-                TableColumn(id=i, name=str(head) if head not in (None, "") else f"Column{i}")
+        if self.guard_protect():
+            return
+        pr = self.selection.primary_range
+        rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+        if self.model.table_at(pr.min_r, pr.min_c) is not None:
+            return
+        try:
+            self.structural_edit(
+                "create_list",
+                lambda wb: tables.format_range(wb, self.model, rect) is not None,
             )
-        self.model.tables.append(
-            Table(
-                id=next_id,
-                name=f"Table{next_id}",
-                display_name=f"Table{next_id}",
-                r1=pr.min_r,
-                c1=pr.min_c,
-                r2=pr.max_r,
-                c2=pr.max_c,
-                columns=columns,
-                has_auto_filter=True,
+        except tables.TableOverlapError:
+            QMessageBox.warning(
+                self, safe_tr("表格"), safe_tr("表格不能与其他表格或合并单元格重叠。")
             )
-        )
-        self.toggle_auto_filter()
-        self.mark_dirty()
-        self.viewport().update()
 
     def toggle_total_row(self, target_table: dict | None = None) -> None:
         """Toggle total row on the active table/list."""

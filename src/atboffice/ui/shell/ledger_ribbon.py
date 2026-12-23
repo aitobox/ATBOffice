@@ -21,6 +21,18 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.ledger_object_tools import (
+    artistic_menu,
+    axes_menu,
+    chart_elements_menu,
+    color_menu,
+    corrections_menu,
+    picture_border_button,
+    picture_styles_menu,
+    plot_area_menu,
+    quick_layout_menu,
+    table_styles_menu,
+)
 from atboffice.ui.shell.ledger_ribbon_commands import (
     cell_styles_menu,
     open_function,
@@ -245,6 +257,18 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             ),
         )
 
+    def _chart_selection_items() -> tuple[RibbonItemSpec, ...]:
+        return (
+            RibbonItemSpec(
+                cmd="chartElements",
+                label="图表元素",
+                drop=True,
+                menu_builder=chart_elements_menu(window),
+            ),
+            RibbonItemSpec(cmd="chartFormatSelection", label="设置所选内容格式"),
+            RibbonItemSpec(cmd="chartResetStyle", label="重设以匹配样式"),
+        )
+
     def _object_size_group() -> RibbonGroupSpec:
         return RibbonGroupSpec(
             label="大小",
@@ -439,7 +463,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     en_label="Styles",
                     items=(
                         RibbonItemSpec(cmd="condFormat", size="large", label="条件格式"),
-                        RibbonItemSpec(cmd="autoFormat", label="自动套用格式"),
+                        RibbonItemSpec(
+                            cmd="formatAsTable",
+                            label="套用表格格式",
+                            drop=True,
+                            menu_builder=table_styles_menu(window),
+                        ),
                         RibbonItemSpec(
                             cmd="cellStylesMenu",
                             label="单元格样式",
@@ -542,6 +571,10 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="图表",
                     items=(
                         RibbonItemSpec(cmd="chartWizard", size="large", label="图表向导"),
+                        "chart_type_column",
+                        "chart_type_line",
+                        "chart_type_pie",
+                        "chart_type_bar",
                         "insertChart",
                         "insertPivotChart",
                         RibbonItemSpec(
@@ -875,9 +908,22 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(
                                     cmd="chartSwitchRowCol", size="large", label="切换行/列"
                                 ),
+                                RibbonItemSpec(cmd="chartSelectData", label="选择数据..."),
                                 "chart_by_row",
                                 "chart_by_col",
                                 "chart_legend",
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="图表布局",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="chartQuickLayout",
+                                    size="large",
+                                    label="快速布局",
+                                    drop=True,
+                                    menu_builder=quick_layout_menu(window),
+                                ),
                             ),
                         ),
                     ),
@@ -886,6 +932,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     tab_id="chartLayout",
                     label="布局",
                     groups=(
+                        RibbonGroupSpec(label="当前所选内容", items=_chart_selection_items()),
                         RibbonGroupSpec(
                             label="标签",
                             items=(
@@ -901,7 +948,27 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="坐标轴",
                             items=(
+                                RibbonItemSpec(
+                                    cmd="chartAxes",
+                                    size="large",
+                                    label="坐标轴",
+                                    drop=True,
+                                    menu_builder=axes_menu(window),
+                                ),
                                 RibbonItemSpec(cmd="chart_gridlines", size="large", label="网格线"),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="背景",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="chartPlotArea",
+                                    size="large",
+                                    label="绘图区",
+                                    drop=True,
+                                    menu_builder=plot_area_menu(window),
+                                ),
+                                RibbonItemSpec(cmd="chartRotation", label="三维旋转..."),
                             ),
                         ),
                     ),
@@ -913,9 +980,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="当前所选内容",
                             items=(
-                                RibbonItemSpec(
-                                    cmd="formatObject", size="large", label="设置对象格式"
-                                ),
+                                *_chart_selection_items(),
+                                RibbonItemSpec(cmd="formatObject", label="设置对象格式"),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -938,11 +1004,53 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="格式",
                     groups=(
                         RibbonGroupSpec(
-                            label="图片",
+                            label="调整",
                             items=(
                                 RibbonItemSpec(
-                                    cmd="formatObject", size="large", label="设置对象格式"
+                                    cmd="picCorrections",
+                                    size="large",
+                                    label="更正",
+                                    drop=True,
+                                    menu_builder=corrections_menu(window),
                                 ),
+                                RibbonItemSpec(
+                                    cmd="picColor",
+                                    label="颜色",
+                                    drop=True,
+                                    menu_builder=color_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picArtistic",
+                                    label="艺术效果",
+                                    drop=True,
+                                    menu_builder=artistic_menu(window),
+                                ),
+                                RibbonItemSpec(cmd="picCompress", label="压缩图片..."),
+                                RibbonItemSpec(cmd="picChange", label="更改图片..."),
+                                RibbonItemSpec(cmd="picReset", label="重设图片"),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="图片样式",
+                            launcher="formatObject",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="picStyles",
+                                    size="large",
+                                    label="快速样式",
+                                    drop=True,
+                                    menu_builder=picture_styles_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    widget_factory=picture_border_button(window), label="图片边框"
+                                ),
+                                RibbonItemSpec(
+                                    cmd="shapeEffects",
+                                    label="图片效果",
+                                    drop=True,
+                                    menu_builder=effects_menu(window),
+                                ),
+                                RibbonItemSpec(cmd="formatObject", label="设置对象格式"),
                             ),
                         ),
                         RibbonGroupSpec(

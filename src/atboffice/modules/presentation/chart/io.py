@@ -25,6 +25,55 @@ WORKSHEET_CHART_FILL = "#FFFFFF"
 WORKSHEET_CHART_BORDER = "#868686"
 
 
+def _spec_color_xml(color: Any, alpha: float = 1.0) -> str:
+    """``a:srgbClr`` of a chart colour: ``#RRGGBB`` or a theme slot name."""
+    text = str(color or "")
+    if not text.startswith("#"):
+        text = theme_map(None).get(text, "#FFFFFF")
+    child = f'<a:alpha val="{round(alpha * 100000)}"/>' if alpha < 1.0 else ""
+    return f'<a:srgbClr val="{html.escape(text.lstrip("#")[:6].upper())}">{child}</a:srgbClr>'
+
+
+def _spec_fill_xml(spec: dict[str, Any] | None) -> str:
+    """DrawingML fill of a chart background spec (see :func:`_parse_sp_fill_spec`)."""
+    if not spec:
+        return ""
+    if spec.get("t") == "none":
+        return "<a:noFill/>"
+    if spec.get("t") == "grad" and spec.get("stops"):
+        stops = "".join(
+            f'<a:gs pos="{round(float(stop[0]) * 100000)}">'
+            f"{_spec_color_xml(stop[1], float(stop[2]) if len(stop) > 2 else 1.0)}</a:gs>"
+            for stop in spec["stops"]
+        )
+        path = str(spec.get("path") or "lin")
+        if path in ("circle", "rect", "shape"):
+            left, top, right, bottom = (
+                round(float(v) * 100000) for v in spec.get("fill_to_rect") or (0.5, 0.5, 0.5, 0.5)
+            )
+            shape = (
+                f'<a:path path="{path}"><a:fillToRect l="{left}" t="{top}" r="{right}" '
+                f'b="{bottom}"/></a:path>'
+            )
+        else:
+            shape = f'<a:lin ang="{round(float(spec.get("ang", 90.0)) % 360 * 60000)}" scaled="0"/>'
+        return f"<a:gradFill><a:gsLst>{stops}</a:gsLst>{shape}</a:gradFill>"
+    alpha = spec.get("a")
+    fill = _spec_color_xml(spec.get("c"), float(alpha) if alpha is not None else 1.0)
+    return f"<a:solidFill>{fill}</a:solidFill>"
+
+
+def _chart_space_props_xml(c: ChartData) -> str:
+    """``c:spPr`` of the chart area: its fill and border."""
+    fill = _spec_fill_xml(c.bg)
+    line = ""
+    if c.border:
+        # Only charts read from a worksheet name their border, and there no fill is "no fill".
+        fill = fill or "<a:noFill/>"
+        line = f"<a:ln>{_spec_fill_xml(c.border)}</a:ln>"
+    return f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+
+
 def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None = None) -> str:
     """Serialize ChartData or dict into OpenXML DrawingML <c:chartSpace>.
 
@@ -145,16 +194,18 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     ax_ids = f'<c:axId val="{ax1}"/><c:axId val="{ax2}"/>'
 
     cat_orient = "maxMin" if (c.ax.get("c") or {}).get("rev") else "minMax"
+    cat_del = int(bool((c.ax.get("c") or {}).get("delete")))
+    val_del = int(bool((c.ax.get("v") or {}).get("delete")))
     cat_ax = (
         f'<c:catAx><c:axId val="{ax1}"/><c:scaling><c:orientation val="{cat_orient}"/>'
-        f'</c:scaling><c:delete val="0"/><c:axPos val="b"/><c:majorTickMark val="out"/>'
+        f'</c:scaling><c:delete val="{cat_del}"/><c:axPos val="b"/><c:majorTickMark val="out"/>'
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
     )
     grid_xml = "<c:majorGridlines/>" if c.grid_y else ""
     val_ax = (
         f'<c:valAx><c:axId val="{ax2}"/><c:scaling><c:orientation val="minMax"/>'
-        f'</c:scaling><c:delete val="0"/><c:axPos val="l"/>{grid_xml}'
+        f'</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
         f'<c:numFmt formatCode="General" sourceLinked="1"/>'
         f'<c:majorTickMark val="out"/><c:minorTickMark val="none"/>'
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax1}"/><c:crosses val="autoZero"/>'
@@ -299,13 +350,18 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{ser_ax}</c:plotArea>"
 
+    plot_fill = _spec_fill_xml(c.plot_bg)
+    if plot_fill:
+        end = "</c:plotArea>"
+        plot_area = f"{plot_area.removesuffix(end)}<c:spPr>{plot_fill}</c:spPr>{end}"
+
     return (
         f"{XML_DECL}"
         f'<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
         f'<c:date1904 val="0"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
         f"<c:chart>{title_xml}{view3d_xml}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
-        f"</c:chartSpace>"
+        f"{_chart_space_props_xml(c)}</c:chartSpace>"
     )
 
 
@@ -982,22 +1038,28 @@ def parse_chart_xml(
 def _read_tick_marks(
     plot_elem: Any, ns: dict[str, str], ax_styles: dict[str, Any], *, xy: bool
 ) -> None:
-    """Record each axis's ``c:majorTickMark`` (out, in, cross or none) as its "tick".
+    """Record each axis's ``c:majorTickMark`` (out, in, cross or none) as its "tick",
+    and a hidden axis (``c:delete``) as "delete".
 
     In a scatter or bubble chart both axes are value axes; the one along the bottom
     (or top) is the X axis, stored under "c" like a category axis.
     """
+    seen: set[str] = set()
     for ax_el in plot_elem:
         tag = ax_el.tag.rsplit("}", 1)[-1]
         if tag not in ("catAx", "valAx", "dateAx"):
             continue
-        tick_el = ax_el.find("c:majorTickMark", ns)
-        if tick_el is None:
-            continue
         pos_el = ax_el.find("c:axPos", ns)
         pos = pos_el.get("val", "l") if pos_el is not None else "l"
         key = "c" if tag != "valAx" or (xy and pos in ("b", "t")) else "v"
-        ax_styles.setdefault(key, {}).setdefault("tick", tick_el.get("val", "cross"))
+        hidden = ax_el.find("c:delete", ns)
+        # The first axis of each kind is the primary one; a secondary one is often hidden.
+        if key not in seen and hidden is not None and hidden.get("val", "1") in ("1", "true"):
+            ax_styles.setdefault(key, {})["delete"] = True
+        seen.add(key)
+        tick_el = ax_el.find("c:majorTickMark", ns)
+        if tick_el is not None:
+            ax_styles.setdefault(key, {}).setdefault("tick", tick_el.get("val", "cross"))
 
 
 def create_embedded_workbook(chart: ChartData) -> bytes:

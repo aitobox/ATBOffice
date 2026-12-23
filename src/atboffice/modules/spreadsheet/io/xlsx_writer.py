@@ -29,6 +29,7 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
     restore_strict,
     transitional_view,
 )
+from atboffice.modules.spreadsheet.io.xlsx_tables import table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
@@ -47,6 +48,7 @@ from atboffice.modules.spreadsheet.models.sheet_model import (
 )
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.printing.header_footer import normalize_field_codes
+from atboffice.modules.spreadsheet.tools.tables import unique_name
 from atboffice.vfs.opc import PackageWriter, SourcePackage, get_rels_path, relative_part_uri
 from atboffice.vfs.xml_tree import (
     LET,
@@ -90,6 +92,7 @@ CT_THEME = "application/vnd.openxmlformats-officedocument.theme+xml"
 CT_CORE_PROPS = "application/vnd.openxmlformats-package.core-properties+xml"
 CT_APP_PROPS = "application/vnd.openxmlformats-officedocument.extended-properties+xml"
 CT_RELATIONSHIPS = "application/vnd.openxmlformats-package.relationships+xml"
+CT_TABLE = "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"
 CT_DRAWING = "application/vnd.openxmlformats-officedocument.drawing+xml"
 CT_CHART = "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
 CT_COMMENTS = "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"
@@ -110,6 +113,7 @@ REL_CORE_PROPS = (
 REL_APP_PROPS = (
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"
 )
+REL_TABLE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table"
 REL_DRAWING = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"
 REL_CHART = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart"
 REL_COMMENTS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
@@ -2335,7 +2339,8 @@ def _object_xml(
         return (
             f"<xdr:pic>{nv_pic_pr}{blip_fill}"
             f"<xdr:spPr>{xfrm or _flip_xfrm(obj)}"
-            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            f"{_drawing_line_xml(obj)}{_drawing_effects_xml(obj)}</xdr:spPr>"
             f"</xdr:pic>"
         )
 
@@ -3229,6 +3234,21 @@ def _ensure_worksheet_rel_ref(ws_bytes: bytes, tag: str, rel_id: str) -> bytes:
     return serialize_lxml(root)
 
 
+def _add_table_refs(ws_bytes: bytes, rel_ids: list[str]) -> bytes:
+    """Add a ``<tablePart r:id>`` per id to the worksheet's ``<tableParts>``."""
+    root = parse_lxml(ws_bytes)
+    ns = namespace_of(root)
+    prefix = f"{{{ns}}}" if ns else ""
+    parts = find_local(root, "tableParts")
+    if parts is None:
+        parts = LET.Element(f"{prefix}tableParts")
+        insert_in_order(root, parts, _WORKSHEET_ORDER)
+    for rel_id in rel_ids:
+        LET.SubElement(parts, f"{prefix}tablePart").set(f"{{{NS_R}}}id", rel_id)
+    parts.set("count", str(len(parts)))
+    return serialize_lxml(root)
+
+
 def _ensure_drawing_ref(ws_bytes: bytes, rel_id: str) -> bytes:
     """Add ``<drawing r:id>`` to a worksheet that did not have drawings before."""
     return _ensure_worksheet_rel_ref(ws_bytes, "drawing", rel_id)
@@ -3475,6 +3495,17 @@ def write_xlsx(
     pivots: Any = workbook.extra.get("pivots")
 
     # 1. Serialize each worksheet and associated drawings
+    carried_tables = [
+        t
+        for e in entries
+        if e.from_source
+        for t in getattr(e.sheet, "tables", None) or []
+        if t.part
+    ]
+    next_table_id = max((t.id for t in carried_tables), default=0)
+    used_table_names = {n.lower() for t in carried_tables for n in (t.name, t.display_name) if n}
+    used_table_names |= {str(n).lower() for n in workbook.extra.get("defined_names") or {}}
+
     for idx, entry in enumerate(entries):
         sheet = entry.sheet
         part_name = entry.part
@@ -3595,6 +3626,21 @@ def write_xlsx(
                 legacy_drawing_rid=legacy_drawing_rid,
                 hyperlink_entries=hyperlink_entries,
             )
+        # Tables made in Ledger, and those of a sheet that is not from the file.
+        new_tables: list[tuple[str, str]] = []
+        for table in getattr(sheet, "tables", None) or []:
+            if entry.from_source and table.part:
+                continue
+            table_rid = _unique_id(reserved_rids)
+            table_part = _unique_part("xl/tables/table{}.xml", used_parts)
+            table_name = unique_name(table.display_name or table.name, used_table_names, "_")
+            next_table_id += 1
+            pkg_writer.add_part(
+                table_part, table_part_xml(table, sheet, next_table_id, table_name), CT_TABLE
+            )
+            new_tables.append((table_rid, table_part))
+        if new_tables:
+            ws_bytes = _add_table_refs(ws_bytes, [rid for rid, _part in new_tables])
         if rewrite_background:
             ws_bytes = _remove_worksheet_rel_ref(ws_bytes, "picture")
             if background_rid:
@@ -3610,6 +3656,9 @@ def write_xlsx(
 
         sheet_rels: list[tuple[str, str, str, str]] = []
         used_sheet_rids: set[str] = set()
+        for table_rid, table_part in new_tables:
+            sheet_rels.append((table_rid, REL_TABLE, relative_part_uri(part_name, table_part), ""))
+            used_sheet_rids.add(table_rid)
         for hl_rid, hl_type, hl_target, hl_mode in hyperlink_rels:
             sheet_rels.append((hl_rid, hl_type, hl_target, hl_mode))
             used_sheet_rids.add(hl_rid)

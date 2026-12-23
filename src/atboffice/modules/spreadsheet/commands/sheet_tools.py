@@ -19,7 +19,14 @@ from typing import Any
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.spreadsheet.commands._common import ledger, sheet_of
+from atboffice.modules.spreadsheet.commands._common import (
+    a1,
+    ledger,
+    parse_rect,
+    require_cells,
+    sheet_of,
+)
+from atboffice.modules.spreadsheet.commands.protection import check_sheet
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 from atboffice.modules.spreadsheet.models.sheet_model import TableStyleInfo
 from atboffice.modules.spreadsheet.printing.setup import get_print_setup, set_print_setup
@@ -271,6 +278,53 @@ def table_style_options(
     }
 
 
+@dataclass
+class FormatTableParams:
+    """Format as Table: style a table, making one of the range first when there is none.
+
+    Attributes:
+        range: The cells, headings in the first row; a cell stands for the data round it.
+        style: Built-in style name such as ``TableStyleMedium2``.
+        sheet: Sheet name; the active sheet when omitted.
+    """
+
+    range: str
+    style: str = "TableStyleMedium2"
+    sheet: str | None = None
+
+
+def format_table(session: DocumentSession, params: FormatTableParams) -> dict[str, Any]:
+    """Body of ``ledger.table.format``."""
+    from atboffice.modules.spreadsheet.tools import tables
+
+    led = ledger(session)
+    sheet = sheet_of(session, params.sheet)
+    rect = parse_rect(params.range)
+    check_sheet(sheet)
+    require_cells(rect)
+    try:
+        with led.structure_edit("format_table", label=safe_tr("套用表格格式")) as workbook:
+            table = tables.format_range(workbook, sheet, rect, params.style)
+    except tables.TableStyleError:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            f"No built-in table style named {params.style!r}",
+            detail={"style": params.style},
+        ) from None
+    except tables.TableOverlapError:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            safe_tr("表格不能与其他表格或合并单元格重叠。"),
+            detail={"range": params.range},
+        ) from None
+    return {
+        "sheet": sheet.name,
+        "table": table.name,
+        "range": a1((table.r1, table.c1, table.r2, table.c2)),
+        "style": params.style,
+    }
+
+
 def commands() -> list[CommandSpec]:
     """The calculation, Show Formulas, Scale to Fit and table style option commands."""
     return [
@@ -308,6 +362,14 @@ def commands() -> list[CommandSpec]:
             params_model=PageFitParams,
             kind=SPREADSHEET,
             summary="按页宽、页高或缩放比例打印工作表",
+        ),
+        CommandSpec(
+            name="ledger.table.format",
+            label="套用表格格式",
+            run=format_table,
+            params_model=FormatTableParams,
+            kind=SPREADSHEET,
+            summary="将区域设为表格并套用内置表格样式",
         ),
         CommandSpec(
             name="ledger.table.style_options",
