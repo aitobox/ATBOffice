@@ -5,7 +5,8 @@
 
 Levels live in ``sheet.extra["outline_rows"]`` / ``["outline_cols"]`` ({index: level},
 level 1..7). A collapsed group hides its rows/columns through the sheet geometry; the
-summary row/column sits directly below/right of a group (Excel's default).
+summary row/column sits directly below/right of a group, or above/left of it when the
+sheet says so (Group and Outline > Settings).
 """
 
 from __future__ import annotations
@@ -21,15 +22,23 @@ class OutlineGroup:
     start: int
     end: int
     level: int
+    summary_first: bool = False  # the summary is above / left of the detail
 
     @property
     def summary(self) -> int:
-        """Index of the summary row/column that carries the +/- button."""
-        return self.end + 1
+        """Index of the summary row/column that carries the +/- button (-1: none there)."""
+        return self.start - 1 if self.summary_first else self.end + 1
 
 
 def _key(axis: str) -> str:
     return "outline_rows" if axis == "row" else "outline_cols"
+
+
+def summary_first(sheet: Any, axis: str) -> bool:
+    """Whether summaries precede their detail (``<outlinePr summaryBelow/summaryRight="0">``)."""
+    settings = sheet.extra.get("outline_pr") or {}
+    key = "summaryBelow" if axis == "row" else "summaryRight"
+    return str(settings.get(key, "1")).lower() in ("0", "false")
 
 
 def levels(sheet: Any, axis: str) -> dict[int, int]:
@@ -90,6 +99,7 @@ def groups(sheet: Any, axis: str) -> list[OutlineGroup]:
     if not lv:
         return out
     indices = sorted(lv)
+    first = summary_first(sheet, axis)
     for level in range(1, max_level(sheet, axis) + 1):
         run_start = prev = None
         for i in indices:
@@ -100,10 +110,10 @@ def groups(sheet: Any, axis: str) -> list[OutlineGroup]:
             elif i == prev + 1:
                 prev = i
             else:
-                out.append(OutlineGroup(run_start, prev, level))
+                out.append(OutlineGroup(run_start, prev, level, first))
                 run_start = prev = i
         if run_start is not None:
-            out.append(OutlineGroup(run_start, prev, level))
+            out.append(OutlineGroup(run_start, prev, level, first))
     return out
 
 

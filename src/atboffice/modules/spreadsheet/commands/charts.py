@@ -12,9 +12,12 @@ from typing import Any
 
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
-from atboffice.modules.spreadsheet.commands._common import sheet_of
+from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.chart.analysis_xml import can_analyse
+from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.spreadsheet.commands._common import ledger, sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, _record
-from atboffice.modules.spreadsheet.commands.protection import check_sheet
+from atboffice.modules.spreadsheet.commands.protection import check_sheet, check_workbook_structure
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
 
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
@@ -46,6 +49,12 @@ class ChartFormatParams:
         chart_fill: Chart area colour ``#RRGGBB``, or ``none``.
         rotation_x: 3-D charts: tilt in degrees, -90 to 90.
         rotation_y: 3-D charts: turn in degrees, 0 to 360.
+        trendline: Trendline of every series: ``linear``, ``exponential``, ``logarithmic``,
+            ``polynomial``, ``power``, ``moving_average``, or ``none``.
+        error_bars: Error bars of every series: ``standard_error``, ``percentage`` (5%),
+            ``standard_deviation`` (1), or ``none``.
+        wall_fill: 3-D charts: colour of the walls ``#RRGGBB``, ``none``, or ``auto``.
+        floor_fill: 3-D charts: colour of the floor ``#RRGGBB``, ``none``, or ``auto``.
         reset: Reset to Match Style: drop the colours given to the chart's parts first.
         sheet: Sheet name; the active sheet when omitted.
     """
@@ -61,14 +70,55 @@ class ChartFormatParams:
     chart_fill: str | None = None
     rotation_x: int | None = None
     rotation_y: int | None = None
+    trendline: str | None = None
+    error_bars: str | None = None
+    wall_fill: str | None = None
+    floor_fill: str | None = None
     reset: bool = False
     sheet: str | None = None
+
+
+@dataclass
+class MoveChartParams:
+    """Move Chart: put a chart on another sheet. It keeps the cells it is drawn from.
+
+    Attributes:
+        object_id: The chart's id on its sheet.
+        to_sheet: Name of the sheet to move it to; a sheet of that name is made when the
+            workbook has none.
+        sheet: Sheet the chart is on; the active sheet when omitted.
+    """
+
+    object_id: int
+    to_sheet: str
+    sheet: str | None = None
+
+
+TRENDLINES = {
+    "none": "",
+    "linear": "linear",
+    "exponential": "exp",
+    "logarithmic": "log",
+    "polynomial": "poly",
+    "power": "power",
+    "moving_average": "movingAvg",
+}
+ERROR_BARS: dict[str, dict[str, Any] | None] = {
+    "none": None,
+    "standard_error": {"type": "stdErr"},
+    "percentage": {"type": "percentage", "val": 5.0},
+    "standard_deviation": {"type": "stdDev", "val": 1.0},
+}
 
 
 def _bad(field: str, value: Any, expected: str) -> CommandError:
     return CommandError(
         ERROR_INVALID_PARAMS, f"{field} must be {expected}, not {value!r}", detail={field: value}
     )
+
+
+def _needs(message: str, object_id: int) -> CommandError:
+    return CommandError(ERROR_INVALID_PARAMS, safe_tr(message), detail={"object_id": object_id})
 
 
 def _fill(field: str, value: str) -> dict[str, Any]:
@@ -114,6 +164,17 @@ def _apply(data: dict[str, Any], settings: dict[str, Any]) -> None:
     for name, key in (("plot_fill", "plotBg"), ("chart_fill", "bg")):
         if settings.get(name) is not None:
             data[key] = _fill(name, settings[name])
+    for name, key in (("wall_fill", "wall"), ("floor_fill", "floor")):
+        value = settings.get(name)
+        if value == "auto":
+            data.pop(key, None)
+        elif value is not None:
+            data[key] = _fill(name, value)
+    for series in data.get("series") or []:
+        if settings.get("trendline") is not None:
+            series["trend"] = TRENDLINES[settings["trendline"]]
+        if settings.get("error_bars") is not None:
+            series["err"] = copy.deepcopy(ERROR_BARS[settings["error_bars"]])
     for name, key in (("rotation_x", "rotX"), ("rotation_y", "rotY")):
         if settings.get(name) is not None:
             data["view3D"] = {**data["view3D"], key: float(settings[name])}
@@ -138,6 +199,16 @@ def format_chart(session: DocumentSession, params: ChartFormatParams) -> dict[st
     turned = params.rotation_x is not None or params.rotation_y is not None
     if turned and not data.get("view3D"):
         raise _bad("rotation_x", params.rotation_x, "left out: the chart is not 3-D")
+    if (params.wall_fill or params.floor_fill) and not data.get("view3D"):
+        raise _needs("只有三维图表才有背景墙和基底。", obj.id)
+    for field, table in (("trendline", TRENDLINES), ("error_bars", ERROR_BARS)):
+        value = getattr(params, field)
+        if value is None:
+            continue
+        if value not in table:
+            raise _bad(field, value, f"one of {', '.join(table)}")
+        if value != "none" and not can_analyse(ChartData.from_dict(data)):
+            raise _needs("此图表类型不支持趋势线和误差线。", obj.id)
     if params.reset:
         _reset(data)
     if params.layout is not None:
@@ -145,6 +216,48 @@ def format_chart(session: DocumentSession, params: ChartFormatParams) -> dict[st
     _apply(data, vars(params))
     _record(session, sheet, obj.id, "设置图表格式", {"chart_data": data})
     return {"sheet": sheet.name, "object_id": obj.id}
+
+
+def move_chart(session: DocumentSession, params: MoveChartParams) -> dict[str, Any]:
+    """Body of ``ledger.chart.move``."""
+    from atboffice.modules.spreadsheet.calc.references import quote_sheet
+
+    led = ledger(session)
+    sheet = sheet_of(session, params.sheet)
+    check_sheet(sheet, "objects")
+    obj = _drawing(sheet, params.object_id)
+    if obj.kind != "chart":
+        raise _bad("object_id", params.object_id, "the id of a chart")
+    name = params.to_sheet.strip()
+    target = next((s for s in led.workbook.sheets if s.name.lower() == name.lower()), None)
+    if target is sheet:
+        return {"sheet": sheet.name, "object_id": obj.id}
+    if target is not None:
+        check_sheet(target, "objects")
+    else:
+        check_workbook_structure(led.workbook)
+        try:
+            led.workbook.validate_new_name(name)
+        except ValueError as exc:
+            raise CommandError(
+                ERROR_INVALID_PARAMS, str(exc), detail={"to_sheet": params.to_sheet}
+            ) from exc
+    with led.structure_edit("move_chart", label=safe_tr("移动图表")) as workbook:
+        if target is None:
+            target = workbook.add_sheet(name)
+        moved = obj.clone()
+        moved.id = max((o.id for o in target.drawings), default=0) + 1
+        moved.z_index = max((o.z_index for o in target.drawings), default=-1) + 1
+        source = (moved.chart_data or {}).get("source")
+        if isinstance(source, dict):
+            text = str(source.get("data_range") or "")
+            if text and "!" not in text:  # it named cells of the sheet it was on
+                equals = "=" if text.startswith("=") else ""
+                source["data_range"] = f"{equals}{quote_sheet(sheet.name)}!{text.lstrip('=')}"
+        sheet.drawings[:] = [o for o in sheet.drawings if o.id != obj.id]
+        target.drawings.append(moved)
+        sheet.dirty = target.dirty = True
+    return {"sheet": target.name, "object_id": moved.id}
 
 
 def commands() -> list[CommandSpec]:
@@ -156,6 +269,14 @@ def commands() -> list[CommandSpec]:
             run=format_chart,
             params_model=ChartFormatParams,
             kind=SPREADSHEET,
-            summary="设置图表的布局、坐标轴、图例、数据标签、填充和三维旋转",
+            summary="设置图表的布局、坐标轴、图例、数据标签、趋势线、误差线、填充和三维旋转",
+        ),
+        CommandSpec(
+            name="ledger.chart.move",
+            label="移动图表",
+            run=move_chart,
+            params_model=MoveChartParams,
+            kind=SPREADSHEET,
+            summary="把图表移到另一张工作表，工作表不存在时新建",
         ),
     ]

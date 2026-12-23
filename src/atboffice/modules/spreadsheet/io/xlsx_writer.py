@@ -30,7 +30,7 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
     restore_strict,
     transitional_view,
 )
-from atboffice.modules.spreadsheet.io.xlsx_tables import table_part_xml
+from atboffice.modules.spreadsheet.io.xlsx_tables import patch_table_part, table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
@@ -3117,6 +3117,26 @@ def _replace_worksheet_section(
             insert_in_order(root, el, _WORKSHEET_ORDER)
 
 
+def _splice_outline_pr(root: LET._Element, settings: dict[str, str], ns: str | None) -> None:
+    """Bring ``<sheetPr><outlinePr>`` in line with the sheet's outline settings."""
+    pr = find_local(root, "sheetPr")
+    old = find_local(pr, "outlinePr") if pr is not None else None
+    if (dict(old.attrib) if old is not None else {}) == settings:
+        return
+    prefix = f"{{{ns}}}" if ns else ""
+    if pr is None:
+        pr = LET.Element(f"{prefix}sheetPr")
+        root.insert(0, pr)
+    if old is not None:
+        pr.remove(old)
+    if settings:
+        el = LET.Element(f"{prefix}outlinePr")
+        for key, value in settings.items():
+            el.set(key, str(value))
+        # schema order: tabColor, outlinePr, pageSetUpPr
+        pr.insert(1 if find_local(pr, "tabColor") is not None else 0, el)
+
+
 def _splice_dirty_worksheet_extras(
     ws_bytes: bytes,
     sheet: SheetDataModel,
@@ -3140,6 +3160,7 @@ def _splice_dirty_worksheet_extras(
             tc = LET.Element(f"{{{ns}}}tabColor" if ns else "tabColor")
             tc.set("rgb", "FF" + _hex6(extra["tab_color"], "FFFFFF"))
             pr.insert(0, tc)  # tabColor is sheetPr's first child
+    _splice_outline_pr(root, extra.get("outline_pr") or {}, ns)
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
@@ -3899,11 +3920,12 @@ def write_xlsx(
         for sheet in workbook.sheets:
             for table in getattr(sheet, "tables", None) or []:
                 part = getattr(table, "part", None)
-                if not (getattr(table, "style_dirty", False) and part):
+                if not part or not source_pkg.has_part(part):
                     continue
-                if not source_pkg.has_part(part):
-                    continue
-                patched = _patch_table_style_info(source_pkg.read_part(part), table.style_info)
+                data = source_pkg.read_part(part)
+                patched = patch_table_part(data, table, sheet)
+                if getattr(table, "style_dirty", False):
+                    patched = _patch_table_style_info(patched or data, table.style_info) or patched
                 if patched is not None:
                     pkg_writer.replace_part(part, patched)
 

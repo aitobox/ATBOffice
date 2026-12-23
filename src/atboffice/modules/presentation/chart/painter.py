@@ -17,9 +17,11 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QPainter,
     QPen,
+    QPolygonF,
 )
 
 from atboffice.drawing.dml_painter import build_gradient_brush
+from atboffice.modules.presentation.chart.analysis import draw_analysis
 from atboffice.modules.presentation.chart.axis_titles import draw_axis_titles
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers import (
@@ -113,6 +115,13 @@ def _axis_font(chart: ChartData, key: str) -> QFont:
     own = (chart.ax.get(key) or {}).get("sz")
     font.setPointSizeF(float(own) if own else max(7.0, chart.fsz * 0.85))
     return font
+
+
+def _wall_color(spec: dict[str, Any] | None) -> QColor | None:
+    """Fill of a 3-D wall or floor; None draws only its outline."""
+    if not spec or spec.get("t") == "none" or not spec.get("c"):
+        return None
+    return resolve_color(spec["c"], "#FFFFFF")
 
 
 def _label_step(widths: list[float], slot: float) -> int:
@@ -303,6 +312,7 @@ class ChartPainter:
         elif kind == "combo":
             draw_columns(painter, primary, plot_rect, dep)
             draw_combo_lines(painter, chart, plot_rect)
+        draw_analysis(painter, chart, plot_rect)
         if table_area is not None:
             cls._draw_data_table(painter, chart, plot_rect, table_area)
 
@@ -673,6 +683,18 @@ class ChartPainter:
         def tick_x(t: float) -> float:
             return (t - min_v) / v_range * w
 
+        faces = (
+            (_wall_color(chart.wall), ((0.0, 0.0, d), (w, 0.0, d), (w, h, d), (0.0, h, d))),
+            (_wall_color(chart.wall), ((0.0, 0.0, 0.0), (0.0, 0.0, d), (0.0, h, d), (0.0, h, 0.0))),
+            (_wall_color(chart.floor), ((0.0, h, 0.0), (0.0, h, d), (w, h, d), (w, h, 0.0))),
+        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        for color, corners in faces:
+            if color is not None:
+                painter.setBrush(color)
+                painter.drawPolygon(QPolygonF([proj.at(corner) for corner in corners]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
         if chart.grid_y:
             painter.setPen(QPen(grid_col, 0.75))
             for t in ticks:
@@ -752,7 +774,10 @@ class ChartPainter:
     ) -> None:
         """Walls and floor of a 3-D plot with the value gridlines on its walls."""
         depth = as_depth(dep)
-        draw_walls(painter, plot_rect, dep[0], dep[1], horizontal, depth=depth)
+        wall, floor = _wall_color(chart.wall), _wall_color(chart.floor)
+        draw_walls(
+            painter, plot_rect, dep[0], dep[1], horizontal, depth=depth, wall=wall, floor=floor
+        )
         if not chart.grid_y:
             return
         painter.setPen(QPen(QColor("#D9D9D9"), 0.75))

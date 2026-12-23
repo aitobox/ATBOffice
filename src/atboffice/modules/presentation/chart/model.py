@@ -64,6 +64,10 @@ class SeriesData:
     expl: float = 0.0
     # Fills of single points (c:dPt), "#RRGGBB" by point index
     point_colors: dict[int, str] = field(default_factory=dict)
+    # Trendline (c:trendline type: "linear", "exp", "log", "poly", "power", "movingAvg")
+    trend: str = ""
+    # Error bars: {"type": "stdErr" | "percentage" | "stdDev" | "fixedVal", "val": number}
+    err: dict[str, Any] | None = None
     secondary: bool = False  # drawn as a line on the secondary axis (combo charts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -93,6 +97,10 @@ class SeriesData:
             d["expl"] = self.expl
         if self.secondary:
             d["secondary"] = True
+        if self.trend:
+            d["trend"] = self.trend
+        if self.err:
+            d["err"] = dict(self.err)
         if self.point_colors:
             d["pointColors"] = {str(i): c for i, c in self.point_colors.items()}
         return d
@@ -113,6 +121,8 @@ class SeriesData:
             overlay=bool(data.get("overlay", False)),
             expl=float(data.get("expl", 0.0)),
             secondary=bool(data.get("secondary", False)),
+            trend=str(data.get("trend", "") or ""),
+            err=dict(data["err"]) if data.get("err") else None,
             point_colors={int(i): str(c) for i, c in (data.get("pointColors") or {}).items()},
         )
 
@@ -142,6 +152,9 @@ class ChartData:
     embedded_workbook: bytes | None = None
     # 3-D view of a bar3DChart: {"rotX", "rotY", "depth", "deep"}; None for 2-D
     view3d: dict[str, Any] | None = None
+    # Fills of a 3-D chart's walls and floor ({"c": colour} or {"t": "none"}); None: automatic
+    wall: dict[str, Any] | None = None
+    floor: dict[str, Any] | None = None
     # Data label text: "" / "value" (numbers), "series", "category", "percent",
     # or several joined by "+"
     lbl_kind: str = ""
@@ -203,6 +216,10 @@ class ChartData:
             d["embedded_workbook"] = self.embedded_workbook
         if self.view3d:
             d["view3D"] = dict(self.view3d)
+        if self.wall:
+            d["wall"] = dict(self.wall)
+        if self.floor:
+            d["floor"] = dict(self.floor)
         if self.lbl_kind:
             d["lblKind"] = self.lbl_kind
         if self.data_table:
@@ -239,6 +256,8 @@ class ChartData:
             pie_colors=list(data.get("pieColors", [])),
             embedded_workbook=data.get("embedded_workbook"),
             view3d=dict(data["view3D"]) if data.get("view3D") else None,
+            wall=dict(data["wall"]) if data.get("wall") else None,
+            floor=dict(data["floor"]) if data.get("floor") else None,
             lbl_kind=str(data.get("lblKind", "") or ""),
             data_table=bool(data.get("dataTable", False)),
             data_table_keys=bool(data.get("dataTableKeys", False)),

@@ -14,6 +14,12 @@ from typing import Any
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import parse_fill_element, resolve_color, theme_map
+from atboffice.modules.presentation.chart.analysis_xml import (
+    analysis_xml,
+    parse_error_bars,
+    parse_trend,
+    walls_xml,
+)
 from atboffice.modules.presentation.chart.axis_xml import axis_title_xml
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import (
@@ -174,6 +180,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             sp_pr = f'<c:spPr><a:solidFill><a:srgbClr val="{hex_c}"/></a:solidFill></c:spPr>'
 
         points = "" if kind == "surface" else point_colors_xml(s.point_colors) + labels_xml(c, s)
+        points += analysis_xml(c, s)
         if kind in ("scatter", "bubble"):
             xs = s.xs or [float(k + 1) for k in range(len(s.vals))]
             x_xml = val_xml(xs, tag="c:xVal")
@@ -373,7 +380,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         f"{XML_DECL}"
         f'<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
         f'<c:date1904 val="0"/><c:lang val="en-US"/><c:roundedCorners val="0"/>'
-        f"<c:chart>{title_xml}{view3d_xml}{plot_area}{legend_xml}"
+        f"<c:chart>{title_xml}{view3d_xml}{walls_xml(c)}{plot_area}{legend_xml}"
         f'<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
         f"{_chart_space_props_xml(c)}</c:chartSpace>"
     )
@@ -998,6 +1005,8 @@ def parse_chart_xml(
                     line=line_spec,
                     marker=marker_dict,
                     smooth=smooth,
+                    trend=parse_trend(ser, ns),
+                    err=parse_error_bars(ser, ns),
                     secondary=id(ser) in secondary_ids,
                     point_colors=parse_point_colors(ser, ns, color_of),
                     lbl=parse_labels(d_lbls, ns, color_of, lbl_color),
@@ -1076,6 +1085,10 @@ def parse_chart_xml(
         view3d=view3d,
         cat_groups=cat_groups,
     )
+    for name, tag in (("floor", "c:floor"), ("wall", "c:backWall"), ("wall", "c:sideWall")):
+        if getattr(chart, name) is None and view3d is not None:
+            wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
+            setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
@@ -1092,6 +1105,17 @@ def parse_chart_xml(
         if parsed_space_bg is not None:
             chart.bg = parsed_space_bg
     return chart
+
+
+def _wall_fill(
+    sp_pr: ET.Element | None, ns: dict[str, str], theme: dict[str, str]
+) -> dict[str, Any] | None:
+    """Fill of a 3-D chart's wall or floor; None leaves it automatic."""
+    if sp_pr is None:
+        return None
+    if sp_pr.find("a:noFill", ns) is not None:
+        return {"t": "none"}
+    return _parse_sp_fill_spec(sp_pr, ns, theme)
 
 
 def _ax_pos(axis: ET.Element, ns: dict[str, str]) -> str:

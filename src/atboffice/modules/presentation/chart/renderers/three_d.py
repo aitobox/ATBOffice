@@ -187,18 +187,22 @@ def draw_walls(
     dy: float,
     horizontal: bool,
     depth: Depth | None = None,
+    wall: QColor | None = None,
+    floor: QColor | None = None,
 ) -> None:
-    """Outline the back wall, side wall and floor of the 3-D plot."""
+    """Outline the back wall, side wall and floor of the 3-D plot, filled when they have
+    a colour of their own."""
     d = depth if depth is not None else Depth(dx, dy)
     x0, y0, x1, y1 = rect.left(), rect.top(), rect.right(), rect.bottom()
     back = [d.at(x0, y0, 1), d.at(x1, y0, 1), d.at(x1, y1, 1), d.at(x0, y1, 1)]
-    floor = [QPointF(x0, y1), QPointF(x1, y1), d.at(x1, y1, 1), d.at(x0, y1, 1)]
+    ground = [QPointF(x0, y1), QPointF(x1, y1), d.at(x1, y1, 1), d.at(x0, y1, 1)]
     side_x = _side_x(rect, d, horizontal)
     side = [QPointF(side_x, y0), d.at(side_x, y0, 1), d.at(side_x, y1, 1), QPointF(side_x, y1)]
     painter.setPen(QPen(QColor(WALL_LINE), 0.75))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for pts in (back, side, floor):
+    for pts, fill in ((back, wall), (side, wall), (ground, floor)):
+        painter.setBrush(Qt.BrushStyle.NoBrush if fill is None else fill)
         painter.drawPolygon(QPolygonF(pts))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
 
 
 def shade(color: QColor, amount: float) -> QColor:

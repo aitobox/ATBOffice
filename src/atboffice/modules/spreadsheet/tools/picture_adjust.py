@@ -5,11 +5,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtGui import QColor, QImage, QPainter
 
-from atboffice.modules.presentation.tools.picture_effects import artistic, decode, encode
+from atboffice.modules.presentation.tools.picture_effects import (
+    artistic,
+    decode,
+    encode,
+    remove_background,
+)
 
 _MODE = QPainter.CompositionMode
 
@@ -72,12 +78,26 @@ def _recolor(img: QImage, name: str) -> QImage:
     return gray
 
 
+def _cropped(img: QImage, crop: Sequence[float]) -> QImage:
+    """``img`` less the fractions (left, top, right, bottom) cut from its edges."""
+    left, top, right, bottom = crop
+    w, h = img.width(), img.height()
+    x, y = min(w - 1, round(left * w)), min(h - 1, round(top * h))
+    return img.copy(
+        x, y, max(1, round((1 - left - right) * w)), max(1, round((1 - top - bottom) * h))
+    )
+
+
 def adjusted(data: bytes, settings: dict[str, Any]) -> bytes:
     """PNG bytes of the picture ``data`` with ``settings`` applied to it.
 
     Raises ``ValueError`` when ``data`` is no picture Qt can read.
     """
+    if settings.get("remove_background"):
+        data = remove_background(data)
     img = decode(data)
+    if settings.get("crop"):
+        img = _cropped(img, settings["crop"])
     if settings.get("recolor"):
         img = _recolor(img, str(settings["recolor"]))
     brightness = int(settings.get("brightness") or 0)

@@ -21,6 +21,14 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.ledger_design_tools import (
+    chart_floor_menu,
+    chart_wall_menu,
+    error_bars_menu,
+    picture_layout_menu,
+    trendline_menu,
+    use_in_formula_menu,
+)
 from atboffice.ui.shell.ledger_object_tools import (
     artistic_menu,
     axes_menu,
@@ -273,11 +281,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             RibbonItemSpec(cmd="chartResetStyle", label="重设以匹配样式"),
         )
 
-    def _object_size_group() -> RibbonGroupSpec:
+    def _object_size_group(*first: RibbonItemSpec) -> RibbonGroupSpec:
         return RibbonGroupSpec(
             label="大小",
             launcher="objSizeProps",
             items=(
+                *first,
                 RibbonItemSpec(widget_factory=shape_height_box(window), label="形状高度"),
                 RibbonItemSpec(widget_factory=shape_width_box(window), label="形状宽度"),
                 "objSizeProps",
@@ -707,7 +716,16 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="定义的名称",
-                    items=(RibbonItemSpec(cmd="defineName", size="large", label="定义名称"),),
+                    items=(
+                        RibbonItemSpec(cmd="defineName", size="large", label="定义名称"),
+                        RibbonItemSpec(
+                            cmd="useInFormula",
+                            label="用于公式",
+                            drop=True,
+                            menu_builder=use_in_formula_menu(window),
+                        ),
+                        RibbonItemSpec(cmd="createNames", label="根据所选内容创建..."),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="公式审核",
@@ -746,6 +764,10 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(RibbonItemSpec(cmd="importHtml", size="large", label="导入网页表格"),),
                 ),
                 RibbonGroupSpec(
+                    label="连接",
+                    items=(RibbonItemSpec(cmd="refreshAll", size="large", label="全部刷新"),),
+                ),
+                RibbonGroupSpec(
                     label="排序和筛选",
                     items=(
                         RibbonItemSpec(row=("sortAsc", "sortDesc")),
@@ -776,6 +798,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="分级显示",
+                    launcher="outlineSettings",
                     items=(
                         RibbonItemSpec(cmd="outlineGroup", size="large", label="创建组"),
                         RibbonItemSpec(cmd="outlineUngroup", size="large", label="取消组合"),
@@ -783,6 +806,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         "outlineShowDetail",
                         "outlineHideDetail",
                         "outlineClear",
+                        RibbonItemSpec(cmd="outlineSettings", label="分组和分级显示设置"),
                     ),
                 ),
             ),
@@ -930,6 +954,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                 ),
                             ),
                         ),
+                        RibbonGroupSpec(
+                            label="位置",
+                            items=(
+                                RibbonItemSpec(cmd="chartMove", size="large", label="移动图表..."),
+                            ),
+                        ),
                     ),
                 ),
                 RibbonTabSpec(
@@ -972,7 +1002,38 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=plot_area_menu(window),
                                 ),
+                                RibbonItemSpec(
+                                    cmd="chartWall",
+                                    label="图表背景墙",
+                                    drop=True,
+                                    menu_builder=chart_wall_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="chartFloor",
+                                    label="图表基底",
+                                    drop=True,
+                                    menu_builder=chart_floor_menu(window),
+                                ),
                                 RibbonItemSpec(cmd="chartRotation", label="三维旋转..."),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="分析",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="chartTrendline",
+                                    size="large",
+                                    label="趋势线",
+                                    drop=True,
+                                    menu_builder=trendline_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="chartErrorBars",
+                                    size="large",
+                                    label="误差线",
+                                    drop=True,
+                                    menu_builder=error_bars_menu(window),
+                                ),
                             ),
                         ),
                     ),
@@ -1010,6 +1071,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="调整",
                             items=(
+                                RibbonItemSpec(
+                                    cmd="picRemoveBackground", size="large", label="删除背景"
+                                ),
                                 RibbonItemSpec(
                                     cmd="picCorrections",
                                     size="large",
@@ -1054,6 +1118,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=effects_menu(window),
                                 ),
+                                RibbonItemSpec(
+                                    cmd="picLayout",
+                                    label="图片版式",
+                                    drop=True,
+                                    menu_builder=picture_layout_menu(window),
+                                ),
                                 RibbonItemSpec(cmd="formatObject", label="设置对象格式"),
                             ),
                         ),
@@ -1061,7 +1131,9 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="排列",
                             items=_object_arrange_items(),
                         ),
-                        _object_size_group(),
+                        _object_size_group(
+                            RibbonItemSpec(cmd="picCrop", size="large", label="裁剪")
+                        ),
                     ),
                 ),
             ),
@@ -1106,6 +1178,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     label="设计",
                     groups=(
                         RibbonGroupSpec(
+                            label="属性",
+                            items=(
+                                RibbonItemSpec(cmd="tableRename", label="表名称:"),
+                                RibbonItemSpec(cmd="tableResize", label="调整表格大小"),
+                            ),
+                        ),
+                        RibbonGroupSpec(
                             label="工具",
                             items=(
                                 RibbonItemSpec(
@@ -1120,6 +1199,7 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="表格样式选项",
                             items=(
+                                "tableHeaderRow",
                                 "totalRow",
                                 "tableBandedRows",
                                 "tableFirstColumn",
