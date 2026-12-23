@@ -1,0 +1,409 @@
+[
+  {
+    "id": "xl-core-r3-01-format-cells",
+    "tier": "core",
+    "topic": "format_cells",
+    "title": "Bold cells in a heavily formatted sheet without a password",
+    "fixture": "tests/docs/excel/xlsx/poi__49156.xlsx",
+    "replaces": "xl-core-02-format-cells",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Format check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      },
+      {
+        "op": "set_bold",
+        "range": "Z1:AB1",
+        "bold": true
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Format check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.format.font",
+        "params": {
+          "range": "Z1:AB1",
+          "bold": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/styles.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "xl-core-r3-02-activex-controls",
+    "tier": "core",
+    "topic": "activex",
+    "title": "Values beside ActiveX controls",
+    "fixture": "tests/docs/full_corpus/excel/openxml-sdk__e380a06e36c4__ActiveXControls-O12-XL-Controls.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "ActiveX check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "ActiveX check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/activeX/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "xl-focus-r3-01-pivot-row-fields",
+    "tier": "focus:pivot_tables",
+    "topic": "pivot_tables",
+    "title": "Values beside a PivotTable with two row fields",
+    "fixture": "tests/docs/excel/xlsx/libreoffice__Pivot2_Row.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Pivot check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Pivot check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/pivotTables/",
+        "xl/pivotCache/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "xl-focus-r3-02-pivot-relational",
+    "tier": "focus:pivot_tables",
+    "topic": "pivot_tables",
+    "title": "Formatted values beside a PivotTable on another sheet's data",
+    "fixture": "tests/docs/excel/xlsx/openxml-sdk__RelationalPivotA4.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Pivot format check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      },
+      {
+        "op": "set_bold",
+        "range": "Z1:AB1",
+        "bold": true
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Pivot format check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.format.font",
+        "params": {
+          "range": "Z1:AB1",
+          "bold": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/pivotTables/",
+        "xl/pivotCache/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "xl-focus-r3-03-chart-3d-bar",
+    "tier": "focus:charts",
+    "topic": "charts",
+    "title": "Values beside a 3-D bar chart",
+    "fixture": "tests/docs/excel/xlsx/openxml-sdk__NoExtDataB1.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Chart check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Chart check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/charts/",
+        "xl/drawings/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "xl-focus-r3-04-chart-format",
+    "tier": "focus:charts",
+    "topic": "charts",
+    "title": "Formatted values beside an embedded chart",
+    "fixture": "tests/docs/excel/xlsx/poi__60509.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Chart format check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_formulas",
+        "range": "AB1",
+        "formulas": [
+          [
+            "=AA1*2"
+          ]
+        ]
+      },
+      {
+        "op": "set_bold",
+        "range": "Z1:AB1",
+        "bold": true
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Chart format check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.cell.set_formulas",
+        "params": {
+          "range": "AB1",
+          "formulas": [
+            [
+              "=AA1*2"
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.format.font",
+        "params": {
+          "range": "Z1:AB1",
+          "bold": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/charts/",
+        "xl/drawings/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]
