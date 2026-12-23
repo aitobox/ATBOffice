@@ -8514,5 +8514,16 @@
   "Embed an Office document in the document or link to it": "Office 문서를 문서에 포함하거나 연결합니다",
   "The document stores only a link to the file; changes to the file show up in the document.": "문서에는 파일에 대한 연결만 저장되며 파일의 변경 내용이 문서에 반영됩니다.",
   "Stores a copy of the file in the document; it opens in the program that created it.": "파일의 복사본을 문서에 저장하며, 파일을 만든 프로그램에서 열 수 있습니다.",
-  "List Objects": "개체 나열"
+  "List Objects": "개체 나열",
+  "Choose the fill color of the shape": "도형의 채우기 색을 선택합니다",
+  "Choose the color, width and line style of the shape's outline": "도형 윤곽선의 색, 두께, 선 스타일을 선택합니다",
+  "Apply a shadow or glow to the shape": "도형에 그림자 또는 네온을 적용합니다",
+  "Change the vertical position of the text in the shape": "도형 안 텍스트의 세로 위치를 바꿉니다",
+  "Choose the color, width and line style of the picture's border": "그림 테두리의 색, 두께, 선 스타일을 선택합니다",
+  "Apply a shadow or glow to the picture": "그림에 그림자 또는 네온을 적용합니다",
+  "Change to a different picture, keeping the format": "서식을 유지하면서 다른 그림으로 바꿉니다",
+  "Make the pictures in the document smaller": "문서에 있는 그림의 크기를 줄입니다",
+  "Set the size, position and text wrapping of the object": "개체의 크기, 위치, 텍스트 배치를 설정합니다",
+  "No Outline": "윤곽선 없음",
+  "More Outline Colors...": "다른 윤곽선 색..."
 }

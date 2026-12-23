@@ -8514,5 +8514,16 @@
   "Embed an Office document in the document or link to it": "Office-Dokument in das Dokument einbetten oder verknüpfen",
   "The document stores only a link to the file; changes to the file show up in the document.": "Das Dokument speichert nur eine Verknüpfung; Änderungen an der Datei erscheinen im Dokument.",
   "Stores a copy of the file in the document; it opens in the program that created it.": "Speichert eine Kopie der Datei im Dokument; sie wird im Ursprungsprogramm geöffnet.",
-  "List Objects": "Objekte auflisten"
+  "List Objects": "Objekte auflisten",
+  "Choose the fill color of the shape": "Füllfarbe der Form auswählen",
+  "Choose the color, width and line style of the shape's outline": "Farbe, Breite und Linienart der Formkontur auswählen",
+  "Apply a shadow or glow to the shape": "Schatten oder Leuchten auf die Form anwenden",
+  "Change the vertical position of the text in the shape": "Vertikale Position des Texts in der Form ändern",
+  "Choose the color, width and line style of the picture's border": "Farbe, Breite und Linienart des Bildrahmens auswählen",
+  "Apply a shadow or glow to the picture": "Schatten oder Leuchten auf das Bild anwenden",
+  "Change to a different picture, keeping the format": "Durch ein anderes Bild ersetzen und die Formatierung beibehalten",
+  "Make the pictures in the document smaller": "Bilder im Dokument verkleinern",
+  "Set the size, position and text wrapping of the object": "Größe, Position und Textumbruch des Objekts festlegen",
+  "No Outline": "Keine Kontur",
+  "More Outline Colors...": "Weitere Konturfarben..."
 }

@@ -8571,5 +8571,16 @@
   "Embed an Office document in the document or link to it": "在文件中內嵌或連結 Office 文件",
   "The document stores only a link to the file; changes to the file show up in the document.": "文件只會儲存指向該檔案的連結，檔案的變更會反映在文件中。",
   "Stores a copy of the file in the document; it opens in the program that created it.": "在文件中儲存檔案的複本，可用建立它的程式開啟。",
-  "List Objects": "列出物件"
+  "List Objects": "列出物件",
+  "Choose the fill color of the shape": "選擇圖案的填滿色彩",
+  "Choose the color, width and line style of the shape's outline": "選擇圖案外框的色彩、寬度和線條樣式",
+  "Apply a shadow or glow to the shape": "對圖案套用陰影或光暈",
+  "Change the vertical position of the text in the shape": "變更圖案中文字的垂直位置",
+  "Choose the color, width and line style of the picture's border": "選擇圖片框線的色彩、寬度和線條樣式",
+  "Apply a shadow or glow to the picture": "對圖片套用陰影或光暈",
+  "Change to a different picture, keeping the format": "變更為其他圖片並保留格式",
+  "Make the pictures in the document smaller": "縮小文件中圖片的大小",
+  "Set the size, position and text wrapping of the object": "設定物件的大小、位置和文繞圖",
+  "No Outline": "無外框",
+  "More Outline Colors...": "其他外框色彩..."
 }

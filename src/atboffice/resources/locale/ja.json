@@ -8514,5 +8514,16 @@
   "Embed an Office document in the document or link to it": "Office ドキュメントを文書に埋め込むかリンクします",
   "The document stores only a link to the file; changes to the file show up in the document.": "文書にはファイルへのリンクだけが保存され、ファイルの変更が文書に反映されます。",
   "Stores a copy of the file in the document; it opens in the program that created it.": "ファイルのコピーを文書に保存します。作成元のプログラムで開けます。",
-  "List Objects": "オブジェクトの一覧"
+  "List Objects": "オブジェクトの一覧",
+  "Choose the fill color of the shape": "図形の塗りつぶしの色を選択します",
+  "Choose the color, width and line style of the shape's outline": "図形の枠線の色、太さ、線種を選択します",
+  "Apply a shadow or glow to the shape": "図形に影または光彩を適用します",
+  "Change the vertical position of the text in the shape": "図形内の文字列の垂直位置を変更します",
+  "Choose the color, width and line style of the picture's border": "図の枠線の色、太さ、線種を選択します",
+  "Apply a shadow or glow to the picture": "図に影または光彩を適用します",
+  "Change to a different picture, keeping the format": "書式を保ったまま別の図に変更します",
+  "Make the pictures in the document smaller": "文書内の図のサイズを小さくします",
+  "Set the size, position and text wrapping of the object": "オブジェクトのサイズ、位置、文字列の折り返しを設定します",
+  "No Outline": "枠線なし",
+  "More Outline Colors...": "その他の枠線の色..."
 }

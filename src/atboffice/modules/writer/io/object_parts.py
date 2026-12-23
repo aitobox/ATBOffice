@@ -21,6 +21,8 @@ from atboffice.modules.writer.io.drawing_patch import (
     NS_PIC,
     NS_V,
     NS_WP,
+    PICTURE,
+    RAW_EDITS_KEY,
     patch_drawing_geometry,
 )
 from atboffice.modules.writer.models.drawing import PictureItem, ShapeItem
@@ -40,6 +42,16 @@ REL_THEME = NS_R + "/theme"
 REL_IMAGE = NS_R + "/image"
 REL_PACKAGE = NS_R + "/package"
 REL_OLE = NS_R + "/oleObject"
+PICTURE_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "gif": "image/gif",
+    "bmp": "image/bmp",
+    "webp": "image/webp",
+    "tif": "image/tiff",
+    "emf": "image/x-emf",
+    "wmf": "image/x-wmf",
+}
 CT_THEME = "application/vnd.openxmlformats-officedocument.theme+xml"
 
 #: ``Document.settings`` key: the theme effects chosen in Quire, a THEME_EFFECTS key.
@@ -96,10 +108,7 @@ def _place(member: Any, x: float, y: float, width: float, height: float) -> None
 def _own_drawing(writer: DocxWriter, item: Any) -> Any:
     """The drawing ``item`` would be saved as on its own."""
     if item.raw_xml:
-        elem = ET.fromstring(normalize_strict_namespaces(item.raw_xml) or item.raw_xml)
-        patch_drawing_geometry(elem, item)
-        if getattr(item, "_story_edited", False):
-            writer._sync_txbx_content(elem, item)
+        elem = writer._stored_drawing(item)
         if next(elem.iter(*_MEMBER_TAGS), None) is not None:
             return elem
         item = copy.copy(item)  # VML: written from the model
@@ -221,6 +230,37 @@ def split_group_xml(group: ShapeItem) -> list[str | None]:
                 doc_pr.attrib.pop(attr, None)
         out.append(ET.tostring(drawing, encoding="unicode"))
     return out
+
+
+# -- pictures changed or compressed --------------------------------------------------------
+
+
+def picture_was_changed(item: Any) -> bool:
+    """True when a picture read from a file now shows other bytes (#872)."""
+    raw = getattr(item, "raw_data", None)
+    return (
+        isinstance(raw, dict) and bool(raw.get("bytes")) and PICTURE in raw.get(RAW_EDITS_KEY, ())
+    )
+
+
+def relink_picture(writer: DocxWriter, elem: Any, item: PictureItem) -> None:
+    """Store the new bytes of ``item`` and point the picture in ``elem`` at them."""
+    ext = str(item.raw_data.get("ext") or "png")
+    target = _add_part(
+        writer,
+        "media/image",
+        ext,
+        bytes(item.raw_data["bytes"]),
+        PICTURE_TYPES.get(ext, "image/png"),
+    )
+    r_id = _relate(writer, REL_IMAGE, target)
+    for blip in elem.iter(_a("blip")):
+        blip.set(f"{{{NS_R}}}embed", r_id)
+        blip.attrib.pop(f"{{{NS_R}}}link", None)
+        for ext_lst in blip.findall(_a("extLst")):  # an SVG or a layered copy of the old one
+            blip.remove(ext_lst)
+    for image in elem.iter(f"{{{NS_V}}}imagedata"):
+        image.set(f"{{{NS_R}}}id", r_id)
 
 
 # -- embedded and linked objects -----------------------------------------------------------

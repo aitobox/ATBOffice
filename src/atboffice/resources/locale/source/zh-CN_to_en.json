@@ -10069,5 +10069,16 @@
   "在文档中嵌入或链接 Office 文档": "Embed an Office document in the document or link to it",
   "文档只保存指向该文件的链接，文件的更改会反映到文档中。": "The document stores only a link to the file; changes to the file show up in the document.",
   "将文件的副本保存在文档中，可用创建它的程序打开。": "Stores a copy of the file in the document; it opens in the program that created it.",
-  "列出对象": "List Objects"
+  "列出对象": "List Objects",
+  "选择形状的填充颜色": "Choose the fill color of the shape",
+  "选择形状轮廓的颜色、宽度和线型": "Choose the color, width and line style of the shape's outline",
+  "对形状应用阴影或发光": "Apply a shadow or glow to the shape",
+  "更改形状中文本的垂直位置": "Change the vertical position of the text in the shape",
+  "选择图片边框的颜色、宽度和线型": "Choose the color, width and line style of the picture's border",
+  "对图片应用阴影或发光": "Apply a shadow or glow to the picture",
+  "更改为另一张图片，保留格式": "Change to a different picture, keeping the format",
+  "减小文档中图片的大小": "Make the pictures in the document smaller",
+  "设置对象的大小、位置和文字环绕": "Set the size, position and text wrapping of the object",
+  "无轮廓": "No Outline",
+  "其他轮廓颜色...": "More Outline Colors..."
 }

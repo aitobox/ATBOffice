@@ -23,6 +23,8 @@ from atboffice.modules.writer.io.object_parts import (
     build_group,
     build_object,
     is_new_object,
+    picture_was_changed,
+    relink_picture,
     sync_theme_rel,
     theme_part,
 )
@@ -1001,11 +1003,7 @@ class DocxWriter:
             # 2. Check for PictureItem with raw_xml
             if isinstance(item, PictureItem) and item.raw_xml:
                 try:
-                    raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
-                    elem = ET.fromstring(raw)
-                    patch_drawing_geometry(elem, item)
-                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
-                        self._sync_txbx_content(elem, item)
+                    elem = self._stored_drawing(item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -1127,11 +1125,7 @@ class DocxWriter:
         if isinstance(item, PictureItem):
             if item.raw_xml:
                 try:
-                    raw = normalize_strict_namespaces(item.raw_xml) or item.raw_xml
-                    elem = ET.fromstring(raw)
-                    patch_drawing_geometry(elem, item)
-                    if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
-                        self._sync_txbx_content(elem, item)
+                    elem = self._stored_drawing(item)
                     if (
                         elem.tag.endswith("AlternateContent")
                         or elem.tag.endswith("drawing")
@@ -2218,6 +2212,17 @@ class DocxWriter:
                 pct = ET.SubElement(el, f"{{{NS_WP14}}}{pct_tag}")
                 pct.text = str(int(round(rel[1] * 100000)))
         return drawing_el, graphic_data
+
+    def _stored_drawing(self, item: PictureItem) -> ET.Element:
+        """The XML ``item`` was read with, brought up to date with the model."""
+        assert item.raw_xml is not None
+        elem = ET.fromstring(normalize_strict_namespaces(item.raw_xml) or item.raw_xml)
+        patch_drawing_geometry(elem, item)
+        if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
+            self._sync_txbx_content(elem, item)
+        if picture_was_changed(item):
+            relink_picture(self, elem, item)
+        return elem
 
     def _rev_id(self) -> str:
         self._rev_seq += 1

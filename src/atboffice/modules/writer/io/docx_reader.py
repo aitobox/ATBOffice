@@ -637,6 +637,26 @@ def _outer_shadow(
     return None
 
 
+def _glow(container: ET.Element, theme: dict[str, str]) -> dict[str, Any] | None:
+    """The ``a:glow`` of a picture as radius (points), colour and alpha."""
+    from atboffice.drawing.shape_style import parse_effect_lst
+
+    sp_pr = next((el for el in container.iter() if _local_tag_str(el.tag) == "spPr"), None)
+    effects = parse_effect_lst(sp_pr, theme)
+    return effects.glow if effects is not None else None
+
+
+def _picture_border(container: ET.Element, theme: dict[str, str]) -> Any:
+    """The visible outline of a picture (``pic:spPr/a:ln``), or None (#872)."""
+    from atboffice.drawing.shape_style import resolve_shape_line
+
+    sp_pr = next((el for el in container.iter() if _local_tag_str(el.tag) == "spPr"), None)
+    if sp_pr is None or not any(_local_tag_str(el.tag) == "ln" for el in sp_pr):
+        return None
+    line = resolve_shape_line(sp_pr, None, theme)
+    return line if line is not None and line.visible else None
+
+
 def _local_attrs(elem: ET.Element) -> dict[str, str]:
     """Map local attribute names to values in a single pass over ``elem.items()``."""
     items = elem.items()
@@ -3634,6 +3654,12 @@ class DocxReader:
         if extra:
             pic.raw_data = {**(pic.raw_data or {}), **extra}
         pic.hidden = hidden
+        glow = _glow(container, self.theme_colors)
+        if glow is not None:
+            pic.raw_data = {**(pic.raw_data or {}), "glow": glow}
+        border = _picture_border(container, self.theme_colors)
+        if border is not None:
+            pic.line = border  # type: ignore[attr-defined]
         runs.append(pic)
 
     def _blip_part(self, pic: ET.Element) -> str:

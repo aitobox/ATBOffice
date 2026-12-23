@@ -183,6 +183,7 @@ class QuireWindow(BaseOfficeWindow):
             self._on_document_modified
         )
         self.writer_view.canvas_view.float_selected.connect(self._on_quire_float_selected)
+        self.writer_view.canvas_view.float_selected.connect(lambda _item: run_ribbon_syncs(self))
         self.writer_view.canvas_view.table_tool_changed.connect(self._on_table_tool_changed)
         for aid in ("drawTable", "eraser"):
             act = self.action_registry.get_action(aid)
