@@ -484,6 +484,7 @@ def install_ledger_design_tools(window: LedgerWindow) -> None:
         "标题行",
         lambda: toggle_header_row(window),
         checkable=True,
+        icon=get_office_icon("tableProps"),
     )
     registry = window.action_registry
     if registry.get_spec("refreshAll") is None:
@@ -491,7 +492,7 @@ def install_ledger_design_tools(window: LedgerWindow) -> None:
             ActionSpec(
                 id="refreshAll",
                 label="全部刷新",
-                icon=get_office_icon("refresh"),
+                icon=get_office_icon("calcNow"),
                 command="ledger.data.refresh_all",
             ),
             parent=window,
