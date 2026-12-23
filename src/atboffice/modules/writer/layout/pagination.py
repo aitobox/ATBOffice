@@ -246,6 +246,17 @@ class Page:
         return [*self.float_boxes, *self.hf_wrap_boxes, *self.table_wrap_boxes]
 
 
+#: Room beside an object below this is not used for text, as when lines are broken.
+_MIN_TEXT_SPAN_PT = 18.0
+
+
+def _floating_table_width(table: Table) -> float:
+    """The width a floating table asks for in points (0 when it leaves it to layout)."""
+    if table.tbl_pr.w_type == "dxa" and table.tbl_pr.w:
+        return float(table.tbl_pr.w)
+    return float(sum(table.grid)) if table.grid else 0.0
+
+
 def _place_floating_table(
     ctx: _PaginationContext,
     col: ColumnFrame,
@@ -2204,8 +2215,41 @@ def _update_dynamic_fields(
     return update_fields(doc, p_res, types=LAYOUT_FIELD_TYPES)
 
 
-def _balance_multicolumn_region(region: PageRegion | None) -> None:
-    """Balance line fragments across columns in a multi-column region before section breaks."""
+def _is_floating_table_fragment(frag: PageFragment) -> bool:
+    return frag.table_layout is not None and frag.table_layout.table.tbl_pr.tblp is not None
+
+
+def _blocked_bands(page: Page | None, region: PageRegion) -> list[list[tuple[float, float]]] | None:
+    """Per column, the (top, bottom) ranges its floating tables take, from the region's top.
+
+    None when a table covers only part of a column: the lines beside it were measured for
+    that place, so they cannot be moved without a new line break.
+    """
+    bands: list[list[tuple[float, float]]] = [[] for _ in region.columns]
+    for fb in page.table_wrap_boxes if page is not None else ():
+        for i, col in enumerate(region.columns):
+            left = page.body_left + col.left  # type: ignore[union-attr]
+            right = left + col.width
+            top = fb.y - fb.dist.top - (page.body_top + col.top)  # type: ignore[union-attr]
+            bottom = top + fb.dist.top + fb.h + fb.dist.bottom
+            if bottom <= 0.0 or top >= col.height:
+                continue
+            obs_l, obs_r = fb.x - fb.dist.left, fb.x + fb.w + fb.dist.right
+            if obs_r <= left or obs_l >= right:
+                continue
+            if obs_l - left >= _MIN_TEXT_SPAN_PT or right - obs_r >= _MIN_TEXT_SPAN_PT:
+                return None
+            bands[i].append((top, bottom))
+    for col_bands in bands:
+        col_bands.sort()
+    return bands
+
+
+def _balance_multicolumn_region(region: PageRegion | None, page: Page | None = None) -> None:
+    """Balance line fragments across columns in a multi-column region before section breaks.
+
+    Floating tables keep their place; lines that would run into one continue below it (#836).
+    """
     if region is None or len(region.columns) < 2:
         return
     if any(abs(col.width - region.columns[0].width) > 0.01 for col in region.columns):
@@ -2218,7 +2262,7 @@ def _balance_multicolumn_region(region: PageRegion | None) -> None:
             if frag.paragraph is not None and frag.lines:
                 for line in frag.lines:
                     all_items.append((frag.paragraph, line))
-            elif frag.table_layout is not None:
+            elif frag.table_layout is not None and not _is_floating_table_fragment(frag):
                 return
 
     if not all_items:
@@ -2228,57 +2272,71 @@ def _balance_multicolumn_region(region: PageRegion | None) -> None:
     total_h = sum(line.height for _, line in all_items)
     if total_h <= 0.0:
         return
+    bands = _blocked_bands(page, region)
+    if bands is None:
+        return
 
     target_h = total_h / float(n_cols)
 
+    tables = [[f for f in c.fragments if _is_floating_table_fragment(f)] for c in region.columns]
     for col in region.columns:
         col.fragments = []
         col.used_height = 0.0
 
     col_idx = 0
+    text_h = 0.0  # height of the lines placed in the column, without gaps at tables
     cur_p: Paragraph | None = None
     cur_p_lines: list[LayoutLine] = []
     cur_frag_top = 0.0
 
     def flush_frag() -> None:
-        nonlocal cur_p, cur_p_lines, cur_frag_top
-        if cur_p is not None and cur_p_lines:
-            frag_h = sum(ln.height for ln in cur_p_lines)
-            frag = PageFragment(
-                paragraph=cur_p,
-                line_start_idx=0,
-                line_end_idx=len(cur_p_lines),
-                lines=list(cur_p_lines),
-                top=cur_frag_top,
-                height=frag_h,
-            )
-            region.columns[col_idx].fragments.append(frag)
-            region.columns[col_idx].used_height += frag_h
-            cur_p_lines = []
-            cur_frag_top = region.columns[col_idx].used_height
-
-    for idx, (p, line) in enumerate(all_items):
+        nonlocal cur_p_lines, cur_frag_top
         col = region.columns[col_idx]
-        col_accum = col.used_height + sum(ln.height for ln in cur_p_lines) + line.height
-        if col_idx + 1 < n_cols and col_accum > target_h and (cur_p_lines or col.fragments):
+        if cur_p is not None and cur_p_lines:
+            col.fragments.append(
+                PageFragment(
+                    paragraph=cur_p,
+                    line_start_idx=0,
+                    line_end_idx=len(cur_p_lines),
+                    lines=list(cur_p_lines),
+                    top=cur_frag_top,
+                    height=col.used_height - cur_frag_top,
+                )
+            )
+            cur_p_lines = []
+        cur_frag_top = col.used_height
+
+    for p, line in all_items:
+        if col_idx + 1 < n_cols and text_h > 0.0 and text_h + line.height > target_h:
             flush_frag()
             col_idx += 1
+            text_h = 0.0
             cur_p = None
             cur_frag_top = 0.0
 
         if p is not cur_p:
             flush_frag()
             cur_p = p
-            cur_frag_top = region.columns[col_idx].used_height
 
+        col = region.columns[col_idx]
+        top = col.used_height
+        for band_top, band_bottom in bands[col_idx]:
+            if top < band_bottom and top + line.height > band_top:
+                top = band_bottom
+        if not cur_p_lines:
+            cur_frag_top = top
         l_copy = copy.copy(line)
         local_baseline = line.baseline - line.top
-        l_copy.top = sum(ln.height for ln in cur_p_lines)
+        l_copy.top = top - cur_frag_top
         l_copy.bottom = l_copy.top + l_copy.height
         l_copy.baseline = l_copy.top + local_baseline
         cur_p_lines.append(l_copy)
+        col.used_height = top + line.height
+        text_h += line.height
 
     flush_frag()
+    for col, floating in zip(region.columns, tables, strict=True):
+        col.fragments.extend(floating)
 
 
 def _reset_page_start_state_for_col(ctx: _PaginationContext, kcol: ColumnFrame) -> None:
@@ -2435,6 +2493,9 @@ def _flow_section_blocks(
                 col = ctx.current_column()
 
             col_w = col.width if col else ctx.current_page.body_width
+            if block.tbl_pr.tblp is not None and block.tbl_pr.w_type != "pct":
+                # A floating table is not held to the column: it may span several (#836).
+                col_w = max(col_w, _floating_table_width(block), ctx.current_page.body_width)
             if block_cache is not None:
                 t_layout = block_cache.get_table(
                     block,
@@ -2452,6 +2513,8 @@ def _flow_section_blocks(
                     ctx.keep_chain.clear()
                     b_idx += 1
                     continue
+                if col_w != col.width:  # too tall to float: it flows within the column
+                    t_layout = layout_table(block, container_width=col.width, doc=doc)
             elif col is not None:
                 _clear_floating_tables(ctx.current_page, col)
 
@@ -3251,7 +3314,7 @@ def _execute_single_pagination_pass(
                     and not ctx.current_page.is_blank
                 )
                 if is_valid_continuous:
-                    _balance_multicolumn_region(ctx.current_region)
+                    _balance_multicolumn_region(ctx.current_region, ctx.current_page)
                     bottom_y = ctx.get_current_region_bottom()
                     avail_h = ctx.current_page.body_height - bottom_y
                     if avail_h >= 20.0:
