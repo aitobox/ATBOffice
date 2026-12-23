@@ -19,7 +19,9 @@ def ledger_commands() -> list[CommandSpec]:
     """Every ``ledger.*`` command, for the process-wide command registry."""
     from atboffice.modules.spreadsheet.commands import (
         cells,
+        charts,
         data,
+        drawings,
         formatting,
         objects,
         protection,
@@ -36,6 +38,8 @@ def ledger_commands() -> list[CommandSpec]:
         structure,
         data,
         objects,
+        drawings,
+        charts,
         protection,
         read,
         views,

@@ -159,6 +159,79 @@ class GridClipboardMixin:
         current = QApplication.clipboard().text()
         return current.replace("\r\n", "\n") == str(os_text).replace("\r\n", "\n")
 
+    def can_paste(self) -> bool:
+        """Whether Paste would put something on the sheet."""
+        layer = self.object_layer
+        if self._internal_clipboard or (layer is not None and layer.has_clipboard_object):
+            return True
+        mime = QApplication.clipboard().mimeData()
+        return mime is not None and (mime.hasText() or mime.hasImage())
+
+    def copied_cells(self) -> dict[str, Any] | None:
+        """The cells copied (not cut) in Ledger, while the clipboard still holds them."""
+        clip = self._internal_clipboard
+        if not clip or clip.get("is_cut") or not self._internal_clip_is_current():
+            return None
+        return clip
+
+    def _copied_source(self) -> tuple[Any, SelectionRange] | None:
+        """Sheet and range of the copied cells while they are still as they were copied."""
+        clip = self.copied_cells()
+        source = clip.get("sheet") if clip else None
+        wb = self._resolve_workbook()
+        if clip is None or source is None or source not in getattr(wb, "sheets", ()):
+            return None
+        src: SelectionRange = clip["range"]
+        for (dr, dc), copied in clip["cells"].items():
+            if source.get_cell(src.min_r + dr, src.min_c + dc) != copied:
+                return None
+        return source, src
+
+    def can_insert_copied_cells(self) -> bool:
+        """Whether Insert Copied Cells has cells to insert and a window to run in."""
+        return self._copied_source() is not None and hasattr(self.window(), "run_ledger_command")
+
+    def insert_copied_cells(self, shift: str | None = None) -> bool:
+        """Insert the copied cells at the selection and move the cells there away.
+
+        ``shift`` is ``"down"`` or ``"right"``; without it the person is asked, except for
+        copied rows and columns, which always move whole rows and columns.
+        """
+        found = self._copied_source()
+        run = getattr(self.window(), "run_ledger_command", None)
+        if found is None or run is None:
+            return False
+        source, src = found
+        sel = self.selection
+        lines = (src.min_c == 0 and src.max_c == sel.max_cols - 1) or (
+            src.min_r == 0 and src.max_r == sel.max_rows - 1
+        )
+        if shift is None and not lines:
+            from atboffice.modules.writer.dialogs.table_dialogs import InsertCellsDialog
+
+            dlg = InsertCellsDialog(self)
+            dlg.setWindowTitle(safe_tr("插入粘贴"))
+            dlg.radio_row.hide()
+            dlg.radio_col.hide()
+            if not dlg.exec():
+                return False
+            shift = dlg.get_action()
+        pr = sel.primary_range
+        result = run(
+            "ledger.cell.insert_copied",
+            {
+                "source": f"{cell_name(src.min_r, src.min_c)}:{cell_name(src.max_r, src.max_c)}",
+                "source_sheet": source.name,
+                "cell": cell_name(pr.min_r, pr.min_c),
+                "shift": shift or "down",
+                "sheet": self.model.name,
+            },
+        )
+        if result is None:
+            return False
+        self._internal_clipboard = None  # the source may have moved: copying ends (Excel)
+        return True
+
     def _paste_tiles(self, h: int, w: int) -> list[tuple[int, int]]:
         """Top-left corners to paste an h x w block at: tiled over a selection that is a
         whole multiple of the block, otherwise once at the active cell (Excel)."""

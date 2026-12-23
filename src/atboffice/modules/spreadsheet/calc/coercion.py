@@ -149,8 +149,32 @@ def wildcard_to_regex(pattern: str) -> re.Pattern[str]:
     return re.compile("".join(parts), re.IGNORECASE)
 
 
-def build_criteria_matcher(crit: Any, ctx: EvalContext | None = None) -> Callable[[Any], bool]:
-    """Compile an Excel COUNTIF/SUMIF criterion into a predicate function (value -> bool)."""
+def _typed_number(text: str, ctx: EvalContext | None) -> float | int | None:
+    """The number ``text`` would be if typed in a cell: a date, a time, a currency amount.
+
+    A date without a year is in the current year, as in Excel (issue #849).
+    """
+    if not any(ch.isdigit() for ch in text):
+        return None
+    from atboffice.modules.spreadsheet.models.typed_input import parse_entry
+
+    value, fmt = parse_entry(text)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    is_date = fmt is not None and ("yy" in fmt or "mmm" in fmt)
+    if is_date and ctx is not None and ctx.date1904:
+        value -= 1462
+    return value
+
+
+def build_criteria_matcher(
+    crit: Any, ctx: EvalContext | None = None, typed: bool = True
+) -> Callable[[Any], bool]:
+    """Compile an Excel COUNTIF/SUMIF criterion into a predicate function (value -> bool).
+
+    A criterion such as ``">=2018-01-01"`` is read as if typed in a cell, so it compares
+    dates. Lookup functions pass ``typed=False``: they match text only with text.
+    """
     if isinstance(crit, Ref):
         crit = crit.cell_value(crit.r1, crit.c1)
     if crit is None or crit == "":
@@ -202,6 +226,14 @@ def build_criteria_matcher(crit: Any, ctx: EvalContext | None = None) -> Callabl
         return lambda v: False
 
     num = parse_number_str(rhs)
+    read_text: Callable[[str], float | int | None] = parse_number_str
+    if num is None and typed:
+        num = _typed_number(rhs, ctx)
+
+        def read_text(text: str) -> float | int | None:
+            plain = parse_number_str(text)
+            return _typed_number(text, ctx) if plain is None else plain
+
     if num is not None:
 
         def cmp_num(n: float | int) -> bool:
@@ -224,10 +256,10 @@ def build_criteria_matcher(crit: Any, ctx: EvalContext | None = None) -> Callabl
                 return cmp_num(v)
             if isinstance(v, str):
                 if op == "<>":
-                    parsed = parse_number_str(v)
+                    parsed = read_text(v)
                     return parsed is None or cmp_num(parsed)
                 if op == "=":
-                    parsed = parse_number_str(v)
+                    parsed = read_text(v)
                     return parsed is not None and cmp_num(parsed)
             return op == "<>"
 
@@ -456,14 +488,32 @@ def yearfrac(s: float, e: float, basis: int = 0, date1904: bool = False) -> floa
     return NUM
 
 
-def compare_excel_values(left: Any, right: Any) -> int:
+def _blank_as(other: Any) -> Any:
+    """What an empty cell counts as when compared with ``other``: "", 0 or FALSE."""
+    if isinstance(other, str):
+        return ""
+    if isinstance(other, bool):
+        return False
+    if isinstance(other, (int, float)):
+        return 0
+    return None
+
+
+def compare_excel_values(left: Any, right: Any, blank_coerces: bool = True) -> int:
     """Compare two values according to Excel comparison semantics.
 
-    Order: Numbers < Text < Booleans.
+    Order: Numbers < Text < Booleans. An empty cell (``None``) takes the empty value of
+    the other operand's type, so it equals "", 0 and FALSE (issue #843). Lookups pass
+    ``blank_coerces=False``: there an empty cell matches only an empty lookup value.
     Within types: numbers compared with tolerance, text case-insensitively.
     Returns -1 if left < right, 0 if left == right, 1 if left > right.
     """
-    if left == right:
+    if blank_coerces:
+        if left is None:
+            left = _blank_as(right)
+        elif right is None:
+            right = _blank_as(left)
+    if left is None and right is None:
         return 0
 
     def type_order(v: Any) -> int:

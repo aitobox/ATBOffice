@@ -60,7 +60,8 @@ def load_scenarios(
 ) -> list[dict[str, Any]]:
     """Load and validate declarative scenarios for ``app``.
 
-    The library is ``<app>.json`` plus one ``<app>_*.json`` for each later round.
+    The library is ``<app>.json`` plus one ``<app>_*.json`` for each later round. A
+    scenario takes the place of an earlier one when its ``replaces`` names that id.
     """
     profile = get_app_profile(app)
     base_dir = scenarios_dir if scenarios_dir is not None else SCENARIOS_DIR
@@ -75,6 +76,9 @@ def load_scenarios(
             raise ValueError(f"Scenario library must be a JSON list: {path}")
         entries += [(path, idx, item) for idx, item in enumerate(data)]
 
+    replaced = {
+        str(i["replaces"]) for _, _, i in entries if isinstance(i, dict) and "replaces" in i
+    }
     seen_ids: set[str] = set()
     validated: list[dict[str, Any]] = []
     for path, idx, item in entries:
@@ -87,6 +91,8 @@ def load_scenarios(
         if sid in seen_ids:
             raise ValueError(f"Duplicate scenario id {sid!r} in {path.name}")
         seen_ids.add(sid)
+        if sid in replaced:
+            continue
         stier = str(item["tier"])
         if stier != "core" and not stier.startswith("focus:"):
             raise ValueError(
@@ -279,16 +285,30 @@ def compare_paired_saves(
     craft_cli: Path = DEFAULT_CRAFT_CLI,
     project_cany: Path | None = None,
 ) -> dict[str, Any]:
-    """Run ``core-archives-compare`` (``clean_room=False``) on orig vs ATB and Office vs ATB."""
-    _ = project_cany  # Reserved for future project-scoped archive evidence recording.
+    """Run ``core-archives-compare`` (``clean_room=False``) on orig vs ATB and Office vs ATB.
+
+    The evidence goes into ``project_cany``, where ``round-ledger`` looks its ids up.
+    """
     out: dict[str, Any] = {
         "orig_vs_atb": _compare_archive_pair(
-            app, orig_path, atb_saved, craft_cli=craft_cli, mode="all", timeout=30
+            app,
+            orig_path,
+            atb_saved,
+            craft_cli=craft_cli,
+            mode="all",
+            timeout=30,
+            project_cany=project_cany,
         )
     }
     if office_saved is not None and office_saved.is_file():
         out["office_vs_atb"] = _compare_archive_pair(
-            app, office_saved, atb_saved, craft_cli=craft_cli, mode="all", timeout=30
+            app,
+            office_saved,
+            atb_saved,
+            craft_cli=craft_cli,
+            mode="all",
+            timeout=30,
+            project_cany=project_cany,
         )
     else:
         out["office_vs_atb"] = None

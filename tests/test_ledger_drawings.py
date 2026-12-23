@@ -8,18 +8,21 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QRect
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QBuffer, QRect
+from PySide6.QtGui import QColor, QImage, QPainter
 
 from atboffice.drawing.dml import parse_cust_geom, parse_fill, resolve_color, theme_map
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
+from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
 from atboffice.modules.spreadsheet.views.object_layer import (
     AnchorType,
+    CellAnchorPoint,
     FloatingObject,
     SpreadsheetObjectLayer,
+    object_sheet_rect,
     object_to_rect,
 )
-from atboffice.modules.spreadsheet.views.object_painting import child_rect, fit_aspect_rect
+from atboffice.modules.spreadsheet.views.object_painting import child_rect
 from atboffice.vfs import etree as ET
 
 FIXTURES = Path(__file__).parent / "docs" / "excel" / "xlsx"
@@ -125,10 +128,8 @@ def test_cust_geom_literal_points_only():
     assert paths[0]["cmds"] == [["M", 0.0, 0.0], ["L", 10.0, 10.0], ["Z"]]
 
 
-def test_geometry_helpers():
+def test_child_rect():
     assert child_rect(QRect(100, 100, 200, 100), (0.5, 0.5, 0.5, 0.5)) == QRect(200, 150, 100, 50)
-    fitted = fit_aspect_rect(QRect(0, 0, 200, 200), 400, 100)
-    assert (fitted.width(), fitted.height(), fitted.y()) == (200, 50, 75)
 
 
 def test_floating_object_dict_roundtrip_keeps_group():
@@ -210,18 +211,42 @@ def test_wmf_picture_is_drawn(qapp):
     assert centre.red() > 200 and centre.blue() < 80  # the clipart, not a blank placeholder
 
 
-def test_logo_keeps_aspect_ratio(qapp):
+def test_logo_frame_comes_from_its_cells(qapp):
     sheet, objs = _drawings("poi__45540_form_Header.xlsx")
     logo = next(o for o in objs if o.kind == "image")
     assert logo.lock_aspect
-    pix = QPixmap()
-    assert pix.loadFromData(logo.image_data)
-    src_aspect = pix.width() / pix.height()
     frame = _sheet_rect(logo, sheet)
-    drawn = fit_aspect_rect(frame, pix.width(), pix.height())
-    assert drawn.width() / drawn.height() == pytest.approx(src_aspect, rel=0.02)
-    _, _, w, h = logo.abs_rect
-    assert (w, h) == (1838325 // 9525, 447675 // 9525)  # xfrm size, not 120x80
+    assert (frame.width(), frame.height()) == (193, 47)
+    assert object_sheet_rect(logo, sheet.geometry)[2:] == (193, 47)
+
+
+def test_picture_fills_a_frame_of_other_proportions(qapp):
+    """Locking the aspect ratio limits resizing only; Excel stretches the picture (#848)."""
+    image = QImage(40, 10, QImage.Format.Format_RGB32)
+    image.fill(QColor("red"))
+    buf = QBuffer()
+    buf.open(QBuffer.OpenModeFlag.WriteOnly)
+    image.save(buf, "PNG")
+    pic = FloatingObject(kind="image", image_data=bytes(buf.data()), lock_aspect=True)
+    img = _render(pic, QRect(10, 10, 60, 60), (80, 80))
+    assert all(img.pixelColor(x, y).red() > 200 for x, y in ((12, 12), (67, 12), (12, 67)))
+
+
+def test_anchor_offsets_stop_at_the_cell_edge():
+    geometry = SheetDataModel().geometry
+    row_h = geometry.row_size(4)
+    pic = FloatingObject(
+        kind="image",
+        anchor_type=AnchorType.ONE_CELL,
+        from_point=CellAnchorPoint(col=0, row=0),
+        to_point=CellAnchorPoint(col=2, row=4, row_off=row_h + 500),
+        abs_rect=(0, 0, 999, 999),
+        anchor_resolved=False,
+    )
+    expected = (0, 0, geometry.col_pos(2), geometry.row_pos(5))
+    assert object_sheet_rect(pic, geometry) == expected
+    drawn = object_to_rect(pic, geometry, row_header_width=0, col_header_height=0)
+    assert (drawn.x(), drawn.y(), drawn.width(), drawn.height()) == expected
 
 
 def test_custom_geometry_group_children_parse():

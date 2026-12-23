@@ -914,8 +914,6 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         act_rename = menu.addAction(safe_tr("重命名(&R)"))
         act_copy = menu.addAction(safe_tr("移动或复制(&M)..."))
         menu.addSeparator()
-        act_code = menu.addAction(safe_tr("查看代码(&V)"))
-        act_code.setEnabled(False)
         act_protect = menu.addAction(safe_tr("保护工作表(&P)..."))
         reg = getattr(self.window(), "action_registry", None)
         act_protect.setEnabled(reg is not None and reg.has_command("protectSheet"))
@@ -928,7 +926,7 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
 
         act_ungroup = None
         if len(self._selected_sheet_indices) > 1:
-            act_ungroup = menu.addAction(safe_tr("取消成组工作表(&U)"))
+            act_ungroup = menu.addAction(safe_tr("取消成组工作表(&N)"))
 
         if len(self._workbook.sheets) <= 1:
             act_delete.setEnabled(False)
@@ -954,6 +952,8 @@ class SheetTabBar(SheetTabOpsMixin, QWidget):
         elif action == act_unhide:
             self.unhide_sheet()
         elif action == act_protect and reg is not None:
+            if index != self.active_index:
+                self.set_active_index(index)  # the command protects the active sheet
             reg.trigger_action("protectSheet")
         elif action == act_select_all:
             self.select_all_sheets()

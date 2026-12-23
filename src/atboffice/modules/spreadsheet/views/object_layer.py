@@ -31,7 +31,7 @@ from PySide6.QtGui import (
     QPolygon,
     QTextCursor,
 )
-from PySide6.QtWidgets import QFrame, QMenu, QPlainTextEdit, QWidget
+from PySide6.QtWidgets import QFrame, QPlainTextEdit, QWidget
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.core.i18n import safe_tr
@@ -39,11 +39,15 @@ from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
     CellAnchorPoint,
     FloatingObject,
+    anchor_point_xy,
+    object_sheet_rect,  # noqa: F401  (re-exported)
+    set_object_sheet_rect,
 )
 from atboffice.modules.spreadsheet.views.object_interaction import (
     ObjectInteractionMixin,
     rotated_contains,
 )
+from atboffice.modules.spreadsheet.views.object_menu import build_object_menu
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
     fill_brush,
@@ -130,10 +134,8 @@ def object_to_rect(
     if not obj.anchor_resolved:
         # Imported twoCellAnchor with editAs oneCell/absolute: derive the frame from
         # its cells once, then keep it fixed (absolute) or sized (oneCell).
-        sx1 = geometry.col_pos(obj.from_point.col) + obj.from_point.col_off
-        sy1 = geometry.row_pos(obj.from_point.row) + obj.from_point.row_off
-        sx2 = geometry.col_pos(obj.to_point.col) + obj.to_point.col_off
-        sy2 = geometry.row_pos(obj.to_point.row) + obj.to_point.row_off
+        sx1, sy1 = anchor_point_xy(obj.from_point, geometry)
+        sx2, sy2 = anchor_point_xy(obj.to_point, geometry)
         obj.abs_rect = (
             int(min(sx1, sx2)),
             int(min(sy1, sy2)),
@@ -147,10 +149,8 @@ def object_to_rect(
 
     if obj.anchor_type == AnchorType.TWO_CELL:
         # Sheet relative X and Y
-        x1 = geometry.col_pos(obj.from_point.col) + obj.from_point.col_off
-        y1 = geometry.row_pos(obj.from_point.row) + obj.from_point.row_off
-        x2 = geometry.col_pos(obj.to_point.col) + obj.to_point.col_off
-        y2 = geometry.row_pos(obj.to_point.row) + obj.to_point.row_off
+        x1, y1 = anchor_point_xy(obj.from_point, geometry)
+        x2, y2 = anchor_point_xy(obj.to_point, geometry)
 
         # Normalize in case coordinates were reversed during drag
         min_x, max_x = min(x1, x2), max(x1, x2)
@@ -163,8 +163,7 @@ def object_to_rect(
         return QRect(int(vx), int(vy), int(vw), int(vh))
 
     elif obj.anchor_type == AnchorType.ONE_CELL:
-        x1 = geometry.col_pos(obj.from_point.col) + obj.from_point.col_off
-        y1 = geometry.row_pos(obj.from_point.row) + obj.from_point.row_off
+        x1, y1 = anchor_point_xy(obj.from_point, geometry)
         vx = row_header_width + x1 - eff_sx
         vy = col_header_height + y1 - eff_sy
         _, _, w, h = obj.abs_rect
@@ -213,46 +212,6 @@ def rect_to_anchor(
     from_point = CellAnchorPoint(col=c1, col_off=off_c1, row=r1, row_off=off_r1)
     to_point = CellAnchorPoint(col=c2, col_off=off_c2, row=r2, row_off=off_r2)
     return from_point, to_point
-
-
-def object_sheet_rect(obj: FloatingObject, geometry: SheetGeometry) -> tuple[int, int, int, int]:
-    """The object's frame (x, y, w, h) in sheet pixels, whatever its anchor type."""
-    if obj.anchor_type == AnchorType.ABSOLUTE:
-        x, y, w, h = obj.abs_rect
-        return (int(x), int(y), int(w), int(h))
-    x1 = geometry.col_pos(obj.from_point.col) + obj.from_point.col_off
-    y1 = geometry.row_pos(obj.from_point.row) + obj.from_point.row_off
-    if obj.anchor_type == AnchorType.ONE_CELL:
-        return (int(x1), int(y1), int(obj.abs_rect[2]), int(obj.abs_rect[3]))
-    x2 = geometry.col_pos(obj.to_point.col) + obj.to_point.col_off
-    y2 = geometry.row_pos(obj.to_point.row) + obj.to_point.row_off
-    return (int(min(x1, x2)), int(min(y1, y2)), int(abs(x2 - x1)), int(abs(y2 - y1)))
-
-
-def _sheet_point(geometry: SheetGeometry, x: int, y: int) -> CellAnchorPoint:
-    c = geometry.find_col_at(x)
-    r = geometry.find_row_at(y)
-    return CellAnchorPoint(
-        col=c,
-        col_off=max(0, x - geometry.col_pos(c)),
-        row=r,
-        row_off=max(0, y - geometry.row_pos(r)),
-    )
-
-
-def set_object_sheet_rect(
-    obj: FloatingObject, geometry: SheetGeometry, x: int, y: int, w: int, h: int
-) -> None:
-    """Place the object at sheet pixels (x, y, w, h), keeping anchors and abs_rect in step.
-
-    All three representations stay consistent, so changing the anchor type later
-    (Format Object > Properties) never moves the object.
-    """
-    x, y, w, h = max(0, int(x)), max(0, int(y)), max(4, int(w)), max(4, int(h))
-    obj.from_point = _sheet_point(geometry, x, y)
-    obj.to_point = _sheet_point(geometry, x + w, y + h)
-    obj.abs_rect = (x, y, w, h)
-    obj.anchor_resolved = True
 
 
 class _ObjectTextEditor(QPlainTextEdit):
@@ -983,7 +942,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         elif event.button() == Qt.MouseButton.RightButton:
             hit_obj, _ = self.hit_test(pos.x(), pos.y())
             if hit_obj is not None:
-                self.select_object(hit_obj)
+                if hit_obj not in self.selected_objects:
+                    self.select_object(hit_obj)  # a multi-selection stays, to group it
                 event.accept()
                 return
             else:
@@ -1185,90 +1145,12 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         grid_pos = self._grid_pos(event.pos())
         hit_obj, _ = self.hit_test(grid_pos.x(), grid_pos.y())
-        if hit_obj is not None:
-            self.select_object(hit_obj)
-        else:
+        if hit_obj is None:
             event.ignore()
             return
-
-        menu = QMenu(self)
-
-        act_cut = menu.addAction(safe_tr("剪切(&T)"))
-        act_copy = menu.addAction(safe_tr("复制(&C)"))
-        act_paste = menu.addAction(safe_tr("粘贴(&P)"))
-        act_delete = menu.addAction(safe_tr("删除(&D)"))
-        menu.addSeparator()
-
-        act_chart_type = None
-        act_chart_source = None
-        act_chart_options = None
-        act_edit_text = None
-
-        if hit_obj.kind == "chart":
-            act_chart_type = menu.addAction(safe_tr("图表类型(&Y)..."))
-            act_chart_source = menu.addAction(safe_tr("源数据(&S)..."))
-            act_chart_options = menu.addAction(safe_tr("图表选项(&O)..."))
-            menu.addSeparator()
-        elif hit_obj.kind in ("rect", "roundRect", "oval", "textbox", "shape"):
-            act_edit_text = menu.addAction(safe_tr("编辑文字(&X)"))
-            menu.addSeparator()
-
-        order_menu = menu.addMenu(safe_tr("叠放次序(&R)"))
-        act_front = order_menu.addAction(safe_tr("置于顶层(&T)"))
-        act_back = order_menu.addAction(safe_tr("置于底层(&K)"))
-        act_forward = order_menu.addAction(safe_tr("上移一层(&F)"))
-        act_backward = order_menu.addAction(safe_tr("下移一层(&B)"))
-        menu.addSeparator()
-
-        act_format = menu.addAction(safe_tr("设置对象格式(&O)..."))
-
-        has_sel = self.selected_object is not None
-        act_cut.setEnabled(has_sel)
-        act_copy.setEnabled(has_sel)
-        act_delete.setEnabled(has_sel)
-        act_front.setEnabled(has_sel)
-        act_forward.setEnabled(has_sel)
-        act_backward.setEnabled(has_sel)
-        act_back.setEnabled(has_sel)
-        act_format.setEnabled(has_sel)
-        act_paste.setEnabled(self._clipboard_object is not None)
-
-        action = menu.exec(event.globalPos())
-        if not action:
-            return
-
-        sel = self.selected_object
-        if action == act_paste:
-            self.paste()
-            return
-
-        if not sel:
-            return
-
-        if action == act_cut:
-            self.run_context_command("cut")
-        elif action == act_copy:
-            self.copy_selected()
-        elif action == act_delete:
-            self.delete_selected()
-        elif act_chart_type is not None and action == act_chart_type:
-            self.open_chart_type_dialog(sel)
-        elif act_chart_source is not None and action == act_chart_source:
-            self.open_chart_source_dialog(sel)
-        elif act_chart_options is not None and action == act_chart_options:
-            self.open_chart_options_dialog(sel)
-        elif act_edit_text is not None and action == act_edit_text:
-            self.start_text_editing(sel)
-        elif action == act_front:
-            self.bring_to_front(sel)
-        elif action == act_forward:
-            self.bring_forward(sel)
-        elif action == act_backward:
-            self.send_backward(sel)
-        elif action == act_back:
-            self.send_to_back(sel)
-        elif action == act_format:
-            self.open_format_dialog(sel)
+        if hit_obj not in self.selected_objects:
+            self.select_object(hit_obj)
+        build_object_menu(self, hit_obj).exec(event.globalPos())
 
     TEXT_KINDS = ("rect", "roundRect", "oval", "textbox", "shape")
 
@@ -1346,8 +1228,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         event.ignore()
         super().mouseDoubleClickEvent(event)
 
-    def open_format_dialog(self, obj: FloatingObject | None = None) -> None:
-        """Open Format Object dialog for the target floating object."""
+    def open_format_dialog(self, obj: FloatingObject | None = None, page: str = "") -> None:
+        """Open Format Object for the object, on its Size page when ``page`` is ``"size"``."""
         target = obj or self.selected_object
         if target is None:
             return
@@ -1358,6 +1240,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         before = copy.deepcopy(getattr(self.model, "drawings", []))
         geometry = self.model.geometry if self.model is not None else None
         dlg = FormatObjectDialog(target, parent=self, geometry=geometry)
+        if page == "size":
+            dlg.tab_widget.setCurrentWidget(dlg.tab_size)
         if dlg.exec():
             self._record_layer_snapshot(before, "设置对象格式")
             self.update()

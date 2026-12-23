@@ -152,35 +152,24 @@ class GridDataMixin:
         return None
 
     def create_list(self) -> None:
-        """Create a list/table from current selection."""
-        pr = self.selection.primary_range
-        if not hasattr(self.model, "tables"):
-            self.model.tables = []
-        from atboffice.modules.spreadsheet.models.sheet_model import Table, TableColumn
+        """Insert > Table: make the selection, or the data round the cell, a table."""
+        from atboffice.modules.spreadsheet.tools import tables
 
-        next_id = 1 + max((getattr(t, "id", 0) for t in self.model.tables), default=0)
-        columns = []
-        for i, c in enumerate(range(pr.min_c, pr.max_c + 1), start=1):
-            head = self.model.get_cell_value(pr.min_r, c)
-            columns.append(
-                TableColumn(id=i, name=str(head) if head not in (None, "") else f"Column{i}")
+        if self.guard_protect():
+            return
+        pr = self.selection.primary_range
+        rect = (pr.min_r, pr.min_c, pr.max_r, pr.max_c)
+        if self.model.table_at(pr.min_r, pr.min_c) is not None:
+            return
+        try:
+            self.structural_edit(
+                "create_list",
+                lambda wb: tables.format_range(wb, self.model, rect) is not None,
             )
-        self.model.tables.append(
-            Table(
-                id=next_id,
-                name=f"Table{next_id}",
-                display_name=f"Table{next_id}",
-                r1=pr.min_r,
-                c1=pr.min_c,
-                r2=pr.max_r,
-                c2=pr.max_c,
-                columns=columns,
-                has_auto_filter=True,
+        except tables.TableOverlapError:
+            QMessageBox.warning(
+                self, safe_tr("表格"), safe_tr("表格不能与其他表格或合并单元格重叠。")
             )
-        )
-        self.toggle_auto_filter()
-        self.mark_dirty()
-        self.viewport().update()
 
     def toggle_total_row(self, target_table: dict | None = None) -> None:
         """Toggle total row on the active table/list."""
@@ -600,6 +589,58 @@ class GridDataMixin:
         global_pos = self._global_pos(QPoint(col_x, row_y + row_h))
         dropdown.move(global_pos)
         dropdown.show()
+
+    def _filter_over(self, r: int, c: int) -> Any:
+        """The AutoFilter (the sheet's or a table's) whose range holds cell (r, c)."""
+        sheet_af = getattr(self.model, "auto_filter", None)
+        for af in (sheet_af, getattr(self.table_at(r, c), "auto_filter", None)):
+            if hasattr(af, "r1") and af.r1 <= r <= af.r2 and af.c1 <= c <= af.c2:
+                return af
+        return None
+
+    def has_filter_criteria(self, r: int, c: int) -> bool:
+        """Whether the column of cell (r, c) is filtered."""
+        af = self._filter_over(r, c)
+        crit = af.cols.get(c - af.c1) if af is not None else None
+        return crit is not None and crit.has_criteria()
+
+    def can_filter_by_cell_value(self, r: int, c: int) -> bool:
+        """Whether cell (r, c) is a data cell AutoFilter can filter by."""
+        af = self._filter_over(r, c)
+        if af is not None:
+            return bool(r > af.r1)
+        if getattr(self.model, "auto_filter", None) is not None:
+            return False  # one AutoFilter per sheet, and it is elsewhere
+        r1, c1, r2, c2 = self.model.current_region(r, c)
+        return bool(r1 < r <= r2 and c1 <= c <= c2)
+
+    def filter_by_cell_value(self, r: int, c: int) -> bool:
+        """Filter > Filter by Selected Cell's Value, turning AutoFilter on when needed."""
+        from atboffice.modules.spreadsheet.models.filter_model import ColumnFilter
+
+        if not self.can_filter_by_cell_value(r, c) or self.guard_protect("autoFilter"):
+            return False
+        with self.history.macro(safe_tr("筛选")):
+            af = self._filter_over(r, c)
+            if af is None:
+                from atboffice.modules.spreadsheet.models.filter_model import AutoFilter
+
+                before = self.capture_structure(cells=False)
+                af = AutoFilter(*self.model.current_region(r, c))
+                self.model.auto_filter = af
+                self.commit_structure("auto_filter", before)
+            text = self.model.get_formatted_text(r, c)
+            crit = ColumnFilter(values={text}) if text else ColumnFilter(blank=True)
+            self._apply_column_filter(af, c, crit)
+        self.mark_dirty()
+        return True
+
+    def clear_filter_at(self, r: int, c: int) -> None:
+        """Filter > Clear Filter for the column of cell (r, c)."""
+        af = self._filter_over(r, c)
+        if af is not None and not self.guard_protect("autoFilter"):
+            self._clear_column_filter(af, c)
+            self.mark_dirty()
 
     def toggle_auto_filter(self) -> None:
         """Toggle AutoFilter on current selection or surrounding data range."""

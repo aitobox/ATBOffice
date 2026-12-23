@@ -328,3 +328,17 @@ def test_ledger_window_load_template(qtbot):
     win.new_file()
     assert win.active_template is None
     assert win.spreadsheet_view.workbook.extra.get("template") is None
+
+
+def test_shopping_list_labels_fit_their_columns(qapp):
+    """A2, D2 and D3 have filled cells beside them, so they cannot run over (issue #848)."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    sheet = build_ledger_template("shopping").sheets[0]
+    for r, c in ((1, 0), (1, 3), (2, 3)):
+        cell = sheet.get_cell(r, c)
+        font = QFont("Arial")
+        font.setPixelSize(round(cell.font_size * 96 / 72))
+        font.setBold(cell.bold)
+        width = QFontMetrics(font).horizontalAdvance(cell.value)
+        assert width + 4 <= sheet.geometry.col_size(c), cell.value

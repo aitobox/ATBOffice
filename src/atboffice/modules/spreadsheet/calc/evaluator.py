@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from atboffice.modules.spreadsheet.calc.coercion import (
@@ -42,6 +43,7 @@ from atboffice.modules.spreadsheet.calc.tokens import (
     LiteralNode,
     NameNode,
     ParenNode,
+    PercentNode,
     SheetReference,
     StructuredRefNode,
     UnaryOpNode,
@@ -99,6 +101,34 @@ def _array_if(node: FunctionCallNode, cond: Arr, ctx: EvalContext) -> Any:
     return Arr(out)
 
 
+def _operand_number(val: Any, ctx: EvalContext | None) -> Any:
+    """An arithmetic operand as a number: an empty cell is 0, but empty text is #VALUE!."""
+    if isinstance(val, str) and val == "":
+        return VALUE
+    return to_num(val, ctx)
+
+
+def _eval_sign(op: str, val: Any, ctx: EvalContext | None) -> Any:
+    """Unary minus or plus on one value; plus leaves the value alone (Excel)."""
+    if is_error(val):
+        return val
+    if op == "+":
+        return 0 if val is None else val
+    n = _operand_number(val, ctx)
+    return n if is_error(n) else -n
+
+
+def _map_operand(fn: Callable[[Any], Any], val: Any) -> Any:
+    """Apply a one-operand operator to a value, or to each element of an array or range."""
+    if is_error(val):
+        return val
+    if isinstance(val, Ref):
+        val = val.cell_value(val.r1, val.c1) if val.single else _used_array(val)
+    if isinstance(val, Arr):
+        return Arr([[fn(v) for v in row] for row in val.data])
+    return fn(val)
+
+
 def _eval_binary_scalar(op: str, left_val: Any, right_val: Any, ctx: EvalContext | None) -> Any:
     # String concatenation
     if op == "&":
@@ -121,10 +151,10 @@ def _eval_binary_scalar(op: str, left_val: Any, right_val: Any, ctx: EvalContext
             return cmp >= 0
 
     # Arithmetic operators
-    nl = to_num(left_val, ctx)
+    nl = _operand_number(left_val, ctx)
     if is_error(nl):
         return nl
-    nr = to_num(right_val, ctx)
+    nr = _operand_number(right_val, ctx)
     if is_error(nr):
         return nr
 
@@ -277,12 +307,14 @@ def evaluate_ast(node: ASTNode, ctx: EvalContext | None = None) -> Any:
             return implicit_intersection(val, ctx)
         if is_error(val):
             return val
-        n = to_num(val, ctx)
-        if is_error(n):
-            return n
-        if node.op == "-":
-            return -n  # type: ignore
-        return n
+        return _map_operand(lambda v: _eval_sign(node.op, v, ctx), val)
+
+    if isinstance(node, PercentNode):
+        if node.a is None:
+            return 0
+        return _map_operand(
+            lambda v: _eval_binary_scalar("/", v, 100, ctx), evaluate_ast(node.a, ctx)
+        )
 
     if isinstance(node, BinaryOpNode):
         op = node.op

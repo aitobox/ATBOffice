@@ -24,9 +24,8 @@ from atboffice.modules.spreadsheet.calc.financial.common import flatten_values
 @register_core("ISBLANK")
 def fn_isblank(value: Any, ctx: EvalContext | None = None) -> bool:
     if isinstance(value, Ref):
-        v = value.cell_value(value.r1, value.c1)
-        return v is None or v == ""
-    return value is None or value == ""
+        value = value.cell_value(value.r1, value.c1)
+    return value is None  # a formula that gives "" is not blank (issue #844)
 
 
 @register_core("ISERR")

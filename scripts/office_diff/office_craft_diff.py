@@ -646,6 +646,7 @@ def _compare_archive_pair(
     craft_cli: Path = DEFAULT_CRAFT_CLI,
     mode: str = "all",
     timeout: int = 25,
+    project_cany: Path | None = None,
 ) -> dict[str, Any]:
     if mode == "changed":
         sig_orig = _zip_signature(orig)
@@ -679,6 +680,7 @@ def _compare_archive_pair(
             timeout=timeout,
             allow_run=False,
             clean_room=False,
+            project_cany=project_cany,
         )
         return parse_archive_compare_output(app, payload)
     except Exception as exc:
@@ -2134,16 +2136,24 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
             is_supported=src.suffix.lower() in profile.ooxml_extensions,
         )
         cap = run_isolated_capture(
-            target, atb_canvas_dir, timeout=60, canvas_only=True, viewport_size=(1280, 720)
+            target,
+            atb_canvas_dir,
+            timeout=60,
+            canvas_only=True,
+            viewport_size=(1280, 720),
+            # Same size as the Office picture. Lectern fits the slide to its window instead.
+            baseline_dir=ms_canvas_dir if profile.key == "excel" else None,
         )
         atb_png = atb_canvas_dir / profile.corpus_subdir / f"{fname}.png"
         print(f"[tier2-cap:{profile.key}] ({idx}/{len(manifest)}) {cap.status} {fname}")
+        # A picture of another size at the same scale still compares over the common part.
+        captured = "captured" if cap.status == "size_mismatch" else cap.status
         return {
             "file": fname,
             "path": str(src),
             "category": entry["category"],
             "prior_issue": entry["prior_issue"],
-            "atb_status": cap.status,
+            "atb_status": captured,
             "atb_error": cap.error or "",
             "ms_png_exists": ms_png.is_file(),
             "atb_png": str(atb_png) if atb_png.is_file() else "",
@@ -2165,6 +2175,7 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
             "ms_png": r["ms_png"],
             "atb_png": r["atb_png"],
             "diff_png": str(diff_dir / f"{r['file']}_diff.png"),
+            "same_scale": profile.key == "excel",
         }
         for r in visual_results
         if r.get("atb_status") == "captured" and r.get("ms_png") and r.get("atb_png")
@@ -2184,7 +2195,11 @@ for p in pairs:
         im_a = Image.open(p["ms_png"]).convert("RGB")
         im_b = Image.open(p["atb_png"]).convert("RGB")
         if im_a.size != im_b.size:
-            im_b = im_b.resize(im_a.size, Image.BILINEAR)
+            if p.get("same_scale"):  # the part both show, pixel for pixel
+                box = (0, 0, min(im_a.width, im_b.width), min(im_a.height, im_b.height))
+                im_a, im_b = im_a.crop(box), im_b.crop(box)
+            else:
+                im_b = im_b.resize(im_a.size, Image.BILINEAR)
         a = np.asarray(im_a, dtype=np.float32)
         b = np.asarray(im_b, dtype=np.float32)
         diff = np.abs(a - b)

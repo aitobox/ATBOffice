@@ -507,6 +507,62 @@ def shift_cells(workbook: Any, sheet: Any, rect: Rect, mode: str) -> None:
     _apply(workbook, sheet, op)
 
 
+def insert_copied(
+    workbook: Any, sheet: Any, at: tuple[int, int], source: Any, src: Rect, mode: str
+) -> Rect:
+    """Insert room at ``at`` and copy the cells of ``src`` on sheet ``source`` into it.
+
+    ``mode`` is ``"down"`` / ``"right"`` (the cells there move) or ``"row"`` / ``"col"``
+    (whole lines move). Values, formulas, formats, merges and comments are copied; relative
+    references follow the copy. Returns the filled rectangle. Raises
+    :class:`StructureError` when the move would split a merged range or table.
+    """
+    r1, c1, r2, c2 = src
+    h, w = r2 - r1 + 1, c2 - c1 + 1
+    r0, c0 = at
+    dest = (r0, c0, r0 + h - 1, c0 + w - 1)
+    if mode == "down":
+        op = _Op("r", r0, h, (c0, dest[3]))
+    elif mode == "right":
+        op = _Op("c", c0, w, (r0, dest[2]))
+    elif mode == "row":
+        op = _Op("r", r0, h)
+    elif mode == "col":
+        op = _Op("c", c0, w)
+    else:
+        raise ValueError(mode)
+
+    def inside(r: int, c: int) -> bool:
+        return r1 <= r <= r2 and c1 <= c <= c2
+
+    # Taken before the cells move: the source may lie in what is pushed away.
+    copies = {(r - r1, c - c1): v.clone() for (r, c), v in source.cells.items() if inside(r, c)}
+    comments = {
+        (r - r1, c - c1): copy.deepcopy(cm)
+        for (r, c), cm in source.comments.items()
+        if inside(r, c)
+    }
+    merges = [m for m in source.merges if inside(m[0], m[1]) and inside(m[2], m[3])]
+    origin = (r1, c1)
+    if source is sheet:
+        origin = op.point(r1, c1) or origin
+    _apply(workbook, sheet, op)
+    from atboffice.modules.spreadsheet.calc.references import translate
+
+    for (dr, dc), cell in copies.items():
+        if cell.formula:
+            formula = _adjust_formula(cell.formula, op, sheet.name, source.name) or cell.formula
+            cell.formula = translate(formula, r0 - origin[0], c0 - origin[1])
+        cell.spill_origin = None
+        sheet.set_cell(r0 + dr, c0 + dc, cell)
+    for (dr, dc), comment in comments.items():
+        sheet.comments[(r0 + dr, c0 + dc)] = comment
+    dr, dc = r0 - r1, c0 - c1
+    sheet.merges = [*sheet.merges, *((a + dr, b + dc, c + dr, d + dc) for a, b, c, d in merges)]
+    sheet.dirty = True
+    return dest
+
+
 def rename_sheet_refs(workbook: Any, old: str, new: str | None) -> None:
     """Rewrite formulas and defined names naming sheet ``old`` (None: sheet deleted)."""
     from atboffice.modules.spreadsheet.calc.parser import parse, to_text

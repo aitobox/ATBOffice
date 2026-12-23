@@ -184,6 +184,11 @@ def capture_single_document(
             window.fit_to_window()
             drain_event_loop(5)
 
+        if target.app == "excel":
+            # The Excel baseline is taken at 100 %, whatever zoom the file was saved at.
+            window.spreadsheet_view.zoom_reset()
+            drain_event_loop(3)
+
         target_size = baseline_target_size(baseline_dir, target.app, target.file, region)
         if target_size is not None:
             grab_target = fit_region_to_size(window, target.app, region, target_size)

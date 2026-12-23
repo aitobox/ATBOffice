@@ -177,6 +177,9 @@ class LedgerWindow(
         from atboffice.ui.shell.ledger_ribbon_tools import install_ledger_ribbon_tools
 
         install_ledger_ribbon_tools(self)
+        from atboffice.ui.shell.ledger_object_tools import install_ledger_object_tools
+
+        install_ledger_object_tools(self)
         # Tools > Options re-apply in every new window (issue 603).
         self.apply_ledger_options(saved_ledger_options(), startup=True)
         for aid, shortcut in (

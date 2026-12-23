@@ -167,7 +167,7 @@ def build_expense_spec() -> dict[str, Any]:
                     "C": 12,
                     "D": 8,
                     "E": 12,
-                    "F": 12,
+                    "F": 14,
                     "G": 13,
                 },
                 "dv": [
@@ -587,7 +587,7 @@ def build_shopping_spec() -> dict[str, Any]:
             {
                 "name": "Shopping",
                 "cells": cells,
-                "cols": {"A": 5, "B": 28, "C": 14, "D": 7, "E": 12, "F": 12},
+                "cols": {"A": 8, "B": 28, "C": 14, "D": 11, "E": 12, "F": 12},
                 "freeze": [4, 0],
                 "dv": [
                     {

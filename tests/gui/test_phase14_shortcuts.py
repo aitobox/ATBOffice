@@ -6,8 +6,6 @@
 from __future__ import annotations
 
 import collections
-import re
-from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
@@ -182,8 +180,12 @@ def test_grid_context_menu_hints_are_all_handled(windows):
     win = windows(LedgerWindow)
     grid = win.spreadsheet_view.grid
     window_keys = set(_key_owners(win))
-    menus = Path("src/atboffice/modules/spreadsheet/views/grid_menus.py").read_text("utf-8")
-    hints = sorted(set(re.findall(r'setShortcut\("([^"]+)"\)', menus)))
+    menus = (
+        grid._build_cell_menu(0, 0),
+        grid._build_col_header_menu(0),
+        grid._build_row_header_menu(0),
+    )
+    hints = sorted({a.shortcut().toString() for m in menus for a in m.actions()} - {""})
     assert "Ctrl+Shift+(" in hints
     unhandled = []
     for hint in hints:

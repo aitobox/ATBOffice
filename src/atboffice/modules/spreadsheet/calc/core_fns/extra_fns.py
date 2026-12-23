@@ -85,13 +85,12 @@ def filter_ifs(
     t_flat = flatten_values([target_range], ctx)
     matchers = []
     c_flats = []
-    date1904 = ctx.date1904 if ctx else False
     for rg, crit in criteria_pairs:
         c_flat = flatten_values([rg], ctx)
         if len(c_flat) != len(t_flat):
             return VALUE
         c_flats.append(c_flat)
-        matchers.append(build_criteria_matcher(crit, date1904))
+        matchers.append(build_criteria_matcher(crit, ctx))
 
     out: list[float] = []
     for i in range(len(t_flat)):

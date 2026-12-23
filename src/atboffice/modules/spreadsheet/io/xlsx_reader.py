@@ -29,9 +29,9 @@ from atboffice.modules.spreadsheet.calc.solver import (
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
     drawings_signature,
-    element_xfrm,
     first_shape_element,
     parse_shape_element,
+    read_hyperlink,
 )
 from atboffice.modules.spreadsheet.io.xlsx_form_controls import parse_form_controls
 from atboffice.modules.spreadsheet.io.xlsx_pivot_view import parse_pivot_views
@@ -528,8 +528,8 @@ def _parse_rels(zip_file: zipfile.ZipFile, rels_path: str) -> dict[str, tuple[st
 
         if r_id and r_target:
             clean_type = r_type.rsplit("/", 1)[-1]
-            if target_mode == "External":
-                resolved_target = r_target
+            if target_mode == "External" or r_target.startswith("#"):
+                resolved_target = r_target  # outside the package, or a place in the workbook
             else:
                 resolved_target = _resolve_rel_path(base_dir, r_target)
             rels[r_id] = (clean_type, resolved_target)
@@ -1798,7 +1798,10 @@ def _parse_worksheet(
                 else:
                     if v_el is not None:
                         val_str = v_el.text
-                    parsed_value = _parse_cell_value(val_str, cell_type, sst)
+                    if v_el is None and formula_str is None:
+                        parsed_value = None  # no value stored: a blank cell, whatever its type
+                    else:
+                        parsed_value = _parse_cell_value(val_str, cell_type, sst)
                     if (
                         cell_type == "s"
                         and isinstance(parsed_value, SharedString)
@@ -2240,18 +2243,10 @@ def _parse_worksheet_drawings(
         if content_el is None:
             continue
 
-        # twoCellAnchor always places the object by its from/to cells; editAs only
-        # governs how it reacts to later cell edits. oneCell keeps the xfrm size,
-        # absolute needs the cell rect resolved by the layer (sheet geometry).
-        anchor_resolved = True
-        if tag == "twoCellAnchor" and anchor_type == AnchorType.ONE_CELL:
-            xf = element_xfrm(content_el)
-            if xf is not None and xf.cx > 0 and xf.cy > 0:
-                abs_rect = (0, 0, max(4, xf.cx // 9525), max(4, xf.cy // 9525))
-            else:
-                anchor_resolved = False
-        elif tag == "twoCellAnchor" and anchor_type == AnchorType.ABSOLUTE:
-            anchor_resolved = False
+        # twoCellAnchor places the object by its from/to cells; editAs only governs how it
+        # reacts to later cell edits. The stored xfrm can be out of date, and Excel ignores
+        # it (issue #848). The layer turns the cells into a size with the sheet geometry.
+        anchor_resolved = tag != "twoCellAnchor" or anchor_type == AnchorType.TWO_CELL
 
         gf_el = content_el if _clean_tag(content_el.tag) == "graphicFrame" else None
         if gf_el is None:
@@ -2296,6 +2291,7 @@ def _parse_worksheet_drawings(
             obj_name = "Chart"
             chart_dict: dict[str, Any] | None = None
 
+            chart_link = read_hyperlink(gf_el, drw_rels)
             nv_gf = _find_child(gf_el, "nvGraphicFramePr")
             if nv_gf is not None:
                 c_nv = _find_child(nv_gf, "cNvPr")
@@ -2351,6 +2347,7 @@ def _parse_worksheet_drawings(
                 id=obj_id,
                 name=obj_name,
                 kind="chart",
+                hyperlink=chart_link,
                 anchor_type=anchor_type,
                 from_point=from_pt,
                 to_point=to_pt,

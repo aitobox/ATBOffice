@@ -58,16 +58,6 @@ def child_rect(parent: QRect, frac: tuple[float, float, float, float] | None) ->
     )
 
 
-def fit_aspect_rect(rect: QRect, src_w: int, src_h: int) -> QRect:
-    """Largest rectangle with the source aspect ratio, centred inside ``rect``."""
-    if src_w <= 0 or src_h <= 0 or rect.width() <= 0 or rect.height() <= 0:
-        return QRect(rect)
-    scale = min(rect.width() / src_w, rect.height() / src_h)
-    w = max(1, round(src_w * scale))
-    h = max(1, round(src_h * scale))
-    return QRect(rect.x() + (rect.width() - w) // 2, rect.y() + (rect.height() - h) // 2, w, h)
-
-
 def _color(hex_color: str, alpha: float) -> QColor:
     return dml_color(hex_color, alpha)
 
@@ -219,7 +209,10 @@ def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
 
 
 def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
-    """Paint a picture; aspect-locked pictures are fitted, undecodable ones get a placeholder.
+    """Paint a picture over its whole frame; undecodable ones get a placeholder.
+
+    "Lock aspect ratio" only limits resizing: a frame of other proportions stretches the
+    picture, as in Excel (issue #848).
 
     WMF and EMF clip art, which Qt cannot load, is played through the metafile renderer.
     """
@@ -227,8 +220,17 @@ def paint_image(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
 
     img = decode_picture_bytes(bytes(obj.image_data)) if obj.image_data else None
     if img is not None:
-        target = fit_aspect_rect(rect, img.width(), img.height()) if obj.lock_aspect else rect
-        painter.drawImage(QRectF(target), img)
+        outline = QPainterPath()
+        outline.addRect(QRectF(rect))
+        paint_outer_effects(painter, obj, outline)
+        if obj.flip_h or obj.flip_v:
+            img = img.mirrored(obj.flip_h, obj.flip_v)
+        painter.drawImage(QRectF(rect), img)
+        if obj.line_visible:
+            painter.save()
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)  # the picture border, with the pen already set
+            painter.restore()
         return
     # Undecodable picture: neutral frame instead of a shape-colored box.
     painter.save()

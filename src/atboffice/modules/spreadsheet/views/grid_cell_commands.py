@@ -694,8 +694,10 @@ class GridCellCommandsMixin:
     def open_hyperlink(self, r: int, c: int) -> bool:
         """Follow the hyperlink of cell (r, c): a web/file target or a place in the workbook."""
         link = self.link_at(r, c)
-        if link is None:
-            return False
+        return link is not None and self.follow_link(link)
+
+    def follow_link(self, link: dict[str, Any]) -> bool:
+        """Open a link's web/file target, or go to its place in the workbook."""
         target = str(link.get("target") or "")
         location = str(link.get("location") or "")
         if target.startswith("#") and not location:

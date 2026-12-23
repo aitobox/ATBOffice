@@ -13,13 +13,20 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, col_index, col_name
-from atboffice.modules.spreadsheet.commands._common import ledger, scope_of, sheet_of
+from atboffice.modules.spreadsheet.commands._common import (
+    a1,
+    ledger,
+    parse_point,
+    parse_rect,
+    scope_of,
+    sheet_of,
+)
 from atboffice.modules.spreadsheet.commands.protection import (
     check_sheet,
     check_workbook_structure,
@@ -57,6 +64,26 @@ class ColsParams:
     column: str
     count: int = 1
     sheet: str | None = None
+
+
+@dataclass
+class InsertCopiedParams:
+    """Insert a copy of some cells and move the cells already there out of the way.
+
+    Attributes:
+        source: The cells to copy (``"A1:B3"``), whole rows (``"2:3"``) or whole columns.
+        cell: Top-left cell of the copy.
+        shift: Where the cells in the way go: ``down`` or ``right``. Copied rows and
+            columns always move whole rows and columns.
+        sheet: Sheet to insert into; the active sheet when omitted.
+        source_sheet: Sheet the cells come from; ``sheet`` when omitted.
+    """
+
+    source: str
+    cell: str
+    shift: Literal["down", "right"] = "down"
+    sheet: str | None = None
+    source_sheet: str | None = None
 
 
 @dataclass
@@ -281,6 +308,37 @@ def insert_cols(session: DocumentSession, params: ColsParams) -> dict[str, Any]:
 def delete_cols(session: DocumentSession, params: ColsParams) -> dict[str, Any]:
     """Body of ``ledger.col.delete``."""
     return _shift(session, params, rows=False, insert=False)
+
+
+def insert_copied(session: DocumentSession, params: InsertCopiedParams) -> dict[str, Any]:
+    """Body of ``ledger.cell.insert_copied``."""
+    source = sheet_of(session, params.source_sheet or params.sheet)
+    sheet = sheet_of(session, params.sheet)
+    src = parse_rect(params.source, field="source")
+    r, c = parse_point(params.cell)
+    max_r, max_c = MAXR - 1, MAXC - 1
+    whole_rows = src[1] == 0 and src[3] >= max_c
+    whole_cols = src[0] == 0 and src[2] >= max_r
+    if whole_rows and whole_cols:
+        raise CommandError(ERROR_INVALID_PARAMS, "source cannot be the whole sheet")
+    mode: str = params.shift
+    if whole_rows or whole_cols:
+        mode, r, c = ("row", r, 0) if whole_rows else ("col", 0, c)
+    if r + src[2] - src[0] > max_r or c + src[3] - src[1] > max_c:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            safe_tr("复制的单元格放不进工作表的剩余空间。"),
+            detail={"cell": params.cell, "source": params.source},
+        )
+    check_sheet(sheet, "insertColumns" if mode in ("right", "col") else "insertRows")
+    dest: list[tuple[int, int, int, int]] = []
+    _structural(
+        session,
+        "insert_copied",
+        "插入复制的单元格",
+        lambda wb: dest.append(structure.insert_copied(wb, sheet, (r, c), source, src, mode)),
+    )
+    return {"sheet": sheet.name, "range": a1(dest[0])}
 
 
 def _geometry_edit(
@@ -526,6 +584,13 @@ def commands() -> list[CommandSpec]:
         )
 
     return [
+        spec(
+            "ledger.cell.insert_copied",
+            "插入复制的单元格",
+            insert_copied,
+            InsertCopiedParams,
+            "插入单元格的副本，原有单元格下移或右移",
+        ),
         spec("ledger.row.insert", "插入行", insert_rows, RowsParams, "在指定行上方插入行"),
         spec("ledger.row.delete", "删除行", delete_rows, RowsParams, "删除行"),
         spec("ledger.row.resize", "行高", resize_rows, RowHeightParams, "设置行高（磅）"),
