@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import copy
+import gc
 import io
 import logging
 import math
 import re
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -2728,6 +2730,23 @@ def _parse_x14_icon_set_formats(root: ET.Element) -> list[ConditionalFormat]:
     return out
 
 
+@contextmanager
+def _paused_gc() -> Iterator[None]:
+    """Hold the cycle collector while a file is loaded.
+
+    Each new batch of cells starts it, and it then walks every cell made so far: half the
+    time of opening a sheet with 660,000 cells (#882). Nothing it could free is made here.
+    """
+    was_on = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_on:
+            gc.enable()
+
+
+@_paused_gc()
 def read_xlsx(
     source: str | Path | bytes | BinaryIO,
     workbook: WorkbookModel | None = None,

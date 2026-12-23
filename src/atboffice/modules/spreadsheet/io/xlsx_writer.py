@@ -3173,24 +3173,47 @@ def _splice_dirty_worksheet_extras(
     return serialize_lxml(root)
 
 
+_SHEET_DATA_OPEN = re.compile(rb"<((?:[\w.\-]+:)?)sheetData\b[^>]*?(/?)>")
+
+
+def _without_rows(worksheet: bytes) -> bytes:
+    """``worksheet`` with an empty ``<sheetData/>``, as given when it cannot be found as text."""
+    m = _SHEET_DATA_OPEN.search(worksheet)
+    if m is None:
+        return worksheet
+    end = m.end()
+    if not m.group(2):
+        close = b"</" + m.group(1) + b"sheetData>"
+        end = worksheet.rfind(close) + len(close)
+        if end < m.end():
+            return worksheet
+    return worksheet[: m.start()] + b"<" + m.group(1) + b"sheetData/>" + worksheet[end:]
+
+
 def _splice_sheet_data(original: bytes, sheet_data_xml: str, dim_ref: str) -> bytes:
     """Replace ``<sheetData>`` (and the dimension) of an original worksheet, keeping the rest.
 
     Works on the parsed tree, so prefixed markup (``<x:sheetData>``) and Strict
     namespaces are handled and nothing outside ``sheetData`` is re-serialized by hand.
+    Only the rows stay text, old and new: lxml takes minutes to take the hundreds of
+    thousands of cells of a large sheet out of a tree or to put them into one (#882).
     """
-    root = parse_lxml(original)
+    root = parse_lxml(_without_rows(original))
     ns = namespace_of(root)
-    new_sd = parse_fragment(sheet_data_xml, ns)[0]
     old = find_local(root, "sheetData")
     if old is None:
-        insert_in_order(root, new_sd, _WORKSHEET_ORDER)
-    else:
-        root.replace(old, new_sd)
+        old = LET.Element(f"{{{ns}}}sheetData" if ns else "sheetData")
+        insert_in_order(root, old, _WORKSHEET_ORDER)
+    mark = LET.Comment(f"sheetData {uuid.uuid4().hex}")
+    root.replace(old, mark)
     dim = find_local(root, "dimension")
     if dim is not None:
         dim.set("ref", dim_ref)
-    return serialize_lxml(root)
+    if ns and root.nsmap.get(None) != ns:  # the sheet's own elements carry a prefix
+        sheet_data_xml = sheet_data_xml.replace("<sheetData", f'<sheetData xmlns="{ns}"', 1)
+    return serialize_lxml(root).replace(
+        LET.tostring(mark, with_tail=False), sheet_data_xml.encode("utf-8"), 1
+    )
 
 
 def _splice_conditional_formatting(

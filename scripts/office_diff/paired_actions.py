@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 import zipfile
@@ -274,6 +275,36 @@ def inspect_ooxml_semantics(
             "xml_valid": False,
             "issues": [f"zip_open_error:{type(exc).__name__}:{exc}"[:200]],
         }
+
+
+def row_height_changes(source: Path, saved: Path) -> list[str]:
+    """Rows of ``source`` whose ``ht`` or ``customHeight`` differs in ``saved``.
+
+    A height added to a row that has none shows as ``None -> "14.25"``: Excel then stops
+    sizing the row itself, and everything below it moves.
+    """
+
+    def heights(path: Path) -> dict[str, dict[str, tuple[str | None, bool]]]:
+        out: dict[str, dict[str, tuple[str | None, bool]]] = {}
+        with zipfile.ZipFile(path) as zf:
+            for name in zf.namelist():
+                if not re.fullmatch(r"xl/worksheets/[^/]+\.xml", name):
+                    continue
+                rows = out.setdefault(name, {})
+                for row in LET.fromstring(zf.read(name)).iter("{*}row"):
+                    fixed = row.get("customHeight") in ("1", "true")
+                    rows[row.get("r") or ""] = (row.get("ht"), fixed)
+        return out
+
+    before, after = heights(source), heights(saved)
+    changes = []
+    for sheet, rows in before.items():
+        for r in {**rows, **after.get(sheet, {})}:
+            old, new = (rows.get(r), after.get(sheet, {}).get(r))
+            old, new = old or (None, False), new or (None, False)
+            if old != new:
+                changes.append(f"{sheet}:{r}:{old} -> {new}")
+    return changes
 
 
 def compare_paired_saves(
@@ -786,6 +817,11 @@ def run_paired_scenarios(
         rec["xml_semantics"] = inspect_ooxml_semantics(
             profile.key, atb_saved, verify.get("xml_checks") or ()
         )
+        if verify.get("row_heights"):
+            rec["row_height_changes"] = row_height_changes(fixture, atb_saved)
+            if rec["row_height_changes"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("row_heights_changed")
 
         com_res: dict[str, Any] | None = None
         if not skip_ms_live and office_exe.is_file() and BASE_PY.is_file():
