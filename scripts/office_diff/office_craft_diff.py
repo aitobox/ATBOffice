@@ -708,8 +708,29 @@ def _run_live_walkthrough(
         stderr=subprocess.DEVNULL,
         env=env,
     )
+    before = out_dir / f"{label}_ui_before.json"
+    before.unlink(missing_ok=True)  # a failed run must not leave an older tree behind
     try:
         time.sleep(wait_secs)
+        ui_before = ""
+        try:
+            tree = run_craft_json(
+                [
+                    "runtime-ui-read",
+                    "--pid",
+                    str(proc.pid),
+                    "--accessibility",
+                    "--max-nodes",
+                    str(max_nodes),
+                ],
+                craft_cli=craft_cli,
+                timeout=60,
+                allow_run=True,
+            )
+            before.write_text(json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8")
+            ui_before = str(before)
+        except Exception as exc:
+            print(f"[ui-audit] No UI tree for {label}: {str(exc)[:300]}", file=sys.stderr)
         res = run_craft_json(
             [
                 "runtime-ui-walkthrough-record",
@@ -729,7 +750,7 @@ def _run_live_walkthrough(
         (out_dir / f"{label}_walkthrough.json").write_text(
             json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        return {"ok": True, "summary": res.get("summary", "")}
+        return {"ok": True, "summary": res.get("summary", ""), "ui_before": ui_before}
     except Exception as exc:
         return {"ok": False, "error": str(exc)[:300]}
     finally:
@@ -1891,6 +1912,80 @@ out_path.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding=
     return []
 
 
+def seed_ms_baselines(
+    manifest: list[dict[str, Any]], ms_canvas_dir: Path, roots: list[Path]
+) -> list[dict[str, Any]]:
+    """Copy known Office baselines next to the manifest's files and drop unusable ones.
+
+    A picture of an empty Office window (a slide show that opened no editing window) is no
+    baseline. Returns the entries that had only such a picture, to be captured again.
+    """
+    from PySide6.QtGui import QImage
+
+    from scripts.office_diff.comparator import is_empty_office_window
+
+    rejected: list[dict[str, Any]] = []
+    for entry in manifest:
+        name = f"{entry['file']}.png"
+        ms_png = ms_canvas_dir / name
+        bad = False
+        if ms_png.is_file():
+            if not is_empty_office_window(QImage(str(ms_png))):
+                continue
+            ms_png.unlink()  # our copy; the capture it came from stays
+            bad = True
+        for cand in (root / name for root in roots):
+            if not cand.is_file():
+                continue
+            if is_empty_office_window(QImage(str(cand))):
+                bad = True
+                continue
+            shutil.copy2(cand, ms_png)
+            break
+        if bad and not ms_png.is_file():
+            rejected.append(entry)
+    return rejected
+
+
+def recapture_ms_baselines(
+    app: str, entries: list[dict[str, Any]], ms_canvas_dir: Path, work_dir: Path
+) -> list[str]:
+    """Capture ``entries`` in live Office again; returns the files that now have a baseline."""
+    if not entries or not BASE_PY.is_file():
+        return []
+    work_dir.mkdir(parents=True, exist_ok=True)
+    targets = work_dir / "targets.json"
+    targets.write_text(
+        json.dumps(
+            [{"file": e["file"], "app": app, "path": str(e["path"])} for e in entries],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    script = REPO_ROOT / "scripts" / "office_diff" / "capture_msoffice.py"
+    subprocess.run(
+        [str(BASE_PY), str(script), "--app", app, "--targets-json", str(targets)]
+        + ["--out", str(work_dir)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120 + 30 * len(entries),
+    )
+    seed_ms_baselines(entries, ms_canvas_dir, [work_dir / app])
+    return [e["file"] for e in entries if (ms_canvas_dir / f"{e['file']}.png").is_file()]
+
+
+def drop_stale_captures(manifest: list[dict[str, Any]], atb_dir: Path, diff_dir: Path) -> None:
+    """Delete the cached ATBOffice pictures and heat maps of ``manifest``'s files.
+
+    A file that cannot be captured now is then reported so, instead of showing its old picture.
+    """
+    for entry in manifest:
+        (atb_dir / f"{entry['file']}.png").unlink(missing_ok=True)
+        (diff_dir / f"{entry['file']}_diff.png").unlink(missing_ok=True)
+
+
 def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
     profile = get_app_profile(args.app)
     paths = _resolve_paths(args, profile)
@@ -1926,16 +2021,20 @@ def cmd_tier2_visual_edit(args: argparse.Namespace) -> int:
         REPO_ROOT / "screenshots" / "msoffice2010_big_files" / "msoffice" / profile.corpus_subdir,
         REPO_ROOT / "screenshots" / "msoffice2010_full_corpus" / "msoffice" / profile.corpus_subdir,
     ]
-    for entry in manifest:
-        fname = entry["file"]
-        ms_png = ms_canvas_dir / f"{fname}.png"
-        if ms_png.is_file():
-            continue
-        for root in existing_ms_roots:
-            cand = root / f"{fname}.png"
-            if cand.is_file():
-                shutil.copy2(cand, ms_png)
-                break
+    rejected = seed_ms_baselines(manifest, ms_canvas_dir, existing_ms_roots)
+    if rejected and not args.skip_ms_live:
+        recapture_ms_baselines(
+            profile.key, rejected, ms_canvas_dir, work_root / "tier2" / "ms_recapture"
+        )
+    for entry in rejected:
+        ok = (ms_canvas_dir / f"{entry['file']}.png").is_file()
+        print(
+            f"[tier2:{profile.key}] Empty Office baseline {entry['file']}: "
+            + ("captured again" if ok else "left out")
+        )
+
+    if args.refresh_atb:
+        drop_stale_captures(manifest, atb_canvas_dir / profile.corpus_subdir, diff_dir)
 
     from scripts.office_diff.capture import run_isolated_capture
     from scripts.office_diff.models import DocumentTarget
@@ -2048,8 +2147,7 @@ for p in pairs:
         heat = np.clip(diff.mean(axis=2) * 3.0, 0, 255).astype(np.uint8)
         rgb_heat = np.stack([heat, np.zeros_like(heat), 255 - heat], axis=2)
         dp = Path(p["diff_png"])
-        if not dp.is_file():
-            Image.fromarray(rgb_heat).save(dp, "PNG")
+        Image.fromarray(rgb_heat).save(dp, "PNG")
         results[p["file"]] = {
             "fg_score": round(fg_score, 4),
             "mae_sim": round(mae_sim, 4),
@@ -2420,6 +2518,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_t2.add_argument("--workers", type=int, default=4)
     p_t2.add_argument("--edit-count", type=int, default=10)
     p_t2.add_argument("--skip-ms-live", action="store_true")
+    p_t2.add_argument(
+        "--refresh-atb",
+        action="store_true",
+        help="Render every ATBOffice picture again instead of reusing cached ones",
+    )
     p_t2.set_defaults(func=cmd_tier2_visual_edit)
 
     p_rp = sub.add_parser("report")
