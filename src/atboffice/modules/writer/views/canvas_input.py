@@ -1736,6 +1736,8 @@ class CanvasInputMixin:
         sect = self.doc.sect
         text_w = max(72.0, sect.pg_w - sect.ml - sect.mr)
         tbl = create_simple_table(n_rows, n_cols, col_widths=[text_w / n_cols] * n_cols)
+        # HTML tables have no borders of their own; Word pastes them without a grid.
+        tbl.tbl_pr.style, tbl.tbl_pr.borders = "TableNormal", {}
         for r, (row, spans) in enumerate(zip(src.rows, src.spans, strict=True)):
             cells = tbl.rows[r].cells
             new_cells = []

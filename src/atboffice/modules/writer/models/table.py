@@ -18,6 +18,7 @@ from atboffice.modules.writer.models.document import (
     plen,
 )
 from atboffice.modules.writer.models.properties import (
+    BorderProperties,
     CellProperties,
     RowProperties,
     TableProperties,
@@ -36,13 +37,25 @@ class CellMapEntry:
     is_hidden: bool = False
 
 
+def grid_borders() -> dict[str, BorderProperties]:
+    """Borders of Word's Insert Table: a single 0.5 pt line around and between the cells."""
+    return {
+        side: BorderProperties(val="single", sz=0.5, color="auto")
+        for side in ("top", "left", "bottom", "right", "insideH", "insideV")
+    }
+
+
 def create_simple_table(
     rows: int,
     cols: int,
     width: float = 468.0,
     col_widths: list[float] | None = None,
 ) -> Table:
-    """Create a standard N x M table with paragraphs initialized in each cell."""
+    """Create a standard N x M table with paragraphs initialized in each cell.
+
+    It has the Table Grid style, as in Word. The borders are also set on the table,
+    because a document's Table Grid style may be missing or define none (#831).
+    """
     rows = max(1, rows)
     cols = max(1, cols)
     if col_widths and len(col_widths) == cols:
@@ -62,7 +75,9 @@ def create_simple_table(
     return Table(
         grid=grid,
         rows=table_rows,
-        tbl_pr=TableProperties(w=sum(grid), w_type="dxa"),
+        tbl_pr=TableProperties(
+            style="TableGrid", w=sum(grid), w_type="dxa", borders=grid_borders()
+        ),
     )
 
 
