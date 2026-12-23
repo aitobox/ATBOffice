@@ -8475,5 +8475,21 @@
   "No legend": "Без легенды",
   "Primary Horizontal Axis": "Основная горизонтальная ось",
   "Primary Vertical Axis": "Основная вертикальная ось",
-  "Select a picture first.": "Сначала выберите рисунок."
+  "Select a picture first.": "Сначала выберите рисунок.",
+  "Office Documents": "Документы Office",
+  "More Options...": "Дополнительные параметры...",
+  "Animation Delay": "Задержка анимации",
+  "Embed an Office document in the slide or link to it": "Внедрить документ Office в слайд или связать с ним",
+  "Insert a mathematical equation in the slide": "Вставить математическую формулу в слайд",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "Сохраняет копию файла в презентации. Она открывается в программе, в которой файл был создан.",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "В презентации хранится только ссылка на файл, поэтому изменения файла отражаются в презентации.",
+  "D&elay:": "&Задержка:",
+  "D&uration:": "&Длительность:",
+  "&File:": "&Файл:",
+  "&Link": "&Связать",
+  "This animation effect has no direction options": "У этого эффекта анимации нет параметров направления",
+  "Set the direction, amount and timing of the selected object's animation": "Настроить направление, величину и время анимации выбранного объекта",
+  "Add a slide first": "Сначала добавьте слайд",
+  "Object...": "Объект...",
+  "After:": "После:"
 }

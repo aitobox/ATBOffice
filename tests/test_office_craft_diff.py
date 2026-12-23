@@ -7,19 +7,25 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from scripts.office_diff import freshness
 from scripts.office_diff import office_craft_diff as craft
 from scripts.office_diff.paired_actions import (
+    _COM_HELPER,
     SCENARIOS_DIR,
     _apply_atb_ops_and_save,
     inspect_ooxml_semantics,
     load_scenarios,
+    paired_reopen_failures,
+    prepare_office_ops,
+    run_paired_scenarios,
 )
 
 DOCX = craft.REPO_ROOT / "tests" / "docs" / "word" / "docx"
@@ -209,3 +215,123 @@ def test_an_insert_without_a_place_goes_to_the_end(tmp_path) -> None:
     with zipfile.ZipFile(dst) as zf:
         body = zf.read("word/document.xml")
     assert body.index(b"At the very end.") > body.rindex(b"</w:sdt>")
+
+
+# -- PowerPoint paired actions (#857) ------------------------------------------------------
+
+
+def _paired(*statuses: str | None) -> dict:
+    return {
+        "total": len(statuses),
+        "passed": 0,
+        "failed": len(statuses),
+        "scenarios": [
+            {
+                "id": f"s{i}",
+                "bidirectional_reopen": {"atb_in_office": {"status": st}} if st else {},
+            }
+            for i, st in enumerate(statuses)
+        ],
+    }
+
+
+def test_a_reopen_failure_is_anything_but_a_clean_open() -> None:
+    summary = _paired("clean_open", "com_error", None, "repair_dialog_detected", "skipped")
+    assert paired_reopen_failures(summary) == ["s1", "s3"]
+    assert paired_reopen_failures({}) == []
+
+
+@pytest.mark.parametrize(
+    ("tier2", "paired", "count", "verdict"),
+    [
+        ("clean_open", ["clean_open"], 0, "SHIPPABLE"),
+        ("clean_open", ["com_error", "com_error"], 2, "NOT SHIPPABLE"),
+        ("clean_open", ["repair_dialog_detected"], 1, "NOT SHIPPABLE"),
+        ("com_error", ["com_error"], 2, "NOT SHIPPABLE"),
+    ],
+)
+def test_gate_4_counts_paired_reopen_failures(
+    tmp_path, monkeypatch, tier2, paired, count, verdict
+) -> None:
+    monkeypatch.setattr(craft, "run_craft_json", lambda *a, **k: {})
+    work = tmp_path / "work"
+    (work / "paired_actions").mkdir(parents=True)
+    ui = {"apps": {"powerpoint": {"score_pct": 96.0, "p0_blockers": []}}}
+    (work / "ui_score_summary.json").write_text(json.dumps(ui), encoding="utf-8")
+    (work / "tier2_edit_reopen.json").write_text(
+        json.dumps([{"reopen_status": tier2}]), encoding="utf-8"
+    )
+    (work / "paired_actions" / "paired_actions_summary.json").write_text(
+        json.dumps(_paired(*paired)), encoding="utf-8"
+    )
+    argv = ["--app", "powerpoint", "--work-root", str(work), "--docs-dir", str(tmp_path / "docs")]
+    args = craft.build_parser().parse_args([*argv, "report"])
+    assert craft.cmd_report(args) == 0
+    (path,) = (tmp_path / "docs").glob("*-summary.json")
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    assert summary["verdict"] == verdict
+    assert summary["reopen_repair_or_fail_count"] == count
+
+
+def _run_com_helper(tmp_path, monkeypatch, ops: list[dict]) -> MagicMock:
+    """Run the COM helper against a stand-in PowerPoint; returns its presentation."""
+    app = MagicMock()
+    doc = app.Presentations.Open.return_value
+    doc.Slides.Count = 3
+    doc.SaveAs.side_effect = lambda path: Path(path).write_bytes(b"saved")
+    capture = MagicMock()
+    capture._launch_office_app.return_value = (app, [])
+    capture._find_main_hwnd.return_value = 0
+    monkeypatch.setitem(sys.modules, "pythoncom", MagicMock())
+    monkeypatch.setitem(sys.modules, "capture_msoffice", capture)
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    ops_file = tmp_path / "ops.json"
+    ops_file.write_text(json.dumps(prepare_office_ops("powerpoint", ops)), encoding="utf-8")
+    out = tmp_path / "out.json"
+    names = ["src.pptx", "office.pptx", "atb.pptx"]
+    paths = [str(tmp_path / n) for n in names]
+    argv = ["-c", str(tmp_path), "powerpoint", *paths, str(ops_file), str(out), str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    exec(compile(_COM_HELPER, "com_helper", "exec"), {"__name__": "__main__"})
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["office_edit"]["ok"], result
+    assert result["reopen_atb_in_office"]["status"] == "clean_open", result
+    return doc
+
+
+def test_the_helper_inserts_a_table(tmp_path, monkeypatch) -> None:
+    op = {"op": "add_table", "slide": 2, "rows": 3, "cols": 4, "x": 10, "y": 20, "w": 300}
+    doc = _run_com_helper(tmp_path, monkeypatch, [{**op, "data": [["A", "B"]]}])
+    doc.Slides.assert_any_call(2)
+    add_table = doc.Slides.return_value.Shapes.AddTable
+    add_table.assert_called_once_with(3, 4, 10.0, 20.0, 300.0, 120.0)
+    cells = [c.args for c in add_table.return_value.Table.Cell.call_args_list]
+    assert cells == [(1, 1), (1, 2)]
+
+
+def test_the_helper_writes_ea_vert_and_shows_the_edited_slide(tmp_path, monkeypatch) -> None:
+    ops = [
+        {"op": "add_textbox", "slide": 2, "text": "horizontal"},
+        {"op": "add_textbox", "slide": 2, "vert": "eaVert", "text": "vertical"},
+    ]
+    doc = _run_com_helper(tmp_path, monkeypatch, ops)
+    calls = doc.Slides.return_value.Shapes.AddTextbox.call_args_list
+    # MsoTextOrientation: 1 is horizontal, 4 is vertical for East Asian text (eaVert).
+    assert [c.args[0] for c in calls] == [1, 4]
+    shown = [c.args[0] for c in doc.Windows.return_value.View.GotoSlide.call_args_list]
+    assert shown == [2, 2]  # Office's own file, then ATBOffice's
+
+
+def test_an_unknown_office_operation_fails_its_scenario(tmp_path) -> None:
+    (scenario,) = load_scenarios("powerpoint", scenario_id="ppt-focus-r3-01-ea-vert-textbox")
+    scenario["office_ops"] = [{"op": "add_chart"}]
+    summary = run_paired_scenarios(
+        "powerpoint",
+        [scenario],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["failed"] == 1
+    assert "add_chart" in summary["scenarios"][0]["error"]

@@ -8532,5 +8532,21 @@
   "No legend": "無圖例",
   "Primary Horizontal Axis": "主水平軸",
   "Primary Vertical Axis": "主垂直軸",
-  "Select a picture first.": "請先選取一張圖片。"
+  "Select a picture first.": "請先選取一張圖片。",
+  "Office Documents": "Office 文件",
+  "More Options...": "其他選項...",
+  "Animation Delay": "動畫延遲",
+  "Embed an Office document in the slide or link to it": "在投影片中內嵌或連結 Office 文件",
+  "Insert a mathematical equation in the slide": "在投影片中插入數學公式",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "將檔案的副本儲存在簡報中，可用建立它的程式開啟。",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "簡報只儲存指向該檔案的連結，檔案的變更會反映到簡報中。",
+  "D&elay:": "延遲(&E):",
+  "D&uration:": "持續時間(&U):",
+  "&File:": "檔案(&F):",
+  "&Link": "連結(&L)",
+  "This animation effect has no direction options": "此動畫效果沒有方向選項",
+  "Set the direction, amount and timing of the selected object's animation": "設定所選物件動畫效果的方向、數量和計時",
+  "Add a slide first": "請先新增投影片",
+  "Object...": "物件...",
+  "After:": "之後："
 }

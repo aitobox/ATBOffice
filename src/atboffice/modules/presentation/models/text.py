@@ -191,6 +191,16 @@ class TextRun:
     # OfficeMathItem when this run is an OMML math zone (text holds its linear form).
     math: Any = dataclasses.field(default=None, repr=False, compare=False)
 
+    @property
+    def equation(self) -> Any | None:
+        """The run's formula, or None once its text was edited and no longer says the same."""
+        if self.math is None or not hasattr(self.math, "nodes"):
+            return None
+        from atboffice.modules.writer.models.math_linear import nodes_to_linear
+
+        same = self.text in (self.math.plain_text(), nodes_to_linear(self.math.nodes))
+        return self.math if same else None
+
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"t": self.text}
         if self.font:
@@ -236,6 +246,8 @@ class TextRun:
             d["shd"] = True
             if self.shadow_fx is not None:
                 d["shdFx"] = self.shadow_fx.to_dict()
+        if self.equation is not None:
+            d["math"] = _math_to_xml(self.math)
         return d
 
     @classmethod
@@ -264,7 +276,26 @@ class TextRun:
             grad=grad_from_dict(data.get("grad")),
             outline=outline_from_dict(data.get("ln")),
             shadow_fx=_shadow_from_dict(data.get("shdFx")),
+            math=_math_from_xml(data.get("math"), data.get("sz")),
         )
+
+
+def _math_to_xml(item: Any) -> str:
+    from atboffice.modules.writer.models.omml import serialize_omml
+    from atboffice.vfs import etree as ET
+
+    return str(ET.tostring(serialize_omml(item), encoding="unicode"))
+
+
+def _math_from_xml(xml: Any, size: Any) -> Any | None:
+    if not xml:
+        return None
+    from atboffice.modules.writer.models.omml import parse_omml
+
+    item = parse_omml(str(xml))
+    if size:
+        item.font_size = float(size)
+    return item
 
 
 def outline_from_dict(data: Any) -> dict[str, Any] | None:
@@ -374,6 +405,10 @@ class TextBody:
     font_scale: float = 1.0  # Dynamic font scale factor (AutoFit)
     ln_spc_reduction: float = 0.0  # Line spacing reduction factor (AutoFit)
     has_explicit_font_scale: bool = False
+    # Which of ``insets`` the file states; the others come from the layout and master.
+    own_insets: tuple[bool, bool, bool, bool] = dataclasses.field(
+        default=(False, False, False, False), repr=False, compare=False
+    )
     cols: int = 1
     col_gap: float = 0.0
     rtl_col: bool = False

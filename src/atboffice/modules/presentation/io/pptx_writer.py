@@ -26,6 +26,7 @@ from atboffice.modules.presentation.io.writer_patch import (
     patch_pres_props_xml,
     patch_theme_xml,
 )
+from atboffice.modules.presentation.io.writer_shapes import OLE_KEY
 from atboffice.modules.presentation.io.writer_slide import notes_slide_to_xml, slide_to_xml
 from atboffice.modules.presentation.io.writer_templates import (
     build_app_properties_xml,
@@ -40,6 +41,7 @@ from atboffice.modules.presentation.io.writer_templates import (
     patch_handout_master_xml,
     patch_notes_master_xml,
 )
+from atboffice.modules.presentation.io.writer_transition import SOUND_KEY
 from atboffice.modules.presentation.io.xml_utils import (
     ATB_HF_EXT_URI,
     CT_APP,
@@ -83,6 +85,8 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_NOTES_MASTER,
     REL_NOTES_SLIDE,
     REL_OFFICE_DOCUMENT,
+    REL_OLE,
+    REL_PACKAGE,
     REL_PRES_PROPS,
     REL_SLIDE,
     REL_SLIDE_LAYOUT,
@@ -101,16 +105,20 @@ from atboffice.modules.presentation.models.presentation import (
     NotesMasterSettings,
     Presentation,
 )
-from atboffice.modules.presentation.models.slide import Slide
+from atboffice.modules.presentation.models.shape import iter_shapes
+from atboffice.modules.presentation.models.slide import Slide, Transition
 from atboffice.modules.presentation.smartart.io import (
     colors_xml,
     data_xml,
     layout_xml,
     style_xml,
 )
+from atboffice.modules.presentation.tools.embedded_objects import OBJECT_TYPES, PACKAGE_TYPES
+from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, SourcePackage
 from atboffice.vfs.order import enforce_schema_order
+from atboffice.vfs.strict_ooxml import restore_strict
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +151,8 @@ class PptxWriter:
             else presentation.get_design_for_slide(None)
         )
         self._media_counter = 1
+        self._sound_files: dict[str, str] = {}
+        self._object_counter = 0
         self._chart_counter = 1
         self._diagram_counter = 0
         self._created_notes_master = False
@@ -159,6 +169,9 @@ class PptxWriter:
         """Serialize presentation to byte buffer."""
         if self.source_pkg:
             self._write_lossless_roundtrip()
+            original = self.source_pkg.strict_original
+            if original is not None:
+                restore_strict(self.pkg_writer, original, self.source_pkg, percentages=True)
         else:
             self._write_from_scratch()
 
@@ -691,6 +704,16 @@ class PptxWriter:
                     f"../charts/chart{c_idx}.xml",
                 )
 
+            if media_key.startswith(OLE_KEY):
+                shape = next(
+                    (s for s in iter_shapes(slide.shapes) if s.id == media_key[len(OLE_KEY) :]),
+                    None,
+                )
+                return self._object_rel(shape.ole or {}, slide_rels) if shape else ""
+
+            if media_key == SOUND_KEY:
+                return self._transition_sound_rel(slide.transition, slide_rels)
+
             decoded = decode_data_uri(media_key)
             if decoded is not None:
                 uri_bytes, uri_ext = decoded
@@ -728,6 +751,53 @@ class PptxWriter:
             return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
 
         return media_resolver
+
+    def _object_rel(self, ole: dict[str, Any], slide_rels: RelationshipBuilder) -> str:
+        """Relationship to an object's file: linked, already in the deck, or added now."""
+        if ole.get("link"):
+            return slide_rels.add(REL_OLE, str(ole["link"]), target_mode="External")
+        key = str(ole.get("key") or "")
+        if self.source_pkg is not None and self.source_pkg.has_part(key):
+            target = posixpath.relpath(key, "ppt/slides")
+            return slide_rels.add(str(ole.get("rel") or REL_OLE), target)
+        data = self.pres.props.get("_media_map", {}).get(key)
+        if data is None:
+            logger.warning("Object %s has no file; its picture is saved alone", ole.get("name"))
+            return ""
+        ext = posixpath.splitext(key)[1].lstrip(".").lower() or "bin"
+        self._object_counter += 1
+        while self.source_pkg is not None and self.source_pkg.has_part(
+            f"ppt/embeddings/oleObject{self._object_counter}.{ext}"
+        ):
+            self._object_counter += 1
+        part = f"ppt/embeddings/oleObject{self._object_counter}.{ext}"
+        _prog_id, content_type = OBJECT_TYPES.get(
+            ext, ("", "application/vnd.openxmlformats-officedocument.oleObject")
+        )
+        self.pkg_writer.replace_part(part, data, content_type=content_type)
+        rel = ole.get("rel") or (REL_PACKAGE if ext in PACKAGE_TYPES else REL_OLE)
+        return slide_rels.add(str(rel), posixpath.relpath(part, "ppt/slides"))
+
+    def _transition_sound_rel(
+        self, trans: Transition | None, slide_rels: RelationshipBuilder
+    ) -> str:
+        """Embed the transition's sound once per deck; its relationship id, "" without one."""
+        if trans is None or not trans.sound:
+            return ""
+        key = trans.sound_key or trans.sound
+        if self.source_pkg is not None and self.source_pkg.has_part(key):
+            return slide_rels.add(REL_AUDIO, posixpath.relpath(key, "ppt/slides"))
+        if key not in self._sound_files:
+            data = self.pres.props.get("_media_map", {}).get(trans.sound_key)
+            if data is None and not trans.sound_key:
+                data = builtin_sound(trans.sound)
+            if data is None:
+                return ""
+            name = f"audio{self._media_counter}.wav"
+            self._media_counter += 1
+            self.pkg_writer.replace_part(f"ppt/media/{name}", data, content_type="audio/x-wav")
+            self._sound_files[key] = name
+        return slide_rels.add(REL_AUDIO, f"../media/{self._sound_files[key]}")
 
     def _link_rel(self, key: str, slide_rels: RelationshipBuilder) -> str:
         """Relationship for an ``hlink:<url>`` or ``sldjump:<slide id|part:name>`` key."""

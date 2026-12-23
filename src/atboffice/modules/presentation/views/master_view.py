@@ -19,7 +19,7 @@ import copy
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPaintEvent, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -63,6 +63,7 @@ from atboffice.modules.presentation.views.workspace import (
     build_master_slide,
     render_slide_thumbnail,
     sync_master_slide,
+    thumbnail_icon,
 )
 from atboffice.ui.printing.printer_setup import A4_PT
 from atboffice.ui.styles.luna_2003 import ui_font
@@ -299,7 +300,7 @@ class SlideMasterView(QWidget):
                 if len(designs) == 1
                 else f"{d_idx}. {safe_tr('幻灯片母版')} ({design.name})"
             )
-            item_sm = QListWidgetItem(QIcon(sm_pix), lbl)
+            item_sm = QListWidgetItem(thumbnail_icon(sm_pix), lbl)
             item_sm.setData(Qt.ItemDataRole.UserRole, (design.id, "slide"))
             item_sm.setSizeHint(QSize(170, sm_pix.height() + 28))
             self.master_list.addItem(item_sm)
@@ -316,7 +317,7 @@ class SlideMasterView(QWidget):
                     if len(designs) == 1
                     else f"  └ {safe_tr('标题母版')} ({design.name})"
                 )
-                item_tm = QListWidgetItem(QIcon(tm_pix), t_lbl)
+                item_tm = QListWidgetItem(thumbnail_icon(tm_pix), t_lbl)
                 item_tm.setData(Qt.ItemDataRole.UserRole, (design.id, "title"))
                 item_tm.setSizeHint(QSize(170, tm_pix.height() + 28))
                 self.master_list.addItem(item_tm)
@@ -330,7 +331,7 @@ class SlideMasterView(QWidget):
                     if sh.placeholder is not None:
                         sh.text = build_prompt_body(sh.text, sh.placeholder.type) or sh.text
                 pix = render_slide_thumbnail(sample, self.presentation, width=140)
-                item = QListWidgetItem(QIcon(pix), f"  └ {custom.name}")
+                item = QListWidgetItem(thumbnail_icon(pix), f"  └ {custom.name}")
                 item.setToolTip(custom.name)
                 item.setData(Qt.ItemDataRole.UserRole, (design.id, custom.key))
                 item.setSizeHint(QSize(170, pix.height() + 28))

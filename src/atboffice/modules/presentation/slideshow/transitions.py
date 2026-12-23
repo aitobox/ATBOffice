@@ -184,12 +184,9 @@ def get_transition_duration(trans: Transition | None) -> int:
     """Get transition duration in milliseconds (fast=500, med=750, slow=1000)."""
     if not trans or trans.type == "none":
         return 0
-    if trans.dur is not None:
-        return max(1, trans.dur)
-    if trans.type == "cut" and not trans.thruBlk:
+    if trans.dur is None and trans.type == "cut" and not trans.thruBlk:
         return 0
-    speeds = {"fast": 500, "med": 750, "slow": 1000}
-    return speeds.get(trans.speed, 500)
+    return max(1, trans.length_ms)
 
 
 def _ease_in_out(t: float) -> float:

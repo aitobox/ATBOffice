@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 
-from atboffice.modules.presentation.io.alternate_content import render_preserved
+from atboffice.modules.presentation.io.alternate_content import NS_MC, render_preserved
 from atboffice.modules.presentation.io.pptx_links import decorate_cnvpr
-from atboffice.modules.presentation.io.writer_text import text_body_to_xml
+from atboffice.modules.presentation.io.writer_text import WRITE_MATH, text_body_to_xml
 from atboffice.modules.presentation.io.xml_utils import (
     color_to_xml,
     escape_xml,
@@ -23,6 +24,12 @@ from atboffice.modules.presentation.io.xml_utils import (
 )
 from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.shape import Shape
+
+NS_A14 = "http://schemas.microsoft.com/office/drawing/2010/main"
+NS_OLE = "http://schemas.openxmlformats.org/presentationml/2006/ole"
+
+#: What the media resolver is asked for to embed or link the file of an object.
+OLE_KEY = "ole:"
 
 
 def non_visual_properties_to_xml(
@@ -393,8 +400,52 @@ def shape_to_xml(
     preserved = render_preserved(shape, id_resolver, media_resolver)
     if preserved is not None:
         return preserved
-    xml = _shape_body_to_xml(shape, id_resolver, design, media_resolver, lang)
-    return decorate_cnvpr(xml, shape, media_resolver)
+
+    def body() -> str:
+        xml = _shape_body_to_xml(shape, id_resolver, design, media_resolver, lang)
+        return decorate_cnvpr(xml, shape, media_resolver)
+
+    paragraphs = shape.text.paragraphs if shape.text else []
+    if not any(r.equation is not None for p in paragraphs for r in p.runs):
+        return body()
+    # PowerPoint keeps a shape with a formula twice: with the formula, and as plain text
+    # for programs that do not know a14.
+    token = WRITE_MATH.set(True)
+    try:
+        with_math = body()
+    finally:
+        WRITE_MATH.reset(token)
+    return (
+        f'<mc:AlternateContent xmlns:mc="{NS_MC}"><mc:Choice xmlns:a14="{NS_A14}" Requires="a14">'
+        f"{with_math}</mc:Choice><mc:Fallback>{body()}</mc:Fallback></mc:AlternateContent>"
+    )
+
+
+def object_frame_to_xml(
+    shape: Shape,
+    shape_id: str,
+    picture_rid: str,
+    object_rid: str,
+    design: DesignTemplate | None = None,
+) -> str:
+    """An embedded or linked file: ``<p:oleObj>`` in a graphic frame, with its picture."""
+    ole = shape.ole or {}
+    # Pasted on another object, the picture's own properties would name the frame twice.
+    face = replace(shape, name="Picture", alt="", link=None, ole=None)
+    picture = picture_to_xml(face, "0", picture_rid, design=design)
+    how = '<p:link updateAutomatic="1"/>' if ole.get("link") else "<p:embed/>"
+    icon = ' showAsIcon="1"' if ole.get("icon") else ""
+    label = escape_xml(str(ole.get("label") or ole.get("name") or "Object"))
+    size = f'imgW="{pt_to_emu(shape.w)}" imgH="{pt_to_emu(shape.h)}"'
+    return (
+        f"<p:graphicFrame><p:nvGraphicFramePr>{non_visual_properties_to_xml(shape_id, shape)}"
+        '<p:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></p:cNvGraphicFramePr>'
+        f"<p:nvPr/></p:nvGraphicFramePr>{transform_to_xml(shape, 'p:xfrm')}"
+        f'<a:graphic><a:graphicData uri="{NS_OLE}">'
+        f'<p:oleObj name="{label}"{icon} r:id="{object_rid}" {size} '
+        f'progId="{escape_xml(str(ole.get("prog_id") or "Package"))}">{how}{picture}</p:oleObj>'
+        "</a:graphicData></a:graphic></p:graphicFrame>"
+    )
 
 
 def _shape_body_to_xml(
@@ -471,6 +522,9 @@ def _shape_body_to_xml(
         embed_rid = ""
         if media_resolver and shape.media:
             embed_rid = media_resolver(shape.media)
+        object_rid = media_resolver(f"{OLE_KEY}{shape.id}") if media_resolver and shape.ole else ""
+        if embed_rid and object_rid:
+            return object_frame_to_xml(shape, shape_id, embed_rid, object_rid, design)
         if embed_rid:
             return picture_to_xml(shape, shape_id, embed_rid, design=design)
 

@@ -23,6 +23,7 @@ def lectern_commands() -> list[CommandSpec]:
         format,
         layouts,
         notes_comments,
+        objects,
         read,
         shapes,
         show,
@@ -46,6 +47,7 @@ def lectern_commands() -> list[CommandSpec]:
         deck_lists,
         format,
         layouts,
+        objects,
     ):
         specs.extend(group.commands())
     return specs

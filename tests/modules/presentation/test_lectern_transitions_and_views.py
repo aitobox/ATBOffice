@@ -63,7 +63,7 @@ def test_lectern_transitions_animations_orientation_and_views(
         assert dur_spin is not None
         dur_spin.setValue(2.5)
         qapp.processEvents()
-        assert s0.transition.dur == pytest.approx(2.5)
+        assert s0.transition.dur == 2500
 
         win.action_registry.trigger_action("transitionOnClick")
         assert s0.transition.click is False
@@ -72,13 +72,14 @@ def test_lectern_transitions_animations_orientation_and_views(
 
         win.action_registry.trigger_action("transitionApplyAll")
         assert s1.transition.type == "fade"
-        assert s1.transition.dur == pytest.approx(2.5)
+        assert s1.transition.dur == 2500
 
         # Animation controls: effect options + start/dur/delay widgets
         shape_id = s0.shapes[0].id if s0.shapes else 1
-        s0.animations.append(Animation(id=1, sid=shape_id, cls="entr", eff="fly"))
+        s0.animations.append(Animation(id="a1", sid=shape_id, cls="entr", eff="flyIn"))
         ws.transition_pane.set_slide(s0)
         ws.animation_pane.set_slide(s0, [shape_id])
+        ws.scene.get_shape_item(shape_id).setSelected(True)
 
         win.action_registry.trigger_action("animEffectOptions")
         assert s0.animations[0].dir is not None
@@ -89,15 +90,15 @@ def test_lectern_transitions_animations_orientation_and_views(
         anim_delay = rb.findChild(QDoubleSpinBox, "Lectern_AnimDelaySpin")
         assert start_combo is not None and anim_dur is not None and anim_delay is not None
 
-        idx = start_combo.findData("withPrev")
+        idx = start_combo.findData("with")
         assert idx >= 0
         start_combo.setCurrentIndex(idx)
         anim_dur.setValue(1.5)
         anim_delay.setValue(0.75)
         qapp.processEvents()
-        assert s0.animations[0].start == "withPrev"
-        assert s0.animations[0].dur == pytest.approx(1.5)
-        assert s0.animations[0].delay == pytest.approx(0.75)
+        assert s0.animations[0].start == "with"
+        assert s0.animations[0].dur == 1500
+        assert s0.animations[0].delay == 750
 
         # Slide orientation swaps pres.w & pres.h
         w_before, h_before = pres.w, pres.h

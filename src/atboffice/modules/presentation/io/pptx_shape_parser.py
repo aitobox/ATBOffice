@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import posixpath
 import re
 from typing import Any
 
@@ -14,6 +15,7 @@ from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io import pptx_table_styles as tstyles
 from atboffice.modules.presentation.io.pptx_common import (
     EMUS_PER_PT,
+    NS_R,
     REL_AUDIO,
     REL_MEDIA,
     REL_VIDEO,
@@ -908,6 +910,18 @@ class PptxShapeParserMixin:
                 chart=chart_dict,
             )
 
+        # 1.4 An embedded or linked file, shown by its picture
+        ole_elem = _get_child(graphic_data, "oleObj")
+        ole_pic = _get_child(ole_elem, "pic")
+        if ole_elem is not None and ole_pic is not None:
+            face = self._parse_shape(ole_pic, slide_path, rel_map or {})
+            if face is not None:
+                face.id, face.name = frame_id or face.id, frame_name or "Object"
+                if xfrm is not None:
+                    face.x, face.y, face.w, face.h, face.rot = x, y, w, h, rot
+                face.ole = self._parse_ole(ole_elem, slide_path, rel_map or {})
+                return face
+
         # 1.5 Check if graphicData has diagram / SmartArt
         g_uri = _get_attr(graphic_data, "uri") or ""
         is_diagram = "diagram" in g_uri.lower() or any(
@@ -1125,6 +1139,28 @@ class PptxShapeParserMixin:
             rot=rot,
             tbl=tbl_dict,
         )
+
+    def _parse_ole(
+        self, elem: ET.Element, slide_path: str, rel_map: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Where the file of a ``<p:oleObj>`` is; None when the deck does not say."""
+        rid = next((v for k, v in elem.attrib.items() if k == f"{{{NS_R}}}id"), "")
+        rel = rel_map.get(rid)
+        if rel is None:
+            return None
+        ole: dict[str, Any] = {
+            "prog_id": elem.get("progId") or "",
+            "name": posixpath.basename(rel.target),
+            "label": elem.get("name") or "",
+            "icon": elem.get("showAsIcon") in ("1", "true"),
+        }
+        if rel.is_external:
+            ole["link"] = rel.target
+            return ole
+        part = _resolve_path(slide_path, rel.target)
+        if self._read_media_part(part) is None:
+            return None
+        return {**ole, "key": part, "rel": rel.type}
 
     def _parse_diagram_drawing(
         self,

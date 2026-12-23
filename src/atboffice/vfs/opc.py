@@ -305,6 +305,8 @@ class SourcePackage:
         # percent-encoded in the archive ("my%20image.png"); lookups use the decoded
         # form, but carried parts are written back under their original entry name.
         self._zip_names: dict[str, str] = {}
+        #: The package as loaded, when this one is a Transitional view of a Strict file.
+        self.strict_original: SourcePackage | None = None
         self._content_types_ci = {k.lower(): v for k, v in content_types.items()}
 
     def zip_name(self, part_name: str) -> str:

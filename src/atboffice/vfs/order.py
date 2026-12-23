@@ -325,6 +325,10 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
     def sort_key(item: tuple[int, ET.Element]) -> tuple[int, int]:
         orig_idx, elem = item
         local_name = _strip_ns(elem.tag)
+        if local_name == "AlternateContent":
+            # The block stands where the element it holds would.
+            payload = next((child for branch in elem for child in branch), None)
+            local_name = _strip_ns(payload.tag) if payload is not None else local_name
         if local_name in order_index:
             return (order_index[local_name], orig_idx)
         return (len(order_list), orig_idx)

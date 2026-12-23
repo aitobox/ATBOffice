@@ -8532,5 +8532,21 @@
   "No legend": "无图例",
   "Primary Horizontal Axis": "主要横坐标轴",
   "Primary Vertical Axis": "主要纵坐标轴",
-  "Select a picture first.": "请先选择一张图片。"
+  "Select a picture first.": "请先选择一张图片。",
+  "Office Documents": "Office 文档",
+  "More Options...": "其他选项...",
+  "Animation Delay": "动画延迟",
+  "Embed an Office document in the slide or link to it": "在幻灯片中嵌入或链接 Office 文档",
+  "Insert a mathematical equation in the slide": "在幻灯片中插入数学公式",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "将文件的副本保存在演示文稿中，可用创建它的程序打开。",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "演示文稿只保存指向该文件的链接，文件的更改会反映到演示文稿中。",
+  "D&elay:": "延迟(&E):",
+  "D&uration:": "持续时间(&U):",
+  "&File:": "文件(&F):",
+  "&Link": "链接(&L)",
+  "This animation effect has no direction options": "此动画效果没有方向选项",
+  "Set the direction, amount and timing of the selected object's animation": "设置所选对象动画效果的方向、数量和计时",
+  "Add a slide first": "请先添加幻灯片",
+  "Object...": "对象...",
+  "After:": "之后："
 }

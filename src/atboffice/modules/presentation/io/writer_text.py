@@ -8,10 +8,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Any
 
 from atboffice.modules.presentation.io.pptx_links import SHOW_JUMPS, hlinks_xml
 from atboffice.modules.presentation.io.xml_utils import (
+    NS_A,
+    NS_R,
     color_to_xml,
     escape_xml,
     pt_to_emu,
@@ -24,12 +27,16 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     TextRun,
 )
+from atboffice.modules.writer.models.omml import NS_M, serialize_omml
+from atboffice.vfs import etree as ET
 
 # Set by ``slide_to_xml`` while a slide is serialized: resolves ``hlink:``/``sldjump:``
 # keys into relationship ids so run hyperlinks can be written.
 LINK_RESOLVER: ContextVar[Callable[[str], str] | None] = ContextVar(
     "pptx_link_resolver", default=None
 )
+# On while the ``mc:Choice`` branch of a shape with formulas is written.
+WRITE_MATH: ContextVar[bool] = ContextVar("pptx_write_math", default=False)
 
 
 def _run_link(link: str) -> dict[str, Any]:
@@ -198,6 +205,20 @@ def _spc_to_xml(spc_val: dict[str, Any] | None, tag: str) -> str:
     return ""
 
 
+def math_to_xml(run: TextRun, design: DesignTemplate | None = None) -> str:
+    """A run's formula as ``<a14:m>``; a14 is declared by the ``mc:Choice`` around it."""
+    root = serialize_omml(run.math)
+    for node in root.iter(f"{{{NS_M}}}r"):
+        if any(ET.QName(child).localname == "rPr" and child.prefix == "a" for child in node):
+            continue
+        look = replace(run, underline=False, link=None, field=None, font="Cambria Math")
+        props = run_props_to_xml(look, tag="a:rPr", design=design)
+        wrapper = ET.fromstring(f'<x xmlns:a="{NS_A}" xmlns:r="{NS_R}">{props}</x>')
+        text = node.find(f"{{{NS_M}}}t")
+        node.insert(list(node).index(text) if text is not None else 0, wrapper[0])
+    return f"<a14:m>{ET.tostring(root, encoding='unicode')}</a14:m>"
+
+
 def paragraph_to_xml(
     para: Paragraph,
     design: DesignTemplate | None = None,
@@ -238,6 +259,9 @@ def paragraph_to_xml(
 
     runs_xml: list[str] = []
     for r in para.runs:
+        if WRITE_MATH.get() and r.equation is not None:
+            runs_xml.append(math_to_xml(r, design))
+            continue
         if r.field:
             fld_id = "{8B94F3C4-F6DF-4E38-A3BA-50E06A911CD2}"
             fld_type = escape_xml(r.field)

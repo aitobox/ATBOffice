@@ -19,7 +19,8 @@ from atboffice.modules.presentation.commands._common import (
     spec_factory,
 )
 from atboffice.modules.presentation.commands.session import SCOPE_ANIMATIONS
-from atboffice.modules.presentation.models.slide import Animation, Transition
+from atboffice.modules.presentation.models.slide import Animation, Transition, default_amount
+from atboffice.modules.presentation.tools.transition_sounds import TRANSITION_SOUNDS
 
 SPEEDS = ("fast", "med", "slow")
 ANIMATION_CLASSES = ("entr", "emph", "exit", "path")
@@ -44,7 +45,9 @@ class SetTransitionParams:
     """The transition into ``slides`` (every slide when ``all`` is set).
 
     ``type`` is an effect such as none, fade, push, wipe, split, cover or zoom;
-    ``after`` advances automatically after that many seconds.
+    ``after`` advances automatically after that many seconds. ``sound`` is a built-in
+    sound (applause, chime, click, explosion, laser, whoosh), "" for none, or the name of
+    the sound the slide already has.
     """
 
     type: str = "fade"
@@ -53,6 +56,10 @@ class SetTransitionParams:
     click: bool = True
     after: float | None = None
     duration_ms: int | None = None
+    sound: str = ""
+    thru_black: bool = False
+    spokes: int | None = None
+    orient: str | None = None
     slides: list[int] = field(default_factory=list)
     all: bool = False
 
@@ -63,14 +70,23 @@ def set_transition(session: DocumentSession, params: SetTransitionParams) -> dic
         raise invalid(f"unknown speed {params.speed!r}", allowed=list(SPEEDS))
     if params.after is not None and params.after < 0:
         raise invalid("after cannot be negative")
+    if params.duration_ms is not None and params.duration_ms < 0:
+        raise invalid("duration_ms cannot be negative")
     pres = s.presentation
     if params.all:
         picked = list(range(len(pres.slides)))
     else:
         wanted = params.slides or [s.selection.slide_index]
         picked = sorted({slide_index(pres, i) for i in wanted})
+    if params.sound not in TRANSITION_SOUNDS:
+        for i in picked:
+            if pres.slides[i].transition.sound != params.sound:
+                raise invalid(
+                    f"unknown sound {params.sound!r}", allowed=[n for n in TRANSITION_SOUNDS if n]
+                )
     with s.edit(kind="transition") as deck:
         for i in picked:
+            old = deck.slides[i].transition
             deck.slides[i].transition = Transition(
                 type=params.type or "none",
                 speed=params.speed,
@@ -78,6 +94,13 @@ def set_transition(session: DocumentSession, params: SetTransitionParams) -> dic
                 after=params.after,
                 dir=params.dir,
                 dur=params.duration_ms,
+                thruBlk=bool(params.thru_black),
+                spokes=params.spokes,
+                orient=params.orient,
+                sound=params.sound,
+                sound_key=old.sound_key if params.sound == old.sound else "",
+                # The writer keeps the file's own markup while the effect stays the same.
+                source=old.source,
             )
     return {"slides": picked, "type": params.type}
 
@@ -90,6 +113,8 @@ def _check_animation(values: dict[str, Any]) -> None:
     for key in ("dur", "delay"):
         if values.get(key) is not None and int(values[key]) < 0:
             raise invalid(f"{key} cannot be negative")
+    if values.get("amount") is not None and float(values["amount"]) <= 0:
+        raise invalid("amount must be positive")
 
 
 def _new_animation_id(slide: Any) -> str:
@@ -176,6 +201,8 @@ def update_animation(session: DocumentSession, params: UpdateAnimationParams) ->
     with s.edit(kind="animation"):
         for key, value in params.values.items():
             setattr(anim, key, value)
+        if "eff" in params.values and params.values.get("amount") is None:
+            anim.amount = default_amount(anim.eff)
         if params.index is not None:
             slide.animations.remove(anim)
             slide.animations.insert(max(0, min(params.index, len(slide.animations))), anim)

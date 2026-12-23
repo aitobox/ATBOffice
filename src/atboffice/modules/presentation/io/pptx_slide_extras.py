@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io.pptx_common import (
     REL_AUTHORS_MODERN,
     REL_COMMENT_AUTHORS,
@@ -24,6 +25,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.models.animation_directions import direction_of
 from atboffice.modules.presentation.models.comment import (
     Comment,
     CommentAuthor,
@@ -39,7 +41,12 @@ from atboffice.modules.presentation.models.presentation import (
 from atboffice.modules.presentation.models.shape import (
     Shape,
 )
-from atboffice.modules.presentation.models.slide import Animation, Slide, Transition
+from atboffice.modules.presentation.models.slide import (
+    Animation,
+    Slide,
+    Transition,
+    TransitionSource,
+)
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -178,16 +185,6 @@ class PptxSlideExtrasMixin:
             32: "teeter",
             35: "blink",
         }
-        DIR_MAP = {
-            1: "b",
-            2: "l",
-            4: "r",
-            8: "t",
-            5: "rb",
-            9: "rt",
-            6: "lb",
-            10: "lt",
-        }
 
         animations: list[Animation] = []
 
@@ -204,7 +201,10 @@ class PptxSlideExtrasMixin:
                 dtag = _local_tag(descendant.tag)
                 if dtag == "spTgt":
                     spid = _get_attr(descendant, "spid")
-                    prg = _get_child(descendant, "pRg")
+                    # <p:txEl><p:pRg/></p:txEl>; decks Lectern saved earlier lack the txEl.
+                    prg = next(
+                        (el for el in descendant.iter() if _local_tag(el.tag) == "pRg"), None
+                    )
                     if prg is not None:
                         st = _get_attr(prg, "st")
                         if st is not None:
@@ -247,9 +247,10 @@ class PptxSlideExtrasMixin:
                     start = "with"
 
             dur_val = _get_attr(ctn, "dur")
-            dur = 500
             if dur_val and dur_val != "indefinite":
                 dur = safe_int(dur_val, 500)
+            else:
+                dur = _behaviour_length(ctn) or 500
 
             delay = 0
             for cond in ctn.iter():
@@ -268,6 +269,7 @@ class PptxSlideExtrasMixin:
             sub = safe_int(sub_str, 0) if sub_str else 0
 
             direction = None
+            amount: float | None = None
             if cls in ("entr", "exit"):
                 eff = ENTR_MAP.get(pid)
                 if not eff:
@@ -279,7 +281,7 @@ class PptxSlideExtrasMixin:
                 if cls == "exit":
                     eff = EXIT_MAP.get(eff, eff)
 
-                direction = DIR_MAP.get(sub)
+                direction = direction_of(eff, sub)
                 if not direction and eff in ("flyIn", "flyOut"):
                     direction = "b"
 
@@ -288,6 +290,7 @@ class PptxSlideExtrasMixin:
 
             elif cls == "emph":
                 eff = EMPH_MAP.get(pid, "growShrink")
+                amount = _emphasis_amount(ctn, eff)
             elif cls == "path":
                 eff = "custom"
                 motion = next((c for c in ctn.iter() if _local_tag(c.tag) == "animMotion"), None)
@@ -311,6 +314,7 @@ class PptxSlideExtrasMixin:
                 by=by,
                 para=para_idx,
                 pts=path_pts,
+                amount=amount,
                 trigger_sid=id_map.get(trigger, trigger) if trigger else None,
             )
             animations.append(anim)
@@ -327,6 +331,42 @@ class PptxSlideExtrasMixin:
         if data is not None:
             self.media_map[part_path] = data
         return data
+
+    def _read_transition(
+        self, slide_xml: ET.Element, slide_path: str, rel_map: dict[str, Any]
+    ) -> Transition | None:
+        """The slide's transition, also from ``mc:AlternateContent``, where PowerPoint
+        2010 and later write one with an exact duration or a newer effect."""
+        holder = _get_child(slide_xml, "transition")
+        elem = holder
+        exact: ET.Element | None = None
+        if holder is None:
+            for block in filter(mce.is_alternate_content, slide_xml):
+                branches = [
+                    (_local_tag(b.tag), t)
+                    for b in block
+                    if (t := _get_child(b, "transition")) is not None
+                ]
+                if not branches:
+                    continue
+                holder = block
+                exact = next((t for name, t in branches if name == "Choice"), None)
+                elem = next((t for name, t in branches if name == "Fallback"), exact)
+                break
+        if holder is None or elem is None:
+            return None
+        if exact is not None and self._parse_transition(exact).type != "none":
+            elem = exact  # an effect both branches name; only this one has every setting
+        trans = self._parse_transition(elem)
+        trans.dur = safe_int(_get_attr(exact if exact is not None else elem, "dur"), 0) or None
+        snd = next((el for el in elem.iter() if _local_tag(el.tag) == "snd"), None)
+        rel = rel_map.get(_get_attr(snd, "embed") or "")
+        if rel is not None:
+            part = _resolve_path(slide_path, rel.target)
+            if self._read_media_part(part) is not None:
+                trans.sound_key = part
+        trans.source = TransitionSource(ET.tostring(holder, encoding="unicode"), trans.values())
+        return trans
 
     def _parse_transition(self, trans_elem: ET.Element | None) -> Transition:
         """Parse slide transition timing and type."""
@@ -628,6 +668,37 @@ class PptxSlideExtrasMixin:
                     LoadWarning(scope="comments", location=part_path, message=str(exc))
                 )
                 continue
+
+
+def _emphasis_amount(effect: ET.Element, eff: str) -> float | None:
+    """How far a Spin turns (degrees) or a Grow/Shrink scales (percent), when the file says."""
+    if eff == "spin":
+        rot = next((el for el in effect.iter() if _local_tag(el.tag) == "animRot"), None)
+        by = safe_int(_get_attr(rot, "by"), 0)
+        return by / 60000.0 if by else None
+    if eff == "growShrink":
+        scale = next((el for el in effect.iter() if _local_tag(el.tag) == "animScale"), None)
+        by = safe_int(_get_attr(_get_child(scale, "by"), "x"), 0)
+        return by / 1000.0 if by else None
+    return None
+
+
+def _behaviour_length(effect: ET.Element) -> int:
+    """Milliseconds until the last behaviour of an effect ends.
+
+    PowerPoint gives the effect node itself no duration. A one-millisecond ``p:set`` only
+    switches a property, so 0 means that nothing plays over time.
+    """
+    end = 0
+    for ctn in effect.iter():
+        if ctn is effect or _local_tag(ctn.tag) != "cTn":
+            continue
+        dur = safe_int(_get_attr(ctn, "dur"), 0)
+        if dur <= 1:
+            continue
+        cond = _get_child(_get_child(ctn, "stCondLst"), "cond")
+        end = max(end, dur + max(0, safe_int(_get_attr(cond, "delay"), 0)))
+    return end
 
 
 def _parse_motion_path(path: str) -> list[list[float]]:

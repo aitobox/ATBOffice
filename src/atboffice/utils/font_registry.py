@@ -920,6 +920,18 @@ def text_font_families(family: str) -> list[str]:
     return out
 
 
+#: Sans faces that PowerPoint 2010 shows in Courier New where they are not installed (#863).
+_COURIER_STAND_IN = ("poppins",)
+
+
+def slide_font_families(family: str) -> list[str]:
+    """:func:`text_font_families` with the stand-ins PowerPoint picks, for slide text."""
+    out = text_font_families(family)
+    if family.casefold().startswith(_COURIER_STAND_IN) and QGuiApplication.instance() is not None:
+        out[1:1] = [f for f in text_font_families("Courier New")[:2] if f not in out]
+    return out
+
+
 # Display faces whose characters fill much less of the em square than the text face that
 # stands in for them: how large to draw the stand-in, so that lettering placed character
 # by character does not collide. Measured on PowerPoint's own rendering of the face.
