@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
-from atboffice.modules.presentation.chart.model import CH_PALETTE, ChartData
-from atboffice.modules.presentation.chart.renderers.common import label_text, resolve_color
+from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.point_format import label_for
+from atboffice.modules.presentation.chart.renderers.common import (
+    draw_label,
+    label_text,
+    slice_color,
+)
 
 
 def draw_pie_doughnut(
@@ -56,10 +61,7 @@ def draw_pie_doughnut(
         if span_angle <= 0:
             continue
 
-        if chart.pie_colors and i < len(chart.pie_colors):
-            col = resolve_color(chart.pie_colors[i])
-        else:
-            col = QColor(CH_PALETTE[i % len(CH_PALETTE)])
+        col = slice_color(chart, i)
 
         painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
         painter.setBrush(QBrush(col))
@@ -101,19 +103,22 @@ def draw_pie_doughnut(
         painter.drawPath(path)
 
         # Labels (percentages)
-        if chart.labels and span_angle > 15.0:
+        fmt = label_for(chart, s0, i)
+        if fmt is not None and span_angle > 15.0:
             mid_angle = math.radians(start_angle - span_angle / 2.0)
-            label_r = (radius + inner_radius) / 2.0
+            outside = fmt.get("pos") == "outEnd" and not is_doughnut
+            label_r = (
+                radius * 1.08 + 4.0
+                if outside
+                else (radius + inner_radius) / 2.0
+                if is_doughnut
+                else radius * 0.6
+            )
             lx = cx + label_r * math.cos(mid_angle)
             ly = cy - label_r * math.sin(mid_angle) * tilt
 
             pct = (val / total) * 100
-            pct_str = label_text(chart, s0, i, val, pct) if chart.lbl_kind else f"{pct:.0f}%"
-            painter.setPen(QPen(QColor("#FFFFFF")))
-            painter.drawText(
-                QRectF(lx - 25, ly - 8, 50, 16),
-                int(Qt.AlignmentFlag.AlignCenter),
-                pct_str,
-            )
+            text = label_text(chart, s0, i, val, pct, fmt.get("kind") or "percent")
+            draw_label(painter, fmt, QPointF(lx, ly), text, "#333333" if outside else "#FFFFFF")
 
         start_angle -= span_angle

@@ -57,6 +57,25 @@
     }
   },
   {
+    "file": "libreoffice__floattable-overlap-cell.docx",
+    "path": "tests/docs/word/docx/libreoffice__floattable-overlap-cell.docx",
+    "format": "docx",
+    "app": "word",
+    "category": "valid",
+    "source": "libreoffice",
+    "license": "MPL-2.0",
+    "sha256": "9fa3dedd1f1d716aa5a043b5bae54a2a5e696adfc94b63a3fa3c3dfd6c62c97f",
+    "size": 26200,
+    "notes": "Valid OOXML production test document",
+    "expectations": {
+      "parse": "ok",
+      "model": "ok",
+      "render": "ok",
+      "roundtrip": "ok",
+      "expected_status": "ok"
+    }
+  },
+  {
     "file": "libreoffice__forum-mso-en-4208.docx",
     "path": "tests/docs/word/docx/libreoffice__forum-mso-en-4208.docx",
     "format": "docx",

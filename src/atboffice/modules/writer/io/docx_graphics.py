@@ -81,9 +81,9 @@ def read_chart(xml_text: str) -> Any | None:
     if chart_el is None:
         return None
     try:
-        # Word draws an embedded chart like a worksheet chart: an implicit white area
-        # with a thin grey border, and the automatic title.
-        data = parse_chart_xml(xml_text, worksheet_defaults=True)
+        # Word draws an embedded chart like a worksheet chart, with a thin grey border and
+        # the automatic title, but shows the page through an area without a fill (#868).
+        data = parse_chart_xml(xml_text, worksheet_defaults=True, implicit_fill=False)
     except Exception:
         return None
     # Office auto title: a title element without text on a one-series chart shows the

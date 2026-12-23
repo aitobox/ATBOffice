@@ -88,6 +88,44 @@ def get_series_color(series: SeriesData, index: int) -> QColor:
     return QColor(CH_PALETTE[index % len(CH_PALETTE)])
 
 
+def point_color(series: SeriesData, si: int, ci: int) -> QColor:
+    """Colour of one bar or column: the point's own fill, else the series colour."""
+    own = series.point_colors.get(ci)
+    return resolve_color(own) if own else get_series_color(series, si)
+
+
+def slice_color(chart: Any, ci: int) -> QColor:
+    """Colour of pie slice ``ci``, shared by the slice and its legend key (#868)."""
+    if ci < len(chart.pie_colors or []):
+        return resolve_color(chart.pie_colors[ci])
+    own = chart.series[0].point_colors.get(ci) if chart.series else None
+    return resolve_color(own) if own else QColor(CH_PALETTE[ci % len(CH_PALETTE)])
+
+
+def draw_label(
+    painter: QPainter,
+    fmt: dict[str, Any],
+    center: QPointF,
+    text: str,
+    default_color: str = "#333333",
+) -> None:
+    """Draw a data label around ``center`` in the font and colour its format asks for."""
+    painter.save()
+    if fmt.get("face") or fmt.get("sz") or "b" in fmt:
+        font = with_glyph_fallbacks(QFont(str(fmt["face"]))) if fmt.get("face") else chart_font()
+        size = float(fmt.get("sz") or painter.font().pointSizeF())
+        font.setPointSizeF(max(1.0, size))
+        font.setBold(bool(fmt.get("b", False)))
+        painter.setFont(font)
+    fm = QFontMetricsF(painter.font())
+    w, h = fm.horizontalAdvance(text) + 2.0, fm.height()
+    painter.setPen(QPen(resolve_color(fmt.get("color"), default_color)))
+    rect = QRectF(center.x() - w / 2.0, center.y() - h / 2.0, w, h)
+    flags = Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip
+    painter.drawText(rect, int(flags), text)
+    painter.restore()
+
+
 def draw_marker(
     painter: QPainter,
     sym: str,
@@ -302,9 +340,23 @@ def draw_legend(
     return rem_rect
 
 
-def label_text(chart: Any, series: Any, ci: int, value: float, pct: float | None = None) -> str:
-    """Data label for point ``ci`` as Chart Options > Data Labels asks for."""
-    kind = getattr(chart, "lbl_kind", "") or "value"
+def label_text(
+    chart: Any,
+    series: Any,
+    ci: int,
+    value: float,
+    pct: float | None = None,
+    kind: str | None = None,
+) -> str:
+    """Data label for point ``ci`` as Chart Options > Data Labels asks for.
+
+    ``kind`` overrides the chart's label content; parts joined by "+" are listed with
+    a comma, as Office does.
+    """
+    kind = kind or getattr(chart, "lbl_kind", "") or "value"
+    if "+" in kind:
+        parts = [label_text(chart, series, ci, value, pct, k) for k in kind.split("+")]
+        return ", ".join(p for p in parts if p)
     if kind == "series":
         return str(series.name or "")
     if kind == "category":
