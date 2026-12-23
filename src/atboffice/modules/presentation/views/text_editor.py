@@ -127,6 +127,9 @@ def _set_run_families(char_fmt: QTextCharFormat, family: str) -> None:
     """
     char_fmt.setFontFamilies(text_font_families(family))
     char_fmt.setFontStyleHint(font_style_hint(family))
+    # Hinted advances are whole pixels, so on Windows a line held more text than in
+    # PowerPoint and wrapped elsewhere. Lay slide text out with the font's own widths.
+    char_fmt.setFontHintingPreference(QFont.HintingPreference.PreferNoHinting)
 
 
 def _run_shadow_key(run: Any) -> Any:
@@ -475,9 +478,9 @@ def measure_text_body_height(
             and not isinstance(mar_l_raw, bool)
             and math.isfinite(mar_l_raw)
         ):
-            mar_l = float(mar_l_raw) * font_scale
+            mar_l = float(mar_l_raw)
         elif has_bullet:
-            mar_l = BODY_MARL[level] * font_scale
+            mar_l = BODY_MARL[level]
         else:
             mar_l = 0.0
 
@@ -487,9 +490,9 @@ def measure_text_body_height(
             and not isinstance(indent_raw, bool)
             and math.isfinite(indent_raw)
         ):
-            indent = float(indent_raw) * font_scale
+            indent = float(indent_raw)
         elif has_bullet:
-            indent = BODY_INDENT[level] * font_scale
+            indent = BODY_INDENT[level]
         else:
             indent = 0.0
         block_fmt.setLeftMargin(mar_l)
@@ -1065,7 +1068,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     and not isinstance(mar_l_raw, bool)
                     and math.isfinite(mar_l_raw)
                     else BODY_MARL[level]
-                ) * font_scale
+                )
                 indent_raw = para.props.get("indent")
                 indent = (
                     float(indent_raw)
@@ -1073,7 +1076,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     and not isinstance(indent_raw, bool)
                     and math.isfinite(indent_raw)
                     else BODY_INDENT[level]
-                ) * font_scale
+                )
                 block_fmt.setLeftMargin(mar_l)
                 block_fmt.setTextIndent(indent)
                 block_fmt.setTabPositions([QTextOption.Tab(mar_l, QTextOption.TabType.LeftTab)])
@@ -1086,7 +1089,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     and math.isfinite(mar_l_raw)
                     else 0.0
                 )
-                block_fmt.setLeftMargin(mar_l_val * font_scale)
+                block_fmt.setLeftMargin(mar_l_val)
                 block_fmt.setTextIndent(0.0)
 
             # Runs without an explicit size (including the empty run of an
@@ -1400,9 +1403,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 and not isinstance(mar_l_raw, bool)
                 and math.isfinite(mar_l_raw)
             ):
-                mar_l = float(mar_l_raw) * font_scale
+                mar_l = float(mar_l_raw)
             elif has_bullet:
-                mar_l = BODY_MARL[level] * font_scale
+                mar_l = BODY_MARL[level]
             else:
                 mar_l = 0.0
 
@@ -1412,9 +1415,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 and not isinstance(indent_raw, bool)
                 and math.isfinite(indent_raw)
             ):
-                indent = float(indent_raw) * font_scale
+                indent = float(indent_raw)
             elif has_bullet:
-                indent = BODY_INDENT[level] * font_scale
+                indent = BODY_INDENT[level]
             else:
                 indent = 0.0
             block_fmt.setLeftMargin(mar_l)
@@ -2131,8 +2134,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
             block_fmt = block.blockFormat()
             block_fmt.setProperty(PROP_OUTLINE_LEVEL, new_level)
-            block_fmt.setLeftMargin(BODY_MARL[new_level] * font_scale)
-            block_fmt.setTextIndent(BODY_INDENT[new_level] * font_scale)
+            block_fmt.setLeftMargin(BODY_MARL[new_level])
+            block_fmt.setTextIndent(BODY_INDENT[new_level])
 
             # Auto-update bullet character for the new level if char bullet is active
             bu_type = block_fmt.property(PROP_BULLET_TYPE) or "char"
@@ -2198,10 +2201,6 @@ class ShapeTextEditorItem(QGraphicsTextItem):
         doc = self.document()
         start_block = doc.findBlock(cursor.selectionStart())
         end_block = doc.findBlock(cursor.selectionEnd())
-        font_scale = (
-            self.model.text.font_scale if (self.model.text and self.model.text.font_scale) else 1.0
-        )
-
         cursor.beginEditBlock()
         block = start_block
         while block.isValid():
@@ -2211,15 +2210,15 @@ class ShapeTextEditorItem(QGraphicsTextItem):
             if bu_code == "char":
                 fmt.setProperty(PROP_BULLET_CHAR, char or BODY_BULLETS[level])
                 if block.blockFormat().leftMargin() <= 0.0:
-                    fmt.setLeftMargin(BODY_MARL[level] * font_scale)
-                    fmt.setTextIndent(BODY_INDENT[level] * font_scale)
+                    fmt.setLeftMargin(BODY_MARL[level])
+                    fmt.setTextIndent(BODY_INDENT[level])
             elif bu_code in ("num", "auto"):
                 fmt.setProperty(PROP_BULLET_CHAR, "1.")
                 if not block.blockFormat().hasProperty(PROP_BULLET_SCHEME):
                     fmt.setProperty(PROP_BULLET_SCHEME, "arabicPeriod")
                 if block.blockFormat().leftMargin() <= 0.0:
-                    fmt.setLeftMargin(BODY_MARL[level] * font_scale)
-                    fmt.setTextIndent(BODY_INDENT[level] * font_scale)
+                    fmt.setLeftMargin(BODY_MARL[level])
+                    fmt.setTextIndent(BODY_INDENT[level])
             else:
                 fmt.setLeftMargin(0.0)
                 fmt.setTextIndent(0.0)
@@ -2273,19 +2272,13 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 self.shape_item.update_from_model()
 
     def _rescale_document(self, ratio: float) -> None:
-        """Multiply all font sizes and margins in the document by ratio."""
+        """Multiply all font sizes in the document by ratio (AutoFit keeps the indents)."""
         doc = self.document()
         cursor = QTextCursor(doc)
         cursor.beginEditBlock()
 
         block = doc.begin()
         while block.isValid():
-            bf = block.blockFormat()
-            bf.setLeftMargin(bf.leftMargin() * ratio)
-            bf.setTextIndent(bf.textIndent() * ratio)
-            tc = QTextCursor(block)
-            tc.setBlockFormat(bf)
-
             it = block.begin()
             while not it.atEnd():
                 frag = it.fragment()

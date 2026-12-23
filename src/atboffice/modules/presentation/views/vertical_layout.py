@@ -102,6 +102,7 @@ def _run_cells(
     font = QFont(family)
     font.setFamilies(text_font_families(family))
     font.setStyleHint(font_style_hint(family))
+    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     font.setPixelSize(max(1, int(round(size))))
     font.setBold(bool(run.bold))
     font.setItalic(bool(run.italic))
@@ -183,10 +184,10 @@ def layout_columns(
         hang = _number(para.props.get("marL"))
         if hang is None:
             hang = BODY_MARL[level] if bullet else 0.0
-        start = hang = hang * scale
+        start = hang
         if bullet and cells:
             indent = _number(para.props.get("indent"))
-            start = max(0.0, hang + (BODY_INDENT[level] if indent is None else indent) * scale)
+            start = max(0.0, hang + (BODY_INDENT[level] if indent is None else indent))
             lead = _run_cells(
                 replace(para.runs[0], link=None), bullet, first_size, scale, resolve, 0
             )
