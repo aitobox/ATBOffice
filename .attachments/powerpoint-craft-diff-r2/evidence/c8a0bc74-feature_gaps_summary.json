@@ -1,0 +1,301 @@
+{
+  "app": "powerpoint",
+  "total_ooxml_scanned": 830,
+  "ui_gap_counts": {
+    "MISSING": 28
+  },
+  "top_ui_gaps": [
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "插入",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "设计",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "切换",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "切换",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "动画",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "动画",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "幻灯片放映",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "幻灯片放映",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "审阅",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "审阅",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "表格工具 / 布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "表格工具 / 布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "表格工具 / 布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "表格工具 / 布局",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "绘图工具 / 格式",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "功能区选项卡 / 幻灯片母版",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "功能区选项卡 / 幻灯片母版",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "功能区选项卡 / 幻灯片母版",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "功能区选项卡 / 幻灯片母版",
+      "label": "",
+      "status": "MISSING",
+      "priority": "should"
+    },
+    {
+      "tab": "File",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    },
+    {
+      "tab": "File",
+      "label": "",
+      "status": "MISSING",
+      "priority": "could"
+    }
+  ],
+  "ranked_corpus_features": [
+    {
+      "id": "ea_vert_text",
+      "label": "East-Asian Vertical Text (eaVert)",
+      "priority": "P0",
+      "impact_score": 728.3,
+      "corpus_files": 563,
+      "corpus_pct": 67.83,
+      "sample_files": [
+        "libreoffice__013f5b55cf5b__tdf106867.pptx",
+        "libreoffice__01866b1bc9f4__tdf143126.pptx",
+        "libreoffice__02f3c6dfea04__master-and-eleven-layouts.pptx"
+      ],
+      "recommended_action": "Add focus:ea_vert_text paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "animations_transitions",
+      "label": "Animations & Transitions",
+      "priority": "P0",
+      "impact_score": 366.9,
+      "corpus_files": 263,
+      "corpus_pct": 31.69,
+      "sample_files": [
+        "libreoffice__013f5b55cf5b__tdf106867.pptx",
+        "libreoffice__06c8ac85b26d__bnc904423.pptx",
+        "libreoffice__07914be9519f__group.pptx"
+      ],
+      "recommended_action": "Add focus:animations_transitions paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "smartart",
+      "label": "SmartArt Diagrams",
+      "priority": "P1",
+      "impact_score": 177.7,
+      "corpus_files": 106,
+      "corpus_pct": 12.77,
+      "sample_files": [
+        "libreoffice__0e6cee3bb02d__tdf148921.pptx",
+        "libreoffice__12c1c1d6e7c5__smartart-linear-rule-vert.pptx",
+        "libreoffice__133aad9921d3__smartart-multidirectional.pptx"
+      ],
+      "recommended_action": "Add focus:smartart paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "scene3d",
+      "label": "3D Scene & Extrusion (a:scene3d)",
+      "priority": "P1",
+      "impact_score": 144.0,
+      "corpus_files": 78,
+      "corpus_pct": 9.4,
+      "sample_files": [
+        "libreoffice__021487ac4b55__Scene3d_legacyPerspectiveTopRight.pptx",
+        "libreoffice__103dfabbf5b7__Scene3d_material_wireframe.pptx",
+        "libreoffice__111f4b4b18eb__Scene3d_pureImage.pptx"
+      ],
+      "recommended_action": "Add focus:scene3d paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "wordart_warp",
+      "label": "WordArt Text Warp (prstTxWarp)",
+      "priority": "P1",
+      "impact_score": 133.1,
+      "corpus_files": 69,
+      "corpus_pct": 8.31,
+      "sample_files": [
+        "libreoffice__06c8ac85b26d__bnc904423.pptx",
+        "libreoffice__12838e132187__ShapeTextInflateTop.pptx",
+        "libreoffice__12b912cd294b__tdf149588_transparentSolidFill.pptx"
+      ],
+      "recommended_action": "Add focus:wordart_warp paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "text_gradfill",
+      "label": "Text/Shape Gradient Fill (gradFill)",
+      "priority": "P1",
+      "impact_score": 117.5,
+      "corpus_files": 56,
+      "corpus_pct": 6.75,
+      "sample_files": [
+        "libreoffice__0972e8e49ba6__tdf125554.pptx",
+        "libreoffice__111f4b4b18eb__Scene3d_pureImage.pptx",
+        "libreoffice__12b912cd294b__tdf149588_transparentSolidFill.pptx"
+      ],
+      "recommended_action": "Add focus:text_gradfill paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "charts",
+      "label": "Embedded Charts",
+      "priority": "P1",
+      "impact_score": 103.6,
+      "corpus_files": 47,
+      "corpus_pct": 5.66,
+      "sample_files": [
+        "libreoffice__46fc8495fece__chart-theme-override.pptx",
+        "libreoffice__53314b302dc8__forum-mso-de-138303.pptx",
+        "libreoffice__57a3105a4e8a__tdf112089.pptx"
+      ],
+      "recommended_action": "Add focus:charts paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "activex",
+      "label": "ActiveX Controls",
+      "priority": "P1",
+      "impact_score": 30.9,
+      "corpus_files": 14,
+      "corpus_pct": 1.69,
+      "sample_files": [
+        "libreoffice__07062e87a4e5__activex_listbox.pptx",
+        "libreoffice__1a2a5dea3f34__activex_textbox.pptx",
+        "libreoffice__25ebbdaea528__control_background_color.pptx"
+      ],
+      "recommended_action": "Add focus:activex paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "macros_vba",
+      "label": "VBA Macros",
+      "priority": "P1",
+      "impact_score": 15.4,
+      "corpus_files": 7,
+      "corpus_pct": 0.84,
+      "sample_files": [
+        "libreoffice__8312b8523db8__macro.pptm",
+        "openxml-sdk__505b62aef6e2__macro enabled.ppsm",
+        "openxml-sdk__6767bae025ca__macro enabled.potm"
+      ],
+      "recommended_action": "Add focus:macros_vba paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    },
+    {
+      "id": "comments",
+      "label": "Slide Comments",
+      "priority": "P1",
+      "impact_score": 13.2,
+      "corpus_files": 6,
+      "corpus_pct": 0.72,
+      "sample_files": [
+        "libreoffice__17573e271950__pres-with-notes.pptx",
+        "libreoffice__6bba59daf868__tdf173266.pptx",
+        "libreoffice__7f764eac523f__tdf91060.pptx"
+      ],
+      "recommended_action": "Add focus:comments paired scenario to scripts/office_diff/scenarios/powerpoint.json"
+    }
+  ]
+}
