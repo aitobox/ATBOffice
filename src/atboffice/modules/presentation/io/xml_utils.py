@@ -49,6 +49,8 @@ REL_HANDOUT_MASTER = (
 )
 REL_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
 REL_VIDEO = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/video"
+REL_OLE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject"
+REL_PACKAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package"
 REL_AUDIO = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/audio"
 REL_MEDIA = "http://schemas.microsoft.com/office/2007/relationships/media"
 REL_HYPERLINK = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"

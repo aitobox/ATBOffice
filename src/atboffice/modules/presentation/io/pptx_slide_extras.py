@@ -25,6 +25,7 @@ from atboffice.modules.presentation.io.pptx_common import (
     safe_float,
     safe_int,
 )
+from atboffice.modules.presentation.models.animation_directions import direction_of
 from atboffice.modules.presentation.models.comment import (
     Comment,
     CommentAuthor,
@@ -184,16 +185,6 @@ class PptxSlideExtrasMixin:
             32: "teeter",
             35: "blink",
         }
-        DIR_MAP = {
-            1: "b",
-            2: "l",
-            4: "r",
-            8: "t",
-            5: "rb",
-            9: "rt",
-            6: "lb",
-            10: "lt",
-        }
 
         animations: list[Animation] = []
 
@@ -278,6 +269,7 @@ class PptxSlideExtrasMixin:
             sub = safe_int(sub_str, 0) if sub_str else 0
 
             direction = None
+            amount: float | None = None
             if cls in ("entr", "exit"):
                 eff = ENTR_MAP.get(pid)
                 if not eff:
@@ -289,7 +281,7 @@ class PptxSlideExtrasMixin:
                 if cls == "exit":
                     eff = EXIT_MAP.get(eff, eff)
 
-                direction = DIR_MAP.get(sub)
+                direction = direction_of(eff, sub)
                 if not direction and eff in ("flyIn", "flyOut"):
                     direction = "b"
 
@@ -298,6 +290,7 @@ class PptxSlideExtrasMixin:
 
             elif cls == "emph":
                 eff = EMPH_MAP.get(pid, "growShrink")
+                amount = _emphasis_amount(ctn, eff)
             elif cls == "path":
                 eff = "custom"
                 motion = next((c for c in ctn.iter() if _local_tag(c.tag) == "animMotion"), None)
@@ -321,6 +314,7 @@ class PptxSlideExtrasMixin:
                 by=by,
                 para=para_idx,
                 pts=path_pts,
+                amount=amount,
                 trigger_sid=id_map.get(trigger, trigger) if trigger else None,
             )
             animations.append(anim)
@@ -674,6 +668,19 @@ class PptxSlideExtrasMixin:
                     LoadWarning(scope="comments", location=part_path, message=str(exc))
                 )
                 continue
+
+
+def _emphasis_amount(effect: ET.Element, eff: str) -> float | None:
+    """How far a Spin turns (degrees) or a Grow/Shrink scales (percent), when the file says."""
+    if eff == "spin":
+        rot = next((el for el in effect.iter() if _local_tag(el.tag) == "animRot"), None)
+        by = safe_int(_get_attr(rot, "by"), 0)
+        return by / 60000.0 if by else None
+    if eff == "growShrink":
+        scale = next((el for el in effect.iter() if _local_tag(el.tag) == "animScale"), None)
+        by = safe_int(_get_attr(_get_child(scale, "by"), "x"), 0)
+        return by / 1000.0 if by else None
+    return None
 
 
 def _behaviour_length(effect: ET.Element) -> int:

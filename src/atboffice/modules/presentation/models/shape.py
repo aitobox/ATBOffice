@@ -305,6 +305,8 @@ class Shape:
     color_mode: str = "auto"
     # WordArt inserted as a rendered picture: text/style/warp so it can be re-rendered
     wordart: dict[str, Any] | None = None
+    # Embedded or linked file (OLE object) this picture stands for; see tools.embedded_objects.
+    ole: dict[str, Any] | None = None
     # Lock aspect ratio when resizing from a corner; None means the default for the type
     # (on for pictures, off for everything else).
     lock_aspect: bool | None = None
@@ -452,6 +454,8 @@ class Shape:
             d["color_mode"] = self.color_mode
         if self.wordart:
             d["wordart"] = copy.deepcopy(self.wordart)
+        if self.ole:
+            d["ole"] = dict(self.ole)
         if self.lock_aspect is not None:
             d["lock_aspect"] = self.lock_aspect
         return d
@@ -497,6 +501,7 @@ class Shape:
             contrast=float(data.get("contrast", 0.0) or 0.0),
             color_mode=str(data.get("color_mode", "auto") or "auto"),
             wordart=copy.deepcopy(data.get("wordart")),
+            ole=dict(data["ole"]) if data.get("ole") else None,
             lock_aspect=(
                 bool(data["lock_aspect"]) if data.get("lock_aspect") is not None else None
             ),

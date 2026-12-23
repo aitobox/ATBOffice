@@ -26,6 +26,7 @@ from atboffice.modules.presentation.io.writer_patch import (
     patch_pres_props_xml,
     patch_theme_xml,
 )
+from atboffice.modules.presentation.io.writer_shapes import OLE_KEY
 from atboffice.modules.presentation.io.writer_slide import notes_slide_to_xml, slide_to_xml
 from atboffice.modules.presentation.io.writer_templates import (
     build_app_properties_xml,
@@ -84,6 +85,8 @@ from atboffice.modules.presentation.io.xml_utils import (
     REL_NOTES_MASTER,
     REL_NOTES_SLIDE,
     REL_OFFICE_DOCUMENT,
+    REL_OLE,
+    REL_PACKAGE,
     REL_PRES_PROPS,
     REL_SLIDE,
     REL_SLIDE_LAYOUT,
@@ -102,6 +105,7 @@ from atboffice.modules.presentation.models.presentation import (
     NotesMasterSettings,
     Presentation,
 )
+from atboffice.modules.presentation.models.shape import iter_shapes
 from atboffice.modules.presentation.models.slide import Slide, Transition
 from atboffice.modules.presentation.smartart.io import (
     colors_xml,
@@ -109,6 +113,7 @@ from atboffice.modules.presentation.smartart.io import (
     layout_xml,
     style_xml,
 )
+from atboffice.modules.presentation.tools.embedded_objects import OBJECT_TYPES, PACKAGE_TYPES
 from atboffice.modules.presentation.tools.transition_sounds import builtin_sound
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, SourcePackage
@@ -147,6 +152,7 @@ class PptxWriter:
         )
         self._media_counter = 1
         self._sound_files: dict[str, str] = {}
+        self._object_counter = 0
         self._chart_counter = 1
         self._diagram_counter = 0
         self._created_notes_master = False
@@ -698,6 +704,13 @@ class PptxWriter:
                     f"../charts/chart{c_idx}.xml",
                 )
 
+            if media_key.startswith(OLE_KEY):
+                shape = next(
+                    (s for s in iter_shapes(slide.shapes) if s.id == media_key[len(OLE_KEY) :]),
+                    None,
+                )
+                return self._object_rel(shape.ole or {}, slide_rels) if shape else ""
+
             if media_key == SOUND_KEY:
                 return self._transition_sound_rel(slide.transition, slide_rels)
 
@@ -738,6 +751,32 @@ class PptxWriter:
             return slide_rels.add(REL_IMAGE, f"../media/{m_filename}")
 
         return media_resolver
+
+    def _object_rel(self, ole: dict[str, Any], slide_rels: RelationshipBuilder) -> str:
+        """Relationship to an object's file: linked, already in the deck, or added now."""
+        if ole.get("link"):
+            return slide_rels.add(REL_OLE, str(ole["link"]), target_mode="External")
+        key = str(ole.get("key") or "")
+        if self.source_pkg is not None and self.source_pkg.has_part(key):
+            target = posixpath.relpath(key, "ppt/slides")
+            return slide_rels.add(str(ole.get("rel") or REL_OLE), target)
+        data = self.pres.props.get("_media_map", {}).get(key)
+        if data is None:
+            logger.warning("Object %s has no file; its picture is saved alone", ole.get("name"))
+            return ""
+        ext = posixpath.splitext(key)[1].lstrip(".").lower() or "bin"
+        self._object_counter += 1
+        while self.source_pkg is not None and self.source_pkg.has_part(
+            f"ppt/embeddings/oleObject{self._object_counter}.{ext}"
+        ):
+            self._object_counter += 1
+        part = f"ppt/embeddings/oleObject{self._object_counter}.{ext}"
+        _prog_id, content_type = OBJECT_TYPES.get(
+            ext, ("", "application/vnd.openxmlformats-officedocument.oleObject")
+        )
+        self.pkg_writer.replace_part(part, data, content_type=content_type)
+        rel = ole.get("rel") or (REL_PACKAGE if ext in PACKAGE_TYPES else REL_OLE)
+        return slide_rels.add(str(rel), posixpath.relpath(part, "ppt/slides"))
 
     def _transition_sound_rel(
         self, trans: Transition | None, slide_rels: RelationshipBuilder

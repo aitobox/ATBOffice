@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable
 from xml.sax.saxutils import quoteattr
 
-from atboffice.modules.presentation.io.xml_utils import NS_R
+from atboffice.modules.presentation.io.xml_utils import NS_P, NS_R
 from atboffice.modules.presentation.models.slide import (
     TRANSITION_SPEEDS,
     Transition,
@@ -24,6 +24,8 @@ NS_P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
 
 #: What the media resolver is asked for to embed the transition's sound.
 SOUND_KEY = "transition_sound:"
+
+_EFFECT_FIELDS = ("type", "dir", "thruBlk", "spokes", "orient")
 
 
 def _effect_xml(trans: Transition) -> str:
@@ -61,20 +63,61 @@ def _effect_xml(trans: Transition) -> str:
     return child
 
 
-def _unchanged_xml(trans: Transition, resolver: Callable[[str], str] | None) -> str | None:
-    """The markup the transition was loaded from, or None when it no longer applies."""
-    if trans.source is None or trans.source.values != trans.values():
+def _local(el: ET.ElementType) -> str:
+    return ET.QName(el).localname
+
+
+def _loaded_xml(trans: Transition, resolver: Callable[[str], str] | None) -> str | None:
+    """The markup the transition was loaded from, with the settings changed since then.
+
+    None when there is none, or when another effect was chosen.
+    """
+    if trans.source is None:
+        return None
+    old, new = trans.source.values, trans.values()
+    if any(old[key] != new[key] for key in _EFFECT_FIELDS):
         return None
     root = ET.fromstring(trans.source.xml)
-    embeds = [el for el in root.iter() if el.get(f"{{{NS_R}}}embed")]
-    if not embeds:
-        return trans.source.xml
-    rid = resolver(SOUND_KEY) if resolver else ""
-    if not rid:
-        return None
-    for el in embeds:
-        el.set(f"{{{NS_R}}}embed", rid)
+    elements = [el for el in root.iter(f"{{{NS_P}}}transition")]
+    timing = ("speed", "dur", "click", "after")
+    if any(old[key] != new[key] for key in timing):
+        if trans.dur is not None and root.tag == f"{{{NS_P}}}transition":
+            return None  # an exact duration needs the mc:AlternateContent block
+        for el in elements:
+            _set_timing(el, trans)
+    if any(old[key] != new[key] for key in ("sound", "sound_key")):
+        for el in elements:
+            for action in [child for child in el if _local(child) == "sndAc"]:
+                el.remove(action)
+            sound = _sound_xml(trans, resolver)
+            if sound:
+                wrapper = f'<x xmlns:p="{NS_P}" xmlns:r="{NS_R}">{sound}</x>'
+                el.insert(1, ET.fromstring(wrapper)[0])
+    else:
+        embeds = [el for el in root.iter() if el.get(f"{{{NS_R}}}embed")]
+        rid = resolver(SOUND_KEY) if embeds and resolver else ""
+        if embeds and not rid:
+            return None
+        for el in embeds:
+            el.set(f"{{{NS_R}}}embed", rid)
     return ET.tostring(root, encoding="unicode")
+
+
+def _set_timing(el: ET.ElementType, trans: Transition) -> None:
+    el.set("spd", trans.speed if trans.dur is None else speed_for(trans.dur))
+    dur = f"{{{NS_P14}}}dur"
+    parent = el.getparent()
+    in_choice = parent is not None and _local(parent) == "Choice"
+    if el.get(dur) is not None or (in_choice and trans.dur is not None):
+        el.set(dur, str(max(1, trans.length_ms)))
+    for name, value in (
+        ("advClick", None if trans.click else "0"),
+        ("advTm", None if trans.after is None else str(int(round(trans.after * 1000)))),
+    ):
+        if value is None:
+            el.attrib.pop(name, None)
+        else:
+            el.set(name, value)
 
 
 def _sound_xml(trans: Transition, resolver: Callable[[str], str] | None) -> str:
@@ -101,7 +144,7 @@ def transition_to_xml(
     """
     if not trans:
         return ""
-    kept = _unchanged_xml(trans, media_resolver)
+    kept = _loaded_xml(trans, media_resolver)
     if kept is not None:
         return kept
     if trans.type == "none" and trans.click and trans.after is None and not trans.sound:

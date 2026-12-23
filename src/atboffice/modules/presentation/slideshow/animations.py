@@ -17,6 +17,16 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QRectF, QTimer, Signal
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.models.animation_directions import (
+    ACROSS,
+    DIAG,
+    DIR4,
+    DIR8,
+    HV,
+    INOUT,
+    SPLIT,
+    SPOKES,
+)
 from atboffice.modules.presentation.models.slide import Animation, Slide
 
 if TYPE_CHECKING:
@@ -26,48 +36,6 @@ if TYPE_CHECKING:
 # ==============================================================================
 # Directions Catalogue
 # ==============================================================================
-
-DIR8 = [
-    ("b", "From Bottom", 4),
-    ("l", "From Left", 8),
-    ("r", "From Right", 2),
-    ("t", "From Top", 1),
-    ("bl", "From Bottom-Left", 12),
-    ("br", "From Bottom-Right", 6),
-    ("tl", "From Top-Left", 9),
-    ("tr", "From Top-Right", 3),
-]
-
-DIR4 = [
-    ("b", "From Bottom", 4),
-    ("l", "From Left", 8),
-    ("r", "From Right", 2),
-    ("t", "From Top", 1),
-]
-
-HV = [("horz", "Horizontal", 10), ("vert", "Vertical", 5)]
-INOUT = [("in", "In", 16), ("out", "Out", 32)]
-ACROSS = [("across", "Across", 10), ("down", "Down", 5)]
-SPLIT = [
-    ("horzIn", "Horizontal In", 26),
-    ("horzOut", "Horizontal Out", 42),
-    ("vertIn", "Vertical In", 21),
-    ("vertOut", "Vertical Out", 37),
-]
-DIAG = [
-    ("dl", "Left Down", 12),
-    ("ul", "Left Up", 9),
-    ("dr", "Right Down", 6),
-    ("ur", "Right Up", 3),
-]
-SPOKES = [
-    ("1", "1 Spoke", 1),
-    ("2", "2 Spokes", 2),
-    ("3", "3 Spokes", 3),
-    ("4", "4 Spokes", 4),
-    ("8", "8 Spokes", 8),
-]
-
 
 # ==============================================================================
 # 50+ Effects Catalogue (Entrance, Emphasis, Exit, Motion Paths)

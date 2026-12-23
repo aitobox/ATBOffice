@@ -7,9 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QWidget
+from PySide6.QtWidgets import QWidget
 
-from atboffice.core.i18n import safe_tr
 from atboffice.ui.components.ribbon_bar import (
     RibbonContextSetSpec,
     RibbonGroupSpec,
@@ -58,7 +57,14 @@ from atboffice.ui.shell.lectern_ribbon_actions import (
     build_shape_effects_menu,
     build_switch_windows_menu,
 )
-from atboffice.ui.styles.luna_2003 import ui_font_style
+from atboffice.ui.shell.lectern_timing_tools import (
+    advance_after_box,
+    animation_delay_box,
+    animation_duration_box,
+    animation_start_combo,
+    transition_duration_box,
+    transition_sound_combo,
+)
 
 
 def _lectern_selected_kind(window: Any) -> str | None:
@@ -142,6 +148,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "transitionOnClick": "time",
         "transitionAutoAfter": "time",
         "animEffectOptions": "animation",
+        "animMoreOptions": "animation",
+        "insertObject": "object",
+        "insertEquation": "fx",
         "slideOrientation": "orientation",
         "slideshow_setup": "setupShow",
         "slideshow_rehearse": "rehearse",
@@ -303,76 +312,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         return make_ribbon_color_button(
             "line", "#1D4F9E", "形状轮廓", window._on_shape_line_color_selected, parent
         )
-
-    def _transition_dur_spin(parent: QWidget) -> QWidget:
-        spin = QDoubleSpinBox(parent)
-        spin.setObjectName("Lectern_TransitionDurSpin")
-        spin.setRange(0.0, 60.0)
-        spin.setSingleStep(0.25)
-        spin.setDecimals(2)
-        spin.setSuffix(" s")
-        spin.setFont(ui_font_style("subheadline"))
-        spin.setFixedHeight(26)
-        spin.setToolTip(safe_tr("持续时间"))
-        tr = window._active_transition()
-        if tr is not None and tr.dur is not None:
-            spin.setValue(float(tr.dur))
-        spin.valueChanged.connect(window.set_transition_duration)
-        return spin
-
-    def _anim_start_combo(parent: QWidget) -> QWidget:
-        combo = QComboBox(parent)
-        combo.setObjectName("Lectern_AnimStartCombo")
-        combo.setFont(ui_font_style("subheadline"))
-        combo.setFixedHeight(26)
-        combo.setToolTip(safe_tr("开始"))
-        for label, code in (
-            ("单击时", "onClick"),
-            ("与上一动画同时", "withPrev"),
-            ("上一动画之后", "afterPrev"),
-        ):
-            combo.addItem(safe_tr(label), code)
-        anim = window._active_animation()
-        if anim is not None:
-            idx = combo.findData(getattr(anim, "start", "onClick"))
-            if idx >= 0:
-                combo.setCurrentIndex(idx)
-        combo.currentIndexChanged.connect(
-            lambda idx: window.set_animation_start(str(combo.itemData(idx) or "onClick"))
-        )
-        return combo
-
-    def _anim_dur_spin(parent: QWidget) -> QWidget:
-        spin = QDoubleSpinBox(parent)
-        spin.setObjectName("Lectern_AnimDurSpin")
-        spin.setRange(0.0, 60.0)
-        spin.setSingleStep(0.25)
-        spin.setDecimals(2)
-        spin.setSuffix(" s")
-        spin.setFont(ui_font_style("subheadline"))
-        spin.setFixedHeight(26)
-        spin.setToolTip(safe_tr("动画持续时间"))
-        anim = window._active_animation()
-        if anim is not None and anim.dur is not None:
-            spin.setValue(float(anim.dur))
-        spin.valueChanged.connect(window.set_animation_duration)
-        return spin
-
-    def _anim_delay_spin(parent: QWidget) -> QWidget:
-        spin = QDoubleSpinBox(parent)
-        spin.setObjectName("Lectern_AnimDelaySpin")
-        spin.setRange(0.0, 60.0)
-        spin.setSingleStep(0.25)
-        spin.setDecimals(2)
-        spin.setSuffix(" s")
-        spin.setFont(ui_font_style("subheadline"))
-        spin.setFixedHeight(26)
-        spin.setToolTip(safe_tr("延迟"))
-        anim = window._active_animation()
-        if anim is not None and anim.delay is not None:
-            spin.setValue(float(anim.delay))
-        spin.valueChanged.connect(window.set_animation_delay)
-        return spin
 
     def _size_group(*first: RibbonItemSpec) -> RibbonGroupSpec:
         return RibbonGroupSpec(
@@ -605,11 +544,15 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="draw_insertWordArt", size="large", label="艺术字"),
                         "insert_date_time",
                         "insert_page_number",
+                        "insertObject",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="符号",
-                    items=(RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),),
+                    items=(
+                        RibbonItemSpec(cmd="insertEquation", size="large", label="公式(&Q)..."),
+                        RibbonItemSpec(cmd="insert_symbol", size="large", label="符号"),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="媒体",
@@ -659,9 +602,11 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     label="计时",
                     items=(
                         RibbonItemSpec(cmd="transitionApplyAll", size="large", label="全部应用"),
-                        RibbonItemSpec(widget_factory=_transition_dur_spin),
+                        RibbonItemSpec(widget_factory=transition_sound_combo(window)),
+                        RibbonItemSpec(widget_factory=transition_duration_box(window)),
                         "transitionOnClick",
                         "transitionAutoAfter",
+                        RibbonItemSpec(widget_factory=advance_after_box(window)),
                         "rehearse",
                     ),
                 ),
@@ -680,6 +625,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="slideAnimationSchemes", size="large", label="动画方案"),
                         "animEffectOptions",
+                        "animMoreOptions",
                         RibbonItemSpec(cmd="customAnimation", size="large", label="自定义动画"),
                     ),
                 ),
@@ -694,9 +640,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="计时",
                     items=(
-                        RibbonItemSpec(widget_factory=_anim_start_combo),
-                        RibbonItemSpec(widget_factory=_anim_dur_spin),
-                        RibbonItemSpec(widget_factory=_anim_delay_spin),
+                        RibbonItemSpec(widget_factory=animation_start_combo(window)),
+                        RibbonItemSpec(widget_factory=animation_duration_box(window)),
+                        RibbonItemSpec(widget_factory=animation_delay_box(window)),
                         "animMoveEarlier",
                         "animMoveLater",
                     ),

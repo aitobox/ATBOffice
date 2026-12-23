@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from itertools import count
 
+from atboffice.modules.presentation.models.animation_directions import subtype_of
 from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.slide import Animation, Slide
 from atboffice.vfs import etree as ET
@@ -60,17 +61,6 @@ EMPH_TO_PID = {
     "blink": 35,
 }
 
-DIR_TO_SUB = {
-    "b": 1,
-    "l": 2,
-    "r": 4,
-    "t": 8,
-    "rb": 5,
-    "rt": 9,
-    "lb": 6,
-    "lt": 10,
-}
-
 
 def _motion_path(pts: list[list[float]]) -> str:
     """DrawingML motion path (``M x y L x y ... E``) relative to the shape position."""
@@ -113,7 +103,8 @@ def _animation_behaviors(a: Animation, tgt: str, dur: int, ids: count) -> str:
         by = int(round(float(a.amount or 360) * 60000))
         xml = f'<p:animRot by="{by}">{bhvr("r", dur)}</p:animRot>'
     else:
-        xml = f'<p:animScale>{bhvr(None, dur)}<p:by x="150000" y="150000"/></p:animScale>'
+        by = int(round(float(a.amount or 150) * 1000)) if a.eff == "growShrink" else 150000
+        xml = f'<p:animScale>{bhvr(None, dur)}<p:by x="{by}" y="{by}"/></p:animScale>'
     return xml
 
 
@@ -205,7 +196,7 @@ def _effect(a: Animation, sh_id: str, group: int | None, ids: count) -> str:
     grp_attr = f' grpId="{group}"' if group is not None else ""
     return (
         f'<p:par><p:cTn id="{next(ids)}" presetID="{_preset_id(a)}" presetClass="{a.cls}" '
-        f'presetSubtype="{DIR_TO_SUB.get(a.dir, 0)}" fill="hold"{grp_attr} '
+        f'presetSubtype="{subtype_of(a.dir)}" fill="hold"{grp_attr} '
         f'nodeType="{node_type}">'
         f'<p:stCondLst><p:cond delay="{int(a.delay or 0)}"/></p:stCondLst>'
         f"<p:childTnLst>{_animation_behaviors(a, tgt, _duration(a), ids)}</p:childTnLst>"

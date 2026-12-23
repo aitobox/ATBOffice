@@ -55,6 +55,7 @@ from atboffice.modules.presentation.models.text import (
     grad_mid_color,
     outline_from_dict,
 )
+from atboffice.modules.presentation.views.equation_paint import paint_equations
 from atboffice.modules.presentation.views.text_spacing import (
     apply_letter_spacing,
     distribute_lines,
@@ -937,6 +938,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
 
         vert = getattr(text_body, "vert", None)
         if paint_warped_text(painter, text_body, text_rect, color_resolver):
+            return
+        if not vert and paint_equations(painter, text_body, text_rect, color_resolver):
             return
         if vert in COLUMN_MODES:
             render_vertical_text(

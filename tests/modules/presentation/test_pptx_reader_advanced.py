@@ -462,7 +462,7 @@ def test_animation_timing_tree_parsing():
     assert a2.eff == "flyIn"
     assert a2.start == "after"
     assert a2.dur == 600
-    assert a2.dir == "t"
+    assert a2.dir == "l"  # presetSubtype 8 is From Left
 
 
 def test_custom_geometry_arc_and_quad_bezier():

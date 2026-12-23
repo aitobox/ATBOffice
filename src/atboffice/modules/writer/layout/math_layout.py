@@ -794,10 +794,12 @@ def paint_math(
     baseline_y: float,
     zoom: float = 1.0,
     font_dpi_scale: float = 1.0,
+    color: QColor | None = None,
 ) -> None:
     """Render the mathematical formula onto a PySide6 QPainter at origin_x, baseline_y.
 
     ``font_dpi_scale`` normalizes font points for screens whose logical DPI is not 96.
+    ``color`` replaces the formula's black.
     """
     box = getattr(item, "layout_box", None)
     if box is None:
@@ -822,13 +824,13 @@ def paint_math(
                 if op.italic:
                     font.setItalic(True)
                 painter.setFont(font)
-                painter.setPen(QPen(QColor(0, 0, 0)))
+                painter.setPen(QPen(color or QColor(0, 0, 0)))
 
                 pt = QPointF(left_x + op.x * zoom, top_y + op.y * zoom)
                 painter.drawText(pt, op.text)
 
             elif isinstance(op, RenderLine):
-                pen = QPen(QColor(op.color), max(1.0, op.width * zoom))
+                pen = QPen(color or QColor(op.color), max(1.0, op.width * zoom))
                 painter.setPen(pen)
                 p1 = QPointF(left_x + op.x1 * zoom, top_y + op.y1 * zoom)
                 p2 = QPointF(left_x + op.x2 * zoom, top_y + op.y2 * zoom)
@@ -836,6 +838,8 @@ def paint_math(
 
             elif isinstance(op, RenderPath):
                 scaled_pen = QPen(op.pen)
+                if color is not None:
+                    scaled_pen.setColor(color)
                 scaled_pen.setWidthF(max(1.0, op.pen.widthF() * zoom))
                 painter.setPen(scaled_pen)
                 if op.brush:

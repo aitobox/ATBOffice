@@ -150,16 +150,20 @@ class LecternWindow(BaseOfficeWindow):
         from atboffice.ui.shell.lectern_deck_tools import install_deck_tools
         from atboffice.ui.shell.lectern_format_tools import install_format_tools
         from atboffice.ui.shell.lectern_layout_tools import install_layout_tools
+        from atboffice.ui.shell.lectern_object_tools import install_object_tools
         from atboffice.ui.shell.lectern_review_tools import install_review_tools
         from atboffice.ui.shell.lectern_ribbon_actions import (
             register_lectern_ribbon_actions,
             sync_show_option_checks,
         )
+        from atboffice.ui.shell.lectern_timing_tools import install_timing_tools
 
         register_lectern_ribbon_actions(self)
         install_deck_tools(self)
         install_format_tools(self)
         install_layout_tools(self)
+        install_object_tools(self)
+        install_timing_tools(self)
         install_review_tools(self)
         self.presentation_view.presentation_loaded.connect(lambda _p: sync_show_option_checks(self))
 
@@ -2796,71 +2800,11 @@ class LecternWindow(BaseOfficeWindow):
             ws.content_edited.emit("transition")
         self.set_modified(True)
 
-    def set_transition_duration(self, seconds: float) -> None:
-        """Update transition duration in seconds on the current slide."""
-        tr = self._active_transition()
-        if tr is None:
-            return
-        tr.dur = max(0.0, float(seconds))
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws.content_edited.emit("transition")
-        self.set_modified(True)
-
-    def _active_animation(self) -> Any:
-        ws = getattr(self.presentation_view, "workspace", None)
-        slide = getattr(ws, "current_slide", None) if ws is not None else None
-        anims = getattr(slide, "animations", None) if slide is not None else None
-        return anims[0] if anims else None
-
     def cycle_animation_effect_option(self) -> None:
-        """Cycle animation direction option on the active slide's animation."""
-        anim = self._active_animation()
-        if anim is None:
-            return
-        dirs = ("fromBottom", "fromLeft", "fromRight", "fromTop")
-        cur = getattr(anim, "dir", None)
-        nxt = dirs[(dirs.index(cur) + 1) % len(dirs)] if cur in dirs else dirs[0]
-        anim.dir = nxt
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            if hasattr(ws, "animation_pane"):
-                ws.animation_pane.set_slide(ws.current_slide)
-            ws.content_edited.emit("animation")
-        self.set_modified(True)
+        """Effect Options: the next direction of the selected object's effect."""
+        from atboffice.ui.shell.lectern_timing_tools import cycle_direction
 
-    def set_animation_start(self, start_mode: str) -> None:
-        """Update start trigger ('onClick', 'withPrev', 'afterPrev') on active animation."""
-        anim = self._active_animation()
-        if anim is None:
-            return
-        anim.start = start_mode
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws.content_edited.emit("animation")
-        self.set_modified(True)
-
-    def set_animation_duration(self, seconds: float) -> None:
-        """Update duration in seconds on the active animation."""
-        anim = self._active_animation()
-        if anim is None:
-            return
-        anim.dur = max(0.0, float(seconds))
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws.content_edited.emit("animation")
-        self.set_modified(True)
-
-    def set_animation_delay(self, seconds: float) -> None:
-        """Update start delay in seconds on the active animation."""
-        anim = self._active_animation()
-        if anim is None:
-            return
-        anim.delay = max(0.0, float(seconds))
-        ws = getattr(self.presentation_view, "workspace", None)
-        if ws is not None:
-            ws.content_edited.emit("animation")
-        self.set_modified(True)
+        cycle_direction(self)
 
     def toggle_slide_orientation(self) -> None:
         """Swap slide width and height between Landscape and Portrait."""
@@ -4500,6 +4444,8 @@ class LecternWindow(BaseOfficeWindow):
         "draw_insertDiagram",
         "insert_shape",
         "insert_symbol",
+        "insertObject",
+        "insertEquation",
         "insertComment",
         "textBox",
     )

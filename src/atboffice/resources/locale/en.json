@@ -47029,5 +47029,81 @@
     "where": [
       "src/atboffice/ui/shell/ledger_object_tools.py"
     ]
+  },
+  "Office Documents": {
+    "where": []
+  },
+  "More Options...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_timing_tools.py:303"
+    ]
+  },
+  "Animation Delay": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_timing_tools.py:240"
+    ]
+  },
+  "Embed an Office document in the slide or link to it": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_object_tools.py:57"
+    ]
+  },
+  "Insert a mathematical equation in the slide": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_object_tools.py:64"
+    ]
+  },
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/insert_object_dialog.py:84"
+    ]
+  },
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/insert_object_dialog.py:82"
+    ]
+  },
+  "D&elay:": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/effect_options_dialog.py:64"
+    ]
+  },
+  "D&uration:": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/effect_options_dialog.py:67"
+    ]
+  },
+  "&File:": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/insert_object_dialog.py:89"
+    ]
+  },
+  "&Link": {
+    "where": [
+      "src/atboffice/modules/presentation/dialogs/insert_object_dialog.py:91"
+    ]
+  },
+  "This animation effect has no direction options": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_timing_tools.py:85"
+    ]
+  },
+  "Set the direction, amount and timing of the selected object's animation": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_timing_tools.py:305"
+    ]
+  },
+  "Add a slide first": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_object_tools.py:22"
+    ]
+  },
+  "Object...": {
+    "where": [
+      "src/atboffice/ui/shell/lectern_object_tools.py:55"
+    ]
+  },
+  "After:": {
+    "where": []
   }
 }

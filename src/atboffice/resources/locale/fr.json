@@ -8475,5 +8475,21 @@
   "No legend": "Aucune légende",
   "Primary Horizontal Axis": "Axe horizontal principal",
   "Primary Vertical Axis": "Axe vertical principal",
-  "Select a picture first.": "Sélectionnez d'abord une image."
+  "Select a picture first.": "Sélectionnez d'abord une image.",
+  "Office Documents": "Documents Office",
+  "More Options...": "Autres options...",
+  "Animation Delay": "Délai de l’animation",
+  "Embed an Office document in the slide or link to it": "Incorporer un document Office dans la diapositive ou créer un lien vers celui-ci",
+  "Insert a mathematical equation in the slide": "Insérer une équation mathématique dans la diapositive",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "Conserve une copie du fichier dans la présentation. Elle s’ouvre dans le programme qui l’a créé.",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "La présentation ne conserve qu’un lien vers le fichier ; les modifications du fichier y apparaissent.",
+  "D&elay:": "Dé&lai :",
+  "D&uration:": "D&urée :",
+  "&File:": "&Fichier :",
+  "&Link": "&Lier",
+  "This animation effect has no direction options": "Cet effet d’animation n’a pas d’option de direction",
+  "Set the direction, amount and timing of the selected object's animation": "Définir la direction, la quantité et le minutage de l’animation de l’objet sélectionné",
+  "Add a slide first": "Ajoutez d’abord une diapositive",
+  "Object...": "Objet...",
+  "After:": "Après :"
 }

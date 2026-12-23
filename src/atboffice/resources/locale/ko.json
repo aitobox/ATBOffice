@@ -8475,5 +8475,21 @@
   "No legend": "범례 없음",
   "Primary Horizontal Axis": "기본 가로 축",
   "Primary Vertical Axis": "기본 세로 축",
-  "Select a picture first.": "먼저 그림을 선택하세요."
+  "Select a picture first.": "먼저 그림을 선택하세요.",
+  "Office Documents": "Office 문서",
+  "More Options...": "추가 옵션...",
+  "Animation Delay": "애니메이션 지연",
+  "Embed an Office document in the slide or link to it": "슬라이드에 Office 문서를 포함하거나 연결합니다",
+  "Insert a mathematical equation in the slide": "슬라이드에 수식을 삽입합니다",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "파일의 복사본을 프레젠테이션에 저장합니다. 파일을 만든 프로그램에서 열 수 있습니다.",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "프레젠테이션에는 파일 링크만 저장되므로 파일의 변경 내용이 프레젠테이션에 반영됩니다.",
+  "D&elay:": "지연(&E):",
+  "D&uration:": "재생 시간(&U):",
+  "&File:": "파일(&F):",
+  "&Link": "링크(&L)",
+  "This animation effect has no direction options": "이 애니메이션 효과에는 방향 옵션이 없습니다",
+  "Set the direction, amount and timing of the selected object's animation": "선택한 개체의 애니메이션 방향, 양 및 타이밍을 설정합니다",
+  "Add a slide first": "먼저 슬라이드를 추가하세요",
+  "Object...": "개체...",
+  "After:": "이후:"
 }

@@ -34,7 +34,7 @@ class TransitionSource:
     """
 
     xml: str
-    values: tuple[Any, ...]
+    values: dict[str, Any]
 
 
 @dataclass
@@ -54,9 +54,9 @@ class Transition:
     sound_key: str = ""  # the sound's file in the deck's media, when it is not a built-in one
     source: TransitionSource | None = field(default=None, repr=False, compare=False)
 
-    def values(self) -> tuple[Any, ...]:
-        """Every setting, for telling whether the transition changed since it was loaded."""
-        return tuple(getattr(self, f.name) for f in fields(self) if f.name != "source")
+    def values(self) -> dict[str, Any]:
+        """Every setting, for telling what changed since the transition was loaded."""
+        return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "source"}
 
     @property
     def length_ms(self) -> int:
@@ -105,6 +105,11 @@ class Transition:
         )
 
 
+def default_amount(eff: str) -> float:
+    """PowerPoint's default for an effect with an amount: grow to 150 %, or one full turn."""
+    return 150.0 if eff == "growShrink" else 360.0
+
+
 @dataclass
 class Animation:
     """Shape entry/exit/emphasis/motion-path animation on a slide."""
@@ -119,11 +124,15 @@ class Animation:
     delay: int = 0  # delay in milliseconds
     by: str = "all"  # "all" or "para" (by paragraph)
     repeat: int = 1  # for emphasis (e.g. spin, teeter)
-    amount: float = 360.0  # for spin degrees or zoom scale percentage
+    amount: float | None = None  # spin: degrees, growShrink: percent; None picks the default
     pts: list[list[float]] = field(default_factory=list)  # for motion paths
     para: int | None = None  # specific paragraph index when expanded
     # Shape whose click starts this effect, instead of its turn on the slide.
     trigger_sid: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.amount is None:
+            self.amount = default_amount(self.eff)
 
     # Backwards compatibility properties
     @property
@@ -192,7 +201,7 @@ class Animation:
             delay=int(data.get("delay", 0)),
             by=str(data.get("by", "all")),
             repeat=int(data.get("repeat", 1)),
-            amount=float(data.get("amount", 360.0)),
+            amount=float(data["amount"]) if data.get("amount") is not None else None,
             pts=[list(p) for p in data.get("pts", [])] if "pts" in data else [],
             para=int(data["para"]) if data.get("para") is not None else None,
             trigger_sid=data.get("triggerSid") or None,

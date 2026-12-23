@@ -8475,5 +8475,21 @@
   "No legend": "凡例なし",
   "Primary Horizontal Axis": "主横軸",
   "Primary Vertical Axis": "主縦軸",
-  "Select a picture first.": "最初に図を選択してください。"
+  "Select a picture first.": "最初に図を選択してください。",
+  "Office Documents": "Office ドキュメント",
+  "More Options...": "その他のオプション...",
+  "Animation Delay": "アニメーションの遅延",
+  "Embed an Office document in the slide or link to it": "スライドに Office ドキュメントを埋め込むかリンクします",
+  "Insert a mathematical equation in the slide": "スライドに数式を挿入します",
+  "Keeps a copy of the file in the presentation. It opens in the program that created it.": "ファイルのコピーをプレゼンテーションに保存します。作成したプログラムで開くことができます。",
+  "The presentation keeps only a link to the file, so changes to the file show in the presentation.": "プレゼンテーションにはファイルへのリンクだけが保存され、ファイルの変更がプレゼンテーションに反映されます。",
+  "D&elay:": "遅延(&E):",
+  "D&uration:": "継続時間(&U):",
+  "&File:": "ファイル(&F):",
+  "&Link": "リンク(&L)",
+  "This animation effect has no direction options": "このアニメーション効果には方向のオプションがありません",
+  "Set the direction, amount and timing of the selected object's animation": "選択したオブジェクトのアニメーションの方向、量、タイミングを設定します",
+  "Add a slide first": "先にスライドを追加してください",
+  "Object...": "オブジェクト...",
+  "After:": "後:"
 }

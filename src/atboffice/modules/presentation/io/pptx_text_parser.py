@@ -40,6 +40,7 @@ from atboffice.modules.presentation.models.text import (
     TextBody,
     grad_mid_color,
 )
+from atboffice.modules.writer.models.math_linear import nodes_to_linear
 from atboffice.modules.writer.models.omml import parse_omml
 from atboffice.vfs import etree as ET
 
@@ -1150,7 +1151,7 @@ class PptxTextParserMixin:
         if _local_tag(zone.tag) not in ("oMathPara", "oMath"):
             return None
         item = parse_omml(zone)
-        text = item.plain_text()
+        text = nodes_to_linear(item.nodes) or item.plain_text()
         if not text:
             return None
         # Formatting comes from the first DrawingML a:rPr inside a math run.
