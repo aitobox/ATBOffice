@@ -48,6 +48,7 @@ from atboffice.modules.writer.models.styles import (
     resolve_p_props_readonly,
     style_resolution_scope,
 )
+from atboffice.modules.writer.views import layout_options
 from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -222,6 +223,9 @@ class CanvasPaintMixin:
                         QPointF(0.0, clip_vp.top()),
                         QPointF(float(self.viewport().width()), clip_vp.top()),
                     )
+
+            # The Layout Options button of the selected object, over every page (#839)
+            layout_options.paint_badge(self, painter)
 
             # 5.2 Formatting marks (¶ at each paragraph end) when toggled on
             if self.show_formatting_marks:
