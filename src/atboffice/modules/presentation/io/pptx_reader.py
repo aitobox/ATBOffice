@@ -86,6 +86,7 @@ from atboffice.modules.presentation.models.shape import (
 from atboffice.modules.presentation.models.slide import Slide
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import SourcePackage
+from atboffice.vfs.strict_ooxml import is_strict_part, transitional_view
 
 
 class PptxReader(
@@ -137,6 +138,9 @@ class PptxReader(
 
         # 1. Locate presentation part via root relationships
         pres_part = self._locate_presentation_part()
+        if is_strict_part(self.package, pres_part):
+            # The model and the writer use Transitional names; saving restores Strict.
+            self.package = transitional_view(self.package, percentages=True)
         pres_bytes = self.package.read_part(pres_part)
         pres_xml = ET.fromstring(pres_bytes)
 

@@ -45,8 +45,6 @@ logger = logging.getLogger(__name__)
 _A = f"{{{NS_A}}}"
 _P = f"{{{NS_P}}}"
 _RID = f"{{{NS_R}}}id"
-_TRANSITIONAL_ROOT = "http://schemas.openxmlformats.org"
-_STRICT_ROOT = "http://purl.oclc.org/ooxml"
 _CT_RELS = "application/vnd.openxmlformats-package.relationships+xml"
 _ROOT_TAG = re.compile(rb"<(?:\w+:)?sldLayout\b[^>]*>")
 _LAYOUT_PART = re.compile(r"ppt/slideLayouts/slideLayout(\d+)\.xml$")
@@ -162,28 +160,12 @@ def _footer_shapes(design: DesignTemplate, on_master: bool = False) -> list[ET.E
     return out
 
 
-#: Transitional namespaces and their Strict OOXML names.
-_STRICT = tuple(
-    (uri.encode(), uri.replace(_TRANSITIONAL_ROOT, _STRICT_ROOT).replace("/2006", "").encode())
-    for uri in (NS_P, NS_A, NS_R)
-)
-
-
-def _parse(xml_bytes: bytes) -> tuple[ET.Element, bool]:
-    """A part's root in Transitional namespaces, and whether the part was Strict."""
-    strict = _STRICT[0][1] in xml_bytes
-    if strict:
-        for plain, strict_uri in _STRICT:
-            xml_bytes = xml_bytes.replace(b'"' + strict_uri + b'"', b'"' + plain + b'"')
-    return ET.fromstring(xml_bytes), strict
-
-
 def sync_master_footers(xml_bytes: bytes, design: DesignTemplate) -> bytes:
     """Give a slide master the footer placeholders its design has, and no others.
 
     One that is there already stays as it is.
     """
-    root, strict = _parse(xml_bytes)
+    root = ET.fromstring(xml_bytes)
     tree = root.find(f"{_P}cSld/{_P}spTree")
     if tree is None:
         return xml_bytes
@@ -201,15 +183,11 @@ def sync_master_footers(xml_bytes: bytes, design: DesignTemplate) -> bytes:
         sp for sp in _footer_shapes(design, on_master=True) if _placeholder_at(sp)[0] not in here
     ]
     _append_shapes(tree, new)
-    return _to_bytes(root, strict)
+    return _to_bytes(root)
 
 
-def _to_bytes(root: ET.Element, strict: bool = False) -> bytes:
-    out = f"{XML_DECL}{ET.tostring(root, encoding='unicode')}".encode()
-    if strict:
-        for plain, strict_uri in _STRICT:
-            out = out.replace(b'"' + plain + b'"', b'"' + strict_uri + b'"')
-    return out
+def _to_bytes(root: ET.Element) -> bytes:
+    return f"{XML_DECL}{ET.tostring(root, encoding='unicode')}".encode()
 
 
 def build_custom_layout_xml(
@@ -246,7 +224,7 @@ def patch_layout_xml(
     resolver: Callable[[str], str] | None = None,
 ) -> bytes:
     """Write what changed between ``original`` and ``layout`` into the layout's own part."""
-    root, strict = _parse(xml_bytes)
+    root = ET.fromstring(xml_bytes)
     c_sld = root.find(f"{_P}cSld")
     tree = c_sld.find(f"{_P}spTree") if c_sld is not None else None
     if c_sld is None or tree is None:
@@ -279,7 +257,7 @@ def patch_layout_xml(
     ).find(f"{_P}cSld/{_P}spTree")
     added = [el for el in extra if el.tag not in (f"{_P}nvGrpSpPr", f"{_P}grpSpPr")]
     _append_shapes(tree, added)
-    return _to_bytes(root, strict)
+    return _to_bytes(root)
 
 
 # -- the package -------------------------------------------------------------------------
@@ -393,7 +371,7 @@ class LayoutPartWriter:
                 used += [int(v) for v in found]
         next_id = max(used) + 1
         for master in {**self._added, **self._dropped}:
-            root, strict = _parse(self.pkg.read_part(master))
+            root = ET.fromstring(self.pkg.read_part(master))
             id_lst = root.find(f"{_P}sldLayoutIdLst")
             if id_lst is None:
                 id_lst = ET.Element(f"{_P}sldLayoutIdLst")
@@ -410,7 +388,7 @@ class LayoutPartWriter:
                 rid = rels.add(REL_SLIDE_LAYOUT, posixpath.relpath(part, posixpath.dirname(master)))
                 ET.SubElement(id_lst, f"{_P}sldLayoutId", {"id": str(next_id), _RID: rid})
                 next_id += 1
-            self.pkg.replace_part(master, _to_bytes(root, strict), content_type=CT_SLIDE_MASTER)
+            self.pkg.replace_part(master, _to_bytes(root), content_type=CT_SLIDE_MASTER)
             self.pkg.replace_part(_rels_of(master), rels.to_xml(), content_type=_CT_RELS)
 
     # -- slides ----------------------------------------------------------------------------

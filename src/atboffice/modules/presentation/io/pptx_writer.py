@@ -111,6 +111,7 @@ from atboffice.modules.presentation.smartart.io import (
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import PackageWriter, SourcePackage
 from atboffice.vfs.order import enforce_schema_order
+from atboffice.vfs.strict_ooxml import restore_strict
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +160,9 @@ class PptxWriter:
         """Serialize presentation to byte buffer."""
         if self.source_pkg:
             self._write_lossless_roundtrip()
+            original = self.source_pkg.strict_original
+            if original is not None:
+                restore_strict(self.pkg_writer, original, self.source_pkg, percentages=True)
         else:
             self._write_from_scratch()
 
