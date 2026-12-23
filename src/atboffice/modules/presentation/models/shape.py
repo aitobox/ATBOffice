@@ -233,6 +233,14 @@ class Shadow:
         )
 
 
+class _UnsetFill(Fill):
+    """Marks a shape built without a fill until its type picks the default."""
+
+
+class _UnsetLine(Line):
+    """Marks a shape built without an outline until its type picks the default."""
+
+
 @dataclass
 class PlaceholderInfo:
     """Master placeholder descriptor."""
@@ -266,8 +274,9 @@ class Shape:
     rot: float = 0.0
     flip_h: bool = False
     flip_v: bool = False
-    fill: Fill = field(default_factory=Fill)
-    line: Line = field(default_factory=Line)
+    # Left out, a text box has neither (as in PowerPoint) and other shapes the theme's.
+    fill: Fill = field(default_factory=_UnsetFill)
+    line: Line = field(default_factory=_UnsetLine)
     shadow: Shadow | None = None
     glow: dict[str, Any] | None = None
     placeholder: PlaceholderInfo | None = None
@@ -305,6 +314,13 @@ class Shape:
     # Theme effect style the shape follows (effectRef idx 1..3); 0 when it follows none.
     effect_ref: int = 0
     alt_content: Any = field(default=None, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        bare = self.type == "text"
+        if isinstance(self.fill, _UnsetFill):
+            self.fill = Fill.none() if bare else Fill()
+        if isinstance(self.line, _UnsetLine):
+            self.line = Line.none() if bare else Line()
 
     def translate(self, dx: float, dy: float) -> None:
         self.x = round(self.x + dx, 2)
