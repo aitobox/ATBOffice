@@ -2259,23 +2259,35 @@ def _flip_xfrm(obj: Any) -> str:
     return f'<a:xfrm{flips}><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></a:xfrm>'
 
 
+def _object_link_xml(obj: Any, link_rids: dict[int, str] | None) -> str:
+    """The end of an object's ``cNvPr``, with its click hyperlink when it has one."""
+    rid = (link_rids or {}).get(id(obj))
+    if rid is None:
+        return "/>"
+    tip = (obj.hyperlink or {}).get("tooltip", "")
+    tip_attr = f' tooltip="{_xml_escape(tip)}"' if tip else ""
+    return f'><a:hlinkClick xmlns:r="{NS_R}" r:id="{rid}"{tip_attr}/></xdr:cNvPr>'
+
+
 def _object_xml(
     obj: Any,
     image_rids: dict[int, str],
     geom_map: dict[str, str],
     in_group: bool = False,
     chart_rids: dict[int, str] | None = None,
+    link_rids: dict[int, str] | None = None,
 ) -> str:
     """Serialize one floating object (picture, shape, chart or group) into DrawingML."""
     name_esc = _xml_escape(obj.name or f"Object {obj.id}")
     xfrm = _group_child_xfrm(obj) if in_group else ""
+    c_nv_pr = f'<xdr:cNvPr id="{obj.id}" name="{name_esc}"{_object_link_xml(obj, link_rids)}'
 
     if obj.kind == "chart" and chart_rids and obj.id in chart_rids:
         chart_rid = chart_rids[obj.id]
         return (
             '<xdr:graphicFrame macro="">'
             "<xdr:nvGraphicFramePr>"
-            f'<xdr:cNvPr id="{obj.id}" name="{name_esc}"/>'
+            f"{c_nv_pr}"
             "<xdr:cNvGraphicFramePr/>"
             "</xdr:nvGraphicFramePr>"
             '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
@@ -2299,11 +2311,13 @@ def _object_xml(
             child_space = f'<a:chOff x="0" y="0"/><a:chExt cx="{ext}" cy="{ext}"/>'
             own = own.replace("</a:xfrm>", f"{child_space}</a:xfrm>")
         kids = "".join(
-            _object_xml(c, image_rids, geom_map, in_group=True, chart_rids=chart_rids)
+            _object_xml(
+                c, image_rids, geom_map, in_group=True, chart_rids=chart_rids, link_rids=link_rids
+            )
             for c in sorted(obj.children, key=lambda o: o.z_index)
         )
         return (
-            f'<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="{obj.id}" name="{name_esc}"/>'
+            f"<xdr:grpSp><xdr:nvGrpSpPr>{c_nv_pr}"
             f"<xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr>{own}</xdr:grpSpPr>"
             f"{kids}</xdr:grpSp>"
         )
@@ -2311,10 +2325,7 @@ def _object_xml(
     if obj.kind == "image" and obj.id in image_rids:
         img_rid = image_rids[obj.id]
         locks = '<a:picLocks noChangeAspect="1"/>' if getattr(obj, "lock_aspect", False) else ""
-        nv_pic_pr = (
-            f'<xdr:nvPicPr><xdr:cNvPr id="{obj.id}" name="{name_esc}"/>'
-            f"<xdr:cNvPicPr>{locks}</xdr:cNvPicPr></xdr:nvPicPr>"
-        )
+        nv_pic_pr = f"<xdr:nvPicPr>{c_nv_pr}<xdr:cNvPicPr>{locks}</xdr:cNvPicPr></xdr:nvPicPr>"
         blip_fill = (
             f"<xdr:blipFill>"
             f'<a:blip xmlns:r="{NS_R}" r:embed="{img_rid}"/>'
@@ -2323,7 +2334,8 @@ def _object_xml(
         )
         return (
             f"<xdr:pic>{nv_pic_pr}{blip_fill}"
-            f'<xdr:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+            f"<xdr:spPr>{xfrm or _flip_xfrm(obj)}"
+            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
             f"</xdr:pic>"
         )
 
@@ -2354,10 +2366,7 @@ def _object_xml(
             f"</xdr:txBody>"
         )
 
-    nv_sp_pr = (
-        f'<xdr:nvSpPr><xdr:cNvPr id="{obj.id}" name="{name_esc}"/>'
-        f'<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
-    )
+    nv_sp_pr = f'<xdr:nvSpPr>{c_nv_pr}<xdr:cNvSpPr txBox="{is_tb}"/></xdr:nvSpPr>'
     return (
         f'<xdr:sp macro="" textlink="">'
         f"{nv_sp_pr}"
@@ -2375,6 +2384,7 @@ def _serialize_drawings(
     drawings: list[Any],
     image_rids: dict[int, str],
     chart_rids: dict[int, str] | None = None,
+    link_rids: dict[int, str] | None = None,
 ) -> bytes:
     """Serialize sheet drawings into SpreadsheetML DrawingML (xl/drawings/drawingN.xml)."""
     parts = [
@@ -2433,7 +2443,9 @@ def _serialize_drawings(
                 f"<xdr:row>{t_row}</xdr:row><xdr:rowOff>{t_row_off}</xdr:rowOff></xdr:to>"
             )
 
-        parts.append(_object_xml(obj, image_rids, geom_map, chart_rids=chart_rids))
+        parts.append(
+            _object_xml(obj, image_rids, geom_map, chart_rids=chart_rids, link_rids=link_rids)
+        )
 
         parts.append(f"<xdr:clientData/></xdr:{tag}>")
 
@@ -3612,9 +3624,17 @@ def write_xlsx(
 
             image_rids: dict[int, str] = {}
             chart_rids: dict[int, str] = {}
+            link_rids: dict[int, str] = {}  # by id(): shapes in a group may share an id
             drawing_rels: list[tuple[str, str, str, str]] = []
             used_drawing_rids: set[str] = set()
             for obj in _iter_drawings(sheet.drawings):
+                link = getattr(obj, "hyperlink", None) or {}
+                if link.get("target") or link.get("location"):
+                    link_rids[id(obj)] = rid = _unique_id(used_drawing_rids)
+                    if link.get("target"):
+                        drawing_rels.append((rid, REL_HYPERLINK, link["target"], "External"))
+                    else:
+                        drawing_rels.append((rid, REL_HYPERLINK, "#" + link["location"], ""))
                 if (obj.kind == "image" or getattr(obj, "fill_type", "") == "blip") and getattr(
                     obj, "image_data", None
                 ):
@@ -3644,7 +3664,7 @@ def write_xlsx(
 
             pkg_writer.add_part(
                 drawing_part,
-                _serialize_drawings(sheet.drawings, image_rids, chart_rids),
+                _serialize_drawings(sheet.drawings, image_rids, chart_rids, link_rids),
                 CT_DRAWING,
             )
             if drawing_rels:

@@ -20,6 +20,7 @@ def ledger_commands() -> list[CommandSpec]:
     from atboffice.modules.spreadsheet.commands import (
         cells,
         data,
+        drawings,
         formatting,
         objects,
         protection,
@@ -36,6 +37,7 @@ def ledger_commands() -> list[CommandSpec]:
         structure,
         data,
         objects,
+        drawings,
         protection,
         read,
         views,

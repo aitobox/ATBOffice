@@ -13,7 +13,10 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from atboffice.modules.spreadsheet.models.sheet_model import SheetGeometry
 
 
 class AnchorType(Enum):
@@ -128,6 +131,8 @@ class FloatingObject:
     group_frac: tuple[float, float, float, float] | None = None
     # Excel 2010 slicer (kind "slicer"): an io.xlsx_slicers.SlicerInfo
     slicer: Any = None
+    # Hyperlink on the object: {"target", "location", "tooltip"}; None without one
+    hyperlink: dict[str, str] | None = None
     # False until the layer has derived abs_rect from from/to cells (twoCellAnchor
     # with editAs="oneCell"/"absolute"); the layer caches the result in abs_rect.
     anchor_resolved: bool = True
@@ -208,6 +213,8 @@ class FloatingObject:
                 d[key] = True
         if self.rotation:
             d["rotation"] = self.rotation
+        if self.hyperlink:
+            d["hyperlink"] = dict(self.hyperlink)
         if self.text_bold:
             d["text_bold"] = True
         if self.text_italic:
@@ -297,6 +304,7 @@ class FloatingObject:
             glow=dict(data["glow"]) if data.get("glow") else None,
             flip_h=bool(data.get("flip_h", False)),
             rotation=float(data.get("rotation", 0.0) or 0.0),
+            hyperlink=dict(data["hyperlink"]) if data.get("hyperlink") else None,
             text_bold=bool(data.get("text_bold", False)),
             text_italic=bool(data.get("text_italic", False)),
             text_align=str(data.get("text_align", "left")),
@@ -320,3 +328,51 @@ class FloatingObject:
             group_frac=tuple(data["group_frac"]) if data.get("group_frac") else None,  # type: ignore
             anchor_resolved=bool(data.get("anchor_resolved", True)),
         )
+
+
+def anchor_point_xy(point: CellAnchorPoint, geometry: SheetGeometry) -> tuple[int, int]:
+    """Sheet pixels of an anchor point. Its offsets stop at the cell's edge, as in Excel:
+    a file may store larger ones, left from when the row or column was bigger."""
+    return (
+        geometry.col_pos(point.col) + min(point.col_off, geometry.col_size(point.col)),
+        geometry.row_pos(point.row) + min(point.row_off, geometry.row_size(point.row)),
+    )
+
+
+def object_sheet_rect(obj: FloatingObject, geometry: SheetGeometry) -> tuple[int, int, int, int]:
+    """The object's frame (x, y, w, h) in sheet pixels, whatever its anchor type."""
+    # An imported frame not resolved yet is still given by its two cells.
+    if obj.anchor_type == AnchorType.ABSOLUTE and obj.anchor_resolved:
+        x, y, w, h = obj.abs_rect
+        return (int(x), int(y), int(w), int(h))
+    x1, y1 = anchor_point_xy(obj.from_point, geometry)
+    if obj.anchor_type == AnchorType.ONE_CELL and obj.anchor_resolved:
+        return (int(x1), int(y1), int(obj.abs_rect[2]), int(obj.abs_rect[3]))
+    x2, y2 = anchor_point_xy(obj.to_point, geometry)
+    return (int(min(x1, x2)), int(min(y1, y2)), int(abs(x2 - x1)), int(abs(y2 - y1)))
+
+
+def _sheet_point(geometry: SheetGeometry, x: int, y: int) -> CellAnchorPoint:
+    c = geometry.find_col_at(x)
+    r = geometry.find_row_at(y)
+    return CellAnchorPoint(
+        col=c,
+        col_off=max(0, x - geometry.col_pos(c)),
+        row=r,
+        row_off=max(0, y - geometry.row_pos(r)),
+    )
+
+
+def set_object_sheet_rect(
+    obj: FloatingObject, geometry: SheetGeometry, x: int, y: int, w: int, h: int
+) -> None:
+    """Place the object at sheet pixels (x, y, w, h), keeping anchors and abs_rect in step.
+
+    All three representations stay consistent, so changing the anchor type later
+    (Format Object > Properties) never moves the object.
+    """
+    x, y, w, h = max(0, int(x)), max(0, int(y)), max(4, int(w)), max(4, int(h))
+    obj.from_point = _sheet_point(geometry, x, y)
+    obj.to_point = _sheet_point(geometry, x + w, y + h)
+    obj.abs_rect = (x, y, w, h)
+    obj.anchor_resolved = True

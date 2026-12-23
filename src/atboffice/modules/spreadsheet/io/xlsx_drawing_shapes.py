@@ -168,6 +168,22 @@ def _nv_props(el: ET.Element, default_name: str) -> tuple[int, str, ET.Element |
     return 1, default_name, None
 
 
+def read_hyperlink(el: ET.Element, rels: Mapping[str, tuple[str, str]]) -> dict[str, str] | None:
+    """The click hyperlink in an object's ``cNvPr``: target, place in the file and tooltip."""
+    c_nv = next((child(c, "cNvPr") for c in el if local_name(c.tag).startswith("nv")), None)
+    link = child(c_nv, "hlinkClick")
+    if link is None:
+        return None
+    r_id = next((v for k, v in link.attrib.items() if local_name(k) == "id"), "")
+    target = rels[r_id][1] if r_id in rels else ""
+    if not target:
+        return None  # an action such as a macro, which has no address
+    location = ""
+    if target.startswith("#"):
+        target, location = "", target[1:]
+    return {"target": target, "location": location, "tooltip": link.get("tooltip") or ""}
+
+
 def _apply_fill(obj: FloatingObject, fill: DmlFill | None) -> None:
     if fill is None or fill.kind == "none":
         obj.fill_type = "none"
@@ -194,13 +210,16 @@ def parse_shape_element(
 ) -> FloatingObject | None:
     """Parse ``xdr:pic``/``xdr:sp``/``xdr:cxnSp``/``xdr:grpSp`` into a FloatingObject."""
     tag = local_name(el.tag)
+    obj: FloatingObject | None = None
     if tag == "pic":
-        return _parse_pic(el, ctx)
-    if tag in ("sp", "cxnSp"):
-        return _parse_sp(el, ctx, group_fill, connector=(tag == "cxnSp"))
-    if tag == "grpSp":
-        return _parse_group(el, ctx, group_fill)
-    return None
+        obj = _parse_pic(el, ctx)
+    elif tag in ("sp", "cxnSp"):
+        obj = _parse_sp(el, ctx, group_fill, connector=(tag == "cxnSp"))
+    elif tag == "grpSp":
+        obj = _parse_group(el, ctx, group_fill)
+    if obj is not None:
+        obj.hyperlink = read_hyperlink(el, ctx.rels)
+    return obj
 
 
 def _parse_group(el: ET.Element, ctx: DrawingContext, group_fill: DmlFill | None) -> FloatingObject:
@@ -587,6 +606,7 @@ def _parse_sp(
 
 _SIGNATURE_ATTRS = (
     "id",
+    "hyperlink",
     "name",
     "kind",
     "from_point",
