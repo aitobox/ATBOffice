@@ -10,6 +10,7 @@ import dataclasses
 import math
 from typing import TYPE_CHECKING, Any
 
+import shiboken6
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QBrush,
@@ -313,6 +314,36 @@ class TransformHandleItem(QGraphicsItem):
             super().mouseReleaseEvent(event)
 
 
+class HandleLayer(QGraphicsItem):
+    """Holds a selected shape's handles above every other shape of the slide.
+
+    A child item is drawn and hit with its parent, so handles left on a shape that sits
+    behind another would be out of reach. The layer copies the shape's place and turn,
+    which keeps handle positions in the shape's own coordinates.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, True)
+        self.setZValue(HANDLE_LAYER_Z)
+
+    def boundingRect(self) -> QRectF:
+        return QRectF()
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        """Nothing of its own to draw."""
+
+    def follow(self, item: QGraphicsItem) -> None:
+        self.setPos(item.pos())
+        self.setTransformOriginPoint(item.transformOriginPoint())
+        self.setRotation(item.rotation())
+
+
 class ShapeGraphicsItem(QGraphicsObject):
     """Interactive canvas item representing a presentation Shape."""
 
@@ -357,6 +388,7 @@ class ShapeGraphicsItem(QGraphicsObject):
         # Handles
         self._handles: list[TransformHandleItem] = []
         self._syncing_geometry: bool = False
+        self._handle_layer: HandleLayer | None = None
         self.crop_mode: bool = False
         self._drag_start_scene_pos = QPointF()
         self._drag_initial_rect = QRectF(shape.x, shape.y, shape.w, shape.h)
@@ -468,9 +500,35 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _update_handles_visibility(self, selected: bool | None = None) -> None:
         visible = self.isSelected() if selected is None else bool(selected)
         for hd in self._handles:
+        self._lift_handles(visible)
             hd.setVisible(visible)
 
     def boundingRect(self) -> QRectF:
+    def _lift_handles(self, lift: bool) -> None:
+        """Move the handles to a layer above all shapes, or back onto this one."""
+        scene = self.scene()
+        layer = self._handle_layer
+        if lift and scene is not None and self.parentItem() is None:
+            if layer is None:
+                layer = self._handle_layer = HandleLayer()
+                scene.addItem(layer)
+            layer.follow(self)
+            for hd in self._handles:
+                hd.setParentItem(layer)
+        elif layer is not None:
+            self._handle_layer = None
+            if not shiboken6.isValid(layer):  # the scene was cleared
+                return
+            for hd in self._handles:
+                hd.setParentItem(self)
+            if layer.scene() is not None:
+                layer.scene().removeItem(layer)
+
+    def _sync_handle_layer(self) -> None:
+        layer = getattr(self, "_handle_layer", None)
+        if layer is not None and shiboken6.isValid(layer):
+            layer.follow(self)
+
         pad = HANDLE_SIZE + 2.0
         extra_top = ROT_HANDLE_OFFSET + pad if self.isSelected() else pad
         s3d = getattr(self.model, "scene3d", None)
@@ -1975,12 +2033,23 @@ class ShapeGraphicsItem(QGraphicsObject):
         min_y = min(sy, ey)
         w = max(1.0, abs(ex - sx))
         h = max(1.0, abs(ey - sy))
+            self._sync_handle_layer()
 
         p1_local = (sx - min_x, sy - min_y)
         p2_local = (ex - min_x, ey - min_y)
 
         route = calculate_connector_route(
             p1_local,
+        elif change in (
+            QGraphicsItem.GraphicsItemChange.ItemRotationHasChanged,
+            QGraphicsItem.GraphicsItemChange.ItemTransformOriginPointHasChanged,
+        ):
+            self._sync_handle_layer()
+        elif change in (
+            QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged,
+            QGraphicsItem.GraphicsItemChange.ItemVisibleHasChanged,
+        ):
+            self._update_handles_visibility(self.isSelected() and self.isVisible())
             p2_local,
             geom=self.model.geom,
             site1_idx=site1_idx,
