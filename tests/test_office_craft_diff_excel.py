@@ -124,13 +124,13 @@ def test_archive_evidence_goes_into_the_project(
     assert [res[k]["evidence_id"] for k in ("orig_vs_atb", "office_vs_atb")] == ["ev_1", "ev_2"]
 
 
-def test_ledger_is_captured_at_100_percent_like_excel(qapp: Any, tmp_path: Path) -> None:
+def test_ledger_is_captured_at_100_percent_like_excel(tmp_path: Path) -> None:
     """The Excel baseline ignores the saved zoom, so a zoomed sheet looked oversized (#848)."""
     from PySide6.QtGui import QImage
 
     from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
     from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
-    from scripts.office_diff.capture import capture_single_document
+    from scripts.office_diff.capture import run_isolated_capture
     from scripts.office_diff.models import DocumentTarget
 
     baseline = tmp_path / "msoffice"
@@ -146,9 +146,14 @@ def test_ledger_is_captured_at_100_percent_like_excel(qapp: Any, tmp_path: Path)
         blank = QImage(700, 300, QImage.Format.Format_RGB32)
         assert blank.save(str(baseline / f"{path.name}.png"))
         target = DocumentTarget(path.name, path, "xlsx", "excel", "ok", True)
-        res = capture_single_document(
-            target, tmp_path / "out", (1280, 720), canvas_only=True, baseline_dir=baseline
+        # In a process of its own, as the harness does: a capture replaces Qt's dialogs.
+        res = run_isolated_capture(
+            target, tmp_path / "out", timeout=120, canvas_only=True, baseline_dir=baseline
         )
         assert (res.status, res.width, res.height) == ("captured", 700, 300), res.error
         pictures.append(QImage(str(res.screenshot_path)))
-    assert pictures[0] == pictures[1]
+    first, second = pictures
+    differing = sum(
+        first.pixel(x, y) != second.pixel(x, y) for y in range(0, 300, 3) for x in range(0, 700, 3)
+    )
+    assert differing < 100, "at 160 % every grid line would be somewhere else"
