@@ -149,6 +149,15 @@ def test_a_transition_sound_is_embedded_and_kept() -> None:
     assert len(sounds) == 1
 
 
+def test_a_sound_an_earlier_lectern_only_named_gets_its_file() -> None:
+    _root, data = _saved(Transition())
+    named = '<p:sndAc><p:stSnd><p:snd name="laser"/></p:stSnd></p:sndAc>'
+    old = f'<p:transition spd="med"><p:fade/>{named}</p:transition>'
+    pres = read_pptx(_with_transition(data, old))
+    pres.slides[0].is_dirty = True
+    assert _sound_part(write_pptx(pres)) == ("laser", builtin_sound("laser"))
+
+
 def test_a_sound_without_a_file_is_left_out() -> None:
     root, _data = _saved(Transition(type="fade", sound="no such sound"))
     assert root.find(f"{P}transition/{P}fade") is not None

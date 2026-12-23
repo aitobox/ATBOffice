@@ -1,32 +1,36 @@
-# Epic #842: Excel vs Ledger R2 parity (#843–#852)
+# Epic #855: PowerPoint vs Lectern R3 parity (#856–#863)
 
-**Branch:** `agent/epic-842-excel-craft-diff-r2` (base `main@89485298`)
+**Branch:** `agent/epic-855-powerpoint-craft-diff-r3` (base `main@6cd2c614`)
 
 One branch, one PR; issue-scoped commits in topological order.
 
 | Issue | Subject | Status |
 |---|---|---|
-| #843 | Empty cells in comparisons | done: an empty cell equals "", 0 and FALSE; template rows without data stay blank |
-| #844 | ISBLANK("") and ""+1 | done: FALSE and #VALUE!; percent and sign operators work, also on arrays |
-| #845 | Stale action_suite.xlsx | done: the harness answered the overwrite question wrongly; all three suites write a new file or fail |
-| #846 | Menu bugs | done: one object menu, whole-column menu, protected tab, no accelerator used twice |
-| #847 | Excel 2010 menu commands | done: Paste Options, Sort, Filter, Insert Copied Cells, Define Name, object commands |
-| #848 | Dashboard rendering | done: pictures fill their frame, anchors follow the cells, captures at 100 % zoom, template widths |
-| #849 | SUMIFS date criteria | done: read as typed; a date without a year is in the current year |
-| #850 | Excel scenarios | done: `excel_round3.json`; a scenario can replace an earlier one |
-| #851 | feature_gaps labels, evidence ids | done: `control_name` read; archive evidence goes into the `.cany` project |
-| #852 | Contextual tabs, Format as Table | done: picture and chart tools; tables made in Ledger are saved |
+| #856 | Strict OOXML | done: decks are edited through a Transitional view and saved Strict in every part, percentages included |
+| #857 | Gate 4 and the COM helper | done: paired reopen failures count; tables, eaVert and the edited slide's picture |
+| #858 | Stored normAutofit | done: text is laid out unhinted and indents are not scaled |
+| #859 | Animation timeline | done: after-previous pars, previous/next conditions, build list, lengths read from behaviours |
+| #860 | Transition duration | done: `p14:dur` in `mc:AlternateContent`; unknown effects and sounds survive an edit |
+| #861 | Vertical text | done: stacked text breaks into PowerPoint's columns; CR line breaks; quote forms |
+| #862 | Remaining ribbon controls | done: sound, after, delay, more options, object, equation |
+| #863 | Slide pane and dark master | done: no tint, inherited text margins, monospaced stand-in for Poppins |
 
-Found on the way and fixed: tables made in Ledger were never saved; hidden chart axes and
-chart fills were lost on save; picture borders, effects and flips were not drawn.
+The bodies of #856, #859 and #860 on GitHub are copies of #863's. Their scope was taken from
+the titles, the Epic and the attached files that PowerPoint saved.
 
-`scenarios/excel.json` and `docs/clone/2026-12-23-excel-*.md` are not in this repository.
-`5ba20cb53b837.xlsx` opens with the totals stored in the file; they become 0 on the first
-recalculation, as Ledger does not recalculate a workbook when it opens.
+Where the issue and PowerPoint's own output differ:
 
-In `5c3c41855cd00.xlsx` the labels are two paragraphs in the file (`应收账款` / `汇总统计表`);
-Ledger shows both.
+- #857 gives `msoTextOrientationVerticalFarEast` the value 6. Microsoft documents 4, which is used.
+- #861: the attached text box is `wordArtVert`, so only stacked text got the taller advance. `eaVert`
+  advances by one em in the reference picture, as before.
+- #861 asks for corner brackets in place of curly quotes. PowerPoint draws turned curly quotes in
+  the Mid-Autumn reference picture. The issue was followed.
+- #863 calls the cover's faces monospaced. They are Poppins, which PowerPoint 2010 shows in Courier
+  New where it is not installed.
 
-Not run here, they need Windows with Excel 2010 and craft-anything-cli: live `EXCEL.EXE`
-reopen, `core-archives-compare`, `web-pixels-compare`, `ui-audit` and `round-ledger`. The UI
-score was estimated with the control list in `docs/clone` (83.6 % before, 89.5 % after).
+Found on the way and fixed: `50%` in Strict files was read as 50 instead of 50000; the duration
+boxes stored seconds as milliseconds; effect directions were saved with the wrong codes; editing a
+slide dropped its embedded objects and flattened its formulas.
+
+Not run here, they need Windows with Office 2010 and craft-anything-cli: live `POWERPNT.EXE`
+reopen, `paired-actions`, `ui-audit`, `core-archives-compare` and the `mae_sim` scores.

@@ -78,6 +78,8 @@ def _loaded_xml(trans: Transition, resolver: Callable[[str], str] | None) -> str
     if any(old[key] != new[key] for key in _EFFECT_FIELDS):
         return None
     root = ET.fromstring(trans.source.xml)
+    if any(not el.get(f"{{{NS_R}}}embed") for el in root.iter(f"{{{NS_P}}}snd")):
+        return None  # saved by an earlier Lectern, which left out the sound's file
     elements = [el for el in root.iter(f"{{{NS_P}}}transition")]
     timing = ("speed", "dur", "click", "after")
     if any(old[key] != new[key] for key in timing):
