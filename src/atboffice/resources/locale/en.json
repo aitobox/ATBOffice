@@ -46700,5 +46700,334 @@
     "where": [
       "src/atboffice/modules/writer/views/table_handles.py"
     ]
+  },
+  "Paste Options": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "&Custom Sort…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Filter by Selected Cell's &Value": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "&Clear Filter from This Column": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Define &Name…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Insert Copied C&ells…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Insert Copied Cells": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/structure.py"
+    ]
+  },
+  "Insert Paste": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_clipboard.py"
+    ]
+  },
+  "The copied cells do not fit in the space left on the sheet.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/structure.py"
+    ]
+  },
+  "Insert a copy of cells, moving the cells there down or right": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/structure.py"
+    ]
+  },
+  "Show Field List": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Insert PivotChart…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Column &Width…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "Standard Width…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/grid_menus.py"
+    ]
+  },
+  "&Format Chart Area…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Si&ze and Properties…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Sa&ve as Picture…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Save as Picture": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Ch&ange Picture…": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "PNG Picture (*.png)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "JPEG Picture (*.jpg *.jpeg)": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Cannot write the file: {0}": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Cannot save the picture: {0}": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/object_menu.py"
+    ]
+  },
+  "Replace a picture with another file, keeping its place and size": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Add or remove a hyperlink on a picture, shape, chart or group": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "U&ngroup Sheets": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/views/sheet_tab_bar.py"
+    ]
+  },
+  "Target output:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Axis:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "3-D Rotation": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "3-D Rotation...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "X rotation:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Y rotation:": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Only 3-D column and 3-D bar charts can be rotated.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Layout {0}": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Format Chart": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/charts.py"
+    ]
+  },
+  "Set a chart's layout, axes, legend, data labels, fills and 3-D rotation": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/charts.py"
+    ]
+  },
+  "This picture's format cannot be adjusted.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Adjust Picture": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Adjust a picture's brightness, contrast, color and artistic effect": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Lower a picture's resolution to its shown size to make the file smaller": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Remove a picture's adjustments, border, effects, rotation and flips": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/drawings.py"
+    ]
+  },
+  "Make a range a table and apply a built-in table style": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/sheet_tools.py"
+    ]
+  },
+  "A table cannot overlap another table or merged cells.": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/sheet_tools.py",
+      "src/atboffice/modules/spreadsheet/views/grid_data_commands.py"
+    ]
+  },
+  "Chart Elements": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Reset to Match Style": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Chart Layouts": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Select Data...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Quick Layout": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Chart Area": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Plot Area": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Compress Pictures...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "Change Picture...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py",
+      "src/atboffice/ui/shell/ledger_ribbon.py"
+    ]
+  },
+  "No Recolor": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Print (220 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Screen (150 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "E-mail (96 ppi)": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Thin Border, Gray": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Horizontal (Category) Axis": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Vertical (Value) Axis": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "No legend": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Primary Horizontal Axis": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Primary Vertical Axis": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "Select a picture first.": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
+  },
+  "AutoFormat...": {
+    "where": [
+      "src/atboffice/ui/shell/ledger_object_tools.py"
+    ]
   }
 }

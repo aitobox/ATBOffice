@@ -123,7 +123,7 @@ def _map_operand(fn: Callable[[Any], Any], val: Any) -> Any:
     if is_error(val):
         return val
     if isinstance(val, Ref):
-        val = val.cell_value(val.r1, val.c1) if val.single else val.to_array()
+        val = val.cell_value(val.r1, val.c1) if val.single else _used_array(val)
     if isinstance(val, Arr):
         return Arr([[fn(v) for v in row] for row in val.data])
     return fn(val)

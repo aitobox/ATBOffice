@@ -97,6 +97,7 @@ def test_lookup_does_not_match_an_empty_cell_with_zero_or_false() -> None:
         ("SUMPRODUCT(--(C1:E1=42))", 1),
         ("SUM(-D1:E1)", -42),
         ('""%', VALUE),
+        ("SUM(-E:E)", -42),
     ],
 )
 def test_percent_and_sign_operators(formula: str, expected: Any) -> None:

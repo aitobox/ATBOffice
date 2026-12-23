@@ -80,7 +80,7 @@ def build_object_menu(
     add_command(menu, safe_tr("剪切(&T)"), edit("cut", "cut"))
     add_command(menu, safe_tr("复制(&C)"), edit("copy", "copy"))
     add_command(menu, safe_tr("粘贴(&P)"), edit("paste", "paste") if can_paste else None)
-    add_command(menu, safe_tr("删除(&D)"), lambda: layer.run_context_command("delete"))
+    add_command(menu, safe_tr("删除(&D)"), edit("delete", "clear_contents"))
     menu.addSeparator()
 
     if obj.kind == "chart":
