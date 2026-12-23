@@ -1,0 +1,333 @@
+{
+  "probe_a_table": {
+    "ribbon_table_buttons": [
+      {
+        "objectName": "",
+        "text": "标题和表格",
+        "tooltip": "",
+        "visible": false,
+        "enabled": true,
+        "has_action": false,
+        "action_text": "",
+        "action_enabled": null,
+        "has_menu": false
+      },
+      {
+        "objectName": "",
+        "text": "标题和表格",
+        "tooltip": "",
+        "visible": false,
+        "enabled": true,
+        "has_action": false,
+        "action_text": "",
+        "action_enabled": null,
+        "has_menu": false
+      },
+      {
+        "objectName": "",
+        "text": "插入表格(B)",
+        "tooltip": "插入表格",
+        "visible": false,
+        "enabled": true,
+        "has_action": true,
+        "action_text": "插入表格(&B)...",
+        "action_enabled": true,
+        "has_menu": false
+      },
+      {
+        "objectName": "",
+        "text": "表格和边框(T)",
+        "tooltip": "显示或隐藏表格和边框工具栏",
+        "visible": false,
+        "enabled": true,
+        "has_action": true,
+        "action_text": "表格和边框(&T)",
+        "action_enabled": true,
+        "has_menu": false
+      },
+      {
+        "objectName": "",
+        "text": "边框(B)",
+        "tooltip": "应用表格边框样式",
+        "visible": false,
+        "enabled": false,
+        "has_action": true,
+        "action_text": "边框(&B)",
+        "action_enabled": false,
+        "has_menu": true
+      },
+      {
+        "objectName": "",
+        "text": "表格(&T)",
+        "tooltip": "表格(&T)",
+        "visible": false,
+        "enabled": true,
+        "has_action": false,
+        "action_text": "",
+        "action_enabled": null,
+        "has_menu": true
+      }
+    ],
+    "insertTable_registered": true,
+    "qact_trigger": {
+      "shapes_before": 2,
+      "shapes_after": 3,
+      "dialog_opened": 1,
+      "dialog_dims": [],
+      "new_shape_types": [
+        "table"
+      ]
+    },
+    "ribbon_btn_click": {
+      "found": false
+    },
+    "direct_insert_table": {
+      "shape_id": "tbl_1",
+      "shape_type": "table",
+      "rect": [
+        300.0,
+        190.0,
+        360.0,
+        160.0
+      ],
+      "has_tbl": true,
+      "tbl_keys": [
+        "cols",
+        "rows"
+      ],
+      "tbl_cols": [
+        90.0,
+        90.0,
+        90.0,
+        90.0
+      ],
+      "tbl_rows_count": 3,
+      "cell_0_0_keys": [
+        "tx"
+      ],
+      "item_exists": true,
+      "item_visible": true,
+      "item_z": 0.0,
+      "item_pos": [
+        300.0,
+        190.0
+      ],
+      "item_bounding_rect": [
+        -10.0,
+        -34.0,
+        380.0,
+        204.0
+      ],
+      "undo_before": null,
+      "undo_after": null,
+      "thumbnail_refreshed_method_exists": true
+    },
+    "table_pixels_unselected": {
+      "total_px": 57600,
+      "non_bg_px": 8285,
+      "non_bg_pct": 14.38,
+      "box_px": [
+        300,
+        190,
+        660,
+        350
+      ]
+    },
+    "table_thumbnail_pixels": {
+      "total_px": 3600,
+      "non_bg_px": 418,
+      "non_bg_pct": 11.61,
+      "box_px": [
+        75,
+        47,
+        165,
+        87
+      ]
+    },
+    "table_pixels_dark_bg": {
+      "total_px": 57600,
+      "non_bg_px": 7921,
+      "non_bg_pct": 13.75,
+      "box_px": [
+        300,
+        190,
+        660,
+        350
+      ]
+    },
+    "undo_removed_table": true,
+    "shapes_after_undo": 0,
+    "insertTable_in_registry_actions": true,
+    "insert_table_with_bool_false": {
+      "crashed": false,
+      "dialog_opened": 1,
+      "shapes": 1
+    }
+  },
+  "probe_b_image_text": {
+    "picture_rect": [
+      382.5,
+      202.5,
+      195.0,
+      135.0
+    ],
+    "picture_z_index": 2,
+    "body_z_index": 1,
+    "overlap_pct_of_pic_over_body": 100.0,
+    "overlap_pct_of_body_covered_by_pic": 10.45,
+    "overlap_pct_of_pic_over_title": 0.0,
+    "body_moved_or_reflowed": false,
+    "picture_has_media_item": false,
+    "picture_media_key": "ppt/media/inserted1.png",
+    "hit_before_send_to_back": "pic_3",
+    "hit_after_send_to_back": "body_1",
+    "pic_z_after_send_to_back": 0,
+    "shape_has_wrap_attr": false,
+    "shape_has_crop_attr": true,
+    "aspect_ratio_before": 1.4444,
+    "picture_rect_after_se_drag": [
+      382.5,
+      202.5,
+      195.0,
+      135.0
+    ],
+    "aspect_ratio_after_se_drag": 1.4444,
+    "aspect_ratio_preserved_on_corner": true
+  },
+  "probe_c_drag_layout": {
+    "table_drag_from_cell": {
+      "before": [
+        40.0,
+        40.0
+      ],
+      "after_item": [
+        110.92,
+        102.72
+      ],
+      "after_model": [
+        110.92,
+        102.72
+      ],
+      "moved_dx_dy": [
+        70.92,
+        62.72
+      ],
+      "model_synced": true,
+      "table_sel": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "table_drag_from_border": {
+      "before": [
+        110.92,
+        102.72
+      ],
+      "after_item": [
+        150.92,
+        122.72
+      ],
+      "after_model": [
+        150.92,
+        122.72
+      ],
+      "moved_dx_dy": [
+        40.0,
+        20.0
+      ]
+    },
+    "picture_drag_from_center": {
+      "before": [
+        400.0,
+        40.0
+      ],
+      "after_item": [
+        480.0,
+        100.0
+      ],
+      "after_model": [
+        480.0,
+        100.0
+      ],
+      "moved_dx_dy": [
+        80.0,
+        60.0
+      ],
+      "model_synced": true
+    },
+    "textbox_drag_from_center": {
+      "before": [
+        40.0,
+        240.0
+      ],
+      "after_item": [
+        120.0,
+        295.03
+      ],
+      "after_model": [
+        120.0,
+        295.03
+      ],
+      "moved_dx_dy": [
+        80.0,
+        55.03
+      ],
+      "entered_text_edit": false,
+      "model_synced": true
+    },
+    "rect_drag_and_small_nudge": {
+      "before": [
+        400.0,
+        240.0
+      ],
+      "after_80_60": [
+        480.0,
+        295.03
+      ],
+      "after_5_5_nudge": [
+        480.0,
+        295.03
+      ],
+      "after_model": [
+        480.0,
+        295.03
+      ],
+      "nudge_delta": [
+        0.0,
+        0.0
+      ]
+    },
+    "undo_after_drag": {
+      "before_undo": [
+        480.0,
+        295.03
+      ],
+      "after_undo": [
+        400.0,
+        240.0
+      ],
+      "reverted": true
+    },
+    "saved_pptx": "D:\\work\\aitobox\\ATBOffice\\screenshots\\powerpoint_craft_diff\\r2_layout_probe\\layout_probe_saved.pptx",
+    "reload_shape_types": [
+      "table",
+      "image",
+      "shape",
+      "shape"
+    ],
+    "reload_table_count": 1,
+    "reload_pic_count": 1
+  },
+  "errors": [],
+  "slide_size": [
+    960.0,
+    540.0
+  ],
+  "snap_defaults": {
+    "snap_to_grid": false,
+    "snap_to_objects": true,
+    "grid_spacing": 36.0
+  }
+}
