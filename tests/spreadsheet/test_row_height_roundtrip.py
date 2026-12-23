@@ -10,7 +10,6 @@ import re
 import zipfile
 from pathlib import Path
 
-import openpyxl
 import pytest
 
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
@@ -29,24 +28,22 @@ _ROWS = (
 
 
 def _package(rows: str) -> bytes:
-    """An openpyxl workbook whose sheet data is replaced by ``rows``."""
-    buf = io.BytesIO()
-    book = openpyxl.Workbook()
-    book.active["A1"] = 1
-    book.save(buf)
+    """A workbook whose sheet data is replaced by ``rows``."""
     out = io.BytesIO()
-    with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w") as dst:
-        for name in src.namelist():
-            data = src.read(name)
-            if name == "xl/worksheets/sheet1.xml":
-                text = re.sub(
-                    r"<sheetData>.*</sheetData>",
-                    lambda _m: f"<sheetData>{rows}</sheetData>",
-                    data.decode(),
-                    flags=re.DOTALL,
-                )
-                data = text.encode()
-            dst.writestr(name, data)
+    with zipfile.ZipFile(io.BytesIO(write_xlsx(WorkbookModel()))) as src:
+        with zipfile.ZipFile(out, "w") as dst:
+            for name in src.namelist():
+                data = src.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    text, count = re.subn(
+                        r"<sheetData>.*</sheetData>|<sheetData/>",
+                        lambda _m: f"<sheetData>{rows}</sheetData>",
+                        data.decode(),
+                        flags=re.DOTALL,
+                    )
+                    assert count == 1
+                    data = text.encode()
+                dst.writestr(name, data)
     return out.getvalue()
 
 

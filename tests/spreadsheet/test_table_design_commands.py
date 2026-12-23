@@ -6,34 +6,29 @@
 from __future__ import annotations
 
 import io
+import zipfile
 
-import openpyxl
 import pytest
-from openpyxl.worksheet.table import Table as XlTable
 
 from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.io.xlsx_writer import write_xlsx
 from atboffice.modules.spreadsheet.models import defined_names, outline
 from atboffice.modules.spreadsheet.models.workbook_model import WorkbookModel
 from atboffice.modules.spreadsheet.tools.table_design import _renamed
+from atboffice.vfs import etree as ET
 from tests.spreadsheet.ledger_command_helpers import Book
 
 ROWS = [["Item", "Qty", None], ["a", 1, 10], ["b", 2, 20], ["c", 3, 30]]
 
 
 def _source() -> bytes:
-    """A workbook with table ``Sales`` in A2:B4, written by openpyxl."""
-    book = openpyxl.Workbook()
-    ws = book.active
-    ws.title = "Data"
-    for r, row in enumerate(ROWS[:3], start=2):
-        for c, value in enumerate(row[:2], start=1):
-            ws.cell(r, c, value)
-    ws["E1"] = "=SUM(Sales[Qty])"
-    ws.add_table(XlTable(displayName="Sales", ref="A2:B4"))
-    out = io.BytesIO()
-    book.save(out)
-    return out.getvalue()
+    """The bytes of a workbook with table ``Sales`` in A2:B4 of sheet ``Data``."""
+    book = Book("Data")
+    book.ok("ledger.cell.set_values", range="A2", values=[row[:2] for row in ROWS[:3]])
+    book.ok("ledger.table.format", range="A2:B4", style="TableStyleMedium2")
+    book.ok("ledger.table.rename", table="Table1", name="Sales")
+    book.ok("ledger.cell.set_formulas", range="E1", formulas=[["SUM(Sales[Qty])"]])
+    return write_xlsx(book.workbook)
 
 
 def _loaded() -> Book:
@@ -54,15 +49,20 @@ def _made() -> Book:
 
 
 def _excel_view(workbook: WorkbookModel) -> tuple[str, str, int, list[str], bool]:
-    """(name, ref, header rows, columns, has filter) as openpyxl reads the saved file."""
-    saved = openpyxl.load_workbook(io.BytesIO(write_xlsx(workbook)))
-    (table,) = [t for ws in saved.worksheets for t in ws.tables.values()]
+    """(name, ref, header rows, columns, has filter) as the saved table part states them."""
+    with zipfile.ZipFile(io.BytesIO(write_xlsx(workbook))) as zf:
+        (part,) = [n for n in zf.namelist() if n.startswith("xl/tables/")]
+        root = ET.fromstring(zf.read(part))
+    columns = root.find("{*}tableColumns")
+    assert columns is not None
+    assert int(columns.get("count", "0")) == len(columns)
+    assert root.get("name") == root.get("displayName")
     return (
-        table.displayName,
-        table.ref,
-        1 if table.headerRowCount is None else table.headerRowCount,
-        [c.name for c in table.tableColumns],
-        table.autoFilter is not None,
+        root.get("displayName", ""),
+        root.get("ref", ""),
+        int(root.get("headerRowCount", "1")),
+        [c.get("name", "") for c in columns],
+        root.find("{*}autoFilter") is not None,
     )
 
 
