@@ -1,0 +1,1250 @@
+{
+  "menus": {
+    "cell_plain": {
+      "count": 13,
+      "duplicate_mnemonics": [
+        "I"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "Ctrl+X",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "Ctrl+C",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "选择性粘贴(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入(&I)…",
+          "shortcut": "Ctrl+Shift++",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)…",
+          "shortcut": "Ctrl+-",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "清除内容(&N)",
+          "shortcut": "Del",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入批注(&M)",
+          "shortcut": "Shift+F2",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置单元格格式(&F)…",
+          "shortcut": "Ctrl+1",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "从下拉列表中选择(&K)…",
+          "shortcut": "Alt+Down",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "添加监视(&W)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "创建列表(&L)…",
+          "shortcut": "Ctrl+L",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "超链接(&I)…",
+          "shortcut": "Ctrl+K",
+          "enabled": true
+        }
+      ]
+    },
+    "cell_comment": {
+      "count": 15,
+      "duplicate_mnemonics": [
+        "I",
+        "M"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "Ctrl+X",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "Ctrl+C",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "选择性粘贴(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入(&I)…",
+          "shortcut": "Ctrl+Shift++",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)…",
+          "shortcut": "Ctrl+-",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "清除内容(&N)",
+          "shortcut": "Del",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "编辑批注(&M)",
+          "shortcut": "Shift+F2",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除批注(&M)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "显示/隐藏批注(&O)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置单元格格式(&F)…",
+          "shortcut": "Ctrl+1",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "从下拉列表中选择(&K)…",
+          "shortcut": "Alt+Down",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "添加监视(&W)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "创建列表(&L)…",
+          "shortcut": "Ctrl+L",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "超链接(&I)…",
+          "shortcut": "Ctrl+K",
+          "enabled": true
+        }
+      ]
+    },
+    "cell_hyperlink": {
+      "count": 13,
+      "duplicate_mnemonics": [
+        "I"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "Ctrl+X",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "Ctrl+C",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "选择性粘贴(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入(&I)…",
+          "shortcut": "Ctrl+Shift++",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)…",
+          "shortcut": "Ctrl+-",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "清除内容(&N)",
+          "shortcut": "Del",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入批注(&M)",
+          "shortcut": "Shift+F2",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置单元格格式(&F)…",
+          "shortcut": "Ctrl+1",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "从下拉列表中选择(&K)…",
+          "shortcut": "Alt+Down",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "添加监视(&W)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "创建列表(&L)…",
+          "shortcut": "Ctrl+L",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "超链接(&I)…",
+          "shortcut": "Ctrl+K",
+          "enabled": true
+        }
+      ]
+    },
+    "col_header": {
+      "count": 13,
+      "duplicate_mnemonics": [
+        "C",
+        "S"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "Ctrl+X",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "Ctrl+C",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "选择性粘贴(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入(&I)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "清除内容(&N)",
+          "shortcut": "Del",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置单元格格式(&F)…",
+          "shortcut": "Ctrl+1",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "列宽(&C)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "最适合的列宽(&A)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "标准列宽(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "隐藏(&H)",
+          "shortcut": "Ctrl+0",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "取消隐藏(&U)",
+          "shortcut": "Ctrl+Shift+)",
+          "enabled": true
+        }
+      ]
+    },
+    "row_header": {
+      "count": 12,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "Ctrl+X",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "Ctrl+C",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "Ctrl+V",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "选择性粘贴(&S)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "插入(&I)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "清除内容(&N)",
+          "shortcut": "Del",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置单元格格式(&F)…",
+          "shortcut": "Ctrl+1",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "行高(&R)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "最适合的行高(&A)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "隐藏(&H)",
+          "shortcut": "Ctrl+9",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "取消隐藏(&U)",
+          "shortcut": "Ctrl+Shift+(",
+          "enabled": true
+        }
+      ]
+    },
+    "grid_object_shape": {
+      "count": 7,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "编辑文字(&X)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置自选图形格式(&O)…",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "grid_object_rect": {
+      "count": 6,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置对象格式(&O)…",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "grid_object_image": {
+      "count": 6,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置图片格式(&O)…",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "grid_object_chart": {
+      "count": 9,
+      "duplicate_mnemonics": [
+        "O"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "图表类型(&Y)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "源数据(&S)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "图表选项(&O)…",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置图表区域格式(&O)…",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "sheet_tab": {
+      "count": 10,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "插入(&I)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "重命名(&R)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "移动或复制(&M)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "查看代码(&V)",
+          "shortcut": "",
+          "enabled": false
+        },
+        {
+          "type": "action",
+          "text": "保护工作表(&P)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "工作表标签颜色(&T)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "隐藏(&H)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "取消隐藏(&U)...",
+          "shortcut": "",
+          "enabled": false
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "选定全部工作表(&S)",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "object_layer_rect": {
+      "count": 7,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": false
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "编辑文字(&X)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置对象格式(&O)...",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "object_layer_image": {
+      "count": 6,
+      "duplicate_mnemonics": [],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": false
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置对象格式(&O)...",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    },
+    "object_layer_chart": {
+      "count": 9,
+      "duplicate_mnemonics": [
+        "O"
+      ],
+      "items": [
+        {
+          "type": "action",
+          "text": "剪切(&T)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "复制(&C)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "粘贴(&P)",
+          "shortcut": "",
+          "enabled": false
+        },
+        {
+          "type": "action",
+          "text": "删除(&D)",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "图表类型(&Y)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "源数据(&S)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "action",
+          "text": "图表选项(&O)...",
+          "shortcut": "",
+          "enabled": true
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "submenu",
+          "text": "叠放次序(&R)",
+          "shortcut": "",
+          "enabled": true,
+          "children": [
+            {
+              "type": "action",
+              "text": "置于顶层(&T)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "置于底层(&K)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "上移一层(&F)",
+              "shortcut": "",
+              "enabled": true
+            },
+            {
+              "type": "action",
+              "text": "下移一层(&B)",
+              "shortcut": "",
+              "enabled": true
+            }
+          ]
+        },
+        {
+          "type": "separator"
+        },
+        {
+          "type": "action",
+          "text": "设置对象格式(&O)...",
+          "shortcut": "",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "behavioral": {
+    "right_click_unselected_cell_moves_selection": {
+      "active_after": [
+        4,
+        3
+      ],
+      "expected": [
+        4,
+        3
+      ],
+      "ok": true
+    },
+    "right_click_inside_multisel_preserves_range": {
+      "range_after": [
+        1,
+        1,
+        3,
+        3
+      ],
+      "expected": [
+        1,
+        1,
+        3,
+        3
+      ],
+      "ok": true
+    },
+    "whole_col_right_click_cell_menu": {
+      "has_col_width": false,
+      "sample": [
+        "剪切(&T)",
+        "复制(&C)",
+        "粘贴(&P)",
+        "选择性粘贴(&S)…",
+        "插入(&I)…",
+        "删除(&D)…",
+        "清除内容(&N)",
+        "插入批注(&M)"
+      ]
+    },
+    "whole_row_right_click_cell_menu": {
+      "has_row_height": true,
+      "sample": [
+        "剪切(&T)",
+        "复制(&C)",
+        "粘贴(&P)",
+        "选择性粘贴(&S)…",
+        "插入(&I)",
+        "删除(&D)",
+        "清除内容(&N)",
+        "设置单元格格式(&F)…"
+      ]
+    },
+    "object_layer_has_run_context_command": true,
+    "object_layer_has_cut_copy_paste_delete": true,
+    "object_copy_sets_clipboard": true,
+    "object_cut_removes_object": true,
+    "object_paste_restores_object": true,
+    "object_delete_removes_object": true,
+    "right_click_unselected_object_selects_it": true,
+    "grid_copy_when_obj_selected_copies_obj": true,
+    "grid_clear_when_obj_selected_deletes_obj": true,
+    "object_run_context_cut_removes_obj": true,
+    "object_paste_disabled_when_obj_clipboard_empty": true,
+    "grid_menus_missing_attrs": [],
+    "sheet_tab_protect_uses_active_sheet_via_registry": true,
+    "sheet_tab_view_code_disabled_stub": true,
+    "grid_menus_shape_edit_text_only_shape_kind": true,
+    "object_layer_format_label_generic": true,
+    "grid_menus_has_sort_filter": false,
+    "grid_menus_has_define_name": false,
+    "grid_menus_has_insert_copied_cells": false
+  },
+  "excel_2010_gaps": {
+    "cell_menu_missing": [
+      "Paste Options (Values/Formulas/Transpose/Formatting)",
+      "Filter",
+      "Sort",
+      "Insert Copied Cells",
+      "Name a Range / Define Name...",
+      "Look Up / Smart Lookup",
+      "Translate"
+    ],
+    "object_image_missing": [
+      "Change Picture...",
+      "Save as Picture...",
+      "Size and Properties...",
+      "Hyperlink...",
+      "Group",
+      "Assign Macro..."
+    ],
+    "object_shape_missing": [
+      "Size and Properties...",
+      "Hyperlink...",
+      "Group",
+      "Assign Macro...",
+      "Save as Picture..."
+    ]
+  }
+}
