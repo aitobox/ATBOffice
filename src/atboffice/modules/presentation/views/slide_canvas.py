@@ -826,6 +826,12 @@ class SlideScene(QGraphicsScene):
             self._is_dragging_item = True
         super().mousePressEvent(event)
 
+    def _update_empty_placeholders(self) -> None:
+        """Repaint prompts: they show or hide as objects move off and onto them."""
+        for item in self._items_by_id.values():
+            if is_alive(item) and item._is_empty_placeholder():
+                item.update()
+
     def _start_draw_preview(self, pos: QPointF) -> None:
         self._clear_draw_preview()
         preview = QGraphicsPathItem()
@@ -893,14 +899,14 @@ class SlideScene(QGraphicsScene):
                 self._dragged_item.model.h,
             )
 
+            # Alt moves freely: nothing snaps, to objects or to the grid.
+            free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
             # Target rects from other shapes
             target_rects: list[QRectF] = []
             for other in self._items_by_id.values():
                 if other is not self._dragged_item and is_alive(other):
                     target_rects.append(
                         QRectF(
-            # Alt moves freely: nothing snaps, to objects or to the grid.
-            free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
                             other.pos().x(),
                             other.pos().y(),
                             other.model.w,
@@ -919,7 +925,7 @@ class SlideScene(QGraphicsScene):
                 )
             else:
                 self.guide_controller.clear_guides(self)
-            if self.snap_to_grid and event.modifiers() != Qt.KeyboardModifier.AltModifier:
+            if self.snap_to_grid and not free:
                 # An edge that already met another object stays there.
                 step = max(1.0, self.grid_spacing)
                 if abs(dx) <= 0.001:
@@ -932,6 +938,7 @@ class SlideScene(QGraphicsScene):
                 self._dragged_item.setPos(new_pos)
 
             self.guide_controller.render_guides(self)
+            self._update_empty_placeholders()
 
     @guard_qt_event("lectern_scene", "mouse_release")
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -959,6 +966,7 @@ class SlideScene(QGraphicsScene):
         before = getattr(self, "_press_fingerprint", None)
         self._press_fingerprint = None
         if before is not None and before != self.geometry_fingerprint():
+            self._update_empty_placeholders()
             self.contentEdited.emit()
 
     # ------------------------------------------------------------------

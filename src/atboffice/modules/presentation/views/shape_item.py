@@ -964,8 +964,8 @@ class ShapeGraphicsItem(QGraphicsObject):
     def _is_covered_by_content(self) -> bool:
         """True when an object stacked above (a chart, picture, table, ...) hides this one.
 
-        It counts once the object covers most of the placeholder: the prompt and dashed
-        frame would only show through a see-through chart as clutter over its content.
+        It counts once the object covers most of the placeholder or touches its prompt:
+        the prompt and dashed frame would only show around it, or through it, as clutter.
         """
         scene = self.scene()
         if scene is None:
@@ -978,6 +978,7 @@ class ShapeGraphicsItem(QGraphicsObject):
             if item is self:
                 return False
             if not item.isVisible() or getattr(item, "model", None) is None:
+        prompt = self._prompt_rect()
                 continue
             if self.isAncestorOf(item) or item.isAncestorOf(self):
                 continue
@@ -991,8 +992,20 @@ class ShapeGraphicsItem(QGraphicsObject):
 
     def _paint_placeholder_prompt(self, painter: QPainter, w: float, h: float) -> None:
         """Draw the empty placeholder's prompt in its inherited text style."""
+            body = item.mapRectToScene(QRectF(0.0, 0.0, item.model.w, item.model.h))
+            if prompt is not None and not item.model.is_connector and body.intersects(prompt):
+                return True
         ph = self.model.placeholder
         prompt = build_prompt_body(self.model.text, ph.type if ph else None)
+    def _prompt_rect(self) -> QRectF | None:
+        """Scene rectangle the prompt's text takes up, by estimate."""
+        from atboffice.modules.presentation.tools.placement import text_box
+
+        ph = self.model.placeholder
+        prompt = build_prompt_body(self.model.text, ph.type if ph else None)
+        box = text_box(self.model, prompt) if prompt is not None else None
+        return QRectF(*box) if box is not None else None
+
         if prompt is not None:
             self._paint_text(painter, w, h, text_body=prompt, use_autofit_cache=False)
 
