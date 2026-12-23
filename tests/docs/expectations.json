@@ -456,6 +456,25 @@
     }
   },
   {
+    "file": "openxml-sdk__complex2010.docx",
+    "path": "tests/docs/word/docx/openxml-sdk__complex2010.docx",
+    "format": "docx",
+    "app": "word",
+    "category": "valid",
+    "source": "openxml-sdk",
+    "license": "MIT",
+    "sha256": "752e6a16a622527017691f3269fc50b665eeef2e5e68daa1226fed8232ef31c5",
+    "size": 236104,
+    "notes": "Valid OOXML production test document",
+    "expectations": {
+      "parse": "ok",
+      "model": "ok",
+      "render": "ok",
+      "roundtrip": "ok",
+      "expected_status": "ok"
+    }
+  },
+  {
     "file": "poi__60316.docx",
     "path": "tests/docs/word/docx/poi__60316.docx",
     "format": "docx",
