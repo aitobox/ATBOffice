@@ -258,3 +258,34 @@ def test_move_chart_refuses_a_bad_sheet_name() -> None:
     book = _chart_book(_chart())
     assert book.error("ledger.chart.move", object_id=1, to_sheet="a/b")["code"]
     assert len(book.sheet().drawings) == 1
+
+
+@pytest.mark.parametrize("kind", ["col", "bar"])
+def test_error_bars_sit_on_the_bars_of_their_own_series(qapp, monkeypatch, kind: str) -> None:
+    from atboffice.modules.presentation.chart import analysis, painter
+
+    plots: list[QRectF] = []
+    draw = analysis.draw_analysis
+    monkeypatch.setattr(
+        painter, "draw_analysis", lambda p, c, r: (plots.append(QRectF(r)), draw(p, c, r))
+    )
+    chart = _chart(kind)
+    chart.series[0].vals = [4.0]
+    chart.series.append(SeriesData(name="t", vals=[4.0], color="#FF0000"))
+    chart.cats = ["a"]
+    plain = _paint(chart)
+    chart.series[0].err = {"type": "fixedVal", "val": 1.0}
+    marked = _paint(chart)
+    changed = [
+        (x, y)
+        for x in range(400)
+        for y in range(300)
+        if marked.pixelColor(x, y) != plain.pixelColor(x, y)
+    ]
+    assert changed
+    middle = plots[0].center()
+    # the first series is the left column, or the upper bar
+    if kind == "col":
+        assert max(x for x, _y in changed) < middle.x()
+    else:
+        assert max(y for _x, y in changed) < middle.y()

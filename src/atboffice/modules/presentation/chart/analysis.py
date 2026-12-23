@@ -143,7 +143,7 @@ def draw_analysis(painter: QPainter, chart: Any, plot: QRectF) -> None:
         if chart.kind == "bar":
             slot = plot.height() / n_cats
             reverse = bar_slot(chart, 0, n_cats) != 0
-            place = (n_cats - x + 0.5 - shift) if reverse else (x - 0.5 + shift)
+            place = (n_cats - x + 0.5 if reverse else x - 0.5) + shift
             return QPointF(plot.left() + up * plot.width(), plot.top() + place * slot)
         if (line_on_edges(chart) or chart.kind == "area") and n_cats > 1:
             across = (x - 1) / (n_cats - 1)
