@@ -490,6 +490,17 @@ class ActionSuiteHarness:
             QFileDialog.exec = orig_exec  # type: ignore[method-assign]
             QFileDialog.selectedFiles = orig_selected  # type: ignore[method-assign]
 
+    def save_as_new_file(self, win: Any, path: Path) -> None:
+        """Run Save As on ``path`` and check that this run wrote it.
+
+        A file left there by an earlier run is deleted first: Save As would ask before
+        replacing it, and the old file could then pass for this run's result (#845).
+        """
+        path.unlink(missing_ok=True)
+        with self.patch_file_dialog(path):
+            self.trigger(win, "save_as")
+        assert path.exists() and path.stat().st_size > 0, f"Save As did not write {path}"
+
     @contextmanager
     def patch_input_dialog(
         self,

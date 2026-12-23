@@ -1067,9 +1067,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
         )
 
         def step_save() -> str:
-            with h.patch_file_dialog(docx_path):
-                h.trigger(win, "save_as")
-            assert docx_path.exists() and docx_path.stat().st_size > 0
+            h.save_as_new_file(win, docx_path)
             with zipfile.ZipFile(docx_path) as zf:
                 names = set(zf.namelist())
                 assert "word/document.xml" in names, f"Missing word/document.xml in {names}"

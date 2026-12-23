@@ -747,9 +747,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
         pre_comments = sum(len(s.comments) for s in win.presentation.slides)
 
         def step_save() -> str:
-            with h.patch_file_dialog(pptx_path):
-                h.trigger(win, "save_as")
-            assert pptx_path.exists() and pptx_path.stat().st_size > 0
+            h.save_as_new_file(win, pptx_path)
             with zipfile.ZipFile(pptx_path) as zf:
                 names = set(zf.namelist())
                 assert "ppt/presentation.xml" in names, f"Missing ppt/presentation.xml in {names}"

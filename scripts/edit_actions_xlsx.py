@@ -743,9 +743,7 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
         pre_links = len(sales_sheet.links)
 
         def step_save() -> str:
-            with h.patch_file_dialog(xlsx_path):
-                h.trigger(win, "save_as")
-            assert xlsx_path.exists() and xlsx_path.stat().st_size > 0
+            h.save_as_new_file(win, xlsx_path)
             with zipfile.ZipFile(xlsx_path) as zf:
                 names = set(zf.namelist())
                 assert "xl/workbook.xml" in names, f"Missing xl/workbook.xml in {names}"
