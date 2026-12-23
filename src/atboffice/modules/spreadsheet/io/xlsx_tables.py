@@ -11,6 +11,7 @@ the source package; :func:`table_part_xml` writes the tables made in Ledger.
 from __future__ import annotations
 
 import logging
+import re
 import zipfile
 from collections.abc import Sequence
 from typing import Any
@@ -255,7 +256,8 @@ def patch_table_part(data: bytes, table: Table, sheet: SheetDataModel) -> bytes 
         root.set("displayName", display)
     put(root, "ref", f"{cell_name(table.r1, table.c1)}:{cell_name(table.r2, table.c2)}")
     put(root, "headerRowCount", str(table.header_row_count), "1")
-    _patch_columns(root, ns, table, sheet)
+    if sheet.dirty or len(root.findall(f"{{{ns}}}tableColumns/*")) != table.c2 - table.c1 + 1:
+        _patch_columns(root, ns, table, sheet)
 
     af = root.find(f"{{{ns}}}autoFilter")
     if table.header_row_count and table.has_auto_filter:
@@ -273,6 +275,15 @@ def patch_table_part(data: bytes, table: Table, sheet: SheetDataModel) -> bytes 
     if LET.tostring(root) == before:
         return None
     return LET.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+# Excel writes control characters, such as the line break in a heading, as _x000a_.
+_ESCAPE = re.compile(r"_x([0-9a-fA-F]{4})_")
+_CONTROL = re.compile(r"[\x00-\x1f]")
+
+
+def _unescaped(name: str) -> str:
+    return _ESCAPE.sub(lambda m: chr(int(m[1], 16)), name)
 
 
 def _width(ref: str | None) -> int:
@@ -297,14 +308,14 @@ def _patch_columns(root: LET._Element, ns: str, table: Table, sheet: SheetDataMo
         if isinstance(shown, str) and shown.strip():
             names.append(shown)
         elif shown not in (None, "") and same:
-            names.append(old[i].get("name", ""))
+            names.append(_unescaped(old[i].get("name", "")))
         elif shown not in (None, ""):
             names.append(sheet.get_formatted_text(table.r1, table.c1 + i))
         elif i < len(table.columns) and len(table.columns) == width:
             names.append(table.columns[i].name)
         else:
-            names.append(old[i].get("name", "") if same else f"Column{i + 1}")
-    by_name = {el.get("name", "").replace("_x000a_", "\n").lower(): el for el in reversed(old)}
+            names.append(_unescaped(old[i].get("name", "")) if same else f"Column{i + 1}")
+    by_name = {_unescaped(el.get("name", "")).lower(): el for el in reversed(old)}
     by_id = {el.get("id"): el for el in old}
     ids = [int(el.get("id", "0")) for el in old if (el.get("id") or "").isdigit()]
     next_id = max(ids, default=0) + 1
@@ -321,8 +332,8 @@ def _patch_columns(root: LET._Element, ns: str, table: Table, sheet: SheetDataMo
             next_id += 1
         used.add(id(el))
         final = unique_name(name, taken)
-        if el.get("name", "").replace("_x000a_", "\n") != final:
-            el.set("name", final.replace("\n", "_x000a_"))
+        if _unescaped(el.get("name", "")) != final:
+            el.set("name", _CONTROL.sub(lambda m: f"_x{ord(m[0]):04x}_", final))
         columns.append(el)
     if columns != old:
         for el in old:

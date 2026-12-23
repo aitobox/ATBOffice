@@ -1222,8 +1222,11 @@ class GridPaintMixin:
         self, painter: QPainter, psx: int, psy: int, pane_clip: QRect
     ) -> None:
         """Take the gridlines off styled PivotTables: Excel shows only the style's own lines."""
+        views = getattr(self.model, "pivot_views", None)
+        if not views or self._sheet_background_pixmap() is not None:
+            return
         geo = self.geometry_mapper
-        for view in getattr(self.model, "pivot_views", None) or ():
+        for view in views:
             if view.style is None:
                 continue
             left = self.row_header_width + geo.col_pos(view.c1) - psx

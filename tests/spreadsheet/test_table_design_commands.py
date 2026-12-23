@@ -235,3 +235,25 @@ def test_outline_settings_move_the_summary_and_are_saved() -> None:
     )
     book.undo()
     assert outline.groups(sheet, "row")[0].summary == 5
+
+
+def test_headings_with_line_breaks_keep_the_part_untouched() -> None:
+    from atboffice.modules.spreadsheet.io.xlsx_tables import parse_table_part, patch_table_part
+    from atboffice.modules.spreadsheet.models.sheet_model import SheetDataModel
+
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    part = (
+        f'<table xmlns="{ns}" id="1" name="T" displayName="T" ref="A1:B2"><autoFilter ref="A1:B2"/>'
+        '<tableColumns count="2"><tableColumn id="1" name="Unit_x000D__x000a_price"/>'
+        '<tableColumn id="2" name="2019"/></tableColumns></table>'
+    ).encode()
+    table = parse_table_part(part, "t.xml", 1)
+    assert table is not None
+    sheet = SheetDataModel()
+    sheet.set_cell_value(0, 0, "Unit\r\nprice")
+    sheet.set_cell_value(0, 1, 2019)
+    sheet.dirty = True
+    assert patch_table_part(part, table, sheet) is None
+    sheet.set_cell_value(0, 0, "New\nname")  # a heading typed over
+    patched = patch_table_part(part, table, sheet)
+    assert patched is not None and b'name="New_x000a_name"' in patched
