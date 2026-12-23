@@ -737,6 +737,41 @@ def split_table_at(table: Table, row_idx: int) -> Table:
     return lower
 
 
+def float_table_at(table: Table, x: float, y: float, vert_anchor: str) -> None:
+    """Make ``table`` float ``x`` points from the page's left edge.
+
+    ``y`` is counted from the top of the paragraph after the table (``vert_anchor``
+    "text") or of the page ("page"). Its distances to the text are kept.
+    """
+
+    def twips(value: float) -> str:
+        return str(round(value * 20.0) or 1)  # Word takes 0 as "not set"
+
+    tblp = dict(table.tbl_pr.tblp or {"leftFromText": "180", "rightFromText": "180"})
+    tblp.pop("tblpXSpec", None)
+    tblp.pop("tblpYSpec", None)
+    tblp.update(horzAnchor="page", vertAnchor=vert_anchor, tblpX=twips(x), tblpY=twips(y))
+    table.tbl_pr.tblp = tblp
+
+
+def scale_table(table: Table, width: float | None, row_heights: dict[int, float]) -> None:
+    """Make ``table`` ``width`` points wide, its columns in proportion, and set the least
+    height of the rows in ``row_heights``. ``width`` None keeps the columns."""
+    total = sum(table.grid)
+    if width is not None and total > 0:
+        factor = width / total
+        table.grid = [round(w * factor, 2) for w in table.grid]
+        for row in table.rows:
+            for cell in row.cells:
+                if cell.tc_pr.w > 0 and getattr(cell.tc_pr, "w_type", "dxa") != "pct":
+                    cell.tc_pr.w = round(cell.tc_pr.w * factor, 2)
+        table.tbl_pr.w, table.tbl_pr.w_type = round(sum(table.grid), 2), "dxa"
+    for i, height in row_heights.items():
+        if 0 <= i < len(table.rows):
+            table.rows[i].tr_pr.h = round(height, 2)
+            table.rows[i].tr_pr.h_rule = "atLeast"
+
+
 def header_row_count(table: Table) -> int:
     """How many leading rows repeat at the top of each page."""
     count = 0

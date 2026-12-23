@@ -48,7 +48,7 @@ from atboffice.modules.writer.models.styles import (
     resolve_p_props_readonly,
     style_resolution_scope,
 )
-from atboffice.modules.writer.views import layout_options
+from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.canvas_common import (
     _UNDERLINE_PEN_STYLES,
     _WAVY_UNDERLINES,
@@ -210,6 +210,9 @@ class CanvasPaintMixin:
 
                 # 5.06 Selected floating object: frame and sizing handles
                 self._paint_float_selection(painter, p_idx, rect_vp, page)
+
+                # 5.07 Move and resize handles of the table in use (#840)
+                table_handles.paint(self, painter, p_idx, rect_vp)
 
                 # 5.1 Paint Comment Balloons & Range Annotations
                 if self.show_comments and paper_view:

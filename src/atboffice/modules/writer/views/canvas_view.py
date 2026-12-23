@@ -172,6 +172,8 @@ class WriterCanvasView(
         self._shape_draw: tuple[int, QPointF, QPointF] | None = None
         self._float_drag: Any = None
         self._float_reflow = FloatReflow(self)  # text moves aside while dragging (#839)
+        self._table_hover: int | None = None  # id of the table under the pointer (#840)
+        self._table_drag: Any = None
         self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
         self.reading_pages: int = 2  # Reading Layout: one or two pages side by side
         self.hf_edit_kind: str | None = None  # header/footer being edited (body dimmed)
@@ -252,6 +254,8 @@ class WriterCanvasView(
         self._float_more = []
         self._marquee = None
         self.cancel_float_drag()
+        self._table_hover = None
+        self._table_drag = None
         self.hf_edit_kind = None
         self._ime_preedit = ""
         self._ime_cursor = 0

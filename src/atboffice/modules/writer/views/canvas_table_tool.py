@@ -38,6 +38,7 @@ def set_table_tool(canvas: WriterCanvasView, kind: str | None) -> None:
     canvas._resize_info = None
     canvas._resize_guide_pos = None
     canvas.cancel_float_drag()
+    canvas._table_drag = None
     canvas._table_draw_start = None
     canvas._table_draw_current = None
     canvas._table_draw_start_cell = None
