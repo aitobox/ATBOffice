@@ -21,6 +21,11 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.shell.quire_layout_tools import (
+    group_menu,
+    page_color_menu,
+    theme_effects_menu,
+)
 from atboffice.ui.shell.quire_ribbon_commands import (
     LINE_NUMBER_CHOICES,
     multilevel_list_menu,
@@ -462,6 +467,7 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         "dropCap",
                         "insertWordArt",
                         "insert_date_time",
+                        "insertObject",
                     ),
                 ),
                 RibbonGroupSpec(
@@ -479,7 +485,14 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="主题",
-                    items=(RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),),
+                    items=(
+                        RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),
+                        RibbonItemSpec(
+                            cmd="themeEffects",
+                            drop=True,
+                            menu_builder=theme_effects_menu(window),
+                        ),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="页面设置",
@@ -513,6 +526,13 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="页面背景",
                     items=(
                         RibbonItemSpec(cmd="watermark", size="large", label="水印"),
+                        RibbonItemSpec(
+                            cmd="pageColor",
+                            size="large",
+                            label="页面颜色",
+                            drop=True,
+                            menu_builder=page_color_menu(window),
+                        ),
                         RibbonItemSpec(cmd="format_borders", size="large", label="边框和底纹"),
                     ),
                 ),
@@ -521,6 +541,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         "draw_order_front",
                         "draw_order_back",
+                        "selectionPane",
+                        RibbonItemSpec(
+                            cmd="draw_group",
+                            drop=True,
+                            menu_builder=group_menu(window),
+                        ),
                     ),
                 ),
             ),

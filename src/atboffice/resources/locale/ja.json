@@ -8506,5 +8506,13 @@
   "Align Bottom Center": "下揃え (中央)",
   "Align Bottom Right": "下揃え (右)",
   "Allow &spacing between cells": "セルの間隔を指定する(&S)",
-  "Fixed Column Width": "列の幅を固定する"
+  "Fixed Column Width": "列の幅を固定する",
+  "Page Color": "ページの色",
+  "Choose a color for the background of the page": "ページの背景の色を選択します",
+  "Group objects together so that they can be treated as a single object": "複数のオブジェクトをグループ化して 1 つのオブジェクトとして扱います",
+  "Show the Selection Pane to select, show or hide individual objects": "選択ウィンドウを表示して、オブジェクトの選択や表示/非表示を切り替えます",
+  "Embed an Office document in the document or link to it": "Office ドキュメントを文書に埋め込むかリンクします",
+  "The document stores only a link to the file; changes to the file show up in the document.": "文書にはファイルへのリンクだけが保存され、ファイルの変更が文書に反映されます。",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "ファイルのコピーを文書に保存します。作成元のプログラムで開けます。",
+  "List Objects": "オブジェクトの一覧"
 }

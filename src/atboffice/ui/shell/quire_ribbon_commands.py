@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QDialog, QMenu
 from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell.quire_layout_tools import install_layout_tools
 from atboffice.ui.shell.quire_table_tools import install_table_tools
 from atboffice.ui.shell.quire_window_ops import new_window
 from atboffice.ui.shell.window_arrange import SideBySide, arrange_all
@@ -425,6 +426,7 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     )
 
     install_table_tools(window)
+    install_layout_tools(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731
     side = SideBySide(

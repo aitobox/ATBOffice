@@ -8506,5 +8506,13 @@
   "Align Bottom Center": "Alinear abajo en el centro",
   "Align Bottom Right": "Alinear abajo a la derecha",
   "Allow &spacing between cells": "Permitir e&spaciado entre celdas",
-  "Fixed Column Width": "Ancho de columna fijo"
+  "Fixed Column Width": "Ancho de columna fijo",
+  "Page Color": "Color de página",
+  "Choose a color for the background of the page": "Elegir un color para el fondo de la página",
+  "Group objects together so that they can be treated as a single object": "Agrupar objetos para tratarlos como uno solo",
+  "Show the Selection Pane to select, show or hide individual objects": "Mostrar el panel de selección para seleccionar, mostrar u ocultar objetos",
+  "Embed an Office document in the document or link to it": "Incrustar o vincular un documento de Office en el documento",
+  "The document stores only a link to the file; changes to the file show up in the document.": "El documento solo guarda un vínculo al archivo; los cambios del archivo se reflejan en él.",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "Guarda una copia del archivo en el documento; se abre con el programa que lo creó.",
+  "List Objects": "Enumerar objetos"
 }

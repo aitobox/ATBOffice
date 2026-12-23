@@ -8506,5 +8506,13 @@
   "Align Bottom Center": "아래쪽 가운데 맞춤",
   "Align Bottom Right": "오른쪽 아래 맞춤",
   "Allow &spacing between cells": "셀 간격 허용(&S)",
-  "Fixed Column Width": "고정 열 너비"
+  "Fixed Column Width": "고정 열 너비",
+  "Page Color": "페이지 색",
+  "Choose a color for the background of the page": "페이지 배경색을 선택합니다",
+  "Group objects together so that they can be treated as a single object": "개체를 하나로 묶어 단일 개체처럼 다룹니다",
+  "Show the Selection Pane to select, show or hide individual objects": "선택 창을 표시하여 개체를 선택하거나 표시하거나 숨깁니다",
+  "Embed an Office document in the document or link to it": "Office 문서를 문서에 포함하거나 연결합니다",
+  "The document stores only a link to the file; changes to the file show up in the document.": "문서에는 파일에 대한 연결만 저장되며 파일의 변경 내용이 문서에 반영됩니다.",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "파일의 복사본을 문서에 저장하며, 파일을 만든 프로그램에서 열 수 있습니다.",
+  "List Objects": "개체 나열"
 }

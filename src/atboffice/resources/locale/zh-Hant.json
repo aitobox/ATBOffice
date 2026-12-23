@@ -8563,5 +8563,13 @@
   "Align Bottom Center": "靠下置中對齊",
   "Align Bottom Right": "靠下靠右對齊",
   "Allow &spacing between cells": "允許儲存格間距(&S)",
-  "Fixed Column Width": "固定欄寬"
+  "Fixed Column Width": "固定欄寬",
+  "Page Color": "頁面色彩",
+  "Choose a color for the background of the page": "選擇頁面的背景色彩",
+  "Group objects together so that they can be treated as a single object": "將物件組成群組，以便當作單一物件處理",
+  "Show the Selection Pane to select, show or hide individual objects": "顯示選取範圍窗格，以便選取、顯示或隱藏個別物件",
+  "Embed an Office document in the document or link to it": "在文件中內嵌或連結 Office 文件",
+  "The document stores only a link to the file; changes to the file show up in the document.": "文件只會儲存指向該檔案的連結，檔案的變更會反映在文件中。",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "在文件中儲存檔案的複本，可用建立它的程式開啟。",
+  "List Objects": "列出物件"
 }

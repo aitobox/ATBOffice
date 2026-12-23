@@ -21,6 +21,8 @@ SNAPSHOT_PARTS: tuple[str, ...] = (
     "settings",
     "styles",
     "numbering",
+    "background",
+    "background_screen_size",
 )
 
 

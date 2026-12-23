@@ -8506,5 +8506,13 @@
   "Align Bottom Center": "Unten zentriert ausrichten",
   "Align Bottom Right": "Unten rechts ausrichten",
   "Allow &spacing between cells": "Ab&stand zwischen Zellen zulassen",
-  "Fixed Column Width": "Feste Spaltenbreite"
+  "Fixed Column Width": "Feste Spaltenbreite",
+  "Page Color": "Seitenfarbe",
+  "Choose a color for the background of the page": "Hintergrundfarbe der Seite auswählen",
+  "Group objects together so that they can be treated as a single object": "Objekte gruppieren, damit sie wie ein einzelnes Objekt behandelt werden",
+  "Show the Selection Pane to select, show or hide individual objects": "Auswahlbereich anzeigen, um einzelne Objekte auszuwählen, ein- oder auszublenden",
+  "Embed an Office document in the document or link to it": "Office-Dokument in das Dokument einbetten oder verknüpfen",
+  "The document stores only a link to the file; changes to the file show up in the document.": "Das Dokument speichert nur eine Verknüpfung; Änderungen an der Datei erscheinen im Dokument.",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "Speichert eine Kopie der Datei im Dokument; sie wird im Ursprungsprogramm geöffnet.",
+  "List Objects": "Objekte auflisten"
 }

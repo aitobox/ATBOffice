@@ -149,6 +149,7 @@ class DrawingObject(RunItem):
     float_pr: FloatProperties | None = None
     raw_data: dict[str, Any] = field(default_factory=dict)
     raw_xml: str | None = None
+    hidden: bool = False  # wp:docPr/@hidden: kept in the file but not drawn (#871)
 
     def __init__(
         self,
@@ -425,7 +426,7 @@ class ShapeItem(PictureItem):
     def is_invisible(self) -> bool:
         """No fill, no outline, no text and no children: nothing to paint."""
         if self.children:
-            return all(c.item.is_invisible for c in self.children)
+            return all(c.item.is_invisible and not c.item.image_part for c in self.children)
         fill_visible = self.fill is not None and getattr(self.fill, "kind", "none") != "none"
         line_visible = self.line is not None and bool(getattr(self.line, "visible", False))
         return not (fill_visible or line_visible or self.has_text())

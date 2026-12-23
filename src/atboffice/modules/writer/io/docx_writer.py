@@ -18,6 +18,14 @@ from atboffice.modules.writer.io.docx_reader import (
 )
 from atboffice.modules.writer.io.drawing_patch import NS_WP14, patch_drawing_geometry
 from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
+from atboffice.modules.writer.io.object_parts import (
+    CT_THEME,
+    build_group,
+    build_object,
+    is_new_object,
+    sync_theme_rel,
+    theme_part,
+)
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -304,7 +312,12 @@ _SETTINGS_ORDER = (
     "evenAndOddHeaders",
 )
 # Page Setup toggles kept in settings.xml (#579).
-_ON_OFF_SETTINGS = ("mirrorMargins", "gutterAtTop", "evenAndOddHeaders")
+_ON_OFF_SETTINGS = (
+    "mirrorMargins",
+    "gutterAtTop",
+    "evenAndOddHeaders",
+    "displayBackgroundShape",
+)
 
 
 def _set_on_off_setting(root: ET.Element, name: str, on: bool) -> None:
@@ -431,6 +444,13 @@ class DocxWriter:
         else:
             writer.replace_part(styles_path, self._build_styles_xml(), CT_STYLES)
 
+        theme = theme_part(self)
+        if theme is not None:
+            if self.source_pkg.has_part(theme[0]):
+                writer.replace_part(*theme, CT_THEME)
+            else:
+                writer.add_part(*theme, CT_THEME)
+
         # Added media parts (newly inserted pictures without raw_xml)
         for part_path, (media_bytes, media_ct) in self._added_media.items():
             writer.add_part(part_path, media_bytes, media_ct)
@@ -494,6 +514,10 @@ class DocxWriter:
                 hf_xml = self._build_hf_xml(story, part_path, header=rel.type == REL_HEADER)
                 part_ct = CT_HEADER if rel.type == REL_HEADER else CT_FOOTER
                 writer.add_part(part_path, hf_xml, part_ct)
+
+        theme = theme_part(self)
+        if theme is not None:
+            writer.add_part(*theme, CT_THEME)
 
         # Added media parts
         for part_path, (media_bytes, media_ct) in self._added_media.items():
@@ -637,6 +661,12 @@ class DocxWriter:
 
         # Serialize document background if preserved
         bg_info = self.doc.keep.get("background")
+        if bg_info and self.doc.background != bg_info.get("fill"):
+            bg_info = None  # Page Color replaced or removed the source's background (#871)
+        if bg_info is None and getattr(self.doc.background, "kind", "") == "solid":
+            color = _clean_hex(self.doc.background.color)
+            if color:
+                ET.SubElement(root, _w("background")).set(_w("color"), color)
         if bg_info:
             raw_xml = bg_info.get("raw_xml")
             if raw_xml:
@@ -666,6 +696,7 @@ class DocxWriter:
 
         self._sync_comments_rels()
         self._sync_notes_and_numbering_rels()
+        sync_theme_rel(self)
 
         # Build document.xml.rels
         rels_elem = ET.Element(
@@ -2018,7 +2049,11 @@ class DocxWriter:
 
     def _needs_settings_sync(self) -> bool:
         settings = getattr(self.doc, "settings", None) or {}
-        return bool(settings.get("watermark") or settings.get("autoHyphenation"))
+        return bool(
+            settings.get("watermark")
+            or settings.get("autoHyphenation")
+            or settings.get("displayBackgroundShape")
+        )
 
     def _apply_settings_to_root(self, root: ET.Element) -> None:
         settings = getattr(self.doc, "settings", None) or {}
@@ -2164,6 +2199,8 @@ class DocxWriter:
         doc_pr = ET.SubElement(container, _wp("docPr"))
         doc_pr.set("id", str(doc_id))
         doc_pr.set("name", name)
+        if item.hidden:
+            doc_pr.set("hidden", "1")
         if descr:
             doc_pr.set("descr", descr)
         ET.SubElement(container, _wp("cNvGraphicFramePr"))
@@ -2202,6 +2239,8 @@ class DocxWriter:
 
     def _build_shape_drawing_elem(self, item: ShapeItem) -> ET.Element:
         """Build ``<w:drawing>`` containing ``<wps:wsp>`` for a newly created ``ShapeItem``."""
+        if item.children:
+            return build_group(self, item)
         doc_id = self._alloc_drawing_id(int(getattr(item, "id", 0) or 0))
         name = item.name or f"Shape {doc_id}"
         descr = getattr(item, "alt_text", "") or ""
@@ -2301,6 +2340,8 @@ class DocxWriter:
 
     def _build_picture_drawing_elem(self, item: PictureItem) -> ET.Element | None:
         """Build ``<w:drawing>`` containing ``<pic:pic>`` and register media part/relationship."""
+        if is_new_object(item):
+            return build_object(self, item)
         raw_data = item.raw_data if isinstance(item.raw_data, dict) else {}
         img_bytes = raw_data.get("bytes")
         if isinstance(img_bytes, bytearray):

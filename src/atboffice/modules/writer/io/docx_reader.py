@@ -1879,6 +1879,7 @@ class DocxReader:
                 media_resolver=self._resolve_rel_bytes,
             )
             self.doc.background_screen_size = _background_screen_size(bg_elem)
+            self.doc.keep["background"]["fill"] = self.doc.background
 
         body = _find_elem(root, "body", W_NAMESPACES)
         if body is None:
@@ -3504,6 +3505,7 @@ class DocxReader:
         name = ""
         alt_text = ""
         doc_id = 0
+        hidden = False
         found_extent = False
         found_doc_pr = False
         for c in container:
@@ -3521,6 +3523,7 @@ class DocxReader:
             elif c_tag == "docPr" and not found_doc_pr:
                 d_attrs = _local_attrs(c)
                 name = d_attrs.get("name", "")
+                hidden = d_attrs.get("hidden") in ("1", "true")
                 alt_text = d_attrs.get("descr", "") or d_attrs.get("title", "")
                 try:
                     doc_id = int(d_attrs.get("id", "0") or "0")
@@ -3543,6 +3546,7 @@ class DocxReader:
             shape.float_pr = float_pr
             shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
             shape.raw_xml = raw_xml
+            shape.hidden = hidden
             shadow = _outer_shadow(container, self.theme_colors)
             if shadow is not None and isinstance(shape, ShapeItem):
                 if not isinstance(shape.raw_data, dict):
@@ -3629,6 +3633,7 @@ class DocxReader:
             extra["shadow"] = shadow
         if extra:
             pic.raw_data = {**(pic.raw_data or {}), **extra}
+        pic.hidden = hidden
         runs.append(pic)
 
     def _blip_part(self, pic: ET.Element) -> str:
@@ -4096,6 +4101,7 @@ class DocxReader:
                     vml_shape.float_pr = float_pr
                     vml_shape.r_pr = r_pr if r_pr is not None else _new_r_pr()
                     vml_shape.raw_xml = raw_xml
+                    vml_shape.hidden = props.get("visibility") == "hidden"
                     if vml_shape.autofit == "shape":
                         self._fit_text_shapes.append(vml_shape)
                     runs.append(vml_shape)
@@ -4112,6 +4118,7 @@ class DocxReader:
                     alt_text=alt_text,
                     raw_xml=raw_xml,
                 )
+                pic.hidden = props.get("visibility") == "hidden"
                 runs.append(pic)
 
         # If no specific shape matched inside <w:pict>, retain the entire pict raw XML

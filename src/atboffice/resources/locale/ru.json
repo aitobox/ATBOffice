@@ -8506,5 +8506,13 @@
   "Align Bottom Center": "Выровнять снизу по центру",
   "Align Bottom Right": "Выровнять снизу по правому краю",
   "Allow &spacing between cells": "Интервалы между &ячейками",
-  "Fixed Column Width": "Фиксированная ширина столбца"
+  "Fixed Column Width": "Фиксированная ширина столбца",
+  "Page Color": "Цвет страницы",
+  "Choose a color for the background of the page": "Выбрать цвет фона страницы",
+  "Group objects together so that they can be treated as a single object": "Сгруппировать объекты, чтобы работать с ними как с одним",
+  "Show the Selection Pane to select, show or hide individual objects": "Показать область выделения, чтобы выбирать, показывать и скрывать объекты",
+  "Embed an Office document in the document or link to it": "Внедрить документ Office в документ или связать с ним",
+  "The document stores only a link to the file; changes to the file show up in the document.": "В документе хранится только ссылка на файл; изменения файла отражаются в документе.",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "Сохраняет в документе копию файла; она открывается в создавшей его программе.",
+  "List Objects": "Список объектов"
 }

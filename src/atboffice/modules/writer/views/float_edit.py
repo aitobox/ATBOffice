@@ -221,7 +221,7 @@ def float_at(
     behind-text object (a watermark or background) is not hit where text covers it,
     so a click there places the caret (#565).
     """
-    boxes = floating_boxes(page, hf_kind)
+    boxes = [fb for fb in floating_boxes(page, hf_kind) if not getattr(fb.item, "hidden", False)]
     over_text: bool | None = None
     # Foreground boxes paint last, so they are hit first; behind-text boxes come after.
     for fb in sorted(boxes, key=lambda b: (not b.behind, b.z_index), reverse=True):

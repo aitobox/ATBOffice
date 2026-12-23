@@ -51,6 +51,7 @@ FILL = "fill"
 LINE_COLOR = "line_color"
 LINE_WIDTH = "line_width"
 LINE_DASH = "line_dash"
+NAME = "name"
 
 _WRAP_TAGS = ("wrapNone", "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom")
 _WRAP_TAG_MODE = {
@@ -339,6 +340,21 @@ def _patch_crop(container: Any, item: Any) -> None:
             src.attrib.pop(key, None)
 
 
+def _patch_identity(container: Any, item: Any) -> None:
+    """The object's name, when it was edited, and whether it is shown (#871)."""
+    doc_pr = container.find(_wp("docPr"))
+    if doc_pr is None:
+        return
+    if NAME in _raw_edits(item) and item.name:
+        doc_pr.set("name", item.name)
+    hidden = bool(getattr(item, "hidden", False))
+    if (doc_pr.get("hidden") in ("1", "true")) != hidden:
+        if hidden:
+            doc_pr.set("hidden", "1")
+        else:
+            doc_pr.attrib.pop("hidden", None)
+
+
 def _patch_alt_text(container: Any, item: Any) -> None:
     if not hasattr(item, "alt_text"):
         return
@@ -427,6 +443,7 @@ def _patch_container(container: Any, item: Any) -> None:
         extent.set("cx", str(cx))
         extent.set("cy", str(cy))
 
+    _patch_identity(container, item)
     fp = getattr(item, "float_pr", None)
     if _local(container.tag) == "anchor" and fp is not None:
         z = str(max(0, int(getattr(fp, "z_index", 0) or 0)))
@@ -614,6 +631,11 @@ def _patch_vml_shape(shape: Any, item: Any) -> None:
             style.set("rotation", f"{rotation:g}")
         else:
             style.drop("rotation")
+    if (style.get("visibility") == "hidden") != bool(getattr(item, "hidden", False)):
+        if item.hidden:
+            style.set("visibility", "hidden")
+        else:
+            style.drop("visibility")
     fp = getattr(item, "float_pr", None)
     if fp is None:
         for key in _VML_FLOAT_KEYS:  # inline: drop the floating placement

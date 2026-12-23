@@ -211,7 +211,7 @@ class CanvasObjectPaintMixin:
         is_vector: bool = False,
     ) -> None:
         """Render a PictureItem onto the canvas with DPR awareness, cropping, and rotation."""
-        if dest_rect.width() <= 0 or dest_rect.height() <= 0:
+        if dest_rect.width() <= 0 or dest_rect.height() <= 0 or getattr(pic, "hidden", False):
             return
 
         if isinstance(pic, ShapeItem) and not pic.image_part:
@@ -489,7 +489,7 @@ class CanvasObjectPaintMixin:
     ) -> None:
         """Render a floating drawing, picture, or shape object on screen canvas."""
         item = fb.item
-        if not item:
+        if not item or getattr(item, "hidden", False):
             return
         x_px = page_rect.left() + self.pt_to_px(fb.x)
         y_px = page_rect.top() + self.pt_to_px(fb.y)

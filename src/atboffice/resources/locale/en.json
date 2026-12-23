@@ -47120,5 +47120,13 @@
   "Align Bottom Center": "Align Bottom Center",
   "Align Bottom Right": "Align Bottom Right",
   "Allow &spacing between cells": "Allow &spacing between cells",
-  "Fixed Column Width": "Fixed Column Width"
+  "Fixed Column Width": "Fixed Column Width",
+  "Page Color": "Page Color",
+  "Choose a color for the background of the page": "Choose a color for the background of the page",
+  "Group objects together so that they can be treated as a single object": "Group objects together so that they can be treated as a single object",
+  "Show the Selection Pane to select, show or hide individual objects": "Show the Selection Pane to select, show or hide individual objects",
+  "Embed an Office document in the document or link to it": "Embed an Office document in the document or link to it",
+  "The document stores only a link to the file; changes to the file show up in the document.": "The document stores only a link to the file; changes to the file show up in the document.",
+  "Stores a copy of the file in the document; it opens in the program that created it.": "Stores a copy of the file in the document; it opens in the program that created it.",
+  "List Objects": "List Objects"
 }

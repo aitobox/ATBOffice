@@ -10061,5 +10061,13 @@
   "靠下两端对齐": "Align Bottom Left",
   "靠下居中对齐": "Align Bottom Center",
   "靠下右对齐": "Align Bottom Right",
-  "允许调整单元格间距(&S)": "Allow &spacing between cells"
+  "允许调整单元格间距(&S)": "Allow &spacing between cells",
+  "页面颜色": "Page Color",
+  "选择页面的背景颜色": "Choose a color for the background of the page",
+  "将对象组合到一起，以便将其作为单个对象处理": "Group objects together so that they can be treated as a single object",
+  "显示选择窗格，以便选择、显示或隐藏各个对象": "Show the Selection Pane to select, show or hide individual objects",
+  "在文档中嵌入或链接 Office 文档": "Embed an Office document in the document or link to it",
+  "文档只保存指向该文件的链接，文件的更改会反映到文档中。": "The document stores only a link to the file; changes to the file show up in the document.",
+  "将文件的副本保存在文档中，可用创建它的程序打开。": "Stores a copy of the file in the document; it opens in the program that created it.",
+  "列出对象": "List Objects"
 }
