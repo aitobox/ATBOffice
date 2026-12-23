@@ -92,8 +92,8 @@ def test_another_duration_is_saved_exactly(ms, speed) -> None:
 
 def test_the_block_stands_where_the_transition_would() -> None:
     pres = read_pptx(OFFICE)
-    pres.slides[0].raw_timing_xml = f'<p:timing xmlns:p="{P[1:-1]}"/>'
-    pres.slides[0].is_modified = True
+    pres.slides[0].has_timing = True
+    pres.slides[0].is_dirty = True
     pkg = SourcePackage.from_bytes(write_pptx(pres))
     names = [el.tag.rpartition("}")[2] for el in ET.fromstring(pkg.read_part(SLIDE1))]
     at = names.index("AlternateContent")
@@ -115,7 +115,7 @@ def test_an_effect_lectern_does_not_know_survives_an_edit() -> None:
     slide = pres.slides[0]
     assert (slide.transition.type, slide.transition.dur) == ("fade", 4000)
     slide.notes = "edited"
-    slide.is_modified = True
+    slide.is_dirty = True
     saved = SourcePackage.from_bytes(write_pptx(pres)).read_part(SLIDE1)
     assert ET.fromstring(saved).find(f".//{P14}vortex").get("dir") == "r"
 
@@ -140,7 +140,7 @@ def test_a_transition_sound_is_embedded_and_kept() -> None:
     pres = read_pptx(data)
     trans = pres.slides[0].transition
     assert trans.sound == "chime"
-    pres.slides[0].is_modified = True
+    pres.slides[0].is_dirty = True
     assert _sound_part(write_pptx(pres)) == ("chime", builtin_sound("chime"))
     trans.dur = 300  # rewritten, with the sound the deck already has
     again = write_pptx(pres)

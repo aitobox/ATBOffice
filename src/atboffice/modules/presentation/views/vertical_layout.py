@@ -40,6 +40,11 @@ _SIDEWAYS_MODES = frozenset({"eaVert", "mongolianVert"})
 
 # Distance between columns at single spacing, in font sizes.
 _COLUMN_STEP = 1.15
+# Where letters are stacked (``wordArtVert``) PowerPoint 2010 advances by the line height of
+# each face, not by the em: measured in font sizes, down the column and between columns.
+_STACKED_STEP = 1.2
+_STACKED_LATIN_STEP = 1.43
+_STACKED_COLUMN_STEP = 1.43
 _MIN_SCALE = 0.25
 
 
@@ -51,6 +56,7 @@ class _Cell:
     step: float  # advance down the column
     width: float  # room across the column
     sideways: bool = False
+    latin: bool = False  # part of a word, which moves to the next column as a whole
 
 
 @dataclass
@@ -96,7 +102,13 @@ def _spacing(value: Any, size: float, scale: float) -> float:
 
 
 def _run_cells(
-    run: Any, text: str, size: float, scale: float, resolve: Any, sideways: bool
+    run: Any,
+    text: str,
+    size: float,
+    scale: float,
+    resolve: Any,
+    sideways: bool,
+    stacked: bool = False,
 ) -> list[_Cell]:
     family = run.font_ea or run.font or "Tahoma"
     font = QFont(family)
@@ -114,15 +126,20 @@ def _run_cells(
         latin.setFamilies(text_font_families(run.font))
         latin.setStyleHint(font_style_hint(run.font))
     spc = (run.spc or 0.0) * scale
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     upright_fm, latin_fm = QFontMetricsF(font), QFontMetricsF(latin)
     cells = []
     for ch in text:
-        if sideways and lies_sideways(ch):
+        latin_ch = lies_sideways(ch)
+        if sideways and latin_ch:
             step = max(0.5, latin_fm.horizontalAdvance(ch) + spc)
-            cells.append(_Cell(ch, latin, color, step, size, True))
+            cells.append(_Cell(ch, latin, color, step, size, True, True))
         else:
             width = max(size, upright_fm.horizontalAdvance(ch))
-            cells.append(_Cell(ch, font, color, max(1.0, size + spc), width))
+            step = size
+            if stacked:
+                step *= _STACKED_LATIN_STEP if latin_ch else _STACKED_STEP
+            cells.append(_Cell(ch, font, color, max(1.0, step + spc), width, latin=latin_ch))
     return cells
 
 
@@ -134,10 +151,10 @@ def _fill_columns(first: _Column, cells: list[_Cell], hang: float, limit: float)
         forced = cell.text in "\n\v"
         if forced or (col.cells and col.start + col.length + cell.step > limit + 0.5):
             tail: list[_Cell] = []
-            if not forced and cell.sideways and cell.text != " ":
+            if not forced and cell.latin and cell.text != " ":
                 # Keep a Latin word together, unless it fills the column by itself.
                 k = len(col.cells)
-                while k and col.cells[k - 1].sideways and col.cells[k - 1].text != " ":
+                while k and col.cells[k - 1].latin and col.cells[k - 1].text != " ":
                     k -= 1
                 if k:
                     tail = col.cells[k:]
@@ -179,7 +196,7 @@ def layout_columns(
         for run in para.runs:
             size = max(1.0, (run.size if run.size is not None else base) * scale)
             text = evaluate_field_text(run, slide_index, presentation)
-            cells += _run_cells(run, text, size, scale, resolve, sideways)
+            cells += _run_cells(run, text, size, scale, resolve, sideways, not sideways)
 
         hang = _number(para.props.get("marL"))
         if hang is None:
@@ -189,7 +206,13 @@ def layout_columns(
             indent = _number(para.props.get("indent"))
             start = max(0.0, hang + (BODY_INDENT[level] if indent is None else indent))
             lead = _run_cells(
-                replace(para.runs[0], link=None), bullet, first_size, scale, resolve, 0
+                replace(para.runs[0], link=None),
+                bullet,
+                first_size,
+                scale,
+                resolve,
+                False,
+                not sideways,
             )
             used = sum(c.step for c in lead)
             # The bullet stands in the indent; the text starts at the margin.
@@ -197,7 +220,7 @@ def layout_columns(
             cells = lead + cells
 
         spacing = para.props.get("lnSpc")
-        pitch = _COLUMN_STEP
+        pitch = _COLUMN_STEP if sideways else _STACKED_COLUMN_STEP
         if isinstance(spacing, dict) and spacing.get("pct") is not None:
             pitch *= max(0.3, float(spacing["pct"]) / 100.0)
         pitch = max(0.3, pitch * (1.0 - reduction))

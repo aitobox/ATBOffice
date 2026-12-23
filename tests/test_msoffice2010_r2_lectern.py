@@ -974,7 +974,7 @@ def test_vertical_text_uses_vertical_bracket_and_quote_forms(qapp) -> None:
     font = QFont()
     assert vertical_glyph("中", font) == ("中", False)
     assert vertical_glyph("【", font) in (("︻", False), ("【", True))
-    assert vertical_glyph("”", font) in (("﹄", False), ("”", True))
+    assert vertical_glyph("”", font) in (("﹂", False), ("”", True))
     assert vertical_glyph("～", font) == ("～", True)
 
 

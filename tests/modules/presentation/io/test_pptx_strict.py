@@ -65,7 +65,7 @@ def test_an_edited_strict_deck_is_strict_throughout(path: Path) -> None:
     slide.transition = Transition(type="fade")
     slide.animations = [Animation(id="a", sid=slide.shapes[0].id, eff="fade")]
     slide.notes = "Speaker notes"
-    slide.is_modified = True
+    slide.is_dirty = True
     pres.add_slide("text")
     # Undo keeps copies of the deck; one of them must still know it is Strict.
     data = write_pptx(snapshot_presentation(pres))
@@ -84,7 +84,7 @@ def test_strict_percentages_are_read_and_written_back() -> None:
     master = source.read_part("ppt/slideMasters/slideMaster1.xml")
     assert b'spcPct val="90000"' in master
     pres.slides[0].shapes[0].x += 10
-    pres.slides[0].is_modified = True
+    pres.slides[0].is_dirty = True
     saved = _parts(write_pptx(pres))
     assert b'spcPct val="90%"' in saved["ppt/slideMasters/slideMaster1.xml"]
 

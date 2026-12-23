@@ -132,7 +132,7 @@ def test_office_animations_are_read_with_their_lengths() -> None:
     slide = pres.slides[0]
     expected = [("fade", "click", 500, 0), ("spin", "after", 2000, 0)]
     assert [(a.eff, a.start, a.dur, a.delay) for a in slide.animations] == expected
-    slide.is_modified = True
+    slide.is_dirty = True
     again = read_pptx(write_pptx(pres)).slides[0]
     assert [(a.eff, a.start, a.dur, a.delay) for a in again.animations] == expected
 

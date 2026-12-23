@@ -50,7 +50,7 @@ def test_autofit_scale_and_reduction_survive_an_edit(deck) -> None:
     shape = _fitted(deck)
     assert (shape.text.font_scale, shape.text.ln_spc_reduction) == (0.925, 0.2)
     shape.x += 5
-    deck.slides[0].is_modified = True
+    deck.slides[0].is_dirty = True
     data = write_pptx(deck)
     again = _fitted(read_pptx(data))
     assert (again.text.font_scale, again.text.ln_spc_reduction) == (0.925, 0.2)
