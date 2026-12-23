@@ -1,0 +1,146 @@
+{
+  "app": "word",
+  "atb_app": "Quire",
+  "office_exe": "WINWORD.EXE",
+  "generated_at": "2026-12-23T07:59:14+0800",
+  "verdict": "NOT SHIPPABLE",
+  "verdict_reasons": [
+    "UI parity score 79.55% < 80.0%",
+    "1 Tier-1 file(s) dropped critical OOXML parts"
+  ],
+  "ui_parity": {
+    "total_extracted": 341,
+    "scored_controls": 307,
+    "out_of_scope": 34,
+    "score_pct": 79.55,
+    "verdict": "NOT SHIPPABLE",
+    "by_status": {
+      "MATCH": 222,
+      "MISSING": 85,
+      "OUT_OF_SCOPE": 34
+    },
+    "p0_blockers": [],
+    "p0_ribbon_gaps": []
+  },
+  "ui_audit_live": {
+    "app": "word",
+    "atb_app": "quire",
+    "office_exe": "d:\\backup\\program\\office2010\\Office14\\WINWORD.EXE",
+    "captures": {
+      "word": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx - Microsoft Word\" (2847×1786) after 23 s."
+      },
+      "quire_ribbon": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx — ATBOffice Quire \" (2713×1737) after 18 s."
+      },
+      "quire_classic": {
+        "ok": true,
+        "summary": "Pictured \"libreoffice__00028a1beb24__tdf123389.docx — ATBOffice Quire \" (2713×1737) after 17 s."
+      }
+    },
+    "walkthroughs": {
+      "quire_ribbon": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 10396."
+      },
+      "quire_classic": {
+        "ok": true,
+        "summary": "Ran 5 of 5 UI step(s) against pid 9752."
+      },
+      "word": {
+        "ok": true,
+        "summary": "Ran 7 of 7 UI step(s) against pid 6652."
+      }
+    },
+    "sample_doc": "D:\\work\\aitobox\\ATBOffice\\tests\\docs\\full_corpus\\word\\libreoffice__00028a1beb24__tdf123389.docx",
+    "extract_atboffice_ui_rc": 0,
+    "extract_atboffice_ui_tail": "Wrote D:\\work\\aitobox\\ATBOffice\\screenshots\\word_craft_diff\\ui_evidence\\atboffice_quire.json\n\n",
+    "diff_msoffice_ui_rc": 0,
+    "diff_msoffice_ui_tail": "Overall: 70.32% | Verdict: NOT SHIPPABLE | Scored: 899 (OOS: 124) | P0 blockers: 44\n\n",
+    "edit_actions_rc": 0,
+    "edit_actions_tail": "der_top', 'tbl_color_auto', 'tbl_color_black', 'tbl_color_red', 'tbl_line_dash', 'tbl_line_dot', 'tbl_line_single', 'tbl_shade_blue', 'tbl_shade_gray25', 'tbl_shade_gray50', 'tbl_shade_green', 'tbl_shade_lavender', 'tbl_shade_lightyellow', 'tbl_shade_none', 'tbl_shade_rose', 'tbl_shade_tan', 'tbl_shade_turquoise', 'tbl_shade_yellow', 'tbl_weight_05', 'tbl_weight_075', 'tbl_weight_10', 'tbl_weight_225', 'tbl_weight_30', 'textEffects', 'theme_apple', 'theme_paper', 'theme_style_classic', 'theme_style_paper', 'theme_style_ribbon', 'tools_options', 'viewSideBySide', 'view_gridlines', 'wa_insert', 'wa_wrap_mode', 'windowSplit', 'wordartGallery', 'wrap_through', 'wrap_top_bottom', 'wsClearCharFormat', 'wsClearParaFormat', 'wsCopyFormat', 'wsDoubleSpace', 'wsExtendSelection', 'wsFontLarger', 'wsFontSmaller', 'wsListBullet', 'wsOneHalfSpace', 'wsOvertype', 'wsPasteFormat', 'wsRepeat', 'wsSingleSpace', 'wsSubscript', 'wsUpdateFields', 'zoom100', 'zoomOnePage', 'zoomPageWidth', 'zoomTwoPages']\n\n"
+  },
+  "edit_actions_suite": {
+    "ok": true,
+    "steps_passed": null,
+    "steps_total": null,
+    "roundtrip_passed": null,
+    "roundtrip_total": null,
+    "fallback_toasts": []
+  },
+  "corpus": {
+    "app": "word",
+    "total_files": 2907,
+    "elapsed_secs": 120.03,
+    "archive_compare_mode": "all",
+    "status_counts": {
+      "ok": 2868,
+      "corrupt_or_invalid": 28,
+      "encrypted": 9,
+      "unsupported_ext": 2
+    },
+    "roundtrip_ok": 2868,
+    "archive_compare_ok": 2868,
+    "archive_compare_failed": 0,
+    "xml_valid": 2849,
+    "critical_drop_files": 1,
+    "critical_drop_prefixes": {
+      "word/activeX": 2
+    },
+    "by_ext": {
+      ".doc": {
+        "unsupported_ext": 1,
+        "total": 1
+      },
+      ".docm": {
+        "ok": 22,
+        "total": 23,
+        "roundtrip_ok": 22,
+        "corrupt_or_invalid": 1
+      },
+      ".docx": {
+        "ok": 2754,
+        "total": 2790,
+        "roundtrip_ok": 2754,
+        "corrupt_or_invalid": 27,
+        "critical_drop_files": 1,
+        "encrypted": 9
+      },
+      ".dot": {
+        "unsupported_ext": 1,
+        "total": 1
+      },
+      ".dotm": {
+        "ok": 4,
+        "total": 4,
+        "roundtrip_ok": 4
+      },
+      ".dotx": {
+        "ok": 88,
+        "total": 88,
+        "roundtrip_ok": 88
+      }
+    },
+    "csv_path": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-23-word-corpus-2907.csv"
+  },
+  "tier2_broken_count": 0,
+  "tier2_visual_count": 55,
+  "tier2_edit_reopen_summary": {
+    "clean_open": 11
+  },
+  "paired_actions": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0
+  },
+  "feature_gaps_ui_counts": {
+    "MISSING": 85
+  },
+  "output_paths": {
+    "diff_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-23-word-clone.md",
+    "todo_md": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-23-word-todo.md",
+    "summary_json": "D:\\work\\aitobox\\ATBOffice\\docs\\clone\\2026-12-23-word-clone-summary.json"
+  }
+}
