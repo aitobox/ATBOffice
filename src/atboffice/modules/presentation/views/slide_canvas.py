@@ -138,6 +138,7 @@ class SlideScene(QGraphicsScene):
         self._comment_items: list[CommentMarkerItem] = []
         self._is_dragging_item = False
         self._dragged_item: ShapeGraphicsItem | None = None
+        self._drag_start_pos: QPointF | None = None
         self._active_connector_updates: set[str] = set()
         self._is_loading_slide: bool = False
         # Empty placeholders show prompt text and a dashed outline: an editing aid
@@ -821,6 +822,7 @@ class SlideScene(QGraphicsScene):
 
         if isinstance(item, ShapeGraphicsItem):
             self._dragged_item = item
+            self._drag_start_pos = item.pos()
             self._is_dragging_item = True
         super().mousePressEvent(event)
 
@@ -897,6 +899,8 @@ class SlideScene(QGraphicsScene):
                 if other is not self._dragged_item and is_alive(other):
                     target_rects.append(
                         QRectF(
+            # Alt moves freely: nothing snaps, to objects or to the grid.
+            free = bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
                             other.pos().x(),
                             other.pos().y(),
                             other.model.w,
@@ -904,12 +908,16 @@ class SlideScene(QGraphicsScene):
                         )
                     )
 
-            dx, dy, guides = self.guide_controller.calculate_snap(
-                moving_rect, target_rects, self.slide_width, self.slide_height
-            )
-
-            if not self.snap_to_objects:
-                dx = dy = 0.0
+            dx = dy = 0.0
+            if self.snap_to_objects and not free:
+                dx, dy, _guides = self.guide_controller.calculate_snap(
+                    moving_rect,
+                    target_rects,
+                    self.slide_width,
+                    self.slide_height,
+                    start=self._drag_start_pos,
+                )
+            else:
                 self.guide_controller.clear_guides(self)
             if self.snap_to_grid and event.modifiers() != Qt.KeyboardModifier.AltModifier:
                 # An edge that already met another object stays there.
