@@ -20,7 +20,11 @@ from atboffice.modules.presentation.chart.analysis_xml import (
     parse_trend,
     walls_xml,
 )
-from atboffice.modules.presentation.chart.axis_xml import axis_title_xml
+from atboffice.modules.presentation.chart.axis_xml import (
+    axis_bounds_xml,
+    axis_title_xml,
+    x_axis_xml,
+)
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import (
     labels_xml,
@@ -94,6 +98,16 @@ def _chart_space_props_xml(c: ChartData) -> str:
         f'<a:defRPr sz="{int(round(c.fsz * 100))}"/></a:pPr><a:endParaRPr lang="en-US"/></a:p>'
         "</c:txPr>"
     )
+
+
+def _marker_xml(s: SeriesData) -> str:
+    """``c:marker`` of a series that names its own symbol."""
+    symbol = str((s.marker or {}).get("sym") or "")
+    if not symbol:
+        return ""
+    size = (s.marker or {}).get("size")
+    size_xml = f'<c:size val="{max(2, min(72, round(float(size))))}"/>' if size else ""
+    return f'<c:marker><c:symbol val="{html.escape(symbol)}"/>{size_xml}</c:marker>'
 
 
 def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None = None) -> str:
@@ -203,7 +217,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
                 fill = sp_pr[len("<c:spPr>") : -len("</c:spPr>")] if sp_pr else ""
                 sp_pr = f"<c:spPr>{fill}{ln}</c:spPr>" if (fill or ln) else ""
                 smooth = f'<c:smooth val="{1 if s.smooth else 0}"/>'
-                ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{smooth}"
+                ser_body = f"{tx_xml}{sp_pr}{_marker_xml(s)}{points}{x_xml}{y_xml}{smooth}"
             else:
                 ser_body = f"{tx_xml}{sp_pr}{points}{x_xml}{y_xml}{bubble_sz}"
         else:
@@ -230,17 +244,24 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
         f'<c:crossAx val="{ax2}"/><c:crosses val="autoZero"/></c:catAx>'
     )
+    is_xy = kind in ("scatter", "bubble")
+    v_bounds = v_major = ""
+    if is_xy:
+        cat_ax = x_axis_xml(c.ax.get("c"), ax1, ax2)
+        v_ax = c.ax.get("v") or {}
+        v_bounds = axis_bounds_xml(v_ax)
+        v_major = f'<c:majorUnit val="{float(v_ax["major"]):.15g}"/>' if v_ax.get("major") else ""
     grid_xml = "<c:majorGridlines/>" if c.grid_y else ""
     # Points on the edges of the plot: areas and scatters unless the file says otherwise.
     mid_cat = (c.ax.get("v") or {}).get("midCat", kind.startswith(("area", "scatter", "bubble")))
     val_ax = (
         f'<c:valAx><c:axId val="{ax2}"/><c:scaling><c:orientation val="minMax"/>'
-        f'</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
+        f'{v_bounds}</c:scaling><c:delete val="{val_del}"/><c:axPos val="l"/>{grid_xml}'
         f"{axis_title_xml(c.ax.get('v'), vertical=not is_bar)}"
         f'<c:numFmt formatCode="General" sourceLinked="1"/>'
         f'<c:majorTickMark val="out"/><c:minorTickMark val="none"/>'
         f'<c:tickLblPos val="nextTo"/><c:crossAx val="{ax1}"/><c:crosses val="autoZero"/>'
-        f'<c:crossBetween val="{"midCat" if mid_cat else "between"}"/></c:valAx>'
+        f'<c:crossBetween val="{"midCat" if mid_cat else "between"}"/>{v_major}</c:valAx>'
     )
 
     bar_kinds = ("col", "colStacked", "colPct", "bar", "barStacked", "barPct")
@@ -321,7 +342,8 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     elif kind == "scatter":
         style = "smoothMarker" if any(s.smooth for s in series) else "lineMarker"
         plot_type = (
-            f'<c:scatterChart><c:scatterStyle val="{style}"/>{all_ser}{ax_ids}</c:scatterChart>'
+            f'<c:scatterChart><c:scatterStyle val="{style}"/><c:varyColors val="0"/>'
+            f"{all_ser}{ax_ids}</c:scatterChart>"
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind == "stock":
@@ -355,7 +377,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}{sec_axes}</c:plotArea>"
     elif kind == "bubble":
-        plot_type = f"<c:bubbleChart>{all_ser}{ax_ids}</c:bubbleChart>"
+        plot_type = f'<c:bubbleChart><c:varyColors val="0"/>{all_ser}{ax_ids}</c:bubbleChart>'
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind in ("radar", "radarFilled"):
         style_val = "filled" if kind == "radarFilled" else "marker"
@@ -1060,6 +1082,8 @@ def parse_chart_xml(
         titled = (("c", cat_ax_el), ("v", val_ax_el))
     for key, ax_el in titled:
         _read_axis_text(ax_el, key, ns, dml_theme, ax_styles)
+        if xy_axes:
+            _read_axis_bounds(ax_el, key, ns, ax_styles)
     if val_ax_el is not None:
         val_tx = val_ax_el.find(".//c:txPr//a:defRPr/a:solidFill", ns)
         val_spec = _color_of(val_tx, ns, dml_theme) if val_tx is not None else None
@@ -1149,6 +1173,28 @@ def _text_size(el: ET.Element, ns: dict[str, str]) -> float | None:
     except ValueError:
         logger.debug("Ignoring malformed chart text size %r", raw)
         return None
+
+
+def _read_axis_bounds(
+    axis: ET.Element | None, key: str, ns: dict[str, str], ax_styles: dict[str, Any]
+) -> None:
+    """Fixed minimum, maximum and major unit of a value axis into ``ax_styles[key]``."""
+    if axis is None:
+        return
+    for name, path in (
+        ("min", "c:scaling/c:min"),
+        ("max", "c:scaling/c:max"),
+        ("major", "c:majorUnit"),
+    ):
+        node = axis.find(path, ns)
+        if node is None:
+            continue
+        try:
+            value = float(node.get("val", ""))
+        except ValueError:
+            logger.debug("Ignoring malformed axis %s %r", name, node.get("val"))
+            continue
+        ax_styles.setdefault(key, {})[name] = value
 
 
 def _read_axis_text(

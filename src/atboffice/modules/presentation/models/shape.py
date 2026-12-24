@@ -316,6 +316,8 @@ class Shape:
     # Theme effect style the shape follows (effectRef idx 1..3); 0 when it follows none.
     effect_ref: int = 0
     alt_content: Any = field(default=None, repr=False, compare=False)
+    # SourceFrame of a loaded chart or diagram: its parts are kept while nobody edits it.
+    source_frame: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         bare = self.type == "text"

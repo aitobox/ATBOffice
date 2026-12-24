@@ -9,6 +9,33 @@ import html
 from typing import Any
 
 
+def axis_bounds_xml(axis: dict[str, Any] | None) -> str:
+    """``c:max`` and ``c:min`` of an axis that does not scale itself (inside ``c:scaling``)."""
+    axis = axis or {}
+    return "".join(
+        f'<c:{tag} val="{float(axis[tag]):.15g}"/>'
+        for tag in ("max", "min")
+        if axis.get(tag) is not None
+    )
+
+
+def x_axis_xml(axis: dict[str, Any] | None, ax_id: int, cross_id: int) -> str:
+    """The horizontal axis of a scatter or bubble chart: a value axis, not categories (#912)."""
+    axis = axis or {}
+    orientation = "maxMin" if axis.get("rev") else "minMax"
+    major = f'<c:majorUnit val="{float(axis["major"]):.15g}"/>' if axis.get("major") else ""
+    return (
+        f'<c:valAx><c:axId val="{ax_id}"/><c:scaling><c:orientation val="{orientation}"/>'
+        f'{axis_bounds_xml(axis)}</c:scaling><c:delete val="{int(bool(axis.get("delete")))}"/>'
+        f'<c:axPos val="b"/>{axis_title_xml(axis, vertical=False)}'
+        '<c:numFmt formatCode="General" sourceLinked="1"/>'
+        f'<c:majorTickMark val="{html.escape(str(axis.get("tick") or "out"))}"/>'
+        '<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+        f'<c:crossAx val="{cross_id}"/><c:crosses val="autoZero"/>'
+        f'<c:crossBetween val="midCat"/>{major}</c:valAx>'
+    )
+
+
 def axis_title_xml(axis: dict[str, Any] | None, *, vertical: bool) -> str:
     """``<c:title>`` of an axis, or nothing when it has none."""
     axis = axis or {}
