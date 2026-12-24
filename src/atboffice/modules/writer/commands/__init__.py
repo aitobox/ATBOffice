@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 def quire_commands() -> list[CommandSpec]:
     """Every ``quire.*`` command, for the process-wide command registry."""
     from atboffice.modules.writer.commands import (
+        asian_text,
         format,
         insert,
         links,
@@ -40,6 +41,7 @@ def quire_commands() -> list[CommandSpec]:
     for group in (
         read,
         text,
+        asian_text,
         format,
         insert,
         links,

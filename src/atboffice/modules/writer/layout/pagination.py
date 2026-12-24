@@ -1030,6 +1030,9 @@ def _r_pr_fp(r_pr: Any) -> Any:
         r_pr.dstrike_off,
         r_pr.shd.effective_fill() if r_pr.shd is not None else None,
         (r_pr.bdr.val, r_pr.bdr.sz, r_pr.bdr.color) if r_pr.bdr is not None else None,
+        tuple(sorted(r_pr.ea_layout.items())) if r_pr.ea_layout else None,
+        tuple(sorted(r_pr.fit_text.items())) if r_pr.fit_text else None,
+        tuple(sorted(r_pr.w14.items())) if r_pr.w14 else None,
         r_pr.b_off,
         r_pr.i_off,
         r_pr.caps_off,
@@ -1115,6 +1118,11 @@ def _run_fp(it: Any) -> Any:
         )
     if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "sdts", "sdte"):
         return (t, getattr(it, "instr", ""), getattr(it, "field_type", ""), _r_pr_fp(it.r_pr))
+    if t == "ruby":
+        texts = (it.base, it.rt, _r_pr_fp(it.base_r_pr), _r_pr_fp(it.rt_r_pr))
+        return (t, *texts, tuple(sorted(it.pr.items())), _r_pr_fp(it.r_pr))
+    if t == "eq":
+        return (t, tuple((text, _r_pr_fp(r)) for text, r in it.parts), _r_pr_fp(it.r_pr))
     # Complex objects (math, floating images, custom objects) bypass caching when mutable
     if t == "omml" or hasattr(it, "xml") or hasattr(it, "omml"):
         return None

@@ -42,7 +42,7 @@ from atboffice.modules.presentation.tools.picture_effects import (
 )
 from atboffice.modules.presentation.tools.pictures import image_size
 from atboffice.modules.presentation.tools.text_targets import shape_bodies
-from atboffice.utils.chinese_convert import to_simplified, to_traditional
+from atboffice.utils.chinese_convert import convert_pieces, to_simplified, to_traditional
 
 
 def _picture_bytes(pres: Any, shape: Shape) -> bytes:
@@ -450,12 +450,7 @@ def convert_chinese(session: DocumentSession, params: ConvertChineseParams) -> d
     changed = 0
     with s.edit(kind="canvas"):
         for para in _paragraphs(shapes):
-            # The whole paragraph decides, so a word split over two runs converts right.
-            text = convert("".join(r.text for r in para.runs))
-            at = 0
-            for run in para.runs:
-                new = text[at : at + len(run.text)]
-                at += len(run.text)
+            for run, new in zip(para.runs, convert_pieces([r.text for r in para.runs], params.to)):
                 changed += new != run.text
                 run.text = new
         for slide in notes:

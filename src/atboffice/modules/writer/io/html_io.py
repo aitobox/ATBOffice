@@ -12,12 +12,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.writer.models.asian_layout import EqItem
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Cell,
     Document,
     Paragraph,
     Row,
+    RubyItem,
     Story,
     SymbolItem,
     TabItem,
@@ -851,6 +853,10 @@ class HtmlWriter:
                 piece = "<br>"
             elif isinstance(r, SymbolItem):
                 piece = html.escape(r.char or "")
+            elif isinstance(r, RubyItem):
+                piece = f"<ruby>{html.escape(r.base)}<rt>{html.escape(r.rt)}</rt></ruby>"
+            elif isinstance(r, EqItem):
+                piece = html.escape(r.shown())
             elif isinstance(r, PictureItem) or getattr(r, "t", "") in {"img", "picture"}:
                 src = getattr(r, "image_part", "") or ""
                 alt = html.escape(getattr(r, "alt_text", "") or "")

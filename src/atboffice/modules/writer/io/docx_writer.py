@@ -36,6 +36,7 @@ from atboffice.modules.writer.io.object_parts import (
     theme_part,
 )
 from atboffice.modules.writer.io.text_link_xml import patch_text_link, write_text_link
+from atboffice.modules.writer.models.asian_layout import EqItem
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -80,6 +81,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
+from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.modules.writer.models.text_links import saved_links
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
@@ -1207,14 +1209,16 @@ class DocxWriter:
                     r_elem.append(drawing_el)
             return
 
+        if isinstance(item, EqItem):
+            self._serialize_eq(parent, item, is_del)
+            return
+
         r_elem = ET.SubElement(parent, _w("r"))
         r_pr_elem = ET.Element(_w("rPr"))
         if hasattr(item, "r_pr") and item.r_pr:
             self._populate_r_pr(r_pr_elem, item.r_pr)
 
-        if len(r_pr_elem) > 0:
-            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
-            r_elem.append(r_pr_elem)
+        self._finish_r_pr(r_elem, r_pr_elem, item.r_pr)
 
         if isinstance(item, TextItem):
             t_tag = _w("delText") if is_del else _w("t")
@@ -1297,9 +1301,7 @@ class DocxWriter:
             rt_rpr = ET.Element(_w("rPr"))
             if item.rt_r_pr:
                 self._populate_r_pr(rt_rpr, item.rt_r_pr)
-            if len(rt_rpr) > 0:
-                enforce_schema_order(rt_rpr, "wordprocessingml_rpr")
-                rt_r.append(rt_rpr)
+            self._finish_r_pr(rt_r, rt_rpr, item.rt_r_pr)
             rt_t = ET.SubElement(rt_r, _w("t"))
             rt_t.text = item.rt or ""
             base_el = ET.SubElement(ruby_el, _w("rubyBase"))
@@ -1307,11 +1309,37 @@ class DocxWriter:
             base_rpr = ET.Element(_w("rPr"))
             if item.base_r_pr:
                 self._populate_r_pr(base_rpr, item.base_r_pr)
-            if len(base_rpr) > 0:
-                enforce_schema_order(base_rpr, "wordprocessingml_rpr")
-                base_r.append(base_rpr)
+            self._finish_r_pr(base_r, base_rpr, item.base_r_pr)
             base_t = ET.SubElement(base_r, _w("t"))
             base_t.text = item.base or ""
+
+    @staticmethod
+    def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element, r_pr: RunProperties | None) -> None:
+        """Put the filled w:rPr into ``run``, its w14 text effects last."""
+        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+        for name in W14_ORDER:
+            xml = ((r_pr.w14 if r_pr else None) or {}).get(name)
+            if xml:
+                r_pr_elem.append(ET.fromstring(xml))
+        if len(r_pr_elem) > 0:
+            run.insert(0, r_pr_elem)
+
+    def _serialize_eq(self, parent: ET.Element, item: EqItem, is_del: bool) -> None:
+        """Write an EQ field: every piece of its code is a run with its own formatting."""
+
+        def run(r_pr: RunProperties) -> ET.Element:
+            r_elem = ET.SubElement(parent, _w("r"))
+            r_pr_elem = ET.Element(_w("rPr"))
+            self._populate_r_pr(r_pr_elem, r_pr)
+            self._finish_r_pr(r_elem, r_pr_elem, r_pr)
+            return r_elem
+
+        ET.SubElement(run(item.r_pr), _w("fldChar")).set(_w("fldCharType"), "begin")
+        for text, r_pr in item.parts:
+            code = ET.SubElement(run(r_pr), _w("delInstrText" if is_del else "instrText"))
+            code.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            code.text = text
+        ET.SubElement(run(item.r_pr), _w("fldChar")).set(_w("fldCharType"), "end")
 
     def _serialize_ff_data(self, fc_elem: ET.Element, ff: dict[str, Any]) -> None:
         """Serialize form-field ``<w:ffData>`` inside ``<w:fldChar w:fldCharType="begin">``."""
@@ -1448,6 +1476,12 @@ class DocxWriter:
         if r_pr.highlight:
             hl_elem = ET.SubElement(r_pr_elem, _w("highlight"))
             hl_elem.set(_w("val"), r_pr.highlight)
+
+        for tag, attrs in (("fitText", r_pr.fit_text), ("eastAsianLayout", r_pr.ea_layout)):
+            if attrs:
+                elem = ET.SubElement(r_pr_elem, _w(tag))
+                for name, value in attrs.items():
+                    elem.set(_w(name), str(value))
 
         if r_pr.bdr is not None and r_pr.bdr.val not in ("none", "nil"):
             bdr_elem = ET.SubElement(r_pr_elem, _w("bdr"))

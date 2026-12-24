@@ -312,6 +312,12 @@ class RunProperties:
     shd: ShadingProperties | None = None
     # w:rPr/w:bdr: the box Word draws around the text (Home > Font > Character Border).
     bdr: BorderProperties | None = None
+    # w:eastAsianLayout (two lines in one, horizontal in vertical) and w:fitText: their
+    # attributes by local name. Replaced as a whole, never changed in place.
+    ea_layout: dict[str, str] | None = None
+    fit_text: dict[str, str] | None = None
+    # The w14 text effects by local name, as XML (models/text_effects.py).
+    w14: dict[str, str] | None = None
     strike: bool = False
     dstrike: bool = False
     caps: bool = False

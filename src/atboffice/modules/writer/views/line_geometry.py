@@ -80,7 +80,11 @@ class LineVisualGeometry:
 
     # ------------------------------------------------------------------ build
     def _advance(self, po: Any) -> float:
-        return self._measure(po, po.text) if po.text else 0.0
+        if po.pieces:
+            return float(self._k * po.width)
+        advance = self._measure(po, po.text) if po.text else 0.0
+        # A phonetic guide may be wider than the text under it.
+        return max(advance, self._k * po.width) if po.ruby_text else advance
 
     def _build(self, rtl_layout: RtlLayoutFn | None) -> None:
         line = self.line
@@ -103,7 +107,7 @@ class LineVisualGeometry:
     def _build_rtl(self, portions: list[Any], rtl_layout: RtlLayoutFn) -> bool:
         trimmed = trim_trailing_blanks(portions)
         text_pts = [po for po in trimmed if po.type in _TEXTUAL]
-        if not text_pts or len(text_pts) != len(trimmed):
+        if not text_pts or len(text_pts) != len(trimmed) or any(po.pieces for po in text_pts):
             return False
         full_text = "".join(po.text for po in text_pts)
         if not full_text:
@@ -264,7 +268,7 @@ class LineVisualGeometry:
             return 0.0
         if sub >= n:
             return slot.advance
-        if po.type == PortionType.TEXT and po.text and not slot.stretched:
+        if po.type == PortionType.TEXT and po.text and not slot.stretched and not po.pieces:
             return min(slot.advance, self._measure(po, po.text[:sub]))
         if po.type in _TEXTUAL:
             return slot.advance * sub / n

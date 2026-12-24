@@ -36,6 +36,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_float_properties,
     vml_rotation_deg,
 )
+from atboffice.modules.writer.models.asian_layout import EqItem, parse_eq
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -97,6 +98,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import parse_look
+from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import Relationship, SourcePackage
 
@@ -922,6 +924,23 @@ def _parse_cell_mar(mar_elem: ET.Element) -> dict[str, float]:
     if right is not None:
         margins["r"] = _twips_to_pt(_get_w_attr(right, "w", _W_W, "0"))
     return margins
+
+
+def _own_xml(elem: ET.Element) -> str:
+    """``elem`` as XML that declares only the namespaces it uses."""
+    alone = copy.deepcopy(elem)
+    alone.tail = None
+    ET.cleanup_namespaces(alone)
+    return str(ET.tostring(alone, encoding="unicode"))
+
+
+def _eq_item(state: dict[str, Any]) -> EqItem | None:
+    """The one-character item for a finished EQ field Quire can draw, else None."""
+    begin: FieldBeginItem = state["item"]
+    if begin.field_type != "EQ" or begin.locked or begin.dirty or begin.ff_data:
+        return None
+    parts = [(text, r_pr) for text, r_pr in state.get("parts", []) if text]
+    return EqItem(parts, begin.r_pr) if parse_eq(begin.instr) is not None else None
 
 
 def parse_doc_grid(attrs: dict[str, str]) -> DocGridProperties:
@@ -2209,7 +2228,11 @@ class DocxReader:
                                 fb_item = top["item"]
                                 if not fb_item.field_type and fb_item.instr:
                                     fb_item.field_type = _field_type_from_instr(fb_item.instr)
-                                runs.append(FieldEndItem(r_pr=r_pr))
+                                eq_item = _eq_item(top) if runs and runs[-1] is fb_item else None
+                                if eq_item is not None:
+                                    runs[-1] = eq_item
+                                else:
+                                    runs.append(FieldEndItem(r_pr=r_pr))
                 elif c_tag == "instrText" or c_tag == "delInstrText":
                     text = child.text or ""
                     if self._fstack:
@@ -2221,6 +2244,7 @@ class DocxReader:
                             and (c_tag == "delInstrText" or instr_depth == 1)
                         ):
                             top["item"].instr += text
+                            top.setdefault("parts", []).append((text, r_pr))
                     elif runs and isinstance(runs[-1], FieldBeginItem):
                         runs[-1].instr += text
                 elif c_tag == "pgNum":
@@ -2847,6 +2871,12 @@ class DocxReader:
                 d["chg"] = RevisionStamp(
                     author=c_attrs.get("author", ""), date=c_attrs.get("date", ""), old=old
                 )
+            elif tag == "eastAsianLayout":
+                d["ea_layout"] = dict(_local_attrs(child))
+            elif tag == "fitText":
+                d["fit_text"] = dict(_local_attrs(child))
+            elif tag in W14_ORDER and str(ctag).startswith(f"{{{NS_W14}}}"):
+                d["w14"] = {**(d["w14"] or {}), tag: _own_xml(child)}
             elif capture_revs:
                 # A moved paragraph mark (moveTo / moveFrom) is shown and numbered like an
                 # inserted / deleted one (#758).

@@ -81,4 +81,19 @@ def to_simplified(text: str) -> str:
     return "".join(out)
 
 
-__all__ = ["to_simplified", "to_traditional"]
+def convert_pieces(texts: list[str], to: str) -> list[str]:
+    """The pieces of one text converted ``to`` "traditional" or "simplified".
+
+    The whole text decides, so a word split over two pieces converts right.
+    """
+    convert = {"traditional": to_traditional, "simplified": to_simplified}[to]
+    whole = convert("".join(texts))
+    out = []
+    at = 0
+    for text in texts:
+        out.append(whole[at : at + len(text)])
+        at += len(text)
+    return out
+
+
+__all__ = ["convert_pieces", "to_simplified", "to_traditional"]

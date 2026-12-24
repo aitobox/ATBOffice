@@ -10,6 +10,7 @@ import logging
 import re
 from typing import Any
 
+from atboffice.modules.writer.models.asian_layout import flat_runs
 from atboffice.modules.writer.models.document import (
     Cell,
     Document,
@@ -505,7 +506,7 @@ class RtfWriter:
             s += f"\\sa{int(p.p_pr.sp.after * 20)}"
 
         s += " "
-        for r in p.runs:
+        for r in flat_runs(p.runs):
             if isinstance(r, TextItem):
                 s += self._write_run(r, font_idx, color_idx)
 

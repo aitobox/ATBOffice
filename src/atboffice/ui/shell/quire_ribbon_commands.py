@@ -30,6 +30,7 @@ from atboffice.ui.shell.quire_layout_tools import install_layout_tools
 from atboffice.ui.shell.quire_object_tools import install_object_tools
 from atboffice.ui.shell.quire_reference_tools import install_reference_tools
 from atboffice.ui.shell.quire_table_tools import install_table_tools
+from atboffice.ui.shell.quire_text_tools import install_text_tools
 from atboffice.ui.shell.quire_window_ops import new_window
 from atboffice.ui.shell.window_arrange import SideBySide, arrange_all
 
@@ -423,6 +424,7 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     install_layout_tools(window)
     install_object_tools(window)
     install_comment_tools(window)
+    install_text_tools(window)
     install_reference_tools(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731

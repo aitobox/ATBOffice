@@ -16,6 +16,7 @@ import copy
 import logging
 from typing import Any
 
+from atboffice.modules.writer.models.asian_layout import flat_runs
 from atboffice.modules.writer.models.document import (
     Paragraph,
     Table,
@@ -145,7 +146,7 @@ def extract_fragment(doc: Any, start: Any, end: Any) -> list[Any]:
 
 
 def _paragraph_text(p: Paragraph) -> str:
-    return ptext(p).replace(OBJECT_CHAR, "")
+    return ptext(Paragraph(runs=flat_runs(p.runs))).replace(OBJECT_CHAR, "")
 
 
 def fragment_text(blocks: list[Any]) -> str:

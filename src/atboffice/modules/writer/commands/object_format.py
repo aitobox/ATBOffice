@@ -41,8 +41,12 @@ from atboffice.modules.writer.io.drawing_patch import (
     TEXT_ANCHOR,
     mark_raw_edit,
 )
+from atboffice.modules.writer.layout.shape_text import invalidate_shape_text
+from atboffice.modules.writer.models import text_effects
+from atboffice.modules.writer.models.document import Paragraph, walk
 from atboffice.modules.writer.models.drawing import Crop, DrawingObject, PictureItem, ShapeItem
 from atboffice.modules.writer.models.picture_style import PICTURE_EFFECTS_KEY, PICTURE_SOURCE_KEY
+from atboffice.modules.writer.models.properties import RunProperties
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +147,10 @@ class ObjectStyleParams:
     picture has an outline (its border) and effects but no fill or text. ``arrows`` are the
     arrowheads of the lines and connectors among the objects. The effect "no_shadow" takes
     a shadow away and leaves a glow.
+
+    ``text_line`` is the outline of the letters, ``text_line_width`` its width in points,
+    ``text_effect`` a shadow or glow of the letters by the names of ``effect``, and
+    ``text_reflection`` a reflection below them.
     """
 
     objects: list[int]
@@ -177,20 +185,79 @@ class ObjectStyleParams:
         | None
     ) = None
     text: str | None = None
+    text_line: str | None = None
+    text_line_width: float | None = None
+    text_effect: (
+        Literal[
+            "none",
+            "no_shadow",
+            "shadow_bottom_right",
+            "shadow_center",
+            "shadow_bottom",
+            "glow_blue",
+            "glow_orange",
+        ]
+        | None
+    ) = None
+    text_reflection: bool | None = None
 
 
-def _set_text_color(item: ShapeItem, color: str) -> None:
-    """Colour all the text of a shape."""
-    from atboffice.modules.writer.layout.shape_text import invalidate_shape_text
-    from atboffice.modules.writer.models.properties import RunProperties
+def _styles_text(params: ObjectStyleParams) -> bool:
+    given = (params.text, params.text_line, params.text_line_width, params.text_effect)
+    return any(v is not None for v in (*given, params.text_reflection))
 
-    if item.story is None:
+
+def shape_paragraphs(item: Any) -> list[Paragraph]:
+    """The paragraphs of a shape's text, those in its tables included."""
+    found: list[Paragraph] = []
+
+    def visit(block: Any, *_where: Any) -> None:
+        if isinstance(block, Paragraph):
+            found.append(block)
+
+    if getattr(item, "story", None) is not None:
+        walk(item.story, visit)
+    return found
+
+
+def _style_run(r_pr: RunProperties, params: ObjectStyleParams) -> None:
+    fx = dict(r_pr.w14 or {})
+    now = text_effects.text_effects(fx)
+    if params.text is not None:
+        r_pr.color = params.text.lstrip("#").upper()
+        fx.pop("textFill", None)  # a plain colour takes the place of a gradient
+    if params.text_line == "none":
+        fx.pop("textOutline", None)
+    elif params.text_line is not None or params.text_line_width is not None:
+        line = now.get("line") or {"color": "#000000", "width": text_effects.OUTLINE_WIDTH}
+        fx["textOutline"] = text_effects.outline_xml(
+            params.text_line or line["color"], params.text_line_width or line["width"]
+        )
+    if params.text_effect is not None:
+        shadow, glow = effect_parts(params.text_effect, now.get("glow"))
+        for name, value, build in (
+            ("shadow", shadow, text_effects.shadow_xml),
+            ("glow", glow, text_effects.glow_xml),
+        ):
+            fx.pop(name, None)
+            if value:
+                fx[name] = build(value)
+    if params.text_reflection is not None:
+        fx.pop("reflection", None)
+        if params.text_reflection:
+            fx["reflection"] = text_effects.reflection_xml()
+    r_pr.w14 = fx or None
+
+
+def _style_text(item: ShapeItem, params: ObjectStyleParams) -> None:
+    """Colour, outline and effects of all the text of a shape."""
+    paras = shape_paragraphs(item)
+    if not paras:
         return
-    for para in item.story.paras:
+    for para in paras:
         for run in para.runs:
-            if getattr(run, "t", "") == "text":
-                run.r_pr = run.r_pr or RunProperties()  # type: ignore[union-attr]
-                run.r_pr.color = color.lstrip("#").upper()  # type: ignore[union-attr]
+            if run.t in ("text", "ruby", "eq", "sym"):
+                _style_run(run.r_pr, params)
     invalidate_shape_text(item)
     item._story_edited = True  # type: ignore[attr-defined]  # the writer saves the new text
 
@@ -233,7 +300,9 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
     q = quire(session)
     items = _items(q, params.objects)
     outline = (params.line, params.line_width, params.line_dash)
-    if all(v is None for v in (params.fill, params.arrows, params.effect, params.text, *outline)):
+    if not _styles_text(params) and all(
+        v is None for v in (params.fill, params.arrows, params.effect, *outline)
+    ):
         raise _invalid(
             "say what to change: fill, line, line_width, line_dash, arrows, effect or text"
         )
@@ -247,6 +316,10 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
         _color(params.line, "line")
     if params.text is not None and _HEX.fullmatch(params.text) is None:
         raise _invalid(f'text must be "#RRGGBB", not {params.text!r}')
+    if params.text_line is not None:
+        _color(params.text_line, "text_line")
+    if params.text_line_width is not None and not 0 < params.text_line_width <= MAX_SIDE:
+        raise _invalid("text_line_width must be more than 0 points")
     if params.line_width is not None and not 0 < params.line_width <= MAX_SIDE:
         raise _invalid("line_width must be more than 0 points")
     if any(object_kind(i) in ("group", "chart", "embedded") for i in items):
@@ -276,8 +349,8 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
                 item.shadow = False  # type: ignore[attr-defined]  # the Shadow button's flag
                 mark_raw_edit(item, EFFECTS)
                 _written_from_model(item)
-            if params.text is not None and isinstance(item, ShapeItem):
-                _set_text_color(item, params.text)
+            if _styles_text(params) and isinstance(item, ShapeItem):
+                _style_text(item, params)
 
     q.edit(mutate, "设置对象格式")
     return {"objects": params.objects}

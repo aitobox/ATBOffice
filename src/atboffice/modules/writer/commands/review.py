@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
@@ -19,6 +21,7 @@ from atboffice.modules.writer.commands._common import (
 )
 from atboffice.modules.writer.commands.session import WRITER
 from atboffice.modules.writer.models.document import reindex
+from atboffice.modules.writer.models.editing import revision_stamp
 from atboffice.modules.writer.models.revision import (
     accept_all_revisions,
     delete_comment,
@@ -27,6 +30,8 @@ from atboffice.modules.writer.models.revision import (
     reject_all_revisions,
     set_tracking,
 )
+
+logger = logging.getLogger(__name__)
 
 #: Longest comment one command adds.
 MAX_COMMENT = 100_000
@@ -130,6 +135,40 @@ def resolve_all(session: DocumentSession, params: ResolveParams) -> dict[str, An
     return {"action": params.action, "resolved": count or 0}
 
 
+@dataclass
+class CompareParams:
+    """Compare the document with its older version, the file ``original``.
+
+    The differences become tracked changes by ``author``; changes tracked before count as
+    accepted.
+    """
+
+    original: str
+    author: str = ""
+
+
+def compare(session: DocumentSession, params: CompareParams) -> dict[str, Any]:
+    from atboffice.modules.writer.io.adapters import read_document
+    from atboffice.modules.writer.models.compare import compare_documents
+
+    q = quire(session)
+    path = Path(params.original).expanduser()
+    try:
+        older = read_document(path).model
+    except Exception as exc:
+        logger.warning("Could not read %s to compare", path, exc_info=True)
+        raise CommandError(
+            ERROR_INVALID_PARAMS, f"cannot read {path.name}: {exc}", detail={"path": str(path)}
+        ) from exc
+    stamp = revision_stamp(params.author.strip() or None)
+    found = q.edit(lambda: compare_documents(older, q.document, stamp), "比较")
+    return {
+        "inserted": found.inserted,
+        "deleted": found.deleted,
+        "unmarked": found.unmarked,
+    }
+
+
 def commands() -> list[CommandSpec]:
     def spec(name: str, label: str, run: Any, model: type, summary: str, scope: str) -> CommandSpec:
         return CommandSpec(
@@ -173,6 +212,14 @@ def commands() -> list[CommandSpec]:
             resolve_all,
             ResolveParams,
             "Accept or reject every tracked change.",
+            "blocks",
+        ),
+        spec(
+            "quire.review.compare",
+            "比较",
+            compare,
+            CompareParams,
+            "Mark the differences from an older version of the document as tracked changes.",
             "blocks",
         ),
     ]

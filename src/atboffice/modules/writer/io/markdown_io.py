@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.writer.models.asian_layout import flat_runs
 from atboffice.modules.writer.models.document import (
     Cell,
     Document,
@@ -528,7 +529,7 @@ class MarkdownWriter:
 
     def _write_inlines(self, runs: list[Any], skip_box: bool = False) -> str:
         parts: list[str] = []
-        for r in runs:
+        for r in flat_runs(runs):
             if not isinstance(r, TextItem):
                 continue
             txt = r.text

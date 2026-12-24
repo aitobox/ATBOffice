@@ -436,7 +436,14 @@ class CanvasObjectPaintMixin:
                 font.setItalic(bool(getattr(po, "italic", False)))
                 painter.setFont(font)
                 painter.setPen(QPen(self._resolve_color(getattr(po, "color", None))))
-                painter.drawText(QPointF(cur_x, baseline - po.baseline_shift), po.text)
+                if not po.pieces:
+                    painter.drawText(QPointF(cur_x, baseline - po.baseline_shift), po.text)
+                for piece in po.pieces:
+                    font.setFamily(_resolve_font_family(piece.family))
+                    font.setPointSizeF(piece.size)
+                    painter.setFont(font)
+                    at = QPointF(cur_x + piece.x, baseline - po.baseline_shift - piece.rise)
+                    painter.drawText(at, piece.text)
             cur_x += po.width
 
     def _paint_header_footer(

@@ -27,16 +27,19 @@ from PySide6.QtGui import (
     QPen,
     QTextLayout,
     QTextOption,
+    QTransform,
 )
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.drawing.dml_painter import paint_dml_fill
+from atboffice.drawing.text_painter import paint_text_path
 from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
+    compute_font_metrics,
 )
 from atboffice.modules.writer.models.document import (
     info,
@@ -77,6 +80,8 @@ from atboffice.utils.font_registry import resolve_font_family as _resolve_font_f
 
 # Points between the text area and Word's changed-lines mark in the outside margin.
 CHANGE_BAR_GAP = 12.0
+# The lengths among the settings of a text effect.
+_EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -681,6 +686,21 @@ class CanvasPaintMixin:
             second_y = y_px + max(1.5 * self._zoom, thickness * 2.0)
             painter.drawLine(QPointF(x1_px, second_y), QPointF(x2_px, second_y))
 
+    def _paint_effect_text(
+        self, painter: QPainter, po: Any, font: QFont, color: QColor, at: QPointF, h_scale: float
+    ) -> None:
+        """Draw the letters of a portion with their w14 effects (outline, shadow, glow...)."""
+        path = QPainterPath()
+        path.addText(QPointF(0.0, 0.0), font, po.text)
+        path = QTransform.fromTranslate(at.x(), at.y()).scale(h_scale, 1.0).map(path)
+        scaled: dict[str, Any] = {}
+        for name, effect in po.text_fx.items():
+            if name in ("line", "shadow", "glow", "reflection"):
+                lengths = {k: self.pt_to_px(effect[k]) for k in _EFFECT_LENGTHS if k in effect}
+                effect = {**effect, **lengths}
+            scaled[name] = effect
+        paint_text_path(painter, path, scaled, color.name(), at.y())
+
     def _paint_run_shading(
         self,
         painter: QPainter,
@@ -1001,7 +1021,21 @@ class CanvasPaintMixin:
                 painter.setPen(QPen(pen_col))
                 h_scale = float(getattr(po, "h_scale", 1.0) or 1.0)
                 ruby_txt = getattr(po, "ruby_text", "") or ""
-                if ruby_txt:
+                if po.pieces:
+                    for piece in po.pieces:
+                        piece_font, _fm = self._get_font_and_metrics(
+                            piece.family, piece.size, po.bold, po.italic
+                        )
+                        painter.setFont(piece_font)
+                        painter.drawText(
+                            QPointF(
+                                cur_px + self.pt_to_px(piece.x),
+                                po_base_px - self.pt_to_px(piece.rise),
+                            ),
+                            piece.text,
+                        )
+                    painter.setFont(font)
+                elif ruby_txt:
                     base_w_px = fm.horizontalAdvance(po.text)
                     base_x_px = cur_px + max(0.0, (adv_px - base_w_px) / 2.0)
                     painter.drawText(QPointF(base_x_px, po_base_px), po.text)
@@ -1011,10 +1045,19 @@ class CanvasPaintMixin:
                     rt_font, rt_fm = self._get_font_and_metrics(po.font_family, rt_sz)
                     rt_w_px = rt_fm.horizontalAdvance(ruby_txt)
                     rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
-                    rt_base_px = po_base_px - fm.ascent() - rt_fm.descent()
+                    # Where the line made room for it: other faces stand in for missing fonts
+                    # with an ascent of their own.
+                    rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
+                    rt_base_px = po_base_px - self.pt_to_px(
+                        po.ascent - po.baseline_shift - rt_ascent
+                    )
                     painter.setFont(rt_font)
                     painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
                     painter.setFont(font)
+                elif po.text_fx:
+                    self._paint_effect_text(
+                        painter, po, font, pen_col, QPointF(cur_px, po_base_px), h_scale
+                    )
                 elif abs(h_scale - 1.0) > 0.005:
                     painter.save()
                     painter.translate(cur_px, po_base_px)
@@ -1023,7 +1066,7 @@ class CanvasPaintMixin:
                     painter.restore()
                 else:
                     painter.drawText(QPointF(cur_px, po_base_px), po.text)
-                if should_spell:
+                if should_spell and not po.pieces:
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm
                     )
