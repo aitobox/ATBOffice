@@ -125,10 +125,11 @@ def test_pivot_layout_is_read_from_the_definition() -> None:
     assert view.buttons == [(3, 0), (5, 0), (7, 0)]
     assert view.filter_cells == [(2, 0), (2, 1)]
     header = view.cell_style(2, 1)
-    assert header is not None and header.bold
-    item = view.cell_style(3, 0)
-    assert item is not None and item.bold and item.fill
-    assert view.cell_style(3, 1) is None or not view.cell_style(3, 1).bold
+    assert header is not None and header.borders["b"].style == "thin"
+    # PivotStyleLight24 without stripes: accent text and lines, no shading, no bold (#902)
+    for cell in ((2, 1), (3, 0), (3, 1), (7, 2)):
+        style = view.cell_style(*cell)
+        assert style.font_color and not style.fill and not style.bold
     assert view.cell_style(9, 0) is None  # outside the table
 
 
@@ -153,9 +154,9 @@ def test_pivot_style_paints_fill_buttons_and_arrows(qtbot) -> None:
     by = a4.top() + (a4.height() - 9) // 2
     assert img.pixelColor(int((bx + 4) * dpr), int((by + 4) * dpr)).name() == "#000000"
     assert img.pixelColor(int((bx + 4) * dpr), int((by + 2) * dpr)).name() == "#ffffff"
-    # the subheading fill shows on the item cell, right of the text
+    # the item cell has no fill (#902)
     fill = img.pixelColor(int((a4.right() - 3) * dpr), int((a4.top() + 3) * dpr))
-    assert fill.name() != "#ffffff"
+    assert fill.name() == "#ffffff"
     # filter arrow button on the "Type" header cell A3
     a3 = grid.device_cell_rect(2, 0)
     btn = img.pixelColor(int((a3.right() - 4) * dpr), int((a3.bottom() - 3) * dpr))

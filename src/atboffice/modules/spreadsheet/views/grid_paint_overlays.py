@@ -31,6 +31,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
+from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
@@ -1073,7 +1074,7 @@ class GridOverlayPaintMixin:
                     # header cell (Row Labels over outline columns) shows no button.
                     continue
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
-                btn = min(16, max(12, row_h - 2))
+                btn = filter_button_size(row_h)
                 if col_w <= btn or row_h <= 0:
                     continue
                 bx = self.row_header_width + geo.col_pos(c + 1) - psx - btn - 1

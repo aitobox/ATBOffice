@@ -38,6 +38,8 @@ class PivotStyleSpec:
     band2: TableStylePart | None = None
     subheadings: tuple[TableStylePart | None, ...] = (None, None, None)
     subtotals: tuple[TableStylePart | None, ...] = (None, None, None)
+    inner_v: BorderStyle | None = None  # line between the columns, on every row
+    gridlines: bool = False  # the sheet's gridlines show between the rows
 
 
 def _line(color: str, style: str = "thin") -> BorderStyle:
@@ -99,21 +101,25 @@ def builtin_pivot_style(
                 subtotals=(_part(bold=True, t=_line(a)), None, None),
             )
         if group == 2:
+            # No outline: only the shaded header and grand total rows have a line.
+            edge = _line(apply_tint(a, 0.4) if k else "#808080")
             return PivotStyleSpec(
-                whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
-                header=_part(fill=pale, bold=True, b=_line(a)),
-                total=_part(fill=pale, bold=True, t=_line(a)),
+                header=_part(fill=pale, bold=True, b=edge),
+                total=_part(fill=pale, bold=True, t=edge),
                 band1=_part(fill=pale),
                 subheadings=(bold, bold, None),
                 subtotals=(bold, None, None),
             )
+        # Light 22-28: dark accent text in thin accent lines, with no bold and no shading
+        # but the stripes (Pivot2_Row and Pivot2_Row_Grand_Subtotals in Excel 2010, #902).
+        line, text = _line(a), apply_tint(a, -0.25) if k else a
         return PivotStyleSpec(
-            whole=_part(t=_line(a), b=_line(a), l=_line(a), r=_line(a)),
-            header=_part(bold=True, b=_line(a, "medium")),
-            total=_part(fill=pale2, bold=True, t=_line(a, "double")),
+            whole=_part(font_color=text, t=line, b=line, l=line, r=line),
+            header=_part(b=line),
+            total=_part(t=line),
             band1=_part(fill=pale),
-            subheadings=(_part(fill=pale, bold=True), bold, None),
-            subtotals=(_part(fill=pale, bold=True), None, None),
+            inner_v=line,
+            gridlines=True,
         )
 
     if kind == "Medium":
@@ -201,6 +207,8 @@ class PivotView:
             for side, line in whole.borders.items():
                 if edges.get(side):
                     out.borders[side] = line
+        if spec.inner_v is not None and c < self.c2:
+            out.borders["r"] = spec.inner_v
 
         if r < self.first_data_row:
             if self.show_col_headers:
@@ -270,6 +278,22 @@ def pivot_style_at(sheet: object, r: int, c: int) -> TableCellStyle | None:
     """PivotStyle formatting of cell (r, c) of ``sheet`` (None outside any PivotTable)."""
     view = pivot_view_at(sheet, r, c)
     return view.cell_style(r, c) if view is not None else None
+
+
+def pivot_header_button(sheet: object, r: int, c: int) -> bool | None:
+    """Whether a PivotTable header cell shows a filter button (None: not a header cell).
+
+    Header text stays in its cell, clear of the button, instead of running on.
+    """
+    view = pivot_view_at(sheet, r, c)
+    if view is None or r >= view.first_data_row:
+        return None
+    return (r, c) in view.filter_cells
+
+
+def filter_button_size(row_height: int) -> int:
+    """Side of the filter button in a header row ``row_height`` pixels high."""
+    return min(16, max(12, row_height - 2))
 
 
 def pivot_text_inset(sheet: object, r: int, c: int) -> int:

@@ -35,7 +35,12 @@ from atboffice.modules.spreadsheet.models.conditional_format import (
     evaluate_cf_for_cell,
 )
 from atboffice.modules.spreadsheet.models.excel_units import excel_mdw
-from atboffice.modules.spreadsheet.models.pivot_view import pivot_style_at, pivot_text_inset
+from atboffice.modules.spreadsheet.models.pivot_view import (
+    filter_button_size,
+    pivot_header_button,
+    pivot_style_at,
+    pivot_text_inset,
+)
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -1221,13 +1226,13 @@ class GridPaintMixin:
     def _erase_pivot_gridlines(
         self, painter: QPainter, psx: int, psy: int, pane_clip: QRect
     ) -> None:
-        """Take the gridlines off styled PivotTables: Excel shows only the style's own lines."""
+        """Take the gridlines off PivotTables whose style shows only its own lines."""
         views = getattr(self.model, "pivot_views", None)
         if not views or self._sheet_background_pixmap() is not None:
             return
         geo = self.geometry_mapper
         for view in views:
-            if view.style is None:
+            if view.style is None or view.style.gridlines:
                 continue
             left = self.row_header_width + geo.col_pos(view.c1) - psx
             right = self.row_header_width + geo.col_pos(view.c2 + 1) - psx
@@ -1540,6 +1545,9 @@ class GridPaintMixin:
             and not fmt_res.is_error
             and eff_h in ("left", "general", "right", "center", "centerContinuous")
         )
+        header_button = pivot_header_button(self.model, r, c)
+        if header_button is not None:
+            can_spill = False
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(
                 r,
@@ -1557,6 +1565,8 @@ class GridPaintMixin:
         else:
             clip_l = col_x
             clip_r = col_x + col_w
+            if header_button and col_w > filter_button_size(row_h):
+                clip_r -= filter_button_size(row_h)
 
         clip_rect = QRect(clip_l, row_y, max(0, clip_r - clip_l - 1), max(0, row_h - 1))
 
