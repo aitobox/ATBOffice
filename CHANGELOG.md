@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 - **Quire, Ledger and Lectern**: Functions that the editors share now look and work the same in each of them:
   - Insert Table: Lectern uses Quire's dialog, with AutoFit and a remembered size, and opens the first cell for typing.
@@ -58,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Chart titles, axes and legends use the text size set for the whole chart, or Office's 18 pt and 10 pt.
   - Extruded shapes seen obliquely are lit as in PowerPoint 2010.
 - **Quire and Ledger**: Charts use the same text sizes; Quire charts measure text in points.
+- **R1–R3 Cross-Suite Parity & Save Fixes**:
+  - **Quire (documents)**: Word parity rounds 1–3 covering layout, pagination, and DOCX save fixes (Epics #787, #830, #866 / #816, #854, #883; `faba1f84`, `89485298`, `38c1946a`).
+  - **Ledger (spreadsheets)**: Excel parity rounds 1–3 covering rendering, calculation, and XLSX save fixes (Epics #776, #842, #874 / #815, #864, #884; `e0070e86`, `6cd2c614`, `ba930a41`).
+  - **Lectern (presentations)**: PowerPoint parity rounds 1–3 covering custom slide layouts/placeholders, rendering, and PPTX save fixes (Epics #800, #819, #855 / #817, #818, #853, #865; `63880d58`, `96feca5c`, `38f6e79d`, `ce71c25c`).
 
 ## [1.3.0] - 2026-12-22
 
@@ -360,7 +366,8 @@ all work from the initial scaffold through Phase 11.
   dependency.
 - Release artifact names drop the tag's `v` prefix (`ATBOffice-0.2.0-…`).
 
-[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/aitobox/ATBOffice/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/aitobox/ATBOffice/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/aitobox/ATBOffice/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/aitobox/ATBOffice/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/aitobox/ATBOffice/compare/v1.0.0...v1.1.0
