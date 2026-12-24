@@ -233,7 +233,7 @@ def _carry_over(old: list[Any], kept: list[Any], new: list[Paragraph]) -> None:
         for b in old
         if isinstance(b, Paragraph)
         for item in b.runs
-        if item.t in ("cs", "ce", "cr", "bs", "be") and id(item) not in stay
+        if item.t in ("cs", "ce", "cr", "mr", "bs", "be") and id(item) not in stay
     ]
     new[-1].runs += marks
 

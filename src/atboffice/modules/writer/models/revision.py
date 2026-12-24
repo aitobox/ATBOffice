@@ -14,6 +14,7 @@ from atboffice.modules.writer.models.document import (
     CommentRangeStart,
     CommentRefItem,
     Document,
+    MoveRangeItem,
     Paragraph,
     RunItem,
     Story,
@@ -27,9 +28,7 @@ from atboffice.modules.writer.models.document import (
     reindex,
     split_at,
 )
-from atboffice.modules.writer.models.properties import (
-    RevisionStamp,
-)
+from atboffice.modules.writer.models.properties import RevisionStamp, RunProperties
 
 # ---------------------------------------------------------------------------
 # Author Colors (Deterministic Palette matching Word / Quire .vibeoffice)
@@ -204,6 +203,7 @@ def list_revisions(doc: Document, story: Story | None = None) -> list[RevisionIt
                 and cur.type == rv[0]
                 and cur.stamp.author == rv[1].author
                 and cur.stamp.date == rv[1].date
+                and cur.stamp.move == rv[1].move
                 and cur.end == o
             ):
                 cur.end = o + n
@@ -340,8 +340,52 @@ def _join_with_next(doc: Document, p: Paragraph) -> None:
         reindex(doc)
 
 
+def _drop_empty_move_ranges(doc: Document) -> None:
+    """Remove the marks of move ranges that hold no moved text any more."""
+    reindex(doc)
+    for story in all_stories(doc):
+        starts: list[MoveRangeItem] = []
+        running: list[MoveRangeItem] = []
+        ends: dict[int, MoveRangeItem] = {}
+        filled: set[int] = set()
+        for p in getattr(story, "paras", []):
+            touched = list(running)
+            for it in p.runs:
+                if isinstance(it, MoveRangeItem) and it.is_start:
+                    for marks in (starts, running, touched):
+                        marks.append(it)
+                elif isinstance(it, MoveRangeItem):
+                    number = it.attrs.get("id")
+                    for start in reversed(running):
+                        if start.side == it.side and start.attrs.get("id") == number:
+                            ends[id(start)] = it
+                            running = [r for r in running if r is not start]
+                            break
+                else:
+                    filled |= {id(m) for m in running if _is_moved(it.r_pr, m.side)}
+            for stamp, side in ((p.mark_del, "moveFrom"), (p.mark_ins, "moveTo")):
+                if stamp is not None and stamp.move:
+                    filled |= {id(m) for m in touched if m.side == side}
+        gone = {id(m) for m in starts if id(m) not in filled}
+        gone |= {id(ends[key]) for key in list(gone) if key in ends}
+        if gone:
+            for p in story.paras:
+                p.runs = [it for it in p.runs if id(it) not in gone]
+
+
+def _is_moved(r_pr: RunProperties, side: str) -> bool:
+    stamp = r_pr.del_rev if side == "moveFrom" else r_pr.ins
+    return stamp is not None and stamp.move
+
+
 def resolve_revision(doc: Document, r: RevisionItem, accept: bool) -> None:
     """Accept or reject a single revision record."""
+    _resolve(doc, r, accept)
+    if r.stamp.move:
+        _drop_empty_move_ranges(doc)
+
+
+def _resolve(doc: Document, r: RevisionItem, accept: bool) -> None:
     p = r.para
 
     if r.type == "pchg":
@@ -419,7 +463,9 @@ def accept_all_revisions(doc: Document, story: Story | None = None) -> int:
     # Process from bottom/end to beginning so offsets remain valid
     revs.sort(key=lambda r: (r.para._o, r.start), reverse=True)
     for r in revs:
-        resolve_revision(doc, r, accept=True)
+        _resolve(doc, r, accept=True)
+    if any(r.stamp.move for r in revs):
+        _drop_empty_move_ranges(doc)
     return count
 
 
@@ -429,7 +475,9 @@ def reject_all_revisions(doc: Document, story: Story | None = None) -> int:
     count = len(revs)
     revs.sort(key=lambda r: (r.para._o, r.start), reverse=True)
     for r in revs:
-        resolve_revision(doc, r, accept=False)
+        _resolve(doc, r, accept=False)
+    if any(r.stamp.move for r in revs):
+        _drop_empty_move_ranges(doc)
     return count
 
 

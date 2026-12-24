@@ -48,6 +48,7 @@ from atboffice.modules.writer.models.document import (
     FieldBeginItem,
     FieldEndItem,
     FieldSeparateItem,
+    MoveRangeItem,
     NoteRefItem,
     Paragraph,
     Row,
@@ -333,6 +334,9 @@ _BLOCK_CONTAINER_TAGS = frozenset(
     {"sdtContent", "customXml", "ins", "del", "smartTag", "moveTo", "moveFrom"}
 )
 _INLINE_REV_TAGS = frozenset({"ins", "del", "moveTo", "moveFrom"})
+_MOVE_RANGE_TAGS = frozenset(
+    {"moveFromRangeStart", "moveFromRangeEnd", "moveToRangeStart", "moveToRangeEnd"}
+)
 _INLINE_CONTAINER_TAGS = frozenset({"sdtContent", "customXml", "smartTag", "dir", "bdo"})
 _ALT_CONTENT_TAGS = frozenset({"AlternateContent", "Choice", "Fallback"})
 _SDT_CTRL_TYPES = (
@@ -2367,6 +2371,12 @@ class DocxReader:
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
             lift = int(elem.get(LIFT, 0))
             runs.append(CommentRangeEnd(comment_id=c_id, r_pr=_new_r_pr(), lift=lift))
+
+        elif tag in _MOVE_RANGE_TAGS:
+            side, _, end = tag.partition("Range")
+            attrs = {k: v for k, v in _local_attrs(elem).items() if k != LIFT}
+            lift = int(elem.get(LIFT, 0))
+            runs.append(MoveRangeItem(side, end == "Start", attrs, lift=lift))
 
         elif tag == "commentReference":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"

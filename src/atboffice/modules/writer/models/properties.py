@@ -213,7 +213,7 @@ class RevisionStamp:
     id: int = 0
     old: dict[str, Any] = field(default_factory=dict)
     # Read from w:moveFrom / w:moveTo: Word marks moved text green with double lines.
-    # Saved as an ordinary deletion / insertion.
+    # Saved as a move while both of its sides are there (io/move_marks.py).
     move: bool = field(default=False, compare=False)
 
 

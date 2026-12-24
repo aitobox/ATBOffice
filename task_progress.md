@@ -26,7 +26,6 @@ Worth knowing:
 - #895: only `roman` and `decorative` faces get a serif stand-in, as the issue asks. `script` does not.
 - #897: artistic effects and removed backgrounds are stored as pixels. The original picture comes back
   while the document is open, not after it was saved and reopened.
-- #898: a tracked move (`tdf149711.docx`) is saved as an insertion and a deletion. This was so before.
 - #898 expects 21 scenarios; the repository's Word files hold fewer (rounds 1-2 are not in it).
 
 Not run here, they need Windows with Office 2010 and craft-anything-cli: live `WINWORD.EXE` reopen,

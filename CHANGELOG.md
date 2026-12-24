@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quire (documents)**: Word parity round 4 (Epic #892):
   - Comments that end between table rows, cells or paragraphs keep their range when saved.
   - Documents with linked text boxes open again, and the text fills each box.
+  - Text moved with Track Changes on is saved as a move, not as a deletion and an insertion.
   - Text that does not fit in a text box is cut at its inner margins; crop marks stay behind headers.
   - Fonts that are not installed fall back to a serif face when the document says they are one.
   - Captions carry a number field, so Word can build and update tables of figures from them.

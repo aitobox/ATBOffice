@@ -1112,7 +1112,7 @@ def _run_fp(it: Any) -> Any:
             getattr(it, "custom_mark", ""),
             _r_pr_fp(it.r_pr),
         )
-    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "sdts", "sdte"):
+    if t in ("fb", "fs", "fe", "bs", "be", "cs", "ce", "cr", "mr", "sdts", "sdte"):
         return (t, getattr(it, "instr", ""), getattr(it, "field_type", ""), _r_pr_fp(it.r_pr))
     # Complex objects (math, floating images, custom objects) bypass caching when mutable
     if t == "omml" or hasattr(it, "xml") or hasattr(it, "omml"):
