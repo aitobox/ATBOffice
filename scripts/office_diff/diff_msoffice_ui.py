@@ -234,7 +234,7 @@ SEMANTIC_ALIASES: dict[str, list[str]] = {
     "上移一层": ["bringForward", "draw_order_front", "bringToFront"],
     "置于底层": ["draw_order_back", "sendToBack", "sendBack"],
     "下移一层": ["sendBackward", "draw_order_back", "sendToBack"],
-    "对齐": ["draw_align_menu", "tbl_align_menu", "draw_align_left"],
+    "对齐": ["alignObjects", "draw_align_menu", "draw_align_left"],
     "组合": ["group", "draw_group", "outlineGroup"],
     "旋转": ["picRotate", "rotateLeft", "draw_rotate_right"],
     "目录": ["indexTables", "updateTOC"],

@@ -39,6 +39,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     mark_raw_edit,
 )
 from atboffice.modules.writer.models.drawing import Crop, DrawingObject, PictureItem, ShapeItem
+from atboffice.modules.writer.models.picture_style import PICTURE_EFFECTS_KEY, PICTURE_SOURCE_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -295,7 +296,8 @@ def picture_bytes(q: QuireSession, item: PictureItem) -> bytes | None:
 
 def _show_bytes(item: PictureItem, data: bytes, ext: str) -> None:
     """Make ``item`` show ``data``; the part name keeps caches from mixing pictures up."""
-    raw = {k: v for k, v in (item.raw_data or {}).items() if k not in ("pixmap", "image")}
+    gone = ("pixmap", "image", PICTURE_SOURCE_KEY, PICTURE_EFFECTS_KEY)
+    raw = {k: v for k, v in (item.raw_data or {}).items() if k not in gone}
     item.raw_data = {**raw, "bytes": data, "ext": ext}
     item.image_part = f"word/media/{hashlib.sha256(data).hexdigest()[:16]}.{ext}"
     mark_raw_edit(item, PICTURE)

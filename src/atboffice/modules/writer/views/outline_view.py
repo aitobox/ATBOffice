@@ -30,7 +30,7 @@ from atboffice.modules.writer.models.document import (
     plain_text,
     reindex,
 )
-from atboffice.modules.writer.models.styles import builtin_styles
+from atboffice.modules.writer.models.styles import ensure_builtin_style
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.views.caret_controller import CaretController
@@ -44,12 +44,7 @@ def heading_level(doc: Document, p: Paragraph) -> int:
 
 def ensure_heading_style(doc: Document, level: int) -> str:
     """Ensure style for heading level exists in document styles dictionary."""
-    style_id = f"Heading{level}"
-    if style_id not in doc.styles:
-        b_styles = builtin_styles()
-        if style_id in b_styles:
-            doc.styles[style_id] = b_styles[style_id]
-    return style_id
+    return ensure_builtin_style(doc, f"Heading{level}")
 
 
 def promote_paragraph(doc: Document, p: Paragraph) -> int:

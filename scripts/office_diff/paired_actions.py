@@ -307,6 +307,37 @@ def row_height_changes(source: Path, saved: Path) -> list[str]:
     return changes
 
 
+COMMENT_MARKS = ("commentRangeStart", "commentRangeEnd", "commentReference")
+
+
+def comment_mark_drops(source: Path, saved: Path) -> list[str]:
+    """Comment marks of ``source`` that ``saved`` has fewer of, in the body and elsewhere.
+
+    Word opens a file that lost the end of a comment's range without complaint, but shows
+    neither the comment nor its shading (#893), so reopening it cannot tell.
+    """
+
+    def counts(path: Path) -> dict[tuple[str, str], int]:
+        found: dict[tuple[str, str], int] = {}
+        with zipfile.ZipFile(path) as zf:
+            for name in zf.namelist():
+                if not re.fullmatch(r"word/[^/]+\.xml", name):
+                    continue
+                where = name if name == "word/document.xml" else "other parts"
+                root = LET.fromstring(zf.read(name))
+                for mark in COMMENT_MARKS:
+                    key = (where, mark)
+                    found[key] = found.get(key, 0) + sum(1 for _ in root.iter(f"{{*}}{mark}"))
+        return found
+
+    before, after = counts(source), counts(saved)
+    return [
+        f"{where}:{mark}:{count} -> {after.get((where, mark), 0)}"
+        for (where, mark), count in before.items()
+        if after.get((where, mark), 0) < count
+    ]
+
+
 def compare_paired_saves(
     app: str,
     orig_path: Path,
@@ -822,6 +853,11 @@ def run_paired_scenarios(
             if rec["row_height_changes"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("row_heights_changed")
+        if profile.key == "word" and rec["xml_semantics"]["ok"]:
+            rec["comment_mark_drops"] = comment_mark_drops(fixture, atb_saved)
+            if rec["comment_mark_drops"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("comment_marks_dropped")
 
         com_res: dict[str, Any] | None = None
         if not skip_ms_live and office_exe.is_file() and BASE_PY.is_file():

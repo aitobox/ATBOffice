@@ -11,12 +11,17 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.writer.io.comment_marks import LIFT, lift_comment_marks
 from atboffice.modules.writer.io.docx_reader import (
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
 )
-from atboffice.modules.writer.io.drawing_patch import NS_WP14, patch_drawing_geometry
+from atboffice.modules.writer.io.drawing_patch import (
+    NS_WP14,
+    luminance_element,
+    patch_drawing_geometry,
+)
 from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
 from atboffice.modules.writer.io.object_parts import (
     CT_THEME,
@@ -28,6 +33,7 @@ from atboffice.modules.writer.io.object_parts import (
     sync_theme_rel,
     theme_part,
 )
+from atboffice.modules.writer.io.text_link_xml import patch_text_link, write_text_link
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -61,6 +67,7 @@ from atboffice.modules.writer.models.drawing import (
     WrapSide,
 )
 from atboffice.modules.writer.models.omml import OfficeMathItem, serialize_omml
+from atboffice.modules.writer.models.picture_style import color_mode
 from atboffice.modules.writer.models.properties import (
     ParagraphProperties,
     RunProperties,
@@ -69,6 +76,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
+from atboffice.modules.writer.models.text_links import saved_links
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
     PackageWriter,
@@ -350,6 +358,8 @@ class DocxWriter:
         # share one stamp per author and minute, so every element gets its own id (#518).
         self._rev_seq = 0
         self.doc = doc
+        # Linked text boxes: id(box) -> (chain id, place in it) (#897).
+        self._text_links = saved_links(doc)
         self.doc_format = getattr(doc, "_doc_format", "docx")
         self.source_pkg: SourcePackage | None = getattr(doc, "_source_pkg", None)
         self.rels: list[Relationship] = []
@@ -767,6 +777,9 @@ class DocxWriter:
             if finished_sdt is not None:
                 stack[-1][1].append(finished_sdt)
 
+        if container.tag != _w("tc"):  # a cell's marks may belong outside its table
+            lift_comment_marks(container)
+
     def _serialize_paragraph(
         self, p: Paragraph, hf_id_map: dict[str, str] | None = None
     ) -> ET.Element:
@@ -1108,11 +1121,15 @@ class DocxWriter:
         if isinstance(item, CommentRangeStart):
             cm_s = ET.SubElement(parent, _w("commentRangeStart"))
             cm_s.set(_w("id"), str(item.comment_id))
+            if item.lift:
+                cm_s.set(LIFT, str(item.lift))
             return
 
         if isinstance(item, CommentRangeEnd):
             cm_e = ET.SubElement(parent, _w("commentRangeEnd"))
             cm_e.set(_w("id"), str(item.comment_id))
+            if item.lift:
+                cm_e.set(LIFT, str(item.lift))
             return
 
         if getattr(item, "t", "") == "textbox" and not isinstance(item, PictureItem):
@@ -2094,10 +2111,13 @@ class DocxWriter:
     def _build_fonts_xml(self) -> bytes:
         """Serialize fonts into word/fontTable.xml."""
         root = ET.Element(_w("fonts"))
+        classes = self.doc.props.get("font_classes", {})
         fonts = self.doc.props.get("fonts", ["Times New Roman", "Arial", "SimSun", "Calibri"])
         for font_name in fonts:
             f_elem = ET.SubElement(root, _w("font"))
             f_elem.set(_w("name"), font_name)
+            if font_name in classes:
+                ET.SubElement(f_elem, _w("family")).set(_w("val"), classes[font_name])
         return serialize_xml(root, standalone=True)
 
     def _build_drawing_container(
@@ -2218,6 +2238,8 @@ class DocxWriter:
         assert item.raw_xml is not None
         elem = ET.fromstring(normalize_strict_namespaces(item.raw_xml) or item.raw_xml)
         patch_drawing_geometry(elem, item)
+        if isinstance(item, ShapeItem) and not item.children:
+            patch_text_link(elem, self._text_links.get(id(item)))
         if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
             self._sync_txbx_content(elem, item)
         if picture_was_changed(item):
@@ -2261,7 +2283,7 @@ class DocxWriter:
         c_nv_pr.set("name", name)
 
         c_nv_sp_pr = ET.SubElement(wsp, _wps("cNvSpPr"))
-        if item.story is not None:
+        if item.story is not None or item.chain is not None:
             c_nv_sp_pr.set("txBox", "1")
 
         sp_pr = ET.SubElement(wsp, _wps("spPr"))
@@ -2329,6 +2351,7 @@ class DocxWriter:
 
         insets = item.insets if len(getattr(item, "insets", ())) == 4 else (7.2, 3.6, 7.2, 3.6)
         body_pr = ET.SubElement(wsp, _wps("bodyPr"))
+        write_text_link(wsp, self._text_links.get(id(item)))
         body_pr.set("lIns", _pt_to_emu(insets[0]))
         body_pr.set("tIns", _pt_to_emu(insets[1]))
         body_pr.set("rIns", _pt_to_emu(insets[2]))
@@ -2446,21 +2469,14 @@ class DocxWriter:
 
     def _write_blip_effects(self, blip: Any, item: Any) -> None:
         """Brightness, contrast and colour mode as ``a:blip`` effects (#514)."""
-        from atboffice.modules.writer.models.picture_style import picture_adjustments
-
-        bright, contrast, mode = picture_adjustments(item)
+        mode = color_mode(item)
         if mode == "gray":
             ET.SubElement(blip, _a("grayscl"))
         elif mode == "bw":
             ET.SubElement(blip, _a("biLevel")).set("thresh", "50000")
-        elif mode == "washout":
-            bright, contrast = bright + 0.7, contrast - 0.7
-        if abs(bright) > 1e-6 or abs(contrast) > 1e-6:
-            lum = ET.SubElement(blip, _a("lum"))
-            if abs(bright) > 1e-6:
-                lum.set("bright", str(int(round(bright * 100000))))
-            if abs(contrast) > 1e-6:
-                lum.set("contrast", str(int(round(contrast * 100000))))
+        lum = luminance_element(item)
+        if lum is not None:
+            blip.append(lum)
 
     def _write_cust_geom(self, sp_pr: Any, item: Any) -> None:
         cust = ET.SubElement(sp_pr, _a("custGeom"))

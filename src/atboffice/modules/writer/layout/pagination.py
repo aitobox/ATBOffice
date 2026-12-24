@@ -3173,19 +3173,22 @@ def _flow_section_blocks(
 
 def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
     """Flow linked TextBoxItem/ShapeItem chains in ``doc`` via ``flow_linked_text_boxes``."""
+    from atboffice.modules.writer.layout.shape_text import (
+        _TEXTBOX_SECTION,
+        invalidate_shape_text,
+    )
     from atboffice.modules.writer.layout.wrap import flow_linked_text_boxes
     from atboffice.modules.writer.models.drawing import TextBoxItem
-
-    chains: dict[str, list[Any]] = {}
+    from atboffice.modules.writer.models.text_links import linked_boxes
 
     def _scan_blocks(blocks: list[Any]) -> None:
         for blk in blocks:
             if isinstance(blk, Paragraph):
                 for run in blk.runs:
                     if isinstance(run, (TextBoxItem, ShapeItem)):
-                        ch = getattr(run, "chain", None)
-                        if ch is not None and getattr(ch, "chain_id", ""):
-                            chains.setdefault(str(ch.chain_id), []).append(run)
+                        if hasattr(run, "_linked_flow_story"):  # it may no longer be linked
+                            del run._linked_flow_story
+                            invalidate_shape_text(run)
             elif isinstance(blk, Table):
                 for row in blk.rows:
                     for cell in row.cells:
@@ -3196,22 +3199,21 @@ def _flow_linked_text_boxes_for_doc(doc: Document) -> dict[str, Any]:
         _scan_blocks(st.blocks)
 
     results: dict[str, Any] = {}
-    for cid, boxes in chains.items():
-        if len(boxes) < 2:
+    for ordered in linked_boxes(doc):
+        if len(ordered) < 2:
             continue
-        ordered = sorted(boxes, key=lambda b: b.chain.seq if b.chain else 0)
         head = ordered[0]
         src_story = getattr(head, "story", None)
         if src_story is None:
             continue
 
         def _layout_fn(p: Paragraph, w: float) -> ParagraphLayout:
-            return layout_paragraph(p=p, container_width=w, doc=doc)
+            # As the text is drawn: without the line grid of the page (#897).
+            return layout_paragraph(p=p, container_width=w, doc=doc, section_props=_TEXTBOX_SECTION)
 
         flow_res = flow_linked_text_boxes(ordered, src_story, line_layout_fn=_layout_fn)
-        results[cid] = flow_res
-        for box in ordered:
-            placed = flow_res.placed_blocks.get(box.id, [])
+        results.setdefault(head.chain.chain_id, flow_res)
+        for box, placed in zip(ordered, flow_res.placed, strict=True):
             box._linked_flow_story = Story(kind="textbox", blocks=list(placed))  # type: ignore[attr-defined]
             if hasattr(box, "_text_layout_cache"):
                 delattr(box, "_text_layout_cache")

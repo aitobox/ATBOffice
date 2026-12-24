@@ -171,24 +171,40 @@ class FieldEndItem(RunItem):
 
 @dataclass
 class CommentRangeStart(RunItem):
-    """Comment annotation range start marker."""
+    """Comment annotation range start marker.
+
+    ``lift`` is set when the file has the marker outside the paragraph; see
+    ``writer/io/comment_marks.py``.
+    """
 
     comment_id: str | int = 0
+    lift: int = 0
 
-    def __init__(self, comment_id: str | int = 0, r_pr: RunProperties | None = None) -> None:
+    def __init__(
+        self, comment_id: str | int = 0, r_pr: RunProperties | None = None, *, lift: int = 0
+    ) -> None:
         super().__init__(t="cs", r_pr=r_pr or RunProperties())
         self.comment_id = comment_id
+        self.lift = lift
 
 
 @dataclass
 class CommentRangeEnd(RunItem):
-    """Comment annotation range end marker."""
+    """Comment annotation range end marker.
+
+    ``lift`` is set when the file has the marker outside the paragraph; see
+    ``writer/io/comment_marks.py``.
+    """
 
     comment_id: str | int = 0
+    lift: int = 0
 
-    def __init__(self, comment_id: str | int = 0, r_pr: RunProperties | None = None) -> None:
+    def __init__(
+        self, comment_id: str | int = 0, r_pr: RunProperties | None = None, *, lift: int = 0
+    ) -> None:
         super().__init__(t="ce", r_pr=r_pr or RunProperties())
         self.comment_id = comment_id
+        self.lift = lift
 
 
 @dataclass

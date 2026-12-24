@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtWidgets import QDialog
 
 from atboffice.modules.writer import dialogs as wd
-from atboffice.modules.writer.models.document import Paragraph, TextItem
+from atboffice.modules.writer.models.document import Paragraph, TextItem, plain_text
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
 from atboffice.ui.shell.quire_commands import OBJECT_COMMANDS, OBJECT_REASON
 from atboffice.ui.shell.quire_window import QuireWindow
@@ -114,7 +114,8 @@ def test_caption_and_toc(quire, monkeypatch) -> None:
     )
     quire.open_caption_dialog()
     captions = [p for p in canvas.doc.main.blocks if p.p_pr.style == "Caption"]
-    assert captions and captions[0].runs[0].text == "Figure 1: Overview"
+    assert captions and plain_text(captions[0]) == "Figure 1: Overview"
+    assert "SEQ Figure" in captions[0].runs[1].instr
 
     _accept(
         monkeypatch,

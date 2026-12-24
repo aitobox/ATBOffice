@@ -27,12 +27,18 @@ from atboffice.ui.shell.quire_layout_tools import (
     theme_effects_menu,
 )
 from atboffice.ui.shell.quire_object_tools import (
+    align_menu,
     align_text_menu,
+    artistic_menu,
+    corrections_menu,
     effects_menu,
     fill_menu,
     object_size_box,
     outline_menu,
+    picture_layout_menu,
+    text_link_menu,
 )
+from atboffice.ui.shell.quire_reference_tools import add_text_menu, next_note_menu
 from atboffice.ui.shell.quire_ribbon_commands import (
     LINE_NUMBER_CHOICES,
     multilevel_list_menu,
@@ -530,6 +536,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         "draw_order_front",
                         "draw_order_back",
+                        RibbonItemSpec(
+                            cmd="alignObjects",
+                            label="对齐",
+                            drop=True,
+                            menu_builder=align_menu(window),
+                        ),
                         "selectionPane",
                         RibbonItemSpec(
                             cmd="objectGroup",
@@ -548,18 +560,35 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="目录",
                     items=(
                         RibbonItemSpec(cmd="indexTables", size="large", label="目录"),
+                        RibbonItemSpec(
+                            cmd="addText",
+                            label="添加文字",
+                            drop=True,
+                            menu_builder=add_text_menu(window),
+                        ),
                         "updateTOC",
                         "gotoTOC",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="脚注",
-                    items=(RibbonItemSpec(cmd="footnote", size="large", label="插入脚注"),),
+                    items=(
+                        RibbonItemSpec(cmd="footnote", size="large", label="插入脚注"),
+                        RibbonItemSpec(
+                            cmd="nextFootnote",
+                            label="下一条脚注",
+                            split=True,
+                            menu_builder=next_note_menu(window),
+                        ),
+                        "showNotes",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="题注",
                     items=(
                         RibbonItemSpec(cmd="caption", size="large", label="插入题注"),
+                        RibbonItemSpec(cmd="insertTableOfFigures", label="插入表目录"),
+                        "updateTableOfFigures",
                         "crossReference",
                     ),
                 ),
@@ -895,6 +924,21 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             label="调整",
                             items=(
                                 RibbonItemSpec(
+                                    cmd="picRemoveBackground", size="large", label="删除背景"
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picCorrections",
+                                    label="更正",
+                                    drop=True,
+                                    menu_builder=corrections_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="picArtistic",
+                                    label="艺术效果",
+                                    drop=True,
+                                    menu_builder=artistic_menu(window),
+                                ),
+                                RibbonItemSpec(
                                     row=(
                                         "picMoreBright",
                                         "picLessBright",
@@ -928,6 +972,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=effects_menu(window),
                                 ),
+                                RibbonItemSpec(
+                                    cmd="picLayout",
+                                    label="图片版式",
+                                    drop=True,
+                                    menu_builder=picture_layout_menu(window),
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -944,6 +994,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 ),
                                 "draw_order_front",
                                 "draw_order_back",
+                                RibbonItemSpec(
+                                    cmd="alignObjects",
+                                    label="对齐",
+                                    drop=True,
+                                    menu_builder=align_menu(window),
+                                ),
                                 "picRotate",
                                 "selectionPane",
                                 RibbonItemSpec(
@@ -1048,6 +1104,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=align_text_menu(window),
                                 ),
+                                RibbonItemSpec(
+                                    cmd="createLink",
+                                    label="创建链接",
+                                    split=True,
+                                    menu_builder=text_link_menu(window),
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -1055,7 +1117,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                             items=(
                                 "draw_order_front",
                                 "draw_order_back",
-                                "draw_align_center",
+                                RibbonItemSpec(
+                                    cmd="alignObjects",
+                                    label="对齐",
+                                    drop=True,
+                                    menu_builder=align_menu(window),
+                                ),
                                 "selectionPane",
                                 RibbonItemSpec(
                                     cmd="objectGroup",

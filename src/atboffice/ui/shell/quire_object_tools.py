@@ -8,17 +8,23 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMenu, QWidget
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.presentation.tools.picture_effects import ARTISTIC_EFFECTS
 from atboffice.modules.writer.commands.object_format import DASHES, OBJECT_EFFECTS, is_picture
+from atboffice.modules.writer.commands.objects import anchored_objects
 from atboffice.modules.writer.dialogs.table_options import PT_PER_CM
+from atboffice.modules.writer.models.drawing import ShapeItem
+from atboffice.modules.writer.models.picture_style import picture_effects
+from atboffice.modules.writer.models.text_links import chain_of, is_empty
 from atboffice.modules.writer.views.canvas_object_commands import selected_float_or_hint
 from atboffice.ui.shell.quire_layout_tools import (
     add_item,
     choose_color,
     popup,
     register,
+    select_objects,
     selected_objects,
 )
 from atboffice.ui.shell.quire_table_tools import add_ribbon_sync, size_spin
@@ -47,6 +53,12 @@ _DASH_NAMES = {
     "lgDashDot": "长划线-点",
     "lgDashDotDot": "长划线-点-点",
 }
+#: Arrange > Align: objects a row needs, its commands.
+_ALIGN_ROWS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, ("draw_align_left", "draw_align_center", "draw_align_right")),
+    (1, ("draw_align_top", "draw_align_middle", "draw_align_bottom")),
+    (3, ("draw_distribute_h", "draw_distribute_v")),
+)
 _PICTURE_FILTER = "*.png *.jpg *.jpeg *.gif *.bmp *.webp *.tif *.tiff *.emf *.wmf *.svg"
 
 
@@ -168,6 +180,29 @@ def align_text_menu(window: QuireWindow) -> Callable[[], QMenu]:
     return build
 
 
+def align_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Arrange > Align: the commands for the objects selected on the page."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        chosen = window.writer_view.canvas_view.selected_floats()
+        floating = sum(1 for item in chosen if item.float_pr is not None)
+        for needed, aids in _ALIGN_ROWS:
+            if menu.actions():
+                menu.addSeparator()
+            for aid in aids:
+                source = window.action_registry.get_action(aid)
+                if source is None:
+                    continue
+                act = menu.addAction(source.icon(), source.text())
+                act.setToolTip(source.toolTip())
+                act.setEnabled(floating >= needed)
+                act.triggered.connect(source.trigger)
+        return menu
+
+    return build
+
+
 def object_size_box(window: QuireWindow, which: str) -> Callable[[QWidget | None], QWidget]:
     """A Shape Height / Shape Width box in centimetres that follows the selection."""
     is_height = which == "height"
@@ -254,6 +289,171 @@ def compress_pictures(window: QuireWindow) -> Any:
     return result
 
 
+#: Corrections presets: brightness, contrast.
+_CORRECTIONS = (
+    (0.0, 0.0),
+    (0.2, 0.0),
+    (0.4, 0.0),
+    (-0.2, 0.0),
+    (-0.4, 0.0),
+    (0.0, 0.2),
+    (0.0, 0.4),
+    (0.0, -0.2),
+    (0.2, 0.2),
+    (-0.2, 0.2),
+)
+_CAPTION_LAYOUTS = (
+    ("图片下方标题", "below"),
+    ("图片上叠加标题", "overlay"),
+    ("图片右侧文字", "right"),
+)
+
+
+def _on_pictures(window: QuireWindow, command: str, **values: Any) -> Any:
+    numbers = _selected_pictures(window)
+    return window.run_command(command, {"objects": numbers, **values}) if numbers else None
+
+
+def corrections_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Corrections: brightness and contrast."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        item = window.writer_view.canvas_view.selected_float()
+        now = (getattr(item, "brightness", None), getattr(item, "contrast", None))
+        for brightness, contrast in _CORRECTIONS:
+            label = safe_tr("亮度: {0}  对比度: {1}", f"{brightness:+.0%}", f"{contrast:+.0%}")
+            act = menu.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(now == (brightness, contrast))
+            act.triggered.connect(
+                lambda _c=False, b=brightness, c=contrast: _on_pictures(
+                    window, "quire.picture.correct", brightness=b, contrast=c
+                )
+            )
+        menu.addSeparator()
+        add_item(menu, "图片更正选项...", window.open_format_object_dialog)
+        return menu
+
+    return build
+
+
+def artistic_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Artistic Effects; the one in use is checked."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        now = picture_effects(window.writer_view.canvas_view.selected_float())["effect"]
+        for key, label in (("", "无效果"), *((k, v[0]) for k, v in ARTISTIC_EFFECTS.items())):
+            add_item(
+                menu,
+                label,
+                lambda k=key: _on_pictures(
+                    window, "quire.picture.apply_effects", effect=k or "none"
+                ),
+                checked=now == key,
+            )
+        return menu
+
+    return build
+
+
+def toggle_background(window: QuireWindow) -> Any:
+    """Remove the background, or bring it back when it was removed."""
+    item = window.writer_view.canvas_view.selected_float()
+    removed = picture_effects(item)["background"]
+    return _on_pictures(window, "quire.picture.apply_effects", remove_background=not removed)
+
+
+def add_caption(window: QuireWindow, layout: str) -> Any:
+    numbers = _selected_pictures(window)
+    if not numbers:
+        return None
+    item = window.writer_view.canvas_view.selected_float()
+    text, ok = QInputDialog.getText(
+        window,
+        safe_tr("图片版式"),
+        safe_tr("标题文字:"),
+        QLineEdit.EchoMode.Normal,
+        getattr(item, "alt_text", "") or getattr(item, "name", ""),
+    )
+    if not ok:
+        return None
+    params = {"object": numbers[0], "layout": layout, "text": text}
+    result = window.run_command("quire.picture.caption", params)
+    if result is not None and result.ok:
+        select_objects(window, [result.data["object"]])
+    return result
+
+
+def picture_layout_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    """Picture Layout: the picture with a caption."""
+
+    def build() -> QMenu:
+        menu = QMenu(window)
+        for label, layout in _CAPTION_LAYOUTS:
+            add_item(menu, label, lambda k=layout: add_caption(window, k))
+        return menu
+
+    return build
+
+
+# -- linked text boxes -----------------------------------------------------------------
+
+
+def _selected_text_boxes(window: QuireWindow) -> list[Any]:
+    canvas = window.writer_view.canvas_view
+    in_body = {id(item) for _p, item in anchored_objects(canvas.doc)}
+    return [
+        i
+        for i in canvas.selected_floats()
+        if id(i) in in_body and isinstance(i, ShapeItem) and not i.children and (i.story or i.chain)
+    ]
+
+
+def _number(window: QuireWindow, item: Any) -> int:
+    doc = window.writer_view.canvas_view.doc
+    return next(n for n, (_p, found) in enumerate(anchored_objects(doc)) if found is item)
+
+
+def create_link(window: QuireWindow) -> Any:
+    """Let text run on from the first selected text box into the second."""
+    boxes = _selected_text_boxes(window)
+    if len(boxes) != 2:
+        window.show_status_message(safe_tr("请选择两个文本框"))
+        return None
+    # The box with text comes first, whichever was clicked first.
+    first, second = sorted(boxes, key=lambda b: b.chain is None and is_empty(b))
+    params = {"source": _number(window, first), "target": _number(window, second)}
+    return window.run_command("quire.text_box.link", params)
+
+
+def break_link(window: QuireWindow) -> Any:
+    """Stop the text of the selected box from running on into the next one."""
+    boxes = _selected_text_boxes(window)
+    if not boxes:
+        window.show_status_message(safe_tr("请先选择一个文本框"))
+        return None
+    return window.run_command("quire.text_box.unlink", {"object": _number(window, boxes[0])})
+
+
+def text_link_menu(window: QuireWindow) -> Callable[[], QMenu]:
+    def build() -> QMenu:
+        menu = QMenu(window)
+        boxes = _selected_text_boxes(window)
+        chain = chain_of(window.writer_view.canvas_view.doc, boxes[0]) if boxes else []
+        add_item(menu, "创建链接", lambda: create_link(window), enabled=len(boxes) == 2)
+        add_item(
+            menu,
+            "断开链接",
+            lambda: break_link(window),
+            enabled=bool(chain) and chain[-1] is not boxes[0],
+        )
+        return menu
+
+    return build
+
+
 # -- registration ------------------------------------------------------------------------------
 
 
@@ -264,6 +464,10 @@ def install_object_tools(window: QuireWindow) -> None:
         ("shapeOutline", "形状轮廓", outline_menu, "lineColor", "选择形状轮廓的颜色、宽度和线型"),
         ("shapeEffects", "形状效果", effects_menu, "shadowStyle", "对形状应用阴影或发光"),
         ("alignObjectText", "对齐文本", align_text_menu, "alignTop", "更改形状中文本的垂直位置"),
+        ("alignObjects", "对齐", align_menu, "alignL", "将所选对象的边缘对齐，或均匀分布它们"),
+        ("picCorrections", "更正", corrections_menu, "picMoreBright", "提高图片的亮度或对比度"),
+        ("picArtistic", "艺术效果", artistic_menu, "picture", "将艺术效果添加到图片"),
+        ("picLayout", "图片版式", picture_layout_menu, "picture", "为图片添加标题并组合在一起"),
         ("pictureBorder", "图片边框", outline_menu, "lineColor", "选择图片边框的颜色、宽度和线型"),
         ("pictureEffects", "图片效果", effects_menu, "shadowStyle", "对图片应用阴影或发光"),
     ):
@@ -285,6 +489,20 @@ def install_object_tools(window: QuireWindow) -> None:
             "更改为另一张图片，保留格式",
         ),
         ("compressPictures", "压缩图片...", compress_pictures, "picCrop", "减小文档中图片的大小"),
+        (
+            "picRemoveBackground",
+            "删除背景",
+            toggle_background,
+            "eraser",
+            "自动删除图片中不需要的部分",
+        ),
+        (
+            "createLink",
+            "创建链接",
+            create_link,
+            "hyperlink",
+            "链接两个文本框，使文字从一个排入另一个",
+        ),
     ):
         register(window, aid, label, lambda h=handler: h(window), icon, tip=tip)
     register(
@@ -298,6 +516,7 @@ def install_object_tools(window: QuireWindow) -> None:
 
 
 __all__ = [
+    "align_menu",
     "align_text_menu",
     "effects_menu",
     "fill_menu",

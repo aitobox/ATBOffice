@@ -69,8 +69,9 @@ from atboffice.modules.writer.views.line_geometry import (
 from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
+    document_font_design,
+    document_font_families,
     font_style_hint,
-    text_font_families,
 )
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
 
@@ -301,6 +302,34 @@ class CanvasPaintMixin:
             y += step_px
         painter.restore()
 
+    def _header_footer_ink(self, page_rect: QRectF, page: Page) -> QPainterPath:
+        """Where the header and footer have tables and text lines, in device units (#895).
+
+        A tall header reaches down past the corner of the text area. Its cells have no
+        fill, so a crop mark painted before it would show through.
+        """
+        ink = QPainterPath()
+        ink.setFillRule(Qt.FillRule.WindingFill)
+
+        def add(x: float, y: float, w: float, h: float) -> None:
+            left, top = page_rect.left() + self.pt_to_px(x), page_rect.top() + self.pt_to_px(y)
+            # One pixel more: a table's border is drawn along the edge of its box.
+            ink.addRect(
+                QRectF(left, top, self.pt_to_px(w), self.pt_to_px(h)).adjusted(-1, -1, 1, 1)
+            )
+
+        for hf in (page.header, page.footer):
+            for frag in hf.fragments if hf is not None else ():
+                table = frag.table_layout
+                if table is not None:
+                    add(page.body_left + table.x, hf.y + frag.top, table.width, table.height)
+                    continue
+                for line in frag.lines:
+                    if line.width > 0:
+                        x = page.body_left + line.indent_left
+                        add(x, hf.y + frag.top + line.top, line.width, line.height)
+        return ink
+
     def _paint_page_crop_marks(
         self,
         painter: QPainter,
@@ -337,6 +366,11 @@ class CanvasPaintMixin:
 
         painter.save()
         try:
+            behind = self._header_footer_ink(page_rect, page)
+            if not behind.isEmpty():
+                around = QPainterPath()
+                around.addRect(page_rect)
+                painter.setClipPath(around.subtracted(behind), Qt.ClipOperation.IntersectClip)
             painter.setPen(QPen(crop_color, 1.0))
             # Top-left corner (┘ pointing outward into margin)
             painter.drawLine(
@@ -467,10 +501,10 @@ class CanvasPaintMixin:
         bold: bool,
         italic: bool,
     ) -> QFont:
-        families = text_font_families(font_family) or [_resolve_font_family(font_family)]
+        families = document_font_families(font_family) or [_resolve_font_family(font_family)]
         font = QFont()
         font.setFamilies(families)
-        font.setStyleHint(font_style_hint(font_family))
+        font.setStyleHint(font_style_hint(font_family, document_font_design(font_family)))
         font.setPointSizeF(pt_size)
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         if bold:

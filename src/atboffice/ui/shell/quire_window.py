@@ -72,6 +72,7 @@ from atboffice.ui.dialogs.find_replace_dialog import FindReplaceDialog
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
 from atboffice.ui.shell.mac_menu import MacMenuBar, setup_mac_menu
+from atboffice.ui.shell.quire_layout_tools import selected_objects
 from atboffice.ui.shell.quire_ribbon_commands import (
     sync_table_layout_checks,
     sync_table_options,
@@ -1308,10 +1309,11 @@ class QuireWindow(BaseOfficeWindow):
         if tab == safe_tr("目录"):
             self._apply_dialog(lambda: doc_actions.insert_table_of_contents(canvas, data))
         elif tab == safe_tr("图表目录"):
-            label = data.get("tof_caption") or "Figure"
-            self._apply_dialog(
-                lambda: doc_actions.insert_field(canvas, f'TOC \\c "{label}"', label, "TOC")
-            )
+            params = {
+                "label": data.get("tof_caption") or "Figure",
+                "include_label": bool(data.get("tof_include_label", True)),
+            }
+            self.run_command("quire.reference.insert_table_of_figures", params)
         elif tab == safe_tr("引文目录"):
             category = data.get("toa_category") or "1"
             self._apply_dialog(
@@ -1334,11 +1336,11 @@ class QuireWindow(BaseOfficeWindow):
         session = self.ensure_session()
         if session is None:
             return None
-        result = get_command_bus().execute(
-            session.session_id, name, dict(params or {}), origin=ORIGIN_UI
-        )
+        bus = get_command_bus()
+        result = bus.execute(session.session_id, name, dict(params or {}), origin=ORIGIN_UI)
         if result.ok:
-            self.set_modified(True)
+            if not bus.registry.require(name).read_only:
+                self.set_modified(True)
             self._sync_toolbar_states()
         elif result.error is not None:
             self.statusBar().showMessage(result.error.message, 5000)
@@ -2771,17 +2773,28 @@ class QuireWindow(BaseOfficeWindow):
 
     def align_selected_objects(self, alignment: str) -> None:
         """Align selected drawing objects ('left', 'center', 'right', 'top', etc.)."""
-        done = bool(self.writer_view.canvas_view.align_selected_objects(alignment))
+        numbers = selected_objects(self)
         name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
-        self._object_status(done, safe_tr("对齐对象: {0}", name))
+        if not numbers:  # nothing, or objects of a header, which commands do not number
+            done = self.writer_view.canvas_view.align_selected_objects(alignment)
+            self._object_status(done, safe_tr("对齐对象: {0}", name))
+            return
+        params = {"objects": numbers, "alignment": alignment}
+        result = self.run_command("quire.object.align", params)
+        if result is not None and result.ok:
+            self._object_status(True, safe_tr("对齐对象: {0}", name))
 
     def distribute_selected_objects(self, axis: str) -> None:
         """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
-        canvas = self.writer_view.canvas_view
-        if canvas.distribute_selected_objects(axis):
+        numbers = selected_objects(self)
+        if not numbers:
+            done = self.writer_view.canvas_view.distribute_selected_objects(axis)
+            message = "分布对象" if done else "请选择至少三个浮动对象"
+            self.show_status_message(safe_tr(message))
+            return
+        result = self.run_command("quire.object.distribute", {"objects": numbers, "axis": axis})
+        if result is not None and result.ok:
             self.show_status_message(safe_tr("分布对象"))
-        else:
-            self.show_status_message(safe_tr("请选择至少三个浮动对象"))
 
     def rotate_selected_object(self, angle: float) -> None:
         """Rotate selected drawing object by angle in degrees."""

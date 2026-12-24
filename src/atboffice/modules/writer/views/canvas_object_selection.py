@@ -22,7 +22,13 @@ from PySide6.QtCore import QMimeData, QPointF, QRectF, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QKeySequence
 
 from atboffice.core.i18n import safe_tr
+from atboffice.modules.writer.commands.object_arrange import (
+    MIN_DISTRIBUTE,
+    align_boxes,
+    distribute_boxes,
+)
 from atboffice.modules.writer.models.document import Paragraph, reindex, split_at
+from atboffice.modules.writer.models.text_links import separate
 from atboffice.modules.writer.views import float_edit
 
 _log = logging.getLogger(__name__)
@@ -330,76 +336,16 @@ class CanvasObjectSelectionMixin:
         boxes = self._float_boxes_selected()
         if not boxes:
             return False
-        if len(boxes) == 1:
-            return bool(self.run_undoable(lambda: self._align_to_margin(boxes[0].item, alignment)))
-        left = min(fb.x for fb in boxes)
-        top = min(fb.y for fb in boxes)
-        right = max(fb.x + fb.w for fb in boxes)
-        bottom = max(fb.y + fb.h for fb in boxes)
-
-        def target(fb: Any) -> tuple[float, float]:
-            if alignment == "left":
-                return left - fb.x, 0.0
-            if alignment == "center":
-                return (left + right) / 2 - (fb.x + fb.w / 2), 0.0
-            if alignment == "right":
-                return right - (fb.x + fb.w), 0.0
-            if alignment == "top":
-                return 0.0, top - fb.y
-            if alignment == "middle":
-                return 0.0, (top + bottom) / 2 - (fb.y + fb.h / 2)
-            if alignment == "bottom":
-                return 0.0, bottom - (fb.y + fb.h)
-            return 0.0, 0.0
-
-        def mutate() -> bool:
-            for fb in boxes:
-                dx, dy = target(fb)
-                float_edit.apply_move(fb.item, fb.x, fb.y, dx, dy)
-            return True
-
-        return bool(self.run_undoable(mutate, safe_tr("对齐对象")))
-
-    def _align_to_margin(self, item: Any, alignment: str) -> bool:
-        fp = item.float_pr
-        if alignment in ("left", "center", "right"):
-            fp.pos_h.rel = "margin"
-            fp.pos_h.align = alignment
-            fp.pos_h.percent = None
-        elif alignment in ("top", "middle", "bottom"):
-            fp.pos_v.rel = "margin"
-            fp.pos_v.align = "center" if alignment == "middle" else alignment
-            fp.pos_v.percent = None
-        else:
-            return False
+        self.run_undoable(lambda: align_boxes(boxes, alignment), safe_tr("对齐对象"))
         return True
 
     def distribute_selected_objects(self, axis: str) -> bool:
         """Space three or more selected objects evenly ("horizontal" / "vertical")."""
         boxes = self._float_boxes_selected()
-        if len(boxes) < 3:
+        if len(boxes) < MIN_DISTRIBUTE:
             return False
-        horizontal = axis == "horizontal"
-        boxes.sort(key=lambda fb: fb.x if horizontal else fb.y)
-        if horizontal:
-            start, end = boxes[0].x, boxes[-1].x + boxes[-1].w
-            sizes = [fb.w for fb in boxes]
-        else:
-            start, end = boxes[0].y, boxes[-1].y + boxes[-1].h
-            sizes = [fb.h for fb in boxes]
-        gap = (end - start - sum(sizes)) / (len(boxes) - 1)
-
-        def mutate() -> bool:
-            pos = start
-            for fb, size in zip(boxes, sizes, strict=True):
-                if horizontal:
-                    float_edit.apply_move(fb.item, fb.x, fb.y, pos - fb.x, 0.0)
-                else:
-                    float_edit.apply_move(fb.item, fb.x, fb.y, 0.0, pos - fb.y)
-                pos += size + gap
-            return True
-
-        return bool(self.run_undoable(mutate, safe_tr("分布对象")))
+        self.run_undoable(lambda: distribute_boxes(boxes, axis), safe_tr("分布对象"))
+        return True
 
     # ------------------------------------------------------------ clipboard
     def copy_objects(self, cut: bool = False) -> bool:
@@ -459,6 +405,8 @@ class CanvasObjectSelectionMixin:
                 item = copy.deepcopy(entry["item"])
                 item.id = 0
                 _fresh_story_ids(item)
+                if getattr(item, "chain", None) is not None:
+                    separate(item)  # a copy is not part of the original's linked boxes
                 fp = getattr(item, "float_pr", None)
                 if fp is not None:
                     fp.pos_h = PositionH(rel="page", offset=round(entry["x"] + shift, 2))

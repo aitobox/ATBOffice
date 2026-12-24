@@ -36,6 +36,7 @@ from atboffice.modules.writer.io.vml_style import (
     vml_rotation_deg,
 )
 from atboffice.modules.writer.models.drawing import WrapMode, WrapSide
+from atboffice.modules.writer.models.picture_style import saved_luminance
 from atboffice.vfs import etree as ET
 
 NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
@@ -55,6 +56,7 @@ NAME = "name"
 EFFECTS = "effects"
 FLIP = "flip"
 TEXT_ANCHOR = "text_anchor"
+LUMINANCE = "luminance"
 PICTURE = "picture"  # written by DocxWriter, which owns the media parts
 
 _WRAP_TAGS = ("wrapNone", "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom")
@@ -440,6 +442,31 @@ def _patch_effects(container: Any, item: Any) -> None:
     _insert_after(sp_pr, effect_list(item), after)
 
 
+def luminance_element(item: Any) -> Any | None:
+    """``a:lum`` for the brightness and contrast of a picture; None when unchanged."""
+    bright, contrast = saved_luminance(item)
+    if abs(bright) <= 1e-6 and abs(contrast) <= 1e-6:
+        return None
+    lum = ET.Element(_a("lum"))
+    for name, value in (("bright", bright), ("contrast", contrast)):
+        if abs(value) > 1e-6:
+            lum.set(name, str(int(round(value * 100000))))
+    return lum
+
+
+def _patch_luminance(container: Any, item: Any) -> None:
+    for blip_fill in container.iter(f"{{{NS_PIC}}}blipFill"):
+        blip = blip_fill.find(_a("blip"))
+        if blip is None:
+            continue
+        for old in blip.findall(_a("lum")):
+            blip.remove(old)
+        new = luminance_element(item)
+        if new is not None:
+            ext_lst = blip.find(_a("extLst"))
+            blip.append(new) if ext_lst is None else ext_lst.addprevious(new)
+
+
 def _patch_text_anchor(container: Any, item: Any) -> None:
     for el in container.iter():
         if isinstance(el.tag, str) and _local(el.tag) == "bodyPr":
@@ -543,6 +570,8 @@ def _patch_container(container: Any, item: Any) -> None:
             _patch_effects(container, item)
         if TEXT_ANCHOR in edits:
             _patch_text_anchor(container, item)
+        if LUMINANCE in edits:
+            _patch_luminance(container, item)
 
 
 # --- VML -------------------------------------------------------------------------

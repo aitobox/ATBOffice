@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -1105,20 +1106,26 @@ def _measured_family(font_family: str) -> str | None:
     if QGuiApplication.instance() is None or not register_bundled_fonts():
         return None
     from atboffice.utils.font_registry import (
+        document_font_families,
         resolve_font_family,
         scan_system_fonts,
-        text_font_families,
     )
 
     available = set(scan_system_fonts())
     if available:
-        for cand in text_font_families(font_family):
+        for cand in document_font_families(font_family):
             if cand in available:
                 _measured_family_cache[font_family] = cand
                 return cand
     resolved = resolve_font_family(font_family)
     _measured_family_cache[font_family] = resolved
     return resolved
+
+
+def forget_measured_families(names: Iterable[str]) -> None:
+    """Look up the stand-ins of ``names`` again: a font table said more about them."""
+    for name in names:
+        _measured_family_cache.pop(name, None)
 
 
 def _em_cache_key(

@@ -37,6 +37,19 @@ def color_mode(item: Any) -> str:
     return "auto"
 
 
+#: ``raw_data`` keys: the picture before its pixels were changed, as ``{"bytes", "ext"}``,
+#: and what was done to them (#897).
+PICTURE_SOURCE_KEY = "picture_source"
+PICTURE_EFFECTS_KEY = "picture_effects"
+
+
+def picture_effects(item: Any) -> dict[str, Any]:
+    """``{"effect": artistic effect or "", "background": True when it was removed}``."""
+    raw = getattr(item, "raw_data", None)
+    stored = raw.get(PICTURE_EFFECTS_KEY) if isinstance(raw, dict) else None
+    return {"effect": "", "background": False, **(stored or {})}
+
+
 def shadow_spec(item: Any) -> dict[str, Any] | None:
     """The drop shadow of an object, or None when it has none."""
     raw = getattr(item, "raw_data", None)
@@ -55,6 +68,14 @@ def picture_adjustments(item: Any) -> tuple[float, float, str]:
         float(getattr(item, "contrast", 0.0) or 0.0),
         color_mode(item),
     )
+
+
+def saved_luminance(item: Any) -> tuple[float, float]:
+    """``(brightness, contrast)`` as DrawingML states them; washout is a luminance there."""
+    bright, contrast, mode = picture_adjustments(item)
+    if mode == "washout":
+        bright, contrast = bright + 0.7, contrast - 0.7
+    return max(-1.0, min(1.0, bright)), max(-1.0, min(1.0, contrast))
 
 
 def has_adjustments(item: Any) -> bool:
