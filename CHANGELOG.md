@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
+
 ### Fixed
+- **Ledger (spreadsheets)**: Excel parity round 5 (Epic #918, fixes #919–#924):
+  - Excel 2010 opens workbooks that came without a theme again after Ledger saved them, and new workbooks have a valid theme.
+  - Columns nobody resized keep their exact width in the file, and hidden columns keep the width they are shown at again.
+  - Row heights on high-resolution screens and the height of the column headers match Excel, so sheets no longer drift up or down.
+  - Gridlines and the shade over selected cells have Excel's colours. Printed gridlines are unchanged.
+  - PivotTables: report filters have their shading and button, grand total columns are not bold in the light styles 15–21, and header text is no longer cut off beside an empty cell.
+  - Permissions stored for a sheet that is not protected are kept when the sheet is edited.
 - **Lectern (presentations)**: PowerPoint parity round 5 (Epic #911, fixes #912–#917):
   - Charts and SmartArt that nobody edited keep their parts unchanged when another object on the slide is edited. Copies on the same or another slide keep their full content too.
   - Edited scatter and bubble charts keep one colour per series, a numeric X axis, and fixed axis limits.
