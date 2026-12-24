@@ -16825,6 +16825,13 @@
       "runtime:QuireWindow:spec.tip"
     ]
   },
+  "Edit Wrap Points": {
+    "where": [
+      "src/atboffice/modules/writer/commands/object_arrange.py",
+      "src/atboffice/modules/writer/views/wrap_points.py",
+      "src/atboffice/ui/shell/quire_toolbars.py"
+    ]
+  },
   "Edit category and value axis titles": {
     "where": [
       "epic-659"
