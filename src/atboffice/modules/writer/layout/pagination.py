@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from atboffice.modules.writer.layout.float_reflow_passes import EarlyFloats, settle_floats
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -607,6 +608,15 @@ def _evaluate_hf_paragraph(
     return p_clone
 
 
+def _remove_floats(page: Page, items: list[Any]) -> None:
+    """Take the boxes of ``items`` off ``page``: the paragraph anchoring them left it."""
+    gone = {id(item) for item in items}
+    if any(id(fb.item) in gone for fb in page.float_boxes if fb.item is not None):
+        page.float_boxes = [
+            fb for fb in page.float_boxes if fb.item is None or id(fb.item) not in gone
+        ]
+
+
 def _move_anchored_floats(
     boxes: list[FloatBox],
     old_page: Page,
@@ -617,8 +627,7 @@ def _move_anchored_floats(
 ) -> None:
     """Re-anchor ``boxes`` from ``old_page`` to the paragraph's new place on ``new_page``."""
     for i, fb in enumerate(boxes):
-        if fb in old_page.float_boxes:
-            old_page.float_boxes.remove(fb)
+        _remove_floats(old_page, [fb.item])
         moved = resolve_float_box(
             item=fb.item,
             page_dims=(sect.pg_w, sect.pg_h),
@@ -1710,8 +1719,10 @@ class _PaginationContext:
         | None = None,
         page_index_offset: int = 0,
         reuse_hf_from_pages: list[Page] | None = None,
+        early_floats: EarlyFloats | None = None,
     ) -> None:
         self.doc = doc
+        self.early_floats = early_floats
         self.sect_list = sect_list if sect_list is not None else _web_layout(doc, sections(doc))
         self.block_cache = block_cache
         self.hf_flags: dict[int, tuple[bool, bool, bool]] = hf_flags if hf_flags is not None else {}
@@ -1961,6 +1972,8 @@ class _PaginationContext:
         )
         if not is_blank:
             page.hf_wrap_boxes = _hf_wrap_boxes(hdr_out, ftr_out)
+            if self.early_floats is not None:
+                page.float_boxes = self.early_floats.on_page(pg_idx)
         self.pages.append(page)
         self.page_start_states.append(
             _PageStartState(
@@ -2425,7 +2438,9 @@ def _rollback_keep_chain_if_safe(
         # Rolling back would empty the column/page; keep the chain on the current page.
         ctx.keep_chain.clear()
         return None
-    for _, _, kfrag, kcol in reversed(ctx.keep_chain):
+    for _, kblock, kfrag, kcol in reversed(ctx.keep_chain):
+        if ctx.current_page is not None:  # they are placed again with their paragraph
+            _remove_floats(ctx.current_page, getattr(kblock, "runs", []))
         if kfrag in kcol.fragments:
             kcol.fragments.remove(kfrag)
             kcol.used_height = max(0.0, kcol.used_height - (kfrag.height + kfrag.space_before))
@@ -2711,6 +2726,7 @@ def _flow_section_blocks(
 
             anchored_boxes: list[FloatBox] = []
             anchor_page = ctx.current_page
+            anchor_col = col
             # Accumulate floating drawings anchored to this paragraph
             if not all_plain_text:
                 for run_item in getattr(p_seg, "runs", []):
@@ -2734,12 +2750,29 @@ def _flow_section_blocks(
                             para_top=para_top_y,
                             odd_page=ctx.current_page.page_number % 2 == 1,
                         )
-                        if not any(
-                            existing.item is run_item for existing in ctx.current_page.float_boxes
-                        ):
+                        placed = next(
+                            (e for e in ctx.current_page.float_boxes if e.item is run_item), None
+                        )
+                        if placed is not None:
+                            if ctx.early_floats is not None:
+                                ctx.early_floats.wanted[id(run_item)] = fb
+                                anchored_boxes.append(placed)
+                        else:
                             ctx.current_page.float_boxes.append(fb)
                             ctx.invalidate_current_page_boundary()
                             anchored_boxes.append(fb)
+
+            def _follow_anchor(c: ColumnFrame) -> None:
+                """Take the paragraph's floats along to column ``c``, where it now starts."""
+                nonlocal anchor_page, anchor_col
+                if anchored_boxes and c is not anchor_col:
+                    _move_anchored_floats(
+                        anchored_boxes, anchor_page, ctx.current_page, sect, c, _para_origin_y(c)
+                    )
+                    if ctx.early_floats is not None:
+                        ctx.early_floats.wanted.update({id(b.item): b for b in anchored_boxes})
+                    ctx.invalidate_current_page_boundary()
+                anchor_page, anchor_col = ctx.current_page, c
 
             wrap_obs = ctx.current_page.wrap_obstacles()
             if block_cache is not None and p_seg is block:
@@ -2816,6 +2849,8 @@ def _flow_section_blocks(
                     ctx.advance_column_or_page(si, sect)
                     col = ctx.current_column()
                     is_top = True
+                    if col is not None:
+                        _follow_anchor(col)
                     if block_cache is not None and p_seg is block:
                         p_layout = block_cache.get_paragraph(
                             p=p_seg,
@@ -2844,11 +2879,20 @@ def _flow_section_blocks(
             lines_to_place = p_layout.lines
             line_offset = 0
             layout_width = col.width if col else col_w
+            layout_col = col
+            around_floats = bool(ctx.current_page.wrap_obstacles())
             line_slack_fn = _make_line_slack_fn(p_pr, sect)
 
             while lines_to_place:
                 col = ctx.current_column()
-                if abs(col.width - layout_width) > 0.01:
+                fresh_layout = False
+                if col is not layout_col and line_offset == 0:
+                    _follow_anchor(col)
+                # Another column or page has other floats: break the lines anew for them.
+                if abs(col.width - layout_width) > 0.01 or (
+                    col is not layout_col
+                    and (around_floats or bool(ctx.current_page.wrap_obstacles()))
+                ):
                     start_char = (
                         min(
                             (
@@ -2876,6 +2920,9 @@ def _flow_section_blocks(
                     )
                     lines_to_place = p_layout.lines
                     layout_width = col.width
+                    around_floats = bool(ctx.current_page.wrap_obstacles())
+                    fresh_layout = True
+                layout_col = col
                 space_left = col.height - col.used_height
 
                 sp_before = p_layout.effective_space_before if is_top else p_layout.space_before
@@ -2908,6 +2955,7 @@ def _flow_section_blocks(
                     if total_p_h - last_slack > avail_h + 0.5:
                         restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
                         if restarted is not None:
+                            _remove_floats(anchor_page, [fb.item for fb in anchored_boxes])
                             b_idx = restarted
                             restarted_b_idx = True
                             break
@@ -2951,6 +2999,7 @@ def _flow_section_blocks(
                         # Guarded KeepWithNext rollback check
                         restarted = _rollback_keep_chain_if_safe(ctx, si, sect)
                         if restarted is not None:
+                            _remove_floats(anchor_page, [fb.item for fb in anchored_boxes])
                             b_idx = restarted
                             restarted_b_idx = True
                             break
@@ -2968,8 +3017,14 @@ def _flow_section_blocks(
                     list(lines_to_place) if k == len(lines_to_place) else lines_to_place[:k]
                 )
                 # Continuation chunks restart at the column top. The first chunk keeps
-                # a float-induced offset (lines pushed below a top-and-bottom drawing).
-                if placed_lines and line_offset > 0 and placed_lines[0].top != 0.0:
+                # a float-induced offset (lines pushed below a top-and-bottom drawing), and
+                # so does a chunk whose lines were just broken for this column.
+                if (
+                    placed_lines
+                    and line_offset > 0
+                    and not fresh_layout
+                    and placed_lines[0].top != 0.0
+                ):
                     first_top = placed_lines[0].top
                     rebased_lines: list[LayoutLine] = []
                     for ln in placed_lines:
@@ -3002,19 +3057,6 @@ def _flow_section_blocks(
 
                 if not col.fragments:
                     ctx.mark_page_first_block(b_idx, is_clean=(seg_idx == 0 and line_offset == 0))
-
-                if line_offset == 0 and anchored_boxes and ctx.current_page is not anchor_page:
-                    # The paragraph moved on to a later page: its floats move with it.
-                    _move_anchored_floats(
-                        anchored_boxes,
-                        anchor_page,
-                        ctx.current_page,
-                        sect,
-                        col,
-                        ctx.current_page.body_top + col.top + col.used_height + sp_before,
-                    )
-                    anchor_page = ctx.current_page
-                    ctx.invalidate_current_page_boundary()
 
                 frag = PageFragment(
                     paragraph=block,  # Keep reference to original block
@@ -3284,6 +3326,7 @@ def _execute_single_pagination_pass(
     static_hf_cache: dict[tuple[Any, ...], tuple[list[PageFragment], float, list[FloatBox]]]
     | None = None,
     sect_list: list[dict[str, Any]] | None = None,
+    early_floats: EarlyFloats | None = None,
 ) -> PaginationResult:
     """Execute complete multi-page pagination for a Document without field backfill."""
     t0 = time.perf_counter()
@@ -3295,6 +3338,7 @@ def _execute_single_pagination_pass(
             block_cache=block_cache,
             hf_flags=hf_flags,
             static_hf_cache=static_hf_cache,
+            early_floats=early_floats,
         )
 
         for si, sec_info in enumerate(ctx.sect_list):
@@ -3795,14 +3839,18 @@ def paginate_document(
         ] = {}
         sect_list = _web_layout(doc, sections(doc))
 
+        def _lay_out(early_floats: EarlyFloats | None = None) -> PaginationResult:
+            return _execute_single_pagination_pass(
+                doc,
+                block_cache=block_cache,
+                hf_flags=hf_flags,
+                static_hf_cache=static_hf_cache,
+                sect_list=sect_list,
+                early_floats=early_floats,
+            )
+
         # Pass 1: Initial layout
-        res = _execute_single_pagination_pass(
-            doc,
-            block_cache=block_cache,
-            hf_flags=hf_flags,
-            static_hf_cache=static_hf_cache,
-            sect_list=sect_list,
-        )
+        res = settle_floats(_lay_out(), _lay_out)
         doc._last_pagination = res  # type: ignore[attr-defined]
 
         current_pass = 1
@@ -3840,13 +3888,7 @@ def paginate_document(
             seen_signatures.add(sig)
 
             # Repaginate with updated dynamic field text (reusing block layout cache)
-            res_next = _execute_single_pagination_pass(
-                doc,
-                block_cache=block_cache,
-                hf_flags=hf_flags,
-                static_hf_cache=static_hf_cache,
-                sect_list=sect_list,
-            )
+            res_next = settle_floats(_lay_out(), _lay_out)
             res_next._has_body_fields = has_body_fields
             doc._last_pagination = res_next  # type: ignore[attr-defined]
             current_pass += 1
