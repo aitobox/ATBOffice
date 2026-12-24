@@ -21,6 +21,12 @@ from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
     solver_params_to_defined_names,
 )
+from atboffice.modules.spreadsheet.io.xlsx_comments import (
+    comments_part_xml,
+    comments_vml,
+    vml_has_non_note_shapes,
+    vml_without_notes,
+)
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
 from atboffice.modules.spreadsheet.io.xlsx_reader import BUILTIN_NUMFMTS, comments_signature
@@ -2462,144 +2468,6 @@ _WORKBOOK_ORDER = [
 ]
 
 
-def _serialize_comments_xml(comments: dict[Any, Any]) -> bytes:
-    """Serialize worksheet comments into SpreadsheetML comments XML (xl/commentsN.xml)."""
-    authors: list[str] = []
-    author_index: dict[str, int] = {}
-    items = sorted(comments.items(), key=lambda kv: kv[0])
-    for _, cm in items:
-        author = str(getattr(cm, "author", "") or "")
-        if author not in author_index:
-            author_index[author] = len(authors)
-            authors.append(author)
-    if not authors:
-        authors.append("")
-        author_index[""] = 0
-
-    parts = [
-        XML_HEADER,
-        f'<comments xmlns="{NS_MAIN}"><authors>',
-    ]
-    for a in authors:
-        parts.append(f"<author>{_xml_escape(_clean_text(a))}</author>")
-    parts.append("</authors><commentList>")
-    for (r, c), cm in items:
-        author = str(getattr(cm, "author", "") or "")
-        aid = author_index[author]
-        ref = cell_name(r, c)
-        text = str(getattr(cm, "text", "") or "")
-        parts.append(
-            f'<comment ref="{ref}" authorId="{aid}"><text>{_text_element(text)}</text></comment>'
-        )
-    parts.append("</commentList></comments>")
-    return "".join(parts).encode("utf-8")
-
-
-_VML_HEAD = (
-    '<xml xmlns:v="urn:schemas-microsoft-com:vml"\r\n'
-    ' xmlns:o="urn:schemas-microsoft-com:office:office"\r\n'
-    ' xmlns:x="urn:schemas-microsoft-com:office:excel">\r\n'
-    ' <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>\r\n'
-)
-_VML_NOTE_SHAPETYPE = (
-    ' <v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202"\r\n'
-    '  path="m,l,21600r21600,l21600,xe">\r\n'
-    '  <v:stroke joinstyle="miter"/>\r\n'
-    '  <v:path gradientshapeok="t" o:connecttype="rect"/>\r\n'
-    " </v:shapetype>\r\n"
-)
-_VML_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
-# Shapes VML names by their form instead of a <v:shape> type, e.g. the line of a split header
-_VML_OTHER_RE = re.compile(r"<v:(?:line|rect|oval|roundrect|polyline|curve|arc|image|group)\b")
-_VML_SHAPE_ID_RE = re.compile(r"_x0000_s(\d+)")
-_VML_IDMAP_RE = re.compile(r'(<o:idmap\b[^>]*\bdata=")([^"]*)(")')
-
-
-def _comment_vml_shapes(comments: dict[Any, Any], first_id: int) -> list[str]:
-    """VML note shapes for ``comments``, numbered from ``first_id``."""
-    shapes = []
-    for idx, ((r, c), cm) in enumerate(sorted(comments.items(), key=lambda kv: kv[0])):
-        vis = bool(getattr(cm, "visible", False))
-        vis_css = "visible" if vis else "hidden"
-        vis_tag = "<x:Visible/>" if vis else ""
-        shapes.append(
-            f' <v:shape id="_x0000_s{first_id + idx}" type="#_x0000_t202"'
-            f" style='position:absolute;width:96pt;height:55.5pt;z-index:{idx + 1};"
-            f'visibility:{vis_css}\' fillcolor="infoBackground [80]" o:insetmode="auto">\r\n'
-            '  <v:fill color2="infoBackground [80]"/>\r\n'
-            '  <v:shadow on="t" color="black" obscured="t"/>\r\n'
-            '  <v:path o:connecttype="none"/>\r\n'
-            "  <v:textbox style='mso-direction-alt:auto'>"
-            "<div style='text-align:left'></div></v:textbox>\r\n"
-            '  <x:ClientData ObjectType="Note">\r\n'
-            "   <x:MoveWithCells/><x:SizeWithCells/>\r\n"
-            "   <x:AutoFill>False</x:AutoFill>\r\n"
-            f"   {vis_tag}<x:Row>{r}</x:Row><x:Column>{c}</x:Column>\r\n"
-            "  </x:ClientData>\r\n"
-            " </v:shape>\r\n"
-        )
-    return shapes
-
-
-def _serialize_comments_vml(comments: dict[Any, Any]) -> bytes:
-    """Serialize VML note shapes so comment visibility survives XLSX round-trip."""
-    parts = [_VML_HEAD, _VML_NOTE_SHAPETYPE, *_comment_vml_shapes(comments, 1025), "</xml>"]
-    return "".join(parts).encode("utf-8")
-
-
-def _vml_without_notes(vml: bytes) -> tuple[str, bool]:
-    """The VML text with its comment (Note) shapes removed, and whether other shapes remain.
-
-    ActiveX controls, form controls and other legacy shapes share the sheet's VML part
-    with comment notes, so a comment edit must leave them in place.
-    """
-    text = vml.decode("utf-8", errors="surrogateescape")
-    kept_other = False
-
-    def _drop_note(m: re.Match[str]) -> str:
-        nonlocal kept_other
-        if 'ObjectType="Note"' in m.group(0):
-            return ""
-        kept_other = True
-        return m.group(0)
-
-    text = _VML_SHAPE_RE.sub(_drop_note, text)
-    return text, kept_other or _VML_OTHER_RE.search(text) is not None
-
-
-def vml_has_non_note_shapes(vml: bytes) -> bool:
-    """True when a VML drawing holds shapes other than comment notes."""
-    return _vml_without_notes(vml)[1]
-
-
-def _merge_comments_vml(existing: bytes, comments: dict[Any, Any]) -> bytes:
-    """Replace the comment notes in an existing VML part and keep every other shape.
-
-    New note shapes are numbered after the highest shape id in the part, and the
-    ``o:idmap`` blocks are extended to cover them.
-    """
-    text, _ = _vml_without_notes(existing)
-    if "</xml>" not in text:
-        return _serialize_comments_vml(comments)
-    ids = [int(m) for m in _VML_SHAPE_ID_RE.findall(text)]
-    first_id = max([1024, *ids]) + 1
-    shapes = _comment_vml_shapes(comments, first_id)
-    if shapes:
-        needed = {i // 1024 for i in range(first_id, first_id + len(shapes))}
-        m = _VML_IDMAP_RE.search(text)
-        if m:
-            blocks = [b.strip() for b in m.group(2).split(",") if b.strip()]
-            for block in sorted(needed):
-                if str(block) not in blocks:
-                    blocks.append(str(block))
-            text = text[: m.start()] + m.group(1) + ",".join(blocks) + m.group(3) + text[m.end() :]
-        if 'id="_x0000_t202"' not in text:
-            shapes.insert(0, _VML_NOTE_SHAPETYPE)
-    cut = text.rindex("</xml>")
-    merged = text[:cut] + "".join(shapes) + text[cut:]
-    return merged.encode("utf-8", errors="surrogateescape")
-
-
 @dataclass
 class _SheetEntry:
     """Where one worksheet lives in the written package."""
@@ -3768,7 +3636,14 @@ def write_xlsx(
                 if orig_comments_rel is not None
                 else _unique_part("xl/comments{}.xml", used_parts)
             )
-            pkg_writer.add_part(comments_part, _serialize_comments_xml(sheet_comments), CT_COMMENTS)
+            orig_comments_xml = (
+                source_pkg.read_part(comments_part)
+                if orig_comments_rel is not None and source_pkg.has_part(comments_part)
+                else None
+            )
+            pkg_writer.add_part(
+                comments_part, comments_part_xml(orig_comments_xml, sheet_comments), CT_COMMENTS
+            )
             sheet_rels.append(
                 (comments_rid, REL_COMMENTS, relative_part_uri(part_name, comments_part), "")
             )
@@ -3776,7 +3651,9 @@ def write_xlsx(
             if orig_vml_rel is None and legacy_drawing_rid:
                 vml_part = _unique_part("xl/drawings/vmlDrawing{}.vml", used_parts)
                 pkg_writer.add_part(
-                    vml_part, _serialize_comments_vml(sheet_comments), CT_VML_DRAWING
+                    vml_part,
+                    comments_vml(None, sheet_comments, sheet.geometry),
+                    CT_VML_DRAWING,
                 )
                 vml_rel_uri = relative_part_uri(part_name, vml_part)
                 sheet_rels.append((legacy_drawing_rid, REL_VML_DRAWING, vml_rel_uri, ""))
@@ -3784,9 +3661,7 @@ def write_xlsx(
             elif orig_vml_rel is not None:
                 pkg_writer.add_part(
                     orig_vml_rel.resolve_target(part_name),
-                    _merge_comments_vml(orig_vml_bytes, sheet_comments)
-                    if orig_vml_bytes is not None
-                    else _serialize_comments_vml(sheet_comments),
+                    comments_vml(orig_vml_bytes, sheet_comments, sheet.geometry),
                     CT_VML_DRAWING,
                 )
         elif delete_comments and orig_comments_rel is not None:
@@ -3796,10 +3671,9 @@ def write_xlsx(
                 if source_pkg is None or source_pkg.has_part(vml_target):
                     pkg_writer.delete_part(vml_target)
             elif orig_vml_rel is not None and orig_vml_bytes is not None:
-                stripped, _ = _vml_without_notes(orig_vml_bytes)
                 pkg_writer.add_part(
                     orig_vml_rel.resolve_target(part_name),
-                    stripped.encode("utf-8", errors="surrogateescape"),
+                    vml_without_notes(orig_vml_bytes),
                     CT_VML_DRAWING,
                 )
 

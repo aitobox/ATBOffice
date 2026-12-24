@@ -32,6 +32,27 @@ class BorderStyle:
         return BorderStyle(self.style, self.color, dict(self.color_spec or {}) or None)
 
 
+@dataclass(frozen=True)
+class CommentSource:
+    """A comment as it was read from an XLSX file, so that saving can put it back.
+
+    Attributes:
+        cell: The row and column it was read from.
+        text: The text shown for it, without the author line.
+        author: Its author.
+        visible: Whether it was always shown.
+        xml: The original ``<comment>`` element, with its rich text.
+        shape: The original VML note shape, with its place and size.
+    """
+
+    cell: tuple[int, int]
+    text: str
+    author: str
+    visible: bool
+    xml: bytes
+    shape: str = ""
+
+
 @dataclass
 class CellComment:
     """Cell comment/annotation."""
@@ -39,6 +60,8 @@ class CellComment:
     text: str
     author: str = ""
     visible: bool = False
+    # What the file held for this comment, or None for one made here.
+    source: CommentSource | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -616,9 +639,16 @@ class SheetDataModel:
         text: str,
         author: str = "",
         visible: bool = False,
+        source: CommentSource | None = None,
     ) -> CellComment:
-        """Set or update comment on cell (r, c)."""
-        cm = CellComment(text=text, author=author, visible=visible)
+        """Set or update comment on cell (r, c).
+
+        An updated comment keeps the formatting and place it had in its file, unless
+        ``source`` brings those of another comment (a paste).
+        """
+        if source is None and (r, c) in self.comments:
+            source = getattr(self.comments[(r, c)], "source", None)
+        cm = CellComment(text=text, author=author, visible=visible, source=source)
         self.comments[(r, c)] = cm
         return cm
 

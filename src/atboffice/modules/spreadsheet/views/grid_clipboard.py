@@ -363,7 +363,7 @@ class GridClipboardMixin:
             merges.append((ar + m["r1"], ac + m["c1"], ar + m["r2"], ac + m["c2"]))
         self.model.merges = merges
         for (i, j), cm in clip.get("comments", {}).items():
-            self.model.set_comment(ar + i, ac + j, cm.text, cm.author, cm.visible)
+            self.model.set_comment(ar + i, ac + j, cm.text, cm.author, cm.visible, cm.source)
 
     def _paste_cut(self, clip: dict[str, Any]) -> bool:
         """Cut-paste moves the cut block (Excel semantics), as one undo step."""
@@ -660,7 +660,9 @@ class GridClipboardMixin:
                         else:
                             target_cr = r0 + ci
                             target_cc = c0 + cj
-                        self.model.set_comment(target_cr, target_cc, cm.text, cm.author, cm.visible)
+                        self.model.set_comment(
+                            target_cr, target_cc, cm.text, cm.author, cm.visible, cm.source
+                        )
 
         if what == "validation":
             self._paste_validation(pasted_dv)
@@ -901,6 +903,7 @@ class GridClipboardMixin:
                     text=cm.text,
                     author=cm.author,
                     visible=cm.visible,
+                    source=cm.source,
                 )
 
         # Update selection

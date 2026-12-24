@@ -28,6 +28,10 @@ from atboffice.modules.spreadsheet.calc.solver import (
     save_solver_model,
     solver_params_from_defined_names,
 )
+from atboffice.modules.spreadsheet.io.xlsx_comments import (
+    attach_comment_sources,
+    strip_author_prefix,
+)
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
     drawings_signature,
@@ -2421,22 +2425,6 @@ def _filter_columns(af: ET.Element) -> dict[int, Any]:
     return cols
 
 
-def _strip_author_prefix(text: str, author: str) -> str:
-    """Drop the ``"Author:"`` header Excel stores at the start of a note.
-
-    Excel writes the author as a bold leading run (``"Author:"`` followed by a
-    line break). The callout painter draws the author header itself, so keep
-    only the body here to avoid showing the name twice.
-    """
-    name = (author or "").strip()
-    if not name:
-        return text
-    prefix = f"{name}:"
-    if not text.startswith(prefix):
-        return text
-    return text[len(prefix) :].lstrip(" \t").removeprefix("\r\n").removeprefix("\n")
-
-
 def comments_signature(comments: dict[Any, Any] | None) -> tuple[Any, ...]:
     """Return a hashable signature of worksheet comments for dirty-tracking on save."""
     if not comments:
@@ -2493,9 +2481,11 @@ def _parse_worksheet_comments(
 
     # 2. Parse VML Note Visibility if available
     vml_visible_cells: set[tuple[int, int]] = set()
+    vml_bytes: bytes | None = None
     if vml_path and vml_path in zip_file.namelist():
         try:
-            vml_text = zip_file.read(vml_path).decode("utf-8", errors="replace")
+            vml_bytes = zip_file.read(vml_path)
+            vml_text = vml_bytes.decode("utf-8", errors="replace")
             shape_re = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
             for m in shape_re.finditer(vml_text):
                 attrs_str, body = m.group(1), m.group(2)
@@ -2541,10 +2531,11 @@ def _parse_worksheet_comments(
                 for elem in txt_el.iter():
                     if _clean_tag(elem.tag) == "t" and elem.text:
                         text_parts.append(elem.text)
-            text = _strip_author_prefix("".join(text_parts), author)
+            text = strip_author_prefix("".join(text_parts), author)
             is_visible = (r, c) in vml_visible_cells
 
             sheet.set_comment(r, c, text, author=author, visible=is_visible)
+        attach_comment_sources(sheet.comments, c_content, vml_bytes)
 
 
 class _PackageArchive:
