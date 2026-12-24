@@ -305,16 +305,19 @@ def test_round5_word_scenario_keeps_its_topic(scenario, tmp_path) -> None:
         assert all(before.read(n) == after.read(n) for n in diagrams)
         old, new = (LET.fromstring(z.read("word/document.xml")) for z in (before, after))
     marks = {
-        # The document holds a tracked move, which Quire saves as an insertion and a deletion.
-        "track_changes": ("ins|moveTo", "del|moveFrom"),
+        "track_changes": (
+            "moveFrom",
+            "moveTo",
+            "moveFromRangeStart",
+            "moveFromRangeEnd",
+            "moveToRangeStart",
+            "moveToRangeEnd",
+        ),
         "omml_math": ("oMath", "groupChr", "limUpp", "limLow"),
         "smartart": ("relIds",),
         "comments": ("commentRangeStart", "commentRangeEnd", "commentReference"),
     }[scenario["topic"]]
-    count = {
-        m: [sum(1 for _ in root.iter(*(f"{{*}}{t}" for t in m.split("|")))) for root in (old, new)]
-        for m in marks
-    }
+    count = {m: [sum(1 for _ in root.iter(f"{{*}}{m}")) for root in (old, new)] for m in marks}
     assert any(before for before, _after in count.values())
     assert all(before == after for before, after in count.values()), count
     text = scenario["atb_ops"][0]["params"]["text"].strip()

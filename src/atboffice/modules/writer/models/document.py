@@ -208,6 +208,34 @@ class CommentRangeEnd(RunItem):
 
 
 @dataclass
+class MoveRangeItem(RunItem):
+    """Start or end of the range of a tracked move, ``w:moveFromRangeStart`` and the like.
+
+    ``side`` is "moveFrom" or "moveTo"; ``attrs`` holds what the file states, such as the
+    name both sides share. ``lift`` is as for comment ranges.
+    """
+
+    side: str = "moveFrom"
+    is_start: bool = True
+    attrs: dict[str, str] = field(default_factory=dict)
+    lift: int = 0
+
+    def __init__(
+        self,
+        side: str = "moveFrom",
+        is_start: bool = True,
+        attrs: dict[str, str] | None = None,
+        *,
+        lift: int = 0,
+    ) -> None:
+        super().__init__(t="mr", r_pr=RunProperties())
+        self.side = side
+        self.is_start = is_start
+        self.attrs = dict(attrs or {})
+        self.lift = lift
+
+
+@dataclass
 class CommentRefItem(RunItem):
     """Comment reference marker."""
 
@@ -294,7 +322,7 @@ def ilen(item: RunItem) -> int:
     """Character position length of an inline run item."""
     if item.t == "text":
         return len(getattr(item, "text", ""))
-    if item.t in {"cs", "ce", "bs", "be", "fb", "fs", "fe", "perm", "sdts", "sdte"}:
+    if item.t in {"cs", "ce", "mr", "bs", "be", "fb", "fs", "fe", "perm", "sdts", "sdte"}:
         return 0
     return 1
 

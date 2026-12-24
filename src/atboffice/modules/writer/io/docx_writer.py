@@ -23,6 +23,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     patch_drawing_geometry,
 )
 from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
+from atboffice.modules.writer.io.move_marks import finish_moves
 from atboffice.modules.writer.io.object_parts import (
     CT_THEME,
     build_group,
@@ -45,6 +46,7 @@ from atboffice.modules.writer.models.document import (
     FieldBeginItem,
     FieldEndItem,
     FieldSeparateItem,
+    MoveRangeItem,
     NoteRefItem,
     Paragraph,
     RubyItem,
@@ -348,6 +350,11 @@ def _set_on_off_setting(root: ET.Element, name: str, on: bool) -> None:
             root.insert(i, el)
             return
     root.append(el)
+
+
+def _same_change(a: Any, b: Any) -> bool:
+    """True for one tracked change; moved text next to an insertion is another."""
+    return bool(a == b and getattr(a, "move", False) == getattr(b, "move", False))
 
 
 class DocxWriter:
@@ -958,13 +965,13 @@ class DocxWriter:
         if has_r_pr:
             r_pr_elem = ET.Element(_w("rPr"))
             if mark_ins is not None:
-                ins = ET.SubElement(r_pr_elem, _w("ins"))
+                ins = ET.SubElement(r_pr_elem, _w("moveTo" if mark_ins.move else "ins"))
                 ins.set(_w("id"), self._rev_id())
                 ins.set(_w("author"), mark_ins.author)
                 if mark_ins.date:
                     ins.set(_w("date"), mark_ins.date)
             if mark_del is not None:
-                del_elem = ET.SubElement(r_pr_elem, _w("del"))
+                del_elem = ET.SubElement(r_pr_elem, _w("moveFrom" if mark_del.move else "del"))
                 del_elem.set(_w("id"), self._rev_id())
                 del_elem.set(_w("author"), mark_del.author)
                 if mark_del.date:
@@ -1063,7 +1070,11 @@ class DocxWriter:
                     )
                     n_ins = getattr(n_r, "ins", None) if n_r else None
                     n_del = getattr(n_r, "del_rev", None) if n_r else None
-                    if n_link != link_info or n_ins != ins_info or n_del != del_info:
+                    if (
+                        n_link != link_info
+                        or not _same_change(n_ins, ins_info)
+                        or not _same_change(n_del, del_info)
+                    ):
                         break
                     j += 1
 
@@ -1079,7 +1090,7 @@ class DocxWriter:
                 target_container = h_elem
 
             if ins_info:
-                ins_elem = ET.SubElement(target_container, _w("ins"))
+                ins_elem = ET.SubElement(target_container, _w("moveTo" if ins_info.move else "ins"))
                 ins_elem.set(_w("id"), self._rev_id())
                 ins_elem.set(_w("author"), ins_info.author)
                 if ins_info.date:
@@ -1088,15 +1099,19 @@ class DocxWriter:
             if del_info:
                 # Text inserted and then deleted is <w:ins><w:del><w:r><w:delText>;
                 # a <w:delText> directly under <w:ins> makes Word refuse the file (#752).
-                del_elem = ET.SubElement(target_container, _w("del"))
+                del_elem = ET.SubElement(
+                    target_container, _w("moveFrom" if del_info.move else "del")
+                )
                 del_elem.set(_w("id"), self._rev_id())
                 del_elem.set(_w("author"), del_info.author)
                 if del_info.date:
                     del_elem.set(_w("date"), del_info.date)
                 target_container = del_elem
 
+            # Moved text stays w:t; only deleted text is w:delText.
+            is_del = bool(del_info) and not del_info.move
             for k in range(i, j):
-                self._serialize_run_item(target_container, runs[k], is_del=bool(del_info))
+                self._serialize_run_item(target_container, runs[k], is_del=is_del)
 
             i = j
 
@@ -1116,6 +1131,16 @@ class DocxWriter:
         if isinstance(item, BookmarkEndItem):
             bm_e = ET.SubElement(parent, _w("bookmarkEnd"))
             bm_e.set(_w("id"), str(item.bookmark_id))
+            return
+
+        if isinstance(item, MoveRangeItem):
+            mark = ET.SubElement(
+                parent, _w(f"{item.side}Range{'Start' if item.is_start else 'End'}")
+            )
+            for name, value in item.attrs.items():
+                mark.set(_w(name), value)
+            if item.lift:
+                mark.set(LIFT, str(item.lift))
             return
 
         if isinstance(item, CommentRangeStart):
@@ -1149,7 +1174,7 @@ class DocxWriter:
                         or elem.tag.endswith("pict")
                         or elem.tag.endswith("object")
                     ):
-                        if parent.tag.endswith(("ins", "del", "hyperlink")):
+                        if parent.tag.endswith(("ins", "del", "moveFrom", "moveTo", "hyperlink")):
                             r_elem = ET.SubElement(parent, _w("r"))
                             r_elem.append(elem)
                         else:
@@ -1822,6 +1847,7 @@ class DocxWriter:
 
     def _story_xml(self, root: ET.Element, part_path: str) -> bytes:
         """Serialize a story part with ``mc:Ignorable`` back on its root (#867)."""
+        finish_moves(root, self._rev_id)
         ignorable = self.doc.keep.get("mc_ignorable") or {}
         apply_ignorable(root, ignorable.get(part_path))
         return serialize_xml(root, standalone=True)

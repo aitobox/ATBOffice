@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Comment range marks that stand between blocks, rows or cells (#893).
+"""Comment and move range marks that stand between blocks, rows or cells (#893).
 
 WordprocessingML allows ``w:commentRangeStart`` and ``w:commentRangeEnd`` as a child of
 the body, a table, a row, a cell or a content control, not only inside a paragraph. The
@@ -24,7 +24,14 @@ from atboffice.vfs import etree as ET
 #: Carries the lift between the package XML and the model. It is never saved.
 LIFT = "atb-lift"
 
-_MARKS = ("commentRangeStart", "commentRangeEnd")
+_MARKS = (
+    "commentRangeStart",
+    "commentRangeEnd",
+    "moveFromRangeStart",
+    "moveFromRangeEnd",
+    "moveToRangeStart",
+    "moveToRangeEnd",
+)
 # Elements the model keeps, so leaving one of them is a step up.
 _STEPS = frozenset({"tbl", "tr", "tc", "sdt"})
 # Elements whose content the reader takes as if they were not there.
@@ -86,7 +93,7 @@ def tuck_comment_marks(root: Any) -> None:
     for group in _groups(outside):
         # Ends close what precedes them and starts open what follows. Splitting the group at
         # its first start keeps the order of the marks.
-        cut = next((i for i, m in enumerate(group) if _local(m) == _MARKS[0]), len(group))
+        cut = next((i for i, m in enumerate(group) if _local(m).endswith("RangeStart")), len(group))
         previous, following = _neighbour(group[0], True), _neighbour(group[-1], False)
         for part, after in ((group[:cut], True), (group[cut:], False)):
             target = previous if after else following
