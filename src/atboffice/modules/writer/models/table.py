@@ -823,6 +823,25 @@ def split_table_at(table: Table, row_idx: int) -> Table:
     return lower
 
 
+def split_table_in(doc: Document, table: Table, row_idx: int) -> Paragraph | None:
+    """Split ``table`` above row ``row_idx`` and return the new paragraph in between.
+
+    Above the first row the paragraph goes before the table, as in Word. None if the table
+    is not in the document.
+    """
+    blocks = blocks_holding(doc, table)
+    if blocks is None:
+        return None
+    at = next(i for i, b in enumerate(blocks) if b is table)
+    between = Paragraph()
+    if row_idx == 0:
+        blocks.insert(at, between)
+    else:
+        blocks[at + 1 : at + 1] = [between, split_table_at(table, row_idx)]
+    reindex(doc)
+    return between
+
+
 def float_table_at(table: Table, x: float, y: float, vert_anchor: str) -> None:
     """Make ``table`` float ``x`` points from the page's left edge.
 

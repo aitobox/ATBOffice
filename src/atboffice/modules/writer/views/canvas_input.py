@@ -1709,7 +1709,7 @@ class CanvasInputMixin:
                 fresh = True
                 continue
             if idx > 0 and not fresh:
-                ctrl.insert_paragraph_break()
+                ctrl.break_paragraph()
             fresh = False
             if isinstance(block, HtmlParagraph) and block.props:
                 self._apply_html_paragraph_props(block.props, list_ids)
