@@ -92,11 +92,12 @@ def _grid(qtbot, text: str, buttons: bool) -> tuple[GridViewport, QImage]:
     return grid, img
 
 
-def test_header_text_stays_in_its_cell(qtbot) -> None:
-    long, img = _grid(qtbot, "W" * 40, buttons=False)
-    _short, ref = _grid(qtbot, "W", buttons=False)
+@pytest.mark.parametrize("buttons", [False, True])
+def test_header_text_runs_on_only_without_a_button(qtbot, buttons: bool) -> None:
+    long, img = _grid(qtbot, "W" * 40, buttons=buttons)
+    _short, ref = _grid(qtbot, "W", buttons=buttons)
     b1 = long.cell_rect(0, 1).adjusted(2, 2, -2, -2)
-    assert img.copy(b1) == ref.copy(b1)
+    assert (img.copy(b1) == ref.copy(b1)) is buttons
 
 
 def test_header_text_ends_before_the_filter_button(qtbot) -> None:

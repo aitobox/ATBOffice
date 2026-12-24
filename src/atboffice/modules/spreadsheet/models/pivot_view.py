@@ -40,6 +40,8 @@ class PivotStyleSpec:
     subtotals: tuple[TableStylePart | None, ...] = (None, None, None)
     inner_v: BorderStyle | None = None  # line between the columns, on every row
     gridlines: bool = False  # the sheet's gridlines show between the rows
+    page: TableStylePart | None = None  # report filter cells above the table
+    total_column: bool = True  # the grand total column is bold like the total row
 
 
 def _line(color: str, style: str = "thin") -> BorderStyle:
@@ -109,6 +111,10 @@ def builtin_pivot_style(
                 band1=_part(fill=pale),
                 subheadings=(bold, bold, None),
                 subtotals=(bold, None, None),
+                # The report filters are shaded like the header, and grand total columns
+                # look like the other data columns (Pivot4 in Excel 2010, #921).
+                page=_part(fill=pale, b=edge),
+                total_column=False,
             )
         # Light 22-28: dark accent text in thin accent lines, with no bold and no shading
         # but the stripes (Pivot2_Row and Pivot2_Row_Grand_Subtotals in Excel 2010, #902).
@@ -174,6 +180,8 @@ class PivotView:
     grand_col: int | None = None
     buttons: list[tuple[int, int]] = field(default_factory=list)
     filter_cells: list[tuple[int, int]] = field(default_factory=list)
+    # value cells of the report filters above the table; each has its label on its left
+    page_cells: list[tuple[int, int]] = field(default_factory=list)
 
     def moved(self, dr: int, dc: int) -> PivotView:
         """A copy shifted by ``dr`` rows and ``dc`` columns."""
@@ -189,17 +197,26 @@ class PivotView:
             grand_col=None if self.grand_col is None else self.grand_col + dc,
             buttons=[(r + dr, c + dc) for r, c in self.buttons],
             filter_cells=[(r + dr, c + dc) for r, c in self.filter_cells],
+            page_cells=[(r + dr, c + dc) for r, c in self.page_cells],
         )
 
     def contains(self, r: int, c: int) -> bool:
         return self.r1 <= r <= self.r2 and self.c1 <= c <= self.c2
 
+    def in_page_area(self, r: int, c: int) -> bool:
+        """Whether (r, c) is the label or the value cell of a report filter."""
+        return (r, c) in self.page_cells or (r, c + 1) in self.page_cells
+
     def cell_style(self, r: int, c: int) -> TableCellStyle | None:
         """The PivotStyle formatting of cell (r, c) (None outside or with no style)."""
         spec = self.style
-        if spec is None or not self.contains(r, c):
+        if spec is None:
             return None
         out = TableStylePart()
+        if not self.contains(r, c):
+            if self.in_page_area(r, c):
+                _merge(out, spec.page)
+            return None if out.is_empty() else out
         whole = spec.whole
         if whole is not None:
             out.fill, out.font_color, out.bold = whole.fill, whole.font_color, whole.bold
@@ -230,7 +247,7 @@ class PivotView:
             level_here = self.heading_cells.get((r, c))
             if level_here is not None and self.show_row_headers:
                 _merge(out, _level_part(spec.subheadings, level_here))
-            if c == self.grand_col:
+            if c == self.grand_col and spec.total_column:
                 _merge(out, _bold_only(spec.total))
         else:
             _merge(out, spec.total)
@@ -268,8 +285,9 @@ def _merge(out: TableStylePart, part: TableStylePart | None) -> None:
 
 
 def pivot_view_at(sheet: object, r: int, c: int) -> PivotView | None:
+    """The PivotTable that (r, c) is part of, its report filters included."""
     for view in getattr(sheet, "pivot_views", None) or ():
-        if view.contains(r, c):
+        if view.contains(r, c) or view.in_page_area(r, c):
             return view
     return None
 
@@ -283,7 +301,7 @@ def pivot_style_at(sheet: object, r: int, c: int) -> TableCellStyle | None:
 def pivot_header_button(sheet: object, r: int, c: int) -> bool | None:
     """Whether a PivotTable header cell shows a filter button (None: not a header cell).
 
-    Header text stays in its cell, clear of the button, instead of running on.
+    Text beside a button ends at the button; other header text runs on into empty cells.
     """
     view = pivot_view_at(sheet, r, c)
     if view is None or r >= view.first_data_row:

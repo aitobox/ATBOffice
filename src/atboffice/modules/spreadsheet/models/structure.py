@@ -478,8 +478,9 @@ def _shift_pivot_views(sheet: Any, op: _Op) -> None:
         if top is None or bottom is None:
             continue
         dr, dc = top[0] - view.r1, top[1] - view.c1
-        if (bottom[0] - view.r2, bottom[1] - view.c2) != (dr, dc):
-            continue  # rows or columns went in or out inside the table
+        corners = [(view.r2, view.c2), *view.page_cells]
+        if any(op.point(r, c) != (r + dr, c + dc) for r, c in corners):
+            continue  # rows or columns went in or out inside the table or its filters
         kept.append(view.moved(dr, dc) if (dr or dc) else view)
     if hasattr(sheet, "pivot_views"):
         sheet.pivot_views = kept

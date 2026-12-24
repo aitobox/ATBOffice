@@ -54,6 +54,7 @@ _HALF_EM_DIGITS = frozenset({"宋体", "simsun", "新宋体", "nsimsun", "黑体
 _DIGIT_EM: dict[str, float] = {
     "arial": 0.556,
     "calibri": 0.507,
+    "aptos narrow": 0.507,  # Excel 2010 lacks the face: 7.5px columns (#921)
     "verdana": 0.636,
     **dict.fromkeys(_HALF_EM_DIGITS, 0.5),
 }
@@ -61,6 +62,7 @@ _SIMSUN = ("宋体", "simsun", "新宋体", "nsimsun")
 # Row heights measured in the same captures, where they differ from those at 100%
 _ROW_PT_AT_200: dict[tuple[str, float], float] = {
     ("calibri", 11.0): 14.25,
+    ("aptos narrow", 11.0): 14.25,  # 18.5px measured, to a whole pixel (#921)
     # 42 device pixels: the 宋体 12 rows of stress020 and 5c39bbfe2e07e (#920)
     **{(name, 12.0): 15.75 for name in _SIMSUN},
 }

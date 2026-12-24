@@ -27,6 +27,7 @@ FONTS_DIR = Path(__file__).resolve().parent.parent / "resources" / "fonts"
 SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "Calibri": ("Carlito",),
     "Calibri Light": ("Carlito",),
+    "Aptos Narrow": ("Carlito",),  # as font_metrics.py measures it; Arial is a tenth wider
     "Cambria": ("Caladea",),
     "Arial": ("Arimo", "Liberation Sans"),
     "Helvetica": ("Arial", "Arimo", "Liberation Sans"),

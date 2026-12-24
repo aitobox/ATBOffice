@@ -1588,7 +1588,7 @@ class GridPaintMixin:
             and eff_h in ("left", "general", "right", "center", "centerContinuous")
         )
         header_button = pivot_header_button(self.model, r, c)
-        if header_button is not None:
+        if header_button:
             can_spill = False
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(

@@ -157,7 +157,29 @@ def parse_pivot_view(xml: bytes, theme_colors: Sequence[str] | None = None) -> P
             for j, fidx in enumerate(col_fields):
                 if fidx != _DATA_FIELD:
                     view.filter_cells.append((header_row, first_data_col + j))
+    _place_page_fields(root, loc, view)
     return view
+
+
+def _place_page_fields(root: ET.Element, loc: ET.Element, view: PivotView) -> None:
+    """Find the report filters: label and value pairs above the table, a blank row between.
+
+    They fill ``rowPageCount`` rows and ``colPageCount`` columns of pairs (a blank column
+    between two pairs), downwards first unless ``pageOverThenDown`` is set.
+    """
+    count = len(_children(_child(root, "pageFields"), "pageField"))
+    if not count:
+        return
+    cols = max(1, _int(loc, "colPageCount", 1))
+    rows = max(1, _int(loc, "rowPageCount", -(-count // cols)))
+    across = _flag(root, "pageOverThenDown", False)
+    top = view.r1 - 1 - rows
+    for i in range(count):
+        row, col = divmod(i, cols) if across else divmod(i, rows)[::-1]
+        cell = (top + row, view.c1 + 3 * col + 1)
+        if top >= 0 and row < rows:
+            view.page_cells.append(cell)
+            view.filter_cells.append(cell)
 
 
 def parse_pivot_views(
