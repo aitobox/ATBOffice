@@ -11,13 +11,20 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import unquote
 
 from atboffice.vfs.opc import SourcePackage
-from atboffice.vfs.xml_tree import LET, find_all_local, find_local, local_name, parse_lxml
+from atboffice.vfs.xml_tree import (
+    LET,
+    find_all_local,
+    find_local,
+    local_name,
+    parse_lxml,
+    serialize_lxml,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -173,3 +180,51 @@ def indexes(formula: str) -> set[int]:
 
 def with_target(link: ExternalLink, target: str) -> ExternalLink:
     return replace(link, target=target)
+
+
+def renumber_part(xml: bytes, numbers: Mapping[int, int | None]) -> bytes | None:
+    """A chart or worksheet part with the links in its formulas renumbered.
+
+    ``numbers`` gives each old number its new one, or None for a broken link: a chart then
+    keeps the values it last had, and a rule refers to ``#REF!``. Cell formulas are left
+    alone. Returns None when nothing changes.
+    """
+    if b"[" not in xml:
+        return None
+    root = parse_lxml(xml)
+    changed = False
+    for el in list(root.iter("{*}f", "{*}formula", "{*}formula1", "{*}formula2")):
+        text = el.text or ""
+        parent = el.getparent()
+        if not indexes(text) or local_name(parent) == "c":
+            continue
+        changed = True
+        if any(numbers.get(n, n) is None for n in indexes(text)):
+            if not _keep_values(el):
+                el.text = "#REF!"
+            continue
+        el.text = map_indexes(text, lambda n: numbers.get(n, n) or n)
+    return serialize_lxml(root) if changed else None
+
+
+def _keep_values(f: Any) -> bool:
+    """Turn a chart's reference into the values it caches; False when it is not one."""
+    ref = f.getparent()
+    literal = {"numRef": ("numCache", "numLit"), "strRef": ("strCache", "strLit")}.get(
+        local_name(ref)
+    )
+    if literal is None:
+        return False
+    cache = find_local(ref, literal[0])
+    owner = ref.getparent()
+    ns = ref.tag.rsplit("}", 1)[0] + "}"
+    if local_name(owner) == "tx":  # a series name is text, not a list
+        value = LET.Element(f"{ns}v")
+        value.text = next((v.text for v in ref.iter(f"{ns}v")), None) or ""
+        owner.replace(ref, value)
+        return True
+    if cache is None:
+        return False
+    cache.tag = f"{ns}{literal[1]}"
+    owner.replace(ref, cache)
+    return True

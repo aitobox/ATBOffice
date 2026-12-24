@@ -11,9 +11,19 @@ the sheet's own geometry: sizes are the sheet's, positions skip the paper betwee
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from typing import Any
+
+
+def _position_of(sizes: dict[int, int], hidden: set[int], default: int) -> Callable[[int], int]:
+    """A quick ``row_pos`` or ``col_pos``: the sheet's own adds up every custom size."""
+    lines = sorted({*sizes, *hidden})
+    extra = [0]
+    for line in lines:
+        size = 0 if line in hidden else sizes[line]
+        extra.append(extra[-1] + size - default)
+    return lambda line: line * default + extra[bisect_left(lines, line)]
 
 
 class PagedAxis:
@@ -93,6 +103,10 @@ class PagedAxis:
         start = self.starts[-1] + max(0, more) * self._per_page
         return start, start + self._per_page, self.shifts[-1] + max(0, more) * self._step
 
+    def position(self, line: int) -> int:
+        """Where ``line`` starts."""
+        return self._pos(line) + self.shift(line)
+
     def shift(self, line: int) -> int:
         """How much further on ``line`` is than without pages."""
         return self._page(line)[2]
@@ -148,10 +162,10 @@ class PagedGeometry:
             setattr(self.base, name, value)
 
     def row_pos(self, r: int) -> int:
-        return int(self.base.row_pos(r)) + self.rows.shift(r)
+        return self.rows.position(r)
 
     def col_pos(self, c: int) -> int:
-        return int(self.base.col_pos(c)) + self.cols.shift(c)
+        return self.cols.position(c)
 
     def row_end(self, r: int) -> int:
         return self.row_pos(r) + int(self.base.row_size(r))
@@ -195,7 +209,7 @@ def paged_geometry(
             avail[1],
             lead[1],
             base.row_size,
-            base.row_pos,
+            _position_of(base.custom_row_heights, base.hidden_rows, base.default_row_height),
             base.find_row_at,
             base.default_row_height,
             last_row,
@@ -206,7 +220,7 @@ def paged_geometry(
             avail[0],
             lead[0],
             base.col_size,
-            base.col_pos,
+            _position_of(base.custom_col_widths, base.hidden_cols, base.default_col_width),
             base.find_col_at,
             base.default_col_width,
             last_col,

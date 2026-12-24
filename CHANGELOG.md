@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - PivotTable styles Light 15–28 look as in Excel 2010, and header text stays clear of the filter button.
   - Page Layout view shows separate sheets of paper and dims the pages with nothing to print.
   - On scaled displays, columns are as wide as Excel makes them there, so charts and shapes cover the same cells.
+  - Changes to a chart that came with the file, such as its type, legend or colours, are saved.
+  - Comments are saved correctly in files from other programs and in sheets with a header or footer picture.
   - Slicer buttons use the field's number format; formats such as `.0` keep the digits before the point.
 - **Quire (documents)**: Word parity round 4 (Epic #892):
   - Comments that end between table rows, cells or paragraphs keep their range when saved.

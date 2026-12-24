@@ -128,9 +128,11 @@ def reject(session: DocumentSession, params: ChangesParams) -> dict[str, Any]:
         with led.undoable_edit(
             "edit", sheet=sheet, scope=scope_of(rect), label=safe_tr("拒绝修订")
         ) as target:
-            for r, c, (value, formula), _new in items:
+            for r, c, (value, formula, runs), _new in items:
                 target.set_cell_value(r, c, value)
-                target.cells[r, c].formula = formula
+                cell = target.cells[r, c]
+                cell.formula, cell.cached_value = formula, None
+                cell.rich_runs = [run.clone() for run in runs] if runs else None
             recalc(led, target, [(r, c) for r, c, _old, _new in items])
     return {"rejected": sum(len(items) for _sheet, items in chosen)}
 

@@ -565,6 +565,19 @@ class PackageWriter:
         self._deleted_parts.discard(norm)
         self._part_content_types[norm] = content_type
 
+    def part_names(self) -> list[str]:
+        """Every part the package would have if it were saved now."""
+        names = set(self._source.parts()) if self._source is not None else set()
+        return sorted(
+            (names | set(self._modified_parts) | set(self._added_parts)) - self._deleted_parts
+        )
+
+    def set_content(self, part_name: str, content: bytes) -> None:
+        """New content for a part that is there already, keeping its content type."""
+        norm = normalize_part_name(part_name)
+        target = self._added_parts if norm in self._added_parts else self._modified_parts
+        target[norm] = content
+
     def delete_part(self, part_name: str) -> None:
         """Mark a part for deletion from package."""
         norm = normalize_part_name(part_name)

@@ -30,7 +30,10 @@ from atboffice.modules.spreadsheet.calc.solver import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_comments import (
     attach_comment_sources,
+    note_shapes,
+    notes_rel_id,
     strip_author_prefix,
+    vml_text,
 )
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
@@ -2437,6 +2440,11 @@ def _filter_columns(af: ET.Element) -> dict[int, Any]:
     return cols
 
 
+_NOTE_VISIBLE_RE = re.compile(
+    r"<x:Visible\s*/>|<x:Visible>True</x:Visible>|visibility:\s*visible", re.IGNORECASE
+)
+
+
 def comments_signature(comments: dict[Any, Any] | None) -> tuple[Any, ...]:
     """Return a hashable signature of worksheet comments for dirty-tracking on save."""
     if not comments:
@@ -2466,14 +2474,12 @@ def _parse_worksheet_comments(
     rels_path = f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     sheet_rels = _parse_rels(zip_file, rels_path)
 
-    comments_path: str | None = None
-    vml_path: str | None = None
-
-    for _, (rel_type, target) in sheet_rels.items():
-        if rel_type in ("comments",) or rel_type.endswith("/comments"):
-            comments_path = target
-        elif rel_type in ("vmlDrawing",) or rel_type.endswith("/vmlDrawing"):
-            vml_path = target
+    comments_path = next(
+        (target for kind, target in sheet_rels.values() if kind.endswith("comments")), None
+    )
+    vml_ids = [rid for rid, (kind, _t) in sheet_rels.items() if kind.endswith("vmlDrawing")]
+    notes_id = notes_rel_id(zip_file.read(sheet_path), vml_ids) if vml_ids else None
+    vml_path = sheet_rels[notes_id][1] if notes_id else None
 
     if not comments_path or comments_path not in zip_file.namelist():
         return
@@ -2497,22 +2503,9 @@ def _parse_worksheet_comments(
     if vml_path and vml_path in zip_file.namelist():
         try:
             vml_bytes = zip_file.read(vml_path)
-            vml_text = vml_bytes.decode("utf-8", errors="replace")
-            shape_re = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
-            for m in shape_re.finditer(vml_text):
-                attrs_str, body = m.group(1), m.group(2)
-                if 'ObjectType="Note"' in body or 'type="#_x0000_t202"' in attrs_str:
-                    row_m = re.search(r"<x:Row>\s*(\d+)\s*</x:Row>", body, re.IGNORECASE)
-                    col_m = re.search(r"<x:Column>\s*(\d+)\s*</x:Column>", body, re.IGNORECASE)
-                    if row_m and col_m:
-                        vr, vc = int(row_m.group(1)), int(col_m.group(1))
-                        vis_pat = (
-                            r"<x:Visible\s*/>|<x:Visible>True</x:Visible>"
-                            r"|visibility:\s*visible"
-                        )
-                        is_vis = bool(re.search(vis_pat, body + attrs_str, re.IGNORECASE))
-                        if is_vis:
-                            vml_visible_cells.add((vr, vc))
+            for cell, shape in note_shapes(vml_text(vml_bytes)).items():
+                if _NOTE_VISIBLE_RE.search(shape):
+                    vml_visible_cells.add(cell)
         except Exception:
             logger.warning("Could not read the VML comment shapes %s", vml_path, exc_info=True)
 

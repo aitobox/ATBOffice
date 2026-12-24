@@ -159,7 +159,7 @@ def open_range(session: DocumentSession, params: OpenEditRangeParams) -> dict[st
     er = _find(sheet, params.name)
     if er.has_password and not verify_password(er.attrs, params.password):
         raise ProtectedError(safe_tr("密码不正确。"), detail={"sheet": sheet.name, "name": er.name})
-    sheet.extra.setdefault(OPENED, set()).add(er.name)
+    sheet.extra.setdefault(OPENED, set()).add(er.key)
     return {"sheet": sheet.name, "open": er.name}
 
 

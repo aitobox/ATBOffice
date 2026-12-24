@@ -172,7 +172,7 @@ def default_col_px(
     if default_col_width is not None:
         return width_to_px(default_col_width, mdw)
     base = 8.0 if base_col_width is None else base_col_width
-    if float(mdw).is_integer() and _screen_scale == 1.0:
+    if float(mdw).is_integer():
         return math.ceil((base * mdw + 5) / 8) * 8
     # The padding and the rounding to 8 are in device pixels.
     digit = round(mdw * _screen_scale)

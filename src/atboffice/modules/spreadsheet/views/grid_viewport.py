@@ -1818,7 +1818,7 @@ class GridViewport(
         if not verify_password(er.attrs, text):
             QMessageBox.warning(self, safe_tr("取消锁定区域"), safe_tr("密码不正确。"))
             return False
-        self.model.extra.setdefault(OPENED, set()).add(er.name)
+        self.model.extra.setdefault(OPENED, set()).add(er.key)
         return True
 
     # -------------------------------------------------------------------------

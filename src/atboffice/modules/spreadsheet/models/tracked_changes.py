@@ -14,9 +14,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any
 
-Content = tuple[Any, str | None]
+#: Value, formula and rich text runs of a cell
+Content = tuple[Any, str | None, Any]
 Change = tuple[int, int, Content, Content]
-_EMPTY: Content = (None, None)
+_EMPTY: Content = (None, None, None)
 
 
 def content(cell: Any) -> Content:
@@ -24,8 +25,9 @@ def content(cell: Any) -> Content:
     if cell is None:
         return _EMPTY
     if cell.formula:
-        return (cell.value, cell.formula)
-    return (None if cell.value == "" else cell.value, None)
+        return (cell.value, cell.formula, None)
+    runs = [run.clone() for run in cell.rich_runs] if cell.rich_runs else None
+    return (None if cell.value == "" else cell.value, None, runs)
 
 
 def same(a: Content, b: Content) -> bool:
@@ -66,6 +68,7 @@ def changes(
     """The changes of a sheet, by row and column."""
     if sheet.change_base is None:
         return
-    for r, c in sorted(set(sheet.change_base) | set(sheet.cells)):
-        if inside(r, c) and (change := change_at(sheet, r, c)) is not None:
+    keys = {key for cells in (sheet.change_base, sheet.cells) for key in cells if inside(*key)}
+    for r, c in sorted(keys):
+        if (change := change_at(sheet, r, c)) is not None:
             yield change

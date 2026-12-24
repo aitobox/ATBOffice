@@ -25,6 +25,7 @@ from atboffice.modules.spreadsheet.calc.solver import (
 from atboffice.modules.spreadsheet.io.xlsx_comments import (
     comments_part_xml,
     comments_vml,
+    notes_rel_id,
     vml_has_non_note_shapes,
     vml_without_notes,
 )
@@ -2950,6 +2951,30 @@ def _write_links(
     return serialize_lxml(root)
 
 
+def _renumber_carried_links(
+    writer: PackageWriter, workbook: WorkbookModel, sheet_parts: list[str]
+) -> None:
+    """Follow broken links in what the model does not hold: charts and sheet rules.
+
+    Cell formulas and names were changed with the link; the formulas of charts,
+    conditional formats and validations keep the numbers of the file until here.
+    """
+    before = [link.rel_id for link in workbook_links.file_links(workbook)]
+    after = [link.rel_id for link in workbook.extra[workbook_links.KEY]]
+    numbers = {
+        n: after.index(rel_id) + 1 if rel_id in after else None
+        for n, rel_id in enumerate(before, start=1)
+    }
+    if all(old == new for old, new in numbers.items()):
+        return
+    charts = [p for p in writer.part_names() if re.fullmatch(r"/?xl/charts/chart[^/]*\.xml", p)]
+    for part in (*charts, *sheet_parts):
+        data = writer.read_part(part)
+        patched = workbook_links.renumber_part(data, numbers)
+        if patched is not None:
+            writer.set_content(part, patched)
+
+
 def _link_uri(target: str) -> str:
     """The relationship target for a workbook's path: absolute paths are file: addresses."""
     if re.match(r"[A-Za-z]:[\\/]", target):
@@ -3463,7 +3488,11 @@ def write_xlsx(
         orig_comments_rel = next(
             (r for r in src_sheet_rels if _rel_type_is(r.type, "comments")), None
         )
-        orig_vml_rel = next((r for r in src_sheet_rels if _rel_type_is(r.type, "vmlDrawing")), None)
+        vml_rels = {r.id: r for r in src_sheet_rels if _rel_type_is(r.type, "vmlDrawing")}
+        notes_id = (
+            notes_rel_id(source_pkg.read_part(part_name), list(vml_rels)) if vml_rels else None
+        )
+        orig_vml_rel = vml_rels[notes_id] if notes_id else None
         reserved_rids: set[str] = {r.id for r in src_sheet_rels}
         has_drawings = bool(getattr(sheet, "drawings", None))
         drawings_unchanged = orig_drawing_rel is not None and sheet.extra.get(
@@ -3745,7 +3774,7 @@ def write_xlsx(
                 continue
             if _rel_type_is(r.type, "comments") and (regenerate_comments or delete_comments):
                 continue
-            if _rel_type_is(r.type, "vmlDrawing") and delete_comments_vml:
+            if r is orig_vml_rel and delete_comments_vml:
                 continue
             if _rel_type_is(r.type, "pivotTable") and pivots:
                 continue
@@ -3913,6 +3942,8 @@ def write_xlsx(
         restore_strict(pkg_writer, strict_source, source_pkg)
 
     # 7. Generate ZIP bytes
+    if wb_from_source and workbook_links.KEY in workbook.extra:
+        _renumber_carried_links(pkg_writer, workbook, [e.part for e in entries])
     payload = pkg_writer.to_bytes()
 
     # 8. Write to output if requested

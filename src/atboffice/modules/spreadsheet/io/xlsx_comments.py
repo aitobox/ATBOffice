@@ -66,6 +66,14 @@ _NOTE_DX_PX = 15
 _NOTE_DY_PX = 10
 _PT_PER_PX = 0.75
 
+_VML_NOTE_RE = re.compile(r"""\bObjectType\s*=\s*["']Note["']""")
+_VML_NS = {
+    "v": "urn:schemas-microsoft-com:vml",
+    "o": "urn:schemas-microsoft-com:office:office",
+    "x": "urn:schemas-microsoft-com:office:excel",
+}
+_LEGACY_RE = re.compile(rb"<(?:\w+:)?legacyDrawing(HF)?\s[^>]*?\bid\s*=\s*[\"']([^\"']+)[\"']")
+
 Cell = tuple[int, int]
 Anchor = tuple[int, ...]
 
@@ -89,12 +97,55 @@ def strip_author_prefix(text: str, author: str) -> str:
 # ---------------------------------------------------------------- reading
 
 
+def notes_rel_id(worksheet: bytes, vml_rel_ids: list[str]) -> str | None:
+    """The relationship of the VML part that holds a sheet's notes and controls.
+
+    A sheet can have a second VML part, for the pictures in its header and footer.
+    ``vml_rel_ids`` are the sheet's VML relationships.
+    """
+    used = {bool(hf): rel_id.decode() for hf, rel_id in _LEGACY_RE.findall(worksheet)}
+    if used.get(False) in vml_rel_ids:
+        return used[False]
+    return next((rel_id for rel_id in vml_rel_ids if rel_id != used.get(True)), None)
+
+
+def vml_text(vml: bytes) -> str:
+    """A VML part as text in which VML, Office and Excel names have their usual prefixes.
+
+    Programs other than Excel choose prefixes of their own (openpyxl: ``ns0:shape``) and
+    leave out those they do not use.
+    """
+    text = vml.decode("utf-8", errors="surrogateescape")
+    start = re.search(r"<xml\b[^>]*>", text)
+    if start and all(f"xmlns:{p}=" in start.group(0) for p in _VML_NS):
+        return text
+    try:
+        old = parse_lxml(vml)
+    except LET.XMLSyntaxError:
+        if start is None:
+            return text
+        missing = "".join(
+            f' {p}="{uri}"'
+            for p, uri in ((f"xmlns:{p}", u) for p, u in _VML_NS.items())
+            if f"{p}=" not in start.group(0)
+        )
+        return text[: start.start() + 4] + missing + text[start.start() + 4 :]
+    root = LET.Element(old.tag, nsmap=_VML_NS)
+    root.text = old.text
+    for name, value in old.attrib.items():
+        root.set(name, value)
+    for child in list(old):
+        root.append(child)
+    LET.cleanup_namespaces(root, top_nsmap=_VML_NS, keep_ns_prefixes=list(_VML_NS))
+    return str(LET.tostring(root, encoding="unicode"))
+
+
 def note_shapes(vml: str) -> dict[Cell, str]:
     """The markup of each comment note shape in a VML part, by the cell it belongs to."""
     notes: dict[Cell, str] = {}
     for m in _VML_SHAPE_RE.finditer(vml):
         shape = m.group(0)
-        if 'ObjectType="Note"' not in shape:
+        if not _VML_NOTE_RE.search(shape):
             continue
         row, col = _VML_ROW_RE.search(shape), _VML_COL_RE.search(shape)
         if row and col:
@@ -111,7 +162,7 @@ def attach_comment_sources(
     except LET.XMLSyntaxError:
         logger.warning("Could not keep the original comment markup", exc_info=True)
         return
-    notes = note_shapes(vml.decode("utf-8", errors="surrogateescape")) if vml else {}
+    notes = note_shapes(vml_text(vml)) if vml else {}
     for element in find_all_local(listed, "comment"):
         loc = parse_cell(element.get("ref") or "")
         if not loc:
@@ -251,7 +302,9 @@ def comments_part_xml(existing: bytes | None, comments: dict[Cell, Any]) -> byte
         elements[cell] = element
     for cell in sorted(elements):
         listed.append(elements[cell])
-    LET.cleanup_namespaces(listed)
+    # mc:Choice names the prefixes it needs in an attribute, where they do not look used.
+    required = {p for el in listed.iter() for p in (el.get("Requires") or "").split()}
+    LET.cleanup_namespaces(listed, keep_ns_prefixes=sorted(required))
     return serialize_lxml(root)
 
 
@@ -438,12 +491,12 @@ def _vml_without_notes(vml: bytes) -> tuple[str, bool]:
     ActiveX controls, form controls and other legacy shapes share the sheet's VML part
     with comment notes, so a comment edit must leave them in place.
     """
-    text = vml.decode("utf-8", errors="surrogateescape")
+    text = vml_text(vml)
     kept_other = False
 
     def _drop_note(m: re.Match[str]) -> str:
         nonlocal kept_other
-        if 'ObjectType="Note"' in m.group(0):
+        if _VML_NOTE_RE.search(m.group(0)):
             return ""
         kept_other = True
         return m.group(0)
@@ -469,7 +522,7 @@ def comments_vml(existing: bytes | None, comments: dict[Cell, Any], geometry: An
     notes are numbered after the highest shape id in the part, and the ``o:idmap`` blocks
     are extended to cover them. ``geometry`` gives the sheet's column and row sizes.
     """
-    original = existing.decode("utf-8", errors="surrogateescape") if existing else ""
+    original = vml_text(existing) if existing else ""
     text = _vml_without_notes(existing)[0] if existing else ""
     if "</xml>" not in text:
         original, text = "", _VML_HEAD + _VML_NOTE_SHAPETYPE + "</xml>"

@@ -18,7 +18,7 @@ from atboffice.modules.spreadsheet.calc.references import parse_range, range_nam
 
 Rect = tuple[int, int, int, int]
 
-#: ``sheet.extra`` key: the names of the ranges whose password was given.
+#: ``sheet.extra`` key: the :attr:`EditRange.key` of ranges whose password was given.
 OPENED = "opened_edit_ranges"
 _OWN = ("name", "sqref")
 
@@ -40,6 +40,11 @@ class EditRange:
     @property
     def has_password(self) -> bool:
         return bool(self.attrs.get("hashValue") or self.attrs.get("password"))
+
+    @property
+    def key(self) -> tuple[str, frozenset[tuple[str, str]]]:
+        """Names the range with its password: another password makes it another range."""
+        return self.name, frozenset(self.attrs.items())
 
     @property
     def sqref(self) -> str:
@@ -83,7 +88,7 @@ def is_open(sheet: Any, r: int, c: int) -> bool:
     """Whether cell (r, c) of a protected sheet is in a range that may be edited now."""
     opened = sheet.extra.get(OPENED) or ()
     return any(
-        er.contains(r, c) and (not er.has_password or er.name in opened)
+        er.contains(r, c) and (not er.has_password or er.key in opened)
         for er in getattr(sheet, "edit_ranges", None) or ()
     )
 

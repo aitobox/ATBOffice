@@ -986,14 +986,16 @@ class GridPaintMixin:
         psy: int,
     ) -> None:
         """Track Changes: a thin frame and a corner mark on the changed cells in view."""
-        from atboffice.modules.spreadsheet.models.tracked_changes import changes
+        from atboffice.modules.spreadsheet.models.tracked_changes import change_at
 
         r1, c1, r2, c2 = cells
         geo = self.geometry_mapper
         color = QColor(current_theme_tokens(self).highlight)
         painter.save()
         painter.setClipRect(clip)
-        for r, c, _old, _new in changes(self.model, lambda r, c: r1 <= r <= r2 and c1 <= c <= c2):
+        for r, c in ((r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)):
+            if change_at(self.model, r, c) is None:
+                continue
             w, h = geo.col_size(c), geo.row_size(r)
             if w <= 0 or h <= 0:
                 continue
