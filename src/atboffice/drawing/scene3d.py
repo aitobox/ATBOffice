@@ -193,6 +193,61 @@ def _polygon_signed_area(poly: QPolygonF) -> float:
     return area * 0.5
 
 
+# Shading of a "threePt" light rig seen through a legacy oblique camera, measured on
+# PowerPoint 2010's picture of an extruded plaque (#890): for the cosine between a wall's
+# normal and the light, the share of the wall's colour that is left and the highlight added.
+_THREE_PT_SHADES: tuple[tuple[float, float, float], ...] = (
+    (-1.0, 0.25, 0.0),
+    (-0.64, 0.25, 0.0),
+    (-0.55, 0.19, 0.0),
+    (-0.33, 0.07, 0.0),
+    (-0.05, 0.17, 0.0),
+    (0.23, 0.29, 0.0),
+    (0.51, 0.38, 0.0),
+    (0.64, 0.52, 0.0),
+    (0.76, 0.80, 0.0),
+    (0.86, 0.95, 0.0),
+    (0.955, 1.0, 28.0),
+    (0.975, 1.0, 55.0),
+    (1.0, 1.0, 60.0),
+)
+_FRONT_HIGHLIGHT = 62
+
+
+def _has_three_pt_oblique_light(scene3d: dict[str, Any]) -> bool:
+    return (
+        str(scene3d.get("camera", "") or "").startswith("legacyOblique")
+        and scene3d.get("rig") == "threePt"
+    )
+
+
+def _with_highlight(color: QColor, share: float, highlight: float) -> QColor:
+    channels = (color.red(), color.green(), color.blue())
+    r, g, b = (max(0, min(255, round(c * share + highlight))) for c in channels)
+    return QColor(r, g, b, color.alpha())
+
+
+def lit_front_color(color: QColor, scene3d: dict[str, Any] | None) -> QColor:
+    """The colour of an extruded shape's front face under its light rig."""
+    if (
+        not scene3d
+        or not _has_three_pt_oblique_light(scene3d)
+        or float(scene3d.get("extrusion_h", 0.0) or 0.0) <= 0.1
+    ):
+        return color
+    return _with_highlight(color, 1.0, _FRONT_HIGHLIGHT)
+
+
+def _three_pt_wall_color(base: QColor, ndotl: float) -> QColor:
+    """Shade a side wall by interpolating the measured shades."""
+    ndotl = max(-1.0, min(1.0, ndotl))
+    for (x0, share0, add0), (x1, share1, add1) in zip(_THREE_PT_SHADES, _THREE_PT_SHADES[1:]):
+        if ndotl <= x1:
+            t = (ndotl - x0) / (x1 - x0)
+            return _with_highlight(base, share0 + (share1 - share0) * t, add0 + (add1 - add0) * t)
+    return base
+
+
 def _shade_wall_color(base: QColor, ndotl: float) -> QColor:
     """Shade an extruded side wall using surface-normal lighting intensity ``ndotl``."""
     r, g, b, a = base.red(), base.green(), base.blue(), base.alpha()
@@ -228,8 +283,14 @@ def paint_extrusion_walls(
     light_dir = str(scene3d.get("light_dir", "t") or "t")
     lx, ly = _LIGHT_DIRS.get(light_dir, (-0.25, -0.97))
 
+    shade = _shade_wall_color
+    if _has_three_pt_oblique_light(scene3d):
+        # There the walls turned away from the rig's direction are the lit ones.
+        lx, ly = -lx, -ly
+        shade = _three_pt_wall_color
+
     # Paint the back face first in a dark extrusion tone so no gaps appear.
-    dark_back = _shade_wall_color(base_color, -0.85)
+    dark_back = shade(base_color, -0.33 if shade is _three_pt_wall_color else -0.85)
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(dark_back))
@@ -259,7 +320,7 @@ def paint_extrusion_walls(
             if nx * ex + ny * ey <= 0.0:
                 continue  # behind the front face
             ndotl = nx * lx + ny * ly
-            wall_col = _shade_wall_color(base_color, ndotl)
+            wall_col = shade(base_color, ndotl)
             mx = (p0.x() + p1.x()) * 0.5
             my = (p0.y() + p1.y()) * 0.5
             depth = mx * ex + my * ey

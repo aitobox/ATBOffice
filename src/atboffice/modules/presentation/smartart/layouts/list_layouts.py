@@ -388,11 +388,11 @@ def make_v_box(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[st
 
 def make_grouped_list(items: list[SmartArtItem], box: dict[str, float]) -> list[dict[str, Any]]:
     """Grouped List (Office lProcess2): a tinted column per item, its text at the top and
-    each sub-item as a box inside. Port of the original's pptx-read.js lProcess branch."""
+    each sub-item as a box inside. The proportions are the constraints of that layout."""
     n = max(1, len(items))
-    gap = min(box["w"] / (n * 8), 16.0)
-    bw = (box["w"] - gap * (n - 1)) / n
-    hh = box["h"] * 0.2
+    bw = box["w"] / (n + 0.075 * (n - 1))
+    gap = bw * 0.075
+    hh = box["h"] * 0.3
     out: list[dict[str, Any]] = []
     for i, it in enumerate(items):
         x = box["x"] + i * (bw + gap)
@@ -409,11 +409,13 @@ def make_grouped_list(items: list[SmartArtItem], box: dict[str, float]) -> list[
                 {
                     "tint": True,
                     "styleLbl": "alignAcc1",
+                    "adj": [10000],
                     "text": {
                         "lines": lines_of(it, False),
                         "box": tb(x, box["y"], bw, hh),
-                        "anchor": "t",
+                        "anchor": "ctr",
                         "align": "ctr",
+                        "margins": (0.3, 0.3),
                     },
                 },
             )
@@ -421,8 +423,11 @@ def make_grouped_list(items: list[SmartArtItem], box: dict[str, float]) -> list[
         kids = it.kids
         if not kids:
             continue
-        ch = (box["h"] - hh - gap * (len(kids) + 1)) / len(kids)
+        # Boxes of 0.65 and spaces of 0.1 of the height, shrunk to share 0.65 of it.
+        ch = box["h"] * 0.65 / (len(kids) + (len(kids) - 1) * 0.1 / 0.65)
+        step = ch * (1.0 + 0.1 / 0.65)
         for j, kid in enumerate(kids):
+            ky, kw = box["y"] + hh + j * step, bw * 0.8
             out.append(
                 node_shape(
                     kid,
@@ -430,10 +435,21 @@ def make_grouped_list(items: list[SmartArtItem], box: dict[str, float]) -> list[
                     n,
                     "roundRect",
                     x + bw * 0.1,
-                    box["y"] + hh + gap + j * (ch + gap),
-                    bw * 0.8,
+                    ky,
+                    kw,
                     max(0.01, ch),
-                    {"level": 1},
+                    {
+                        "level": 1,
+                        "adj": [10000],
+                        "fontGroup": "subNode",
+                        "text": {
+                            "lines": lines_of(kid, False),
+                            "box": tb(x + bw * 0.1, ky, kw, max(0.01, ch)),
+                            "anchor": "ctr",
+                            "align": "ctr",
+                            "margins": (0.2, 0.15),
+                        },
+                    },
                 )
             )
     return out

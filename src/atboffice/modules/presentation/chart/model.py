@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -127,6 +128,19 @@ class SeriesData:
         )
 
 
+# What Office 2007-2010 gives a chart title no size is stated for, in points.
+DEFAULT_TITLE_SIZE = 18.0
+
+
+def safe_size(value: Any) -> float | None:
+    """A text size in points, or None when ``value`` is not a usable one."""
+    try:
+        size = float(value)
+    except (TypeError, ValueError):
+        return None
+    return size if math.isfinite(size) and size > 0.0 else None
+
+
 @dataclass
 class ChartData:
     """Universal DrawingML chart model."""
@@ -144,7 +158,10 @@ class ChartData:
     cat_groups: list[list[tuple[int, str]]] = field(default_factory=list)
     series: list[SeriesData] = field(default_factory=list)
     ax: dict[str, Any] = field(default_factory=dict)
+    # Text size in points, for all text without a size of its own; ``fsz_own`` says the
+    # chart states it (``c:chartSpace/c:txPr``) and it is not Office's default.
     fsz: float = 10.0
+    fsz_own: bool = False
     bg: dict[str, Any] | None = None
     plot_bg: dict[str, Any] | None = None
     border: dict[str, Any] | None = None
@@ -163,6 +180,14 @@ class ChartData:
     data_table_keys: bool = False  # colour keys before the series names
     # Column shape of the cone / cylinder / pyramid chart types ("box" otherwise)
     bar_shape: str = "box"
+
+    def title_size(self) -> float:
+        """The title's size in points: its own, 120% of the size the chart states for all
+        its text, or Office's 18 where the file states neither."""
+        own = safe_size(self.title_tx.get("sz"))
+        if own is not None:
+            return own
+        return self.fsz * 1.2 if self.fsz_own else DEFAULT_TITLE_SIZE
 
     @classmethod
     def create_sample(cls, kind: str = "col") -> ChartData:
@@ -200,6 +225,8 @@ class ChartData:
             "series": [s.to_dict() for s in self.series],
             "fsz": self.fsz,
         }
+        if self.fsz_own:
+            d["fszOwn"] = True
         if self.title_tx:
             d["titleTx"] = copy.deepcopy(self.title_tx)
         if self.ax:
@@ -249,7 +276,8 @@ class ChartData:
             cats=[str(c) for c in data.get("cats", [])],
             series=series,
             ax=dict(data.get("ax", {})),
-            fsz=float(data.get("fsz", 10.0)),
+            fsz=safe_size(data.get("fsz")) or 10.0,
+            fsz_own=bool(data.get("fszOwn", False)),
             bg=copy.deepcopy(data.get("bg")),
             plot_bg=copy.deepcopy(data.get("plotBg")),
             border=copy.deepcopy(data.get("border")),

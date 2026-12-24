@@ -56,6 +56,7 @@ from atboffice.modules.presentation.models.text import (
     outline_from_dict,
 )
 from atboffice.modules.presentation.views.equation_paint import paint_equations
+from atboffice.modules.presentation.views.tab_stops import qt_tab_positions, settle_decimal_tabs
 from atboffice.modules.presentation.views.text_spacing import (
     apply_letter_spacing,
     distribute_lines,
@@ -498,6 +499,10 @@ def measure_text_body_height(
             indent = 0.0
         block_fmt.setLeftMargin(mar_l)
         block_fmt.setTextIndent(indent)
+        if has_bullet or para.tab_stops:
+            block_fmt.setTabPositions(
+                qt_tab_positions(para.tab_stops, mar_l, indent, bullet_prefix=has_bullet)
+            )
 
         # Line spacing & reduction
         first_run_sz = (
@@ -571,6 +576,7 @@ def measure_text_body_height(
             cursor.insertText(prefix + run.text, char_fmt)
 
     cursor.endEditBlock()
+    settle_decimal_tabs(doc)
     return float(doc.size().height())
 
 
@@ -1082,7 +1088,9 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 )
                 block_fmt.setLeftMargin(mar_l)
                 block_fmt.setTextIndent(indent)
-                block_fmt.setTabPositions([QTextOption.Tab(mar_l, QTextOption.TabType.LeftTab)])
+                block_fmt.setTabPositions(
+                    qt_tab_positions(para.tab_stops, mar_l, indent, bullet_prefix=True)
+                )
             else:
                 mar_l_raw = para.props.get("marL")
                 mar_l_val = (
@@ -1094,6 +1102,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 )
                 block_fmt.setLeftMargin(mar_l_val)
                 block_fmt.setTextIndent(0.0)
+                if para.tab_stops:
+                    block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l_val, 0.0))
 
             # Runs without an explicit size (including the empty run of an
             # empty paragraph) render at this size; size the line from it too.
@@ -1218,8 +1228,10 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                     layer_cursor.insertText(prefix + display_text, shd_fmt)
 
         cursor.endEditBlock()
-        for _fx, _ldoc, layer_cursor in shadow_layers.values():
+        settle_decimal_tabs(doc)
+        for _fx, layer_doc, layer_cursor in shadow_layers.values():
             layer_cursor.endEditBlock()
+            settle_decimal_tabs(layer_doc)
 
         if text_body.wrap and any(p.props.get("algn") == "dist" for p in paragraphs):
             distribute_lines(doc)
@@ -1425,6 +1437,8 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                 indent = 0.0
             block_fmt.setLeftMargin(mar_l)
             block_fmt.setTextIndent(indent)
+            if para.tab_stops:
+                block_fmt.setTabPositions(qt_tab_positions(para.tab_stops, mar_l, indent))
 
             extra_props = {k: v for k, v in (para.props or {}).items() if k not in ("algn", "bu")}
             if extra_props:
@@ -1562,6 +1576,7 @@ class ShapeTextEditorItem(QGraphicsTextItem):
                         cursor.setBlockCharFormat(char_fmt)
 
         cursor.endEditBlock()
+        settle_decimal_tabs(doc)
 
         # Set caret at end
         cursor.movePosition(QTextCursor.MoveOperation.End)

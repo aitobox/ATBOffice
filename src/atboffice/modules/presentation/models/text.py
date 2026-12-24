@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -353,6 +354,32 @@ def _shadow_from_dict(data: Any) -> Any:
 Run = TextRun
 
 
+TAB_ALIGNMENTS = ("l", "ctr", "r", "dec")
+
+
+@dataclass(frozen=True)
+class TabStop:
+    """A paragraph's tab stop: ``pos_pt`` points from the edge of the text box."""
+
+    pos_pt: float
+    algn: str = "l"  # "l", "ctr", "r", "dec"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"pos": self.pos_pt, "algn": self.algn}
+
+    @classmethod
+    def from_dict(cls, data: Any) -> TabStop | None:
+        """The tab stop ``data`` describes, or None when it has no usable position."""
+        if not isinstance(data, dict):
+            return None
+        try:
+            pos = float(data["pos"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        algn = data.get("algn")
+        return cls(pos, algn if algn in TAB_ALIGNMENTS else "l") if math.isfinite(pos) else None
+
+
 @dataclass
 class Paragraph:
     """Paragraph with an outline level (0-8), properties, and runs."""
@@ -361,6 +388,16 @@ class Paragraph:
     props: dict[str, Any] = field(default_factory=dict)
     runs: list[TextRun] = field(default_factory=list)
     end_props: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def tab_stops(self) -> list[TabStop]:
+        """The paragraph's own or inherited tab stops, kept in ``props["tabLst"]``."""
+        stops = (TabStop.from_dict(d) for d in self.props.get("tabLst") or [])
+        return [s for s in stops if s is not None]
+
+    @tab_stops.setter
+    def tab_stops(self, stops: list[TabStop]) -> None:
+        self.props["tabLst"] = [s.to_dict() for s in stops]
 
     @property
     def plain_text(self) -> str:

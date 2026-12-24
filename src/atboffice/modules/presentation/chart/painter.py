@@ -42,7 +42,7 @@ from atboffice.modules.presentation.chart.renderers.bar_column import (
     bar_slot,
     draw_bars_perspective,
 )
-from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, chart_font
+from atboffice.modules.presentation.chart.renderers.common import LINE_KEY, PX_PER_PT, chart_font
 from atboffice.modules.presentation.chart.renderers.extra_kinds import (
     draw_combo_lines,
     draw_stock,
@@ -110,10 +110,10 @@ def _is_dark_bg(spec: dict[str, Any] | None) -> bool:
 
 
 def _axis_font(chart: ChartData, key: str) -> QFont:
-    """Label font of an axis: the size the file gives it, else a little under the chart's."""
+    """Label font of an axis: the size the file gives it, else the chart's."""
     font = chart_font()
     own = (chart.ax.get(key) or {}).get("sz")
-    font.setPointSizeF(float(own) if own else max(7.0, chart.fsz * 0.85))
+    font.setPointSizeF(float(own) if own else chart.fsz)
     return font
 
 
@@ -135,6 +135,22 @@ def _label_step(widths: list[float], slot: float) -> int:
 
 class ChartPainter:
     """Renders 17 DrawingML chart types into any QPainter device."""
+
+    @classmethod
+    def paint_chart_in_points(cls, painter: QPainter, chart: ChartData, bounds: QRectF) -> None:
+        """Paint a chart where one unit of ``painter`` is a point, as on slides and pages.
+
+        ``paint_chart`` lays out in pixels, 4/3 to the point, so its text would come out a
+        third too large there.
+        """
+        painter.save()
+        try:
+            painter.translate(bounds.topLeft())
+            painter.scale(1.0 / PX_PER_PT, 1.0 / PX_PER_PT)
+            size = bounds.size() * PX_PER_PT
+            cls.paint_chart(painter, chart, QRectF(0.0, 0.0, size.width(), size.height()))
+        finally:
+            painter.restore()
 
     @classmethod
     def paint_chart(
@@ -173,11 +189,10 @@ class ChartPainter:
         base_fsz = max(1.0, float(chart.fsz) if chart.fsz else 10.0)
         if chart.title:
             title_font = chart_font()
-            raw_title_sz = chart.title_tx.get("sz", base_fsz * 1.2)
-            try:
-                title_sz = max(1.0, float(raw_title_sz))
-            except (ValueError, TypeError):
-                title_sz = max(1.0, base_fsz * 1.2)
+            title_sz = chart.title_size()
+            if not chart.fsz_own and "sz" not in chart.title_tx:
+                # The default size would take up much of a small chart.
+                title_sz = min(title_sz, max(base_fsz, bounds.height() * 0.1))
             title_font.setPointSizeF(title_sz)
             title_font.setBold(bool(chart.title_tx.get("b", True)))
             title_font.setUnderline(bool(chart.title_tx.get("u", False)))
@@ -232,7 +247,7 @@ class ChartPainter:
             legend_items,
             chart.legend,
             rem_rect,
-            font_size=float((chart.ax or {}).get("legendSize") or max(8.0, base_fsz * 0.9)),
+            font_size=float((chart.ax or {}).get("legendSize") or base_fsz),
             text_color=leg_text_col,
         )
 
@@ -614,7 +629,7 @@ class ChartPainter:
         when they would overlap. Returns the rectangle the box was fitted into.
         """
         font = chart_font()
-        font.setPointSizeF(max(7.0, chart.fsz * 0.85))
+        font.setPointSizeF(max(1.0, chart.fsz))
         painter.setFont(font)
         fm = QFontMetricsF(font)
         c_ax = chart.ax.get("c") or {}
@@ -800,7 +815,7 @@ class ChartPainter:
         left, with horizontal gridlines at the Y ticks when the chart shows them.
         """
         font = chart_font()
-        font.setPointSizeF(max(7.0, chart.fsz * 0.85))
+        font.setPointSizeF(max(1.0, chart.fsz))
         painter.setFont(font)
         fm = QFontMetricsF(font)
         c_ax = chart.ax.get("c") or {}

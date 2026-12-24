@@ -24,6 +24,7 @@ from atboffice.modules.presentation.models.designs import DesignTemplate
 from atboffice.modules.presentation.models.text import (
     BulletInfo,
     Paragraph,
+    TabStop,
     TextBody,
     TextRun,
 )
@@ -219,6 +220,12 @@ def math_to_xml(run: TextRun, design: DesignTemplate | None = None) -> str:
     return f"<a14:m>{ET.tostring(root, encoding='unicode')}</a14:m>"
 
 
+def tab_list_to_xml(stops: list[TabStop]) -> str:
+    """``a:tabLst``; an empty one keeps inherited tab stops from applying."""
+    tabs = "".join(f'<a:tab pos="{pt_to_emu(s.pos_pt)}" algn="{s.algn}"/>' for s in stops)
+    return f"<a:tabLst>{tabs}</a:tabLst>"
+
+
 def paragraph_to_xml(
     para: Paragraph,
     design: DesignTemplate | None = None,
@@ -252,6 +259,8 @@ def paragraph_to_xml(
         kids += _spc_to_xml(props["spcAft"], "a:spcAft")
     if bu_xml:
         kids += bu_xml
+    if "tabLst" in props:
+        kids += tab_list_to_xml(para.tab_stops)
 
     p_pr_xml = ""
     if p_attr_str or kids:

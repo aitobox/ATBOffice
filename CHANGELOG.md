@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Lectern (presentations)**: PowerPoint parity round 4 (Epic #885, fixes #886–#891):
+  - WordArt arches, circles and buttons follow the angle set in the file and keep their text size.
+  - Paragraph tab stops are read, laid out and saved; text after a bullet lines up with its wrapped lines on every outline level.
+  - Diagrams saved without a drawing size their text by their layout definition.
+  - Chart titles, axes and legends use the text size set for the whole chart, or Office's 18 pt and 10 pt.
+  - Extruded shapes seen obliquely are lit as in PowerPoint 2010.
+- **Quire and Ledger**: Charts use the same text sizes; Quire charts measure text in points.
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed

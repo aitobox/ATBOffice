@@ -6,24 +6,35 @@
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
 LINE_HEIGHT: float = 1.2
 
+# Space around a node's text, as (left and right, top and bottom) shares of the font size.
+DEFAULT_MARGINS: tuple[float, float] = (0.25, 0.25)
+
 
 def measure_with(font: str = "") -> Callable[[str, float], float]:
     """Return text measurement function calculating width in points.
 
-    By default, uses an average glyph width factor of 0.5 * font size.
+    Uses an average glyph width of half the font size, and more for the characters that
+    are always wider, so CJK text and capitals are not given a size they overflow at.
     """
+
+    def _width(char: str) -> float:
+        if unicodedata.east_asian_width(char) in "WF":
+            return 1.0
+        if char in "MWmw@%":
+            return 0.85
+        return 0.62 if char.isupper() else 0.5
 
     def _measure(text: str, size: float) -> float:
         if not text:
             return 0.0
-        # If Qt QFontMetrics is available, we could use it,
-        # but 0.5 * len * size is fast and deterministic
-        return len(text) * size * 0.5
+        # Qt's font metrics would be exact; this is fast and the same everywhere.
+        return sum(map(_width, text)) * size
 
     return _measure
 
@@ -77,9 +88,9 @@ def fits(
         return True
 
     b = text_info["box"]
-    inset = size * 0.25
-    avail_w = b["w"] - 2.0 * inset
-    avail_h = b["h"] - 2.0 * inset
+    margin_x, margin_y = text_info.get("margins", DEFAULT_MARGINS)
+    avail_w = b["w"] - 2.0 * margin_x * size
+    avail_h = b["h"] - 2.0 * margin_y * size
 
     if avail_w <= 0 or avail_h <= 0:
         return False
@@ -96,14 +107,17 @@ def fit_text(
     shapes: list[dict[str, Any]],
     opts: dict[str, Any] | None = None,
 ) -> None:
-    """Solve uniform maximum adaptive font size across all shapes of each role."""
+    """Solve uniform maximum adaptive font size across all shapes of each role.
+
+    A layout can size some of its nodes apart from the others with ``fontGroup``.
+    """
     opts = opts or {}
     measure = opts.get("measure") or measure_with()
 
     groups: dict[str, list[dict[str, Any]]] = {}
     for sh in shapes:
         if sh.get("text"):
-            k = "child" if sh.get("role") == "child" else "node"
+            k = sh.get("fontGroup") or ("child" if sh.get("role") == "child" else "node")
             groups.setdefault(k, []).append(sh)
 
     for k, sh_list in groups.items():

@@ -12,6 +12,7 @@ from typing import Any
 
 from atboffice.modules.presentation.io import alternate_content as mce
 from atboffice.modules.presentation.io.pptx_common import (
+    EMUS_PER_PT,
     NS_A,
     REL_SLIDE_MASTER,
     REL_THEME,
@@ -37,6 +38,7 @@ from atboffice.modules.presentation.models.text import (
     BulletInfo,
     Paragraph,
     Run,
+    TabStop,
     TextBody,
     grad_mid_color,
 )
@@ -60,6 +62,35 @@ def _bullet_char(p_pr: Any, bu_char: Any) -> str:
 
         return map_symbol_char(char, typeface) or char
     return char
+
+
+_TAB_UNITS_PT = {"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "pc": 12.0, "pi": 12.0}
+
+
+def _tab_position(raw: str) -> float:
+    """An ``ST_Coordinate32`` in points: EMUs, or a number with a unit in Strict files."""
+    raw = raw.strip()
+    scale = _TAB_UNITS_PT.get(raw[-2:])
+    if scale is not None:
+        return safe_float(raw[:-2], math.nan) * scale
+    return safe_float(raw, math.nan) / EMUS_PER_PT
+
+
+def _tab_list(p_pr: ET.Element) -> list[dict[str, Any]] | None:
+    """The ``a:tabLst`` of a paragraph or list level; None when it has none.
+
+    An empty list is kept: it takes away the tab stops the paragraph would inherit.
+    """
+    tab_lst = _get_child(p_pr, "tabLst")
+    if tab_lst is None:
+        return None
+    found = (
+        TabStop.from_dict(
+            {"pos": _tab_position(_get_attr(tab, "pos") or ""), "algn": _get_attr(tab, "algn")}
+        )
+        for tab in _get_children(tab_lst, "tab")
+    )
+    return [stop.to_dict() for stop in found if stop is not None]
 
 
 def _src_get(src: Any, key: str) -> Any:
@@ -149,6 +180,9 @@ class PptxTextParserMixin:
             def_tab = _get_attr(lvl_elem, "defTabSz")
             if def_tab is not None:
                 props["defTabSz"] = emu_to_pt(def_tab)
+            tab_lst = _tab_list(lvl_elem)
+            if tab_lst is not None:
+                props["tabLst"] = tab_lst
 
             def _parse_spacing(spc_elem: ET.Element | None) -> dict[str, float] | None:
                 if spc_elem is None:
@@ -647,10 +681,12 @@ class PptxTextParserMixin:
                 elif "indent" in lvl_style:
                     p.props["indent"] = lvl_style["indent"]
 
-            if "defTabSz" not in p.props:
+            for tab_key in ("defTabSz", "tabLst"):
+                if tab_key in p.props:
+                    continue
                 for src_props in (lp_props, mp_props, lvl_style):
-                    if "defTabSz" in src_props:
-                        p.props["defTabSz"] = src_props["defTabSz"]
+                    if tab_key in src_props:
+                        p.props[tab_key] = copy.deepcopy(src_props[tab_key])
                         break
 
             # Spacing
@@ -769,7 +805,17 @@ class PptxTextParserMixin:
             font = base_s.get("font") or default_font
             color = base_s.get("color") or ("tx1" if not base_s.get("grad") else None)
 
-            for k in ("algn", "marL", "indent", "defTabSz", "bu", "lnSpc", "spcBef", "spcAft"):
+            for k in (
+                "algn",
+                "marL",
+                "indent",
+                "defTabSz",
+                "tabLst",
+                "bu",
+                "lnSpc",
+                "spcBef",
+                "spcAft",
+            ):
                 if k not in p.props and k in base_s:
                     p.props[k] = copy.deepcopy(base_s[k])
 
@@ -959,6 +1005,7 @@ class PptxTextParserMixin:
         mar_l_val = None
         indent_val = None
         def_tab_val = None
+        tab_lst = _tab_list(p_pr) if p_pr is not None else None
         ln_spc = None
         spc_bef = None
         spc_aft = None
@@ -1129,6 +1176,8 @@ class PptxTextParserMixin:
             props["indent"] = indent_val
         if def_tab_val is not None:
             props["defTabSz"] = def_tab_val
+        if tab_lst is not None:
+            props["tabLst"] = tab_lst
         if ln_spc:
             props["lnSpc"] = ln_spc
         if spc_bef:

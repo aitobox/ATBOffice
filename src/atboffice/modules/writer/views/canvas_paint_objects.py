@@ -374,7 +374,7 @@ class CanvasObjectPaintMixin:
         try:
             painter.translate(dest_rect.topLeft())
             painter.scale(scale, scale)
-            ChartPainter.paint_chart(
+            ChartPainter.paint_chart_in_points(
                 painter,
                 item.chart,
                 QRectF(0.0, 0.0, dest_rect.width() / scale, dest_rect.height() / scale),

@@ -1,0 +1,199 @@
+[
+  {
+    "id": "ppt-core-r4-01-strict-ooxml",
+    "tier": "core",
+    "topic": "strict_ooxml",
+    "title": "Text box added to an ISO Strict deck",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__87f40103e8a0__strict_ooxml.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R4 strict ooxml check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R4 strict ooxml check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r4-01-wordart-warp",
+    "tier": "focus:wordart_warp",
+    "topic": "wordart_warp",
+    "title": "Text box beside twenty arched, circular and button-warped texts",
+    "fixture": "tests/docs/powerpoint/craft/libreoffice__9995a58494f5__tdf116350-texteffects.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R4 wordart warp check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R4 wordart warp check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r4-02-tab-alignment",
+    "tier": "focus:tab_alignment",
+    "topic": "tab_alignment",
+    "title": "Text box below left, decimal, centre and right tab stops (Strict)",
+    "fixture": "tests/docs/powerpoint/craft/openxml-sdk__9454fb86f173__Algn_tab_TabAlignment.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R4 tab alignment check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R4 tab alignment check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r4-03-smartart-text",
+    "tier": "focus:smartart",
+    "topic": "smartart",
+    "title": "Text box beside a diagram saved without its drawing part",
+    "fixture": "tests/docs/powerpoint/pptx/libreoffice__smartart-text.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R4 smartart check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R4 smartart check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/",
+        "ppt/diagrams/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "ppt-focus-r4-04-chart-typography",
+    "tier": "focus:charts",
+    "topic": "charts",
+    "title": "Text box beside a scatter chart whose text size is set for the whole chart",
+    "fixture": "tests/docs/powerpoint/craft/poi__e52b242513cc__scatter-chart.pptx",
+    "office_ops": [
+      {
+        "op": "add_textbox",
+        "slide": 1,
+        "x": 24,
+        "y": 470,
+        "w": 220,
+        "h": 36,
+        "text": "R4 charts check"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "lectern.shape.insert",
+        "params": {
+          "slide": 0,
+          "type": "text",
+          "x": 24,
+          "y": 470,
+          "w": 220,
+          "h": 36,
+          "text": "R4 charts check"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "ppt/slides/",
+        "ppt/charts/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]

@@ -44,6 +44,7 @@ from atboffice.modules.presentation.smartart.palettes import (
     style_refs,
 )
 from atboffice.modules.presentation.smartart.text_fitting import (
+    DEFAULT_MARGINS,
     LINE_HEIGHT,
     fit_text,
     fits,
@@ -138,6 +139,9 @@ def mirror_shapes(shapes: list[dict[str, Any]], box: dict[str, float]) -> None:
     left, width = float(box["x"]), float(box["w"])
     for s in shapes:
         s["x"] = 2.0 * left + width - float(s["x"]) - float(s["w"])
+        text_box = (s.get("text") or {}).get("box")
+        if text_box:
+            text_box["x"] = 2.0 * left + width - float(text_box["x"]) - float(text_box["w"])
         s["flipH"] = not s.get("flipH", False)
         if s.get("rot"):
             s["rot"] = -float(s["rot"])
@@ -154,7 +158,10 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
 
     box = {"x": group_shape.x, "y": group_shape.y, "w": group_shape.w, "h": group_shape.h}
     eng = SmartArtEngine()
-    res = eng.layout(layout_id, items, box)
+    # Limits read from the file's own layout definition; they are for that layout only.
+    limits = sa.get("fontLimits") or {}
+    opts = {k: v for k, v in limits.items() if k != "layout"}
+    res = eng.layout(layout_id, items, box, opts if limits.get("layout") == layout_id else None)
     shapes = res["shapes"]
     if sa.get("rtl"):
         mirror_shapes(shapes, box)
@@ -209,6 +216,7 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
         )
 
         geom = s.get("geom", "rect")
+        corner = s["adj"][0] if geom == "roundRect" and s.get("adj") else None
         poly = s.get("poly") if geom == "poly" else None
         custom_path = None
         if geom == "path" and s.get("path"):
@@ -241,7 +249,9 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             for ln in lines:
                 lvl = ln.get("lvl", 0)
                 bullet_info = BulletInfo(type="char", char="•") if lvl else BulletInfo(type="none")
-                run = Run(text=str(ln.get("t", "")), size=font_sz, color=text_color)
+                run = Run(
+                    text=str(ln.get("t", "")), size=font_sz, color=text_color, font=sa.get("font")
+                )
                 paras.append(
                     Paragraph(
                         level=lvl,
@@ -249,10 +259,20 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
                         props={"algn": align_mode, "bu": bullet_info.to_dict()},
                     )
                 )
+            margin_x, margin_y = text_info.get("margins", DEFAULT_MARGINS)
+            inset_x, inset_y = font_sz * margin_x, font_sz * margin_y
+            # The text stays in the part of the shape its size was fitted to.
+            # A triangle's own text area is already smaller than its box.
+            text_box = text_info.get("box") if s.get("geom") != "triangle" else None
+            text_box = text_box or s
+            left = max(0.0, text_box["x"] - s["x"])
+            top = max(0.0, text_box["y"] - s["y"])
+            right = max(0.0, s["x"] + s["w"] - text_box["x"] - text_box["w"])
+            bottom = max(0.0, s["y"] + s["h"] - text_box["y"] - text_box["h"])
             tb_obj = TextBody(
                 anchor=text_info.get("anchor", "ctr"),
                 paragraphs=paras,
-                insets=(font_sz * 0.25, font_sz * 0.25, font_sz * 0.25, font_sz * 0.25),
+                insets=(left + inset_x, top + inset_y, right + inset_x, bottom + inset_y),
             )
 
         kid_shape = Shape(
@@ -260,6 +280,7 @@ def relayout(group_shape: Shape, design: Any = None) -> None:
             type=shape_type,
             name=f"{layout_id} {role}",
             geom=geom,
+            adj={"adj": float(corner)} if corner is not None else None,
             x=s["x"],
             y=s["y"],
             flip_h=bool(s.get("flipH", False)),

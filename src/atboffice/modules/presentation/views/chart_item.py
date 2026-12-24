@@ -51,7 +51,7 @@ class ChartGraphicsItem(ShapeGraphicsItem):
     ) -> None:
         """Render chart using vector ChartPainter inside shape bounds."""
         bounds = QRectF(0.0, 0.0, self.model.w, self.model.h)
-        ChartPainter.paint_chart(painter, self._chart_data, bounds)
+        ChartPainter.paint_chart_in_points(painter, self._chart_data, bounds)
 
         # Selection highlight when selected
         if self.isSelected():
