@@ -240,7 +240,10 @@ def test_zoom_and_resize_before_any_scroll_keep_the_active_cell_just_in_view(qap
     grid.viewport().grab()
     geo = grid.geometry_mapper
     visible = grid.viewport().height() - grid.col_header_height
-    assert grid.verticalScrollBar().value() == max(0, geo.row_pos(42) - visible)
+    # no further than the first whole row that brings row 42 into view (#904)
+    top = grid.verticalScrollBar().value()
+    needed = geo.row_pos(42) - visible
+    assert needed <= top < needed + geo.row_size(0) and top == geo.row_pos(geo.find_row_at(top))
 
     grid.verticalScrollBar().setValue(100)  # the person scrolls: that position is theirs
     grid.resize(1400, 500)

@@ -79,6 +79,7 @@ from atboffice.modules.spreadsheet.views.grid_types import (  # noqa: F401  re-e
     cell_delta,
     page_bounds,
 )
+from atboffice.modules.spreadsheet.views.page_geometry import paged_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,7 @@ class GridViewport(
             mode = "normal"
         if self._view_mode != mode:
             self._view_mode = mode
+            self._sync_page_geometry()
             if mode == "page_break" and prompt_welcome and not self._page_break_welcome_shown:
                 self.show_page_break_welcome_dialog()
             self._update_scrollbars()
@@ -265,8 +267,29 @@ class GridViewport(
             self.view_mode_changed.emit(self._view_mode)
             self.viewport().update()
 
-    # Page Layout view: the desk gap and page margins shown before column A / row 1.
+    # Page Layout view: the desk above the first page (twice that left of it), and between
+    # two pages.
     PAGE_LAYOUT_GAP: Final = 18
+    PAGE_LAYOUT_GUTTER: Final = 5
+
+    def _sync_page_geometry(self) -> None:
+        """Place the cells for the view mode: Page Layout view parts them into pages."""
+        base = self.model.geometry
+        paged = None
+        if self._view_mode == "page_layout":
+            from atboffice.modules.spreadsheet.printing.setup import get_print_setup
+
+            rows, cols, avail_w, avail_h = self._page_layout_bounds()
+            m = get_print_setup(self.model).margins
+            lead = [
+                round(m[a] * 4 / 3) + round(m[b] * 4 / 3) + self.PAGE_LAYOUT_GUTTER
+                for a, b in (("left", "right"), ("top", "bottom"))
+            ]
+            paged = paged_geometry(base, rows, cols, (avail_w, avail_h), (lead[0], lead[1]))
+        self.geometry_mapper = paged or base
+        layer = getattr(self, "object_layer", None)
+        if layer is not None:
+            layer.paged_geometry = paged
 
     def page_layout_inset(self) -> tuple[int, int]:
         """(left, top) grid pixels before the first cell in Page Layout view, else (0, 0)."""
@@ -276,7 +299,7 @@ class GridViewport(
 
         m = get_print_setup(self.model).margins
         return (
-            self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
+            2 * self.PAGE_LAYOUT_GAP + round(m["left"] * 4 / 3),
             self.PAGE_LAYOUT_GAP + round(m["top"] * 4 / 3),
         )
 
@@ -323,12 +346,19 @@ class GridViewport(
 
     @property
     def freeze_rows(self) -> int:
-        """Number of frozen rows pinned at the top of the grid."""
+        """Number of frozen rows pinned at the top of the grid.
+
+        Page Layout view has none: Excel does not freeze panes there.
+        """
+        if self._view_mode == "page_layout":
+            return 0
         return getattr(self.model, "freeze_rows", 0)
 
     @property
     def freeze_cols(self) -> int:
-        """Number of frozen columns pinned at the left of the grid."""
+        """Number of frozen columns pinned at the left of the grid (see freeze_rows)."""
+        if self._view_mode == "page_layout":
+            return 0
         return getattr(self.model, "freeze_cols", 0)
 
     def set_freeze_panes(self, rows: int, cols: int) -> None:
@@ -376,8 +406,8 @@ class GridViewport(
         pr = self.selection.primary_range
         scroll_x = self.horizontalScrollBar().value()
         scroll_y = self.verticalScrollBar().value()
-        fx = self.row_header_width + self.geometry_mapper.col_pos(pr.max_c + 1) - scroll_x
-        fy = self.col_header_height + self.geometry_mapper.row_pos(pr.max_r + 1) - scroll_y
+        fx = self.row_header_width + self.geometry_mapper.col_end(pr.max_c) - scroll_x
+        fy = self.col_header_height + self.geometry_mapper.row_end(pr.max_r) - scroll_y
         return QRect(fx - 4, fy - 4, 9, 9)
 
     @property
@@ -522,6 +552,7 @@ class GridViewport(
         self.model = model
         self.selection = selection
         self.geometry_mapper = model.geometry
+        self._sync_page_geometry()
         self._ensure_zero_height_content_rows()
         self.update_header_dimensions()
         self._apply_sheet_view_state()

@@ -443,7 +443,7 @@ class GridCellCommandsMixin:
             if cell.wrap_text:
                 m = self.merge_rect(r, c)
                 c2 = m[3] if m is not None else c
-                width = max(1, geo.col_pos(c2 + 1) - geo.col_pos(c) - 6)
+                width = max(1, geo.col_end(c2) - geo.col_pos(c) - 6)
                 h = fm.boundingRect(
                     QRect(0, 0, width, 100_000), int(Qt.TextFlag.TextWordWrap), text
                 ).height()

@@ -18,6 +18,7 @@ from atboffice.modules.spreadsheet.views.object_layer import (
     object_sheet_rect,
 )
 from atboffice.modules.spreadsheet.views.object_painting import paint_form_control
+from atboffice.ui.styles.luna_2003 import current_theme_tokens
 
 XLSX_DIR = Path(__file__).parent / "docs" / "excel" / "xlsx"
 
@@ -230,7 +231,7 @@ def test_page_layout_view_shows_margins_and_header(qtbot) -> None:
     assert dark > 20
     # the desk left of the page is grey, the margin inside it white
     desk = img.pixelColor(int((grid.row_header_width + 5) * z * dpr), int((a1.top() + 5) * z * dpr))
-    assert desk.name() == grid.PAGE_LAYOUT_DESK.name()
+    assert desk.name() == current_theme_tokens(grid).page_desk.lower()
 
 
 def test_chart_style_colours_series_and_keeps_the_3d_view(qapp) -> None:

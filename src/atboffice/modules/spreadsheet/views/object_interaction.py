@@ -39,12 +39,8 @@ class ObjectInteractionMixin:
     insert_drawn: Signal
 
     def _sheet_rect_of(self, rect: QRect) -> tuple[int, int, int, int]:
-        return (
-            rect.x() - self.row_header_width + self.scroll_x,  # type: ignore[attr-defined]
-            rect.y() - self.col_header_height + self.scroll_y,  # type: ignore[attr-defined]
-            rect.width(),
-            rect.height(),
-        )
+        x, y = self.sheet_point(rect.x(), rect.y())  # type: ignore[attr-defined]
+        return x, y, rect.width(), rect.height()
 
     def move_objects_by(self, objs: list[Any], dx: int, dy: int) -> None:
         from atboffice.modules.spreadsheet.views.object_layer import set_object_sheet_rect

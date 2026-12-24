@@ -284,6 +284,8 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         self.row_header_width: int = 46
         self.col_header_height: int = 22
         self.scroll_x: int = 0
+        #: Set by the grid in Page Layout view, where pages part the cells.
+        self.paged_geometry: Any = None
         self.scroll_y: int = 0
         # View zoom of the owning grid; object geometry is in unzoomed grid
         # pixels, scaled when painting and un-scaled for mouse input.
@@ -414,16 +416,30 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
 
             geom = SheetGeometry()
 
-        return object_to_rect(
+        # Page Layout view has no frozen panes.
+        frozen = self.model is not None and self.paged_geometry is None
+        rect = object_to_rect(
             obj=obj,
             geometry=geom,
             scroll_x=self.scroll_x,
             scroll_y=self.scroll_y,
             row_header_width=self.row_header_width,
             col_header_height=self.col_header_height,
-            freeze_rows=getattr(self.model, "freeze_rows", 0) if self.model else 0,
-            freeze_cols=getattr(self.model, "freeze_cols", 0) if self.model else 0,
+            freeze_rows=getattr(self.model, "freeze_rows", 0) if frozen else 0,
+            freeze_cols=getattr(self.model, "freeze_cols", 0) if frozen else 0,
         )
+        if self.paged_geometry is not None:
+            x = rect.x() - self.row_header_width + self.scroll_x
+            y = rect.y() - self.col_header_height + self.scroll_y
+            vx, vy = self.paged_geometry.to_view(x, y)
+            rect.translate(vx - x, vy - y)
+        return rect
+
+    def sheet_point(self, x: int, y: int) -> tuple[int, int]:
+        """A point of this layer in the sheet's own pixels."""
+        x += self.scroll_x - self.row_header_width
+        y += self.scroll_y - self.col_header_height
+        return (x, y) if self.paged_geometry is None else self.paged_geometry.to_sheet(x, y)
 
     def _get_handles(self, rect: QRect) -> dict[HandleType, QRect]:
         """Compute 8 control handle bounding boxes for a selected rectangle."""
@@ -1043,8 +1059,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                 set_object_sheet_rect(
                     self.selected_object,
                     self.model.geometry,
-                    new_rect.x() - self.row_header_width + self.scroll_x,
-                    new_rect.y() - self.col_header_height + self.scroll_y,
+                    *self.sheet_point(new_rect.x(), new_rect.y()),
                     new_rect.width(),
                     new_rect.height(),
                 )

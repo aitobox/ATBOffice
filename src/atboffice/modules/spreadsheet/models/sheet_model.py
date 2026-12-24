@@ -411,6 +411,14 @@ class SheetGeometry:
                 diff -= self.default_col_width
         return base + diff
 
+    def row_end(self, r: int) -> int:
+        """Pixel Y offset of the bottom edge of row r."""
+        return self.row_pos(r) + self.row_size(r)
+
+    def col_end(self, c: int) -> int:
+        """Pixel X offset of the right edge of column c."""
+        return self.col_pos(c) + self.col_size(c)
+
     def find_row_at(self, y: int) -> int:
         """Find the 0-based row index at pixel offset y."""
         if y <= 0 and self.default_row_height > 0:
