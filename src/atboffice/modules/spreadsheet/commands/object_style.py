@@ -15,7 +15,8 @@ from typing import Any, Literal
 
 from atboffice.control.commands import ERROR_INVALID_PARAMS, CommandError, CommandSpec
 from atboffice.control.session import DocumentSession
-from atboffice.drawing.object_styles import EFFECTS
+from atboffice.drawing.object_styles import arrow_ends, effect_parts
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.spreadsheet.commands._common import sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, record_all
 from atboffice.modules.spreadsheet.commands.protection import check_sheet
@@ -52,7 +53,8 @@ class StyleObjectsParams:
         line: Outline colour, "#RRGGBB" or "none".
         line_width: Outline width in points.
         line_dash: Outline dash style.
-        effect: A shadow or a glow, or "none" for neither.
+        arrows: Arrowheads of the lines and connectors among the objects.
+        effect: A shadow or a glow, "none" for neither, or "no_shadow" to keep a glow.
         text: Text colour, "#RRGGBB".
         sheet: Sheet name; the active sheet when omitted.
     """
@@ -74,9 +76,11 @@ class StyleObjectsParams:
         ]
         | None
     ) = None
+    arrows: Literal["none", "end", "start", "both", "stealth", "oval"] | None = None
     effect: (
         Literal[
             "none",
+            "no_shadow",
             "shadow_bottom_right",
             "shadow_center",
             "shadow_bottom",
@@ -93,6 +97,23 @@ def _check_color(value: str | None, what: str, none: bool = True) -> None:
     if value is None or (none and value == "none") or _HEX.fullmatch(value):
         return
     raise _invalid(f'{what} must be "#RRGGBB"{" or none" if none else ""}, not {value!r}')
+
+
+def is_line(obj: Any) -> bool:
+    """Whether ``obj`` is a line or connector, which can have arrowheads."""
+    return obj.kind == "line" or obj.geometry in OPEN_GEOMETRIES
+
+
+def _arrowheads(obj: Any, key: str) -> dict[str, Any]:
+    head, tail = arrow_ends(key)
+    return {
+        "head_end": head["type"] if head else "",
+        "tail_end": tail["type"] if tail else "",
+        "head_end_spec": head,
+        "tail_end_spec": tail,
+        "geometry": obj.geometry or "line",  # a line drawn without one has no line ends
+        "line_visible": True,
+    }
 
 
 def _outline(params: StyleObjectsParams) -> dict[str, Any]:
@@ -119,10 +140,9 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
     _check_color(params.text, "text", none=False)
     if params.line_width is not None and not 0 < params.line_width <= MAX_LINE_WIDTH:
         raise _invalid("line_width must be more than 0 points", line_width=params.line_width)
+    if params.arrows is not None and not any(is_line(o) for o in objs):
+        raise _invalid("only lines and connectors have arrowheads")
     common = _outline(params)
-    if params.effect is not None:
-        _label, shadow, glow = EFFECTS[params.effect]
-        common |= {"shadow": dict(shadow) if shadow else None, "glow": dict(glow) if glow else None}
     shape_only: dict[str, Any] = {}
     if params.fill == "none":
         shape_only["fill_type"] = "none"
@@ -130,9 +150,18 @@ def style_objects(session: DocumentSession, params: StyleObjectsParams) -> dict[
         shape_only = {"fill_type": "solid", "fill_color": params.fill.upper(), "fill_alpha": 1.0}
     if params.text is not None:
         shape_only["text_color"] = params.text.upper()
-    if not common and not shape_only:
-        raise _invalid("say what to change: fill, line, line_width, line_dash, effect or text")
-    values = {o.id: {**common, **({} if o.kind == "image" else shape_only)} for o in objs}
+    if not common and not shape_only and params.arrows is None and params.effect is None:
+        raise _invalid(
+            "say what to change: fill, line, line_width, line_dash, arrows, effect or text"
+        )
+    values: dict[int, dict[str, Any]] = {}
+    for obj in objs:
+        values[obj.id] = {**common, **({} if obj.kind == "image" else shape_only)}
+        if params.arrows is not None and is_line(obj):
+            values[obj.id] |= _arrowheads(obj, params.arrows)
+        if params.effect is not None:
+            shadow, glow = effect_parts(params.effect, obj.glow)
+            values[obj.id] |= {"shadow": shadow, "glow": glow}
     if not any(values.values()):
         raise _invalid("only shapes and text boxes have a fill and text")
     record_all(session, sheet, "设置对象格式", values)

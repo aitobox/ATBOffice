@@ -392,9 +392,9 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
             s_b = slide1.shapes[-1]
             _select_shape(ws, s_a)
             for zcmd in (
-                "draw_dash_short_dash",
-                "draw_arrow_style1",
-                "draw_shadow_style1",
+                "draw_dash_dash",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "bringFront",
                 "sendBack",
                 "bringForward",
@@ -457,9 +457,9 @@ def run_suite(out_dir: Path, keep_files: bool = True) -> SuiteReport:
                 "ashape_stars",
                 "ashape_callouts",
                 "ashape_connectors",
-                "draw_dash_short_dash",
-                "draw_arrow_style1",
-                "draw_shadow_style1",
+                "draw_dash_dash",
+                "draw_arrow_end",
+                "draw_shadow_bottom_right",
                 "bringFront",
                 "sendBack",
                 "bringForward",

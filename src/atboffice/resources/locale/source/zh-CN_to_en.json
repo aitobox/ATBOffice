@@ -9220,7 +9220,7 @@
   "键盘快捷键": "Keyboard Shortcuts",
   "键盘快捷键(&K)": "&Keyboard Shortcuts",
   "键盘快捷键和帮助": "Keyboard shortcuts and help",
-  "长划线": "Em Dash",
+  "长划线": "Long Dash",
   "长划线-点": "Long Dash Dot",
   "长划线-点-点": "Long Dash Dot Dot",
   "长双点划线": "Long Dash Dot Dot",
@@ -10260,5 +10260,9 @@
   "幻灯片标题": "Slide Titles",
   "Lectern 幻灯片对象": "Lectern Slide Object",
   "粘贴形状、图片、表格及其格式。": "Pastes shapes, pictures and tables with their formatting.",
-  "拒绝对当前演示文稿所做的所有更改(&P)": "Reject All Changes to the &Presentation"
+  "拒绝对当前演示文稿所做的所有更改(&P)": "Reject All Changes to the &Presentation",
+  "终点箭头": "Arrow at End",
+  "显示或隐藏工作表中的对象": "Show or hide objects on the sheet",
+  "更改对象在选择窗格中的名称": "Change the name an object has in the Selection pane",
+  "将对象上移、下移、置于顶层或置于底层": "Bring objects forward or to the front, or send them backward or to the back"
 }

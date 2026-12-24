@@ -47323,5 +47323,25 @@
   "Slide Titles": "Slide Titles",
   "Lectern Slide Object": "Lectern Slide Object",
   "Pastes shapes, pictures and tables with their formatting.": "Pastes shapes, pictures and tables with their formatting.",
-  "Reject All Changes to the &Presentation": "Reject All Changes to the &Presentation"
+  "Reject All Changes to the &Presentation": "Reject All Changes to the &Presentation",
+  "Arrow at End": {
+    "where": [
+      "src/atboffice/drawing/object_styles.py"
+    ]
+  },
+  "Show or hide objects on the sheet": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  },
+  "Change the name an object has in the Selection pane": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  },
+  "Bring objects forward or to the front, or send them backward or to the back": {
+    "where": [
+      "src/atboffice/modules/spreadsheet/commands/object_arrange.py"
+    ]
+  }
 }

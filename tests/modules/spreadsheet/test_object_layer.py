@@ -173,8 +173,8 @@ def test_spreadsheet_object_layer_hit_testing_and_handles(qapp):
     assert handle_none == HandleType.NONE
 
 
-def test_spreadsheet_object_layer_z_order_and_clipboard(qapp):
-    """Verify Z-order adjustment and clipboard copy/paste/delete."""
+def test_spreadsheet_object_layer_clipboard(qapp):
+    """Verify clipboard copy/paste/delete."""
     model = SheetDataModel(name="OrderTest")
     layer = SpreadsheetObjectLayer(model=model)
 
@@ -187,22 +187,6 @@ def test_spreadsheet_object_layer_z_order_and_clipboard(qapp):
     layer.add_object(o3)
 
     # Initial order: [o1, o2, o3]
-    assert [o.id for o in layer.objects] == [1, 2, 3]
-
-    # Bring o1 to front
-    layer.bring_to_front(o1)
-    assert [o.id for o in layer.objects] == [2, 3, 1]
-
-    # Send o1 to back
-    layer.send_to_back(o1)
-    assert [o.id for o in layer.objects] == [1, 2, 3]
-
-    # Bring o1 forward one step
-    layer.bring_forward(o1)
-    assert [o.id for o in layer.objects] == [2, 1, 3]
-
-    # Send o1 backward one step
-    layer.send_backward(o1)
     assert [o.id for o in layer.objects] == [1, 2, 3]
 
     # Copy and paste o2

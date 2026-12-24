@@ -1090,13 +1090,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 _drop("shapeFill", "形状填充", build_fill_menu),
                                 _drop("shapeOutline", "形状轮廓", build_border_menu),
                                 _drop("shapeEffects", "形状效果", build_picture_effects_menu),
-                                RibbonItemSpec(
-                                    cmd="draw_arrow_style",
-                                    drop=True,
-                                    menu_builder=_menu_from(
-                                        window, "drawing", tooltip_src="箭头样式"
-                                    ),
-                                ),
                             ),
                         ),
                         RibbonGroupSpec(

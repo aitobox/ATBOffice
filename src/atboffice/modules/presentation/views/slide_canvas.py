@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.fault_guard import guard_qt_event, is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.shape_gallery import new_shape_name
 from atboffice.modules.presentation.models.comment import Comment
 from atboffice.modules.presentation.models.placeholder_resolver import (
     apply_cascading_placeholder_styles,
@@ -650,7 +651,6 @@ class SlideScene(QGraphicsScene):
                 id=shape_id,
                 type="text",
                 geom="rect",
-                name="TextBox",
                 x=round(x, 2),
                 y=round(y, 2),
                 w=round(w, 2),
@@ -697,7 +697,6 @@ class SlideScene(QGraphicsScene):
                     id=shape_id,
                     type="shape",
                     geom="rightArrow",
-                    name="Arrow",
                     x=round(x, 2),
                     y=round(y, 2),
                     w=round(w, 2),
@@ -707,7 +706,6 @@ class SlideScene(QGraphicsScene):
                 )
             else:
                 sh_geom = geom if is_conn else "line"
-                sh_name = "Connector" if is_conn else "Line"
                 adj_dict: dict[str, Any] = {
                     "p1": [round(x0, 2), round(y0, 2)],
                     "p2": [round(x1, 2), round(y1, 2)],
@@ -740,7 +738,6 @@ class SlideScene(QGraphicsScene):
                     id=shape_id,
                     type="line",
                     geom=sh_geom,
-                    name=sh_name,
                     x=round(x, 2),
                     y=round(y, 2),
                     w=round(w, 2),
@@ -760,7 +757,6 @@ class SlideScene(QGraphicsScene):
                 id=shape_id,
                 type="shape",
                 geom="ellipse",
-                name="Oval",
                 x=round(x, 2),
                 y=round(y, 2),
                 w=round(w, 2),
@@ -775,7 +771,6 @@ class SlideScene(QGraphicsScene):
                 id=shape_id,
                 type="shape",
                 geom=geom,
-                name="Rectangle",
                 x=round(x, 2),
                 y=round(y, 2),
                 w=round(w, 2),
@@ -784,6 +779,8 @@ class SlideScene(QGraphicsScene):
                 line=Line(color="#41719C", width=1.0),
             )
 
+        named = "textbox" if kind == "text" else new_sh.geom
+        new_sh.name = new_shape_name(named, (s.name for s in self.slide.shapes))
         self.slide.shapes.append(new_sh)
         item = ShapeGraphicsItem(new_sh)
         item.setZValue(float(len(self.slide.shapes) - 1))

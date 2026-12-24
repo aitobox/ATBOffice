@@ -10,33 +10,32 @@ and an agent can make the same change.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
-    QHBoxLayout,
     QInputDialog,
-    QListWidget,
-    QListWidgetItem,
     QMenu,
-    QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.object_styles import (
-    EFFECTS,
+    NO_SHADOW,
     PICTURE_STYLES,
     PictureStyle,
     ShapeStyle,
+    arrows_of,
     effect_of,
+    effect_parts,
 )
+from atboffice.modules.presentation.commands.format import is_line
+from atboffice.modules.presentation.models.theme_effects import theme_shadow
 from atboffice.modules.presentation.tools.picture_effects import effects_of
 from atboffice.ui.components import object_menus
 from atboffice.ui.components.object_menus import (
@@ -46,6 +45,7 @@ from atboffice.ui.components.object_menus import (
     ObjectLook,
 )
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.panes.selection_pane import PaneRow, SelectionPane, open_selection_pane
 from atboffice.ui.shell.lectern_deck_tools import (
     add_item,
     current_slide,
@@ -116,10 +116,14 @@ def run_on(window: LecternWindow, command: str, pictures: bool = False, **values
 
 def look_of(window: LecternWindow) -> ObjectLook:
     """What the first selected shape looks like, for the checks in the Format menus."""
-    shape = next(iter(window.lectern_commands.selected_shapes()), None)
-    if shape is None:
+    chosen = window.lectern_commands.selected_shapes()
+    if not chosen:
         return ObjectLook()
+    shape = chosen[0]
+    shapes = [s for s in chosen if not is_picture(s)]
     picture = is_picture(shape)
+    pres = window.presentation
+    design = pres.get_design_for_slide(pres.slides[current_slide(window)])
     fill, line = shape.fill, shape.line
     return ObjectLook(
         fill=None if fill is None else fill.color if fill.type == "solid" else _none(fill.type),
@@ -127,6 +131,9 @@ def look_of(window: LecternWindow) -> ObjectLook:
         line_width=getattr(line, "width", None),
         line_dash=getattr(line, "dash", None),
         effect=effect_of(shape.shadow, shape.glow),
+        shadow=theme_shadow(design, shape) is not None,
+        arrows=arrows_of(getattr(line, "head", None), getattr(line, "tail", None)),
+        is_line=any(is_line(s) for s in shapes) if shapes else None,
         brightness=shape.brightness if picture else None,
         contrast=shape.contrast if picture else None,
         artistic=(effects_of(window.presentation, shape)["effect"] or NONE) if picture else None,
@@ -210,17 +217,31 @@ def compress_pictures(window: LecternWindow) -> Any:
 
 
 def _effect_values(key: str) -> dict[str, Any]:
-    _label, shadow, glow = EFFECTS[key]
-    return {"shadow": dict(shadow or {}), "glow": dict(glow or {})}
+    if key == NO_SHADOW:
+        return {"shadow": {}}
+    shadow, glow = effect_parts(key)
+    return {"shadow": shadow or {}, "glow": glow or {}}
+
+
+def restyle(window: LecternWindow, pictures: bool = False, **values: Any) -> Any:
+    """Restyle the selected shapes, or only the pictures among them.
+
+    ``values`` are ``line`` (a colour or "none"), ``line_width``, ``line_dash``, ``arrows``
+    and ``effect``, as the menus of the three editors name them.
+    """
+    if "line" in values:
+        values["line_color"] = values.pop("line")
+    if "effect" in values:
+        values |= _effect_values(values.pop("effect"))
+    return run_on(window, "lectern.shape.format", pictures, **values)
 
 
 def build_picture_styles_menu(window: LecternWindow) -> QMenu:
     def apply(style: PictureStyle) -> Any:
-        values: dict[str, Any] = {"geom": style.geom, "line_color": style.line}
+        values: dict[str, Any] = {"geom": style.geom, "line": style.line}
         if style.line != NONE:
             values |= {"line_width": style.width, "line_dash": "solid"}
-        values |= _effect_values(style.effect)
-        return run_on(window, "lectern.shape.format", True, **values)
+        return restyle(window, True, effect=style.effect, **values)
 
     geometries = {style.geom for style in PICTURE_STYLES}
     return object_menus.picture_styles_menu(window, apply, geometries)
@@ -237,14 +258,8 @@ def build_fill_menu(window: LecternWindow) -> QMenu:
 
 
 def build_border_menu(window: LecternWindow) -> QMenu:
-    """Shape Outline and Picture Border: colour, weight and dashes."""
-
-    def apply(line: str | None = None, **values: Any) -> Any:
-        if line is not None:
-            values["line_color"] = line
-        return run_on(window, "lectern.shape.format", **values)
-
-    return object_menus.outline_menu(window, look_of(window), apply)
+    """Shape Outline and Picture Border: colour, weight, dashes and arrows."""
+    return object_menus.outline_menu(window, look_of(window), partial(restyle, window))
 
 
 def build_effects_menu(window: LecternWindow) -> QMenu:
@@ -252,7 +267,7 @@ def build_effects_menu(window: LecternWindow) -> QMenu:
     return object_menus.effects_menu(
         window,
         look_of(window),
-        lambda key: run_on(window, "lectern.shape.format", **_effect_values(key)),
+        lambda key: restyle(window, effect=key),
     )
 
 
@@ -393,134 +408,50 @@ def size_box(window: LecternWindow, which: str) -> Callable[[QWidget], QWidget]:
     return build
 
 
-class SelectionPane(QDialog):
-    """The slide's objects, topmost first: select, show or hide, rename and reorder them."""
+class LecternSelectionSource:
+    """The slide's objects for the Selection pane. A row's key is the shape's id."""
 
     def __init__(self, window: LecternWindow) -> None:
-        super().__init__(window, Qt.WindowType.Tool)
-        self.window_ = window
-        self.list = QListWidget(self)
-        self.list.setEditTriggers(QListWidget.EditTrigger.NoEditTriggers)
-        self.btn_up, self.btn_down = QPushButton(self), QPushButton(self)
-        self.btn_show, self.btn_hide = QPushButton(self), QPushButton(self)
-        self.btn_rename = QPushButton(self)
-        rows = (
-            (self.btn_show, self.btn_hide),
-            (self.btn_up, self.btn_down, self.btn_rename),
-        )
-        root = QVBoxLayout(self)
-        root.addWidget(self.list)
-        for buttons in rows:
-            box = QHBoxLayout()
-            for button in buttons:
-                box.addWidget(button)
-            root.addLayout(box)
-        self.btn_up.clicked.connect(lambda: self.reorder("forward"))
-        self.btn_down.clicked.connect(lambda: self.reorder("backward"))
-        self.btn_show.clicked.connect(lambda: self.set_all_visible(True))
-        self.btn_hide.clicked.connect(lambda: self.set_all_visible(False))
-        self.btn_rename.clicked.connect(self.rename)
-        self.list.currentItemChanged.connect(lambda now, _old: self._select(now))
-        self.list.itemChanged.connect(self._on_checked)
-        self.list.itemDoubleClicked.connect(lambda _i: self.rename())
-        ws = workspace(window)
-        ws.slide_changed.connect(lambda _i: self.refresh())
-        ws.content_edited.connect(lambda _k: self.refresh())
-        window.presentation_view.presentation_loaded.connect(lambda _p: self.refresh())
-        ws.scene.selectionChanged.connect(self._follow_selection)
-        self.resize(260, 340)
-        self.retranslate_ui()
-        self.refresh()
+        self.window = window
 
-    def shapes(self) -> list[Any]:
-        slides = self.window_.presentation.slides
-        index = current_slide(self.window_)
-        return list(reversed(slides[index].shapes)) if index < len(slides) else []
+    def rows(self) -> list[PaneRow]:
+        slides = self.window.presentation.slides
+        index = current_slide(self.window)
+        shapes = slides[index].shapes if index < len(slides) else []
+        return [PaneRow(s.id, s.name or s.id, not s.hidden) for s in reversed(shapes)]
 
-    def current_id(self) -> str | None:
-        item = self.list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+    def selected(self) -> list[Hashable]:
+        if not is_alive(workspace(self.window).scene):
+            return []
+        return [s.id for s in self.window.lectern_commands.selected_shapes()]
 
-    def refresh(self, keep: str | None = None) -> None:
-        if not is_alive(self):
-            return
-        keep = keep or self.current_id()
-        self.list.blockSignals(True)
-        self.list.clear()
-        for shape in self.shapes():
-            item = QListWidgetItem(shape.name or shape.id, self.list)
-            item.setData(Qt.ItemDataRole.UserRole, shape.id)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            state = Qt.CheckState.Unchecked if shape.hidden else Qt.CheckState.Checked
-            item.setCheckState(state)
-            if shape.id == keep:
-                self.list.setCurrentItem(item)
-        self.list.blockSignals(False)
+    def select(self, keys: list[Hashable]) -> None:
+        workspace(self.window).scene.clearSelection()
+        reselect(self.window, [str(k) for k in keys])
 
-    def _follow_selection(self) -> None:
-        if not is_alive(self) or not is_alive(workspace(self.window_).scene):
-            return
-        ids = [s.id for s in self.window_.lectern_commands.selected_shapes()]
-        for row in range(self.list.count()):
-            if ids and self.list.item(row).data(Qt.ItemDataRole.UserRole) == ids[0]:
-                self.list.blockSignals(True)
-                self.list.setCurrentRow(row)
-                self.list.blockSignals(False)
-                return
+    def _run(self, command: str, keys: list[Hashable], **values: Any) -> None:
+        params = {"slide": current_slide(self.window), "shape_ids": list(keys), **values}
+        self.window.run_command(command, params)
 
-    def _select(self, item: QListWidgetItem | None) -> None:
-        if item is not None:
-            workspace(self.window_).scene.clearSelection()
-            reselect(self.window_, [item.data(Qt.ItemDataRole.UserRole)])
+    def set_visible(self, keys: list[Hashable], visible: bool) -> None:
+        self._run("lectern.shape.format", keys, hidden=not visible)
 
-    def _format(self, ids: list[str], **values: Any) -> None:
-        if ids:
-            params = {"slide": current_slide(self.window_), "shape_ids": ids, **values}
-            self.window_.run_command("lectern.shape.format", params)
-            self.refresh()
+    def reorder(self, keys: list[Hashable], where: str) -> None:
+        self._run("lectern.shape.set_z_order", keys, where=where)
 
-    def _on_checked(self, item: QListWidgetItem) -> None:
-        hidden = item.checkState() == Qt.CheckState.Unchecked
-        self._format([item.data(Qt.ItemDataRole.UserRole)], hidden=hidden)
+    def rename(self, key: Hashable, name: str) -> None:
+        self._run("lectern.shape.format", [key], name=name)
 
-    def set_all_visible(self, visible: bool) -> None:
-        self._format([s.id for s in self.shapes()], hidden=not visible)
-
-    def reorder(self, where: str) -> None:
-        sid = self.current_id()
-        if sid:
-            params = {"slide": current_slide(self.window_), "shape_ids": [sid], "where": where}
-            self.window_.run_command("lectern.shape.set_z_order", params)
-            self.refresh(sid)
-
-    def rename(self) -> None:
-        item = self.list.currentItem()
-        if item is None:
-            return
-        name, ok = QInputDialog.getText(
-            self, safe_tr("重命名"), safe_tr("名称(&N):"), text=item.text()
-        )
-        if ok and name.strip() and name.strip() != item.text():
-            self._format([item.data(Qt.ItemDataRole.UserRole)], name=name.strip())
-
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("选择和可见性"))
-        self.btn_up.setText(safe_tr("上移"))
-        self.btn_down.setText(safe_tr("下移"))
-        self.btn_show.setText(safe_tr("全部显示"))
-        self.btn_hide.setText(safe_tr("全部隐藏"))
-        self.btn_rename.setText(safe_tr("重命名"))
+    def follow(self, refresh: Callable[[], None]) -> None:
+        ws = workspace(self.window)
+        ws.slide_changed.connect(lambda _i: refresh())
+        ws.content_edited.connect(lambda _k: refresh())
+        self.window.presentation_view.presentation_loaded.connect(lambda _p: refresh())
+        ws.scene.selectionChanged.connect(refresh)
 
 
 def show_selection_pane(window: LecternWindow) -> SelectionPane:
-    pane = getattr(window, "_selection_pane", None)
-    if pane is None or not is_alive(pane):
-        pane = SelectionPane(window)
-        window._selection_pane = pane
-    pane.refresh()
-    pane.show()
-    pane.raise_()
-    return pane
+    return open_selection_pane(window, lambda: LecternSelectionSource(window))
 
 
 # -- Slide Master ----------------------------------------------------------------------

@@ -17,6 +17,7 @@ from atboffice.modules.writer.io import read_docx, write_docx
 from atboffice.modules.writer.models.drawing import Crop, PictureItem, WrapMode
 from atboffice.modules.writer.views import canvas_object_commands as cmds
 from atboffice.modules.writer.views.float_edit import apply_crop
+from tests.writer.quire_command_helpers import Quire
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 NS = {
@@ -233,27 +234,13 @@ def test_wrap_change_on_anchor_replaces_only_the_wrap_element() -> None:
     assert names.index("effectExtent") < names.index("wrapNone") < names.index("docPr")
 
 
-class _Canvas:
-    """The bits of QuireCanvas the object commands use."""
-
-    def __init__(self, item: Any) -> None:
-        self.item = item
-
-    def selected_float(self) -> Any:
-        return self.item
-
-    def run_undoable(self, mutate: Any, label: str | None = None) -> Any:
-        return mutate()
+def _style(doc: Any, **values: Any) -> None:
+    Quire(doc=doc).ok("quire.object.style", objects=[0], **values)
 
 
 def test_fill_and_line_commands_patch_xml_and_keep_effects() -> None:
     doc = read_docx(_docx(INLINE_SHAPE))
-    shape = _item(doc)
-    canvas = _Canvas(shape)
-    assert cmds.set_fill_color(canvas, "#00FF00")
-    assert cmds.set_line_color(canvas, "#FF0000")
-    assert cmds.draw_line_weight(canvas, 3.0)
-    assert cmds.draw_dash_style(canvas, "dash")
+    _style(doc, fill="#00FF00", line="#FF0000", line_width=3.0, line_dash="dash")
 
     sp_pr = _one(_saved_body(doc), ".//wps:spPr")
     assert sp_pr.find("a:gradFill", NS) is None

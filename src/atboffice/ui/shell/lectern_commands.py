@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import shiboken6
@@ -27,9 +28,20 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.tools import shape_styles, table_ops
+from atboffice.modules.presentation.tools import table_ops
+from atboffice.ui.components.style_drops import (
+    DRAWING_DROPS,
+    PICTURE_DROP,
+    check_in_use,
+    style_handlers,
+)
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
-from atboffice.ui.shell.lectern_format_tools import delete_layout, rename_layout
+from atboffice.ui.shell.lectern_format_tools import (
+    delete_layout,
+    look_of,
+    rename_layout,
+    restyle,
+)
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.lectern_window import LecternWindow
@@ -40,16 +52,11 @@ CONTAINER_COMMANDS = (
     "draw_menu",
     "table_menu",
     "tb_table_drop",
-    "lineStyle",
-    "draw_dash_style",
-    "draw_arrow_style",
-    "draw_shadow_style",
     "tbl_line_weight",
     "tbl_line_color",
     "tbl_dash_style",
     "tbl_shading_color",
     "pic_color_mode",
-    "pic_line_style",
     "wa_shape_menu",
     "wa_align_menu",
     "wa_char_spacing_menu",
@@ -173,7 +180,6 @@ TABLE_SHADES = {
     "blue": "#CCECFF",
     "green": "#CCFFCC",
 }
-PICTURE_WEIGHTS = {"075": 0.75, "15": 1.5, "30": 3.0, "45": 4.5, "60": 6.0}
 WORDART_SHAPES = {
     "plain": "textPlain",
     "wave": "textWave1",
@@ -533,35 +539,6 @@ class LecternCommands:
         if shade_val != "__keep__":
             table_ops.apply_shading(shape.tbl, rect, shade_val)
         self._after_table_change(item, shape, safe_tr("已应用边框和底纹"))
-
-    # ------------------------------------------------------------------ drawing styles
-    def _styled(self, fn: Callable[[list[Any], str], int], key: str, done: str) -> None:
-        items = self.selected_items()
-        if not self._require(bool(items), safe_tr("请先选择图形对象")):
-            return
-        n = fn([it.model for it in items], key)
-        if not self._require(n > 0, safe_tr("箭头样式仅适用于线条和连接符")):
-            return
-        self._update_items(items, done)
-
-    def apply_dash(self, key: str) -> None:
-        self._styled(shape_styles.apply_dash, key, safe_tr("已应用虚线线型"))
-
-    def apply_arrows(self, key: str) -> None:
-        self._styled(shape_styles.apply_arrows, key, safe_tr("已应用箭头样式"))
-
-    def apply_shadow(self, key: str) -> None:
-        self._styled(shape_styles.apply_shadow, key, safe_tr("已应用阴影样式"))
-
-    def apply_draw_weight(self, points: float) -> None:
-        self._styled(shape_styles.apply_line_weight, points, safe_tr("已设置线条粗细"))
-
-    def picture_weight(self, points: float) -> None:
-        items = [it for it in self.selected_items() if it.model.type == "image"]
-        if not self._require(bool(items), safe_tr("请先选择一张图片")):
-            return
-        shape_styles.apply_line_weight([it.model for it in items], points)
-        self._update_items(items, safe_tr("已设置图片线型"))
 
     # ------------------------------------------------------------------ pictures
     def set_transparent_color(self) -> None:
@@ -1523,15 +1500,13 @@ class LecternCommands:
             handlers[f"tbl_color_{key}"] = lambda c=color: self.set_table_pen(c=c)
         for key, color in TABLE_SHADES.items():
             handlers[f"tbl_shade_{key}"] = lambda c=color: self.table_shading(c)
-        for key, pts in PICTURE_WEIGHTS.items():
-            handlers[f"pic_weight_{key}"] = lambda p=pts: self.picture_weight(p)
-            handlers[f"draw_weight_{key}"] = lambda p=pts: self.apply_draw_weight(p)
-        for key in shape_styles.DASH_STYLES:
-            handlers[f"draw_dash_{key}"] = lambda k=key: self.apply_dash(k)
-        for key in shape_styles.ARROW_STYLES:
-            handlers[f"draw_arrow_{key}"] = lambda k=key: self.apply_arrows(k)
-        for key in shape_styles.SHADOW_STYLES:
-            handlers[f"draw_shadow_{key}"] = lambda k=key: self.apply_shadow(k)
+        for bar, drops, pictures in (
+            ("drawing", DRAWING_DROPS, False),
+            ("picture", (PICTURE_DROP,), True),
+        ):
+            look, apply = partial(look_of, self.w), partial(restyle, self.w, pictures)
+            handlers |= style_handlers(drops, look, apply, self.w.show_status_message)
+            check_in_use(self.w.toolbars[bar], reg, drops, look)
         for key in WORDART_SHAPES:
             handlers[f"wa_shape_{key}"] = lambda k=key: self.wordart_shape(k)
         for key in WORDART_SPACING:

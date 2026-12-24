@@ -22,31 +22,25 @@ object commands do.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
-    QHBoxLayout,
-    QListWidget,
-    QListWidgetItem,
     QMenu,
-    QPushButton,
     QSpinBox,
-    QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.object_styles import ShapeStyle, effect_of
+from atboffice.drawing.object_styles import ShapeStyle, arrows_of, effect_of
+from atboffice.modules.spreadsheet.commands.object_style import is_line
 from atboffice.ui.components import object_menus
 from atboffice.ui.components.object_menus import ROTATE_ITEMS, ObjectLook
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.panes.selection_pane import PaneRow, SelectionPane, open_selection_pane
 from atboffice.ui.shell.ledger_ribbon_commands import _register
 
 if TYPE_CHECKING:
@@ -266,9 +260,11 @@ def style_objects(window: LedgerWindow, *, pictures: bool = False, **values: Any
 
 def look_of(window: LedgerWindow) -> ObjectLook:
     """What the first selected object looks like, for the checks in the Format menus."""
-    obj = next((o for o in selected_objects(window) if o.kind != "chart"), None)
-    if obj is None:
+    chosen = [o for o in selected_objects(window) if o.kind != "chart"]
+    if not chosen:
         return ObjectLook()
+    obj = chosen[0]
+    shapes = [o for o in chosen if o.kind != "image"]
     adjust = getattr(obj, "image_adjust", None) or {}
     filled = obj.fill_type == "solid"
     return ObjectLook(
@@ -277,109 +273,63 @@ def look_of(window: LedgerWindow) -> ObjectLook:
         line_width=obj.line_width,
         line_dash=obj.line_dash,
         effect=effect_of(obj.shadow, obj.glow),
+        shadow=bool(obj.shadow),
+        arrows=arrows_of(obj.head_end_spec or obj.head_end, obj.tail_end_spec or obj.tail_end),
+        is_line=any(is_line(o) for o in shapes) if shapes else None,
         brightness=float(adjust.get("brightness", 0)) / 100.0,
         contrast=float(adjust.get("contrast", 0)) / 100.0,
         artistic=adjust.get("effect") or "none",
     )
 
 
-class SelectionPane(QDialog):
-    """Selection Pane: every object on the sheet, top of the stack first.
+def stack_objects(window: LedgerWindow, where: str) -> bool:
+    """Stack the selected objects: ``front``, ``back``, or a step ``forward`` or ``backward``."""
+    ids = [o.id for o in selected_objects(window)]
+    return bool(ids) and _run_on_objects(window, "ledger.object.reorder", ids, {"where": where})
 
-    Clicking a name selects the object; Bring Forward and Send Backward reorder it.
-    """
+
+class LedgerSelectionSource:
+    """The sheet's objects for the Selection pane. A row's key is the object's id."""
 
     def __init__(self, window: LedgerWindow) -> None:
-        super().__init__(window)
-        self._window = window
-        self.setModal(False)
-        layout = QVBoxLayout(self)
-        self.list = QListWidget(self)
-        self.list.itemClicked.connect(self._select)
-        layout.addWidget(self.list)
-        row = QHBoxLayout()
-        self.btn_up = QPushButton(self)
-        self.btn_up.clicked.connect(lambda: self._reorder(True))
-        self.btn_down = QPushButton(self)
-        self.btn_down.clicked.connect(lambda: self._reorder(False))
-        row.addWidget(self.btn_up)
-        row.addWidget(self.btn_down)
-        row.addStretch()
-        layout.addLayout(row)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
-        buttons.rejected.connect(self.close)
-        layout.addWidget(buttons)
-        layer = _layer(window)
-        if layer is not None:
-            layer.object_selected.connect(lambda *_: self.refresh())
-        self.retranslate_ui()
-        self.refresh()
+        self.window = window
 
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("选择和可见性"))
-        self.btn_up.setText(safe_tr("上移一层"))
-        self.btn_down.setText(safe_tr("下移一层"))
+    def rows(self) -> list[PaneRow]:
+        drawings = self.window.spreadsheet_view.model.drawings
+        return [
+            PaneRow(o.id, o.name or safe_tr("对象"), not o.hidden, can_rename=o.kind != "slicer")
+            for o in sorted(drawings, key=lambda o: o.z_index, reverse=True)
+        ]
 
-    def objects(self) -> list[FloatingObject]:
-        layer = _layer(self._window)
-        objs = list(getattr(layer, "objects", []) or []) if layer is not None else []
-        return sorted(objs, key=lambda o: o.z_index, reverse=True)
+    def selected(self) -> list[Hashable]:
+        return [o.id for o in selected_objects(self.window)]
 
-    def refresh(self) -> None:
-        selected = {id(o) for o in selected_objects(self._window)}
-        self.list.blockSignals(True)
-        self.list.clear()
-        for obj in self.objects():
-            item = QListWidgetItem(obj.name or safe_tr("对象"))
-            item.setData(Qt.ItemDataRole.UserRole, obj.id)
-            self.list.addItem(item)
-            if id(obj) in selected:
-                item.setSelected(True)
-                self.list.setCurrentItem(item)
-        self.list.blockSignals(False)
+    def select(self, keys: list[Hashable]) -> None:
+        by_id = {o.id: o for o in self.window.spreadsheet_view.model.drawings}
+        _layer(self.window).select_objects([by_id[k] for k in keys])
 
-    def _object(self, item: QListWidgetItem | None) -> FloatingObject | None:
-        if item is None:
-            return None
-        oid = item.data(Qt.ItemDataRole.UserRole)
-        return next((o for o in self.objects() if o.id == oid), None)
+    def _run(self, command: str, **params: Any) -> None:
+        sheet = self.window.spreadsheet_view.model.name
+        self.window.run_ledger_command(command, {"sheet": sheet, **params})
 
-    def _select(self, item: QListWidgetItem) -> None:
-        obj = self._object(item)
-        layer = _layer(self._window)
-        if obj is not None and layer is not None:
-            layer.select_object(obj)
+    def set_visible(self, keys: list[Hashable], visible: bool) -> None:
+        self._run("ledger.object.set_visible", object_ids=list(keys), visible=visible)
 
-    def _reorder(self, forward: bool) -> None:
-        obj = self._object(self.list.currentItem())
-        layer = _layer(self._window)
-        if obj is None or layer is None:
-            return
-        move = layer.bring_forward if forward else layer.send_backward
-        self._window._record_drawing_edit("上移一层" if forward else "下移一层", lambda: move(obj))
-        self.refresh()
+    def reorder(self, keys: list[Hashable], where: str) -> None:
+        self._run("ledger.object.reorder", object_ids=list(keys), where=where)
 
+    def rename(self, key: Hashable, name: str) -> None:
+        self._run("ledger.object.rename", object_id=key, name=name)
 
-def move_object(window: LedgerWindow, forward: bool) -> bool:
-    """Bring Forward / Send Backward: the selected object passes the next one."""
-    layer = _layer(window)
-    obj = getattr(layer, "selected_object", None) if layer is not None else None
-    if layer is None or obj is None:
-        return False
-    move = layer.bring_forward if forward else layer.send_backward
-    window._record_drawing_edit("上移一层" if forward else "下移一层", lambda: move(obj))
-    return True
+    def follow(self, refresh: Callable[[], None]) -> None:
+        view = self.window.spreadsheet_view
+        view.object_layer.object_selected.connect(lambda _o: refresh())
+        view.grid.history.changed.connect(refresh)
+        view.selection_changed.connect(refresh)  # also when another sheet is shown
 
 
 def show_selection_pane(window: LedgerWindow) -> SelectionPane:
-    pane = getattr(window, "_selection_pane", None)
-    if pane is None:
-        pane = SelectionPane(window)
-        window._selection_pane = pane
-    pane.refresh()
-    pane.show()
-    pane.raise_()
-    return pane
+    return open_selection_pane(window, lambda: LedgerSelectionSource(window))
 
 
 # -- size spin boxes --------------------------------------------------------------------
@@ -700,15 +650,15 @@ def install_ledger_ribbon_tools(window: LedgerWindow) -> None:
         ("shapeEffects", "形状效果", "shadowStyle"),
     ):
         _register(window, aid, label, lambda: None, icon=get_office_icon(icon))
-    for aid, label, icon, forward in (
-        ("bringForward", "上移一层", "bringForward", True),
-        ("sendBackward", "下移一层", "sendBackward", False),
+    for aid, label, icon, where in (
+        ("bringForward", "上移一层", "bringForward", "forward"),
+        ("sendBackward", "下移一层", "sendBackward", "backward"),
     ):
         _register(
             window,
             aid,
             label,
-            lambda f=forward: move_object(window, f),
+            lambda w=where: stack_objects(window, w),
             icon=get_office_icon(icon),
         )
 

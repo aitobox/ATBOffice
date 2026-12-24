@@ -245,6 +245,7 @@ def record_all(
                 target = _drawing(sheet, object_id)
                 for name, value in attrs.items():
                     setattr(target, name, value)
+            sheet.drawings.sort(key=lambda o: o.z_index)  # the order a file lists them in
             sheet.dirty = True
 
         return run

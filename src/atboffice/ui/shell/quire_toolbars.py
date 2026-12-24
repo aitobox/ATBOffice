@@ -33,6 +33,7 @@ from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.shape_gallery import toolbar_items
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.style_drops import DRAWING_DROPS, PICTURE_DROP
 from atboffice.ui.components.table_grid_picker import add_table_grid
 from atboffice.ui.components.table_tools import DELETE_ITEMS
 from atboffice.ui.components.toolbar import OfficeToolBar
@@ -83,12 +84,8 @@ _QUIRE_DROP_AIDS: Final[dict[str, str]] = {
     # Drawing
     "绘图(&R)": "draw_menu",
     "自选图形(&U)": "autoshapes_menu",
-    "虚线线型": "draw_dash_style",
-    "箭头样式": "draw_arrow_style",
-    "阴影样式": "draw_shadow_style",
     # Picture
     "颜色": "pic_color_mode",
-    "线条样式": "pic_line_style",
     "文字环绕": "pic_wrap_mode",
     # WordArt
     "艺术字形状": "wa_shape_menu",
@@ -187,10 +184,6 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "旋转或翻转(&R)": ("draw_rotate_right", "向右旋转 90°", True, False),
     # Drawing: AutoShapes Drop
     # Drawing: Line Style, Dash Style, Arrow Style, Shadow Style
-    "0.75 磅": ("draw_weight_075", "0.75 磅", True, False),
-    "短划线": ("draw_dash_dash", "短划线", True, False),
-    "箭头样式 1": ("draw_arrow_1", "箭头样式 1", True, False),
-    "阴影样式 1": ("draw_shadow_1", "阴影样式 1", True, False),
     # Picture: Color Drop
     "自动(&A)": ("pic_color_auto", "自动(&A)", True, False),
     "灰度(&G)": ("pic_color_gray", "灰度(&G)", True, False),
@@ -859,10 +852,8 @@ class QuireToolBarCluster:
 
         tb.add_office_separator()
 
-        self._add_drop(tb, "线型", list(DRAW_WEIGHT_ITEMS), aid="draw_line_style")
-        self._add_drop(tb, "虚线线型", list(DRAW_DASH_ITEMS), aid="draw_dash_style")
-        self._add_drop(tb, "箭头样式", list(DRAW_ARROW_ITEMS), aid="draw_arrow_style")
-        self._add_drop(tb, "阴影样式", list(DRAW_SHADOW_ITEMS), aid="draw_shadow_style")
+        for drop in DRAWING_DROPS:
+            self._add_drop(tb, drop.label, drop.items, aid=drop.aid)
 
         return tb
 
@@ -917,12 +908,7 @@ class QuireToolBarCluster:
 
         self._add(tb, "picCrop", "裁剪(&R)", "激活裁剪控制柄", checkable=True)
         self._add(tb, "picRotate", "向左旋转 90°(&T)", "向左旋转 90 度")
-        self._add_drop(
-            tb,
-            "线条样式",
-            [(a.replace("draw_", "pic_", 1), label) for a, label in DRAW_WEIGHT_ITEMS],
-            aid="pic_line_style",
-        )
+        self._add_drop(tb, PICTURE_DROP.label, PICTURE_DROP.items, aid=PICTURE_DROP.aid)
 
         tb.add_office_separator()
 
@@ -964,8 +950,8 @@ def build_quire_toolbars(
     return cluster.build_all()
 
 
-# Drop-down menu items (action id, zh-CN label) for the Tables, Drawing and Picture
-# toolbars (#581, Q37/Q38). Handlers live in quire_commands.
+# Drop-down menu items (action id, zh-CN label) for the Tables toolbar (#581, Q37).
+# Handlers live in quire_commands.
 TBL_SHADE_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("tbl_shade_none", "无填充颜色"),
     ("tbl_shade_gray", "浅灰色"),
@@ -979,39 +965,6 @@ TBL_SHADE_ITEMS: Final[tuple[tuple[str, str], ...]] = (
     ("tbl_shade_tan", "茶色"),
     ("tbl_shade_rose", "玫瑰红"),
     ("tbl_shade_lavender", "淡紫"),
-)
-DRAW_WEIGHT_ITEMS: Final[tuple[tuple[str, str], ...]] = (
-    ("draw_weight_025", "0.25 磅"),
-    ("draw_weight_05", "0.5 磅"),
-    ("draw_weight_075", "0.75 磅"),
-    ("draw_weight_10", "1 磅"),
-    ("draw_weight_15", "1.5 磅"),
-    ("draw_weight_225", "2.25 磅"),
-    ("draw_weight_30", "3 磅"),
-    ("draw_weight_45", "4.5 磅"),
-    ("draw_weight_60", "6 磅"),
-)
-DRAW_DASH_ITEMS: Final[tuple[tuple[str, str], ...]] = (
-    ("draw_dash_solid", "实线"),
-    ("draw_dash_dot", "圆点"),
-    ("draw_dash_sysdot", "方点"),
-    ("draw_dash_dash", "短划线"),
-    ("draw_dash_dashdot", "划线-点"),
-    ("draw_dash_lgdash", "长划线"),
-    ("draw_dash_lgdashdot", "长划线-点"),
-    ("draw_dash_lgdashdotdot", "长划线-点-点"),
-)
-DRAW_ARROW_ITEMS: Final[tuple[tuple[str, str], ...]] = (
-    ("draw_arrow_none", "无箭头"),
-    ("draw_arrow_1", "箭头样式 1"),
-    ("draw_arrow_head", "起点箭头"),
-    ("draw_arrow_both", "双向箭头"),
-    ("draw_arrow_oval", "圆形箭头"),
-    ("draw_arrow_stealth", "燕尾箭头"),
-)
-DRAW_SHADOW_ITEMS: Final[tuple[tuple[str, str], ...]] = (
-    ("draw_shadow_none", "无阴影"),
-    ("draw_shadow_1", "阴影样式 1"),
 )
 
 # Toolbar combo items: (data, zh-CN source). Handlers read the data, so they keep

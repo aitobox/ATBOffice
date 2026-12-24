@@ -116,7 +116,7 @@ def _paint_drawings(
     ox, oy = geo.col_pos(cols[0]), geo.row_pos(rows[0])
     block = QRect(0, 0, int(_span_px(geo, cols, False)), int(_span_px(geo, rows, True)))
     for obj in sorted(getattr(sheet, "drawings", []) or [], key=lambda o: o.z_index):
-        if getattr(obj, "print_object", True) is False:
+        if obj.hidden or getattr(obj, "print_object", True) is False:
             continue
         rect = object_to_rect(obj, geo, 0, 0, 0, 0).translated(-ox, -oy)
         if not rect.intersects(block):

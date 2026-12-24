@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 
 from atboffice.modules.spreadsheet.dialogs.comment_dialog import CommentDialog
+from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.shell.ledger_window import LedgerWindow
 
 
@@ -132,7 +133,7 @@ def test_ledger_object_drag_paste_zorder_comment_delete_and_event_guards(
 
     # Fill color & undo
     layer.select_object(sheet.drawings[-1])
-    win._apply_drawing_fill_color("#FF0000")
+    win.findChild(ColorPickerButton, "Ledger_DrawFillColor").color_applied.emit("#FF0000")
     assert sheet.drawings[-1].fill_color == "#FF0000"
     win.undo()
     assert sheet.drawings[-1].fill_color != "#FF0000"
@@ -184,6 +185,7 @@ def test_ledger_zorder_text_edit_show_hide_comment_and_chart_wizard_undo(
     from atboffice.modules.spreadsheet.dialogs.chart_wizard import ChartWizardDialog
     from atboffice.modules.spreadsheet.dialogs.format_object_dialog import FormatObjectDialog
     from atboffice.modules.spreadsheet.views.object_layer import AnchorType, FloatingObject
+    from atboffice.ui.shell.ledger_ribbon_tools import stack_objects
 
     win = LedgerWindow()
     qtbot.addWidget(win)
@@ -195,12 +197,14 @@ def test_ledger_zorder_text_edit_show_hide_comment_and_chart_wizard_undo(
     sheet = win.spreadsheet_view.model
     layer = win.spreadsheet_view.object_layer
 
-    # Direct SpreadsheetObjectLayer Z-order ops are undoable
-    layer.send_backward(sheet.drawings[1])
+    # A step backward or forward is undoable
+    layer.select_object(sheet.drawings[1])
+    stack_objects(win, "backward")
     assert [d.kind for d in sheet.drawings] == ["oval", "rect"]
     win.undo()
     assert [d.kind for d in sheet.drawings] == ["rect", "oval"]
-    layer.bring_forward(sheet.drawings[0])
+    layer.select_object(sheet.drawings[0])
+    stack_objects(win, "forward")
     assert [d.kind for d in sheet.drawings] == ["oval", "rect"]
     win.undo()
     assert [d.kind for d in sheet.drawings] == ["rect", "oval"]

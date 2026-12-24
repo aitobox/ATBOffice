@@ -1,28 +1,18 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""Quire's Selection Pane: the objects of a page, to select, show, hide and rename (#871)."""
+"""What Quire's Selection pane lists: the objects of a page and its floating tables (#871)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Hashable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QInputDialog,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QVBoxLayout,
-)
-
-from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.commands.objects import anchored_objects, object_kind
 from atboffice.modules.writer.models.document import Table
 from atboffice.modules.writer.models.position import DocPos
+from atboffice.ui.panes.selection_pane import PaneRow, SelectionPane, open_selection_pane
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.quire_window import QuireWindow
@@ -37,48 +27,38 @@ _KIND_NAMES = {
 }
 
 
-class SelectionPane(QDialog):
-    """The objects on the caret's page, topmost first, and its floating tables."""
+class QuireSelectionSource:
+    """The objects on the caret's page. A row's key is the ``id()`` of its object."""
 
     def __init__(self, window: QuireWindow) -> None:
-        super().__init__(window, Qt.WindowType.Tool)
-        self.setObjectName("QuireSelectionPane")
-        self.window_ = window
-        self._targets: list[Any] = []  # the object or table of each row
-        self.list = QListWidget(self)
-        self.list.setEditTriggers(QListWidget.EditTrigger.NoEditTriggers)
-        self.list.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
-        self.btn_show, self.btn_hide = QPushButton(self), QPushButton(self)
-        self.btn_rename = QPushButton(self)
-        row = QHBoxLayout()
-        for button in (self.btn_show, self.btn_hide, self.btn_rename):
-            row.addWidget(button)
-        root = QVBoxLayout(self)
-        root.addWidget(self.list)
-        root.addLayout(row)
-        self.btn_show.clicked.connect(lambda: self.set_all_visible(True))
-        self.btn_hide.clicked.connect(lambda: self.set_all_visible(False))
-        self.btn_rename.clicked.connect(self.rename)
-        self.list.itemSelectionChanged.connect(self._select)
-        self.list.itemChanged.connect(self._on_checked)
-        self.list.itemDoubleClicked.connect(lambda _i: self.rename())
-        self.resize(280, 340)
-        self.retranslate_ui()
+        self.window = window
+        self._targets: dict[Hashable, Any] = {}  # the object or table of each key
+        self._shown: tuple[int, Any] | None = None  # the page listed, and the caret then
 
     @property
     def canvas(self) -> Any:
-        return self.window_.writer_view.canvas_view
+        return self.window.writer_view.canvas_view
 
     def _page(self) -> int:
-        """The page of the selected object, else the caret's."""
-        chosen = self.canvas._selected_float_box()
-        if chosen is not None:
-            return int(chosen[0])
-        controller = self.canvas.controller
-        return int(controller.pos_to_canvas(controller.pos)[0])
+        """The page of the selected object, else the caret's.
 
-    def _entries(self) -> list[tuple[Any, str]]:
-        """``(object or table, name)`` of the caret's page, topmost first."""
+        Hiding the selected object ends its selection; its page stays listed until the
+        caret moves.
+        """
+        chosen = self.canvas._selected_float_box()
+        controller = self.canvas.controller
+        caret = controller.pos
+        if chosen is not None:
+            page = int(chosen[0])
+        elif self._shown is not None and self._shown[1] == caret:
+            page = self._shown[0]
+        else:
+            page = int(controller.pos_to_canvas(caret)[0])
+        self._shown = (page, caret)
+        return page
+
+    def rows(self) -> list[PaneRow]:
+        self._targets = {}
         pages = self.canvas.pagination.pages
         index = self._page()
         if not 0 <= index < len(pages):
@@ -89,7 +69,6 @@ class SelectionPane(QDialog):
             boxes.update({id(b.item): b for b in getattr(area, "float_boxes", ()) or ()})
         found = [item for _p, item in anchored_objects(self.canvas.doc) if id(item) in boxes]
         found.sort(key=lambda i: (not boxes[id(i)].behind, boxes[id(i)].z_index), reverse=True)
-        entries = [(i, i.name or safe_tr(_KIND_NAMES[object_kind(i)])) for i in found]
         tables = [
             frag.table_layout.table
             for region in page.regions
@@ -99,41 +78,23 @@ class SelectionPane(QDialog):
             and getattr(getattr(frag.table_layout, "table", None), "tbl_pr", None) is not None
             and frag.table_layout.table.tbl_pr.tblp is not None
         ]
+        self._targets = {id(t): t for t in [*found, *tables]}
+        rows = [
+            PaneRow(id(i), i.name or safe_tr(_KIND_NAMES[object_kind(i)]), not i.hidden)
+            for i in found
+        ]
         name = safe_tr("表格")
-        return entries + [(t, f"{name} {n}") for n, t in enumerate(tables, 1)]
+        for n, table in enumerate(tables, 1):
+            rows.append(PaneRow(id(table), f"{name} {n}", None, can_rename=False, can_move=False))
+        return rows
 
-    def refresh(self) -> None:
-        """List the page's objects again and mark the selected ones."""
-        if not is_alive(self) or not self.isVisible():
-            return
-        entries = self._entries()
-        selected = {id(i) for i in self.canvas.selected_floats()}
-        self.list.blockSignals(True)
-        self.list.clear()
-        self._targets = [target for target, _name in entries]
-        for target, name in entries:
-            row = QListWidgetItem(name, self.list)
-            if not isinstance(target, Table):
-                row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                hidden = target.hidden
-                row.setCheckState(Qt.CheckState.Unchecked if hidden else Qt.CheckState.Checked)
-            row.setSelected(id(target) in selected)
-        self.list.blockSignals(False)
-        self.btn_rename.setEnabled(bool(entries))
+    def selected(self) -> list[Hashable]:
+        return [id(i) for i in self.canvas.selected_floats()]
 
-    def _rows(self) -> list[Any]:
-        return [self._targets[self.list.row(item)] for item in self.list.selectedItems()]
-
-    def _numbers(self, targets: list[Any]) -> list[int]:
-        """The numbers ``quire.object`` commands name ``targets`` by."""
-        wanted = {id(t) for t in targets}
-        found = enumerate(anchored_objects(self.canvas.doc))
-        return [i for i, (_p, item) in found if id(item) in wanted]
-
-    def _select(self) -> None:
-        """Select on the page what is selected in the list."""
-        targets = self._rows()
+    def select(self, keys: list[Hashable]) -> None:
+        """Select the objects; a table is chosen by putting the caret in its first cell."""
         canvas = self.canvas
+        targets = [self._targets[k] for k in keys]
         tables = [t for t in targets if isinstance(t, Table)]
         if tables:
             first = tables[0].rows[0].cells[0].blocks[0]
@@ -143,55 +104,31 @@ class SelectionPane(QDialog):
         boxes = [canvas._object_box(t, self._page()) for t in targets]
         canvas._select_many([(b[0], t) for b, t in zip(boxes, targets, strict=True) if b])
 
-    def _on_checked(self, row: QListWidgetItem) -> None:
-        target = self._targets[self.list.row(row)]
-        self._show([target], row.checkState() == Qt.CheckState.Checked)
+    def _numbers(self, keys: list[Hashable]) -> list[int]:
+        """The numbers ``quire.object`` commands name the objects by."""
+        found = enumerate(anchored_objects(self.canvas.doc))
+        return [i for i, (_p, item) in found if id(item) in keys]
 
-    def _show(self, targets: list[Any], visible: bool) -> None:
-        numbers = self._numbers(targets)
-        if numbers:
-            params = {"objects": numbers, "visible": visible}
-            self.window_.run_command("quire.object.set_visible", params)
-        self.refresh()
+    def set_visible(self, keys: list[Hashable], visible: bool) -> None:
+        params = {"objects": self._numbers(keys), "visible": visible}
+        self.window.run_command("quire.object.set_visible", params)
 
-    def set_all_visible(self, visible: bool) -> None:
-        self._show([t for t in self._targets if not isinstance(t, Table)], visible)
+    def reorder(self, keys: list[Hashable], where: str) -> None:
+        params = {"objects": self._numbers(keys), "where": where}
+        self.window.run_command("quire.object.reorder", params)
 
-    def rename(self) -> None:
-        targets = [t for t in self._rows() if not isinstance(t, Table)]
-        if not targets:
-            return
-        name, ok = QInputDialog.getText(
-            self, safe_tr("重命名"), safe_tr("名称(&N):"), text=targets[0].name
-        )
-        if ok and name.strip():
-            params = {"object": self._numbers(targets[:1])[0], "name": name.strip()}
-            self.window_.run_command("quire.object.rename", params)
-            self.refresh()
+    def rename(self, key: Hashable, name: str) -> None:
+        params = {"object": self._numbers([key])[0], "name": name}
+        self.window.run_command("quire.object.rename", params)
 
-    def showEvent(self, event: Any) -> None:  # noqa: N802 - Qt override
-        super().showEvent(event)
-        self.refresh()
-
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("选择和可见性"))
-        self.btn_show.setText(safe_tr("全部显示"))
-        self.btn_hide.setText(safe_tr("全部隐藏"))
-        self.btn_rename.setText(safe_tr("重命名"))
+    def follow(self, refresh: Callable[[], None]) -> None:
+        # The window runs these when the caret or the document changes.
+        self.window.ribbon_syncs.append((self.canvas, refresh))
+        self.canvas.float_selected.connect(lambda _item: refresh())
 
 
 def show_selection_pane(window: QuireWindow) -> SelectionPane:
-    pane = getattr(window, "_selection_pane", None)
-    if pane is None or not is_alive(pane):
-        pane = SelectionPane(window)
-        window._selection_pane = pane
-        window.ribbon_syncs.append((pane, pane.refresh))
-        canvas = window.writer_view.canvas_view
-        canvas.float_selected.connect(lambda _item: pane.refresh())
-    pane.show()
-    pane.raise_()
-    pane.refresh()
-    return pane
+    return open_selection_pane(window, lambda: QuireSelectionSource(window))
 
 
-__all__ = ["SelectionPane", "show_selection_pane"]
+__all__ = ["QuireSelectionSource", "show_selection_pane"]

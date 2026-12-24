@@ -138,6 +138,10 @@ class FloatingObject:
     # ("brightness", "contrast", "recolor", "effect"). A save keeps only the result.
     image_original: bytes | None = None
     image_adjust: dict[str, Any] = field(default_factory=dict)
+    # Hidden in the Selection pane: kept in the file, not drawn, clicked or printed
+    hidden: bool = False
+    # Which anchor of the file's drawing part the object was read from; None for a new one
+    file_anchor: int | None = None
     # Hyperlink on the object: {"target", "location", "tooltip"}; None without one
     hyperlink: dict[str, str] | None = None
     # False until the layer has derived abs_rect from from/to cells (twoCellAnchor
@@ -215,7 +219,7 @@ class FloatingObject:
             d["shadow"] = dict(self.shadow)
         if self.glow:
             d["glow"] = dict(self.glow)
-        for key in ("flip_h", "flip_v", "lock_aspect"):
+        for key in ("flip_h", "flip_v", "lock_aspect", "hidden"):
             if getattr(self, key):
                 d[key] = True
         if self.rotation:
@@ -334,6 +338,7 @@ class FloatingObject:
             ),
             flip_v=bool(data.get("flip_v", False)),
             lock_aspect=bool(data.get("lock_aspect", False)),
+            hidden=bool(data.get("hidden", False)),
             children=[cls.from_dict(c) for c in data.get("children") or []],
             group_frac=tuple(data["group_frac"]) if data.get("group_frac") else None,  # type: ignore
             anchor_resolved=bool(data.get("anchor_resolved", True)),

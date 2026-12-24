@@ -8762,5 +8762,9 @@
   "Slide Titles": "投影片標題",
   "Lectern Slide Object": "Lectern 投影片物件",
   "Pastes shapes, pictures and tables with their formatting.": "貼上圖案、圖片、表格及其格式。",
-  "Reject All Changes to the &Presentation": "拒絕對目前簡報所做的所有變更(&P)"
+  "Reject All Changes to the &Presentation": "拒絕對目前簡報所做的所有變更(&P)",
+  "Arrow at End": "終點箭頭",
+  "Show or hide objects on the sheet": "顯示或隱藏工作表中的物件",
+  "Change the name an object has in the Selection pane": "變更物件在選取窗格中的名稱",
+  "Bring objects forward or to the front, or send them backward or to the back": "將物件上移、下移、移到最上層或移到最下層"
 }

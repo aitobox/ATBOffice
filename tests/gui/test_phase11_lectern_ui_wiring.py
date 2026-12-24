@@ -290,12 +290,12 @@ def test_dash_arrow_shadow_and_picture_weight(win, tmp_path) -> None:
     line = Shape(id="ln", type="line", name="ln", geom="line", x=50, y=50, w=200, h=0.1)
     win.add_shape(line)
     reg = win.action_registry
-    reg.trigger_action("draw_dash_long_dash")
-    reg.trigger_action("draw_arrow_double")
-    reg.trigger_action("draw_shadow_style2")
+    reg.trigger_action("draw_dash_lgdash")
+    reg.trigger_action("draw_arrow_both")
+    reg.trigger_action("draw_shadow_bottom")
     assert line.line.dash == "lgDash"
     assert line.line.head["type"] == line.line.tail["type"] == "triangle"
-    assert line.shadow is not None and line.shadow.angle == 135.0
+    assert line.shadow is not None and line.shadow.angle == 90.0
 
     # arrowheads paint and survive save/load
     item = _ws(win).scene.get_shape_item("ln")
@@ -316,7 +316,7 @@ def test_dash_arrow_shadow_and_picture_weight(win, tmp_path) -> None:
 def test_arrows_only_apply_to_lines(win, monkeypatch) -> None:
     box = _add_box(win, "box", 100.0)
     _select(win, "box")
-    win.action_registry.trigger_action("draw_arrow_style1")
+    win.action_registry.trigger_action("draw_arrow_end")
     assert box.line.tail is None
 
 

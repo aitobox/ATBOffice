@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.action_registry import ActionRegistry
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.object_styles import (
+    ARROWS,
     COLORS,
     CORRECTIONS,
     DASHES,
@@ -59,6 +60,9 @@ class ObjectLook:
     line_width: float | None = None
     line_dash: str | None = None
     effect: str | None = None
+    shadow: bool | None = None  # whether it has one, of the menus or not
+    arrows: str | None = None
+    is_line: bool | None = None  # whether it can have arrowheads; None for a picture
     brightness: float | None = None
     contrast: float | None = None
     artistic: str | None = None
@@ -151,10 +155,11 @@ def fill_menu(parent: QWidget, look: ObjectLook, apply: Callable[[str], Any]) ->
 
 
 def outline_menu(parent: QWidget, look: ObjectLook, apply: Callable[..., Any]) -> QMenu:
-    """Shape Outline and Picture Border: colour, weight and dashes.
+    """Shape Outline and Picture Border: colour, weight, dashes and arrows.
 
     ``apply`` is called with one of ``line`` (a colour or "none"), ``line_width``
-    (points) and ``line_dash``.
+    (points), ``line_dash`` and ``arrows``. Arrows are for shapes, and only a line can
+    have them.
     """
     menu = QMenu(parent)
     add_colors(
@@ -184,6 +189,16 @@ def outline_menu(parent: QWidget, look: ObjectLook, apply: Callable[..., Any]) -
             lambda d=dash: apply(line_dash=d),
             checked=visible and dash_of(look.line_dash) == dash,
         )
+    if look.is_line is not None:
+        arrows = add_submenu(menu, "箭头")
+        arrows.menuAction().setEnabled(look.is_line)
+        for key, (label, _start, _end) in ARROWS.items():
+            add_choice(
+                arrows,
+                safe_tr(label),
+                lambda k=key: apply(arrows=k),
+                checked=look.is_line and look.arrows == key,
+            )
     return menu
 
 

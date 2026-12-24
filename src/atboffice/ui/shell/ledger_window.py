@@ -34,6 +34,7 @@ from atboffice.ui.shell.ledger_data import LedgerDataMixin
 from atboffice.ui.shell.ledger_formatting import LedgerFormattingMixin, locale_currency_format
 from atboffice.ui.shell.ledger_objects import LedgerObjectsMixin
 from atboffice.ui.shell.ledger_options import LedgerOptionsMixin, saved_ledger_options
+from atboffice.ui.shell.ledger_ribbon_tools import style_objects
 from atboffice.ui.shell.ledger_toolbars import (
     build_ledger_toolbars,
     retranslate_ledger_toolbars,
@@ -1234,7 +1235,12 @@ class LedgerWindow(
         if draw_tb:
             draw_fill = draw_tb.findChild(ColorPickerButton, "Ledger_DrawFillColor")
             if draw_fill:
-                draw_fill.color_applied.connect(self._apply_drawing_fill_color)
+                draw_fill.color_applied.connect(lambda c: style_objects(self, fill=c))
+            draw_line = draw_tb.findChild(ColorPickerButton, "Ledger_DrawLineColor")
+            if draw_line:
+                draw_line.color_applied.connect(
+                    lambda c: style_objects(self, line="#000000" if c == "auto" else c)
+                )
 
         # Connect object layer selection to context toolbars
         if hasattr(self.spreadsheet_view, "object_layer") and self.spreadsheet_view.object_layer:

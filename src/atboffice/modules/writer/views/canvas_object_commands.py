@@ -17,7 +17,6 @@ from atboffice.modules.writer.commands.object_format import _show_bytes
 from atboffice.modules.writer.io.drawing_patch import (
     FILL,
     LINE_COLOR,
-    LINE_DASH,
     LINE_WIDTH,
     mark_raw_edit,
 )
@@ -36,16 +35,6 @@ from atboffice.modules.writer.models.picture_style import PICTURE_SOURCE_KEY
 
 OBJECT_HINT = "请先在文档中选择图片或图形对象"
 
-_DEFAULT_ARROW_TAIL: dict[str, str] = {"type": "triangle", "w": "med", "len": "med"}
-# Arrow Style presets: name -> (head end, tail end); None = no arrow at that end.
-_ARROW_STYLES: dict[str, tuple[dict[str, str] | None, dict[str, str] | None]] = {
-    "none": (None, None),
-    "style1": (None, _DEFAULT_ARROW_TAIL),
-    "head": (_DEFAULT_ARROW_TAIL, None),
-    "both": (_DEFAULT_ARROW_TAIL, _DEFAULT_ARROW_TAIL),
-    "oval": (None, {"type": "oval", "w": "med", "len": "med"}),
-    "stealth": (None, {"type": "stealth", "w": "med", "len": "med"}),
-}
 _DEFAULT_SHADOW: dict[str, Any] = {
     "blur": 2.0,
     "dist": 4.0,
@@ -109,14 +98,6 @@ def _ensure_line(item: Any) -> DmlLine:
         line = DmlLine(visible=True, color="#000000", width=0.75, dash="solid")
         item.line = line
     return line
-
-
-def _show_line(item: Any) -> tuple[str, ...]:
-    """Make the outline visible; a line that was hidden also needs its width written."""
-    line = getattr(item, "line", None)
-    was_visible = line is not None and line.visible
-    _ensure_line(item).visible = True
-    return () if was_visible else (LINE_COLOR, LINE_WIDTH)
 
 
 def _set_shadow(item: Any, enabled: bool) -> None:
@@ -488,155 +469,6 @@ def pic_set_color_mode(
         return True
 
     return bool(canvas.run_undoable(mutate, label=safe_tr("图片颜色")))
-
-
-def draw_line_weight(
-    canvas: Any,
-    width_pt: float = 0.75,
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Set stroke width on the selected floating shape/object undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None:
-        return False
-
-    def mutate() -> bool:
-        aspects = _show_line(item)
-        _ensure_line(item).width = float(width_pt)
-        mark_raw_edit(item, LINE_WIDTH, *aspects)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("线型")))
-
-
-def draw_dash_style(
-    canvas: Any,
-    dash: str = "dash",
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Set stroke dash style on the selected floating shape/object undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None:
-        return False
-
-    def mutate() -> bool:
-        aspects = _show_line(item)
-        _ensure_line(item).dash = str(dash)
-        mark_raw_edit(item, LINE_DASH, *aspects)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("虚线线型")))
-
-
-def draw_arrow_style(
-    canvas: Any,
-    style: str = "style1",
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Set arrow head preset on the selected floating shape/object undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None:
-        return False
-
-    def mutate() -> bool:
-        line = _ensure_line(item)
-        line.visible = True
-        head, tail = _ARROW_STYLES.get(str(style), (None, _DEFAULT_ARROW_TAIL))
-        line.head = dict(head) if head else None
-        line.tail = dict(tail) if tail else None
-        raw = getattr(item, "raw_data", None)
-        if not isinstance(raw, dict):
-            raw = {}
-            item.raw_data = raw
-        raw["arrow"] = str(style)
-        item.arrow = str(style)
-        _clear_stale_raw_xml(item)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("箭头样式")))
-
-
-def draw_shadow_style(
-    canvas: Any,
-    enabled: bool = True,
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Set shadow preset on the selected floating shape/object undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None:
-        return False
-
-    def mutate() -> bool:
-        _set_shadow(item, bool(enabled))
-        _clear_stale_raw_xml(item)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("阴影样式")))
-
-
-def set_fill_color(
-    canvas: Any,
-    color: str,
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Fill the selected shape with ``color`` (``"none"`` clears the fill) undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None or getattr(item, "t", "") not in ("shape", "textbox"):
-        return False
-
-    def mutate() -> bool:
-        if not color or color == "none":
-            item.fill = DmlFill(kind="none")
-        else:
-            item.fill = DmlFill(kind="solid", color=str(color))
-        mark_raw_edit(item, FILL)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("填充颜色")))
-
-
-def set_line_color(
-    canvas: Any,
-    color: str,
-    status_cb: Callable[[str], None] | None = None,
-) -> bool:
-    """Outline the selected object with ``color`` (``"none"`` hides the line) undoably."""
-    item = selected_float_or_hint(canvas, status_cb=status_cb)
-    if item is None:
-        return False
-
-    def mutate() -> bool:
-        line = _ensure_line(item)
-        if not color or color == "none":
-            line.visible = False
-            mark_raw_edit(item, LINE_COLOR)
-        else:
-            aspects = _show_line(item)
-            line.color = "#000000" if color == "auto" else str(color)
-            mark_raw_edit(item, LINE_COLOR, *aspects)
-        return True
-
-    return bool(canvas.run_undoable(mutate, label=safe_tr("线条颜色")))
-
-
-def draw_weight_075(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
-    """Apply 0.75 pt line weight to the selected floating object."""
-    return draw_line_weight(canvas, 0.75, status_cb=status_cb)
-
-
-def draw_dash_dash(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
-    """Apply dashed stroke style to the selected floating object."""
-    return draw_dash_style(canvas, "dash", status_cb=status_cb)
-
-
-def draw_arrow_1(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
-    """Apply arrow style 1 to the selected floating object."""
-    return draw_arrow_style(canvas, "style1", status_cb=status_cb)
-
-
-def draw_shadow_1(canvas: Any, status_cb: Callable[[str], None] | None = None) -> bool:
-    """Apply shadow style 1 to the selected floating object."""
-    return draw_shadow_style(canvas, True, status_cb=status_cb)
 
 
 def apply_format_object_settings(target: Any, settings: dict[str, Any]) -> bool:

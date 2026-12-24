@@ -28,6 +28,7 @@ from atboffice.modules.writer.dialogs.paste_special_dialog import PasteSpecialDi
 from atboffice.modules.writer.dialogs.reference_dialogs import HyperlinkDialog
 from atboffice.modules.writer.models.document import Table
 from atboffice.modules.writer.models.position import DocPos
+from atboffice.ui.components.style_drops import DRAWING_DROPS
 from atboffice.ui.components.table_tools import (
     AUTOFIT_ITEMS,
     CELL_ALIGNMENTS,
@@ -374,6 +375,89 @@ def test_fill_outline_and_effects_offer_the_same_choices(windows):
     ]
     assert offered[0] == offered[1] == offered[2]
     assert "粗细 > 3 磅" in offered[0][1] and "虚线线型 > 圆点" in offered[0][1]
+    assert "箭头 > 终点箭头" in offered[0][1]
+
+
+def _drop(win, aid: str) -> QMenu:
+    """The menu of a drop-down of the Drawing toolbar."""
+    menus = win.toolbars["drawing"].findChildren(QMenu)
+    return next(m for m in menus if m.property("drop_aid") == aid)
+
+
+def _checked(win, aid: str) -> list[str]:
+    menu = _drop(win, aid)
+    menu.aboutToShow.emit()
+    return [a.text() for a in menu.actions() if a.isChecked()]
+
+
+def test_the_drawing_toolbars_offer_what_the_ribbon_menus_do(windows):
+    offered = []
+    for cls in (QuireWindow, LedgerWindow, LecternWindow):
+        win = _with_object(windows, cls)
+        offered.append({drop.aid: _texts(_drop(win, drop.aid)) for drop in DRAWING_DROPS})
+        _fill, outline, effects = (_texts(menu) for menu in _menus(win))
+        for aid, submenu in (
+            ("draw_line_style", "粗细"),
+            ("draw_dash_style", "虚线线型"),
+            ("draw_arrow_style", "箭头"),
+        ):
+            ribbon = [t.split(" > ")[1] for t in outline if t.startswith(f"{submenu} > ")]
+            assert offered[-1][aid] == ribbon
+        shadows = offered[-1]["draw_shadow_style"]
+        assert shadows[0] == "无阴影" and set(shadows[1:]) < set(effects)
+    assert offered[0] == offered[1] == offered[2]
+
+
+@pytest.mark.parametrize("cls", [QuireWindow, LedgerWindow, LecternWindow])
+def test_the_drawing_toolbar_styles_the_object_and_checks_its_look(windows, cls):
+    win = _with_object(windows, cls)
+    run = win.action_registry.trigger_action
+    run("draw_weight_225")
+    run("draw_dash_sysdash")
+    run("draw_shadow_center")
+    assert _look(win)[2] == 2.25
+    assert _checked(win, "draw_line_style") == ["2.25 磅"]
+    assert _checked(win, "draw_dash_style") == ["方点"]
+    assert _checked(win, "draw_shadow_style") == ["居中投影"]
+    run("draw_shadow_none")
+    assert _checked(win, "draw_shadow_style") == ["无阴影"]
+    run("draw_weight_30")
+    run("draw_line_style")  # the drop-down's own action repeats the last choice
+    assert _look(win)[2] == 3.0
+    _undo(win)
+    _undo(win)
+    assert _checked(win, "draw_line_style") == ["2.25 磅"]
+
+
+@pytest.mark.parametrize("cls", [QuireWindow, LedgerWindow, LecternWindow])
+def test_arrows_are_for_lines(windows, cls):
+    win = _with_object(windows, cls)
+    win.action_registry.trigger_action("draw_arrow_end")
+    assert win.statusBar().currentMessage() == "箭头样式仅适用于线条和连接符"
+    arrows = next(a for a in _menus(win)[1].actions() if a.text() == "箭头")
+    assert not arrows.isEnabled() and _checked(win, "draw_arrow_style") == []
+    _make_line(win)
+    win.action_registry.trigger_action("draw_arrow_both")
+    assert _checked(win, "draw_arrow_style") == ["双向箭头"]
+    arrows = next(a for a in _menus(win)[1].actions() if a.text() == "箭头")
+    assert [a.text() for a in arrows.menu().actions() if a.isChecked()] == ["双向箭头"]
+    _undo(win)
+    assert _checked(win, "draw_arrow_style") == ["无箭头"]
+
+
+def _undo(win) -> None:
+    win.undo()
+    if isinstance(win, LecternWindow):  # its undo ends the selection
+        win.lectern_commands.refresh(["box"])
+
+
+def _make_line(win) -> None:
+    if isinstance(win, QuireWindow):
+        _item(win).geometry = "line"
+    elif isinstance(win, LedgerWindow):
+        win.spreadsheet_view.object_layer.objects[0].geometry = "line"
+    else:
+        _box(win).geom = "line"
 
 
 @pytest.mark.parametrize("cls", [QuireWindow, LedgerWindow, LecternWindow])

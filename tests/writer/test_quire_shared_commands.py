@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
+
 import pytest
 
 from atboffice.drawing.dml import DmlFill
-from atboffice.drawing.object_styles import dash_of
+from atboffice.drawing.object_styles import arrows_of, dash_of
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands.links import link_at
 from atboffice.modules.writer.commands.objects import anchored_objects
@@ -132,6 +135,77 @@ def test_every_dash_of_the_outline_menu_survives_the_file(dash, reopen):
         quire = _reopened(quire)
     quire.ok("quire.object.style", objects=[0], line_dash=dash)
     assert dash_of(_shapes(_reopened(quire))[0].line.dash) == dash
+
+
+@pytest.mark.parametrize("arrows", ["end", "both", "stealth", "none"])
+@pytest.mark.parametrize("reopen", [False, True])
+def test_arrowheads_survive_the_file(arrows, reopen):
+    quire = _with_shapes()
+    _shapes(quire)[0].geometry = "line"
+    _shapes(quire)[0].line.head = {"type": "oval", "w": "lg", "len": "lg"}
+    if reopen:
+        quire = _reopened(quire)
+    quire.ok("quire.object.style", objects=[0], arrows=arrows)
+    line = _shapes(_reopened(quire))[0].line
+    assert arrows_of(line.head, line.tail) == arrows
+    quire.undo()
+    assert arrows_of(_shapes(quire)[0].line.head, _shapes(quire)[0].line.tail) != arrows
+
+
+def test_only_the_lines_among_the_objects_get_arrowheads():
+    quire = _with_shapes(2)
+    assert quire.error("quire.object.style", objects=[0, 1], arrows="end")
+    _shapes(quire)[1].geometry = "straightConnector1"
+    _shapes(quire)[0].line.visible = False
+    quire.ok("quire.object.style", objects=[0, 1], arrows="end")
+    box, line = _shapes(quire)
+    assert box.line.tail is None and not box.line.visible
+    assert line.line.tail["type"] == "triangle"
+
+
+def test_taking_the_shadow_away_keeps_the_glow():
+    quire = _with_shapes()
+    glow = {"rad": 5.0, "color": "#FF0000", "alpha": 0.5}
+    _shapes(quire)[0].raw_data = {"shadow": {"blur": 3.0}, "glow": dict(glow)}
+    quire.ok("quire.object.style", objects=[0], effect="no_shadow")
+    raw = _shapes(quire)[0].raw_data
+    assert "shadow" not in raw and raw["glow"] == glow
+
+
+def test_dash_and_arrows_of_a_vml_line_are_read_and_patched():
+    stroke = '<v:stroke dashstyle="1 1" startarrow="oval" endarrow="block" endarrowwidth="wide"/>'
+    quire = Quire(doc=read_docx(_vml_line(stroke)))
+    (item,) = _shapes(quire)
+    assert item.line.dash == "sysDot" and item.line.head["type"] == "oval"
+    assert item.line.tail == {"type": "triangle", "w": "lg", "len": "med"}
+    quire.ok("quire.object.style", objects=[0], arrows="stealth", line_dash="lgDash")
+    data = write_docx(quire.doc)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        xml = z.read("word/document.xml").decode()
+    assert "startarrow" not in xml and "endarrowwidth" not in xml
+    assert 'endarrow="classic"' in xml and 'dashstyle="longdash"' in xml
+    (saved,) = _shapes(Quire(doc=read_docx(data)))
+    assert saved.line.dash == "lgDash" and arrows_of(saved.line.head, saved.line.tail) == "stealth"
+
+
+def _vml_line(stroke: str) -> bytes:
+    """A document with one ``v:line`` that has ``stroke``."""
+    line = (
+        '<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:line id="ln" '
+        'style="position:absolute" from="10pt,20pt" to="110pt,60pt" strokeweight="2pt">'
+        f"{stroke}</v:line></w:pict></w:r>"
+    )
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(write_docx(make_document("text")))) as old,
+        zipfile.ZipFile(out, "w") as new,
+    ):
+        for name in old.namelist():
+            data = old.read(name)
+            if name == "word/document.xml":
+                data = data.decode().replace("</w:p>", f"{line}</w:p>", 1).encode()
+            new.writestr(name, data)
+    return out.getvalue()
 
 
 def test_reorder_moves_one_step_or_all_the_way():

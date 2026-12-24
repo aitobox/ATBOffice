@@ -94,7 +94,6 @@ def test_object_action_enable_sync_and_no_selection_hint(quire) -> None:
     hints: list[str] = []
     assert obj_cmds.pic_rotate(canvas, status_cb=hints.append) is False
     assert obj_cmds.wrap_square(canvas, status_cb=hints.append) is False
-    assert obj_cmds.draw_weight_075(canvas, status_cb=hints.append) is False
     assert obj_cmds.format_object(canvas, parent=quire, status_cb=hints.append) is False
     assert hints and all(h == safe_tr(obj_cmds.OBJECT_HINT) for h in hints)
 
@@ -238,17 +237,15 @@ def test_drawing_style_commands_and_undo_redo(quire) -> None:
     assert reg.trigger_action("draw_dash_dash") is True
     assert shape.line.dash == "dash"
 
-    assert reg.trigger_action("draw_arrow_1") is True
+    assert reg.trigger_action("draw_arrow_end") is True
     assert getattr(shape.line, "tail", None) == {"type": "triangle", "w": "med", "len": "med"}
-    assert getattr(shape, "arrow", None) == "style1"
 
-    assert reg.trigger_action("draw_shadow_1") is True
-    assert getattr(shape, "shadow", False) is True
+    assert reg.trigger_action("draw_shadow_bottom_right") is True
     assert "shadow" in shape.raw_data
 
     # Undo shadow & arrow
     assert canvas.undo() is True
-    assert not getattr(_all_shapes(canvas.doc)[0], "shadow", False)
+    assert "shadow" not in (_all_shapes(canvas.doc)[0].raw_data or {})
     assert canvas.undo() is True
     assert getattr(_all_shapes(canvas.doc)[0].line, "tail", None) is None
 

@@ -2236,6 +2236,8 @@ class BaseOfficeWindow(QMainWindow):
             self.command_search_box.retranslate_ui()
         if getattr(self, "clipboard_pane", None) is not None:
             self.clipboard_pane.retranslate_ui()
+        if getattr(self, "selection_pane", None) is not None and is_alive(self.selection_pane):
+            self.selection_pane.retranslate_ui()
         if getattr(self, "_ribbon_bar", None) is not None:
             self._ribbon_bar.retranslate_ui()
         for toolbar in self.findChildren(OfficeToolBar):

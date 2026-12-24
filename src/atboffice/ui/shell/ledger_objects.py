@@ -13,7 +13,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.shape_gallery import GalleryShape
+from atboffice.drawing.shape_gallery import GalleryShape, new_shape_name
 from atboffice.modules.spreadsheet.calc.references import cell_name
 from atboffice.modules.spreadsheet.models.floating_object import set_object_sheet_rect
 from atboffice.modules.spreadsheet.models.sheet_model import (
@@ -152,8 +152,10 @@ class LedgerObjectsMixin:
     ) -> None:
         layer = self.spreadsheet_view.object_layer
         obj_id, z_idx = self._next_object_id_and_z()
+        geom = geometry or {"oval": "ellipse"}.get(kind, kind)
         obj = FloatingObject(
             id=obj_id,
+            name=new_shape_name(geom, (o.name for o in self.spreadsheet_view.model.drawings)),
             kind=kind,
             geometry=geometry,
             text="TextBox" if kind == "textbox" else "",
@@ -294,32 +296,16 @@ class LedgerObjectsMixin:
         return obj
 
     def bring_to_front(self) -> None:
-        """Bring selected floating object to top of z-order."""
-        layer = getattr(self.spreadsheet_view, "object_layer", None)
-        if layer and hasattr(layer, "selected_object") and layer.selected_object:
-            target = layer.selected_object
-            self._record_drawing_edit("置于顶层", lambda: layer.bring_to_front(target))
+        """Bring the selected floating objects to the top of the stacking order."""
+        from atboffice.ui.shell.ledger_ribbon_tools import stack_objects
+
+        stack_objects(self, "front")
 
     def send_to_back(self) -> None:
-        """Send selected floating object to bottom of z-order."""
-        layer = getattr(self.spreadsheet_view, "object_layer", None)
-        if layer and hasattr(layer, "selected_object") and layer.selected_object:
-            target = layer.selected_object
-            self._record_drawing_edit("置于底层", lambda: layer.send_to_back(target))
+        """Send the selected floating objects to the bottom of the stacking order."""
+        from atboffice.ui.shell.ledger_ribbon_tools import stack_objects
 
-    def _apply_drawing_fill_color(self, color: str) -> None:
-        """Apply fill color to selected floating drawing object."""
-        layer = getattr(self.spreadsheet_view, "object_layer", None)
-        if layer and hasattr(layer, "selected_object") and layer.selected_object:
-            target = layer.selected_object
-
-            def _apply() -> None:
-                target.fill_color = color
-                if hasattr(target, "fill_type"):
-                    target.fill_type = "solid"
-                layer.update()
-
-            self._record_drawing_edit("设置填充色", _apply)
+        stack_objects(self, "back")
 
     def _on_object_selected(self, obj: Any) -> None:
         """Update contextual toolbars and RB.follow task pane when selection changes."""

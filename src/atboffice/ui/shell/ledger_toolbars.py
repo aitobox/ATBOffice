@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.style_drops import DRAWING_DROPS
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
@@ -47,6 +48,9 @@ _LEDGER_DROP_ICONS: Final[dict[str, str]] = {
     "列表(&L)": "table",
     "线型": "lineStyle",
     "粗细": "lineStyle",
+    "虚线线型": "dashStyle",
+    "箭头样式": "arrowStyle",
+    "阴影样式": "shadowStyle",
     "线条颜色": "lineColor",
     "边框颜色": "lineColor",
     "底纹颜色": "fillColor",
@@ -682,6 +686,17 @@ class LedgerToolBarCluster:
         draw_fill_btn.setToolTip(safe_tr("填充颜色"))
         draw_fill_btn.setStatusTip(safe_tr("更改选定图形的填充背景颜色"))
         tb.addWidget(draw_fill_btn)
+
+        draw_line_btn = ColorPickerButton(mode="line", default_color="#000000", parent=tb)
+        draw_line_btn.setObjectName("Ledger_DrawLineColor")
+        draw_line_btn.setToolTip(safe_tr("线条颜色"))
+        draw_line_btn.setStatusTip(safe_tr("更改选定形状的轮廓边框颜色"))
+        tb.addWidget(draw_line_btn)
+
+        tb.add_office_separator()
+
+        for drop in DRAWING_DROPS:
+            self._add_drop(tb, drop.label, drop.items, aid=drop.aid)
 
         return tb
 

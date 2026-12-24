@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,12 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import BorderProperties, ShadingProperties
 from atboffice.modules.writer.views import canvas_object_commands, doc_actions
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
+from atboffice.ui.components.style_drops import (
+    DRAWING_DROPS,
+    PICTURE_DROP,
+    check_in_use,
+    style_handlers,
+)
 from atboffice.ui.shell.format_painter import PainterClicks, painter_step
 
 if TYPE_CHECKING:
@@ -57,10 +64,6 @@ FLOAT_SCOPED_COMMANDS: tuple[str, ...] = (
     "pic_color_gray",
     "pic_color_bw",
     "pic_color_wash",
-    "draw_weight_075",
-    "draw_dash_dash",
-    "draw_arrow_1",
-    "draw_shadow_1",
     "formatObject",
     "wa_format",
     "wa_shape_plain",
@@ -137,57 +140,12 @@ TBL_SHADES: dict[str, str | None] = {
     "tbl_shade_rose": "FF99CC",
     "tbl_shade_lavender": "CC99FF",
 }
-# Drawing / Picture drop-down items (Q38): item id -> value for the command.
-DRAW_WEIGHTS: dict[str, float] = {
-    "draw_weight_025": 0.25,
-    "draw_weight_05": 0.5,
-    "draw_weight_075": 0.75,
-    "draw_weight_10": 1.0,
-    "draw_weight_15": 1.5,
-    "draw_weight_225": 2.25,
-    "draw_weight_30": 3.0,
-    "draw_weight_45": 4.5,
-    "draw_weight_60": 6.0,
-}
-DRAW_DASHES: dict[str, str] = {
-    "draw_dash_solid": "solid",
-    "draw_dash_dot": "dot",
-    "draw_dash_sysdot": "sysDot",
-    "draw_dash_dash": "dash",
-    "draw_dash_dashdot": "dashDot",
-    "draw_dash_lgdash": "lgDash",
-    "draw_dash_lgdashdot": "lgDashDot",
-    "draw_dash_lgdashdotdot": "lgDashDotDot",
-}
-DRAW_ARROWS: dict[str, str] = {
-    "draw_arrow_none": "none",
-    "draw_arrow_1": "style1",
-    "draw_arrow_head": "head",
-    "draw_arrow_both": "both",
-    "draw_arrow_oval": "oval",
-    "draw_arrow_stealth": "stealth",
-}
-DRAW_SHADOWS: dict[str, bool] = {"draw_shadow_none": False, "draw_shadow_1": True}
-FLOAT_SCOPED_COMMANDS += tuple(
-    a
-    for a in (
-        *DRAW_WEIGHTS,
-        *(a.replace("draw_", "pic_", 1) for a in DRAW_WEIGHTS),
-        *DRAW_DASHES,
-        *DRAW_ARROWS,
-        *DRAW_SHADOWS,
-    )
-    if a not in FLOAT_SCOPED_COMMANDS
-)
+STYLE_DROPS = (*DRAWING_DROPS, PICTURE_DROP)
+FLOAT_SCOPED_COMMANDS += tuple(choice.aid for drop in STYLE_DROPS for choice in drop.choices)
 # Drop-down main buttons repeat the last item chosen from their menu (Q38).
 DROP_DEFAULTS: dict[str, str] = {
     "pic_color_mode": "pic_color_gray",
-    "pic_line_style": "pic_weight_075",
     "pic_wrap_mode": "wrap_square",
-    "draw_line_style": "draw_weight_075",
-    "draw_dash_style": "draw_dash_dash",
-    "draw_arrow_style": "draw_arrow_1",
-    "draw_shadow_style": "draw_shadow_1",
 }
 
 
@@ -807,33 +765,10 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         "wa_wrap_mode": lambda: canvas_object_commands.wrap_square(canvas, status_cb=cmds._status),
     }
     has_float = canvas.selected_float() is not None
-    # Drawing / Picture drop-down items list every style (Q38).
-    for aid, width in DRAW_WEIGHTS.items():
-        for item in (aid, aid.replace("draw_", "pic_", 1)):
-            float_handlers[item] = lambda w=width: canvas_object_commands.draw_line_weight(
-                canvas, w, status_cb=cmds._status
-            )
-    for aid, dash in DRAW_DASHES.items():
-        float_handlers[aid] = lambda d=dash: canvas_object_commands.draw_dash_style(
-            canvas, d, status_cb=cmds._status
-        )
-    for aid, arrow in DRAW_ARROWS.items():
-        float_handlers[aid] = lambda a=arrow: canvas_object_commands.draw_arrow_style(
-            canvas, a, status_cb=cmds._status
-        )
-    for aid, shadow in DRAW_SHADOWS.items():
-        float_handlers[aid] = lambda on=shadow: canvas_object_commands.draw_shadow_style(
-            canvas, on, status_cb=cmds._status
-        )
     # A drop-down's main button repeats the item last chosen from its menu.
     item_drop = {
         **{a: "pic_color_mode" for a in float_handlers if a.startswith("pic_color_")},
-        **{a: "pic_line_style" for a in float_handlers if a.startswith("pic_weight_")},
         **{a: "pic_wrap_mode" for a in float_handlers if a.startswith("wrap_")},
-        **{a: "draw_line_style" for a in DRAW_WEIGHTS},
-        **{a: "draw_dash_style" for a in DRAW_DASHES},
-        **{a: "draw_arrow_style" for a in DRAW_ARROWS},
-        **{a: "draw_shadow_style" for a in DRAW_SHADOWS},
     }
 
     def _remember(aid: str, fn: Any) -> Any:
@@ -849,8 +784,10 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
     for drop in {d for d in item_drop.values()}:
         float_handlers[drop] = lambda d=drop: item_fns[cmds.last_drop_item[d]]()
 
-    for aid, fn in float_handlers.items():
-        reg.set_handler(aid, lambda f=fn: _run_float(f))
+    object_handlers = {aid: lambda f=fn: _run_float(f) for aid, fn in float_handlers.items()}
+    object_handlers |= _style_handlers(window)
+    for aid, fn in object_handlers.items():
+        reg.set_handler(aid, fn)
         spec = reg.get_spec(aid)
         if spec is not None:
             spec.disabled_reason = safe_tr(OBJECT_REASON)
@@ -894,10 +831,13 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
 
     # Drawing toolbar colour pickers (#514)
     from atboffice.ui.components.color_picker import ColorPickerButton
+    from atboffice.ui.shell.quire_object_tools import style
 
     pickers = {
-        "Quire_DrawFillColor": canvas.set_float_fill_color,
-        "Quire_DrawLineColor": canvas.set_float_line_color,
+        "Quire_DrawFillColor": lambda color: style(window, fill=color),
+        "Quire_DrawLineColor": lambda color: style(
+            window, line="#000000" if color == "auto" else color
+        ),
         "Quire_DrawFontColor": canvas.set_font_color,
     }
     for picker in window.findChildren(ColorPickerButton):
@@ -918,6 +858,21 @@ def bind_quire_toolbar_commands(window: QuireWindow) -> QuireToolbarCommands:
         reading.single_page_requested.connect(lambda: _set_reading_pages(window, 1))
         reading.multi_page_requested.connect(lambda: _set_reading_pages(window, 2))
     return cmds
+
+
+def _style_handlers(window: QuireWindow) -> dict[str, Any]:
+    """The line and shadow drop-downs of the Drawing and Picture toolbars."""
+    from atboffice.ui.shell.quire_object_tools import look_of, style, style_pictures
+
+    handlers: dict[str, Any] = {}
+    for bar, drops, apply in (
+        ("drawing", DRAWING_DROPS, style),
+        ("picture", (PICTURE_DROP,), style_pictures),
+    ):
+        look = partial(look_of, window)
+        handlers |= style_handlers(drops, look, partial(apply, window), window.show_status_message)
+        check_in_use(window.toolbars[bar], window.action_registry, drops, look)
+    return handlers
 
 
 def _set_reading_pages(window: QuireWindow, pages: int) -> None:

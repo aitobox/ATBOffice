@@ -32,7 +32,11 @@ from atboffice.drawing.shape_style import (
     resolve_shape_fill,
     resolve_shape_line,
 )
-from atboffice.modules.writer.io.vml_style import vml_rotation_deg
+from atboffice.modules.writer.io.vml_style import (
+    VML_DASH_TO_DML,
+    vml_arrowhead,
+    vml_rotation_deg,
+)
 from atboffice.modules.writer.models.document import Paragraph, Story, TextItem
 from atboffice.modules.writer.models.drawing import LinkedTextBoxChain, ShapeChild, ShapeItem
 from atboffice.modules.writer.models.properties import RunProperties
@@ -694,6 +698,7 @@ def parse_vml_shape(
     vml_path_str = attr(shape, "path") or ""
     textpath_el: ET.Element | None = None
     vml_shadow: dict[str, Any] | None = None
+    line_style: dict[str, Any] = {}
     for c in shape:
         name = local_name(c.tag)
         if name == "fill":
@@ -709,6 +714,9 @@ def parse_vml_shape(
                 stroked = False
             stroke_color = vml_color(attr(c, "color")) or stroke_color
             stroke_w = _vml_length_pt(attr(c, "weight"), stroke_w)
+            dash = VML_DASH_TO_DML.get((attr(c, "dashstyle") or "").strip().lower(), "solid")
+            head, tail = (vml_arrowhead(c, side, attr) for side in ("start", "end"))
+            line_style = {"dash": dash, "head": head, "tail": tail}
         elif name == "path":
             v_attr = attr(c, "v")
             if v_attr:
@@ -781,7 +789,7 @@ def parse_vml_shape(
             if filled
             else DmlFill(kind="none")
         ),
-        line=DmlLine(visible=stroked, color=stroke_color, width=stroke_w),
+        line=DmlLine(visible=stroked, color=stroke_color, width=stroke_w, **line_style),
         flip_h=flip_h,
         flip_v=flip_v,
         story=story,

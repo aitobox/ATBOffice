@@ -10,6 +10,7 @@ with Ledger's handlers and implements the smaller commands that had no handler.
 from __future__ import annotations
 
 import re
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
@@ -29,6 +30,8 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import abs_range_name, quote_sheet
 from atboffice.modules.spreadsheet.models.sheet_model import CellData
 from atboffice.modules.spreadsheet.printing.header_footer import normalize_field_codes
+from atboffice.ui.components.style_drops import DRAWING_DROPS, check_in_use, style_handlers
+from atboffice.ui.shell.ledger_ribbon_tools import look_of, style_objects
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.ledger_window import LedgerWindow
@@ -718,6 +721,9 @@ class LedgerCommands:
             "draw_ungroup": self.ungroup,
             "draw_group": self.group,
         }
+        look, apply = partial(look_of, w), partial(style_objects, w)
+        handlers |= style_handlers(DRAWING_DROPS, look, apply, w.show_status_message)
+        check_in_use(w.toolbars["drawing"], reg, DRAWING_DROPS, look)
         for aid, handler in handlers.items():
             reg.set_handler(aid, handler)
         for aid in CONTAINER_COMMANDS:

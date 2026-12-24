@@ -8705,5 +8705,9 @@
   "Slide Titles": "슬라이드 제목",
   "Lectern Slide Object": "Lectern 슬라이드 개체",
   "Pastes shapes, pictures and tables with their formatting.": "도형, 그림, 표를 서식과 함께 붙여넣습니다.",
-  "Reject All Changes to the &Presentation": "프레젠테이션의 모든 변경 내용 취소(&P)"
+  "Reject All Changes to the &Presentation": "프레젠테이션의 모든 변경 내용 취소(&P)",
+  "Arrow at End": "끝 화살표",
+  "Show or hide objects on the sheet": "시트의 개체 표시 또는 숨기기",
+  "Change the name an object has in the Selection pane": "선택 창에 표시되는 개체 이름 변경",
+  "Bring objects forward or to the front, or send them backward or to the back": "개체를 앞으로, 맨 앞으로, 뒤로 또는 맨 뒤로 보내기"
 }

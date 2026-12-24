@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
-from atboffice.drawing.shape_gallery import ARROW_HEAD
+from atboffice.drawing.shape_gallery import ARROW_HEAD, new_shape_name
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.models.document import (
     Paragraph,
@@ -31,6 +31,7 @@ from atboffice.modules.writer.models.document import (
     split_at,
 )
 from atboffice.modules.writer.models.drawing import (
+    DrawingObject,
     FloatProperties,
     PositionH,
     PositionV,
@@ -382,18 +383,6 @@ class CanvasEditingMixin:
 
         self.run_undoable(run, safe_tr("更新域"))
         return count[0]
-
-    def set_float_fill_color(self, color: str) -> bool:
-        """Fill the selected shape or text box (Drawing toolbar / ribbon picker)."""
-        from atboffice.modules.writer.views import canvas_object_commands
-
-        return canvas_object_commands.set_fill_color(self, color)
-
-    def set_float_line_color(self, color: str) -> bool:
-        """Set the outline colour of the selected object (Drawing toolbar / ribbon picker)."""
-        from atboffice.modules.writer.views import canvas_object_commands
-
-        return canvas_object_commands.set_line_color(self, color)
 
     def set_highlight_color(self, color: str | None) -> None:
         """Highlight the selection with a Word highlight colour; ``None``/"none" removes it.
@@ -986,7 +975,10 @@ class CanvasEditingMixin:
         next_id = max((getattr(r, "id", 0) for r in all_runs), default=0) + 1
         item = ShapeItem(
             id=next_id,
-            name=f"{shape_type}_{next_id}",
+            name=new_shape_name(
+                "textbox" if is_textbox else geom,
+                (r.name for r in all_runs if isinstance(r, DrawingObject)),
+            ),
             width=width,
             height=height,
             float_pr=FloatProperties(

@@ -104,7 +104,7 @@ class CanvasObjectSelectionMixin:
         for page_idx, item in self._float_more:
             if item is primary[1].item:
                 continue
-            found = self._object_box(item, page_idx)
+            found = None if getattr(item, "hidden", False) else self._object_box(item, page_idx)
             if found is not None:
                 kept.append((found[0], item))
                 out.append(found)
@@ -202,7 +202,8 @@ class CanvasObjectSelectionMixin:
         hits: list[tuple[int, Any]] = []
         if 0 <= src_page < len(pages) and band.width() > 1.0 and band.height() > 1.0:
             for fb in float_edit.floating_boxes(pages[src_page], self.hf_edit_kind):
-                if band.contains(QRectF(fb.x, fb.y, fb.w, fb.h)):
+                shown = not getattr(fb.item, "hidden", False)
+                if shown and band.contains(QRectF(fb.x, fb.y, fb.w, fb.h)):
                     hits.append((src_page, fb.item))
         self._select_many(hits)
         return True

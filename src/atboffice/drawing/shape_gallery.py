@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
+from atboffice.core.i18n import safe_tr
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 
 ARROW_HEAD = {"type": "triangle", "w": "med", "len": "med"}
@@ -104,6 +106,20 @@ SHAPE_GALLERY: tuple[tuple[str, tuple[GalleryShape, ...]], ...] = (
 )
 
 GALLERY_SHAPES: tuple[GalleryShape, ...] = tuple(s for _name, group in SHAPE_GALLERY for s in group)
+
+_NAMES = {s.geom: s.label for s in reversed(GALLERY_SHAPES)} | {"textbox": "文本框"}
+
+
+def new_shape_name(geom: str, taken: Iterable[str]) -> str:
+    """The name of a new ``geom`` shape or ``textbox``, such as "Rectangle 3".
+
+    ``taken`` are the names of the objects beside it; the new name is none of them, so
+    each row of the Selection pane can be told apart.
+    """
+    names = set(taken)
+    label = safe_tr(_NAMES.get(geom, "图形"))
+    number = next(n for n in range(1, len(names) + 2) if f"{label} {n}" not in names)
+    return f"{label} {number}"
 
 
 def toolbar_items() -> list[tuple[str, str, str, list[tuple[str, str, bool, bool]]]]:

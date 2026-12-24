@@ -8705,5 +8705,9 @@
   "Slide Titles": "スライド タイトル",
   "Lectern Slide Object": "Lectern スライド オブジェクト",
   "Pastes shapes, pictures and tables with their formatting.": "図形、画像、表を書式付きで貼り付けます。",
-  "Reject All Changes to the &Presentation": "プレゼンテーションのすべての変更を元に戻す(&P)"
+  "Reject All Changes to the &Presentation": "プレゼンテーションのすべての変更を元に戻す(&P)",
+  "Arrow at End": "終点の矢印",
+  "Show or hide objects on the sheet": "シートのオブジェクトの表示と非表示を切り替えます",
+  "Change the name an object has in the Selection pane": "選択ウィンドウでのオブジェクトの名前を変更します",
+  "Bring objects forward or to the front, or send them backward or to the back": "オブジェクトを前面、最前面、背面、または最背面へ移動します"
 }

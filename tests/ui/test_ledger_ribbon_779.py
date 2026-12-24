@@ -14,6 +14,8 @@ import io
 import zipfile
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from atboffice.core.i18n import safe_tr
@@ -199,7 +201,8 @@ def test_selection_pane_lists_and_selects_objects(win: LedgerWindow) -> None:
     pane = tools.show_selection_pane(win)
     try:
         assert [pane.list.item(i).text() for i in range(pane.list.count())] == ["Front", "Back"]
-        pane._select(pane.list.item(0))
+        front = pane.list.visualItemRect(pane.list.item(0)).center()
+        QTest.mouseClick(pane.list.viewport(), Qt.MouseButton.LeftButton, pos=front)
         assert layer.selected_object is b
     finally:
         pane.close()

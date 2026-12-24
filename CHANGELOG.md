@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Zoom: one dialog with presets, a typed percentage and the fits that suit the editor.
   - Shapes: one gallery with the same shapes, connectors and arrows.
   - Drawing and Picture Tools: the same menus for fill, outline, dashes, effects, quick styles, corrections, rotation, order and Compress Pictures.
+  - Selection pane: one pane with check boxes, Show All, Hide All, Rename and moving several objects at once. Ledger can now hide objects, and keeps this and the objects' names and order in the file.
+  - Drawing toolbar: the same line, dash, arrow and shadow choices as the ribbon, with the current one checked. Arrows are also in the Shape Outline menu, and Ledger's toolbar has a line colour button.
   - Hyperlink: Quire can edit and remove a link; Lectern can link to a slide.
   - Lectern: Quire's Font dialog and line spacing menu, Paste Special, Delete All Comments and Reject All.
   - Quire: Delete, Previous and Next for comments.
@@ -31,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Lectern (presentations)**: Tab moves to the next table cell instead of typing a tab character; table borders stay on the table on screen; visiting a cell leaves nothing to undo.
 - **Quire (documents)**: Hyperlink ScreenTips are read and saved; links that were just added are drawn in the link colour.
+- **Quire (documents)**: Dashes and arrowheads of lines from older Word documents (VML) are shown, and arrowheads that were changed are saved.
+- **Quire, Ledger and Lectern**: Every new shape gets a name of its own, such as "Rectangle 2".
 - **Ledger (spreadsheets)**: Shapes that were just drawn show their shadow, glow and outline dashes before the workbook is reopened.
 - **Ledger (spreadsheets)**: Excel parity round 4 (Epic #900):
   - Comments keep their place, size and rich text when a workbook is saved; new ones appear beside their cell.

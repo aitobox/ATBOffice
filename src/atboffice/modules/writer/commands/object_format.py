@@ -19,7 +19,8 @@ from typing import Any, Literal
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.drawing.dml import DmlFill
-from atboffice.drawing.object_styles import EFFECTS as OBJECT_EFFECTS
+from atboffice.drawing.object_styles import arrow_ends, effect_parts
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands._common import fresh, quire
 from atboffice.modules.writer.commands.objects import (
@@ -34,6 +35,7 @@ from atboffice.modules.writer.io.drawing_patch import (
     FILL,
     LINE_COLOR,
     LINE_DASH,
+    LINE_ENDS,
     LINE_WIDTH,
     PICTURE,
     TEXT_ANCHOR,
@@ -138,7 +140,9 @@ class ObjectStyleParams:
     """Fill, outline, effects and text colour of objects; what is left out stays as it is.
 
     Colours are "#RRGGBB" or, but for ``text``, "none". ``line_width`` is in points. A
-    picture has an outline (its border) and effects but no fill or text.
+    picture has an outline (its border) and effects but no fill or text. ``arrows`` are the
+    arrowheads of the lines and connectors among the objects. The effect "no_shadow" takes
+    a shadow away and leaves a glow.
     """
 
     objects: list[int]
@@ -159,9 +163,11 @@ class ObjectStyleParams:
         ]
         | None
     ) = None
+    arrows: Literal["none", "end", "start", "both", "stealth", "oval"] | None = None
     effect: (
         Literal[
             "none",
+            "no_shadow",
             "shadow_bottom_right",
             "shadow_center",
             "shadow_bottom",
@@ -189,6 +195,11 @@ def _set_text_color(item: ShapeItem, color: str) -> None:
     item._story_edited = True  # type: ignore[attr-defined]  # the writer saves the new text
 
 
+def is_line(item: Any) -> bool:
+    """Whether ``item`` is a line or connector, which can have arrowheads."""
+    return isinstance(item, ShapeItem) and item.geometry in OPEN_GEOMETRIES
+
+
 def _set_line(item: Any, params: ObjectStyleParams) -> None:
     line = getattr(item, "line", None)
     was_visible = line is not None and line.visible
@@ -211,6 +222,9 @@ def _set_line(item: Any, params: ObjectStyleParams) -> None:
         if params.line_dash is not None:
             line.dash, line.custom_dash = params.line_dash, None
             aspects.append(LINE_DASH)
+        if params.arrows is not None and is_line(item):
+            line.head, line.tail = arrow_ends(params.arrows)
+            aspects.append(LINE_ENDS)
     item.line = line
     mark_raw_edit(item, *aspects)
 
@@ -219,8 +233,12 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
     q = quire(session)
     items = _items(q, params.objects)
     outline = (params.line, params.line_width, params.line_dash)
-    if all(v is None for v in (params.fill, params.effect, params.text, *outline)):
-        raise _invalid("say what to change: fill, line, line_width, line_dash, effect or text")
+    if all(v is None for v in (params.fill, params.arrows, params.effect, params.text, *outline)):
+        raise _invalid(
+            "say what to change: fill, line, line_width, line_dash, arrows, effect or text"
+        )
+    if params.arrows is not None and not any(is_line(i) for i in items):
+        raise _invalid("only lines and connectors have arrowheads")
     if params.fill is not None:
         _color(params.fill, "fill")
         if not any(isinstance(i, ShapeItem) for i in items):
@@ -244,15 +262,15 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
                     else DmlFill(kind="none")
                 )
                 mark_raw_edit(item, FILL)
-            if any(v is not None for v in outline):
+            if any(v is not None for v in outline) or (params.arrows is not None and is_line(item)):
                 _set_line(item, params)
             if params.effect is not None:
-                _name, shadow, glow = OBJECT_EFFECTS[params.effect]
                 raw = dict(item.raw_data or {})
+                shadow, glow = effect_parts(params.effect, raw.get("glow"))
                 for key, value in (("shadow", shadow), ("glow", glow)):
                     raw.pop(key, None)
                     if value is not None:
-                        raw[key] = dict(value)
+                        raw[key] = value
                 raw.pop("inner_shadow", None)
                 item.raw_data = raw
                 item.shadow = False  # type: ignore[attr-defined]  # the Shadow button's flag
@@ -437,7 +455,7 @@ def commands() -> list[CommandSpec]:
             "设置对象格式",
             style_objects,
             ObjectStyleParams,
-            "Set the fill, outline, border and effects of shapes and pictures.",
+            "Set the fill, outline, border, arrows and effects of shapes and pictures.",
         ),
         (
             "quire.object.align_text",

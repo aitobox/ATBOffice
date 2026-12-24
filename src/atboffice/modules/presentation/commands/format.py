@@ -8,13 +8,15 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from PySide6.QtCore import QRectF
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.drawing.dml_painter import DASH_PATTERNS
+from atboffice.drawing.object_styles import arrow_ends
+from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.modules.presentation.commands._common import (
     invalid,
     lectern,
@@ -59,8 +61,9 @@ class FormatShapesParams:
     ``shadow`` holds :class:`Shadow` fields in points and degrees (``blur``, ``dist``,
     ``alpha``, ``color``, ``angle``); ``glow`` holds ``rad``, ``color`` and ``alpha``.
     An empty object removes the effect. ``line`` replaces the whole outline, while
-    ``line_color`` ("none" for no outline), ``line_width`` (points) and ``line_dash``
-    change that part of it only.
+    ``line_color`` ("none" for no outline), ``line_width`` (points), ``line_dash`` and
+    ``arrows`` change that part of it only. ``arrows`` are the arrowheads of the lines and
+    connectors among the shapes.
     """
 
     slide: int
@@ -71,6 +74,7 @@ class FormatShapesParams:
     line_color: str | None = None
     line_width: float | None = None
     line_dash: str | None = None
+    arrows: Literal["none", "end", "start", "both", "stealth", "oval"] | None = None
     geom: str | None = None
     hidden: bool | None = None
     name: str | None = None
@@ -80,8 +84,13 @@ _SHADOW_FIELDS = {"blur", "dist", "alpha", "color", "angle", "sx", "sy", "algn"}
 _GLOW_FIELDS = {"rad", "color", "alpha"}
 
 
+def is_line(shape: Shape) -> bool:
+    """Whether ``shape`` is a line or connector, which can have arrowheads."""
+    return shape.is_connector or shape.geom in OPEN_GEOMETRIES
+
+
 def _change_line(shape: Shape, params: FormatShapesParams) -> None:
-    """Set the colour, width or dash of the outline; a hidden outline is shown."""
+    """Set the colour, width, dash or arrows of the outline; a hidden outline is shown."""
     if params.line_color == "none":
         shape.line = Line.none()
         return
@@ -93,6 +102,8 @@ def _change_line(shape: Shape, params: FormatShapesParams) -> None:
         line.width = params.line_width
     if params.line_dash is not None:
         line.dash, line.custom_dash = params.line_dash, None
+    if params.arrows is not None and is_line(shape):
+        line.head, line.tail = arrow_ends(params.arrows)
     shape.line = line
 
 
@@ -109,6 +120,8 @@ def format_shapes(session: DocumentSession, params: FormatShapesParams) -> dict[
         raise invalid("line_width must be more than 0 points")
     if params.line_dash is not None and params.line_dash not in DASH_PATTERNS:
         raise invalid(f"unknown dash {params.line_dash!r}", dashes=list(DASH_PATTERNS))
+    if params.arrows is not None and not any(is_line(sh) for sh in shapes):
+        raise invalid("only lines and connectors have arrowheads")
     line = make_line(params.line)
     part_of_line = (params.line_color, params.line_width, params.line_dash)
     with s.edit(kind="canvas"):
@@ -120,7 +133,9 @@ def format_shapes(session: DocumentSession, params: FormatShapesParams) -> dict[
                 shape.glow = dict(params.glow) or None
             if line is not None:
                 shape.line = copy.deepcopy(line)
-            if any(v is not None for v in part_of_line):
+            if any(v is not None for v in part_of_line) or (
+                params.arrows is not None and is_line(shape)
+            ):
                 _change_line(shape, params)
             if params.geom is not None:
                 shape.geom, shape.adj, shape.custom_path = params.geom, None, None

@@ -11,6 +11,7 @@ patches them back from the model so a moved or rewrapped picture keeps its marku
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from atboffice.modules.writer.models.drawing import (
@@ -50,6 +51,31 @@ _UNIT_PT = (
     ("cm", 72.0 / 2.54),
     ("mm", 72.0 / 25.4),
 )
+# DrawingML arrowhead -> v:stroke startarrow / endarrow, and back.
+DML_ARROW_TO_VML = {
+    "triangle": "block",
+    "stealth": "classic",
+    "arrow": "open",
+    "oval": "oval",
+    "diamond": "diamond",
+}
+VML_ARROW_TO_DML = {vml: dml for dml, vml in DML_ARROW_TO_VML.items()}
+_VML_ARROW_SIZES = {
+    "w": ("width", {"narrow": "sm", "wide": "lg"}),
+    "len": ("length", {"short": "sm", "long": "lg"}),
+}
+# v:stroke dashstyle -> DrawingML dash; Word writes the dots as patterns.
+VML_DASH_TO_DML = {
+    "shortdot": "sysDot",
+    "1 1": "sysDot",
+    "shortdash": "sysDash",
+    "3 1": "sysDash",
+    "dash": "dash",
+    "dashdot": "dashDot",
+    "longdash": "lgDash",
+    "longdashdot": "lgDashDot",
+    "longdashdotdot": "lgDashDotDot",
+}
 # w10:wrap type -> wrap mode ("none" and a missing element mean no wrapping).
 VML_WRAP_TYPES = {
     "square": WrapMode.SQUARE,
@@ -119,6 +145,19 @@ def vml_rotation_deg(raw: str | None) -> float:
         return float(text) * scale
     except ValueError:
         return 0.0
+
+
+def vml_arrowhead(
+    stroke: Any, side: str, attr: Callable[[Any, str], str | None]
+) -> dict[str, str] | None:
+    """The arrowhead a ``v:stroke`` puts at its ``side`` ("start" or "end"), if any."""
+    kind = VML_ARROW_TO_DML.get((attr(stroke, f"{side}arrow") or "").strip().lower())
+    if kind is None:
+        return None
+    end = {"type": kind}
+    for key, (part, sizes) in _VML_ARROW_SIZES.items():
+        end[key] = sizes.get((attr(stroke, f"{side}arrow{part}") or "").strip().lower(), "med")
+    return end
 
 
 def split_vml_style(style: str) -> list[tuple[str, str]]:

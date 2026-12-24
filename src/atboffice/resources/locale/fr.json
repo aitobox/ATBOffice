@@ -8705,5 +8705,9 @@
   "Slide Titles": "Titres des diapositives",
   "Lectern Slide Object": "Objet de diapositive Lectern",
   "Pastes shapes, pictures and tables with their formatting.": "Colle les formes, les images et les tableaux avec leur mise en forme.",
-  "Reject All Changes to the &Presentation": "Refuser toutes les modifications de la &présentation"
+  "Reject All Changes to the &Presentation": "Refuser toutes les modifications de la &présentation",
+  "Arrow at End": "Flèche à la fin",
+  "Show or hide objects on the sheet": "Afficher ou masquer des objets de la feuille",
+  "Change the name an object has in the Selection pane": "Changer le nom d'un objet dans le volet Sélection",
+  "Bring objects forward or to the front, or send them backward or to the back": "Avancer des objets ou les mettre au premier plan, les reculer ou les mettre à l'arrière-plan"
 }

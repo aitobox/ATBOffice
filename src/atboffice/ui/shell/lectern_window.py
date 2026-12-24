@@ -33,6 +33,7 @@ from atboffice.modules.presentation.view import PresentationView
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.object_menus import shape_gallery_menu
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
+from atboffice.ui.components.style_drops import PICTURE_DROP
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell import lectern_window_ops as window_ops
@@ -3618,11 +3619,8 @@ class LecternWindow(BaseOfficeWindow):
             "pic_color_gray",
             "pic_color_bw",
             "pic_color_washout",
-            "pic_weight_075",
-            "pic_weight_15",
-            "pic_weight_30",
-            "pic_weight_45",
-            "pic_weight_60",
+            PICTURE_DROP.aid,
+            *(choice.aid for choice in PICTURE_DROP.choices),
         ]
         for aid in pic_actions:
             act = self.action_registry.get_action(aid)

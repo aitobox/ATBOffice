@@ -15,6 +15,7 @@ from typing import Any, Literal
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.stacking import restack
 from atboffice.modules.writer.commands._common import fresh, quire
 from atboffice.modules.writer.commands.objects import (
     _boxes,
@@ -208,34 +209,13 @@ def reorder_objects(session: DocumentSession, params: ReorderObjectsParams) -> d
     order = [i for _p, i in anchored_objects(doc) if i.float_pr is not None]
     order.sort(key=lambda i: (not i.float_pr.behind, i.float_pr.z_index))
 
-    def step(items: list[Any]) -> list[Any]:
-        """Each chosen item passes the next one of its page and layer, towards the end."""
-        out = list(items)
-        for item in [i for i in reversed(items) if id(i) in ids]:
-            at = next(n for n, other in enumerate(out) if other is item)
-            for n in range(at + 1, len(out)):
-                other = out[n]
-                if (
-                    pages.get(id(other)) == pages.get(id(item))
-                    and other.float_pr.behind == item.float_pr.behind
-                ):
-                    if id(other) not in ids:
-                        out.insert(n, out.pop(at))
-                    break
-        return out
+    def together(item: Any, other: Any) -> bool:
+        same_page = pages.get(id(other)) == pages.get(id(item))
+        return same_page and other.float_pr.behind == item.float_pr.behind
 
     def mutate() -> bool:
-        rest = [i for i in order if id(i) not in ids]
-        moved = [i for i in order if id(i) in ids]
-        if params.where == "front":
-            new = rest + moved
-        elif params.where == "back":
-            new = moved + rest
-        elif params.where == "forward":
-            new = step(order)
-        else:
-            new = step(order[::-1])[::-1]
-        in_front = [i for i in moved if i.float_pr.behind] if params.where == "front" else []
+        new = restack(order, ids, params.where, together)
+        in_front = [i for i in chosen if i.float_pr.behind] if params.where == "front" else []
         for item in in_front:
             item.float_pr.behind = False
         if not in_front and all(a is b for a, b in zip(order, new, strict=True)):

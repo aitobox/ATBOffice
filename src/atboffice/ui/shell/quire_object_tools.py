@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QLineEdit, QMenu, QWidget
 
 from atboffice.core.i18n import safe_tr
-from atboffice.drawing.object_styles import PictureStyle, ShapeStyle, effect_of
-from atboffice.modules.writer.commands.object_format import is_picture
+from atboffice.drawing.object_styles import PictureStyle, ShapeStyle, arrows_of, effect_of
+from atboffice.modules.writer.commands.object_format import is_line, is_picture
 from atboffice.modules.writer.commands.objects import anchored_objects
 from atboffice.modules.writer.dialogs.table_options import PT_PER_CM
 from atboffice.modules.writer.models.drawing import ShapeItem
-from atboffice.modules.writer.models.picture_style import picture_effects
+from atboffice.modules.writer.models.picture_style import picture_effects, shadow_spec
 from atboffice.modules.writer.models.text_links import chain_of, is_empty
 from atboffice.modules.writer.views.canvas_object_commands import selected_float_or_hint
 from atboffice.ui.components import object_menus
@@ -69,12 +69,16 @@ def look_of(window: QuireWindow) -> ObjectLook:
     fill, line = getattr(item, "fill", None), getattr(item, "line", None)
     raw = item.raw_data if isinstance(item.raw_data, dict) else {}
     picture = is_picture(item)
+    shapes = [i for i in window.writer_view.canvas_view.selected_floats() if not is_picture(i)]
     return ObjectLook(
         fill=None if fill is None else str(fill.color) if fill.kind != "none" else NONE,
         line=None if line is None else str(line.color) if line.visible else NONE,
         line_width=getattr(line, "width", None),
         line_dash=getattr(line, "dash", None),
         effect=effect_of(raw.get("shadow"), raw.get("glow")),
+        shadow=shadow_spec(item) is not None or bool(raw.get("inner_shadow")),
+        arrows=arrows_of(getattr(line, "head", None), getattr(line, "tail", None)),
+        is_line=any(is_line(i) for i in shapes) if shapes else None,
         brightness=item.brightness if picture else None,
         contrast=item.contrast if picture else None,
         artistic=(picture_effects(item)["effect"] or NONE) if picture else None,
@@ -97,7 +101,7 @@ def picture_styles_menu(window: QuireWindow) -> Callable[[], QMenu]:
         values: dict[str, Any] = {"line": chosen.line, "effect": chosen.effect}
         if chosen.line != NONE:
             values |= {"line_width": chosen.width, "line_dash": "solid"}
-        return _on_pictures(window, "quire.object.style", **values)
+        return style_pictures(window, **values)
 
     return lambda: object_menus.picture_styles_menu(window, apply)
 
@@ -110,7 +114,7 @@ def fill_menu(window: QuireWindow) -> Callable[[], QMenu]:
 
 
 def outline_menu(window: QuireWindow) -> Callable[[], QMenu]:
-    """Shape Outline and Picture Border: colour, weight and dashes."""
+    """Shape Outline and Picture Border: colour, weight, dashes and arrows."""
     return lambda: object_menus.outline_menu(
         window, look_of(window), lambda **values: style(window, **values)
     )
@@ -273,6 +277,11 @@ _CAPTION_LAYOUTS = (
     ("图片上叠加标题", "overlay"),
     ("图片右侧文字", "right"),
 )
+
+
+def style_pictures(window: QuireWindow, **values: Any) -> Any:
+    """Restyle the pictures among the selected objects."""
+    return _on_pictures(window, "quire.object.style", **values)
 
 
 def _on_pictures(window: QuireWindow, command: str, **values: Any) -> Any:

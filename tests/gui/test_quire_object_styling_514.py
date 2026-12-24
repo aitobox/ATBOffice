@@ -126,8 +126,7 @@ def test_drawing_toolbar_and_ribbon_colour_pickers_style_the_selected_shape(quir
     assert shape.fill.kind == "none"
     quire.undo()
     assert _objects(canvas.doc, ShapeItem)[0].fill.color == "#FF0000"
-    # The ribbon buttons call the same canvas methods.
-    assert canvas.set_float_line_color("none") is True
+    pickers["Quire_DrawLineColor"].color_applied.emit("none")
     assert not _objects(canvas.doc, ShapeItem)[0].line.visible
 
 
@@ -187,13 +186,13 @@ def test_picture_and_shape_effects_paint_and_round_trip(quire, qtbot, tmp_path) 
     assert reg.trigger_action("picMoreBright") is True
     assert reg.trigger_action("picLessContrast") is True
     assert reg.trigger_action("pic_color_gray") is True
-    assert reg.trigger_action("draw_shadow_1") is True
+    assert reg.trigger_action("draw_shadow_bottom_right") is True
 
     quire.insert_shape("line")
     line_shape = _objects(canvas.doc, ShapeItem)[0]
     assert reg.trigger_action("draw_dash_dash") is True
-    assert reg.trigger_action("draw_arrow_1") is True
-    assert reg.trigger_action("draw_shadow_1") is True
+    assert reg.trigger_action("draw_arrow_end") is True
+    assert reg.trigger_action("draw_shadow_bottom_right") is True
     assert line_shape.line.tail is not None
     canvas.grab()  # paints adjusted picture, shadows and arrow heads
 

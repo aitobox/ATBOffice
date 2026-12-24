@@ -8705,5 +8705,9 @@
   "Slide Titles": "Folientitel",
   "Lectern Slide Object": "Lectern-Folienobjekt",
   "Pastes shapes, pictures and tables with their formatting.": "Fügt Formen, Bilder und Tabellen mit ihrer Formatierung ein.",
-  "Reject All Changes to the &Presentation": "Alle Änderungen an der &Präsentation ablehnen"
+  "Reject All Changes to the &Presentation": "Alle Änderungen an der &Präsentation ablehnen",
+  "Arrow at End": "Pfeil am Ende",
+  "Show or hide objects on the sheet": "Objekte auf dem Blatt ein- oder ausblenden",
+  "Change the name an object has in the Selection pane": "Den Namen eines Objekts im Auswahlbereich ändern",
+  "Bring objects forward or to the front, or send them backward or to the back": "Objekte nach vorn oder ganz nach vorn, nach hinten oder ganz nach hinten bringen"
 }

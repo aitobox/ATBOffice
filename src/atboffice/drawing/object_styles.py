@@ -37,6 +37,16 @@ DASHES: dict[str, str] = {
     "lgDashDotDot": "长划线-点-点",
 }
 
+#: Arrowheads of a line -> label, the head where it starts, the head where it ends.
+ARROWS: dict[str, tuple[str, str | None, str | None]] = {
+    "none": ("无箭头", None, None),
+    "end": ("终点箭头", None, "triangle"),
+    "start": ("起点箭头", "triangle", None),
+    "both": ("双向箭头", "triangle", "triangle"),
+    "stealth": ("燕尾箭头", None, "stealth"),
+    "oval": ("圆形箭头", None, "oval"),
+}
+
 _SHADOW = {"blur": 4.0, "dist": 3.0, "angle": 45.0, "color": "#000000", "alpha": 0.4}
 
 #: Effect -> label, shadow, glow.
@@ -48,6 +58,9 @@ EFFECTS: dict[str, tuple[str, dict[str, Any] | None, dict[str, Any] | None]] = {
     "glow_blue": ("蓝色发光", None, {"rad": 8.0, "color": "#4F81BD", "alpha": 0.6}),
     "glow_orange": ("橙色发光", None, {"rad": 8.0, "color": "#F79646", "alpha": 0.6}),
 }
+
+#: An effect besides those of :data:`EFFECTS`: no shadow, while a glow stays.
+NO_SHADOW = "no_shadow"
 
 
 @dataclass(frozen=True)
@@ -116,6 +129,35 @@ CORRECTIONS: tuple[tuple[float, float], ...] = (
 def dash_of(name: str | None) -> str:
     """The key of :data:`DASHES` for a stored dash name ("dot" is the round dot)."""
     return {"dot": "sysDot", "": "solid"}.get(name or "", name or "")
+
+
+def arrow_ends(key: str) -> tuple[dict[str, str] | None, dict[str, str] | None]:
+    """The DrawingML ``headEnd`` and ``tailEnd`` of an entry of :data:`ARROWS`."""
+    _label, start, end = ARROWS[key]
+
+    def spec(kind: str | None) -> dict[str, str] | None:
+        return {"type": kind, "w": "med", "len": "med"} if kind else None
+
+    return spec(start), spec(end)
+
+
+def arrows_of(head: Any, tail: Any) -> str | None:
+    """The entry of :data:`ARROWS` a line has, whatever the size of its arrowheads."""
+
+    def kind(end: Any) -> str | None:
+        name = end.get("type") if isinstance(end, dict) else end
+        return None if name in (None, "", "none") else str(name)
+
+    now = (kind(head), kind(tail))
+    return next((key for key, (_label, *ends) in ARROWS.items() if tuple(ends) == now), None)
+
+
+def effect_parts(key: str, glow: Any = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The shadow and the glow that an effect gives an object, which has ``glow`` now."""
+    if key == NO_SHADOW:
+        return None, dict(glow) if glow else None
+    _label, shadow, new_glow = EFFECTS[key]
+    return dict(shadow) if shadow else None, dict(new_glow) if new_glow else None
 
 
 def effect_of(shadow: Any, glow: Any) -> str | None:

@@ -765,6 +765,8 @@ class CanvasInputMixin:
         from atboffice.modules.writer.views import float_edit
 
         page_idx, item = self._float_sel
+        if getattr(item, "hidden", False):  # hidden in the Selection pane meanwhile
+            return None
         pages = self.pagination.pages
         order = [page_idx] + [i for i in range(len(pages)) if i != page_idx]
         for idx in order:  # relayout may move the object to another page
