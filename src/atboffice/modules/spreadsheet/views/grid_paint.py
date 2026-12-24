@@ -424,7 +424,7 @@ class GridPaintMixin:
         painter.save()
         painter.setClipRect(pane_clip)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(self.COLOR_SELECTION))
+        painter.setBrush(QBrush(QColor(current_theme_tokens(self).cell_selection)))
 
         # Like render.js: single cells are not shaded and the active cell stays white.
         act_r, act_c = self.selection.active_cell

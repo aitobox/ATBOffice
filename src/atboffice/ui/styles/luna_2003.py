@@ -741,6 +741,9 @@ class ThemeTokens:
     #: those put on paper.
     gridline: str = "#DADCDD"
     print_gridline: str = "#C0C0C0"
+    #: Shade over selected cells (#AARRGGBB): Excel 2010 lays the system highlight, blue
+    #: 0078D7 in the captures, over the cells at 35 % (#923).
+    cell_selection: str = "#590078D7"
 
 
 def normalize_theme(theme: str | None) -> str:
