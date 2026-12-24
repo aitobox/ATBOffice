@@ -67,16 +67,44 @@ format change.
 
 ## Rules for changes
 
-1. **Text is translated.** Every visible string goes through `safe_tr()` with the
+1. **Get this 10000% right and ultra low risk.** Adding a feature must never
+   introduce regressions into existing behaviour. Before editing, read all
+   callers, invariants, and neighbouring paths affected by the change. Keep
+   diffs tightly scoped and minimal, make changes additive or guarded rather
+   than rewriting working paths, and verify both the new behaviour and
+   unaffected paths with targeted tests and the full suite before finishing.
+2. **Share common functionality across Quire, Ledger, and Lectern.** Whenever a
+   capability applies to more than one editor (dialogs, task panes, commands,
+   drawing/shapes, printing, formatting helpers, search, clipboard, I/O
+   utilities), build or extend a single shared implementation in `modules/common/`,
+   `drawing/`, `control/`, `core/`, or `ui/{components,dialogs,panes,printing}/`
+   instead of maintaining three parallel copies under `modules/writer`,
+   `modules/spreadsheet`, and `modules/presentation`. Check existing editors
+   first; if a second editor needs the same feature, extract the shared core and
+   keep only thin editor-specific adapters.
+3. **Preserve existing document and UI layout.** Feature changes must not break
+   established layout geometry or visual alignment:
+   - *Document layout*: guard pagination, line/text wrapping, tables,
+     headers/footers, floating objects, worksheet cell/row/column/page geometry,
+     and slide placeholders, autofit, and z-order across `modules/writer/layout/`,
+     `modules/spreadsheet/`, `modules/presentation/`, and `drawing/`. Before
+     changing measurement, layout, or painting code, trace downstream geometry
+     effects and run the relevant layout and render regression tests (plus
+     round-trip checks when OOXML geometry is involved).
+   - *UI layout*: keep menus, toolbars, dialogs, task panes, status bars, and
+     Luna 2003 spacing free of clipping, overlap, unexpected resizing, or
+     shifted controls across window sizes, zoom levels, and locales. Add or run
+     UI/layout regression tests for every layout-touching change.
+4. **Text is translated.** Every visible string goes through `safe_tr()` with the
    Chinese source text, and every window or dialog implements `retranslate_ui()`.
    The English for a Chinese source string lives in
    `resources/locale/source/zh-CN_to_en.json`; other languages are keyed by that
    English text in `resources/locale/<locale>.json`. Chinese (`zh-CN`) is the default.
-2. **Commands go through the action registry.** Register a command with an
+5. **Commands go through the action registry.** Register a command with an
    `ActionSpec` and bind it with `action_registry.set_handler()`. Each editor hides
    the commands it has no handler for, so a menu item without a handler does not
    appear. A handler that raises shows the person a warning.
-3. **New commands live in the Control layer.** Write the logic as a `CommandSpec`
+6. **New commands live in the Control layer.** Write the logic as a `CommandSpec`
    under `control/` or `modules/<editor>/commands/`, taking the session and a typed
    parameter dataclass, and bind the UI with `ActionSpec(command="...")` rather than
    `set_handler()`. The UI and an AI agent then run one implementation with one undo
@@ -84,16 +112,16 @@ format change.
    module must not import `PySide6.QtWidgets`, `atboffice.ui`, or an editor's
    `views`/`dialogs`/`panes` — `tests/architecture/` enforces that. See
    `docs/guide/mvc-architecture.md`.
-4. **Edits are undoable.** Document changes go through the document session's undo
+7. **Edits are undoable.** Document changes go through the document session's undo
    service (`core/undo.py`), one bounded history per document, and each step records
    who made it (`"ui"`, `"agent"`, `"script"`).
-5. **Use the theme.** Colours come from `ThemeTokens` and the Luna palette in
+8. **Use the theme.** Colours come from `ThemeTokens` and the Luna palette in
    `ui/styles/luna_2003.py`; fonts from `ui_font()`. Do not hard-code colours or
    font families in widgets.
-6. **No test-only code paths.** Product code never checks `PYTEST_CURRENT_TEST`.
+9. **No test-only code paths.** Product code never checks `PYTEST_CURRENT_TEST`.
    Tests stub dialogs and file pickers in `tests/conftest.py` or with `monkeypatch`.
-7. **Errors are visible or logged.** Do not swallow an exception silently; log it with
-   `logger.exception` or tell the person.
-8. **Think about the edge cases first:** existing targets, permissions, full disks,
-   cancelled operations, long work that would freeze the UI (use a worker thread).
-9. Add tests with every change, and keep the suite green.
+10. **Errors are visible or logged.** Do not swallow an exception silently; log it with
+    `logger.exception` or tell the person.
+11. **Think about the edge cases first:** existing targets, permissions, full disks,
+    cancelled operations, long work that would freeze the UI (use a worker thread).
+12. Add tests with every change, and keep the suite green.
