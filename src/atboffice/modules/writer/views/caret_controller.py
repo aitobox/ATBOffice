@@ -557,22 +557,17 @@ class CaretController(QObject):
     def _lines_canvas_to_pos(
         self, lines: Iterator[tuple[Paragraph, Any, float, float]], point_pt: QPointF
     ) -> DocPos | None:
-        best: tuple[Paragraph, Any, float] | None = None
-        best_dy = float("inf")
-        ty = point_pt.y()
-        for para, line, x0, y in lines:
-            bottom = y + max(line.height, 14.0)
-            dy = 0.0 if y <= ty <= bottom else min(abs(ty - y), abs(ty - bottom))
-            if dy < best_dy:
-                best_dy, best = dy, (para, line, x0)
-                if dy == 0.0:
-                    break
-        if best is None:
+        box = _closest_line(
+            [_LineBox(y, max(line.height, 14.0), x0, line, para) for para, line, x0, y in lines],
+            point_pt.x(),
+            point_pt.y(),
+        )
+        if box is None:
             return None
-        para, line, x0 = best
-        if not line.portions:
-            return DocPos(para.id, 0)
-        return DocPos(para.id, self.line_geometry(line).pt_to_offset(point_pt.x() - x0))
+        if not box.line.portions:
+            return DocPos(box.para.id, 0)
+        offset = self.line_geometry(box.line).pt_to_offset(point_pt.x() - box.left)
+        return DocPos(box.para.id, offset)
 
     def enter_drawing_story(self, owner: Any, point_pt: QPointF | None = None) -> bool:
         """Place the caret in ``owner``'s story: at ``point_pt`` (page points) or its end."""
@@ -931,34 +926,30 @@ class CaretController(QObject):
         if not best_frag.lines:
             return DocPos(best_frag.paragraph.id, 0)
 
-        # Find closest line in best_frag
-        best_line = best_frag.lines[0]
-        min_line_dist = float("inf")
+        # The closest line of best_frag; beside an object a row has a line on each side.
         cur_frag_top = page.body_top + best_col.top + best_frag.top
-
-        for line in best_frag.lines:
-            l_top = cur_frag_top + line.top
-            l_bottom = l_top + line.height
-            if l_top <= target_y <= l_bottom:
-                best_line = line
-                min_line_dist = 0
-                break
-            dist = min(abs(target_y - l_top), abs(target_y - l_bottom))
-            if dist < min_line_dist:
-                min_line_dist = dist
-                best_line = line
-
-        if not best_line.portions:
+        col_left = page.body_left + best_col.left
+        box = _closest_line(
+            [
+                _LineBox(
+                    cur_frag_top + line.top,
+                    line.height,
+                    col_left + line.indent_left,
+                    line,
+                    best_frag.paragraph,
+                )
+                for line in best_frag.lines
+            ],
+            point_pt.x(),
+            target_y,
+        )
+        if box is None or not box.line.portions:
             return DocPos(best_frag.paragraph.id, 0)
-
-        # Search across portions on this line
-        line_start_x = page.body_left + best_col.left + best_line.indent_left
-        target_x = point_pt.x()
 
         # Geometry clamps clicks left of the line itself; on RTL lines that is the end.
         return DocPos(
             best_frag.paragraph.id,
-            self.line_geometry(best_line).pt_to_offset(target_x - line_start_x),
+            self.line_geometry(box.line).pt_to_offset(point_pt.x() - box.left),
         )
 
     # -----------------------------------------------------------------------

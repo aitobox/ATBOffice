@@ -2502,7 +2502,8 @@ def layout_paragraph(
             return base_avail, base_indent
 
         est_h = est_line_h
-        for _ in range(10):
+        # Each turn passes below at least one more object.
+        for _ in range(len(float_boxes or ()) + 10):
             line_abs_y = y_offset + cur_line_top
             segs = calculate_line_segments(
                 col_left=col_left,
@@ -2537,9 +2538,8 @@ def layout_paragraph(
                 if seg_l <= col_left + 0.01:
                     line_left = col_left + base_indent
                 else:
-                    line_left = max(seg_l, col_left + ind_left) + (
-                        ind_first if line_idx == 0 else 0.0
-                    )
+                    # The indent counts from the paragraph's own edge, not from the object.
+                    line_left = max(seg_l, col_left + base_indent)
                 line_right = min(seg_r, col_left + container_width - ind_right)
                 avail_w = max(10.0, line_right - line_left)
                 indent_l = max(0.0, line_left - col_left)
