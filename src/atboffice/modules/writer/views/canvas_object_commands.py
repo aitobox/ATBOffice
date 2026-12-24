@@ -128,11 +128,20 @@ def _apply_wrap_to_item(item: Any, mode: str | WrapMode, canvas: Any = None) -> 
         item.float_pr = fp
     fp.wrap = target_mode
     fp.behind = target_mode == WrapMode.BEHIND
-    if target_mode in (WrapMode.TIGHT, WrapMode.THROUGH) and not fp.wrap_polygon:
+    if target_mode in (WrapMode.TIGHT, WrapMode.THROUGH):
         # Text follows what is visible of the object, not its rectangle (#567).
         from atboffice.modules.writer.views.wrap_outline import auto_wrap_polygon
 
-        fp.wrap_polygon = auto_wrap_polygon(canvas, item)
+        if (
+            target_mode == WrapMode.THROUGH
+            and fp.wrap_polygon
+            and not fp.wrap_polygon_edited
+            and fp.wrap_polygon == auto_wrap_polygon(canvas, item)
+        ):
+            fp.wrap_polygon = None  # made for tight wrapping, without the open areas (#937)
+        if not fp.wrap_polygon:
+            fp.wrap_polygon = auto_wrap_polygon(canvas, item, target_mode)
+            fp.wrap_polygon_edited = False
 
 
 def clear_effect_extent(item: Any) -> None:
@@ -264,6 +273,7 @@ def pic_crop(
     if item is None or not hasattr(item, "crop") or getattr(item, "t", "") == "shape":
         canvas.crop_mode = False
         return False
+    canvas.wrap_points_mode = False
     canvas.crop_mode = not getattr(canvas, "crop_mode", False)
     if canvas.crop_mode:
         _show_hint(canvas, safe_tr("拖动尺寸控点裁剪图片"), status_cb=status_cb)

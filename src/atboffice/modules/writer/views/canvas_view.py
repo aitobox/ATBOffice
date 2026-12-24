@@ -176,6 +176,8 @@ class WriterCanvasView(
         self._table_hover: int | None = None  # id of the table under the pointer (#840)
         self._table_drag: Any = None
         self.crop_mode: bool = False  # Picture toolbar Crop: handles crop instead of resize
+        self.wrap_points_mode: bool = False  # Edit Wrap Points of the selected object (#937)
+        self._wrap_point_drag: Any = None
         self.reading_pages: int = 2  # Reading Layout: one or two pages side by side
         self.hf_edit_kind: str | None = None  # header/footer being edited (body dimmed)
         self._resize_info: dict[str, Any] | None = None

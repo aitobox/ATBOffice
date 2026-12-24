@@ -114,6 +114,7 @@ class FloatProperties:
     size_rel_v: tuple[str, float] | None = None
     # wp:wrapPolygon of tight / through wrapping, as (x, y) fractions of the extent.
     wrap_polygon: list[tuple[float, float]] | None = None
+    wrap_polygon_edited: bool = False  # the person moved its points (wp:wrapPolygon edited)
     # wp:effectExtent: how far shadows, glow or rotation reach beyond the extent (points).
     effect_extent: WrapDist = field(default_factory=lambda: WrapDist(0.0, 0.0, 0.0, 0.0))
 

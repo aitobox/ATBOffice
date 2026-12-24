@@ -11,5 +11,5 @@ One branch, one PR; issue-scoped commits.
 | #934 | Clicks right of a float, first-line indent, many obstacles | done |
 | #936 | Reflow around floats placed higher on the page, anchors that change page | done |
 | #938 | simplePos, character/line anchors, inside/outside margins, overlap, cells | done |
-| #937 | Vertical distances of outlines, concave outlines, Edit Wrap Points | in progress |
-| #939 | Table text wrapping, AutoFit to contents, Format Object, Layout Options | to do |
+| #937 | Vertical distances of outlines, concave outlines, Edit Wrap Points | done |
+| #939 | Table text wrapping, AutoFit to contents, Format Object, Layout Options | in progress |

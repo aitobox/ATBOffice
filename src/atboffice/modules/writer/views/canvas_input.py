@@ -48,7 +48,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.table import fit_skipped_widths
 from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
-from atboffice.modules.writer.views import layout_options, table_handles
+from atboffice.modules.writer.views import layout_options, table_handles, wrap_points
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
     Selection,
@@ -316,6 +316,12 @@ class CanvasInputMixin:
             self._shape_tool_press(*self.viewport_to_doc_coords(pos_pt))
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if wrap_points.press(
+                self,
+                *self.viewport_to_doc_coords(pos_pt),
+                ctrl=bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier),
+            ):
+                return
             if layout_options.press_badge(self, pos_pt):
                 return
             if table_handles.press(self, *self._page_and_viewport(pos_pt)):
@@ -421,6 +427,8 @@ class CanvasInputMixin:
             return
 
         page_idx, pt_doc = self.viewport_to_doc_coords(pos_pt)
+        if wrap_points.move(self, page_idx, pt_doc):
+            return
         if table_handles.move(self, page_idx, pt_doc):
             return
         text_drag = getattr(self, "_text_drag", None)
@@ -491,6 +499,8 @@ class CanvasInputMixin:
         ):
             return
         if event.button() == Qt.MouseButton.LeftButton:
+            if wrap_points.release(self):
+                return
             if self._resizing_table and self._resize_info:
                 info_ = self._resize_info
                 table = info_["table"]
@@ -754,6 +764,7 @@ class CanvasInputMixin:
         selected = item if item is not None and page_idx is not None else None
         if selected is None or (self._float_sel is not None and self._float_sel[1] is not item):
             self.crop_mode = False
+            wrap_points.stop(self)
         self._float_sel = (page_idx, item) if selected is not None else None
         self._float_more = []  # a new primary selection replaces the whole selection
         self.viewport().update()
@@ -1364,6 +1375,9 @@ class CanvasInputMixin:
             event.accept()
             return
 
+        if event.key() == Qt.Key.Key_Escape and wrap_points.cancel(self):
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Escape and table_handles.cancel(self):
             event.accept()
             return

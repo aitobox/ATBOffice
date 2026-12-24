@@ -16250,6 +16250,11 @@
       "ledger/js/panes.js:91"
     ]
   },
+  "Drag a point or a line to change the outline text wraps around. Ctrl+click a point to delete it.": {
+    "where": [
+      "src/atboffice/modules/writer/views/wrap_points.py"
+    ]
+  },
   "Drag a sizing handle to crop the picture": {
     "where": [
       "src/atboffice/modules/writer/views/canvas_object_commands.py:216"
@@ -47308,6 +47313,12 @@
   "Delete rows, columns or the whole table": "Delete rows, columns or the whole table",
   "Set the slide zoom to 100%": "Set the slide zoom to 100%",
   "An object in line with text has no order; change its text wrapping first": "An object in line with text has no order; change its text wrapping first",
+  "An object in line with text has no wrap points. Change its text wrapping first.": {
+    "where": [
+      "src/atboffice/modules/writer/commands/object_arrange.py",
+      "src/atboffice/modules/writer/views/wrap_points.py"
+    ]
+  },
   "Turn shapes and pictures by an angle, or flip them": "Turn shapes and pictures by an angle, or flip them",
   "Rotate or flip the selected objects": "Rotate or flip the selected objects",
   "Change the border and effects of the picture": "Change the border and effects of the picture",

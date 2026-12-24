@@ -462,7 +462,8 @@ def polygon_intervals(
             merged[-1] = (merged[-1][0], max(merged[-1][1], b))
         else:
             merged.append((a, b))
-    return merged
+    # A line drawn there and back, as to a hole, has no width and stops no text (#937).
+    return [(a, b) for a, b in merged if b - a > 1e-3]
 
 
 def polygon_span(
@@ -540,6 +541,10 @@ def calculate_line_segments(
         box_l, box_t, box_r, box_b = fb.wrap_rect()
         obs_t = box_t - fb.dist.top
         obs_b = box_b + fb.dist.bottom
+        if fb.polygon and fb.wrap_mode in (WrapMode.TIGHT, WrapMode.THROUGH):
+            # Its points may have been moved outside the object (#937).
+            obs_t = min(obs_t, min(p[1] for p in fb.polygon) - fb.dist.top)
+            obs_b = max(obs_b, max(p[1] for p in fb.polygon) + fb.dist.bottom)
 
         # Check vertical overlap with line interval [y, y + line_height]
         if not (y + line_height > obs_t and y < obs_b):
@@ -553,12 +558,12 @@ def calculate_line_segments(
         # through also lets text into the polygon's open (concave) areas.
         obstacles = [(box_l - fb.dist.left, box_r + fb.dist.right)]
         if fb.polygon and fb.wrap_mode == WrapMode.THROUGH:
-            runs = polygon_intervals(fb.polygon, ink_top, ink_bottom)
+            runs = polygon_intervals(fb.polygon, ink_top - fb.dist.bottom, ink_bottom + fb.dist.top)
             if not runs:
                 continue  # the outline does not reach this line
             obstacles = [(a - fb.dist.left, b + fb.dist.right) for a, b in runs]
         elif fb.polygon and fb.wrap_mode == WrapMode.TIGHT:
-            span = polygon_span(fb.polygon, ink_top, ink_bottom)
+            span = polygon_span(fb.polygon, ink_top - fb.dist.bottom, ink_bottom + fb.dist.top)
             if span is None:
                 continue  # the outline does not reach this line
             obstacles = [(span[0] - fb.dist.left, span[1] + fb.dist.right)]

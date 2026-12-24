@@ -43,7 +43,7 @@ from atboffice.modules.writer.models.document import (
 )
 from atboffice.modules.writer.models.drawing import ChartItem, PictureItem, ShapeItem
 from atboffice.modules.writer.models.revision import comment_order as revision_comment_order
-from atboffice.modules.writer.views import picture_effects
+from atboffice.modules.writer.views import picture_effects, wrap_points
 from atboffice.modules.writer.views.canvas_common import (
     COLOR_PAGE_PAPER,
     COLOR_SHADOW_DARK,
@@ -972,8 +972,9 @@ class CanvasObjectPaintMixin:
             float_edit.paint_marquee(
                 painter, page_rect, self.pt_to_px, QRectF(marquee[1], marquee[2])
             )
+        editing_points = wrap_points.paint(self, painter, p_idx, page_rect)
         for i, (sel_page, fb) in enumerate(self._selected_boxes()):
-            if sel_page != p_idx:
+            if sel_page != p_idx or (i == 0 and editing_points):
                 continue
             box, angle = float_edit.selection_frame(fb)
             # Handles follow the rotation; only floating objects can be turned (#568).

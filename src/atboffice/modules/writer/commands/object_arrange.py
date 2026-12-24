@@ -9,6 +9,7 @@ functions on boxes are what the canvas uses for the objects selected on it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -148,6 +149,35 @@ def distribute_objects(session: DocumentSession, params: DistributeObjectsParams
 
 
 @dataclass
+class SetWrapPointsParams:
+    """Set the outline text wraps around, as Edit Wrap Points does.
+
+    ``points`` are [x, y] pairs from [0, 0], the object's top left corner, to [1, 1], its
+    bottom right one, in order around it. They may lie outside. An object text does not
+    wrap closely around gets tight wrapping.
+    """
+
+    object: int
+    points: list[list[float]]
+
+
+def set_object_wrap_points(session: DocumentSession, params: SetWrapPointsParams) -> dict[str, Any]:
+    from atboffice.modules.writer.models.wrap_points import MIN_POINTS, open_points, set_wrap_points
+
+    q = quire(session)
+    _para, item = _pick(fresh(q.document), [params.object])[0]
+    if item.float_pr is None:
+        raise _invalid(safe_tr("嵌入型对象没有环绕顶点，请先更改文字环绕方式"))
+    if any(len(p) != 2 or not all(math.isfinite(v) for v in p) for p in params.points):
+        raise _invalid("each point is a pair [x, y] of numbers")
+    points = open_points([(p[0], p[1]) for p in params.points])
+    if len(points) < MIN_POINTS:
+        raise _invalid(f"an outline has at least {MIN_POINTS} points")
+    q.edit(lambda: set_wrap_points(item, points), "编辑环绕顶点")
+    return {"points": len(points), "wrap": str(item.float_pr.wrap.value)}
+
+
+@dataclass
 class TurnObjectsParams:
     """Turn objects ``by`` degrees clockwise, or ``flip`` them as in a mirror."""
 
@@ -257,6 +287,15 @@ def commands() -> list[CommandSpec]:
             params_model=AlignObjectsParams,
             kind=WRITER,
             summary="Align floating objects with each other, or one with the page margins.",
+            scope="blocks",
+        ),
+        CommandSpec(
+            name="quire.object.set_wrap_points",
+            label="编辑环绕顶点",
+            run=set_object_wrap_points,
+            params_model=SetWrapPointsParams,
+            kind=WRITER,
+            summary="Set the outline that text wraps around an object.",
             scope="blocks",
         ),
         CommandSpec(

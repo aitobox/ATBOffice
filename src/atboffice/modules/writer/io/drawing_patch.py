@@ -223,14 +223,46 @@ def _new_wrap_elem(fp: Any) -> Any:
     if tag in ("wrapSquare", "wrapTight", "wrapThrough"):
         el.set("wrapText", _WRAP_SIDE_TEXT.get(fp.side, "bothSides"))
     if tag in ("wrapTight", "wrapThrough"):
-        poly = fp.wrap_polygon or [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
-        poly_el = ET.SubElement(el, _wp("wrapPolygon"))
-        poly_el.set("edited", "0")
-        for i, (px, py) in enumerate(poly):
-            pt = ET.SubElement(poly_el, _wp("start" if i == 0 else "lineTo"))
-            pt.set("x", str(int(round(px * 21600))))
-            pt.set("y", str(int(round(py * 21600))))
+        el.append(_new_wrap_polygon(fp))
     return el
+
+
+def _new_wrap_polygon(fp: Any) -> Any:
+    poly_el = ET.Element(_wp("wrapPolygon"))
+    poly_el.set("edited", "1" if fp.wrap_polygon_edited else "0")
+    for i, (x, y) in enumerate(_polygon_units(fp)):
+        pt = ET.SubElement(poly_el, _wp("start" if i == 0 else "lineTo"))
+        pt.set("x", str(x))
+        pt.set("y", str(y))
+    return poly_el
+
+
+def _polygon_units(fp: Any) -> list[tuple[int, int]]:
+    """The wrap outline in the units of the file: 21600 to the object's extent."""
+    outline = fp.wrap_polygon or [(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)]
+    return [(int(round(x * 21600)), int(round(y * 21600))) for x, y in outline]
+
+
+def _patch_wrap_polygon(wrap: Any, fp: Any) -> None:
+    """Write an outline whose points were edited; one left as read stays as it is."""
+    if not fp.wrap_polygon:
+        return
+    old = next((c for c in wrap if isinstance(c.tag, str) and _local(c.tag) == "wrapPolygon"), None)
+    if old is not None:
+        try:
+            have = [
+                (int(round(float(p.get("x", 0)))), int(round(float(p.get("y", 0)))))
+                for p in old
+                if isinstance(p.tag, str)
+            ]
+        except ValueError:
+            have = []
+        if have == _polygon_units(fp):
+            return
+        old.addprevious(_new_wrap_polygon(fp))
+        wrap.remove(old)
+    else:
+        wrap.insert(0, _new_wrap_polygon(fp))
 
 
 def _insert_after(container: Any, new: Any, after: tuple[str, ...]) -> None:
@@ -262,6 +294,8 @@ def _patch_wrap(container: Any, fp: Any) -> None:
         side = _WRAP_SIDE_TEXT.get(fp.side, "bothSides")
         if current.get("wrapText", "bothSides") != side:
             current.set("wrapText", side)
+        if fp.wrap != WrapMode.SQUARE:
+            _patch_wrap_polygon(current, fp)
     # The reader's defaults for a missing attribute, so unedited anchors stay as read.
     for attr, value, default in (
         ("distT", fp.dist.top, 0.0),

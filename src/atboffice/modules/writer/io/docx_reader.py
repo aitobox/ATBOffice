@@ -3917,6 +3917,7 @@ class DocxReader:
         wrap_mode = WrapMode.SQUARE
         wrap_side = WrapSide.BOTH
         wrap_polygon: list[tuple[float, float]] | None = None
+        wrap_polygon_edited = False
         effect_extent = WrapDist(top=0.0, bottom=0.0, left=0.0, right=0.0)
 
         a_attrs = _local_attrs(anchor)
@@ -4039,6 +4040,11 @@ class DocxReader:
                     "largest": WrapSide.LARGEST,
                 }.get(ws_val or "", WrapSide.BOTH)
                 wrap_polygon = _parse_wrap_polygon(c)
+                wrap_polygon_edited = any(
+                    _local_tag_str(el.tag) == "wrapPolygon"
+                    and str(el.get("edited", "0")).lower() in ("1", "true", "on")
+                    for el in c.iter()
+                )
             elif c_tag == "wrapTopAndBottom":
                 wrap_mode = WrapMode.TOP_BOTTOM
             elif c_tag == "effectExtent":
@@ -4078,6 +4084,7 @@ class DocxReader:
             z_index=z_index,
             behind=behind,
             wrap_polygon=wrap_polygon,
+            wrap_polygon_edited=wrap_polygon_edited,
             effect_extent=effect_extent,
             layout_in_cell=layout_in_cell,
             allow_overlap=allow_overlap,

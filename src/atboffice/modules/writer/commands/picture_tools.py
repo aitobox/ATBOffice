@@ -218,6 +218,7 @@ def caption_picture(session: DocumentSession, params: CaptionPictureParams) -> d
         if place is not None:  # sizes and outlines were those of the picture alone
             place.size_rel_h = place.size_rel_v = None
             place.wrap_polygon = None
+            place.wrap_polygon_edited = False
             place.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
         group = ShapeItem(
             name=f"Group {sum(1 for _ in anchored_objects(doc)) + 1}",

@@ -89,6 +89,7 @@ def shifted(fp: FloatProperties, x: float, y: float, dx: float, dy: float) -> Fl
             axis.offset = round(axis.offset + delta, 2)
     out.size_rel_h = out.size_rel_v = None
     out.wrap_polygon = None
+    out.wrap_polygon_edited = False
     out.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
     return out
 

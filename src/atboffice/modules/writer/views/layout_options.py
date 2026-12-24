@@ -40,6 +40,8 @@ def badge_rect(canvas: Any) -> QRectF | None:
     """The button in viewport pixels, or None while there is nothing to offer it for."""
     if canvas._float_drag is not None or canvas.crop_mode or getattr(canvas, "_printing", False):
         return None
+    if canvas.wrap_points_mode:
+        return None
     boxes = canvas._selected_boxes()
     if len(boxes) != 1:
         return None
