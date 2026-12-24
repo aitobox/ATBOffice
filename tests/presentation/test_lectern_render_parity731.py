@@ -165,7 +165,12 @@ def test_presets_without_a_curve_draw_as_plain_text() -> None:
     from atboffice.modules.presentation.views.text_warp import has_drawable_warp
 
     body = TextBody.from_text("x")
-    for prst, drawn in (("textArchUp", True), ("textPlain", False), ("textButton", False)):
+    for prst, drawn in (
+        ("textArchUp", True),
+        ("textPlain", False),
+        ("textButton", True),
+        ("textDeflate", False),
+    ):
         body.warp = prst
         assert has_drawable_warp(body) is drawn
 

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -39,16 +40,19 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.i18n import safe_tr
 from atboffice.drawing.dml_painter import blur_qimage
+from atboffice.modules.common.wordart_arcs import DEFAULT_ARC_ADJ, follow_path_text
 from atboffice.ui.styles.luna_2003 import theme_tokens
+from atboffice.utils.font_registry import slide_font_families
 
 
 class WarpMode(StrEnum):
-    """10 classic WordArt warp modes."""
+    """The WordArt warp modes there is a curve for."""
 
     PLAIN = "textPlain"
     ARCH_UP = "textArchUp"
     ARCH_DOWN = "textArchDown"
     CIRCLE = "textCircle"
+    BUTTON = "textButton"
     WAVE = "textWave1"
     SLANT_UP = "textSlantUp"
     SLANT_DOWN = "textSlantDown"
@@ -183,7 +187,7 @@ def warp_points(
 
     for i in range(n + 1):
         t = i / float(n)
-        if warp == WarpMode.ARCH_UP:
+        if warp in (WarpMode.ARCH_UP, WarpMode.BUTTON):
             a = math.pi - t * math.pi
             rx = max(1.0, w_eff / 2.0 - m)
             ry = max(1.0, h_eff - fs - m)
@@ -243,8 +247,15 @@ def create_wordart_composite_path(
     same_height: bool = False,
     vertical: bool = False,
     align: str = "ctr",
+    guides: Mapping[str, float] | None = None,
+    font_size: float | None = None,
 ) -> QPainterPath:
-    """Generate a combined vector QPainterPath of deformed glyphs for WordArt."""
+    """Generate a combined vector QPainterPath of deformed glyphs for WordArt.
+
+    With a ``font_size`` the arches, the circle and the button are laid out the way a
+    DrawingML text body is: at that size, from the angle in ``guides``. Without one the
+    text is sized to fill ``rect``, as the gallery does.
+    """
     composite_path = QPainterPath()
     cleaned = text.strip()
     if not cleaned or rect.width() <= 0 or rect.height() <= 0:
@@ -254,6 +265,13 @@ def create_wordart_composite_path(
     h = max(1.0, rect.height())
     warp = style.warp or WarpMode.PLAIN
     sp_factor = max(-0.35, min(1.5, float(spacing or 0.0)))
+
+    if font_size is not None and warp in DEFAULT_ARC_ADJ:
+        arc_font = QFont()
+        arc_font.setFamilies(slide_font_families(style.font_family))
+        arc_font.setBold(style.bold)
+        arc_font.setItalic(style.italic)
+        return follow_path_text(cleaned.split("\n"), arc_font, font_size, warp, rect, guides, align)
 
     def _glyph_path(ch: str, fnt: QFont, cap_h: float) -> QPainterPath:
         gp = QPainterPath()
