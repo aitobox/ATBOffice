@@ -322,7 +322,12 @@ def revision_at(doc: Document, para: Paragraph, offset: int) -> RevisionItem | N
 # ---------------------------------------------------------------------------
 # Revision Resolution (Accept / Reject)
 # ---------------------------------------------------------------------------
-def _join_with_next(doc: Document, p: Paragraph) -> None:
+def _join_with_next(doc: Document, p: Paragraph, *, keep_format: bool = True) -> None:
+    """Append the next paragraph to ``p``.
+
+    ``keep_format`` False is for a paragraph that goes away as a whole: what is left is the
+    next one, so it keeps its own formatting and section break.
+    """
     inf = info(doc, p)
     if not inf:
         return
@@ -333,6 +338,9 @@ def _join_with_next(doc: Document, p: Paragraph) -> None:
     blocks = getattr(cont, "blocks", [])
     if idx + 1 < len(blocks) and isinstance(blocks[idx + 1], Paragraph):
         next_p = blocks[idx + 1]
+        if not keep_format and (plen(p) or plen(next_p)):
+            p.p_pr, p.r_pr, p.sect = next_p.p_pr, next_p.r_pr, next_p.sect
+            p.mark_ins, p.mark_del = next_p.mark_ins, next_p.mark_del
         p.runs.extend(next_p.runs)
         del blocks[idx + 1]
         normalize(p)
@@ -405,7 +413,9 @@ def _resolve(doc: Document, r: RevisionItem, accept: bool) -> None:
         p.mark_ins = None
         p.mark_del = None
         if joining:
-            _join_with_next(doc, p)
+            stamp = "ins" if r.type == "mins" else "del_rev"
+            whole = all(getattr(it.r_pr, stamp, None) for it in p.runs if ilen(it) > 0)
+            _join_with_next(doc, p, keep_format=not whole)  # of two empty ones the first stays
         return
 
     i0 = split_at(p, r.start)

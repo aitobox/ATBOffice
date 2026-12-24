@@ -46,6 +46,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
+from atboffice.modules.writer.models.table import fit_skipped_widths
 from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
 from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.caret_controller import (
@@ -503,6 +504,7 @@ class CanvasInputMixin:
                         if not 0 <= idx < len(table.grid) or abs(delta_pt) < 0.5:
                             return False
                         table.grid[idx] = max(12.0, round(init_sz + delta_pt, 2))
+                        fit_skipped_widths(table)
                         return True
                     delta_pt = self.px_to_pt(pos_pt.y() - info_["start_pt"].y())
                     if not 0 <= idx < len(table.rows) or abs(delta_pt) < 0.5:

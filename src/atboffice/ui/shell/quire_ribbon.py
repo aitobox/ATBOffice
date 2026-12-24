@@ -50,6 +50,11 @@ from atboffice.ui.shell.quire_ribbon_commands import (
     text_effects_menu,
 )
 from atboffice.ui.shell.quire_table_tools import autofit_menu, cell_size_box, delete_menu
+from atboffice.ui.shell.quire_text_tools import (
+    asian_layout_menu,
+    text_fill_menu,
+    text_outline_menu,
+)
 from atboffice.ui.shell.ribbon_items import paste_item
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
@@ -104,6 +109,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
         "wsFontLarger": "growFont",
         "wsFontSmaller": "shrinkFont",
         "changeCase": "changeCase",
+        "phoneticGuide": "phoneticGuide",
+        "encloseCharacters": "encloseCharacters",
+        "convertChinese": "language",
+        "compareDocuments": "compare",
         "clearFormats": "eraser",
         "wsSubscript": "subscript",
         "superscript": "superscript",
@@ -338,6 +347,8 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 RibbonItemSpec(widget_factory=_font_color_btn),
                                 "charShading",
                                 "charBorder",
+                                "phoneticGuide",
+                                "encloseCharacters",
                             )
                         ),
                     ),
@@ -360,6 +371,12 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 "decIndent",
                                 "incIndent",
                                 "|",
+                                RibbonItemSpec(
+                                    cmd="asianLayout",
+                                    size="small",
+                                    drop=True,
+                                    menu_builder=asian_layout_menu(window),
+                                ),
                                 "showMarks",
                             )
                         ),
@@ -658,6 +675,11 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(RibbonItemSpec(cmd="tools_language", size="large", label="语言"),),
                 ),
                 RibbonGroupSpec(
+                    label="中文简繁转换",
+                    icon="language",
+                    items=("toSimplified", "toTraditional", "convertChinese"),
+                ),
+                RibbonGroupSpec(
                     label="批注",
                     items=(
                         RibbonItemSpec(cmd="insertComment", size="large", label="新建批注"),
@@ -708,6 +730,10 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                         "prevChange",
                         "nextChange",
                     ),
+                ),
+                RibbonGroupSpec(
+                    label="比较",
+                    items=(RibbonItemSpec(cmd="compareDocuments", size="large", label="比较"),),
                 ),
             ),
         ),
@@ -1121,6 +1147,19 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                                 ),
                                 "wordartEdit",
                                 "wa_format",
+                                RibbonItemSpec(
+                                    cmd="textFill",
+                                    label="文本填充",
+                                    drop=True,
+                                    menu_builder=text_fill_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="textOutline",
+                                    label="文本轮廓",
+                                    drop=True,
+                                    menu_builder=text_outline_menu(window),
+                                ),
+                                "formatTextEffects",
                             ),
                         ),
                         RibbonGroupSpec(

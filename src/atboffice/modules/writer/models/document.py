@@ -410,6 +410,8 @@ def plain_text(p: Paragraph, skip_deleted: bool = True) -> str:
             buf.append(getattr(it, "char", ""))
         elif it.t == "ruby":
             buf.append(getattr(it, "base", ""))
+        elif it.t == "eq":
+            buf.append(it.shown())  # type: ignore[attr-defined]
     return "".join(buf)
 
 

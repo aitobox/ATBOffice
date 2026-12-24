@@ -83,9 +83,11 @@ def format_length(pt: float | int, unit: str = "in") -> str:
 class DocGridProperties:
     """East Asian document line grid properties."""
 
-    type: str = "lines"  # "lines", "linesAndChars", "none"
+    type: str = "lines"  # "lines", "linesAndChars", "snapToChars", "default", "none"
     line_pitch: float = 15.6  # Default 15.6 pt (or 18 pt)
-    char_space: float = 0.0
+    char_space: int = 0  # signed, in 1/4096 pt as in the file (ECMA-376 17.6.5)
+    # w:docGrid attributes as read, written back while the grid is unedited (#926)
+    src: dict[str, str] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -310,6 +312,12 @@ class RunProperties:
     shd: ShadingProperties | None = None
     # w:rPr/w:bdr: the box Word draws around the text (Home > Font > Character Border).
     bdr: BorderProperties | None = None
+    # w:eastAsianLayout (two lines in one, horizontal in vertical) and w:fitText: their
+    # attributes by local name. Replaced as a whole, never changed in place.
+    ea_layout: dict[str, str] | None = None
+    fit_text: dict[str, str] | None = None
+    # The w14 text effects by local name, as XML (models/text_effects.py).
+    w14: dict[str, str] | None = None
     strike: bool = False
     dstrike: bool = False
     caps: bool = False
@@ -361,6 +369,12 @@ class RunProperties:
         object.__setattr__(self, name, value)
         if name == "sz" and self.__dict__.get("_sz_tracking"):
             object.__setattr__(self, "sz_explicit", True)
+        elif (
+            name == "color" and self.w14 and "textFill" in self.w14 and "_sz_tracking" in vars(self)
+        ):
+            # w14:textFill would win over a colour chosen now, in Word and here.
+            rest = {k: v for k, v in self.w14.items() if k != "textFill"}
+            object.__setattr__(self, "w14", rest or None)
 
     @property
     def bold(self) -> bool:
@@ -534,6 +548,12 @@ class RowProperties:
     cant_split: bool = False
     grid_before: int = 0
     grid_after: int = 0
+    # w:wBefore / w:wAfter: width of the columns skipped by grid_before / grid_after (pt,
+    # fiftieths of a percent for "pct"); None = not written (#927)
+    w_before: float | None = None
+    w_before_type: str = "dxa"
+    w_after: float | None = None
+    w_after_type: str = "dxa"
     cnf: dict[str, str] | None = field(default=None, repr=False, compare=False)
     sdts: list[dict[str, Any]] = field(default_factory=list)
     sdte: list[str] = field(default_factory=list)
@@ -545,6 +565,8 @@ class CellProperties:
 
     w: float = 0.0
     w_type: str = "dxa"
+    # True when w:tcW was written, so a zero ("auto") width survives the round trip (#927)
+    w_explicit: bool = field(default=False, repr=False, compare=False)
     grid_span: int = 1
     v_merge: str | None = None  # "restart", "continue", None
     v_align: str = "top"  # "top", "center", "bottom"

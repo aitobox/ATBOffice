@@ -80,7 +80,7 @@ def _paint_styled_runs(
     painter: QPainter, line: dict[str, Any], layout: QTextLayout, row: QTextLine, origin: QPointF
 ) -> None:
     """Draw the runs of ``row`` that have WordArt styling."""
-    from atboffice.modules.spreadsheet.views.object_painting import paint_text_path
+    from atboffice.drawing.text_painter import paint_text_path
 
     start = 0
     for run in line["runs"]:

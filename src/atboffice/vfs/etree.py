@@ -29,6 +29,7 @@ from lxml.etree import (  # noqa: F401 - re-exported API
     QName,
     SubElement,
     XMLSyntaxError,
+    cleanup_namespaces,
     iterparse,
     register_namespace,
     tostring,

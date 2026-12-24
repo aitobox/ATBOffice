@@ -1,0 +1,202 @@
+# Copyright (c) 2026 AiToBox
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
+
+"""Word 2010 text effects: the ``w14`` children of ``w:rPr`` (#929).
+
+``RunProperties.w14`` keeps every one as the XML of the file, by local name, so those
+Quire does not draw survive a save. :func:`text_effects` reads the ones it draws into the
+dictionary the shared painter takes; sizes are in points.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from functools import lru_cache
+from typing import Any
+
+from atboffice.drawing.dml import child, first_color, parse_fill_element
+from atboffice.vfs import etree as ET
+
+logger = logging.getLogger(__name__)
+
+NS_W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+_W14 = f"{{{NS_W14}}}"
+_EMU = 12700.0
+
+#: The order of the w14 children of w:rPr, which come after all others ([MS-DOCX] 2.2.4).
+W14_ORDER = (
+    "glow",
+    "shadow",
+    "reflection",
+    "textOutline",
+    "textFill",
+    "scene3d",
+    "props3d",
+    "ligatures",
+    "numForm",
+    "numSpacing",
+    "stylisticSets",
+    "cntxtAlts",
+)
+#: Outline of letters that had none, in points.
+OUTLINE_WIDTH = 0.75
+#: The reflection the dialog sets: Word's "Half Reflection, touching".
+REFLECTION = {"start": 0.55, "size": 0.455, "dist": 0.0}
+
+
+def _num(el: Any, name: str, default: float = 0.0) -> float:
+    try:
+        return float(el.get(_W14 + name, default))
+    except ValueError:
+        return default
+
+
+def _plain_names(el: Any) -> Any:
+    """``el`` with the unprefixed attributes DrawingML has, for its colour and fill readers.
+
+    The alpha of w14 colours counts transparency, that of DrawingML opacity.
+    """
+    out = ET.Element(el.tag)
+    for name, value in el.attrib.items():
+        out.set(name.replace(_W14, ""), value)
+    if el.tag == f"{_W14}alpha":
+        out.set("val", str(100000.0 - _num(el, "val")))
+    out.extend(_plain_names(c) for c in el)
+    return out
+
+
+def _color(el: Any, theme: Mapping[str, str]) -> dict[str, Any]:
+    found = first_color(el, theme) or ("#000000", 1.0)
+    return {"color": found[0], "alpha": found[1]}
+
+
+@lru_cache(maxsize=512)
+def _parse(items: tuple[tuple[str, str], ...], theme: tuple[tuple[str, str], ...]) -> dict:
+    colors = dict(theme)
+    out: dict[str, Any] = {}
+    for name, xml in items:
+        if name not in ("glow", "shadow", "reflection", "textOutline", "textFill"):
+            continue
+        try:
+            raw = ET.fromstring(xml)
+        except ET.ParseError:
+            logger.debug("Ignoring malformed w14:%s", name, exc_info=True)
+            continue
+        el = _plain_names(raw)
+        if name == "glow" and _num(raw, "rad") > 0:
+            out["glow"] = {"rad": _num(raw, "rad") / _EMU, **_color(el, colors)}
+        elif name == "shadow":
+            out["shadow"] = {
+                "blur": _num(raw, "blurRad") / _EMU,
+                "dist": _num(raw, "dist") / _EMU,
+                "angle": _num(raw, "dir") / 60000.0,
+                **_color(el, colors),
+            }
+        elif name == "reflection" and _num(raw, "stA", 100000.0) > 0:
+            out["reflection"] = {
+                "start": _num(raw, "stA", 100000.0) / 100000.0,
+                "size": _num(raw, "endPos", 100000.0) / 100000.0,
+                "dist": _num(raw, "dist") / _EMU,
+            }
+        elif name == "textOutline":
+            solid = child(el, "solidFill")
+            if solid is not None and _num(raw, "w") > 0:
+                out["line"] = {"width": _num(raw, "w") / _EMU, **_color(solid, colors)}
+        elif name == "textFill" and len(el):
+            fill = parse_fill_element(el[0], colors)
+            if fill is not None:
+                out["fill"] = fill
+    fill = out.get("fill")
+    if len(out) == 1 and fill is not None and fill.kind == "solid" and fill.alpha >= 1.0:
+        return {}  # the plain text colour, which w:color gives too
+    return out
+
+
+def text_effects(w14: dict[str, str] | None, theme: Mapping[str, str] | None = None) -> dict:
+    """The effects Quire draws, as ``fill``, ``line``, ``shadow``, ``glow``, ``reflection``.
+
+    The result is cached: do not change it.
+    """
+    if not w14:
+        return {}
+    return _parse(tuple(sorted(w14.items())), tuple(sorted((theme or {}).items())))
+
+
+def _element(name: str, body: str = "", **attrs: Any) -> str:
+    text = "".join(f' w14:{k}="{v}"' for k, v in attrs.items())
+    return f'<w14:{name} xmlns:w14="{NS_W14}"{text}>{body}</w14:{name}>'
+
+
+def _srgb(color: str, alpha: float = 1.0) -> str:
+    see_through = round((1.0 - alpha) * 100000)
+    start = f'<w14:srgbClr w14:val="{color.lstrip("#").upper()}"'
+    if not see_through:
+        return f"{start}/>"
+    return f'{start}><w14:alpha w14:val="{see_through}"/></w14:srgbClr>'
+
+
+def _emu(points: float) -> int:
+    return round(points * _EMU)
+
+
+def outline_xml(color: str, width: float) -> str:
+    return _element(
+        "textOutline",
+        f'<w14:solidFill>{_srgb(color)}</w14:solidFill><w14:prstDash w14:val="solid"/><w14:round/>',
+        w=_emu(width),
+        cap="flat",
+        cmpd="sng",
+        algn="ctr",
+    )
+
+
+def shadow_xml(shadow: Mapping[str, Any]) -> str:
+    return _element(
+        "shadow",
+        _srgb(str(shadow["color"]), float(shadow["alpha"])),
+        blurRad=_emu(shadow["blur"]),
+        dist=_emu(shadow["dist"]),
+        dir=round(float(shadow["angle"]) * 60000),
+        sx=100000,
+        sy=100000,
+        kx=0,
+        ky=0,
+        algn="ctr" if not shadow["dist"] else "tl",
+    )
+
+
+def glow_xml(glow: Mapping[str, Any]) -> str:
+    return _element("glow", _srgb(str(glow["color"]), float(glow["alpha"])), rad=_emu(glow["rad"]))
+
+
+def reflection_xml(reflection: Mapping[str, float] = REFLECTION) -> str:
+    return _element(
+        "reflection",
+        blurRad=6350,
+        stA=round(reflection["start"] * 100000),
+        stPos=0,
+        endA=300,
+        endPos=round(reflection["size"] * 100000),
+        dist=_emu(reflection["dist"]),
+        dir=5400000,
+        fadeDir=5400000,
+        sx=100000,
+        sy=-100000,
+        kx=0,
+        ky=0,
+        algn="bl",
+    )
+
+
+__all__ = [
+    "NS_W14",
+    "OUTLINE_WIDTH",
+    "REFLECTION",
+    "W14_ORDER",
+    "glow_xml",
+    "outline_xml",
+    "reflection_xml",
+    "shadow_xml",
+    "text_effects",
+]

@@ -30,6 +30,7 @@ import tempfile
 import time
 import zipfile
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -703,6 +704,26 @@ def _set_ui_style(style: str) -> str:
     return prev
 
 
+def _once_window_is_open(
+    proc: Any, call: Callable[[], dict[str, Any]], *, timeout: float = 20.0, step: float = 1.0
+) -> dict[str, Any]:
+    """The result of ``call``, tried again while the program has no window yet.
+
+    Qt may realize its window after the fixed wait on a busy machine, and the craft CLI
+    then fails with "Process <pid> has no windows open" (#930). Other errors, and a program
+    that ended, are not waited for.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return call()
+        except Exception as exc:
+            waiting = "no windows open" in str(exc).lower() and proc.poll() is None
+            if not waiting or time.monotonic() + step > deadline:
+                raise
+            time.sleep(step)
+
+
 def _run_live_walkthrough(
     cmd: list[str],
     steps: list[dict[str, Any]],
@@ -727,18 +748,21 @@ def _run_live_walkthrough(
         time.sleep(wait_secs)
         ui_before = ""
         try:
-            tree = run_craft_json(
-                [
-                    "runtime-ui-read",
-                    "--pid",
-                    str(proc.pid),
-                    "--accessibility",
-                    "--max-nodes",
-                    str(max_nodes),
-                ],
-                craft_cli=craft_cli,
-                timeout=60,
-                allow_run=True,
+            tree = _once_window_is_open(
+                proc,
+                lambda: run_craft_json(
+                    [
+                        "runtime-ui-read",
+                        "--pid",
+                        str(proc.pid),
+                        "--accessibility",
+                        "--max-nodes",
+                        str(max_nodes),
+                    ],
+                    craft_cli=craft_cli,
+                    timeout=60,
+                    allow_run=True,
+                ),
             )
             before.write_text(json.dumps(tree, ensure_ascii=False, indent=2), encoding="utf-8")
             ui_before = str(before)

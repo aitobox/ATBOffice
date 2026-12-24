@@ -446,6 +446,7 @@ def validation_changes(source: Path, saved: Path) -> list[str]:
     return [part for part, found in before.items() if after.get(part) != found]
 
 
+LAYOUT_TAGS = ("docGrid", "wBefore", "wAfter")
 COMMENT_MARKS = ("commentRangeStart", "commentRangeEnd", "commentReference")
 
 
@@ -475,6 +476,28 @@ def comment_mark_drops(source: Path, saved: Path) -> list[str]:
         for (where, mark), count in before.items()
         if after.get((where, mark), 0) < count
     ]
+
+
+def layout_markup_drops(source: Path, saved: Path) -> list[str]:
+    """Layout markup of the body that ``saved`` has less of than ``source``.
+
+    These set line pitch, paragraph spacing and row offsets. Word opens a file without them
+    cleanly and lays it out differently (#926, #927), so reopening it cannot tell.
+    """
+
+    def counts(path: Path) -> dict[str, int]:
+        with zipfile.ZipFile(path) as zf:
+            root = LET.fromstring(zf.read("word/document.xml"))
+        found = {tag: sum(1 for _ in root.iter(f"{{*}}{tag}")) for tag in LAYOUT_TAGS}
+        zeros = dict.fromkeys(("before", "after"), 0)
+        for el in root.iter("{*}spacing"):
+            values = {_local_name(str(name)): value for name, value in el.attrib.items()}
+            for side in zeros:
+                zeros[side] += values.get(side) == "0"
+        return found | {f'spacing/{side}="0"': count for side, count in zeros.items()}
+
+    before, after = counts(source), counts(saved)
+    return [f"{n}:{count} -> {after[n]}" for n, count in before.items() if after[n] < count]
 
 
 def added_parts(source: Path, saved: Path, prefixes: Collection[str]) -> list[str]:
@@ -1036,6 +1059,10 @@ def run_paired_scenarios(
             if rec["comment_mark_drops"]:
                 rec["xml_semantics"]["ok"] = False
                 rec["xml_semantics"].setdefault("issues", []).append("comment_marks_dropped")
+            rec["layout_markup_drops"] = layout_markup_drops(fixture, atb_saved)
+            if rec["layout_markup_drops"]:
+                rec["xml_semantics"]["ok"] = False
+                rec["xml_semantics"].setdefault("issues", []).append("layout_markup_dropped")
 
         com_res: dict[str, Any] | None = None
         if not skip_ms_live and office_exe.is_file() and BASE_PY.is_file():

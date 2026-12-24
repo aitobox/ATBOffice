@@ -507,6 +507,12 @@ def _merge_r_props_into(res: RunProperties, over: RunProperties | None) -> RunPr
         res_d["shd"] = over.shd
     if getattr(over, "bdr", None) is not None:
         res_d["bdr"] = over.bdr
+    if over.ea_layout is not None:
+        res_d["ea_layout"] = over.ea_layout
+    if over.fit_text is not None:
+        res_d["fit_text"] = over.fit_text
+    if over.w14 is not None:
+        res_d["w14"] = {**(res_d.get("w14") or {}), **over.w14}
     if over.strike:
         res_d["strike"] = True
         res_d["strike_off"] = False
@@ -758,6 +764,10 @@ def _has_direct_r_overrides(over: RunProperties | None) -> bool:
         or getattr(over, "vert_explicit", False)
         or over.highlight is not None
         or over.shd is not None
+        or over.bdr is not None
+        or over.ea_layout is not None
+        or over.fit_text is not None
+        or over.w14 is not None
         or over.strike
         or over.strike_off
         or over.dstrike

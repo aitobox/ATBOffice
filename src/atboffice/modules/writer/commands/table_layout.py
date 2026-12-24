@@ -20,7 +20,12 @@ from atboffice.modules.writer.commands._common import quire
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
 from atboffice.modules.writer.commands.tables import _caret_table, table_of
 from atboffice.modules.writer.models.document import Cell, Document, Paragraph, Table, info
-from atboffice.modules.writer.models.table import CellMapEntry, cell_coords, table_map
+from atboffice.modules.writer.models.table import (
+    CellMapEntry,
+    cell_coords,
+    fit_skipped_widths,
+    table_map,
+)
 
 #: Narrowest column and shortest row a command sets, in points.
 MIN_COL_WIDTH = 6.0
@@ -114,6 +119,7 @@ def _set_grid(table: Table, widths: list[float]) -> None:
             width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
             entry.cell.tc_pr.w = round(width, 2)
             entry.cell.tc_pr.w_type = "dxa"
+    fit_skipped_widths(table)
 
 
 def _container_width(doc: Document, table: Table) -> float:

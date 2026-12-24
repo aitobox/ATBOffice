@@ -16,13 +16,14 @@ from atboffice.modules.writer.io.docx_reader import (
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
     normalize_strict_namespaces,
+    parse_doc_grid,
 )
 from atboffice.modules.writer.io.drawing_patch import (
     NS_WP14,
     luminance_element,
     patch_drawing_geometry,
 )
-from atboffice.modules.writer.io.markup_compat import apply_ignorable, story_element
+from atboffice.modules.writer.io.markup_compat import apply_ignorable, read_ignorable, story_element
 from atboffice.modules.writer.io.move_marks import finish_moves
 from atboffice.modules.writer.io.object_parts import (
     CT_THEME,
@@ -35,6 +36,7 @@ from atboffice.modules.writer.io.object_parts import (
     theme_part,
 )
 from atboffice.modules.writer.io.text_link_xml import patch_text_link, write_text_link
+from atboffice.modules.writer.models.asian_layout import EqItem
 from atboffice.modules.writer.models.document import (
     BookmarkEndItem,
     BookmarkStartItem,
@@ -71,6 +73,7 @@ from atboffice.modules.writer.models.drawing import (
 from atboffice.modules.writer.models.omml import OfficeMathItem, serialize_omml
 from atboffice.modules.writer.models.picture_style import color_mode
 from atboffice.modules.writer.models.properties import (
+    DocGridProperties,
     ParagraphProperties,
     RunProperties,
     SectionProperties,
@@ -78,6 +81,7 @@ from atboffice.modules.writer.models.properties import (
 )
 from atboffice.modules.writer.models.styles import Style, builtin_styles
 from atboffice.modules.writer.models.table_look import look_attrs
+from atboffice.modules.writer.models.text_effects import W14_ORDER
 from atboffice.modules.writer.models.text_links import saved_links
 from atboffice.vfs import etree as ET
 from atboffice.vfs.opc import (
@@ -892,20 +896,26 @@ class DocxWriter:
 
         # Spacing
         sp = p_pr.sp
-        if sp.before or sp.after or sp.line != 1.0 or sp.line_rule != "auto":
+        # An explicit zero (or "off") overrides the style, so it is written too (#926).
+        sp_attrs: dict[str, str] = {}
+        if sp.before or sp.before_explicit:
+            sp_attrs["before"] = str(pt_to_dxa(sp.before))
+        if sp.after or sp.after_explicit:
+            sp_attrs["after"] = str(pt_to_dxa(sp.after))
+        if sp.before_auto or sp.before_auto_explicit:
+            sp_attrs["beforeAutospacing"] = "1" if sp.before_auto else "0"
+        if sp.after_auto or sp.after_auto_explicit:
+            sp_attrs["afterAutospacing"] = "1" if sp.after_auto else "0"
+        if sp.line != 1.0 or sp.line_rule != "auto" or sp.line_explicit:
+            line_val = round(sp.line * 240) if sp.line_rule == "auto" else pt_to_dxa(sp.line)
+            sp_attrs["line"] = str(line_val)
+            sp_attrs["lineRule"] = sp.line_rule
+        elif sp.line_rule_explicit:
+            sp_attrs["lineRule"] = sp.line_rule
+        if sp_attrs:
             sp_elem = ET.SubElement(p_pr_elem, _w("spacing"))
-            if sp.before:
-                sp_elem.set(_w("before"), str(pt_to_dxa(sp.before)))
-            if sp.after:
-                sp_elem.set(_w("after"), str(pt_to_dxa(sp.after)))
-            if sp.before_auto:
-                sp_elem.set(_w("beforeAutospacing"), "1")
-            if sp.after_auto:
-                sp_elem.set(_w("afterAutospacing"), "1")
-            if sp.line != 1.0 or sp.line_rule != "auto":
-                line_val = round(sp.line * 240) if sp.line_rule == "auto" else pt_to_dxa(sp.line)
-                sp_elem.set(_w("line"), str(line_val))
-                sp_elem.set(_w("lineRule"), sp.line_rule)
+            for name, value in sp_attrs.items():
+                sp_elem.set(_w(name), value)
 
         # Indent
         ind = p_pr.ind
@@ -1199,14 +1209,16 @@ class DocxWriter:
                     r_elem.append(drawing_el)
             return
 
+        if isinstance(item, EqItem):
+            self._serialize_eq(parent, item, is_del)
+            return
+
         r_elem = ET.SubElement(parent, _w("r"))
         r_pr_elem = ET.Element(_w("rPr"))
         if hasattr(item, "r_pr") and item.r_pr:
             self._populate_r_pr(r_pr_elem, item.r_pr)
 
-        if len(r_pr_elem) > 0:
-            enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
-            r_elem.append(r_pr_elem)
+        self._finish_r_pr(r_elem, r_pr_elem)
 
         if isinstance(item, TextItem):
             t_tag = _w("delText") if is_del else _w("t")
@@ -1289,9 +1301,7 @@ class DocxWriter:
             rt_rpr = ET.Element(_w("rPr"))
             if item.rt_r_pr:
                 self._populate_r_pr(rt_rpr, item.rt_r_pr)
-            if len(rt_rpr) > 0:
-                enforce_schema_order(rt_rpr, "wordprocessingml_rpr")
-                rt_r.append(rt_rpr)
+            self._finish_r_pr(rt_r, rt_rpr)
             rt_t = ET.SubElement(rt_r, _w("t"))
             rt_t.text = item.rt or ""
             base_el = ET.SubElement(ruby_el, _w("rubyBase"))
@@ -1299,11 +1309,33 @@ class DocxWriter:
             base_rpr = ET.Element(_w("rPr"))
             if item.base_r_pr:
                 self._populate_r_pr(base_rpr, item.base_r_pr)
-            if len(base_rpr) > 0:
-                enforce_schema_order(base_rpr, "wordprocessingml_rpr")
-                base_r.append(base_rpr)
+            self._finish_r_pr(base_r, base_rpr)
             base_t = ET.SubElement(base_r, _w("t"))
             base_t.text = item.base or ""
+
+    @staticmethod
+    def _finish_r_pr(run: ET.Element, r_pr_elem: ET.Element) -> None:
+        """Put the filled w:rPr into ``run``."""
+        enforce_schema_order(r_pr_elem, "wordprocessingml_rpr")
+        if len(r_pr_elem) > 0:
+            run.insert(0, r_pr_elem)
+
+    def _serialize_eq(self, parent: ET.Element, item: EqItem, is_del: bool) -> None:
+        """Write an EQ field: every piece of its code is a run with its own formatting."""
+
+        def run(r_pr: RunProperties) -> ET.Element:
+            r_elem = ET.SubElement(parent, _w("r"))
+            r_pr_elem = ET.Element(_w("rPr"))
+            self._populate_r_pr(r_pr_elem, r_pr)
+            self._finish_r_pr(r_elem, r_pr_elem)
+            return r_elem
+
+        ET.SubElement(run(item.r_pr), _w("fldChar")).set(_w("fldCharType"), "begin")
+        for text, r_pr in item.parts:
+            code = ET.SubElement(run(r_pr), _w("delInstrText" if is_del else "instrText"))
+            code.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            code.text = text
+        ET.SubElement(run(item.r_pr), _w("fldChar")).set(_w("fldCharType"), "end")
 
     def _serialize_ff_data(self, fc_elem: ET.Element, ff: dict[str, Any]) -> None:
         """Serialize form-field ``<w:ffData>`` inside ``<w:fldChar w:fldCharType="begin">``."""
@@ -1441,6 +1473,12 @@ class DocxWriter:
             hl_elem = ET.SubElement(r_pr_elem, _w("highlight"))
             hl_elem.set(_w("val"), r_pr.highlight)
 
+        for tag, attrs in (("fitText", r_pr.fit_text), ("eastAsianLayout", r_pr.ea_layout)):
+            if attrs:
+                elem = ET.SubElement(r_pr_elem, _w(tag))
+                for name, value in attrs.items():
+                    elem.set(_w(name), str(value))
+
         if r_pr.bdr is not None and r_pr.bdr.val not in ("none", "nil"):
             bdr_elem = ET.SubElement(r_pr_elem, _w("bdr"))
             bdr_elem.set(_w("val"), r_pr.bdr.val)
@@ -1465,6 +1503,10 @@ class DocxWriter:
             if r_pr.lang_ea:
                 lang_elem.set(_w("eastAsia"), r_pr.lang_ea)
 
+        for name in W14_ORDER:
+            if (r_pr.w14 or {}).get(name):
+                r_pr_elem.append(ET.fromstring(r_pr.w14[name]))  # type: ignore[index]
+
         if r_pr.chg is not None:  # tracked formatting change (#518)
             chg = ET.SubElement(r_pr_elem, _w("rPrChange"))
             chg.set(_w("id"), self._rev_id())
@@ -1475,7 +1517,9 @@ class DocxWriter:
             for key, value in (r_pr.chg.old or {}).items():
                 if hasattr(old, key) and key not in ("ins", "del_rev", "chg"):
                     setattr(old, key, value)
-            self._populate_r_pr(ET.SubElement(chg, _w("rPr")), old)
+            old_elem = ET.SubElement(chg, _w("rPr"))
+            self._populate_r_pr(old_elem, old)
+            enforce_schema_order(old_elem, "wordprocessingml_rpr")
 
     def _serialize_table(self, tbl: Table, hf_id_map: dict[str, str] | None = None) -> ET.Element:
         """Serialize Table into <w:tbl>."""
@@ -1617,6 +1661,8 @@ class DocxWriter:
                 or tr_pr.cant_split
                 or grid_before > 0
                 or grid_after > 0
+                or tr_pr.w_before is not None
+                or tr_pr.w_after is not None
                 or tr_pr.cnf
             ):
                 tr_pr_elem = ET.SubElement(tr_elem, _w("trPr"))
@@ -1627,6 +1673,12 @@ class DocxWriter:
                 if grid_after > 0:
                     ga_el = ET.SubElement(tr_pr_elem, _w("gridAfter"))
                     ga_el.set(_w("val"), str(grid_after))
+                for tag, width, w_type in (
+                    ("wBefore", tr_pr.w_before, tr_pr.w_before_type),
+                    ("wAfter", tr_pr.w_after, tr_pr.w_after_type),
+                ):
+                    if width is not None:
+                        _write_width(tr_pr_elem, tag, width, w_type)
                 if tr_pr.h is not None:
                     h_elem = ET.SubElement(tr_pr_elem, _w("trHeight"))
                     h_elem.set(_w("val"), str(pt_to_dxa(tr_pr.h)))
@@ -1662,15 +1714,8 @@ class DocxWriter:
                 tc_pr_elem = ET.SubElement(tc_elem, _w("tcPr"))
                 _write_cnf_style(tc_pr_elem, tc_pr.cnf)
 
-                if tc_pr.w:
-                    tc_w = ET.SubElement(tc_pr_elem, _w("tcW"))
-                    tc_w_val = (
-                        str(int(round(tc_pr.w)))
-                        if tc_pr.w_type == "pct"
-                        else str(pt_to_dxa(tc_pr.w))
-                    )
-                    tc_w.set(_w("w"), tc_w_val)
-                    tc_w.set(_w("type"), tc_pr.w_type)
+                if tc_pr.w or tc_pr.w_explicit:
+                    _write_width(tc_pr_elem, "tcW", tc_pr.w, tc_pr.w_type)
 
                 if tc_pr.grid_span > 1:
                     gs = ET.SubElement(tc_pr_elem, _w("gridSpan"))
@@ -1839,6 +1884,13 @@ class DocxWriter:
 
         if sect.title_pg:
             ET.SubElement(sect_elem, _w("titlePg"))
+
+        # Document grid, last of the elements written here in schema order
+        grid_attrs = _doc_grid_attrs(sect.doc_grid)
+        if grid_attrs is not None:
+            grid_elem = ET.SubElement(sect_elem, _w("docGrid"))
+            for name, value in grid_attrs.items():
+                grid_elem.set(_w(name), value)
 
         return sect_elem
 
@@ -2058,6 +2110,7 @@ class DocxWriter:
                 root.replace(old_el, new_el)
             elif s_id in snapshot or not current[s_id].builtin:
                 root.append(new_el)
+        apply_ignorable(root, read_ignorable(root))
         return serialize_xml(root, standalone=True)
 
     def _build_styles_xml(self) -> bytes:
@@ -2084,6 +2137,7 @@ class DocxWriter:
             if isinstance(st, Style):
                 root.append(self._style_element(st))
 
+        apply_ignorable(root, None)
         return serialize_xml(root, standalone=True)
 
     def _needs_settings_sync(self) -> bool:
@@ -2921,6 +2975,30 @@ class DocxWriter:
             ref_el.set(_w("val"), str(num_def.get("abs") or "0"))
 
         return serialize_xml(root, standalone=True)
+
+
+def _doc_grid_attrs(grid: DocGridProperties) -> dict[str, str] | None:
+    """The w:docGrid attributes of a section, or None when it needs no element.
+
+    A grid nobody edited is written as it was read; a new section with Quire's default
+    grid is left without one, as before.
+    """
+    if grid.src is not None and parse_doc_grid(grid.src) == grid:
+        return dict(grid.src)
+    if grid.type == "none" or grid == DocGridProperties():
+        return None
+    attrs = {} if grid.type == "default" else {"type": grid.type}
+    attrs["linePitch"] = str(pt_to_dxa(grid.line_pitch))
+    if grid.char_space:
+        attrs["charSpace"] = str(grid.char_space)
+    return attrs
+
+
+def _write_width(parent: ET.Element, tag: str, width: float, w_type: str) -> None:
+    """Add a CT_TblWidth element: points, or fiftieths of a percent for "pct"."""
+    elem = ET.SubElement(parent, _w(tag))
+    elem.set(_w("w"), str(int(round(width)) if w_type == "pct" else pt_to_dxa(width)))
+    elem.set(_w("type"), w_type)
 
 
 def _write_cnf_style(parent: ET.Element, cnf: dict[str, str] | None) -> None:

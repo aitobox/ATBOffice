@@ -26,7 +26,15 @@ from enum import Enum
 from typing import Any
 
 from atboffice.modules.writer.layout import revisions
+from atboffice.modules.writer.layout.composed_text import (
+    Composed,
+    TextPiece,
+    compose_eq,
+    compose_two_lines,
+    fit_text,
+)
 from atboffice.modules.writer.layout.wrap import FloatBox, calculate_line_segments, rotated_size
+from atboffice.modules.writer.models.asian_layout import EqItem, in_two_lines
 from atboffice.modules.writer.models.document import (
     BreakItem,
     Document,
@@ -52,6 +60,7 @@ from atboffice.modules.writer.models.styles import (
     resolve_r_props_readonly,
     style_resolution_scope,
 )
+from atboffice.modules.writer.models.text_effects import text_effects
 from atboffice.utils.font_metrics import (
     compute_font_metrics as calibrated_font_metrics,
 )
@@ -209,6 +218,31 @@ def _legacy_checkbox(item: Any) -> tuple[bool, float | None] | None:
         return None
     size = ff.get("size")
     return bool(ff.get("checked")), float(size) if size else None
+
+
+def _composed_portion(
+    composed: Composed, text: str, r_pr: Any, size: float, char_offset: int
+) -> Portion:
+    """The portion that draws ``composed`` for ``text``; one character long."""
+    return Portion(
+        type=PortionType.TEXT,
+        text=text,
+        width=composed.width,
+        ascent=composed.ascent,
+        descent=composed.descent,
+        font_size=size,
+        font_family=composed.pieces[0].family,
+        bold=bool(r_pr.b),
+        italic=bool(r_pr.i),
+        color=r_pr.color,
+        underline=_norm_underline(r_pr),
+        highlight=r_pr.highlight,
+        strikethrough=bool(r_pr.strike),
+        dstrike=bool(r_pr.dstrike),
+        char_offset=char_offset,
+        length=1,
+        pieces=composed.pieces,
+    )
 
 
 def _comment_marker(item: Any) -> tuple[str, str] | None:
@@ -946,6 +980,10 @@ class Portion:
     ruby_text: str = ""
     ruby_font_size: float = 0.0
     ruby_align: str = "distributeSpace"
+    # Texts drawn in place of ``text``, which keeps the characters (layout/composed_text.py).
+    pieces: tuple[TextPiece, ...] = ()
+    # Outline, shadow, glow... of the letters, from the w14 markup (models/text_effects.py).
+    text_fx: dict[str, Any] | None = None
 
     @property
     def height(self) -> float:
@@ -1564,6 +1602,8 @@ def decompose_paragraph_to_portions(
     _PT_BREAK = PortionType.BREAK
     # (first portion index, shown with revision markup) per run
     rev_spans: list[tuple[int, bool]] = []
+    # (first portion, end, w:fitText attributes) per fitted run
+    fit_spans: list[tuple[int, int, dict[str, str]]] = []
     for item in p.runs:
         base_r_pr = resolve_r_props_readonly(d, p, item, context=table_context)
         r_pr = revisions.apply(d, item, base_r_pr)
@@ -1620,8 +1660,24 @@ def decompose_paragraph_to_portions(
             cjk_tpl: dict[str, Any] | None = None
             latin_metrics: tuple[float, float] | None = None
 
+            composed = (
+                compose_two_lines(
+                    text,
+                    r_pr,
+                    font_sz,
+                    lambda t, s, f: measure_text_width(t, s, f, bold=r_bold, italic=r_italic),
+                    lambda s, f: compute_font_metrics(s, f, bold=r_bold, italic=r_italic),
+                )
+                if in_two_lines(r_pr)
+                else None
+            )
+            if composed is not None:
+                append_portion(_composed_portion(composed, text, r_pr, font_sz, char_offset))
+                portions[-1].length = len(text)
+                char_offset += len(text)
+
             # Split text by newlines and spaces/words/CJK
-            lines = text.split("\n")
+            lines = text.split("\n") if composed is None else []
             for line_idx, line_str in enumerate(lines):
                 if line_idx > 0:
                     # Explicit line break within text item
@@ -1723,6 +1779,8 @@ def decompose_paragraph_to_portions(
                                     "ruby_text": "",
                                     "ruby_font_size": 0.0,
                                     "ruby_align": "distributeSpace",
+                                    "pieces": (),
+                                    "text_fx": None,
                                 }
                             p_obj = _new_obj(_Portion)
                             d_obj = cjk_tpl.copy()
@@ -1794,18 +1852,27 @@ def decompose_paragraph_to_portions(
                             )
                 char_offset += line_len
             r_spacing = r_pr.spacing
-            if r_spacing:
+            if r_spacing and composed is None:
                 for po in portions[run_start:]:
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.letter_spacing = r_spacing
                         po.width += r_spacing * len(po.text)
             r_w_scale = getattr(r_pr, "w_scale", 100)
-            if r_w_scale and r_w_scale != 100:
+            if r_w_scale and r_w_scale != 100 and composed is None:
                 h_scale = max(0.01, float(r_w_scale) / 100.0)
                 for po in portions[run_start:]:
                     if po.type is _PT_TEXT or po.type is _PT_BLANK:
                         po.h_scale = h_scale
                         po.width *= h_scale
+            if r_pr.fit_text and composed is None:
+                fit_spans.append((run_start, len(portions), r_pr.fit_text))
+            if r_pr.w14:
+                run_fx = text_effects(r_pr.w14, getattr(d, "theme_colors", None))
+                if r_pr is not base_r_pr:  # shown in the colour of its revision
+                    run_fx = {k: v for k, v in run_fx.items() if k != "fill"}
+                for po in portions[run_start:] if run_fx else ():
+                    if po.type is _PT_TEXT:
+                        po.text_fx = run_fx
             run_bdr = getattr(r_pr, "bdr", None)
             if run_bdr is not None and run_bdr.val not in ("none", "nil"):
                 bdr_color = str(run_bdr.color or "auto")
@@ -1872,6 +1939,25 @@ def decompose_paragraph_to_portions(
                     ruby_align=ruby_align,
                 )
             )
+            char_offset += 1
+
+        elif isinstance(item, EqItem):
+            eq_bold, eq_italic = bool(r_pr.b), bool(r_pr.i)
+            composed = compose_eq(
+                item,
+                r_pr,
+                font_sz,
+                lambda t, s, f, b=eq_bold, i=eq_italic: measure_text_width(  # type: ignore[misc]
+                    t, s, f, bold=b, italic=i
+                ),
+                lambda s, f, b=eq_bold, i=eq_italic: compute_font_metrics(  # type: ignore[misc]
+                    s, f, bold=b, italic=i
+                ),
+            )
+            if composed is not None:
+                portions.append(
+                    _composed_portion(composed, item.shown(), r_pr, font_sz, char_offset)
+                )
             char_offset += 1
 
         elif isinstance(item, FieldBeginItem) and _legacy_checkbox(item) is not None:
@@ -2154,6 +2240,9 @@ def decompose_paragraph_to_portions(
                         )
                     )
                     char_offset += 1
+
+    if fit_spans:
+        fit_text(portions, fit_spans)
 
     # Raise/lower super- and subscript runs inside the line their own size would give it
     for span_i, (start, shift) in enumerate(vert_spans):
@@ -2973,6 +3062,7 @@ def layout_paragraph(
             and pt.width > avail_w
             and len(pt.text) > 1
             and pt_type is PortionType.TEXT
+            and not (pt.pieces or pt.ruby_text)
         ):
             sub_chars: list[str] = []
             sub_w = 0.0
@@ -3044,6 +3134,7 @@ def layout_paragraph(
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
                 border=pt.border,
+                text_fx=pt.text_fx,
             )
             tail_pt = Portion(
                 type=pt.type,
@@ -3072,6 +3163,7 @@ def layout_paragraph(
                 letter_spacing=pt.letter_spacing,
                 shading=pt.shading,
                 border=pt.border,
+                text_fx=pt.text_fx,
             )
             current_portions.append(head_pt)
             current_width += sub_w

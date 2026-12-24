@@ -27,16 +27,19 @@ from PySide6.QtGui import (
     QPen,
     QTextLayout,
     QTextOption,
+    QTransform,
 )
 
 from atboffice.core.fault_guard import guard_qt_event
 from atboffice.drawing.dml_painter import paint_dml_fill
+from atboffice.drawing.text_painter import paint_text_path
 from atboffice.modules.writer.layout.math_layout import paint_math
 from atboffice.modules.writer.layout.pagination import (
     Page,
 )
 from atboffice.modules.writer.layout.portions import (
     PortionType,
+    compute_font_metrics,
 )
 from atboffice.modules.writer.models.document import (
     info,
@@ -77,6 +80,8 @@ from atboffice.utils.font_registry import resolve_font_family as _resolve_font_f
 
 # Points between the text area and Word's changed-lines mark in the outside margin.
 CHANGE_BAR_GAP = 12.0
+# The lengths among the settings of a text effect.
+_EFFECT_LENGTHS = ("width", "blur", "dist", "rad")
 
 
 def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
@@ -91,6 +96,16 @@ def _collect_table_paragraphs(tl: Any, seen: set[int], out: list[Any]) -> None:
                     if para is not None and para.id not in seen:
                         seen.add(para.id)
                         out.append(para)
+
+
+def _same_band(po: Any, after: Any) -> bool:
+    """Whether the shading of ``after`` continues that of ``po`` at the same height."""
+
+    def band(p: Any) -> tuple[Any, ...]:
+        return p.shading, p.font_family, p.font_size, p.baseline_shift
+
+    text = (PortionType.TEXT, PortionType.BLANK)
+    return bool(po.shading) and po.type in text and after.type in text and band(po) == band(after)
 
 
 class _QtRtlLine:
@@ -671,6 +686,21 @@ class CanvasPaintMixin:
             second_y = y_px + max(1.5 * self._zoom, thickness * 2.0)
             painter.drawLine(QPointF(x1_px, second_y), QPointF(x2_px, second_y))
 
+    def _paint_effect_text(
+        self, painter: QPainter, po: Any, font: QFont, color: QColor, at: QPointF, h_scale: float
+    ) -> None:
+        """Draw the letters of a portion with their w14 effects (outline, shadow, glow...)."""
+        path = QPainterPath()
+        path.addText(QPointF(0.0, 0.0), font, po.text)
+        path = QTransform.fromTranslate(at.x(), at.y()).scale(h_scale, 1.0).map(path)
+        scaled: dict[str, Any] = {}
+        for name, effect in po.text_fx.items():
+            if name in ("line", "shadow", "glow", "reflection"):
+                lengths = {k: self.pt_to_px(effect[k]) for k in _EFFECT_LENGTHS if k in effect}
+                effect = {**effect, **lengths}
+            scaled[name] = effect
+        paint_text_path(painter, path, scaled, color.name(), at.y())
+
     def _paint_run_shading(
         self,
         painter: QPainter,
@@ -720,37 +750,32 @@ class CanvasPaintMixin:
         self,
         painter: QPainter,
         po: Any,
-        x_px: float,
-        adv_px: float,
-        baseline_px: float,
-        *,
-        open_left: bool,
-        open_right: bool,
+        rect: QRectF,
     ) -> None:
-        """Box a run with its character border (w:rPr/w:bdr, Home > Font > Character Border).
+        """Draw the character border (w:rPr/w:bdr, Home > Font > Character Border) around ``rect``.
 
-        Neighbouring portions with the same border share one box, so the sides between
-        them stay open, as in Word.
+        ``rect`` spans all neighbouring portions with the border of ``po``: they share one
+        box, as in Word.
         """
-        if adv_px <= 0:
+        if rect.width() <= 0:
             return
         style, width_pt, color = po.border
         pen = QPen(self._resolve_color(None if color == "auto" else color))
         pen.setWidthF(max(1.0, self.pt_to_px(width_pt)))
         if style in ("dotted", "dashed", "dotDash"):
             pen.setStyle(Qt.PenStyle.DotLine if style == "dotted" else Qt.PenStyle.DashLine)
-        top = baseline_px - self.pt_to_px(po.ascent)
-        bottom = baseline_px + self.pt_to_px(po.descent)
-        left, right = x_px, x_px + adv_px
+        pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+        if not getattr(self, "_printing", False):  # on whole pixels, so a thin box is crisp
+            half = 0.5 if round(pen.widthF()) % 2 else 0.0
+            rect = QRectF(
+                QPointF(math.floor(rect.left()) + half, math.floor(rect.top()) + half),
+                QPointF(math.floor(rect.right()) + half, math.floor(rect.bottom()) + half),
+            )
         painter.save()
         try:
             painter.setPen(pen)
-            painter.drawLine(QPointF(left, top), QPointF(right, top))
-            painter.drawLine(QPointF(left, bottom), QPointF(right, bottom))
-            if not open_left:
-                painter.drawLine(QPointF(left, top), QPointF(left, bottom))
-            if not open_right:
-                painter.drawLine(QPointF(right, top), QPointF(right, bottom))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)
         finally:
             painter.restore()
 
@@ -952,30 +977,42 @@ class CanvasPaintMixin:
         last_ink_idx = max(
             (i for i, po in enumerate(portions) if po.type != PortionType.BLANK), default=-1
         )
+        # Character borders go on top, once the shading of every portion is down (#928).
+        boxes: list[tuple[Any, QRectF]] = []
+        prev_box = None
         for po_idx, slot in enumerate(drawn):
             po = slot.portion
             cur_px = line_left_px + slot.x
             adv_px = slot.advance
-            box = getattr(po, "border", None)
-            if box is not None and po.type in (PortionType.TEXT, PortionType.BLANK):
-                prev_box = drawn[po_idx - 1].portion.border if po_idx > 0 else None
-                next_box = drawn[po_idx + 1].portion.border if po_idx + 1 < len(drawn) else None
-                self._paint_run_border(
-                    painter,
-                    po,
-                    cur_px,
-                    adv_px,
-                    baseline_px - self.pt_to_px(po.baseline_shift),
-                    open_left=prev_box == box,
-                    open_right=next_box == box,
-                )
+            box = po.border if po.type in (PortionType.TEXT, PortionType.BLANK) else None
+            if box is not None and adv_px > 0:
+                box_base = baseline_px - self.pt_to_px(po.baseline_shift)
+                above, below = self.pt_to_px(po.ascent), self.pt_to_px(po.descent)
+                if po.shading:  # the box runs along the edge of the shading
+                    box_fm = self._get_portion_font_and_metrics(po)[1]
+                    above, below = box_fm.ascent(), box_fm.descent()
+                rect = QRectF(cur_px, box_base - above, adv_px, above + below)
+                if boxes and prev_box == box:
+                    boxes[-1] = (po, boxes[-1][1].united(rect))
+                else:
+                    boxes.append((po, rect))
+            prev_box = box
+            shade_px = adv_px
+            if po_idx + 1 < len(drawn) and (justified or po_idx < last_ink_idx):
+                after = drawn[po_idx + 1]
+                if _same_band(po, after.portion):
+                    # One band with the next portion, over the gap that justifying left. It
+                    # overlaps by a pixel on screen: two antialiased edges meeting inside a
+                    # pixel show as a light line.
+                    shade_px = max(adv_px, after.x - slot.x)
+                    shade_px += 0.0 if getattr(self, "_printing", False) else 1.0
             if po.comment_ids and po.type in (PortionType.TEXT, PortionType.BLANK):
                 self._paint_comment_range(painter, po, cur_px, adv_px, baseline_px)
             if po.type == PortionType.TEXT and po.text:
                 font, fm, pen_col = self._get_portion_font_and_metrics(po)
                 po_base_px = baseline_px - self.pt_to_px(po.baseline_shift)
                 if getattr(po, "shading", None):
-                    self._paint_run_shading(painter, po, cur_px, adv_px, po_base_px, fm)
+                    self._paint_run_shading(painter, po, cur_px, shade_px, po_base_px, fm)
                 if getattr(po, "highlight", None):
                     self._paint_highlight(
                         painter, po, font, cur_px, cur_px + adv_px, po_base_px, fm=fm
@@ -984,7 +1021,21 @@ class CanvasPaintMixin:
                 painter.setPen(QPen(pen_col))
                 h_scale = float(getattr(po, "h_scale", 1.0) or 1.0)
                 ruby_txt = getattr(po, "ruby_text", "") or ""
-                if ruby_txt:
+                if po.pieces:
+                    for piece in po.pieces:
+                        piece_font, _fm = self._get_font_and_metrics(
+                            piece.family, piece.size, po.bold, po.italic
+                        )
+                        painter.setFont(piece_font)
+                        painter.drawText(
+                            QPointF(
+                                cur_px + self.pt_to_px(piece.x),
+                                po_base_px - self.pt_to_px(piece.rise),
+                            ),
+                            piece.text,
+                        )
+                    painter.setFont(font)
+                elif ruby_txt:
                     base_w_px = fm.horizontalAdvance(po.text)
                     base_x_px = cur_px + max(0.0, (adv_px - base_w_px) / 2.0)
                     painter.drawText(QPointF(base_x_px, po_base_px), po.text)
@@ -994,10 +1045,19 @@ class CanvasPaintMixin:
                     rt_font, rt_fm = self._get_font_and_metrics(po.font_family, rt_sz)
                     rt_w_px = rt_fm.horizontalAdvance(ruby_txt)
                     rt_x_px = cur_px + max(0.0, (adv_px - rt_w_px) / 2.0)
-                    rt_base_px = po_base_px - fm.ascent() - rt_fm.descent()
+                    # Where the line made room for it: other faces stand in for missing fonts
+                    # with an ascent of their own.
+                    rt_ascent, _descent = compute_font_metrics(rt_sz, po.font_family)
+                    rt_base_px = po_base_px - self.pt_to_px(
+                        po.ascent - po.baseline_shift - rt_ascent
+                    )
                     painter.setFont(rt_font)
                     painter.drawText(QPointF(rt_x_px, rt_base_px), ruby_txt)
                     painter.setFont(font)
+                elif po.text_fx:
+                    self._paint_effect_text(
+                        painter, po, font, pen_col, QPointF(cur_px, po_base_px), h_scale
+                    )
                 elif abs(h_scale - 1.0) > 0.005:
                     painter.save()
                     painter.translate(cur_px, po_base_px)
@@ -1006,7 +1066,7 @@ class CanvasPaintMixin:
                     painter.restore()
                 else:
                     painter.drawText(QPointF(cur_px, po_base_px), po.text)
-                if should_spell:
+                if should_spell and not po.pieces:
                     self._draw_spellcheck_for_text(
                         painter, font, po.text, cur_px, po_base_px, fm=fm
                     )
@@ -1017,7 +1077,7 @@ class CanvasPaintMixin:
                 if justified or po_idx < last_ink_idx:
                     font, fm, pen_col = self._get_portion_font_and_metrics(po)
                     if getattr(po, "shading", None):
-                        self._paint_run_shading(painter, po, cur_px, adv_px, baseline_px, fm)
+                        self._paint_run_shading(painter, po, cur_px, shade_px, baseline_px, fm)
                     self._draw_text_decorations(
                         painter, po, font, pen_col, cur_px, cur_px + adv_px, baseline_px, fm=fm
                     )
@@ -1068,6 +1128,8 @@ class CanvasPaintMixin:
                         painter.restore()
                     else:
                         self._paint_picture(painter, po.data, dest_rect, self._zoom)
+        for po, rect in boxes:
+            self._paint_run_border(painter, po, rect)
 
     def _line_geometry(self, line: Any) -> LineVisualGeometry:
         """Visual geometry of ``line`` in device units with the fonts painting uses."""

@@ -207,6 +207,18 @@ SCHEMA_ORDERS: dict[str, list[str]] = {
         "eastAsianLayout",
         "specVanish",
         "oMath",
+        "w14:glow",
+        "w14:shadow",
+        "w14:reflection",
+        "w14:textOutline",
+        "w14:textFill",
+        "w14:scene3d",
+        "w14:props3d",
+        "w14:ligatures",
+        "w14:numForm",
+        "w14:numSpacing",
+        "w14:stylisticSets",
+        "w14:cntxtAlts",
         "ins",
         "del",
         "rPrChange",
@@ -294,6 +306,9 @@ SCHEMA_ORDERS["sld"] = SCHEMA_ORDERS["presentationml_slide"]
 SCHEMA_ORDERS["presentation"] = SCHEMA_ORDERS["presentationml_presentation"]
 
 
+_W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+
+
 def _strip_ns(tag: str) -> str:
     """Extract local tag name from Clark notation or prefixed tag."""
     if tag.startswith("{"):
@@ -325,6 +340,8 @@ def enforce_schema_order(root_element: ET.Element, schema_family: str) -> None:
     def sort_key(item: tuple[int, ET.Element]) -> tuple[int, int]:
         orig_idx, elem = item
         local_name = _strip_ns(elem.tag)
+        if elem.tag.startswith(_W14):  # w14:shadow is not w:shadow
+            local_name = f"w14:{local_name}"
         if local_name == "AlternateContent":
             # The block stands where the element it holds would.
             payload = next((child for branch in elem for child in branch), None)

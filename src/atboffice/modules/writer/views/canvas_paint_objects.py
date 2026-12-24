@@ -436,7 +436,14 @@ class CanvasObjectPaintMixin:
                 font.setItalic(bool(getattr(po, "italic", False)))
                 painter.setFont(font)
                 painter.setPen(QPen(self._resolve_color(getattr(po, "color", None))))
-                painter.drawText(QPointF(cur_x, baseline - po.baseline_shift), po.text)
+                if not po.pieces:
+                    painter.drawText(QPointF(cur_x, baseline - po.baseline_shift), po.text)
+                for piece in po.pieces:
+                    font.setFamily(_resolve_font_family(piece.family))
+                    font.setPointSizeF(piece.size)
+                    painter.setFont(font)
+                    at = QPointF(cur_x + piece.x, baseline - po.baseline_shift - piece.rise)
+                    painter.drawText(at, piece.text)
             cur_x += po.width
 
     def _paint_header_footer(
@@ -808,14 +815,25 @@ class CanvasObjectPaintMixin:
             getattr(tbl_pr, "tblp", None) is not None
             and getattr(getattr(self, "doc", None), "background", None) is None
         )
+        # Cells of one colour are filled as one path: filled one by one, two antialiased
+        # edges meeting inside a pixel let the paper show through as a faint line (#928).
+        fills: dict[int, QPainterPath] = {}
         for _rl, cl, cell_rect in cell_entries:
             shd = getattr(cl, "shd", None)
             fill_val = shd.effective_fill() if shd is not None else None
             if fill_val:
-                hex_fill = fill_val if fill_val.startswith("#") else f"#{fill_val}"
-                painter.fillRect(cell_rect, QColor(hex_fill))
+                color = QColor(fill_val if fill_val.startswith("#") else f"#{fill_val}")
             elif floating:
-                painter.fillRect(cell_rect, COLOR_PAGE_PAPER)
+                color = QColor(COLOR_PAGE_PAPER)
+            else:
+                continue
+            path = fills.get(color.rgba())
+            if path is None:
+                path = fills[color.rgba()] = QPainterPath()
+                path.setFillRule(Qt.FillRule.WindingFill)
+            path.addRect(cell_rect)
+        for rgba, path in fills.items():
+            painter.fillPath(path, QColor.fromRgba(rgba))
 
         # Pass 2: Cell text content and nested tables.
         for rl, cl, cell_rect in cell_entries:

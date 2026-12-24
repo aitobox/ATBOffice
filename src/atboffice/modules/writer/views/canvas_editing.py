@@ -16,6 +16,7 @@ from atboffice.drawing.dml import DmlFill
 from atboffice.drawing.preset_geometries import OPEN_GEOMETRIES
 from atboffice.drawing.shape_gallery import ARROW_HEAD, new_shape_name
 from atboffice.drawing.shape_style import DmlLine
+from atboffice.modules.writer.models.asian_layout import format_item
 from atboffice.modules.writer.models.document import (
     Paragraph,
     Story,
@@ -60,6 +61,7 @@ from atboffice.modules.writer.models.table import (
     create_simple_table,
     delete_cols,
     delete_rows,
+    fit_skipped_widths,
     insert_cols,
     insert_rows,
     merge_cells,
@@ -74,6 +76,12 @@ from atboffice.modules.writer.views.caret_controller import (
     DocPos,
     Selection,
 )
+
+
+def _clear(r_pr: RunProperties) -> None:
+    """Take every setting off ``r_pr`` in place."""
+    for name, value in vars(RunProperties()).items():
+        setattr(r_pr, name, value)
 
 
 class CanvasEditingMixin:
@@ -229,6 +237,8 @@ class CanvasEditingMixin:
                                 if it.r_pr is None:
                                     it.r_pr = RunProperties()
                                 fn(it.r_pr)
+                            else:
+                                format_item(it, fn)
                         normalize(p)
                 elif plen(p) == 0:
                     if p.r_pr is None:
@@ -261,6 +271,8 @@ class CanvasEditingMixin:
                                 if it.r_pr is None:
                                     it.r_pr = RunProperties()
                                 fn(it.r_pr)
+                            else:
+                                format_item(it, fn)
                         normalize(p)
         self._on_formatting_applied()
 
@@ -446,6 +458,8 @@ class CanvasEditingMixin:
             for r in p.runs:
                 if getattr(r, "t", "") == "text":
                     r.r_pr = RunProperties()
+                else:
+                    format_item(r, _clear)
 
         self._on_formatting_applied()
 
@@ -703,6 +717,7 @@ class CanvasEditingMixin:
         if tbl.grid:
             avg = sum(tbl.grid) / len(tbl.grid)
             tbl.grid = [round(avg, 2)] * len(tbl.grid)
+            fit_skipped_widths(tbl)
         self._on_formatting_applied()
 
     @_undoable("排序")

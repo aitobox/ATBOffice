@@ -26,6 +26,7 @@ from atboffice.modules.writer.commands._common import (
     resolve_range,
 )
 from atboffice.modules.writer.commands.session import WRITER
+from atboffice.modules.writer.models.asian_layout import format_item
 from atboffice.modules.writer.models.document import (
     Document,
     Paragraph,
@@ -68,6 +69,8 @@ def format_runs(
                 if item.r_pr is None:
                     item.r_pr = RunProperties()
                 apply(item.r_pr)
+                count += 1
+            elif format_item(item, apply):
                 count += 1
         normalize(p)
     return count

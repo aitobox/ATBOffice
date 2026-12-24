@@ -47373,5 +47373,305 @@
     "where": [
       "src/atboffice/ui/shell/ledger_workbook_tools.py"
     ]
+  },
+  "(Current setting)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Triangle △": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "The text of the two documents is the same": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Make the selected text fill exactly the given width": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Revised document:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Mono": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Original document:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Two Lines in One": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Two Lines in One...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Combine Characters": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Combine Characters...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Circle ○": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "E&nclosure:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Set the selected text as two small lines within one line": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Place a circle or border around a character for emphasis": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Show a phonetic guide above the selected text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Base text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Enlarge the enclosure": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "A&lignment:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Combine up to six characters into one": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Enclose Characters": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Enclose Characters...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Enclose in brackets": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Current text width:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "The selected text is too long": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Changes found: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Changes found: {0}. Could not be marked: {1}": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Bracket style:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Phonetic Guide": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Phonetic Guide...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Ruby text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Text:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Text &outline:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "New &text width:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "The documents could not be compared: {0}": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Reflection": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Show changes &by:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "At most {0} characters can be combined": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Square □": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "The saved files are compared, and the differences are shown as tracked changes in a new document. Formatting, headers, footers and notes are not compared.": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Compare two versions of a document and show the differences as tracked changes": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Clear Reading": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Simplified Chinese to Traditional Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Chinese Conversion...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Traditional Chinese to Simplified Chinese": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Shrink the text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Customize the layout of Asian or mixed text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Diamond ◇": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Set the outline, shadow, glow and reflection of the text in shapes": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Format Text Effects": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Format Text Effects...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Select text within one paragraph first": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Select a shape that contains text first": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Fit Text": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Fit Text...": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Convert the whole document (&all)": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Choose the colour of the text in shapes": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Choose the colour and width of the text outline in shapes": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "&Shadow and glow:": {
+    "where": [
+      "src/atboffice/ui/shell/quire_text_tools.py"
+    ]
+  },
+  "Conversion direction": {
+    "where": [
+      "src/atboffice/ui/dialogs/chinese_conversion_dialog.py"
+    ]
   }
 }
