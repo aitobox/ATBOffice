@@ -8673,5 +8673,7 @@
   "Improve the brightness or contrast of the picture": "改善圖片的亮度或對比",
   "Add artistic effects to the picture": "將美術效果新增至圖片",
   "Add a caption to the picture and group the two": "為圖片新增標題並組成群組",
-  "Automatically remove unwanted portions of the picture": "自動移除圖片中不需要的部分"
+  "Automatically remove unwanted portions of the picture": "自動移除圖片中不需要的部分",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "與文字排列的物件無法對齊，請先變更文繞圖方式",
+  "A table of figures can only be inserted in the body of the document": "圖表目錄只能插入文件本文中"
 }

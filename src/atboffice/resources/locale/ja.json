@@ -8616,5 +8616,7 @@
   "Improve the brightness or contrast of the picture": "図の明るさやコントラストを調整します",
   "Add artistic effects to the picture": "図にアート効果を追加します",
   "Add a caption to the picture and group the two": "図に見出しを付けてグループ化します",
-  "Automatically remove unwanted portions of the picture": "図の不要な部分を自動的に削除します"
+  "Automatically remove unwanted portions of the picture": "図の不要な部分を自動的に削除します",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "行内のオブジェクトは配置できません。先に文字列の折り返しを変更してください",
+  "A table of figures can only be inserted in the body of the document": "図表目次は文書の本文にのみ挿入できます"
 }

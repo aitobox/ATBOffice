@@ -46,7 +46,7 @@ from atboffice.modules.writer.models.document import (
 from atboffice.modules.writer.models.properties import (
     RunProperties,
 )
-from atboffice.modules.writer.models.text_links import story_owner
+from atboffice.modules.writer.models.text_links import hand_over_text, relink_copies, story_owner
 from atboffice.modules.writer.views import layout_options, table_handles
 from atboffice.modules.writer.views.caret_controller import (
     DocPos,
@@ -1016,6 +1016,7 @@ class CanvasInputMixin:
 
         def mutate() -> bool:
             removed = False
+            hand_over_text(self.doc, items)
             for item in items:
                 found = self._owner_paragraph(item)
                 if found is not None:
@@ -1655,7 +1656,9 @@ class CanvasInputMixin:
             para = ctrl._paragraph_by_id(ctrl.pos.para_id)
             if para is None:
                 return False
-            caret.append(frag.insert_fragment(self.doc, para, ctrl.pos.offset, blocks))
+            copies = copy.deepcopy(blocks)
+            relink_copies(self.doc, copies)
+            caret.append(frag.insert_fragment(self.doc, para, ctrl.pos.offset, copies))
             return True
 
         if not self.run_undoable(mutate, safe_tr("粘贴")) or not caret:

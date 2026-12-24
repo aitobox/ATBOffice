@@ -8616,5 +8616,7 @@
   "Improve the brightness or contrast of the picture": "Améliorer la luminosité ou le contraste de l’image",
   "Add artistic effects to the picture": "Ajouter des effets artistiques à l’image",
   "Add a caption to the picture and group the two": "Ajouter une légende à l’image et les grouper",
-  "Automatically remove unwanted portions of the picture": "Supprimer automatiquement les parties indésirables de l’image"
+  "Automatically remove unwanted portions of the picture": "Supprimer automatiquement les parties indésirables de l’image",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "Un objet aligné sur le texte ne peut pas être aligné. Modifiez d’abord son habillage.",
+  "A table of figures can only be inserted in the body of the document": "Une table des illustrations ne peut être insérée que dans le corps du document"
 }

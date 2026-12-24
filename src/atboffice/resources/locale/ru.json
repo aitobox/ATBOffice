@@ -8616,5 +8616,7 @@
   "Improve the brightness or contrast of the picture": "Улучшить яркость или контрастность рисунка",
   "Add artistic effects to the picture": "Добавить к рисунку художественные эффекты",
   "Add a caption to the picture and group the two": "Добавить подпись к рисунку и сгруппировать их",
-  "Automatically remove unwanted portions of the picture": "Автоматически удалить ненужные части рисунка"
+  "Automatically remove unwanted portions of the picture": "Автоматически удалить ненужные части рисунка",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "Объект в тексте нельзя выровнять. Сначала измените обтекание текстом.",
+  "A table of figures can only be inserted in the body of the document": "Список иллюстраций можно вставить только в основной текст документа"
 }

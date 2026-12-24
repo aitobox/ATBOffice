@@ -69,8 +69,9 @@ from atboffice.modules.writer.views.line_geometry import (
 from atboffice.modules.writer.views.paragraph_frame import FrameEntry, paragraph_frame_ops
 from atboffice.modules.writer.views.view_modes import ViewMode
 from atboffice.utils.font_registry import (
+    document_font_design,
+    document_font_families,
     font_style_hint,
-    text_font_families,
 )
 from atboffice.utils.font_registry import resolve_font_family as _resolve_font_family
 
@@ -500,10 +501,10 @@ class CanvasPaintMixin:
         bold: bool,
         italic: bool,
     ) -> QFont:
-        families = text_font_families(font_family) or [_resolve_font_family(font_family)]
+        families = document_font_families(font_family) or [_resolve_font_family(font_family)]
         font = QFont()
         font.setFamilies(families)
-        font.setStyleHint(font_style_hint(font_family))
+        font.setStyleHint(font_style_hint(font_family, document_font_design(font_family)))
         font.setPointSizeF(pt_size)
         font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         if bold:

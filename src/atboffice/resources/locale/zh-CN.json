@@ -8673,5 +8673,7 @@
   "Improve the brightness or contrast of the picture": "提高图片的亮度或对比度",
   "Add artistic effects to the picture": "将艺术效果添加到图片",
   "Add a caption to the picture and group the two": "为图片添加标题并组合在一起",
-  "Automatically remove unwanted portions of the picture": "自动删除图片中不需要的部分"
+  "Automatically remove unwanted portions of the picture": "自动删除图片中不需要的部分",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "嵌入型对象无法对齐，请先更改文字环绕方式",
+  "A table of figures can only be inserted in the body of the document": "图表目录只能插入到文档正文中"
 }

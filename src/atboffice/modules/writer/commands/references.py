@@ -25,6 +25,7 @@ from atboffice.modules.writer.commands._common import (
 )
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
 from atboffice.modules.writer.layout.figures import (
+    after_table,
     build_figures,
     figures_fields,
     figures_instruction,
@@ -231,8 +232,8 @@ def _update_all(q: QuireSession) -> int:
     doc = q.document
     pages = _laid_out(q)
     tables = figures_fields(doc)
-    for blocks, first, begin in tables:
-        rebuild_figures(doc, blocks, first, begin, pages, _empty_text())
+    for _blocks, _first, begin in tables:
+        rebuild_figures(doc, begin, pages, _empty_text())
     reindex(doc)
     return len(tables)
 
@@ -245,7 +246,7 @@ def insert_figures(session: DocumentSession, params: FiguresTableParams) -> dict
     start, _end = resolve_range(q, params.range)
     doc = q.document
     if (info(doc, start.para_id) or {}).get("story") is not doc.main:
-        raise _invalid("a table of figures goes into the body text")
+        raise _invalid(safe_tr("图表目录只能插入到文档正文中"))
     instr = figures_instruction(
         label,
         include_label=params.include_label,
@@ -259,7 +260,7 @@ def insert_figures(session: DocumentSession, params: FiguresTableParams) -> dict
         blocks = story_blocks_of(doc, para)
         begin = FieldBeginItem(field_type="TOC", instr=f" {instr} ")
         new = build_figures(doc, begin, None, _empty_text(), params.leader)
-        at = next(i for i, b in enumerate(blocks) if b is para) + 1
+        at = after_table(blocks, para)
         blocks[at:at] = new
         entries = sum(1 for p in new for r in p.runs if getattr(r, "field_type", "") == "PAGEREF")
         # The table moves later captions to other pages, so number after it is in place.

@@ -869,7 +869,7 @@ _DESIGN_FALLBACKS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-_TEXT_FAMILIES_CACHE: dict[str, tuple[str, ...]] = {}
+_TEXT_FAMILIES_CACHE: dict[tuple[str, str], tuple[str, ...]] = {}
 
 
 def font_design(family: str) -> str:
@@ -885,7 +885,7 @@ def font_design(family: str) -> str:
         return "mono"
     if "serif" in low or any(h in low for h in _SERIF_NAME_HINTS):
         return "serif"
-    return _DECLARED_DESIGNS.get(low, "sans")
+    return "sans"
 
 
 #: Font family classes of a document's font table that Word replaces with Times New Roman.
@@ -899,28 +899,40 @@ def declare_font_classes(classes: Mapping[str, str]) -> list[str]:
 
     A face that is not installed and whose name says nothing, such as Algerian, then
     falls back to a serif face when it is "roman" or "decorative". The names stay known
-    for the process. Returns the names whose stand-in changed.
+    for the process, until a document says otherwise. Returns the names whose stand-in changed.
     """
     changed = []
     for name, family_class in classes.items():
         key = name.casefold()
-        if family_class not in _SERIF_CLASSES or font_design(name) == "serif":
-            continue
-        _DECLARED_DESIGNS[key] = "serif"
-        if font_design(name) == "serif":
+        said = key in _DECLARED_DESIGNS or any(h in key for h in ("sans", *_MONO_NAME_HINTS))
+        if family_class in _SERIF_CLASSES and not said and font_design(name) != "serif":
+            _DECLARED_DESIGNS[key] = "serif"
             changed.append(name)
-            _TEXT_FAMILIES_CACHE.pop(name, None)
+        elif family_class not in _SERIF_CLASSES and _DECLARED_DESIGNS.pop(key, None):
+            changed.append(name)  # this document knows the face better than an earlier one
     return changed
 
 
-def text_font_families(family: str) -> list[str]:
+def document_font_design(family: str) -> str:
+    """:func:`font_design` with what the font tables of documents said, for document text."""
+    return _DECLARED_DESIGNS.get((family or "").casefold()) or font_design(family)
+
+
+def document_font_families(family: str) -> list[str]:
+    """:func:`text_font_families` with what the font tables of documents said."""
+    return text_font_families(family, document_font_design(family))
+
+
+def text_font_families(family: str, design: str | None = None) -> list[str]:
     """``family`` followed by installed stand-ins of the same design and script fallbacks.
 
     Used as a text format's family list so a face that isn't installed falls back to a
     face of the same kind (Courier New to a monospace face, Calibri to Carlito) instead of
     the platform default, and characters it lacks still find a face with the script.
+    ``design`` left out is read from the name.
     """
-    cached = _TEXT_FAMILIES_CACHE.get(family)
+    design = design or font_design(family)
+    cached = _TEXT_FAMILIES_CACHE.get((family, design))
     if cached is not None:
         return list(cached)
     out = [family] if family else []
@@ -930,7 +942,7 @@ def text_font_families(family: str) -> list[str]:
         candidates = [
             *SUBSTITUTES.get(family, ()),
             *_CJK_FONT_FALLBACKS.get(family, ()),
-            *_DESIGN_FALLBACKS[font_design(family)],
+            *_DESIGN_FALLBACKS[design],
         ]
         if family not in available:
             lower_match = _AVAILABLE_FONT_FAMILIES_LOWER.get(family.casefold())
@@ -944,7 +956,7 @@ def text_font_families(family: str) -> list[str]:
         if fam not in out:
             out.append(fam)
     if has_app:
-        _TEXT_FAMILIES_CACHE[family] = tuple(out)
+        _TEXT_FAMILIES_CACHE[(family, design)] = tuple(out)
     return out
 
 
@@ -1002,9 +1014,9 @@ def can_draw_char(ch: str, family: str) -> bool:
     return found
 
 
-def font_style_hint(family: str) -> QFont.StyleHint:
+def font_style_hint(family: str, design: str | None = None) -> QFont.StyleHint:
     """The QFont style hint matching ``family``'s design (see :func:`font_design`)."""
-    design = font_design(family)
+    design = design or font_design(family)
     if design == "mono":
         return QFont.StyleHint.TypeWriter
     if design == "serif":

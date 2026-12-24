@@ -23,6 +23,7 @@ from atboffice.modules.writer.models.document import (
     Paragraph,
     Table,
     TextItem,
+    ilen,
     plain_text,
 )
 from atboffice.modules.writer.models.field import FieldInstruction, parse_field_instruction
@@ -111,6 +112,9 @@ def caption_labels(doc: Document) -> list[str]:
 
 def _caption_text(p: Paragraph, name: str, include_label: bool) -> str | None:
     """The entry for ``p``, or None when it is no caption with label ``name``."""
+    if any(r.r_pr.del_rev is not None for r in p.runs):  # what Track Changes deleted
+        shown = [r for r in p.runs if r.r_pr.del_rev is None]
+        p = Paragraph(runs=shown, p_pr=p.p_pr)
     wanted = name.lower()
     for seq, end in _seq_fields(p):
         if seq.lower() == wanted:
@@ -178,43 +182,89 @@ def _block_lists(blocks: list[Any]) -> Iterator[list[Any]]:
 
 def figures_fields(doc: Document) -> list[tuple[list[Any], Paragraph, FieldBeginItem]]:
     """``(block list, first paragraph, begin mark)`` of every table of figures."""
-    found = []
-    for blocks in _block_lists(doc.main.blocks):
-        for block in blocks:
-            if isinstance(block, Paragraph):
-                begin = next((it for it in block.runs if is_figures_field(it)), None)
-                if isinstance(begin, FieldBeginItem):
-                    found.append((blocks, block, begin))
-    return found
+    return [
+        (blocks, block, item)
+        for blocks in _block_lists(doc.main.blocks)
+        for block in blocks
+        if isinstance(block, Paragraph)
+        for item in block.runs
+        if isinstance(item, FieldBeginItem) and is_figures_field(item)
+    ]
+
+
+def after_table(blocks: list[Any], para: Paragraph) -> int:
+    """Index in ``blocks`` right after ``para``, or after the table (TOC field) it is in."""
+    at = next(i for i, b in enumerate(blocks) if b is para)
+    for start, block in enumerate(blocks[: at + 1]):
+        for item in block.runs if isinstance(block, Paragraph) else ():
+            if isinstance(item, FieldBeginItem) and item.field_type == "TOC":
+                at = max(at, field_end(blocks, start, item)[0])  # no change if it ended before
+    return at + 1
+
+
+def figures_entries(doc: Document) -> set[int]:
+    """Ids of the paragraphs that are entries of a table of figures."""
+    out: set[int] = set()
+    for blocks, first, begin in figures_fields(doc):
+        at = next(i for i, b in enumerate(blocks) if b is first)
+        last, _end = field_end(blocks, at, begin)
+        out |= {b.id for b in blocks[at : last + 1]}
+    return out
+
+
+def _props(block: Any) -> Any:
+    return block.p_pr if isinstance(block, Paragraph) else block.tbl_pr
+
+
+def _carry_over(old: list[Any], kept: list[Any], new: list[Paragraph]) -> None:
+    """Move to ``new`` what the ``old`` entries held besides their text.
+
+    That is where content controls around the table start and end, and marks that pair
+    with marks elsewhere. ``kept`` are the runs that stay anyway.
+    """
+    inner = {control["key"]: control for b in old[1:] for control in _props(b).sdts}
+    ends = [key for b in old for key in _props(b).sdte]
+    new[0].p_pr.sdts = list(_props(old[0]).sdts)
+    new[-1].p_pr.sdte = [key for key in ends if key not in inner]
+    new[-1].p_pr.sdts += [control for key, control in inner.items() if key not in ends]
+    stay = {id(item) for item in kept}
+    marks = [
+        item
+        for b in old
+        if isinstance(b, Paragraph)
+        for item in b.runs
+        if item.t in ("cs", "ce", "cr", "bs", "be") and id(item) not in stay
+    ]
+    new[-1].runs += marks
 
 
 def rebuild_figures(
-    doc: Document,
-    blocks: list[Any],
-    first: Paragraph,
-    begin: FieldBeginItem,
-    pages: PaginationResult | None,
-    empty_text: str,
+    doc: Document, begin: FieldBeginItem, pages: PaginationResult | None, empty_text: str
 ) -> None:
-    """Collect the entries of one table again; text around the field stays."""
+    """Collect the entries of one table again; what is around the field stays."""
+    found = next(((bs, p) for bs, p, item in figures_fields(doc) if item is begin), None)
+    if found is None:
+        return
+    blocks, first = found
     at = next(i for i, b in enumerate(blocks) if b is first)
     last, end = field_end(blocks, at, begin)
     leader = next((stop.leader for stop in first.p_pr.tabs if stop.align == "right"), "dot")
     new = build_figures(doc, begin, pages, empty_text, leader)
 
     head = first.runs[: next(i for i, it in enumerate(first.runs) if it is begin)]
-    tail: list[Any] = []
+    before, tail = [], []
     if end is not None:
         closing = blocks[last].runs
-        tail = closing[next(i for i, it in enumerate(closing) if it is end) + 1 :]
-    if last > at and end is not None and blocks[last].runs[0] is end:
+        cut = next(i for i, it in enumerate(closing) if it is end)
+        before, tail = closing[:cut], closing[cut + 1 :]
+    if last > at and end is not None and all(ilen(it) == 0 for it in before):
         # Word closes the field in the paragraph after the entries: that one is not an entry.
         new[-1].runs.pop()
+        _carry_over(blocks[at:last], head, new)
         blocks[at:last] = new
     else:
+        _carry_over(blocks[at : last + 1], [*head, *tail], new)
         new[-1].runs += tail
-        new[-1].sect = blocks[last].sect
-        new[-1].p_pr.sdte = blocks[last].p_pr.sdte
+        new[-1].sect = getattr(blocks[last], "sect", None)
         blocks[at : last + 1] = new
     new[0].runs[0:0] = head
-    new[0].p_pr.sdts = first.p_pr.sdts  # a content control around the table stays

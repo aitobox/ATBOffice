@@ -8616,5 +8616,7 @@
   "Improve the brightness or contrast of the picture": "Helligkeit oder Kontrast des Bilds verbessern",
   "Add artistic effects to the picture": "Dem Bild künstlerische Effekte hinzufügen",
   "Add a caption to the picture and group the two": "Dem Bild eine Beschriftung hinzufügen und beide gruppieren",
-  "Automatically remove unwanted portions of the picture": "Unerwünschte Teile des Bilds automatisch entfernen"
+  "Automatically remove unwanted portions of the picture": "Unerwünschte Teile des Bilds automatisch entfernen",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "Ein Objekt in der Textzeile kann nicht ausgerichtet werden. Ändern Sie zuerst den Textumbruch.",
+  "A table of figures can only be inserted in the body of the document": "Ein Abbildungsverzeichnis kann nur im Haupttext des Dokuments eingefügt werden"
 }

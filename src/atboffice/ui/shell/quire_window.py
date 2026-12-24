@@ -2774,21 +2774,23 @@ class QuireWindow(BaseOfficeWindow):
     def align_selected_objects(self, alignment: str) -> None:
         """Align selected drawing objects ('left', 'center', 'right', 'top', etc.)."""
         numbers = selected_objects(self)
-        if not numbers:
-            self._object_status(False, "")
+        name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
+        if not numbers:  # nothing, or objects of a header, which commands do not number
+            done = self.writer_view.canvas_view.align_selected_objects(alignment)
+            self._object_status(done, safe_tr("对齐对象: {0}", name))
             return
-        result = self.run_command(
-            "quire.object.align", {"objects": numbers, "alignment": alignment}
-        )
+        params = {"objects": numbers, "alignment": alignment}
+        result = self.run_command("quire.object.align", params)
         if result is not None and result.ok:
-            name = safe_tr(self._STATUS_NAMES.get(alignment, "对齐"))
             self._object_status(True, safe_tr("对齐对象: {0}", name))
 
     def distribute_selected_objects(self, axis: str) -> None:
         """Space three or more selected objects evenly ('horizontal' / 'vertical')."""
         numbers = selected_objects(self)
-        if len(numbers) < 3:
-            self.show_status_message(safe_tr("请选择至少三个浮动对象"))
+        if not numbers:
+            done = self.writer_view.canvas_view.distribute_selected_objects(axis)
+            message = "分布对象" if done else "请选择至少三个浮动对象"
+            self.show_status_message(safe_tr(message))
             return
         result = self.run_command("quire.object.distribute", {"objects": numbers, "axis": axis})
         if result is not None and result.ok:

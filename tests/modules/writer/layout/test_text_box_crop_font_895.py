@@ -160,22 +160,23 @@ def _fresh_fonts(monkeypatch):
 def test_font_table_class_picks_a_serif_stand_in(qapp, _fresh_fonts):
     from atboffice.modules.writer.layout.portions import _measured_family
 
-    assert font_registry.font_design("Algerian") == "sans"
+    assert font_registry.document_font_design("Algerian") == "sans"
     sans = _measured_family("Algerian")
     doc = read_docx((CRAFT / "openxml-sdk__c2b7024786e1__complex2010.docx").read_bytes())
     assert doc.props["font_classes"]["Algerian"] == "decorative"
-    assert font_registry.font_design("Algerian") == "serif"
+    assert font_registry.document_font_design("Algerian") == "serif"
+    assert font_registry.font_design("Algerian") == "sans"  # slides and sheets are not affected
     # Measured and painted with the same face as Times New Roman.
     assert _measured_family("Algerian") == _measured_family("Times New Roman") != sans
-    assert font_registry.font_design("Verdana") == "sans"
-    assert font_registry.font_design("Forte") == "sans"  # w:family "script"
+    assert font_registry.document_font_design("Verdana") == "sans"
+    assert font_registry.document_font_design("Forte") == "sans"  # w:family "script"
 
 
 def test_font_table_does_not_override_what_a_name_says(_fresh_fonts):
     declare = font_registry.declare_font_classes
     assert declare({"Fancy Mono": "roman", "Plain Sans": "decorative"}) == []
-    assert font_registry.font_design("Fancy Mono") == "mono"
-    assert font_registry.font_design("Plain Sans") == "sans"
+    assert font_registry.document_font_design("Fancy Mono") == "mono"
+    assert font_registry.document_font_design("Plain Sans") == "sans"
     assert declare({"Bookish": "roman", "Swissy": "swiss"}) == ["Bookish"]
     assert declare({"Bookish": "roman"}) == []
 

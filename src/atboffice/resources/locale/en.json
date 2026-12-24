@@ -47230,5 +47230,7 @@
   "Improve the brightness or contrast of the picture": "Improve the brightness or contrast of the picture",
   "Add artistic effects to the picture": "Add artistic effects to the picture",
   "Add a caption to the picture and group the two": "Add a caption to the picture and group the two",
-  "Automatically remove unwanted portions of the picture": "Automatically remove unwanted portions of the picture"
+  "Automatically remove unwanted portions of the picture": "Automatically remove unwanted portions of the picture",
+  "An object in line with text cannot be aligned. Change its text wrapping first.": "An object in line with text cannot be aligned. Change its text wrapping first.",
+  "A table of figures can only be inserted in the body of the document": "A table of figures can only be inserted in the body of the document"
 }

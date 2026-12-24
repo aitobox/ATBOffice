@@ -389,8 +389,11 @@ def insert_footnote(canvas: Any, settings: dict[str, Any]) -> None:
 
 
 def _seq_count(doc: Any, label: str) -> int:
+    from atboffice.modules.writer.layout.figures import figures_entries
+
     pattern = re.compile(rf"^{re.escape(label)}\s+\d+")
-    return sum(1 for p in doc.all_paras() if pattern.match(ptext(p)))
+    listed = figures_entries(doc)  # a table of figures repeats the captions
+    return sum(1 for p in doc.all_paras() if p.id not in listed and pattern.match(ptext(p)))
 
 
 def insert_caption(canvas: Any, data: dict[str, Any]) -> None:

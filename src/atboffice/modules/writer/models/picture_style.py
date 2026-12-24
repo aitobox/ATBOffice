@@ -73,7 +73,9 @@ def picture_adjustments(item: Any) -> tuple[float, float, str]:
 def saved_luminance(item: Any) -> tuple[float, float]:
     """``(brightness, contrast)`` as DrawingML states them; washout is a luminance there."""
     bright, contrast, mode = picture_adjustments(item)
-    return (bright + 0.7, contrast - 0.7) if mode == "washout" else (bright, contrast)
+    if mode == "washout":
+        bright, contrast = bright + 0.7, contrast - 0.7
+    return max(-1.0, min(1.0, bright)), max(-1.0, min(1.0, contrast))
 
 
 def has_adjustments(item: Any) -> bool:

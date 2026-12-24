@@ -584,6 +584,7 @@ class TextBoxFlowResult:
     placed_blocks: dict[int, list[Paragraph]] = field(default_factory=dict)
     overflow_story: Story | None = None
     is_complete: bool = True
+    placed: list[list[Paragraph]] = field(default_factory=list)  # one entry per box, in order
 
 
 def flow_linked_text_boxes(
@@ -620,6 +621,7 @@ def flow_linked_text_boxes(
     )
     remaining_paras: list[Paragraph] = [copy.deepcopy(p) for p in src_paras]
 
+    placed: list[list[Paragraph]] = []
     for box in sorted_boxes:
         if not remaining_paras:
             break
@@ -717,6 +719,7 @@ def flow_linked_text_boxes(
                 break
 
         placed_blocks[box.id] = box_paras
+        placed.append(box_paras)
 
     is_complete = len(remaining_paras) == 0
     overflow_story = Story(paras=remaining_paras) if remaining_paras else None
@@ -725,4 +728,5 @@ def flow_linked_text_boxes(
         placed_blocks=placed_blocks,
         overflow_story=overflow_story,
         is_complete=is_complete,
+        placed=placed + [[] for _ in sorted_boxes[len(placed) :]],
     )

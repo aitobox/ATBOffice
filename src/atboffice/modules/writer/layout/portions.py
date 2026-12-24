@@ -1106,14 +1106,14 @@ def _measured_family(font_family: str) -> str | None:
     if QGuiApplication.instance() is None or not register_bundled_fonts():
         return None
     from atboffice.utils.font_registry import (
+        document_font_families,
         resolve_font_family,
         scan_system_fonts,
-        text_font_families,
     )
 
     available = set(scan_system_fonts())
     if available:
-        for cand in text_font_families(font_family):
+        for cand in document_font_families(font_family):
             if cand in available:
                 _measured_family_cache[font_family] = cand
                 return cand

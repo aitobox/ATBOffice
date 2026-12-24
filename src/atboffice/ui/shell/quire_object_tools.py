@@ -402,9 +402,12 @@ def picture_layout_menu(window: QuireWindow) -> Callable[[], QMenu]:
 
 
 def _selected_text_boxes(window: QuireWindow) -> list[Any]:
-    chosen = window.writer_view.canvas_view.selected_floats()
+    canvas = window.writer_view.canvas_view
+    in_body = {id(item) for _p, item in anchored_objects(canvas.doc)}
     return [
-        i for i in chosen if isinstance(i, ShapeItem) and not i.children and (i.story or i.chain)
+        i
+        for i in canvas.selected_floats()
+        if id(i) in in_body and isinstance(i, ShapeItem) and not i.children and (i.story or i.chain)
     ]
 
 

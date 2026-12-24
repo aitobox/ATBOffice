@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
+from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.commands._common import fresh, quire
 from atboffice.modules.writer.commands.objects import _boxes, _invalid, _pick
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
@@ -90,22 +91,22 @@ def distribute_boxes(boxes: list[Any], axis: str) -> bool:
 
 
 def _floating(q: QuireSession, indexes: list[int]) -> list[Any]:
-    """The boxes of the floating objects among ``indexes``; they must share a page."""
+    """The boxes of the floating objects among ``indexes``."""
     picked = [item for _p, item in _pick(fresh(q.document), indexes)]
     placed = _boxes(q)
     found = [
-        placed[id(i)] for i in picked if i.float_pr is not None and not i.hidden and id(i) in placed
+        placed[id(i)][1]
+        for i in picked
+        if i.float_pr is not None and not i.hidden and id(i) in placed
     ]
     if not found:
-        raise _invalid("none of the objects floats; one in line with text cannot be aligned")
-    if len({page for page, _box in found}) > 1:
-        raise _invalid("the objects are on different pages")
-    return [box for _page, box in found]
+        raise _invalid(safe_tr("嵌入型对象无法对齐，请先更改文字环绕方式"))
+    return found
 
 
 @dataclass
 class AlignObjectsParams:
-    """Align floating objects of one page.
+    """Align floating objects.
 
     Several objects line up with the outermost of them; a single object goes to that
     side (or the middle) of the area inside the page margins.
@@ -124,7 +125,7 @@ def align_objects(session: DocumentSession, params: AlignObjectsParams) -> dict[
 
 @dataclass
 class DistributeObjectsParams:
-    """Make the gaps between three or more floating objects of one page equal."""
+    """Make the gaps between three or more floating objects equal."""
 
     objects: list[int]
     axis: Axis
@@ -134,7 +135,7 @@ def distribute_objects(session: DocumentSession, params: DistributeObjectsParams
     q = quire(session)
     boxes = _floating(q, params.objects)
     if len(boxes) < MIN_DISTRIBUTE:
-        raise _invalid(f"distributing needs {MIN_DISTRIBUTE} or more floating objects")
+        raise _invalid(safe_tr("请选择至少三个浮动对象"))
     q.edit(lambda: distribute_boxes(boxes, params.axis), "分布对象")
     return {"distributed": len(boxes), "axis": params.axis}
 

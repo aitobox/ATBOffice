@@ -220,7 +220,9 @@ def text_clip(shape: ShapeItem, blocks: list[TextBlock]) -> tuple[float, float, 
     left, top, right, bottom = shape.insets
     height = float(getattr(shape, "_text_content_height", 0.0))
     last = blocks[-1].layout.height if blocks and blocks[-1].kind == "line" else 0.0
-    if height <= box_h - top - bottom + last * _FIT_TOLERANCE:
+    room = box_h - top - bottom
+    # Without room for half a line the insets would hide the text altogether.
+    if height <= room + last * _FIT_TOLERANCE or room < last / 2:
         top = bottom = 0.0
     hanging = any(tb.kind == "table" or tb.x < left for tb in blocks)
     if hanging or shape.text_wrap == "none":

@@ -97,7 +97,7 @@ def unlink_text_box(session: DocumentSession, params: UnlinkTextBoxParams) -> di
         renumber(kept, kept[0].chain.chain_id if kept[0].chain else new_id)
         renumber(rest, new_id)
         rest[0].story = Story(kind="textbox", blocks=[Paragraph()])
-        rest[0]._story_edited = True  # type: ignore[attr-defined]  # the file has none yet
+        rest[0]._story_edited = True  # the file has no text for it
 
     q.edit(mutate, "断开链接")
     return {"kept": cut, "separated": len(boxes) - cut}

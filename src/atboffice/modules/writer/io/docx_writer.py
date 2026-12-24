@@ -2239,8 +2239,7 @@ class DocxWriter:
         elem = ET.fromstring(normalize_strict_namespaces(item.raw_xml) or item.raw_xml)
         patch_drawing_geometry(elem, item)
         if isinstance(item, ShapeItem) and not item.children:
-            if item.chain is None or id(item) in self._text_links:
-                patch_text_link(elem, self._text_links.get(id(item)))
+            patch_text_link(elem, self._text_links.get(id(item)))
         if isinstance(item, ShapeItem) and getattr(item, "_story_edited", False):
             self._sync_txbx_content(elem, item)
         if picture_was_changed(item):
