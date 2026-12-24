@@ -374,12 +374,12 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", False)
         return self.shift_selected_cells(choice)
 
-    def sheet_mdw(self) -> int:
+    def sheet_mdw(self) -> float:
         """Maximum digit width of the workbook's Normal font: the unit of column widths.
 
         The same value the file's ``<col width>`` values are read and written with.
         """
-        return int(self.model.extra.get("excel_mdw") or DEFAULT_MDW)
+        return float(self.model.extra.get("excel_mdw") or DEFAULT_MDW)
 
     @_undoable("col_width")
     def set_col_width_dialog(self) -> None:

@@ -1540,7 +1540,7 @@ def _sheet_format_pr_xml(sheet: SheetDataModel) -> str:
     """``<sheetFormatPr>``; a changed Standard Width is written as ``defaultColWidth``."""
     from atboffice.modules.spreadsheet.models.excel_units import default_col_px, px_to_width
 
-    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
+    mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
     px = sheet.geometry.default_col_width
     if px == default_col_px(mdw, None, None):
         return '<sheetFormatPr defaultRowHeight="20"/>'
@@ -1568,7 +1568,9 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
     )
     if not col_indices:
         return ""
-    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
+    mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
+    # The file's own text for the widths it had: pixels do not always convert back to it.
+    stored_widths: dict[int, str] = sheet.extra.get("xlsx_col_width_text") or {}
     style_cache: dict[int, int] = {}
 
     def col_attrs(c: int) -> tuple[str, ...]:
@@ -1584,7 +1586,9 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
             style = src_styles[c]
         # Excel writes a width on every <col>; a formatted column keeps its current one.
         if c in sheet.geometry.custom_col_widths or style:
-            attrs.append(f'width="{px_to_width(sheet.geometry.col_size(c), mdw):.8g}"')
+            px = sheet.geometry.col_size(c)
+            width = stored_widths.get(px)
+            attrs.append(f'width="{width or f"{px_to_width(px, mdw):.8g}"}"')
         if c in sheet.geometry.custom_col_widths:
             attrs.append('customWidth="1"')
         if style:

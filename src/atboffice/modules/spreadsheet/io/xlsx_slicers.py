@@ -15,10 +15,13 @@ from __future__ import annotations
 import logging
 import re
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
+from atboffice.drawing.numfmt import format_value
+from atboffice.modules.spreadsheet.calc.coercion import js_date_to_serial
 from atboffice.vfs import etree as ET
 
 logger = logging.getLogger(__name__)
@@ -216,19 +219,46 @@ def slicer_name(graphic_frame: ET.Element) -> str | None:
     return _attr(slicer, "name") or None
 
 
-def _item_label(item: ET.Element) -> str:
-    if _local(item.tag) == "m":
+def _item_label(item: ET.Element, format_code: str = "General") -> str:
+    """The button text of a shared item, in the number format of its cache field."""
+    kind, raw = _local(item.tag), _attr(item, "v")
+    if kind == "m":
         return "(blank)"
-    return _attr(item, "v")
+    if kind == "b":
+        return "TRUE" if raw in ("1", "true") else "FALSE"
+    if kind in ("n", "d") and format_code.lower() != "general":
+        try:
+            value = float(raw) if kind == "n" else js_date_to_serial(datetime.fromisoformat(raw))
+        except ValueError:
+            logger.debug("Slicer item %r is not a %s", raw, kind)
+            return raw
+        shown = format_value(value, format_code)
+        # Too narrow a format (negative dates) gives an error: the stored value says more.
+        return raw if shown.is_error else shown.text.strip()
+    return raw
 
 
-def _shared_items(zip_file: zipfile.ZipFile, cache_part: str, source_name: str) -> list[str] | None:
+def _number_formats(zip_file: zipfile.ZipFile, builtin: Mapping[int, str]) -> dict[int, str]:
+    """Number format codes by id: Excel's own, then those of ``xl/styles.xml``."""
+    codes = dict(builtin)
+    root = _xml(zip_file, "xl/styles.xml")
+    for el in _children(_child(root, "numFmts"), "numFmt"):
+        fmt_id, code = _int_attr(el, "numFmtId"), _attr(el, "formatCode")
+        if fmt_id is not None and code:
+            codes[fmt_id] = code
+    return codes
+
+
+def _shared_items(
+    zip_file: zipfile.ZipFile, cache_part: str, source_name: str, formats: Mapping[int, str]
+) -> list[str] | None:
     root = _xml(zip_file, cache_part)
     fields = _child(root, "cacheFields")
     for fld in _children(fields, "cacheField"):
         if _attr(fld, "name") == source_name:
             shared = _child(fld, "sharedItems")
-            return [_item_label(i) for i in shared] if shared is not None else []
+            code = formats.get(_int_attr(fld, "numFmtId") or 0, "General")
+            return [_item_label(i, code) for i in shared] if shared is not None else []
     return None
 
 
@@ -301,14 +331,17 @@ def _item_sort_key(label: str) -> tuple[int, float, str]:
 
 
 def _cache_items(
-    zip_file: zipfile.ZipFile, cache_el: ET.Element, pivot_parts: dict[str, str]
+    zip_file: zipfile.ZipFile,
+    cache_el: ET.Element,
+    pivot_parts: dict[str, str],
+    formats: Mapping[int, str],
 ) -> list[tuple[str, bool]]:
     tabular = _child(_child(cache_el, "data"), "tabular")
     if tabular is None:
         return []
     source = _attr(cache_el, "sourceName")
     part = pivot_parts.get(_attr(tabular, "pivotCacheId"))
-    labels = _shared_items(zip_file, part, source) if part else None
+    labels = _shared_items(zip_file, part, source, formats) if part else None
     if labels is None:
         return []
     items: list[tuple[str, bool]] = []
@@ -339,10 +372,12 @@ def read_slicers(
     slicer_parts: list[str],
     workbook_rels: dict[str, str],
     theme_colors: Sequence[str] | None = None,
+    builtin_formats: Mapping[int, str] | None = None,
 ) -> dict[str, SlicerInfo]:
     """Slicers of one sheet by name, from its ``xl/slicers`` parts.
 
-    ``workbook_rels`` maps the workbook's relationship ids to their parts.
+    ``workbook_rels`` maps the workbook's relationship ids to their parts and
+    ``builtin_formats`` the ids of Excel's own number formats to their codes.
     """
     names = zip_file.namelist()
     caches: dict[str, ET.Element] = {}
@@ -353,6 +388,7 @@ def read_slicers(
                 caches[_attr(root, "name")] = root
     pivot_parts = _pivot_cache_parts(zip_file, workbook_rels)
     own_styles = custom_slicer_styles(zip_file, theme_colors)
+    formats = _number_formats(zip_file, builtin_formats or {})
     out: dict[str, SlicerInfo] = {}
     for part in slicer_parts:
         root = _xml(zip_file, part)
@@ -373,7 +409,7 @@ def read_slicers(
                 info.columns = max(1, columns)
             cache = caches.get(_attr(sl, "cache"))
             if cache is not None:
-                info.items = _cache_items(zip_file, cache, pivot_parts)
+                info.items = _cache_items(zip_file, cache, pivot_parts, formats)
                 info.table_source = None if info.items else _table_source(cache)
             out[name] = info
     return out

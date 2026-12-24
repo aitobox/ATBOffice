@@ -1582,6 +1582,9 @@ def _parse_worksheet(
                     c1 = max(0, int(min_c_str) - 1)
                     c2 = max(c1, int(max_c_str) - 1)
                     w_px = width_to_px(float(width_str), mdw) if width_str else None
+                    if w_px is not None and not float(mdw).is_integer():
+                        texts = sheet.extra.setdefault("xlsx_col_width_text", {})
+                        texts.setdefault(w_px, str(width_str).strip())
                     col_outline = 0
                     if col_outline_str:
                         try:
@@ -2288,6 +2291,7 @@ def _parse_worksheet_drawings(
                     [t for typ, t in sheet_rels.values() if typ == "slicer"],
                     {rid: target for rid, (_typ, target) in wb_rels.items()},
                     theme_colors,
+                    BUILTIN_NUMFMTS,
                 )
             nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
             id_str = _attr(nv_frame, "id") if nv_frame is not None else ""

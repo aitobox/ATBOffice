@@ -1178,6 +1178,8 @@ def _format_number_section(sec: _Section, v: float, use_abs: bool) -> list[Forma
             and ph[last_sig].ch != "0"
         ):
             last_sig -= 1
+        if not placeholders:  # ".0" still shows a whole part, only not a lone zero
+            _append_text_seg(segs, group_digits(digits, 0))
         _append_text_seg(segs, ".")
         q = 0
         for t in dec_toks:

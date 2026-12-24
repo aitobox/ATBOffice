@@ -942,7 +942,7 @@ class GridPaintMixin:
             self._paint_dv_input_message(painter, *input_message)
 
     @staticmethod
-    def _excel_mdw(font_family: str, font_size: int) -> int:
+    def _excel_mdw(font_family: str, font_size: int) -> float:
         """Maximum digit width (px) matching Excel/VibeOffice font sizing rules."""
         return excel_mdw(font_family, font_size)
 

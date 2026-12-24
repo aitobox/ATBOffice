@@ -1281,6 +1281,23 @@ class GridViewport(
         model_ref, (r, c) = pending
         if model_ref() is self.model:
             self.reveal(r, c)
+            self._snap_scroll_to_cells()
+
+    def _snap_scroll_to_cells(self) -> None:
+        """Scroll on to the next whole row and column, where Excel's scrolling stops."""
+        geo = self.geometry_mapper
+        fz_h = geo.row_pos(self.freeze_rows) if self.freeze_rows > 0 else 0
+        fz_w = geo.col_pos(self.freeze_cols) if self.freeze_cols > 0 else 0
+        for bar, frozen, line_at, pos in (
+            (self.verticalScrollBar(), fz_h, geo.find_row_at, geo.row_pos),
+            (self.horizontalScrollBar(), fz_w, geo.find_col_at, geo.col_pos),
+        ):
+            at = bar.value() + frozen
+            if bar.value() <= 0:
+                continue
+            line = line_at(at)
+            if pos(line) < at:
+                bar.setValue(pos(line + 1) - frozen)
 
     def reveal(self, r: int, c: int) -> None:
         """Ensure cell (r, c) is visible in the viewport by scrolling if needed."""

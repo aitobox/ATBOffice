@@ -378,7 +378,7 @@ def resize_cols(session: DocumentSession, params: ColWidthParams) -> dict[str, A
         raise CommandError(ERROR_INVALID_PARAMS, "width must be between 0 and 255 characters")
 
     def apply(sheet: Any) -> None:
-        px = chars_to_px(params.width, int(sheet.extra.get("excel_mdw") or DEFAULT_MDW))
+        px = chars_to_px(params.width, float(sheet.extra.get("excel_mdw") or DEFAULT_MDW))
         for c in range(first, first + count):
             sheet.geometry.set_col_width(c, px)
 
