@@ -721,6 +721,8 @@ def cmd_ui_audit(args: argparse.Namespace) -> int:
                     summary["captures"][f"lectern_{mode}"] = {"ok": False, "error": str(exc)}
 
                 print(f"[ui-audit] runtime-ui-walkthrough-record Lectern ({mode})...")
+                # The window captured above may have saved a style of its own (#917).
+                _set_ui_style(mode)
                 summary["walkthroughs"][f"lectern_{mode}"] = _run_live_walkthrough(
                     [str(ATB_PY), "-m", "atboffice", "lectern", str(fixture_pptx)],
                     steps,

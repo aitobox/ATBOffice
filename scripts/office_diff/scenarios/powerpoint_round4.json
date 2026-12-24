@@ -153,7 +153,10 @@
         "ppt/diagrams/"
       ],
       "pixel_compare": true,
-      "compare_saved_archives": true
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/diagrams/"
+      ]
     }
   },
   {
@@ -193,7 +196,11 @@
         "ppt/charts/"
       ],
       "pixel_compare": true,
-      "compare_saved_archives": true
+      "compare_saved_archives": true,
+      "forbid_added_prefixes": [
+        "ppt/charts/",
+        "ppt/embeddings/"
+      ]
     }
   }
 ]

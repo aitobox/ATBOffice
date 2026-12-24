@@ -1367,6 +1367,8 @@ def cmd_ui_audit(args: argparse.Namespace) -> int:
                     }
 
                 steps = [{"action": "press", "element": t} for t in tabs]
+                # The window captured above may have saved a style of its own (#917).
+                _set_ui_style(mode)
                 summary["walkthroughs"][f"{profile.atb_cli_arg}_{mode}"] = _run_live_walkthrough(
                     [str(ATB_PY), "-m", "atboffice", profile.atb_cli_arg, str(sample_doc)],
                     steps,

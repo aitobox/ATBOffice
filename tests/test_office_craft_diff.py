@@ -17,12 +17,13 @@ from unittest.mock import MagicMock
 import pytest
 from lxml import etree as LET
 
-from scripts.office_diff import freshness, paired_actions
+from scripts.office_diff import freshness, paired_actions, round_ledger
 from scripts.office_diff import office_craft_diff as craft
 from scripts.office_diff.paired_actions import (
     _COM_HELPER,
     SCENARIOS_DIR,
     _apply_atb_ops_and_save,
+    added_parts,
     comment_mark_drops,
     inspect_ooxml_semantics,
     load_scenarios,
@@ -247,8 +248,107 @@ def test_round4_powerpoint_scenario_keeps_every_critical_part(scenario, tmp_path
         assert scenario["atb_ops"][0]["params"]["text"].encode() in after.read(
             "ppt/slides/slide1.xml"
         )
-        for part in (n for n in before.namelist() if n.startswith("ppt/diagrams/data")):
+        for part in (
+            n for n in before.namelist() if n.startswith(("ppt/diagrams/", "ppt/charts/"))
+        ):
             assert before.read(part) == after.read(part)
+    assert added_parts(src, dst, scenario["verify"].get("forbid_added_prefixes") or ["-"]) == []
+
+
+PPT_R5 = json.loads((SCENARIOS_DIR / "powerpoint_round5.json").read_text(encoding="utf-8"))
+
+
+def test_round5_powerpoint_covers_the_three_topics() -> None:
+    assert [s["topic"] for s in PPT_R5] == ["text_gradfill", "activex", "scene3d"]
+    for scenario in PPT_R5:
+        assert scenario in load_scenarios("powerpoint", tier=f"focus:{scenario['topic']}")
+        assert scenario["verify"]["forbid_added_prefixes"]
+
+
+@pytest.mark.parametrize("scenario", PPT_R5, ids=[s["id"] for s in PPT_R5])
+def test_round5_powerpoint_scenario_passes_headless(scenario, tmp_path) -> None:
+    src = craft.REPO_ROOT / scenario["fixture"]
+    if not src.is_file():
+        pytest.skip("the full corpus is not in the repository")
+    summary = run_paired_scenarios(
+        "powerpoint",
+        [{**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["passed"] == 1, summary
+    saved = next(tmp_path.rglob("*_atb.pptx"))
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(saved) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("powerpoint", n)}
+        assert critical <= set(after.namelist())
+        slides = [z.read("ppt/slides/slide1.xml") for z in (before, after)]
+    for mark in (b"<a:gradFill", b"<a:scene3d>", b"<p:blipFill>"):
+        assert (mark in slides[0]) == (mark in slides[1]), mark
+
+
+@pytest.mark.parametrize("scenario", PPT_R4[3:], ids=[s["id"] for s in PPT_R4[3:]])
+def test_a_duplicated_chart_or_diagram_fails_the_scenario(scenario, tmp_path, monkeypatch) -> None:
+    prefix = scenario["verify"]["forbid_added_prefixes"][0]
+
+    def save_with_a_copy(_profile, src, dst, _ops) -> dict:
+        with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+            for name in before.namelist():
+                after.writestr(name, before.read(name))
+            after.writestr(f"{prefix}copy2.xml", "<copy/>")
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_with_a_copy)
+    summary = run_paired_scenarios(
+        "powerpoint",
+        [{**scenario, "verify": {**scenario["verify"], "compare_saved_archives": False}}],
+        work_root=tmp_path,
+        office_exe=tmp_path / "none.exe",
+        skip_ms_live=True,
+    )
+    assert summary["failed"] == 1
+    record = summary["scenarios"][0]
+    assert record["forbidden_added"] == [f"{prefix}copy2.xml"]
+    assert "untouched_parts_duplicated" in record["xml_semantics"]["issues"]
+
+
+def test_ui_audit_sets_the_style_again_before_each_walkthrough(tmp_path, monkeypatch) -> None:
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "a.pptx").write_bytes(b"")
+    style = ["classic"]
+    seen: list[tuple[str, str]] = []
+
+    def set_style(new: str) -> str:
+        old, style[0] = style[0], new
+        return old
+
+    def capture(args, **_kwargs) -> dict:
+        style[0] = "classic"  # the captured window saves its own style as it closes
+        return {}
+
+    def walk(_cmd, _steps, _out, label, **_kwargs) -> dict:
+        seen.append((label, style[0]))
+        return {"ok": True}
+
+    monkeypatch.setattr(craft, "_set_ui_style", set_style)
+    monkeypatch.setattr(craft, "run_craft_json", capture)
+    monkeypatch.setattr(craft, "_run_live_walkthrough", walk)
+    monkeypatch.setattr(craft.subprocess, "run", MagicMock(side_effect=RuntimeError("stop here")))
+    argv = ["--app", "powerpoint", "--work-root", str(tmp_path / "work")]
+    argv += ["--corpus-dir", str(corpus), "--docs-dir", str(tmp_path / "docs"), "ui-audit"]
+    args = craft.build_parser().parse_args(argv)
+    with pytest.raises(RuntimeError, match="stop here"):
+        craft.cmd_ui_audit(args)
+    assert seen[:2] == [("lectern_ribbon", "ribbon"), ("lectern_classic", "classic")]
+    assert style == ["classic"]
+
+
+def test_evidence_bundles_are_compared_without_the_clean_room(tmp_path, monkeypatch) -> None:
+    run = MagicMock(return_value={})
+    monkeypatch.setattr(round_ledger, "run_craft_json", run)
+    round_ledger.compare_evidence_bundles(tmp_path / "old.json", tmp_path / "new.json")
+    assert run.call_args.kwargs["clean_room"] is False
 
 
 WORD_R4 = json.loads((SCENARIOS_DIR / "word_round4.json").read_text(encoding="utf-8"))
