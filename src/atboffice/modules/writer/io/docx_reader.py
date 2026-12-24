@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.writer.io.comment_marks import LIFT, tuck_comment_marks
 from atboffice.modules.writer.io.docx_fonts import ThemeFonts, parse_theme_fonts
 from atboffice.modules.writer.io.docx_graphics import (
     read_chart,
@@ -1278,6 +1279,7 @@ class DocxReader:
         """Parse a story part and remember what its root lists in ``mc:Ignorable`` (#867)."""
         root = _story_root(self.pkg.read_part(part_path))
         self.doc.keep.setdefault("mc_ignorable", {})[part_path] = read_ignorable(root)
+        tuck_comment_marks(root)
         return root
 
     def _load_document_relationships(self) -> None:
@@ -2348,11 +2350,13 @@ class DocxReader:
 
         elif tag == "commentRangeStart":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
-            runs.append(CommentRangeStart(comment_id=c_id, r_pr=_new_r_pr()))
+            lift = int(elem.get(LIFT, 0))
+            runs.append(CommentRangeStart(comment_id=c_id, r_pr=_new_r_pr(), lift=lift))
 
         elif tag == "commentRangeEnd":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"
-            runs.append(CommentRangeEnd(comment_id=c_id, r_pr=_new_r_pr()))
+            lift = int(elem.get(LIFT, 0))
+            runs.append(CommentRangeEnd(comment_id=c_id, r_pr=_new_r_pr(), lift=lift))
 
         elif tag == "commentReference":
             c_id = _get_w_attr(elem, "id", _W_ID, "0") or "0"

@@ -11,6 +11,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from atboffice.modules.writer.io.comment_marks import LIFT, lift_comment_marks
 from atboffice.modules.writer.io.docx_reader import (
     ASIAN_TYPOGRAPHY_TAGS,
     comments_signature,
@@ -767,6 +768,9 @@ class DocxWriter:
             if finished_sdt is not None:
                 stack[-1][1].append(finished_sdt)
 
+        if container.tag != _w("tc"):  # a cell's marks may belong outside its table
+            lift_comment_marks(container)
+
     def _serialize_paragraph(
         self, p: Paragraph, hf_id_map: dict[str, str] | None = None
     ) -> ET.Element:
@@ -1108,11 +1112,15 @@ class DocxWriter:
         if isinstance(item, CommentRangeStart):
             cm_s = ET.SubElement(parent, _w("commentRangeStart"))
             cm_s.set(_w("id"), str(item.comment_id))
+            if item.lift:
+                cm_s.set(LIFT, str(item.lift))
             return
 
         if isinstance(item, CommentRangeEnd):
             cm_e = ET.SubElement(parent, _w("commentRangeEnd"))
             cm_e.set(_w("id"), str(item.comment_id))
+            if item.lift:
+                cm_e.set(LIFT, str(item.lift))
             return
 
         if getattr(item, "t", "") == "textbox" and not isinstance(item, PictureItem):
