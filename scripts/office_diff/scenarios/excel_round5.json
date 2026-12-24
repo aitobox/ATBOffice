@@ -1,0 +1,227 @@
+[
+  {
+    "id": "xl-focus-r5-01-macros-vba",
+    "tier": "focus:macros_vba",
+    "topic": "macros_vba",
+    "title": "Values in a workbook with a VBA project",
+    "fixture": "tests/docs/excel/craft/libreoffice__4353ee73ebbf__VariousTestMacros.xlsm",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Macro check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Macro check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/vbaProject.bin"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r5-02-embeddings",
+    "tier": "focus:embeddings",
+    "topic": "embeddings",
+    "title": "Values beside embedded OLE objects",
+    "fixture": "tests/docs/excel/craft/openxml-sdk__409b017a93e1__OLE-O12-XL-OLE.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Embedding check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Embedding check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/embeddings/",
+        "xl/drawings/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r5-03-slicers-timelines",
+    "tier": "focus:slicers_timelines",
+    "topic": "slicers_timelines",
+    "title": "Values in a dashboard with slicers and a timeline",
+    "fixture": "tests/docs/full_corpus/excel/supplemental__coffeeSalesProject.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Slicer check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Slicer check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/slicers/",
+        "xl/slicerCaches/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  },
+  {
+    "id": "xl-focus-r5-04-data-validation",
+    "tier": "focus:data_validation",
+    "topic": "data_validation",
+    "title": "Values beside list and formula validation rules",
+    "fixture": "tests/docs/excel/craft/libreoffice__07be269457bb__validity.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Validation check",
+            2026
+          ]
+        ]
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Validation check",
+              2026
+            ]
+          ]
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/worksheets/"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true,
+      "data_validations": true
+    }
+  },
+  {
+    "id": "xl-focus-r5-05-comments",
+    "tier": "focus:comments",
+    "topic": "comments",
+    "title": "New text for one comment beside the other comments of the file",
+    "fixture": "tests/docs/excel/xlsx/poi__SimpleWithComments.xlsx",
+    "office_ops": [
+      {
+        "op": "set_values",
+        "range": "Z1",
+        "values": [
+          [
+            "Comment check",
+            2026
+          ]
+        ]
+      },
+      {
+        "op": "set_comment",
+        "cell": "B1",
+        "text": "Round 5 comment"
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "ledger.cell.set_values",
+        "params": {
+          "range": "Z1",
+          "values": [
+            [
+              "Comment check",
+              2026
+            ]
+          ]
+        }
+      },
+      {
+        "cmd": "ledger.comment.set",
+        "params": {
+          "cell": "B1",
+          "text": "Round 5 comment"
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "xl/workbook.xml",
+        "xl/comments"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true,
+      "row_heights": true
+    }
+  }
+]

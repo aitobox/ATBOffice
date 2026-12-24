@@ -731,6 +731,12 @@ class ThemeTokens:
     #: Empty workspace around a document that ends before its window does, and its edge.
     workspace: str = "#C0C0C0"
     workspace_edge: str = "#909090"
+    #: Page Layout view: the desk, the edge of the paper on it, and paper with nothing to
+    #: print, with the gray of the prompts on it.
+    page_desk: str = "#BEBEBE"
+    page_edge: str = "#979797"
+    page_blank: str = "#E6E6E6"
+    page_prompt: str = "#969696"
 
 
 def normalize_theme(theme: str | None) -> str:

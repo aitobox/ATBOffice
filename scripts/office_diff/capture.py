@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from atboffice.core.app import create_application
 from atboffice.core.window_manager import WindowManager
+from atboffice.modules.spreadsheet.models.excel_units import set_screen_scale
 
 LAST_DIALOG_ERROR: str | None = None
 
@@ -112,6 +113,20 @@ def install_dialog_interceptors() -> None:
     QDialog.exec_ = lambda self, *args, **kwargs: QDialog.DialogCode.Accepted
 
 
+def reference_screen_scale() -> float:
+    """Display scaling the Excel baseline was captured at: ``ATB_REFERENCE_SCALE`` or the
+    primary screen's on Windows, 1.0 elsewhere."""
+    override = os.environ.get("ATB_REFERENCE_SCALE")
+    if override:
+        return float(override)
+    if sys.platform != "win32":
+        return 1.0
+    import ctypes
+
+    ctypes.windll.user32.SetProcessDPIAware()
+    return max(1.0, ctypes.windll.user32.GetDpiForSystem() / 96.0)
+
+
 def drain_event_loop(iterations: int = 5) -> None:
     """Process pending Qt events to ensure painting and layouts settle."""
     app = QApplication.instance()
@@ -162,6 +177,9 @@ def capture_single_document(
         if target.app == "word":
             window = wm.open_quire(str(target_path))
         elif target.app == "excel":
+            # This process draws offscreen at 100%; Excel was captured at the screen's own
+            # scaling, which its column widths depend on.
+            set_screen_scale(reference_screen_scale(), pin=True)
             window = wm.open_ledger(str(target_path))
         elif target.app == "powerpoint":
             window = wm.open_lectern(str(target_path))

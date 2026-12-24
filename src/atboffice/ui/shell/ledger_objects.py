@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QRect
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
@@ -136,13 +137,10 @@ class LedgerObjectsMixin:
 
         layer = self.spreadsheet_view.object_layer
         sheet = self.spreadsheet_view.model
+        x, y = layer.sheet_point(rect.x(), rect.y())
+        on_sheet = QRect(x, y, rect.width(), rect.height())
         start, end = rect_to_anchor(
-            rect,
-            sheet.geometry,
-            layer.scroll_x,
-            layer.scroll_y,
-            layer.row_header_width,
-            layer.col_header_height,
+            on_sheet, sheet.geometry, row_header_width=0, col_header_height=0
         )
         self._insert_drawing(kind, geometry, start, end)
 

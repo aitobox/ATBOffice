@@ -49,6 +49,17 @@ _MDW_PER_PT: dict[str, float] = {
 # 12pt (16px), where a width per point would give 9 (#877).
 _HALF_EM_DIGITS = frozenset({"宋体", "simsun", "新宋体", "nsimsun", "黑体", "simhei"})
 
+# Digit width per em of the faces whose columns were measured in Excel 2010 at 200%
+# display scaling (#904): 7.5px at 96 dpi units for Arial 10, Calibri 11 and 宋体 11.
+_DIGIT_EM: dict[str, float] = {
+    "arial": 0.556,
+    "calibri": 0.507,
+    "verdana": 0.636,
+    **dict.fromkeys(_HALF_EM_DIGITS, 0.5),
+}
+# Row heights measured in the same captures, where they differ from those at 100%
+_ROW_PT_AT_200: dict[tuple[str, float], float] = {("calibri", 11.0): 14.25}
+
 # Row height (pt) Excel gives the default font at common sizes
 _ROW_PT: dict[str, dict[int, float]] = {
     "arial": {
@@ -96,49 +107,85 @@ _EA_ROW_PT_AT_11: dict[str, float] = {
 
 DEFAULT_MDW = 7
 
+_screen_scale = 1.0
+_scale_pinned = False
 
-def excel_mdw(font_family: str | None, font_size: float | None) -> int:
-    """Maximum digit width in pixels for a font."""
+
+def set_screen_scale(scale: float, *, pin: bool = False) -> None:
+    """Size columns as Excel does on a screen with this display scaling (1.0 = 96 dpi).
+
+    Excel rounds a font's digit width to a whole *device* pixel, so the same column is
+    64px wide at 100% but 68 at 200%. Sheets take the scale that is set when they are
+    read. ``pin`` keeps it against later calls, for comparing with a given capture.
+    """
+    global _screen_scale, _scale_pinned
+    if _scale_pinned and not pin:
+        return
+    _screen_scale = min(4.0, max(1.0, float(scale or 1.0)))
+    _scale_pinned = pin
+
+
+def screen_scale() -> float:
+    """The display scaling columns are sized for."""
+    return _screen_scale
+
+
+def excel_mdw(font_family: str | None, font_size: float | None) -> float:
+    """Maximum digit width in 96 dpi pixels for a font (a whole number at 100% scaling)."""
     name = (font_family or "Arial").strip().lower()
     sz = font_size or 11
+    if _screen_scale > 1.0 and name in _DIGIT_EM:
+        em = round(sz * 96 / 72 * _screen_scale)
+        return max(5.0, math.floor(_DIGIT_EM[name] * em + 0.5) / _screen_scale)
     if name in _HALF_EM_DIGITS:
         return max(5, math.ceil(round(sz * 96 / 72) / 2))
     k = _MDW_PER_PT.get(name, 7.0 / 11.0)
     return max(5, int(round(k * sz)))
 
 
-def width_to_px(width: float, mdw: int) -> int:
+def width_to_px(width: float, mdw: float) -> int:
     """Column width in characters (``<col width>``, ``defaultColWidth``) to pixels."""
+    if not float(mdw).is_integer():
+        return math.floor(width * mdw + 0.5)
     return math.trunc(((256 * width + math.trunc(128 / mdw)) / 256) * mdw)
 
 
-def px_to_width(px: float, mdw: int) -> float:
+def px_to_width(px: float, mdw: float) -> float:
     """Pixels to the column width in characters that ``width_to_px`` maps back to ``px``."""
     return math.trunc((px / mdw) * 256) / 256
 
 
-def px_to_chars(px: float, mdw: int) -> float:
+def px_to_chars(px: float, mdw: float) -> float:
     """Pixels to the width Excel's Column Width dialog shows (characters, no padding)."""
     return max(0.0, math.trunc((px - 5) / mdw * 100 + 0.5) / 100) if px > 0 else 0.0
 
 
-def chars_to_px(chars: float, mdw: int) -> int:
+def chars_to_px(chars: float, mdw: float) -> int:
     """Column Width dialog characters to pixels (8.43 -> 64 at Arial 10)."""
     return int(math.trunc(chars * mdw + 5 + 0.5)) if chars > 0 else 0
 
 
-def default_col_px(mdw: int, default_col_width: float | None, base_col_width: float | None) -> int:
+def default_col_px(
+    mdw: float, default_col_width: float | None, base_col_width: float | None
+) -> int:
     """Default column width in pixels from ``<sheetFormatPr>``."""
     if default_col_width is not None:
         return width_to_px(default_col_width, mdw)
     base = 8.0 if base_col_width is None else base_col_width
-    return math.ceil((base * mdw + 5) / 8) * 8
+    if float(mdw).is_integer():
+        return math.ceil((base * mdw + 5) / 8) * 8
+    # The padding and the rounding to 8 are in device pixels.
+    digit = round(mdw * _screen_scale)
+    device = math.ceil((base * digit + 2 * math.ceil(digit / 4) + 1) / 8) * 8
+    return math.floor(device / _screen_scale + 0.5)
 
 
 def font_row_pt(font_family: str | None, font_size: float | None) -> float:
     """Default row height in points for a workbook default font."""
     name = (font_family or "Arial").strip().lower()
     sz = font_size or 11
+    if _screen_scale == 2.0 and (name, float(sz)) in _ROW_PT_AT_200:
+        return _ROW_PT_AT_200[name, float(sz)]
     table = _ROW_PT.get(name)
     if table is None and any(k in name for k in ("calibri", "aptos", "segoe")):
         table = _ROW_PT["calibri"]

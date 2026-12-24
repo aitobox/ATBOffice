@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QWidget
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
 from atboffice.core.search import SearchController, SpreadsheetSearchAdapter
+from atboffice.modules.spreadsheet.models.excel_units import set_screen_scale
 from atboffice.modules.spreadsheet.view import SpreadsheetView
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.fullscreen_bar import CloseFullScreenBar
@@ -63,6 +64,7 @@ class LedgerWindow(
         self.app_type = "ledger"
         super().__init__(parent)
         self.resize(1360, 840)
+        set_screen_scale(self.devicePixelRatioF())  # columns are sized as Excel's here
 
         # 1. Action Registry command bus
         self.action_registry = ActionRegistry(self)
@@ -181,8 +183,10 @@ class LedgerWindow(
 
         install_ledger_object_tools(self)
         from atboffice.ui.shell.ledger_design_tools import install_ledger_design_tools
+        from atboffice.ui.shell.ledger_workbook_tools import install_ledger_workbook_tools
 
         install_ledger_design_tools(self)
+        install_ledger_workbook_tools(self)
         self.action_registry.set_session_provider(self._command_session_id)
         self.action_registry.action_triggered.connect(self._after_command_action)
         # Tools > Options re-apply in every new window (issue 603).

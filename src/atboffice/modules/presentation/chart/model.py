@@ -178,6 +178,12 @@ class ChartData:
     # Data table under the plot area (Chart Options > Data Table)
     data_table: bool = False
     data_table_keys: bool = False  # colour keys before the series names
+    # Lines and bars that join the series of a line chart at each category: from the
+    # highest point down to the axis (area charts too), between the highest and lowest,
+    # and between the first and last series
+    drop_lines: bool = False
+    high_low_lines: bool = False
+    up_down_bars: bool = False
     # Column shape of the cone / cylinder / pyramid chart types ("box" otherwise)
     bar_shape: str = "box"
 
@@ -253,6 +259,12 @@ class ChartData:
             d["dataTable"] = True
         if self.data_table_keys:
             d["dataTableKeys"] = True
+        if self.drop_lines:
+            d["dropLines"] = True
+        if self.high_low_lines:
+            d["hiLowLines"] = True
+        if self.up_down_bars:
+            d["upDownBars"] = True
         if self.bar_shape != "box":
             d["barShape"] = self.bar_shape
         if self.cat_groups:
@@ -289,6 +301,9 @@ class ChartData:
             lbl_kind=str(data.get("lblKind", "") or ""),
             data_table=bool(data.get("dataTable", False)),
             data_table_keys=bool(data.get("dataTableKeys", False)),
+            drop_lines=bool(data.get("dropLines", False)),
+            high_low_lines=bool(data.get("hiLowLines", False)),
+            up_down_bars=bool(data.get("upDownBars", False)),
             bar_shape=str(data.get("barShape", "box")),
             cat_groups=[
                 [(int(i), str(label)) for i, label in level]

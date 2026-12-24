@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Ledger (spreadsheets)**: Excel parity round 4 (Epic #900, fixes #901–#906):
+  - Chart Tools: Drop Lines, High-Low Lines, Up/Down Bars, and chart templates (`.crtx`) to save and apply.
+  - Review: Allow Users to Edit Ranges, with passwords, and Track Changes for the open workbook.
+  - Data: Connections and Edit Links (change source, break link).
+  - Drawing Tools: Edit Shape. Page Layout: Theme Effects.
 - **Quire (documents)**: Word parity round 4 (Epic #892, fixes #893–#898):
   - References: Add Text, Next Footnote, Show Notes, Insert Table of Figures and Update Table.
   - Picture Tools: Corrections, Artistic Effects, Remove Background and Picture Layout.
@@ -15,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An Align menu on Page Layout, Picture Tools and Drawing Tools, with Distribute.
 
 ### Fixed
+- **Ledger (spreadsheets)**: Excel parity round 4 (Epic #900):
+  - Comments keep their place, size and rich text when a workbook is saved; new ones appear beside their cell.
+  - PivotTable styles Light 15–28 look as in Excel 2010, and header text stays clear of the filter button.
+  - Page Layout view shows separate sheets of paper and dims the pages with nothing to print.
+  - On scaled displays, columns are as wide as Excel makes them there, so charts and shapes cover the same cells.
+  - Changes to a chart that came with the file, such as its type, legend or colours, are saved.
+  - Comments are saved correctly in files from other programs and in sheets with a header or footer picture.
+  - Slicer buttons use the field's number format; formats such as `.0` keep the digits before the point.
 - **Quire (documents)**: Word parity round 4 (Epic #892):
   - Comments that end between table rows, cells or paragraphs keep their range when saved.
   - Documents with linked text boxes open again, and the text fills each box.

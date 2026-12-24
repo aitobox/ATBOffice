@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import quote
 
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
@@ -20,6 +21,13 @@ from atboffice.modules.spreadsheet.calc.references import MAXC, MAXR, cell_name,
 from atboffice.modules.spreadsheet.calc.solver import (
     load_solver_model,
     solver_params_to_defined_names,
+)
+from atboffice.modules.spreadsheet.io.xlsx_comments import (
+    comments_part_xml,
+    comments_vml,
+    notes_rel_id,
+    vml_has_non_note_shapes,
+    vml_without_notes,
 )
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import drawings_signature
 from atboffice.modules.spreadsheet.io.xlsx_pivot_export import sync_ledger_pivots
@@ -32,6 +40,7 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_tables import patch_table_part, table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
+from atboffice.modules.spreadsheet.models import edit_ranges, theme_effects, workbook_links
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -1534,7 +1543,7 @@ def _sheet_format_pr_xml(sheet: SheetDataModel) -> str:
     """``<sheetFormatPr>``; a changed Standard Width is written as ``defaultColWidth``."""
     from atboffice.modules.spreadsheet.models.excel_units import default_col_px, px_to_width
 
-    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
+    mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)  # as <cols> widths are written
     px = sheet.geometry.default_col_width
     if px == default_col_px(mdw, None, None):
         return '<sheetFormatPr defaultRowHeight="20"/>'
@@ -1562,7 +1571,9 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
     )
     if not col_indices:
         return ""
-    mdw = int(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
+    mdw = float(sheet.extra.get("excel_mdw") or DEFAULT_MDW)
+    # The file's own text for the widths it had: pixels do not always convert back to it.
+    stored_widths: dict[int, str] = sheet.extra.get("xlsx_col_width_text") or {}
     style_cache: dict[int, int] = {}
 
     def col_attrs(c: int) -> tuple[str, ...]:
@@ -1578,7 +1589,9 @@ def _cols_xml(sheet: SheetDataModel, style_manager: StyleManager | None = None) 
             style = src_styles[c]
         # Excel writes a width on every <col>; a formatted column keeps its current one.
         if c in sheet.geometry.custom_col_widths or style:
-            attrs.append(f'width="{px_to_width(sheet.geometry.col_size(c), mdw):.8g}"')
+            px = sheet.geometry.col_size(c)
+            width = stored_widths.get(px)
+            attrs.append(f'width="{width or f"{px_to_width(px, mdw):.8g}"}"')
         if c in sheet.geometry.custom_col_widths:
             attrs.append('customWidth="1"')
         if style:
@@ -1814,6 +1827,7 @@ def _serialize_worksheet(
     sp_xml = _sheet_protection_xml(sheet)
     if sp_xml:
         parts.append(sp_xml)
+    parts.append(edit_ranges.to_xml(sheet.edit_ranges))
     sc_xml = _scenarios_xml(sheet)
     if sc_xml:
         parts.append(sc_xml)
@@ -2462,144 +2476,6 @@ _WORKBOOK_ORDER = [
 ]
 
 
-def _serialize_comments_xml(comments: dict[Any, Any]) -> bytes:
-    """Serialize worksheet comments into SpreadsheetML comments XML (xl/commentsN.xml)."""
-    authors: list[str] = []
-    author_index: dict[str, int] = {}
-    items = sorted(comments.items(), key=lambda kv: kv[0])
-    for _, cm in items:
-        author = str(getattr(cm, "author", "") or "")
-        if author not in author_index:
-            author_index[author] = len(authors)
-            authors.append(author)
-    if not authors:
-        authors.append("")
-        author_index[""] = 0
-
-    parts = [
-        XML_HEADER,
-        f'<comments xmlns="{NS_MAIN}"><authors>',
-    ]
-    for a in authors:
-        parts.append(f"<author>{_xml_escape(_clean_text(a))}</author>")
-    parts.append("</authors><commentList>")
-    for (r, c), cm in items:
-        author = str(getattr(cm, "author", "") or "")
-        aid = author_index[author]
-        ref = cell_name(r, c)
-        text = str(getattr(cm, "text", "") or "")
-        parts.append(
-            f'<comment ref="{ref}" authorId="{aid}"><text>{_text_element(text)}</text></comment>'
-        )
-    parts.append("</commentList></comments>")
-    return "".join(parts).encode("utf-8")
-
-
-_VML_HEAD = (
-    '<xml xmlns:v="urn:schemas-microsoft-com:vml"\r\n'
-    ' xmlns:o="urn:schemas-microsoft-com:office:office"\r\n'
-    ' xmlns:x="urn:schemas-microsoft-com:office:excel">\r\n'
-    ' <o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>\r\n'
-)
-_VML_NOTE_SHAPETYPE = (
-    ' <v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202"\r\n'
-    '  path="m,l,21600r21600,l21600,xe">\r\n'
-    '  <v:stroke joinstyle="miter"/>\r\n'
-    '  <v:path gradientshapeok="t" o:connecttype="rect"/>\r\n'
-    " </v:shapetype>\r\n"
-)
-_VML_SHAPE_RE = re.compile(r"<v:shape\b[^>]*>.*?</v:shape>", re.DOTALL)
-# Shapes VML names by their form instead of a <v:shape> type, e.g. the line of a split header
-_VML_OTHER_RE = re.compile(r"<v:(?:line|rect|oval|roundrect|polyline|curve|arc|image|group)\b")
-_VML_SHAPE_ID_RE = re.compile(r"_x0000_s(\d+)")
-_VML_IDMAP_RE = re.compile(r'(<o:idmap\b[^>]*\bdata=")([^"]*)(")')
-
-
-def _comment_vml_shapes(comments: dict[Any, Any], first_id: int) -> list[str]:
-    """VML note shapes for ``comments``, numbered from ``first_id``."""
-    shapes = []
-    for idx, ((r, c), cm) in enumerate(sorted(comments.items(), key=lambda kv: kv[0])):
-        vis = bool(getattr(cm, "visible", False))
-        vis_css = "visible" if vis else "hidden"
-        vis_tag = "<x:Visible/>" if vis else ""
-        shapes.append(
-            f' <v:shape id="_x0000_s{first_id + idx}" type="#_x0000_t202"'
-            f" style='position:absolute;width:96pt;height:55.5pt;z-index:{idx + 1};"
-            f'visibility:{vis_css}\' fillcolor="infoBackground [80]" o:insetmode="auto">\r\n'
-            '  <v:fill color2="infoBackground [80]"/>\r\n'
-            '  <v:shadow on="t" color="black" obscured="t"/>\r\n'
-            '  <v:path o:connecttype="none"/>\r\n'
-            "  <v:textbox style='mso-direction-alt:auto'>"
-            "<div style='text-align:left'></div></v:textbox>\r\n"
-            '  <x:ClientData ObjectType="Note">\r\n'
-            "   <x:MoveWithCells/><x:SizeWithCells/>\r\n"
-            "   <x:AutoFill>False</x:AutoFill>\r\n"
-            f"   {vis_tag}<x:Row>{r}</x:Row><x:Column>{c}</x:Column>\r\n"
-            "  </x:ClientData>\r\n"
-            " </v:shape>\r\n"
-        )
-    return shapes
-
-
-def _serialize_comments_vml(comments: dict[Any, Any]) -> bytes:
-    """Serialize VML note shapes so comment visibility survives XLSX round-trip."""
-    parts = [_VML_HEAD, _VML_NOTE_SHAPETYPE, *_comment_vml_shapes(comments, 1025), "</xml>"]
-    return "".join(parts).encode("utf-8")
-
-
-def _vml_without_notes(vml: bytes) -> tuple[str, bool]:
-    """The VML text with its comment (Note) shapes removed, and whether other shapes remain.
-
-    ActiveX controls, form controls and other legacy shapes share the sheet's VML part
-    with comment notes, so a comment edit must leave them in place.
-    """
-    text = vml.decode("utf-8", errors="surrogateescape")
-    kept_other = False
-
-    def _drop_note(m: re.Match[str]) -> str:
-        nonlocal kept_other
-        if 'ObjectType="Note"' in m.group(0):
-            return ""
-        kept_other = True
-        return m.group(0)
-
-    text = _VML_SHAPE_RE.sub(_drop_note, text)
-    return text, kept_other or _VML_OTHER_RE.search(text) is not None
-
-
-def vml_has_non_note_shapes(vml: bytes) -> bool:
-    """True when a VML drawing holds shapes other than comment notes."""
-    return _vml_without_notes(vml)[1]
-
-
-def _merge_comments_vml(existing: bytes, comments: dict[Any, Any]) -> bytes:
-    """Replace the comment notes in an existing VML part and keep every other shape.
-
-    New note shapes are numbered after the highest shape id in the part, and the
-    ``o:idmap`` blocks are extended to cover them.
-    """
-    text, _ = _vml_without_notes(existing)
-    if "</xml>" not in text:
-        return _serialize_comments_vml(comments)
-    ids = [int(m) for m in _VML_SHAPE_ID_RE.findall(text)]
-    first_id = max([1024, *ids]) + 1
-    shapes = _comment_vml_shapes(comments, first_id)
-    if shapes:
-        needed = {i // 1024 for i in range(first_id, first_id + len(shapes))}
-        m = _VML_IDMAP_RE.search(text)
-        if m:
-            blocks = [b.strip() for b in m.group(2).split(",") if b.strip()]
-            for block in sorted(needed):
-                if str(block) not in blocks:
-                    blocks.append(str(block))
-            text = text[: m.start()] + m.group(1) + ",".join(blocks) + m.group(3) + text[m.end() :]
-        if 'id="_x0000_t202"' not in text:
-            shapes.insert(0, _VML_NOTE_SHAPETYPE)
-    cut = text.rindex("</xml>")
-    merged = text[:cut] + "".join(shapes) + text[cut:]
-    return merged.encode("utf-8", errors="surrogateescape")
-
-
 @dataclass
 class _SheetEntry:
     """Where one worksheet lives in the written package."""
@@ -3044,6 +2920,72 @@ def _serialize_theme() -> bytes:
     ).encode()
 
 
+def _write_links(
+    writer: PackageWriter, workbook_xml: bytes, workbook: WorkbookModel, links: list[Any]
+) -> bytes:
+    """Write the external links that are left, and give workbook.xml their references."""
+    kept = {link.rel_id for link in links}
+    for old in workbook_links.file_links(workbook):
+        if old.rel_id in kept or not old.part:
+            continue
+        writer.delete_part(old.part)
+        writer.delete_part(get_rels_path(old.part))
+    before = {link.rel_id: link for link in workbook_links.file_links(workbook)}
+    for link in links:
+        rels_part = get_rels_path(link.part) if link.part else ""
+        if not rels_part or before.get(link.rel_id) == link:
+            continue
+        root = parse_lxml(writer.read_part(rels_part))
+        for rel in find_all_local(root, "Relationship"):
+            if rel.get("TargetMode") == "External":
+                rel.set("Target", _link_uri(link.target))
+        writer.replace_part(rels_part, serialize_lxml(root), CT_RELATIONSHIPS)
+    root = parse_lxml(workbook_xml)
+    listed = find_local(root, "externalReferences")
+    if listed is not None:
+        for el in find_all_local(listed, "externalReference"):
+            if next((v for k, v in el.attrib.items() if k.endswith("}id")), "") not in kept:
+                listed.remove(el)
+        if len(listed) == 0:
+            root.remove(listed)
+    return serialize_lxml(root)
+
+
+def _renumber_carried_links(
+    writer: PackageWriter, workbook: WorkbookModel, sheet_parts: list[str]
+) -> None:
+    """Follow broken links in what the model does not hold: charts and sheet rules.
+
+    Cell formulas and names were changed with the link; the formulas of charts,
+    conditional formats and validations keep the numbers of the file until here.
+    """
+    before = [link.rel_id for link in workbook_links.file_links(workbook)]
+    after = [link.rel_id for link in workbook.extra[workbook_links.KEY]]
+    numbers = {
+        n: after.index(rel_id) + 1 if rel_id in after else None
+        for n, rel_id in enumerate(before, start=1)
+    }
+    if all(old == new for old, new in numbers.items()):
+        return
+    charts = [p for p in writer.part_names() if re.fullmatch(r"/?xl/charts/chart[^/]*\.xml", p)]
+    for part in (*charts, *sheet_parts):
+        data = writer.read_part(part)
+        patched = workbook_links.renumber_part(data, numbers)
+        if patched is not None:
+            writer.set_content(part, patched)
+
+
+def _link_uri(target: str) -> str:
+    """The relationship target for a workbook's path: absolute paths are file: addresses."""
+    if re.match(r"[A-Za-z]:[\\/]", target):
+        return "file:///" + quote(target.replace("\\", "/"), safe="/:")
+    if target.startswith("/"):
+        return "file://" + quote(target, safe="/:")
+    if "://" in target:
+        return target
+    return quote(target.replace("\\", "/"), safe="/:")
+
+
 _WORKSHEET_ORDER = [
     "sheetPr",
     "dimension",
@@ -3164,6 +3106,9 @@ def _splice_dirty_worksheet_extras(
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    edit_ranges_xml = edit_ranges.to_xml(sheet.edit_ranges)
+    if edit_ranges_xml != sheet.extra.get("edit_ranges_loaded", ""):
+        _replace_worksheet_section(root, "protectedRanges", edit_ranges_xml, ns)
     if "scenarios" in sheet.extra:
         _replace_worksheet_section(root, "scenarios", _scenarios_xml(sheet), ns)
     _replace_worksheet_section(root, "autoFilter", _auto_filter_xml(sheet), ns)
@@ -3543,7 +3488,11 @@ def write_xlsx(
         orig_comments_rel = next(
             (r for r in src_sheet_rels if _rel_type_is(r.type, "comments")), None
         )
-        orig_vml_rel = next((r for r in src_sheet_rels if _rel_type_is(r.type, "vmlDrawing")), None)
+        vml_rels = {r.id: r for r in src_sheet_rels if _rel_type_is(r.type, "vmlDrawing")}
+        notes_id = (
+            notes_rel_id(source_pkg.read_part(part_name), list(vml_rels)) if vml_rels else None
+        )
+        orig_vml_rel = vml_rels[notes_id] if notes_id else None
         reserved_rids: set[str] = {r.id for r in src_sheet_rels}
         has_drawings = bool(getattr(sheet, "drawings", None))
         drawings_unchanged = orig_drawing_rel is not None and sheet.extra.get(
@@ -3768,7 +3717,14 @@ def write_xlsx(
                 if orig_comments_rel is not None
                 else _unique_part("xl/comments{}.xml", used_parts)
             )
-            pkg_writer.add_part(comments_part, _serialize_comments_xml(sheet_comments), CT_COMMENTS)
+            orig_comments_xml = (
+                source_pkg.read_part(comments_part)
+                if orig_comments_rel is not None and source_pkg.has_part(comments_part)
+                else None
+            )
+            pkg_writer.add_part(
+                comments_part, comments_part_xml(orig_comments_xml, sheet_comments), CT_COMMENTS
+            )
             sheet_rels.append(
                 (comments_rid, REL_COMMENTS, relative_part_uri(part_name, comments_part), "")
             )
@@ -3776,7 +3732,9 @@ def write_xlsx(
             if orig_vml_rel is None and legacy_drawing_rid:
                 vml_part = _unique_part("xl/drawings/vmlDrawing{}.vml", used_parts)
                 pkg_writer.add_part(
-                    vml_part, _serialize_comments_vml(sheet_comments), CT_VML_DRAWING
+                    vml_part,
+                    comments_vml(None, sheet_comments, sheet.geometry),
+                    CT_VML_DRAWING,
                 )
                 vml_rel_uri = relative_part_uri(part_name, vml_part)
                 sheet_rels.append((legacy_drawing_rid, REL_VML_DRAWING, vml_rel_uri, ""))
@@ -3784,9 +3742,7 @@ def write_xlsx(
             elif orig_vml_rel is not None:
                 pkg_writer.add_part(
                     orig_vml_rel.resolve_target(part_name),
-                    _merge_comments_vml(orig_vml_bytes, sheet_comments)
-                    if orig_vml_bytes is not None
-                    else _serialize_comments_vml(sheet_comments),
+                    comments_vml(orig_vml_bytes, sheet_comments, sheet.geometry),
                     CT_VML_DRAWING,
                 )
         elif delete_comments and orig_comments_rel is not None:
@@ -3796,10 +3752,9 @@ def write_xlsx(
                 if source_pkg is None or source_pkg.has_part(vml_target):
                     pkg_writer.delete_part(vml_target)
             elif orig_vml_rel is not None and orig_vml_bytes is not None:
-                stripped, _ = _vml_without_notes(orig_vml_bytes)
                 pkg_writer.add_part(
                     orig_vml_rel.resolve_target(part_name),
-                    stripped.encode("utf-8", errors="surrogateescape"),
+                    vml_without_notes(orig_vml_bytes),
                     CT_VML_DRAWING,
                 )
 
@@ -3819,7 +3774,7 @@ def write_xlsx(
                 continue
             if _rel_type_is(r.type, "comments") and (regenerate_comments or delete_comments):
                 continue
-            if _rel_type_is(r.type, "vmlDrawing") and delete_comments_vml:
+            if r is orig_vml_rel and delete_comments_vml:
                 continue
             if _rel_type_is(r.type, "pivotTable") and pivots:
                 continue
@@ -3862,6 +3817,9 @@ def write_xlsx(
         theme_part = "xl/theme/theme1.xml"
         if not (source_pkg and source_pkg.has_part(theme_part)):
             pkg_writer.add_part(theme_part, _serialize_theme(), CT_THEME)
+    if chosen_effects := workbook.extra.get(theme_effects.KEY):
+        theme_xml = theme_effects.patch_theme(pkg_writer.read_part(theme_part), chosen_effects)
+        pkg_writer.add_part(theme_part, theme_xml, CT_THEME)
 
     # 5. workbook.xml and its relationships
     if wb_from_source:
@@ -3875,6 +3833,9 @@ def write_xlsx(
                 ),
                 _WORKBOOK_ORDER,
             )
+        new_links = workbook.extra.get(workbook_links.KEY)
+        if new_links is not None:
+            wb_bytes = _write_links(pkg_writer, wb_bytes, workbook, new_links)
         if (
             wb_bytes is not source_pkg.read_part(wb_part)
             or source_pkg.get_content_type(wb_part) != ct_workbook
@@ -3893,6 +3854,10 @@ def write_xlsx(
             )
         pkg_writer.add_part(wb_part, wb_bytes, ct_workbook)
 
+    broken_link_ids: set[str] = set()
+    if wb_from_source and workbook_links.KEY in workbook.extra:
+        kept_ids = {link.rel_id for link in workbook.extra[workbook_links.KEY]}
+        broken_link_ids = {link.rel_id for link in workbook_links.file_links(workbook)} - kept_ids
     wb_rels: list[tuple[str, str, str, str]] = []
     sheet_rel_ids = {e.rel_id for e in entries}
     for r in orig_wb_rels:
@@ -3900,6 +3865,8 @@ def write_xlsx(
             continue  # deleted sheet
         if _rel_type_is(r.type, "pivotCacheDefinition") and pivots:
             continue  # re-added from the model below
+        if r.id in broken_link_ids:
+            continue
         if _rel_type_is(r.type, "sharedStrings") and not sst_present:
             continue
         wb_rels.append((r.id, r.type, r.target, r.target_mode))
@@ -3975,6 +3942,8 @@ def write_xlsx(
         restore_strict(pkg_writer, strict_source, source_pkg)
 
     # 7. Generate ZIP bytes
+    if wb_from_source and workbook_links.KEY in workbook.extra:
+        _renumber_carried_links(pkg_writer, workbook, [e.part for e in entries])
     payload = pkg_writer.to_bytes()
 
     # 8. Write to output if requested

@@ -28,6 +28,13 @@ from atboffice.modules.spreadsheet.calc.solver import (
     save_solver_model,
     solver_params_from_defined_names,
 )
+from atboffice.modules.spreadsheet.io.xlsx_comments import (
+    attach_comment_sources,
+    note_shapes,
+    notes_rel_id,
+    strip_author_prefix,
+    vml_text,
+)
 from atboffice.modules.spreadsheet.io.xlsx_drawing_shapes import (
     DrawingContext,
     drawings_signature,
@@ -47,6 +54,7 @@ from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
 )
+from atboffice.modules.spreadsheet.models import edit_ranges
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -1412,6 +1420,13 @@ def _parse_worksheet(
             sheet.code_name = c_name
             sheet.extra["code_name"] = c_name
 
+    ranges_el = _find_child(root, "protectedRanges")
+    if ranges_el is not None:
+        sheet.edit_ranges = edit_ranges.from_attributes(
+            {_clean_tag(k): v for k, v in el.attrib.items()}
+            for el in _find_children(ranges_el, "protectedRange")
+        )
+        sheet.extra["edit_ranges_loaded"] = edit_ranges.to_xml(sheet.edit_ranges)
     sp = _find_child(root, "sheetProtection")
     if sp is not None:
         raw_sp = dict(sp.attrib)
@@ -1578,6 +1593,9 @@ def _parse_worksheet(
                     c1 = max(0, int(min_c_str) - 1)
                     c2 = max(c1, int(max_c_str) - 1)
                     w_px = width_to_px(float(width_str), mdw) if width_str else None
+                    if w_px is not None and not float(mdw).is_integer():
+                        texts = sheet.extra.setdefault("xlsx_col_width_text", {})
+                        texts.setdefault(w_px, str(width_str).strip())
                     col_outline = 0
                     if col_outline_str:
                         try:
@@ -2284,6 +2302,7 @@ def _parse_worksheet_drawings(
                     [t for typ, t in sheet_rels.values() if typ == "slicer"],
                     {rid: target for rid, (_typ, target) in wb_rels.items()},
                     theme_colors,
+                    BUILTIN_NUMFMTS,
                 )
             nv_frame = _find_child(_find_child(gf_el, "nvGraphicFramePr"), "cNvPr")
             id_str = _attr(nv_frame, "id") if nv_frame is not None else ""
@@ -2421,20 +2440,9 @@ def _filter_columns(af: ET.Element) -> dict[int, Any]:
     return cols
 
 
-def _strip_author_prefix(text: str, author: str) -> str:
-    """Drop the ``"Author:"`` header Excel stores at the start of a note.
-
-    Excel writes the author as a bold leading run (``"Author:"`` followed by a
-    line break). The callout painter draws the author header itself, so keep
-    only the body here to avoid showing the name twice.
-    """
-    name = (author or "").strip()
-    if not name:
-        return text
-    prefix = f"{name}:"
-    if not text.startswith(prefix):
-        return text
-    return text[len(prefix) :].lstrip(" \t").removeprefix("\r\n").removeprefix("\n")
+_NOTE_VISIBLE_RE = re.compile(
+    r"<x:Visible\s*/>|<x:Visible>True</x:Visible>|visibility:\s*visible", re.IGNORECASE
+)
 
 
 def comments_signature(comments: dict[Any, Any] | None) -> tuple[Any, ...]:
@@ -2466,14 +2474,12 @@ def _parse_worksheet_comments(
     rels_path = f"{sheet_dir}/_rels/{sheet_file}.rels" if sheet_dir else f"_rels/{sheet_file}.rels"
     sheet_rels = _parse_rels(zip_file, rels_path)
 
-    comments_path: str | None = None
-    vml_path: str | None = None
-
-    for _, (rel_type, target) in sheet_rels.items():
-        if rel_type in ("comments",) or rel_type.endswith("/comments"):
-            comments_path = target
-        elif rel_type in ("vmlDrawing",) or rel_type.endswith("/vmlDrawing"):
-            vml_path = target
+    comments_path = next(
+        (target for kind, target in sheet_rels.values() if kind.endswith("comments")), None
+    )
+    vml_ids = [rid for rid, (kind, _t) in sheet_rels.items() if kind.endswith("vmlDrawing")]
+    notes_id = notes_rel_id(zip_file.read(sheet_path), vml_ids) if vml_ids else None
+    vml_path = sheet_rels[notes_id][1] if notes_id else None
 
     if not comments_path or comments_path not in zip_file.namelist():
         return
@@ -2493,24 +2499,13 @@ def _parse_worksheet_comments(
 
     # 2. Parse VML Note Visibility if available
     vml_visible_cells: set[tuple[int, int]] = set()
+    vml_bytes: bytes | None = None
     if vml_path and vml_path in zip_file.namelist():
         try:
-            vml_text = zip_file.read(vml_path).decode("utf-8", errors="replace")
-            shape_re = re.compile(r"<v:shape\b([^>]*)>([\s\S]*?)</v:shape>", re.IGNORECASE)
-            for m in shape_re.finditer(vml_text):
-                attrs_str, body = m.group(1), m.group(2)
-                if 'ObjectType="Note"' in body or 'type="#_x0000_t202"' in attrs_str:
-                    row_m = re.search(r"<x:Row>\s*(\d+)\s*</x:Row>", body, re.IGNORECASE)
-                    col_m = re.search(r"<x:Column>\s*(\d+)\s*</x:Column>", body, re.IGNORECASE)
-                    if row_m and col_m:
-                        vr, vc = int(row_m.group(1)), int(col_m.group(1))
-                        vis_pat = (
-                            r"<x:Visible\s*/>|<x:Visible>True</x:Visible>"
-                            r"|visibility:\s*visible"
-                        )
-                        is_vis = bool(re.search(vis_pat, body + attrs_str, re.IGNORECASE))
-                        if is_vis:
-                            vml_visible_cells.add((vr, vc))
+            vml_bytes = zip_file.read(vml_path)
+            for cell, shape in note_shapes(vml_text(vml_bytes)).items():
+                if _NOTE_VISIBLE_RE.search(shape):
+                    vml_visible_cells.add(cell)
         except Exception:
             logger.warning("Could not read the VML comment shapes %s", vml_path, exc_info=True)
 
@@ -2541,10 +2536,11 @@ def _parse_worksheet_comments(
                 for elem in txt_el.iter():
                     if _clean_tag(elem.tag) == "t" and elem.text:
                         text_parts.append(elem.text)
-            text = _strip_author_prefix("".join(text_parts), author)
+            text = strip_author_prefix("".join(text_parts), author)
             is_visible = (r, c) in vml_visible_cells
 
             sheet.set_comment(r, c, text, author=author, visible=is_visible)
+        attach_comment_sources(sheet.comments, c_content, vml_bytes)
 
 
 class _PackageArchive:

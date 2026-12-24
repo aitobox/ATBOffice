@@ -51,11 +51,14 @@ _SHEET_ATTRS = (
     "form_controls",
     "pivot_views",
     "invalid_circles",
+    "edit_ranges",
+    "change_base",
 )
 _OUTLINE_KEYS = ("outline_rows", "outline_cols")
 # Attributes that hold cell content; a light capture (``cells=False``) skips them.
 _CELL_ATTRS = frozenset(
     {"cells", "merges", "comments", "links", "conditional_formats", "data_validations", "tables"}
+    | {"change_base"}
 )
 # Sheet-level settings that commands such as Page Setup or Freeze Panes change.
 _STATE_ATTRS = ("freeze_rows", "freeze_cols", "view_state", "pivot_reports")
@@ -102,6 +105,7 @@ def capture(
     if workbook is not None:
         extra = getattr(workbook, "extra", {})
         snap["defined_names"] = extra.get("defined_names")
+        snap["external_links"] = extra.get("external_links")
     return snap
 
 
@@ -111,7 +115,9 @@ def restore(workbook: Any, snap: dict[str, Any]) -> None:
         _restore_sheet_list(workbook, snap["sheet_list"])
     for sh, state in snap["sheets"]:
         for a in (*_SHEET_ATTRS, *_STATE_ATTRS):
-            if a in state:
+            if a == "change_base" and a in state:
+                _restore_change_base(sh, state[a])
+            elif a in state:
                 setattr(sh, a, copy.deepcopy(state[a]))
         for k in _STATE_EXTRA_KEYS:
             if k in state.get("extra_state", {}):
@@ -140,6 +146,24 @@ def restore(workbook: Any, snap: dict[str, Any]) -> None:
             workbook.extra.pop("defined_names", None)
         else:
             workbook.extra["defined_names"] = snap["defined_names"]
+    if workbook is not None and "external_links" in snap:
+        if snap["external_links"] is None:
+            workbook.extra.pop("external_links", None)
+        else:
+            workbook.extra["external_links"] = list(snap["external_links"])
+
+
+def _restore_change_base(sheet: Any, base: dict[Any, Any] | None) -> None:
+    """Undo of an edit does not begin or stop tracking changes; that is no edit."""
+    if sheet.change_base is None:
+        return
+    if base is not None:
+        sheet.change_base = copy.deepcopy(base)
+        return
+    # Undone to before tracking began, so nothing has changed since then.
+    from atboffice.modules.spreadsheet.models.tracked_changes import snapshot
+
+    sheet.change_base = snapshot(sheet)
 
 
 def _restore_sheet_list(workbook: Any, sheets: list[Any]) -> None:
@@ -320,6 +344,21 @@ def _apply(workbook: Any, sheet: Any, op: _Op) -> None:
     sheet.comments = {
         p: cm for (r, c), cm in sheet.comments.items() if (p := op.point(r, c)) is not None
     }
+
+    for sh in sheets:
+        base = getattr(sh, "change_base", None)
+        if base is None:
+            continue
+        moved = {}
+        for (r, c), (value, formula, runs) in base.items():
+            at = op.point(r, c) if sh is sheet else (r, c)
+            if at is not None:
+                new = _adjust_formula(formula, op, sheet.name, sh.name) if formula else None
+                moved[at] = (value, new if new is not None else formula, runs)
+        sh.change_base = moved
+    for er in getattr(sheet, "edit_ranges", None) or ():
+        er.rects = [nr for rect in er.rects if (nr := op.rect(rect)) is not None]
+    sheet.edit_ranges = [er for er in getattr(sheet, "edit_ranges", None) or () if er.rects]
 
     # Merges: deleted or shrunk to one cell -> dropped.
     merges = []

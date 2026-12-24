@@ -32,6 +32,27 @@ class BorderStyle:
         return BorderStyle(self.style, self.color, dict(self.color_spec or {}) or None)
 
 
+@dataclass(frozen=True)
+class CommentSource:
+    """A comment as it was read from an XLSX file, so that saving can put it back.
+
+    Attributes:
+        cell: The row and column it was read from.
+        text: The text shown for it, without the author line.
+        author: Its author.
+        visible: Whether it was always shown.
+        xml: The original ``<comment>`` element, with its rich text.
+        shape: The original VML note shape, with its place and size.
+    """
+
+    cell: tuple[int, int]
+    text: str
+    author: str
+    visible: bool
+    xml: bytes
+    shape: str = ""
+
+
 @dataclass
 class CellComment:
     """Cell comment/annotation."""
@@ -39,6 +60,8 @@ class CellComment:
     text: str
     author: str = ""
     visible: bool = False
+    # What the file held for this comment, or None for one made here.
+    source: CommentSource | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -388,6 +411,14 @@ class SheetGeometry:
                 diff -= self.default_col_width
         return base + diff
 
+    def row_end(self, r: int) -> int:
+        """Pixel Y offset of the bottom edge of row r."""
+        return self.row_pos(r) + self.row_size(r)
+
+    def col_end(self, c: int) -> int:
+        """Pixel X offset of the right edge of column c."""
+        return self.col_pos(c) + self.col_size(c)
+
     def find_row_at(self, y: int) -> int:
         """Find the 0-based row index at pixel offset y."""
         if y <= 0 and self.default_row_height > 0:
@@ -548,6 +579,11 @@ class SheetDataModel:
         self.invalid_circles: list[tuple[int, int]] = []
         self.show_all_comments: bool = False
         self.protection: dict[str, Any] | None = None
+        #: Ranges people may edit while the sheet is protected (models.edit_ranges)
+        self.edit_ranges: list[Any] = []
+        #: Track Changes: (value, formula, rich text) of each cell when tracking began, or when its
+        #: change was accepted; None while changes are not tracked (models.tracked_changes)
+        self.change_base: dict[tuple[int, int], tuple[Any, str | None, Any]] | None = None
         self.links: list[Any] = []
         self.freeze_rows: int = 0
         self.freeze_cols: int = 0
@@ -616,9 +652,16 @@ class SheetDataModel:
         text: str,
         author: str = "",
         visible: bool = False,
+        source: CommentSource | None = None,
     ) -> CellComment:
-        """Set or update comment on cell (r, c)."""
-        cm = CellComment(text=text, author=author, visible=visible)
+        """Set or update comment on cell (r, c).
+
+        An updated comment keeps the formatting and place it had in its file, unless
+        ``source`` brings those of another comment (a paste).
+        """
+        if source is None and (r, c) in self.comments:
+            source = getattr(self.comments[(r, c)], "source", None)
+        cm = CellComment(text=text, author=author, visible=visible, source=source)
         self.comments[(r, c)] = cm
         return cm
 

@@ -1038,9 +1038,9 @@ class GridMouseMixin:
             sx = self.horizontalScrollBar().value()
             sy = self.verticalScrollBar().value()
             bx1 = self.row_header_width + self.geometry_mapper.col_pos(pr.min_c) - sx
-            bx2 = self.row_header_width + self.geometry_mapper.col_pos(pr.max_c + 1) - sx
+            bx2 = self.row_header_width + self.geometry_mapper.col_end(pr.max_c) - sx
             by1 = self.col_header_height + self.geometry_mapper.row_pos(pr.min_r) - sy
-            by2 = self.col_header_height + self.geometry_mapper.row_pos(pr.max_r + 1) - sy
+            by2 = self.col_header_height + self.geometry_mapper.row_end(pr.max_r) - sy
             d_top = abs(y - by1)
             d_bottom = abs(y - by2)
             d_left = abs(x - bx1)

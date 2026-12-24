@@ -31,6 +31,7 @@ from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.calc.references import (
     col_name,
 )
+from atboffice.modules.spreadsheet.models.pivot_view import filter_button_size
 from atboffice.ui.styles.luna_2003 import GRID_SCROLLBAR_HBORDER, current_theme_tokens
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
@@ -52,8 +53,8 @@ class GridOverlayPaintMixin:
         geo = self.geometry_mapper
         x1 = self.row_header_width + geo.col_pos(c1) - psx
         y1 = self.col_header_height + geo.row_pos(r1) - psy
-        x2 = self.row_header_width + geo.col_pos(c2 + 1) - psx
-        y2 = self.col_header_height + geo.row_pos(r2 + 1) - psy
+        x2 = self.row_header_width + geo.col_end(c2) - psx
+        y2 = self.col_header_height + geo.row_end(r2) - psy
         painter.save()
         painter.setClipRect(clip)
         painter.setPen(QPen(QColor(68, 114, 196), 1))
@@ -111,9 +112,6 @@ class GridOverlayPaintMixin:
             painter.drawLine(x, cell_clip.top(), x, cell_clip.bottom())
         painter.restore()
 
-    # Page Layout view: white pages on a grey desk, header and footer in the margins.
-    PAGE_LAYOUT_DESK = QColor(214, 219, 229)
-
     def _page_layout_bounds(self) -> tuple[list[int], list[int], float, float]:
         """Page start rows and columns (+ end) in Page Layout view, and the printable
         (width, height) of a page in grid pixels.
@@ -131,7 +129,7 @@ class GridOverlayPaintMixin:
         avail_w = max(1.0, (paper_w - m["left"] - m["right"]) / layout.scale)
         avail_h = max(1.0, (paper_h - m["top"] - m["bottom"]) / layout.scale)
         rows, cols = self.page_break_bounds()
-        geo = self.geometry_mapper
+        geo = self.model.geometry
 
         def fill(bounds: list[int], avail: float, is_row: bool) -> None:
             size = geo.row_size if is_row else geo.col_size
@@ -156,38 +154,57 @@ class GridOverlayPaintMixin:
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
         m = get_print_setup(self.model).margins
-        pt = 4 / 3  # points -> grid pixels
         geo = self.geometry_mapper
-        x1 = self.row_header_width + geo.col_pos(cols[0]) - scroll_x
-        y1 = self.col_header_height + geo.row_pos(rows[0]) - scroll_y
-        x2 = self.row_header_width + geo.col_pos(cols[1]) - scroll_x
-        y2 = self.col_header_height + geo.row_pos(rows[1]) - scroll_y
+        left, right, top, bottom = (
+            round(m[side] * 4 / 3) for side in ("left", "right", "top", "bottom")
+        )
+        x1, x2 = geo.col_pos(cols[0]), geo.col_end(cols[1] - 1)
+        y1, y2 = geo.row_pos(rows[0]), geo.row_end(rows[1] - 1)
+        # The paper keeps its size when the cells do not fill it.
+        if cols[1] < geo.max_cols:
+            x2 = max(x2, geo.col_pos(cols[1]) - left - right - self.PAGE_LAYOUT_GUTTER)
+        if rows[1] < geo.max_rows:
+            y2 = max(y2, geo.row_pos(rows[1]) - top - bottom - self.PAGE_LAYOUT_GUTTER)
         return QRect(
-            x1 - round(m["left"] * pt),
-            y1 - round(m["top"] * pt),
-            x2 - x1 + round((m["left"] + m["right"]) * pt),
-            y2 - y1 + round((m["top"] + m["bottom"]) * pt),
+            self.row_header_width + x1 - scroll_x - left,
+            self.col_header_height + y1 - scroll_y - top,
+            x2 - x1 + left + right,
+            y2 - y1 + top + bottom,
         )
 
     def _page_layout_pages(self, scroll_x: int, scroll_y: int) -> list[tuple[QRect, int, int, int]]:
-        """(page rect in viewport pixels, page number, page row, page column) per page."""
+        """(page rect in viewport pixels, page number, page row, page column) per printed page."""
         from atboffice.modules.spreadsheet.printing.setup import get_print_setup
 
-        row_bounds, col_bounds, _w, _h = self._page_layout_bounds()
-        n_rows, n_cols = len(row_bounds) - 1, len(col_bounds) - 1
+        axes = self.geometry_mapper.rows, self.geometry_mapper.cols
+        n_rows, n_cols = axes[0].printed, axes[1].printed
         across = get_print_setup(self.model).page_order == "over_then_down"
         pages = []
         for py in range(n_rows):
             for px in range(n_cols):
                 number = py * n_cols + px + 1 if across else px * n_rows + py + 1
-                rect = self._page_layout_rect(
-                    (row_bounds[py], row_bounds[py + 1]),
-                    (col_bounds[px], col_bounds[px + 1]),
-                    scroll_x,
-                    scroll_y,
-                )
+                rows = axes[0].starts[py], axes[0].starts[py + 1]
+                cols = axes[1].starts[px], axes[1].starts[px + 1]
+                rect = self._page_layout_rect(rows, cols, scroll_x, scroll_y)
                 pages.append((rect, number, py, px))
         return pages
+
+    def _visible_page_axes(
+        self, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        """The page rows and page columns in ``cell_clip``: (number, first line, end)."""
+        geo = self.geometry_mapper
+        x = scroll_x + cell_clip.left() - self.row_header_width
+        y = scroll_y + cell_clip.top() - self.col_header_height
+        return (
+            geo.rows.pages(geo.find_row_at(y), self._line_near(geo.rows, y + cell_clip.height())),
+            geo.cols.pages(geo.find_col_at(x), self._line_near(geo.cols, x + cell_clip.width())),
+        )
+
+    def _line_near(self, axis: Any, px: int) -> int:
+        """The line at ``px``, or the next page's first one when its paper starts there."""
+        line = axis.line_at(px)
+        return min(axis.limit - 1, max(line, axis.line_at(px + axis.lead)))
 
     def _page_layout_blank_pages(
         self, cell_clip: QRect, scroll_x: int, scroll_y: int
@@ -197,39 +214,45 @@ class GridOverlayPaintMixin:
         Excel lays the whole sheet out as pages, so the cells past the printed area sit on
         blank paper of the same size rather than on the grey desk.
         """
-        row_bounds, col_bounds, avail_w, avail_h = self._page_layout_bounds()
         geo = self.geometry_mapper
+        page_rows, page_cols = self._visible_page_axes(cell_clip, scroll_x, scroll_y)
+        return [
+            self._page_layout_rect((r1, r2), (c1, c2), scroll_x, scroll_y)
+            for py, r1, r2 in page_rows
+            for px, c1, c2 in page_cols
+            if py >= geo.rows.printed or px >= geo.cols.printed
+        ]
 
-        def extend(bounds: list[int], avail: float, limit: int, is_row: bool) -> list[int]:
-            pos = geo.row_pos if is_row else geo.col_pos
-            size = geo.row_size if is_row else geo.col_size
-            header = self.col_header_height if is_row else self.row_header_width
-            scroll = scroll_y if is_row else scroll_x
-            last = geo.max_rows if is_row else geo.max_cols
-            out = list(bounds)
-            idx = out[-1]
-            while header + pos(idx) - scroll < limit and idx < last and len(out) < len(bounds) + 64:
-                used = 0.0
-                start = idx
-                while idx < last and (idx == start or used + size(idx) <= avail):
-                    used += size(idx)
-                    idx += 1
-                out.append(idx)
-            return out
-
-        rows = extend(row_bounds, avail_h, cell_clip.bottom(), True)
-        cols = extend(col_bounds, avail_w, cell_clip.right(), False)
-        blank = []
-        for py in range(len(rows) - 1):
-            for px in range(len(cols) - 1):
-                if py < len(row_bounds) - 1 and px < len(col_bounds) - 1:
-                    continue  # a printed page
-                blank.append(
-                    self._page_layout_rect(
-                        (rows[py], rows[py + 1]), (cols[px], cols[px + 1]), scroll_x, scroll_y
-                    )
+    def _page_layout_panes(
+        self, cell_clip: QRect, scroll_x: int, scroll_y: int
+    ) -> list[tuple[int, int, int, int, int, int, QRect]]:
+        """The cells of each visible page as a pane of its own, clipped to them."""
+        geo = self.geometry_mapper
+        rows, cols = self._visible_page_axes(cell_clip, scroll_x, scroll_y)
+        # Cells before a print area are on no page, but are cells of the sheet all the same.
+        for pages, start in ((rows, geo.rows.starts[0]), (cols, geo.cols.starts[0])):
+            if start > 0:
+                pages.insert(0, (-1, 0, start))
+        panes = []
+        for _py, r1, r2 in rows:
+            for _px, c1, c2 in cols:
+                x = self.row_header_width + geo.col_pos(c1) - scroll_x
+                y = self.col_header_height + geo.row_pos(r1) - scroll_y
+                w = geo.col_end(c2 - 1) - geo.col_pos(c1)
+                h = geo.row_end(r2 - 1) - geo.row_pos(r1)
+                clip = QRect(x, y, w + 1, h + 1).intersected(cell_clip)
+                if clip.isEmpty():
+                    continue
+                left = scroll_x + clip.left() - self.row_header_width
+                top = scroll_y + clip.top() - self.col_header_height
+                pane = (
+                    max(r1, geo.find_row_at(top)),
+                    min(r2 - 1, geo.find_row_at(top + clip.height())),
+                    max(c1, geo.find_col_at(left)),
+                    min(c2 - 1, geo.find_col_at(left + clip.width())),
                 )
-        return blank
+                panes.append((*pane, scroll_x, scroll_y, clip))
+        return panes
 
     def _paint_past_sheet_end(
         self, painter: QPainter, scroll_x: int, scroll_y: int, vw: int, vh: int
@@ -262,28 +285,33 @@ class GridOverlayPaintMixin:
     def _paint_page_layout_sheets(
         self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
     ) -> None:
-        """Page Layout view background: the desk and the white paper of each page."""
+        """Page Layout view background: the desk and the paper of each page.
+
+        Paper with nothing to print is dimmed, as in Excel.
+        """
         if self._view_mode != "page_layout":
             return
+        tokens = current_theme_tokens(self)
         painter.save()
         painter.setClipRect(cell_clip)
-        painter.fillRect(cell_clip, self.PAGE_LAYOUT_DESK)
-        painter.setPen(QPen(QColor(160, 160, 160), 1))
-        printed = [rect for rect, _n, _py, _px in self._page_layout_pages(scroll_x, scroll_y)]
-        for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y) + printed:
+        painter.fillRect(cell_clip, QColor(tokens.page_desk))
+        painter.setPen(QPen(QColor(tokens.page_edge), 1))
+        blank = QColor(tokens.page_blank)
+        papers = [(r, blank) for r in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y)]
+        papers += [
+            (rect, QColor(Qt.GlobalColor.white))
+            for rect, _n, _py, _px in self._page_layout_pages(scroll_x, scroll_y)
+        ]
+        for rect, color in papers:
             if rect.intersects(cell_clip):
-                painter.fillRect(rect, Qt.GlobalColor.white)
-                painter.drawRect(rect.adjusted(0, 0, -1, -1))
+                painter.fillRect(rect, color)
+                painter.drawRect(rect.adjusted(-1, -1, 0, 0))
         painter.restore()
 
     def _paint_page_layout_margins(
         self, painter: QPainter, cell_clip: QRect, scroll_x: int, scroll_y: int
     ) -> None:
-        """Page Layout view: header text in the top margin, footer text in the bottom one.
-
-        The pages are laid edge to edge, so the header shows on the top row of pages
-        and the footer on the bottom row, where their margins are not under cells.
-        """
+        """Page Layout view: header text in the top margin, footer text in the bottom one."""
         if self._view_mode != "page_layout":
             return
         from atboffice.modules.spreadsheet.printing import header_footer
@@ -291,7 +319,10 @@ class GridOverlayPaintMixin:
 
         setup = get_print_setup(self.model)
         pages = self._page_layout_pages(scroll_x, scroll_y)
-        last_row = max(py for _r, _n, py, _px in pages)
+        # Blank pages have no number yet and show only the prompts.
+        papers = [(rect, number) for rect, number, _py, _px in pages] + [
+            (rect, 0) for rect in self._page_layout_blank_pages(cell_clip, scroll_x, scroll_y)
+        ]
         m = setup.margins
         pt = 4 / 3
         font = with_glyph_fallbacks(QFont("Calibri"))
@@ -303,28 +334,30 @@ class GridOverlayPaintMixin:
             Qt.AlignmentFlag.AlignRight,
         )
         placeholders = (safe_tr("单击可添加页眉"), safe_tr("单击可添加页脚"))
+        prompt = QColor(current_theme_tokens(self).page_prompt)
         sheet_name = str(getattr(self.model, "name", "") or "")
         painter.save()
         painter.setClipRect(cell_clip)
         painter.setFont(font)
-        for rect, number, py, _px in pages:
+        for rect, number in papers:
             if not rect.intersects(cell_clip):
                 continue
             inner = rect.adjusted(round(m["left"] * pt), 0, -round(m["right"] * pt), 0)
-            header, footer = setup.header_footer_for(number)
-            bands = []
-            if py == 0:
-                top = rect.top() + round(m["header"] * pt)
-                band = QRect(inner.left(), top, inner.width(), line_h)
-                bands.append((header, band, placeholders[0]))
-            if py == last_row:
-                bottom = rect.bottom() - round(m["footer"] * pt)
-                band = QRect(inner.left(), bottom - line_h, inner.width(), line_h)
-                bands.append((footer, band, placeholders[1]))
+            header, footer = setup.header_footer_for(number) if number else ("", "")
+            top = rect.top() + round(m["header"] * pt)
+            bottom = rect.bottom() - round(m["footer"] * pt)
+            bands = (
+                (header, QRect(inner.left(), top, inner.width(), line_h), placeholders[0]),
+                (
+                    footer,
+                    QRect(inner.left(), bottom - line_h, inner.width(), line_h),
+                    placeholders[1],
+                ),
+            )
             for text, band, placeholder in bands:
                 if not text:
                     # Excel marks an empty header or footer with a grey prompt
-                    painter.setPen(QColor(150, 150, 150))
+                    painter.setPen(prompt)
                     painter.drawText(band, int(Qt.AlignmentFlag.AlignCenter), placeholder)
                     continue
                 painter.setPen(QColor(0, 0, 0))
@@ -1027,8 +1060,8 @@ class GridOverlayPaintMixin:
                 b_r1, b_c1, b_r2, b_c2 = report.bbox
                 ox1 = self.row_header_width + self.geometry_mapper.col_pos(b_c1) - psx
                 oy1 = self.col_header_height + self.geometry_mapper.row_pos(b_r1) - psy
-                ox2 = self.row_header_width + self.geometry_mapper.col_pos(b_c2 + 1) - psx
-                oy2 = self.col_header_height + self.geometry_mapper.row_pos(b_r2 + 1) - psy
+                ox2 = self.row_header_width + self.geometry_mapper.col_end(b_c2) - psx
+                oy2 = self.col_header_height + self.geometry_mapper.row_end(b_r2) - psy
                 painter.setPen(QPen(QColor("#4F81BD"), 1, Qt.PenStyle.DotLine))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(QRect(ox1, oy1, ox2 - ox1 - 1, oy2 - oy1 - 1))
@@ -1073,10 +1106,10 @@ class GridOverlayPaintMixin:
                     # header cell (Row Labels over outline columns) shows no button.
                     continue
                 row_h, col_w = geo.row_size(r), geo.col_size(c)
-                btn = min(16, max(12, row_h - 2))
+                btn = filter_button_size(row_h)
                 if col_w <= btn or row_h <= 0:
                     continue
-                bx = self.row_header_width + geo.col_pos(c + 1) - psx - btn - 1
+                bx = self.row_header_width + geo.col_end(c) - psx - btn - 1
                 by = self.col_header_height + geo.row_pos(r) - psy + row_h - btn - 1
                 paint_filter_button(painter, bx, by, btn)
         painter.restore()

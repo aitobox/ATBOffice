@@ -374,12 +374,12 @@ class GridCellCommandsMixin:
             return self._shift_lines("c", False)
         return self.shift_selected_cells(choice)
 
-    def sheet_mdw(self) -> int:
+    def sheet_mdw(self) -> float:
         """Maximum digit width of the workbook's Normal font: the unit of column widths.
 
         The same value the file's ``<col width>`` values are read and written with.
         """
-        return int(self.model.extra.get("excel_mdw") or DEFAULT_MDW)
+        return float(self.model.extra.get("excel_mdw") or DEFAULT_MDW)
 
     @_undoable("col_width")
     def set_col_width_dialog(self) -> None:
@@ -443,7 +443,7 @@ class GridCellCommandsMixin:
             if cell.wrap_text:
                 m = self.merge_rect(r, c)
                 c2 = m[3] if m is not None else c
-                width = max(1, geo.col_pos(c2 + 1) - geo.col_pos(c) - 6)
+                width = max(1, geo.col_end(c2) - geo.col_pos(c) - 6)
                 h = fm.boundingRect(
                     QRect(0, 0, width, 100_000), int(Qt.TextFlag.TextWordWrap), text
                 ).height()

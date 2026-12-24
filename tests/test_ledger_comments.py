@@ -8,7 +8,8 @@ from __future__ import annotations
 from PySide6.QtGui import QColor, QImage, QPainter, QPalette
 from PySide6.QtWidgets import QApplication
 
-from atboffice.modules.spreadsheet.io.xlsx_reader import _strip_author_prefix, read_xlsx
+from atboffice.modules.spreadsheet.io.xlsx_comments import strip_author_prefix
+from atboffice.modules.spreadsheet.io.xlsx_reader import read_xlsx
 from atboffice.modules.spreadsheet.models.sheet_model import CellData, SheetDataModel
 from atboffice.modules.spreadsheet.views.grid_viewport import GridViewport
 
@@ -68,17 +69,17 @@ def test_reader_strips_stored_author_prefix():
 
 
 def test_strip_author_prefix_edge_cases():
-    assert _strip_author_prefix("Ann:\nbody", "Ann") == "body"
-    assert _strip_author_prefix("Ann:\r\nbody", "Ann") == "body"
-    assert _strip_author_prefix("Ann: body", "Ann") == "body"
+    assert strip_author_prefix("Ann:\nbody", "Ann") == "body"
+    assert strip_author_prefix("Ann:\r\nbody", "Ann") == "body"
+    assert strip_author_prefix("Ann: body", "Ann") == "body"
     # No prefix -> unchanged
-    assert _strip_author_prefix("plain note", "Ann") == "plain note"
+    assert strip_author_prefix("plain note", "Ann") == "plain note"
     # Author name not followed by a colon is real content
-    assert _strip_author_prefix("Annabel said hi", "Ann") == "Annabel said hi"
+    assert strip_author_prefix("Annabel said hi", "Ann") == "Annabel said hi"
     # Empty author -> unchanged
-    assert _strip_author_prefix(":\nx", "") == ":\nx"
+    assert strip_author_prefix(":\nx", "") == ":\nx"
     # Body made only of the prefix -> empty body
-    assert _strip_author_prefix("Ann:", "Ann") == ""
+    assert strip_author_prefix("Ann:", "Ann") == ""
 
 
 # ---------------------------------------------------------------- painter

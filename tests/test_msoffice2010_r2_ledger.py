@@ -377,10 +377,11 @@ def test_page_layout_puts_blank_paper_beside_the_printed_page(qtbot) -> None:
     img = grid.grab().toImage()
     dpr = img.devicePixelRatio() or 1.0
     z = grid.zoom
-    # the top margin right of the printed page is paper, not the grey desk
+    # the top margin right of the printed page is paper, not the grey desk: dimmed, as
+    # there is nothing to print on it (#903)
     x, y = page.right() + 60, page.top() + 30
     colour = img.pixelColor(int(x * z * dpr), int(y * z * dpr))
-    assert colour.name() == "#ffffff"
+    assert colour.name() == "#e6e6e6"
 
 
 # -- #653 X-05 / X-08 / X-09: data bars, rotated text, line breaks ------------------------

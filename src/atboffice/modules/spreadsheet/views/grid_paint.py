@@ -35,7 +35,12 @@ from atboffice.modules.spreadsheet.models.conditional_format import (
     evaluate_cf_for_cell,
 )
 from atboffice.modules.spreadsheet.models.excel_units import excel_mdw
-from atboffice.modules.spreadsheet.models.pivot_view import pivot_style_at, pivot_text_inset
+from atboffice.modules.spreadsheet.models.pivot_view import (
+    filter_button_size,
+    pivot_header_button,
+    pivot_style_at,
+    pivot_text_inset,
+)
 from atboffice.modules.spreadsheet.models.sheet_model import (
     BorderStyle,
     CellData,
@@ -52,7 +57,7 @@ if TYPE_CHECKING:
 from atboffice.modules.spreadsheet.views.grid_types import (
     HitZone,
 )
-from atboffice.ui.styles.luna_2003 import GRID_ERROR_INDICATOR
+from atboffice.ui.styles.luna_2003 import GRID_ERROR_INDICATOR, current_theme_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +144,8 @@ class GridPaintMixin:
         # (ledger/js/render.js multiplies the same geometry by the zoom).
         if self.zoom != 1.0:
             painter.scale(self.zoom, self.zoom)
+        if self._view_mode == "page_layout":
+            self._sync_page_geometry()  # sizes or the page setup may have changed
         consume = getattr(self, "consume_pending_reveal", None)
         if consume is not None:
             consume()
@@ -147,8 +154,10 @@ class GridPaintMixin:
         scroll_y = self.verticalScrollBar().value()
         vw, vh = self._view_size()
 
-        # Background
-        painter.fillRect(0, 0, vw, vh, Qt.GlobalColor.white)
+        # Background: in Page Layout view the desk shows between the headers of two pages
+        desk = self._view_mode == "page_layout"
+        background = QColor(current_theme_tokens(self).page_desk if desk else "white")
+        painter.fillRect(0, 0, vw, vh, background)
 
         # 1. Determine visible rows and columns
         start_row = self.geometry_mapper.find_row_at(scroll_y)
@@ -238,11 +247,8 @@ class GridPaintMixin:
 
         self._paint_page_break_outside(painter, cell_clip, scroll_x, scroll_y)
         self._paint_page_layout_sheets(painter, cell_clip, scroll_x, scroll_y)
-        if scroll_x < 0 or scroll_y < 0:
-            # Page Layout view scrolled into the margins before column A / row 1:
-            # gridlines and cells start at the first cell, not at the header edge.
-            first_cell = QRect(x0 - min(0, scroll_x), y0 - min(0, scroll_y), vw, vh)
-            panes = [(*pane[:6], pane[6].intersected(first_cell)) for pane in panes]
+        if self._view_mode == "page_layout":
+            panes = self._page_layout_panes(cell_clip, scroll_x, scroll_y)
         for pr_start, pr_end, pc_start, pc_end, psx, psy, p_clip in panes:
             if p_clip.width() <= 0 or p_clip.height() <= 0:
                 continue
@@ -339,11 +345,12 @@ class GridPaintMixin:
         active cell, handles, filter buttons and comment indicators do not.
         ``font_factor`` scales point sizes (the caller maps grid pixels to points).
         """
-        geo = self.geometry_mapper
+        shown_geometry, self.geometry_mapper = self.geometry_mapper, self.model.geometry
+        geo = self.geometry_mapper  # paper has no Page Layout view gutters
         x0 = self.row_header_width
         y0 = self.col_header_height
-        width = geo.col_pos(c2 + 1) - geo.col_pos(c1)
-        height = geo.row_pos(r2 + 1) - geo.row_pos(r1)
+        width = geo.col_end(c2) - geo.col_pos(c1)
+        height = geo.row_end(r2) - geo.row_pos(r1)
         saved = (self._printing, self._print_gridlines, self._print_font_factor, self._print_device)
         self._printing = True
         self._print_gridlines = gridlines
@@ -360,6 +367,7 @@ class GridPaintMixin:
             self._paint_pane(painter, r1, r2, c1, c2, psx, psy, clip)
         finally:
             painter.restore()
+            self.geometry_mapper = shown_geometry
             (self._printing, self._print_gridlines, self._print_font_factor, self._print_device) = (
                 saved
             )
@@ -429,8 +437,8 @@ class GridPaintMixin:
                 continue
             x1 = self.row_header_width + self.geometry_mapper.col_pos(rg.min_c) - psx
             y1 = self.col_header_height + self.geometry_mapper.row_pos(rg.min_r) - psy
-            x2 = self.row_header_width + self.geometry_mapper.col_pos(rg.max_c + 1) - psx
-            y2 = self.col_header_height + self.geometry_mapper.row_pos(rg.max_r + 1) - psy
+            x2 = self.row_header_width + self.geometry_mapper.col_end(rg.max_c) - psx
+            y2 = self.col_header_height + self.geometry_mapper.row_end(rg.max_r) - psy
             shade = QPainterPath()
             shade.setFillRule(Qt.FillRule.OddEvenFill)
             shade.addRect(QRectF(x1, y1, x2 - x1 - 1, y2 - y1 - 1))
@@ -441,8 +449,8 @@ class GridPaintMixin:
                 mr1, mc1, mr2, mc2 = merge or (act_r, act_c, act_r, act_c)
                 ax1 = self.row_header_width + self.geometry_mapper.col_pos(mc1) - psx
                 ay1 = self.col_header_height + self.geometry_mapper.row_pos(mr1) - psy
-                ax2 = self.row_header_width + self.geometry_mapper.col_pos(mc2 + 1) - psx
-                ay2 = self.col_header_height + self.geometry_mapper.row_pos(mr2 + 1) - psy
+                ax2 = self.row_header_width + self.geometry_mapper.col_end(mc2) - psx
+                ay2 = self.col_header_height + self.geometry_mapper.row_end(mr2) - psy
                 shade.addRect(QRectF(ax1, ay1, ax2 - ax1, ay2 - ay1))
             painter.drawPath(shade)
         painter.restore()
@@ -474,8 +482,8 @@ class GridPaintMixin:
             pr = self._fill_preview_range
             px1 = self.row_header_width + self.geometry_mapper.col_pos(pr.min_c) - psx
             py1 = self.col_header_height + self.geometry_mapper.row_pos(pr.min_r) - psy
-            px2 = self.row_header_width + self.geometry_mapper.col_pos(pr.max_c + 1) - psx
-            py2 = self.col_header_height + self.geometry_mapper.row_pos(pr.max_r + 1) - psy
+            px2 = self.row_header_width + self.geometry_mapper.col_end(pr.max_c) - psx
+            py2 = self.col_header_height + self.geometry_mapper.row_end(pr.max_r) - psy
             dash_pen = QPen(QColor(128, 128, 128), 2, Qt.PenStyle.DashLine)
             painter.setPen(dash_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -492,8 +500,8 @@ class GridPaintMixin:
             pr = self._move_preview_range
             px1 = self.row_header_width + self.geometry_mapper.col_pos(pr.min_c) - psx
             py1 = self.col_header_height + self.geometry_mapper.row_pos(pr.min_r) - psy
-            px2 = self.row_header_width + self.geometry_mapper.col_pos(pr.max_c + 1) - psx
-            py2 = self.col_header_height + self.geometry_mapper.row_pos(pr.max_r + 1) - psy
+            px2 = self.row_header_width + self.geometry_mapper.col_end(pr.max_c) - psx
+            py2 = self.col_header_height + self.geometry_mapper.row_end(pr.max_r) - psy
             move_pen = QPen(self.COLOR_ACTIVE_BORDER, 2, Qt.PenStyle.DashLine)
             painter.setPen(move_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -507,13 +515,14 @@ class GridPaintMixin:
             painter.setPen(QPen(self.COLOR_GRIDLINE, 1))
 
             # Vertical gridlines
-            for c in range(pc_start, pc_end + 2):
-                x = self.row_header_width + self.geometry_mapper.col_pos(c) - psx
+            geo = self.geometry_mapper
+            for at in (geo.col_pos(pc_start), *map(geo.col_end, range(pc_start, pc_end + 1))):
+                x = self.row_header_width + at - psx
                 painter.drawLine(x, self.col_header_height, x, vh)
 
             # Horizontal gridlines
-            for r in range(pr_start, pr_end + 2):
-                y = self.col_header_height + self.geometry_mapper.row_pos(r) - psy
+            for at in (geo.row_pos(pr_start), *map(geo.row_end, range(pr_start, pr_end + 1))):
+                y = self.col_header_height + at - psy
                 painter.drawLine(self.row_header_width, y, vw, y)
             self._erase_pivot_gridlines(painter, psx, psy, pane_clip)
             painter.restore()
@@ -619,8 +628,8 @@ class GridPaintMixin:
             ah = self.geometry_mapper.row_size(ar)
             m = self.merge_rect(ar, ac)
             if m is not None:  # the active cell of a merge outlines the whole merge
-                aw = self.geometry_mapper.col_pos(m[3] + 1) - self.geometry_mapper.col_pos(m[1])
-                ah = self.geometry_mapper.row_pos(m[2] + 1) - self.geometry_mapper.row_pos(m[0])
+                aw = self.geometry_mapper.col_end(m[3]) - self.geometry_mapper.col_pos(m[1])
+                ah = self.geometry_mapper.row_end(m[2]) - self.geometry_mapper.row_pos(m[0])
 
             painter.setPen(QPen(self.COLOR_ACTIVE_BORDER, 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -628,8 +637,8 @@ class GridPaintMixin:
 
             # AutoFill handle square at bottom-right of active range
             pr = self.selection.primary_range
-            fx = self.row_header_width + self.geometry_mapper.col_pos(pr.max_c + 1) - psx - 3
-            fy = self.col_header_height + self.geometry_mapper.row_pos(pr.max_r + 1) - psy - 3
+            fx = self.row_header_width + self.geometry_mapper.col_end(pr.max_c) - psx - 3
+            fy = self.col_header_height + self.geometry_mapper.row_end(pr.max_r) - psy - 3
             painter.fillRect(fx - 1, fy - 1, 7, 7, Qt.GlobalColor.white)
             painter.fillRect(fx, fy, 5, 5, self.COLOR_FILL_HANDLE)
 
@@ -810,6 +819,12 @@ class GridPaintMixin:
                 painter, pane_clip, pr_start, pr_end, pc_start, pc_end, psx, psy
             )
 
+        # 5.77 Track Changes: a frame round each changed cell
+        if self.model.change_base is not None and not printing:
+            self._paint_tracked_changes(
+                painter, pane_clip, (pr_start, pc_start, pr_end, pc_end), psx, psy
+            )
+
         # 5.8 Draw Comment Red Triangle Indicators
         comments = getattr(self.model, "comments", {})
         if comments:
@@ -937,7 +952,7 @@ class GridPaintMixin:
             self._paint_dv_input_message(painter, *input_message)
 
     @staticmethod
-    def _excel_mdw(font_family: str, font_size: int) -> int:
+    def _excel_mdw(font_family: str, font_size: int) -> float:
         """Maximum digit width (px) matching Excel/VibeOffice font sizing rules."""
         return excel_mdw(font_family, font_size)
 
@@ -961,6 +976,37 @@ class GridPaintMixin:
             if seg.kind in ("text", "pad"):
                 total += cell_fm.horizontalAdvance(seg.value)
         return total
+
+    def _paint_tracked_changes(
+        self,
+        painter: QPainter,
+        clip: QRect,
+        cells: tuple[int, int, int, int],
+        psx: int,
+        psy: int,
+    ) -> None:
+        """Track Changes: a thin frame and a corner mark on the changed cells in view."""
+        from atboffice.modules.spreadsheet.models.tracked_changes import change_at
+
+        r1, c1, r2, c2 = cells
+        geo = self.geometry_mapper
+        color = QColor(current_theme_tokens(self).highlight)
+        painter.save()
+        painter.setClipRect(clip)
+        for r, c in ((r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)):
+            if change_at(self.model, r, c) is None:
+                continue
+            w, h = geo.col_size(c), geo.row_size(r)
+            if w <= 0 or h <= 0:
+                continue
+            x = self.row_header_width + geo.col_pos(c) - psx
+            y = self.col_header_height + geo.row_pos(r) - psy
+            painter.setPen(QPen(color, 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(x, y, w, h)
+            painter.setBrush(QBrush(color))
+            painter.drawPolygon([QPoint(x, y), QPoint(x + 5, y), QPoint(x, y + 5)])
+        painter.restore()
 
     def _paint_error_indicators(
         self,
@@ -1167,8 +1213,8 @@ class GridPaintMixin:
 
             mx = self.row_header_width + self.geometry_mapper.col_pos(mc1) - psx
             my = self.col_header_height + self.geometry_mapper.row_pos(mr1) - psy
-            mx2 = self.row_header_width + self.geometry_mapper.col_pos(mc2 + 1) - psx
-            my2 = self.col_header_height + self.geometry_mapper.row_pos(mr2 + 1) - psy
+            mx2 = self.row_header_width + self.geometry_mapper.col_end(mc2) - psx
+            my2 = self.col_header_height + self.geometry_mapper.row_end(mr2) - psy
             mw = mx2 - mx
             mh = my2 - my
             if mw <= 0 or mh <= 0:
@@ -1221,18 +1267,18 @@ class GridPaintMixin:
     def _erase_pivot_gridlines(
         self, painter: QPainter, psx: int, psy: int, pane_clip: QRect
     ) -> None:
-        """Take the gridlines off styled PivotTables: Excel shows only the style's own lines."""
+        """Take the gridlines off PivotTables whose style shows only its own lines."""
         views = getattr(self.model, "pivot_views", None)
         if not views or self._sheet_background_pixmap() is not None:
             return
         geo = self.geometry_mapper
         for view in views:
-            if view.style is None:
+            if view.style is None or view.style.gridlines:
                 continue
             left = self.row_header_width + geo.col_pos(view.c1) - psx
-            right = self.row_header_width + geo.col_pos(view.c2 + 1) - psx
+            right = self.row_header_width + geo.col_end(view.c2) - psx
             top = self.col_header_height + geo.row_pos(view.r1) - psy
-            bottom = self.col_header_height + geo.row_pos(view.r2 + 1) - psy
+            bottom = self.col_header_height + geo.row_end(view.r2) - psy
             inside = QRect(left + 1, top + 1, right - left - 1, bottom - top - 1) & pane_clip
             if not inside.isEmpty():
                 painter.fillRect(inside, Qt.GlobalColor.white)
@@ -1478,7 +1524,7 @@ class GridPaintMixin:
                     merge_by_cell=merge_by_cell,
                 )
                 clip_l = self.row_header_width + self.geometry_mapper.col_pos(left_c) - psx
-                clip_r = self.row_header_width + self.geometry_mapper.col_pos(right_c + 1) - psx
+                clip_r = self.row_header_width + self.geometry_mapper.col_end(right_c) - psx
             else:
                 clip_l = col_x
                 clip_r = col_x + col_w
@@ -1540,6 +1586,9 @@ class GridPaintMixin:
             and not fmt_res.is_error
             and eff_h in ("left", "general", "right", "center", "centerContinuous")
         )
+        header_button = pivot_header_button(self.model, r, c)
+        if header_button is not None:
+            can_spill = False
         if can_spill:
             left_c, right_c = self.calculate_spill_bounds(
                 r,
@@ -1553,10 +1602,12 @@ class GridPaintMixin:
                 merge_by_cell=merge_by_cell,
             )
             clip_l = self.row_header_width + self.geometry_mapper.col_pos(left_c) - psx
-            clip_r = self.row_header_width + self.geometry_mapper.col_pos(right_c + 1) - psx
+            clip_r = self.row_header_width + self.geometry_mapper.col_end(right_c) - psx
         else:
             clip_l = col_x
             clip_r = col_x + col_w
+            if header_button and col_w > filter_button_size(row_h):
+                clip_r -= filter_button_size(row_h)
 
         clip_rect = QRect(clip_l, row_y, max(0, clip_r - clip_l - 1), max(0, row_h - 1))
 

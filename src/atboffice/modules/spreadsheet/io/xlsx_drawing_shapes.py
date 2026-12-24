@@ -721,6 +721,24 @@ def _freeze(v: object) -> object:
     return v
 
 
+#: Chart settings that follow the cells, which are refreshed after every edit.
+_CHART_VALUES = frozenset({"cats", "catGroups", "source", "embedded_workbook"})
+_SERIES_VALUES = frozenset({"name", "vals", "xs", "sizes"})
+
+
+def _chart_look(data: object) -> object:
+    """What a person chose about a chart: its type, layout, titles and colours."""
+    if not isinstance(data, dict):
+        return None
+    look = {k: v for k, v in data.items() if k not in _CHART_VALUES and k != "series"}
+    look["series"] = [
+        {k: v for k, v in series.items() if k not in _SERIES_VALUES}
+        for series in data.get("series") or []
+        if isinstance(series, dict)
+    ]
+    return _freeze(look)
+
+
 def drawings_signature(drawings: list[FloatingObject] | None) -> tuple:
     """Fingerprint of the user-editable state of a sheet's drawings.
 
@@ -738,6 +756,7 @@ def drawings_signature(drawings: list[FloatingObject] | None) -> tuple:
             values.append(_freeze(v))
         data = getattr(obj, "image_data", None)
         values.append(hash(data) if data else None)
+        values.append(_chart_look(getattr(obj, "chart_data", None)))
         values.append(drawings_signature(getattr(obj, "children", None)))
         out.append(tuple(values))
     return tuple(out)

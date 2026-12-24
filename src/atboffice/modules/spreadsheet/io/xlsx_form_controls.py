@@ -20,6 +20,7 @@ import re
 import zipfile
 from typing import Any
 
+from atboffice.modules.spreadsheet.io.xlsx_comments import notes_rel_id, vml_text
 from atboffice.modules.spreadsheet.models.floating_object import (
     AnchorType,
     CellAnchorPoint,
@@ -234,11 +235,14 @@ def parse_form_controls(
 ) -> list[FloatingObject]:
     """The form controls drawn on the worksheet at ``sheet_path``, in z order."""
     sheet_rels = _rels(zip_file, sheet_path)
-    vml_path = next((t for kind, t in sheet_rels.values() if kind == "vmlDrawing"), None)
+    vml_ids = [rid for rid, (kind, _t) in sheet_rels.items() if kind == "vmlDrawing"]
+    notes_id = notes_rel_id(zip_file.read(sheet_path), vml_ids) if vml_ids else None
+    vml_path = sheet_rels[notes_id][1] if notes_id else None
     if not vml_path or vml_path not in zip_file.namelist():
         return []
     try:
-        vml = zip_file.read(vml_path).decode("utf-8", errors="replace")
+        raw = vml_text(zip_file.read(vml_path)).encode("utf-8", errors="surrogateescape")
+        vml = raw.decode("utf-8", errors="replace")
     except KeyError:
         return []
     activex = _activex_controls(zip_file, sheet_root, sheet_rels)
