@@ -476,6 +476,7 @@ class IndexTablesDialog(QDialog):
             "toc_format": self.combo_toc_formats.currentText(),
             "toc_levels": self.spin_toc_levels.value(),
             "tof_caption": self.combo_tof_caption.currentText(),
+            "tof_include_label": self.check_tof_include.isChecked(),
             "toa_category": self.combo_toa_cat.currentText(),
         }
 

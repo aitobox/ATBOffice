@@ -34,6 +34,7 @@ from atboffice.ui.shell.quire_object_tools import (
     object_size_box,
     outline_menu,
 )
+from atboffice.ui.shell.quire_reference_tools import add_text_menu, next_note_menu
 from atboffice.ui.shell.quire_ribbon_commands import (
     LINE_NUMBER_CHOICES,
     multilevel_list_menu,
@@ -555,18 +556,35 @@ def build_quire_ribbon_spec(window: Any) -> RibbonSpec:
                     label="目录",
                     items=(
                         RibbonItemSpec(cmd="indexTables", size="large", label="目录"),
+                        RibbonItemSpec(
+                            cmd="addText",
+                            label="添加文字",
+                            drop=True,
+                            menu_builder=add_text_menu(window),
+                        ),
                         "updateTOC",
                         "gotoTOC",
                     ),
                 ),
                 RibbonGroupSpec(
                     label="脚注",
-                    items=(RibbonItemSpec(cmd="footnote", size="large", label="插入脚注"),),
+                    items=(
+                        RibbonItemSpec(cmd="footnote", size="large", label="插入脚注"),
+                        RibbonItemSpec(
+                            cmd="nextFootnote",
+                            label="下一条脚注",
+                            split=True,
+                            menu_builder=next_note_menu(window),
+                        ),
+                        "showNotes",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="题注",
                     items=(
                         RibbonItemSpec(cmd="caption", size="large", label="插入题注"),
+                        RibbonItemSpec(cmd="insertTableOfFigures", label="插入表目录"),
+                        "updateTableOfFigures",
                         "crossReference",
                     ),
                 ),

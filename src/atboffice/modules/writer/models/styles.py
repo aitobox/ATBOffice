@@ -179,6 +179,15 @@ def builtin_styles() -> dict[str, Style]:
             ),
         )
 
+    add(
+        "TableofFigures",
+        "table of figures",
+        "paragraph",
+        based_on="Normal",
+        next_s="Normal",
+        p_pr=ParagraphProperties(sp=SpacingProperties(after=2.0)),
+    )
+
     # Lists
     add(
         "ListBullet",
@@ -216,6 +225,21 @@ def builtin_styles() -> dict[str, Style]:
     add("TableGrid", "Table Grid", "table", based_on="TableNormal")
 
     return styles
+
+
+def ensure_builtin_style(doc: Any, style_id: str) -> str:
+    """The id of a built-in style in ``doc``, which gets the style when it has none.
+
+    A file may hold the style under another id, so it is looked up by name too.
+    """
+    if style_id in doc.styles:
+        return style_id
+    style = builtin_styles()[style_id]
+    for found in doc.styles.values():
+        if found.style_type == style.style_type and found.name.lower() == style.name.lower():
+            return found.id
+    doc.styles[style_id] = style
+    return style_id
 
 
 def style_chain(doc: Any, style_id: str) -> list[Style]:

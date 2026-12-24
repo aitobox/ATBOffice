@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from atboffice.modules.writer.models.document import (
     Document,
@@ -26,6 +26,7 @@ from atboffice.modules.writer.models.document import (
     plain_text,
 )
 from atboffice.modules.writer.models.field import (
+    FieldInstruction,
     ensure_para_bookmark,
     parse_field_instruction,
 )
@@ -34,6 +35,7 @@ from atboffice.modules.writer.models.properties import (
     RunProperties,
     TabStop,
 )
+from atboffice.modules.writer.models.styles import ensure_builtin_style
 
 if TYPE_CHECKING:
     from atboffice.modules.writer.layout.pagination import PaginationResult
@@ -53,7 +55,8 @@ def get_paragraph_heading_level(doc: Document, p: Paragraph) -> int | None:
     """Determine heading level (1-9) of paragraph from style name or outline level."""
     # 1. Check explicit outline level
     if p.p_pr.outline_level is not None:
-        return p.p_pr.outline_level + 1
+        # w:outlineLvl 9 takes a paragraph of a heading style out of the outline.
+        return p.p_pr.outline_level + 1 if p.p_pr.outline_level < 9 else None
 
     # 2. Check paragraph style
     style_id = p.p_pr.style or "Normal"
@@ -155,6 +158,82 @@ def collect_toc_entries(
     return entries
 
 
+def printable_width(doc: Document) -> float:
+    """Text width of the page in points, where the page numbers of a table line up."""
+    sect = doc.sect
+    width = sect.pg_w - sect.ml - sect.mr - (sect.gutter or 0.0)
+    return width if width > 0 else 451.3  # Standard A4/Letter default (points)
+
+
+def _without_page(f: FieldInstruction, level: int) -> bool:
+    """``\\n`` leaves out the page numbers, of the levels ``"2-3"`` when it names some."""
+    levels = f.sw.get(r"\n", False)
+    found = re.match(r"(\d)\s*-\s*(\d)", levels) if isinstance(levels, str) else None
+    return int(found[1]) <= level <= int(found[2]) if found else bool(levels)
+
+
+def entry_paragraph(
+    doc: Document,
+    entry: TOCEntry,
+    style_id: str,
+    f: FieldInstruction,
+    text_width: float,
+    leader: str = "dot",
+) -> Paragraph:
+    """One line of a table: the entry's text, a tab with leader and its page number."""
+    bm_name = ensure_para_bookmark(doc, entry.paragraph, prefix="_Toc")
+    r_pr = RunProperties(link={"anchor": bm_name} if f.sw.get(r"\h") else None)
+    runs: list[RunItem] = [TextItem(text=entry.text, r_pr=r_pr)]
+    if _without_page(f, entry.level):
+        return Paragraph(runs=runs, p_pr=ParagraphProperties(style=style_id))
+
+    sep_tab = r"\p" not in f.sw
+    if sep_tab:
+        runs.append(TabItem(r_pr=r_pr))
+    else:
+        runs.append(TextItem(text=str(f.sw.get(r"\p", " ")), r_pr=r_pr))
+    runs.extend(
+        [
+            FieldBeginItem(field_type="PAGEREF", instr=f"PAGEREF {bm_name} \\h", r_pr=r_pr),
+            FieldSeparateItem(r_pr=r_pr),
+            TextItem(text=str(entry.page_number), r_pr=r_pr),
+            FieldEndItem(r_pr=r_pr),
+        ]
+    )
+    stop = TabStop(pos=round(text_width, 1), align="right", leader=leader if sep_tab else "none")
+    return Paragraph(runs=runs, p_pr=ParagraphProperties(style=style_id, tabs=[stop]))
+
+
+def field_end(blocks: list[Any], start: int, begin: Any) -> tuple[int, Any]:
+    """``(block index, item)`` of the field end that closes ``begin`` in ``blocks[start]``.
+
+    Every entry holds a nested PAGEREF field, so the first field end met is not the
+    TOC's (#788). An unclosed TOC runs to its last ``TOC n`` paragraph.
+    """
+    depth = 0
+    for idx in range(start, len(blocks)):
+        if not isinstance(blocks[idx], Paragraph):
+            continue
+        for item in blocks[idx].runs:
+            kind = getattr(item, "t", "")
+            if item is begin:
+                depth = 1
+            elif depth and kind == "fb":
+                depth += 1
+            elif depth and kind == "fe":
+                depth -= 1
+                if depth == 0:
+                    return idx, item
+    last = start
+    while (
+        last + 1 < len(blocks)
+        and isinstance(blocks[last + 1], Paragraph)
+        and re.match(r"(?i)toc\s*\d", blocks[last + 1].p_pr.style or "")
+    ):
+        last += 1
+    return last, None
+
+
 def build_toc(
     doc: Document,
     instr: str = 'TOC \\o "1-3" \\h \\z \\u',
@@ -164,15 +243,6 @@ def build_toc(
     f = parse_field_instruction(instr)
     entries = collect_toc_entries(doc, instr, pagination_result)
 
-    links = bool(f.sw.get(r"\h", False))
-    sep_tab = r"\p" not in f.sw
-
-    # Calculate printable text width of section
-    sect = doc.sect
-    text_width = sect.pg_w - sect.ml - sect.mr - (sect.gutter or 0.0)
-    if text_width <= 0:
-        text_width = 451.3  # Standard A4/Letter default (points)
-
     if not entries:
         p_empty = Paragraph(
             runs=[TextItem(text="No table of contents entries found.", r_pr=RunProperties(b=True))],
@@ -180,57 +250,11 @@ def build_toc(
         )
         return [p_empty]
 
-    blocks: list[Paragraph] = []
-    for e in entries:
-        bm_name = ensure_para_bookmark(doc, e.paragraph, prefix="_Toc")
-        style_id = f"TOC{e.level}"
-        if style_id not in doc.styles:
-            from atboffice.modules.writer.models.styles import builtin_styles
-
-            doc.styles[style_id] = builtin_styles().get(style_id)
-
-        link_dict = {"anchor": bm_name} if links else None
-        r_pr = RunProperties(link=link_dict)
-
-        runs: list[RunItem] = [TextItem(text=e.text, r_pr=r_pr)]
-
-        # Tab with dot leader
-        if sep_tab:
-            runs.append(TabItem(r_pr=r_pr))
-        else:
-            runs.append(TextItem(text=str(f.sw.get(r"\p", " ")), r_pr=r_pr))
-
-        # Dynamic PAGEREF field
-        page_str = str(e.page_number)
-        runs.extend(
-            [
-                FieldBeginItem(
-                    field_type="PAGEREF",
-                    instr=f"PAGEREF {bm_name} \\h",
-                    r_pr=r_pr,
-                ),
-                FieldSeparateItem(r_pr=r_pr),
-                TextItem(text=page_str, r_pr=r_pr),
-                FieldEndItem(r_pr=r_pr),
-            ]
-        )
-
-        tab_stop = TabStop(
-            pos=round(text_width, 1),
-            align="right",
-            leader="dot" if sep_tab else "none",
-        )
-
-        p = Paragraph(
-            runs=runs,
-            p_pr=ParagraphProperties(
-                style=style_id,
-                tabs=[tab_stop],
-            ),
-        )
-        blocks.append(p)
-
-    return blocks
+    width = printable_width(doc)
+    return [
+        entry_paragraph(doc, e, ensure_builtin_style(doc, f"TOC{e.level}"), f, width)
+        for e in entries
+    ]
 
 
 def insert_or_update_toc(

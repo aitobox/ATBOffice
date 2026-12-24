@@ -25,6 +25,7 @@ def quire_commands() -> list[CommandSpec]:
         objects,
         page_design,
         read,
+        references,
         review,
         sections,
         table_layout,
@@ -44,6 +45,7 @@ def quire_commands() -> list[CommandSpec]:
         page_design,
         tables,
         table_layout,
+        references,
         review,
         sections,
     ):

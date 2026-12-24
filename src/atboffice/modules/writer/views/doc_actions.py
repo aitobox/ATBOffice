@@ -395,24 +395,32 @@ def _seq_count(doc: Any, label: str) -> int:
 
 def insert_caption(canvas: Any, data: dict[str, Any]) -> None:
     """Insert → Reference → Caption: a ``Caption`` paragraph with a SEQ number."""
+    from atboffice.modules.writer.layout.figures import seq_name
+
     label = (data.get("label") or "Figure").strip()
     caption = data.get("caption") or ""
     number = _seq_count(canvas.doc, label) + 1
-    if data.get("exclude_label"):
-        text = f"{number}{caption}"
+    if not data.get("exclude_label") and caption.startswith(label):
+        before, after = None, caption  # the person typed label and number themselves
     else:
-        text = caption if caption.startswith(label) else f"{label} {number}{caption}"
+        before, after = "" if data.get("exclude_label") else f"{label} ", caption
     p = current_paragraph(canvas)
     if p is None:
         return
     blocks = story_blocks_of(canvas.doc, p)
     cap = Paragraph()
     cap.p_pr.style = "Caption"
-    cap.runs.append(TextItem(text, copy.deepcopy(p.r_pr)))
+    r_pr = copy.deepcopy(p.r_pr)
+    if before:
+        cap.runs.append(TextItem(before, r_pr))
+    if before is not None:  # the number is a field, which a table of figures looks for
+        cap.runs += field_items(f"SEQ {seq_name(label)} \\* ARABIC", str(number), r_pr)
+    if after:
+        cap.runs.append(TextItem(after, copy.deepcopy(r_pr)))
     idx = blocks.index(p) if p in blocks else len(blocks)
     blocks.insert(idx + (0 if data.get("position") == "above" else 1), cap)
     reindex(canvas.doc)
-    canvas.controller.pos = DocPos(cap.id, len(text))
+    canvas.controller.pos = DocPos(cap.id, plen(cap))
     canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)
 
 
@@ -680,54 +688,19 @@ def insert_table_of_contents(canvas: Any, data: dict[str, Any]) -> None:
     update_table_of_contents(canvas)
 
 
-def _toc_field_end(blocks: list[Any], start: int, begin: Any) -> tuple[int, Any]:
-    """``(block index, item)`` of the field end that closes ``begin`` in ``blocks[start]``.
-
-    Every entry holds a nested PAGEREF field, so the first field end met is not the
-    TOC's (#788). An unclosed TOC runs to its last ``TOC n`` paragraph.
-    """
-    depth = 0
-    for idx in range(start, len(blocks)):
-        if not isinstance(blocks[idx], Paragraph):
-            continue
-        for item in blocks[idx].runs:
-            kind = getattr(item, "t", "")
-            if item is begin:
-                depth = 1
-            elif depth and kind == "fb":
-                depth += 1
-            elif depth and kind == "fe":
-                depth -= 1
-                if depth == 0:
-                    return idx, item
-    last = start
-    while (
-        last + 1 < len(blocks)
-        and isinstance(blocks[last + 1], Paragraph)
-        and re.match(r"(?i)toc\s*\d", blocks[last + 1].p_pr.style or "")
-    ):
-        last += 1
-    return last, None
-
-
 def update_table_of_contents(canvas: Any) -> bool:
     """References → Update Table: rebuild the TOC entries with current page numbers."""
+    from atboffice.modules.writer.layout.toc import field_end
+
     doc = canvas.doc
     blocks = doc.main.blocks
     for i, block in enumerate(blocks):
         if not isinstance(block, Paragraph):
             continue
-        begin = next(
-            (
-                it
-                for it in block.runs
-                if getattr(it, "t", "") == "fb" and getattr(it, "field_type", "") == "TOC"
-            ),
-            None,
-        )
+        begin = next((it for it in block.runs if _is_toc_field(it)), None)
         if begin is None:
             continue
-        end_idx, end_item = _toc_field_end(blocks, i, begin)
+        end_idx, end_item = field_end(blocks, i, begin)
         if end_idx == i:  # the field ends in its first paragraph: keep that paragraph
             block.runs = [it for it in block.runs if it is not end_item]
         instr = str(getattr(begin, "instr", "") or 'TOC \\o "1-3" \\h \\z \\u').strip()
@@ -750,11 +723,17 @@ def update_table_of_contents(canvas: Any) -> bool:
     return False
 
 
+def _is_toc_field(item: Any) -> bool:
+    """The begin mark of a table of contents; a table of figures is a TOC field too (#896)."""
+    from atboffice.modules.writer.layout.figures import is_figures_field
+
+    is_toc = getattr(item, "t", "") == "fb" and getattr(item, "field_type", "") == "TOC"
+    return is_toc and not is_figures_field(item)
+
+
 def toc_paragraph(doc: Any) -> Paragraph | None:
     for p in doc.all_paras():
-        if any(
-            getattr(it, "t", "") == "fb" and getattr(it, "field_type", "") == "TOC" for it in p.runs
-        ):
+        if any(_is_toc_field(it) for it in p.runs):
             return p
     return None
 

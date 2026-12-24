@@ -1309,10 +1309,11 @@ class QuireWindow(BaseOfficeWindow):
         if tab == safe_tr("目录"):
             self._apply_dialog(lambda: doc_actions.insert_table_of_contents(canvas, data))
         elif tab == safe_tr("图表目录"):
-            label = data.get("tof_caption") or "Figure"
-            self._apply_dialog(
-                lambda: doc_actions.insert_field(canvas, f'TOC \\c "{label}"', label, "TOC")
-            )
+            params = {
+                "label": data.get("tof_caption") or "Figure",
+                "include_label": bool(data.get("tof_include_label", True)),
+            }
+            self.run_command("quire.reference.insert_table_of_figures", params)
         elif tab == safe_tr("引文目录"):
             category = data.get("toa_category") or "1"
             self._apply_dialog(
@@ -1335,11 +1336,11 @@ class QuireWindow(BaseOfficeWindow):
         session = self.ensure_session()
         if session is None:
             return None
-        result = get_command_bus().execute(
-            session.session_id, name, dict(params or {}), origin=ORIGIN_UI
-        )
+        bus = get_command_bus()
+        result = bus.execute(session.session_id, name, dict(params or {}), origin=ORIGIN_UI)
         if result.ok:
-            self.set_modified(True)
+            if not bus.registry.require(name).read_only:
+                self.set_modified(True)
             self._sync_toolbar_states()
         elif result.error is not None:
             self.statusBar().showMessage(result.error.message, 5000)
