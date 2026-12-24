@@ -12,10 +12,12 @@ from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPen
 
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.writer.models.document import info, reindex
+from atboffice.modules.writer.models.document import reindex
 from atboffice.modules.writer.models.table import (
     create_simple_table,
+    insert_table_at,
     merge_cells,
+    place_table,
     split_cell_at_x,
     split_cell_rows,
     table_map,
@@ -338,12 +340,11 @@ def handle_table_tool_release(canvas: WriterCanvasView, event: QMouseEvent) -> b
         if dy_pt >= 14.0:
             tbl.rows[0].tr_pr.h = round(dy_pt, 2)
             tbl.rows[0].tr_pr.h_rule = "atLeast"
-        inf = info(canvas.doc, canvas.controller.pos.para_id)
-        story = inf["story"] if inf and "story" in inf else canvas.doc.main
-        curr_p = canvas.controller._paragraph_by_id(canvas.controller.pos.para_id)
-        idx = story.blocks.index(curr_p) if curr_p in story.blocks else len(story.blocks)
-        story.blocks.insert(idx + 1, tbl)
-        reindex(canvas.doc)
+        pos = canvas.controller.pos
+        curr_p = canvas.controller._paragraph_by_id(pos.para_id)
+        if curr_p is None or not insert_table_at(canvas.doc, curr_p, pos.offset, tbl):
+            place_table(canvas.doc.main.blocks, len(canvas.doc.main.blocks), tbl)
+            reindex(canvas.doc)
         first_p = tbl.rows[0].cells[0].blocks[0]
         canvas.controller.pos = DocPos(first_p.id, 0)
         canvas.controller.selection = Selection(canvas.controller.pos, canvas.controller.pos)

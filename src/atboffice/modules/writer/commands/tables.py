@@ -41,6 +41,7 @@ from atboffice.modules.writer.models.table import (
     insert_cols,
     insert_rows,
     merge_cells,
+    place_table,
     split_table_at,
 )
 from atboffice.modules.writer.models.table_look import DEFAULT_TBL_LOOK
@@ -128,9 +129,7 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
                 set_cell_text(table, r, c, value)
         blocks = doc.main.blocks
         idx = next(i for i, b in enumerate(blocks) if b is para) + 1
-        blocks.insert(idx, table)
-        if idx + 1 >= len(blocks) or isinstance(blocks[idx + 1], Table):
-            blocks.insert(idx + 1, Paragraph())  # Word keeps a paragraph after a table
+        place_table(blocks, idx, table)
         reindex(doc)
         first = table.rows[0].cells[0].blocks[0]
         q.set_selection(DocPos(first.id, 0))

@@ -1960,8 +1960,8 @@ class DocxReader:
 
         blocks: list[Paragraph | Table] = []
         self._collect_story_blocks(body, blocks)
-        if not blocks:
-            blocks.append(Paragraph())
+        if not blocks or isinstance(blocks[-1], Table):
+            blocks.append(Paragraph())  # Word always has a paragraph after the last table
 
         self.doc.main = Story(kind="main", blocks=blocks)
 

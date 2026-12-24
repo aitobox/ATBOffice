@@ -710,6 +710,8 @@ class DocxWriter:
 
         # Serialize main story blocks with block SDT wrapping
         self._serialize_block_sequence(body, self.doc.main.blocks, hf_id_map)
+        if self.doc.main.blocks and isinstance(self.doc.main.blocks[-1], Table):
+            ET.SubElement(body, _w("p"))  # Word needs a paragraph after the last table
 
         # Trailing section properties
         sect_elem = self._serialize_sect_pr(self.doc.sect, hf_id_map)

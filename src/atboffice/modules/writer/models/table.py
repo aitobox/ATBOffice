@@ -17,8 +17,11 @@ from atboffice.modules.writer.models.document import (
     Table,
     TextItem,
     all_stories,
+    info,
     plen,
+    reindex,
 )
+from atboffice.modules.writer.models.editing import split_paragraph
 from atboffice.modules.writer.models.properties import (
     BorderProperties,
     CellProperties,
@@ -743,6 +746,60 @@ def blocks_holding(doc: Document, table: Table) -> list[Any] | None:
         return None
 
     return next((b for b in (search(st.blocks) for st in all_stories(doc)) if b is not None), None)
+
+
+def place_table(blocks: list[Any], at: int, table: Table) -> None:
+    """Put ``table`` at index ``at`` of ``blocks``, followed by a paragraph.
+
+    Word always keeps a paragraph after a table: one is added when the table would be the
+    last block, or would touch the next table and merge with it.
+    """
+    blocks.insert(at, table)
+    if at + 1 >= len(blocks) or isinstance(blocks[at + 1], Table):
+        blocks.insert(at + 1, Paragraph())
+
+
+def _room_in_cell(table: Table, cell: Cell) -> float:
+    """Text width of ``cell`` in ``table`` (its columns without the side margins)."""
+    entry = cell_coords(table, cell)
+    if entry is None:
+        return 0.0
+    width = sum(table.grid[entry.col_idx : entry.col_idx + entry.span])
+    margins = {"l": 5.4, "r": 5.4, **table.tbl_pr.cell_mar, **(cell.tc_pr.tc_mar or {})}
+    return width - float(margins["l"]) - float(margins["r"])
+
+
+def insert_table_at(doc: Document, para: Paragraph, offset: int, table: Table) -> bool:
+    """Insert ``table`` after ``para``, in the container ``para`` is in.
+
+    Inside the text of ``para`` the paragraph is split around the table. In a cell the
+    table is nested, and narrowed to the cell if it is wider. False if ``para`` is not in
+    the document.
+    """
+    inf = info(doc, para)
+    if inf is None:
+        return False
+    blocks = inf["cont"].blocks
+    at = next(i for i, b in enumerate(blocks) if b is para) + 1
+    if 0 < offset < plen(para):
+        rest = split_paragraph(para, offset)
+        # What marks the end of the paragraph now ends the text after the table.
+        rest.sect, para.sect = para.sect, None
+        rest.mark_ins, para.mark_ins = para.mark_ins, None
+        rest.mark_del, para.mark_del = para.mark_del, None
+        rest.p_pr.sdts, para.p_pr.sdte = [], []
+        blocks.insert(at, rest)
+    if inf["parents"]:
+        outer = inf["parents"][-1]
+        room = _room_in_cell(outer["tbl"], outer["cell"])
+        if 0 < room < sum(table.grid):
+            stated = table.tbl_pr.w, table.tbl_pr.w_type
+            scale_table(table, room, {})
+            if stated[1] != "dxa":  # a percentage or an automatic width still holds
+                table.tbl_pr.w, table.tbl_pr.w_type = stated
+    place_table(blocks, at, table)
+    reindex(doc)
+    return True
 
 
 def split_table_at(table: Table, row_idx: int) -> Table:
