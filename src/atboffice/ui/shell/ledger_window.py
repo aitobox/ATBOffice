@@ -662,9 +662,7 @@ class LedgerWindow(
         # Drawing toolbar actions
         self.action_registry.set_handler("bringToFront", self.bring_to_front)
         self.action_registry.set_handler("sendToBack", self.send_to_back)
-        self.action_registry.set_handler(
-            "insertShape", lambda: self.insert_shape("rect", draw=True)
-        )
+        self.action_registry.set_handler("insertShape", self.choose_shape)
         self.action_registry.set_handler("insertTextBox", lambda: self.insert_textbox(draw=True))
         self.action_registry.set_handler("insertPicture", self.insert_picture)
         self.action_registry.set_handler("insertWordArt", self.open_wordart_gallery)

@@ -181,22 +181,24 @@ def test_plain_table_grid_contrasts_with_the_background(qapp, bg) -> None:
     assert line > 120
 
 
-def test_insert_table_goes_to_the_content_area_and_refreshes_the_thumbnail(
-    qtbot, monkeypatch
-) -> None:
+def test_insert_table_goes_to_the_content_area_and_refreshes_the_thumbnail(qtbot) -> None:
     win = LecternWindow()
     qtbot.addWidget(win)  # closed and freed with the test
     ws = win.presentation_view.workspace
     ws.current_slide.layout = "text"
     ws.current_slide.shapes.clear()
     zone = placement.content_zone(ws.presentation, ws.current_slide)
-    refreshed = []
-    monkeypatch.setattr(ws, "_refresh_current_thumbnail", lambda: refreshed.append(1))
+
+    def thumbnail() -> QImage:
+        return ws.thumbnail_list.item(0).icon().pixmap(160, 120).toImage()
+
+    ws._refresh_current_thumbnail()
+    before = thumbnail()
     win.insert_table(3, 4)
     shape = ws.current_slide.shapes[-1]
     assert (shape.x, shape.y, shape.w) == pytest.approx(zone[:3])
     assert shape.y + shape.h <= zone[1] + zone[3]
-    assert refreshed
+    qtbot.waitUntil(lambda: thumbnail() != before)
 
 
 def test_insert_table_keeps_clear_of_body_text() -> None:

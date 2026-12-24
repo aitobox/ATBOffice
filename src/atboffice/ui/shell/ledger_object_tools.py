@@ -32,32 +32,22 @@ from PySide6.QtWidgets import (
 )
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.object_styles import PictureStyle
 from atboffice.modules.spreadsheet.views import object_menu
+from atboffice.ui.components import object_menus
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.ledger_ribbon_commands import _register
-from atboffice.ui.shell.ledger_ribbon_tools import _edit_objects, selected_objects
+from atboffice.ui.shell.ledger_ribbon_tools import look_of, selected_objects, style_objects
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.ledger_window import LedgerWindow
 
-LEVELS = (-40, -20, 0, 20, 40)
 RECOLOR_ITEMS = (
     ("", "不重新着色"),
     ("grayscale", "灰度"),
     ("sepia", "褐色"),
     ("washout", "冲蚀"),
     ("black_white", "黑白"),
-)
-PPI_ITEMS = ((220, "打印 (220 ppi)"), (150, "屏幕 (150 ppi)"), (96, "电子邮件 (96 ppi)"))
-
-_SHADOW = {"angle": 45.0, "dist": 4.0, "blur": 6.0, "color": "#000000", "alpha": 0.45}
-#: Picture Quick Styles: label, border colour (None: no border), width, shadow.
-PICTURE_STYLES: tuple[tuple[str, str | None, float, dict[str, Any] | None], ...] = (
-    ("简单框架，黑色", "#000000", 3.0, None),
-    ("简单框架，白色", "#FFFFFF", 6.0, _SHADOW),
-    ("细边框，灰色", "#7F7F7F", 1.0, None),
-    ("投影矩形", None, 1.0, _SHADOW),
-    ("无样式", None, 1.0, None),
 )
 
 #: Chart elements Format Selection can act on: key, label.
@@ -139,19 +129,14 @@ def _adjustments(window: LedgerWindow) -> dict[str, Any]:
 
 
 def corrections_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    def fill(menu: QMenu) -> None:
-        now = _adjustments(window)
-        for key, title in (("brightness", "亮度"), ("contrast", "对比度")):
-            sub = menu.addMenu(safe_tr(title))
-            for level in LEVELS:
-                _choice(
-                    sub,
-                    f"{level:+d}%" if level else "0%",
-                    lambda k=key, v=level: adjust_picture(window, **{k: v}),
-                    now.get(key, 0) == level,
-                )
+    def apply(brightness: float, contrast: float) -> bool:
+        return adjust_picture(
+            window, brightness=round(brightness * 100), contrast=round(contrast * 100)
+        )
 
-    return _menu(window, fill)
+    return lambda: object_menus.corrections_menu(
+        window, look_of(window), apply, window.format_selected_object
+    )
 
 
 def color_menu(window: LedgerWindow) -> Callable[[], QMenu]:
@@ -166,31 +151,40 @@ def color_menu(window: LedgerWindow) -> Callable[[], QMenu]:
 
 
 def artistic_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    def fill(menu: QMenu) -> None:
-        from atboffice.modules.presentation.tools.picture_effects import ARTISTIC_EFFECTS
-
-        now = _adjustments(window).get("effect", "")
-        items = (("", "无效果"), *((k, name) for k, (name, _fn) in ARTISTIC_EFFECTS.items()))
-        for key, label in items:
-            _choice(
-                menu, safe_tr(label), lambda k=key: adjust_picture(window, effect=k), now == key
-            )
-
-    return _menu(window, fill)
+    return lambda: object_menus.artistic_menu(
+        window,
+        look_of(window),
+        lambda key: adjust_picture(window, effect="" if key == object_menus.NONE else key),
+    )
 
 
 def compress_picture(window: LedgerWindow) -> bool:
-    """Compress Pictures: ask what the picture is for, then store only those pixels."""
-    if _selected(window, "image") is None:
+    """Compress Pictures: ask which pictures and what they are for."""
+    obj = _selected(window, "image")
+    if obj is None:
         return False
-    labels = [safe_tr(label) for _ppi, label in PPI_ITEMS]
-    label, ok = QInputDialog.getItem(
-        window, safe_tr("压缩图片"), safe_tr("目标输出:"), labels, 1, False
+    dialog = object_menus.CompressPicturesDialog(window)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+    result = window.run_ledger_command(
+        "ledger.picture.compress",
+        {
+            "object_id": obj.id if dialog.only_selected.isChecked() else None,
+            "ppi": dialog.group.checkedId(),
+            "delete_cropped": dialog.delete_cropped.isChecked(),
+            "sheet": window.spreadsheet_view.model.name,
+        },
     )
-    if not ok:
+    if result is None:
         return False
-    ppi = PPI_ITEMS[labels.index(label)][0]
-    return _run(window, "ledger.picture.compress", "image", ppi=ppi)
+    window.spreadsheet_view.object_layer.update()
+    saved = int(result.data["bytes_before"]) - int(result.data["bytes_after"])
+    window.show_status_message(
+        safe_tr("图片已压缩，节省 {0} KB", saved // 1024)
+        if saved > 0
+        else safe_tr("图片已经足够小，没有更改")
+    )
+    return True
 
 
 def change_picture(window: LedgerWindow) -> bool:
@@ -199,44 +193,14 @@ def change_picture(window: LedgerWindow) -> bool:
     return obj is not None and object_menu.change_picture(layer, obj)
 
 
-def apply_picture_style(
-    window: LedgerWindow, border: str | None, width: float, shadow: dict[str, Any] | None
-) -> bool:
-    objs = [o for o in selected_objects(window) if o.kind == "image"]
-    if not objs:
-        return False
-
-    def _apply() -> None:
-        for obj in objs:
-            obj.line_visible = border is not None
-            obj.line_color = border or obj.line_color
-            obj.line_width = width
-            obj.shadow = dict(shadow) if shadow else None
-            obj.glow = None
-
-    _edit_objects(window, "图片样式", _apply)
-    return True
-
-
 def picture_styles_menu(window: LedgerWindow) -> Callable[[], QMenu]:
-    def fill(menu: QMenu) -> None:
-        for label, border, width, shadow in PICTURE_STYLES:
-            object_menu.add_command(
-                menu,
-                safe_tr(label),
-                lambda b=border, w=width, s=shadow: apply_picture_style(window, b, w, s),
-            )
+    def apply(style: PictureStyle) -> bool:
+        values: dict[str, Any] = {"line": style.line, "effect": style.effect}
+        if style.line != object_menus.NONE:
+            values |= {"line_width": style.width, "line_dash": "solid"}
+        return style_objects(window, pictures=True, **values)
 
-    return _menu(window, fill)
-
-
-def picture_border_button(window: LedgerWindow) -> Callable[[QWidget], QWidget]:
-    from atboffice.ui.components.ribbon_bar import make_ribbon_color_button
-    from atboffice.ui.shell.ledger_ribbon_tools import apply_outline_color
-
-    return lambda parent: make_ribbon_color_button(
-        "line", "#000000", "图片边框", lambda c: apply_outline_color(window, c), parent
-    )
+    return lambda: object_menus.picture_styles_menu(window, apply)
 
 
 # -- Chart Tools ------------------------------------------------------------------------
@@ -478,6 +442,8 @@ def install_ledger_object_tools(window: LedgerWindow) -> None:
             lambda w: _run(w, "ledger.picture.reset", "image"),
         ),
         ("picStyles", "快速样式", "picture", None),
+        ("picBorder", "图片边框", "lineColor", None),
+        ("picEffects", "图片效果", "shadowStyle", None),
         ("chartElements", "图表元素", "chart", None),
         ("chartFormatSelection", "设置所选内容格式", "formatCells", format_chart_selection),
         ("chartResetStyle", "重设以匹配样式", "undo", lambda w: format_chart(w, reset=True)),

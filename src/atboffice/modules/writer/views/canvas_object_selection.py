@@ -208,9 +208,13 @@ class CanvasObjectSelectionMixin:
         return True
 
     # ------------------------------------------------------------ AutoShape drawing
-    def start_shape_tool(self, kind: str | None) -> None:
-        """Draw the next AutoShape by click-drag (``None`` cancels), as in Word (#569)."""
+    def start_shape_tool(self, kind: str | None, arrows: int = 0) -> None:
+        """Draw the next AutoShape by click-drag (``None`` cancels), as in Word (#569).
+
+        ``arrows`` is how many ends of a line get an arrow head.
+        """
         self.shape_tool = kind or None
+        self._shape_arrows = arrows
         self._shape_draw = None
         if self.shape_tool is not None:
             if getattr(self, "_table_tool", None) is not None:
@@ -243,20 +247,22 @@ class CanvasObjectSelectionMixin:
         self._shape_tool_move(page_idx, pt)
         src_page, start, cur = self._shape_draw
         kind = self.shape_tool or "rect"
+        arrows = self._shape_arrows
+        is_line = self.is_line_shape(kind)
         self._shape_draw = None
         self.start_shape_tool(None)
         band = QRectF(start, cur).normalized()
         if band.width() < 3.0 and band.height() < 3.0:
             # A click without a drag places a default-size shape at that point.
-            is_line = kind in ("line", "connector")
             width, height = (144.0, 2.0) if is_line else (72.0, 72.0)
             band = QRectF(start.x(), start.y(), width, height)
-        upwards = kind in ("line", "connector") and (cur.x() < start.x()) != (cur.y() < start.y())
         self.insert_shape(
             kind,
             page_idx=src_page,
             rect=(band.x(), band.y(), band.width(), band.height()),
-            flip_v=upwards,
+            flip_v=is_line and cur.y() < start.y(),
+            flip_h=is_line and cur.x() < start.x(),
+            arrows=arrows,
         )
         return True
 

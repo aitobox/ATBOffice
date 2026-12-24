@@ -533,6 +533,13 @@ def test_compare_accept_reject_and_undo(win, qapp, tmp_path) -> None:
     assert review_tools.revisions(win) is pane
     pane.close()
     assert review_tools.revisions(win) is None
+
+    pane = review_tools.compare_with(win, str(theirs))
+    pane.btn_reject_all.click()
+    qapp.processEvents()
+    assert [s.text.plain_text for s in win.presentation.slides[0].shapes] == ["one", "two"]
+    assert not pane.changes and not accept.isEnabled()
+    pane.close()
     assert review_tools.compare_with(win, str(path)) is None
 
 

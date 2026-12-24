@@ -1087,6 +1087,8 @@ class DocxWriter:
                     h_elem.set(_r("id"), self._hyperlink_rel_id(url))
                 if anchor:
                     h_elem.set(_w("anchor"), anchor)
+                if link_info.get("tooltip"):
+                    h_elem.set(_w("tooltip"), link_info["tooltip"])
                 target_container = h_elem
 
             if ins_info:
@@ -2641,6 +2643,8 @@ class DocxWriter:
         else:
             dash = {
                 "dot": "sysDot",
+                "sysDot": "sysDot",
+                "sysDash": "sysDash",
                 "dash": "dash",
                 "lgDash": "lgDash",
                 "dashDot": "dashDot",

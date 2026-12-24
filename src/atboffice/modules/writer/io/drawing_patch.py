@@ -77,6 +77,8 @@ _FILL_TAGS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFil
 _DASH_VAL = {
     "solid": "solid",
     "dot": "sysDot",
+    "sysDot": "sysDot",
+    "sysDash": "sysDash",
     "dash": "dash",
     "lgDash": "lgDash",
     "dashDot": "dashDot",
@@ -89,6 +91,8 @@ _DASH_VAL = {
 _VML_DASH = {
     "solid": "solid",
     "dot": "shortdot",
+    "sysDot": "shortdot",
+    "sysDash": "shortdash",
     "dash": "dash",
     "lgDash": "longdash",
     "dashDot": "dashdot",

@@ -19,6 +19,7 @@ from typing import Any, Literal
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.drawing.dml import DmlFill
+from atboffice.drawing.object_styles import EFFECTS as OBJECT_EFFECTS
 from atboffice.drawing.shape_style import DmlLine
 from atboffice.modules.writer.commands._common import fresh, quire
 from atboffice.modules.writer.commands.objects import (
@@ -46,18 +47,6 @@ logger = logging.getLogger(__name__)
 _HEX = re.compile(r"#[0-9A-Fa-f]{6}")
 MIN_SIDE = 1.0
 MAX_SIDE = 1584.0  # Word's limit, 22 inches
-
-_SHADOW = {"blur": 4.0, "dist": 3.0, "angle": 45.0, "color": "#000000", "alpha": 0.4}
-#: Effect -> (Chinese name, shadow, glow)
-OBJECT_EFFECTS: dict[str, tuple[str, dict[str, Any] | None, dict[str, Any] | None]] = {
-    "none": ("无效果", None, None),
-    "shadow_bottom_right": ("右下斜偏移投影", _SHADOW, None),
-    "shadow_center": ("居中投影", {**_SHADOW, "dist": 0.0, "blur": 8.0}, None),
-    "shadow_bottom": ("向下偏移投影", {**_SHADOW, "angle": 90.0}, None),
-    "glow_blue": ("蓝色发光", None, {"rad": 8.0, "color": "#4F81BD", "alpha": 0.6}),
-    "glow_orange": ("橙色发光", None, {"rad": 8.0, "color": "#F79646", "alpha": 0.6}),
-}
-DASHES = ("solid", "dot", "sysDot", "dash", "dashDot", "lgDash", "lgDashDot", "lgDashDotDot")
 
 
 def _items(q: QuireSession, indexes: list[int]) -> list[DrawingObject]:
@@ -146,10 +135,10 @@ def _scale_members(group: ShapeItem, sx: float, sy: float) -> None:
 
 @dataclass
 class ObjectStyleParams:
-    """Fill, outline and effects of objects; what is left out stays as it is.
+    """Fill, outline, effects and text colour of objects; what is left out stays as it is.
 
-    Colours are "#RRGGBB" or "none". ``line_width`` is in points. A picture has an
-    outline (its border) and effects but no fill.
+    Colours are "#RRGGBB" or, but for ``text``, "none". ``line_width`` is in points. A
+    picture has an outline (its border) and effects but no fill or text.
     """
 
     objects: list[int]
@@ -157,7 +146,17 @@ class ObjectStyleParams:
     line: str | None = None
     line_width: float | None = None
     line_dash: (
-        Literal["solid", "dot", "sysDot", "dash", "dashDot", "lgDash", "lgDashDot", "lgDashDotDot"]
+        Literal[
+            "solid",
+            "dot",
+            "sysDot",
+            "sysDash",
+            "dash",
+            "dashDot",
+            "lgDash",
+            "lgDashDot",
+            "lgDashDotDot",
+        ]
         | None
     ) = None
     effect: (
@@ -171,6 +170,23 @@ class ObjectStyleParams:
         ]
         | None
     ) = None
+    text: str | None = None
+
+
+def _set_text_color(item: ShapeItem, color: str) -> None:
+    """Colour all the text of a shape."""
+    from atboffice.modules.writer.layout.shape_text import invalidate_shape_text
+    from atboffice.modules.writer.models.properties import RunProperties
+
+    if item.story is None:
+        return
+    for para in item.story.paras:
+        for run in para.runs:
+            if getattr(run, "t", "") == "text":
+                run.r_pr = run.r_pr or RunProperties()  # type: ignore[union-attr]
+                run.r_pr.color = color.lstrip("#").upper()  # type: ignore[union-attr]
+    invalidate_shape_text(item)
+    item._story_edited = True  # type: ignore[attr-defined]  # the writer saves the new text
 
 
 def _set_line(item: Any, params: ObjectStyleParams) -> None:
@@ -203,14 +219,16 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
     q = quire(session)
     items = _items(q, params.objects)
     outline = (params.line, params.line_width, params.line_dash)
-    if params.fill is None and params.effect is None and not any(v is not None for v in outline):
-        raise _invalid("say what to change: fill, line, line_width, line_dash or effect")
+    if all(v is None for v in (params.fill, params.effect, params.text, *outline)):
+        raise _invalid("say what to change: fill, line, line_width, line_dash, effect or text")
     if params.fill is not None:
         _color(params.fill, "fill")
         if not any(isinstance(i, ShapeItem) for i in items):
             raise _invalid("only shapes and text boxes have a fill")
     if params.line is not None:
         _color(params.line, "line")
+    if params.text is not None and _HEX.fullmatch(params.text) is None:
+        raise _invalid(f'text must be "#RRGGBB", not {params.text!r}')
     if params.line_width is not None and not 0 < params.line_width <= MAX_SIDE:
         raise _invalid("line_width must be more than 0 points")
     if any(object_kind(i) in ("group", "chart", "embedded") for i in items):
@@ -240,6 +258,8 @@ def style_objects(session: DocumentSession, params: ObjectStyleParams) -> dict[s
                 item.shadow = False  # type: ignore[attr-defined]  # the Shadow button's flag
                 mark_raw_edit(item, EFFECTS)
                 _written_from_model(item)
+            if params.text is not None and isinstance(item, ShapeItem):
+                _set_text_color(item, params.text)
 
     q.edit(mutate, "设置对象格式")
     return {"objects": params.objects}

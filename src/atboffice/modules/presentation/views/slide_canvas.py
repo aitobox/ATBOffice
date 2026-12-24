@@ -79,6 +79,7 @@ from atboffice.modules.presentation.views.geometry_helper import (
     create_shape_path,
 )
 from atboffice.modules.presentation.views.shape_clipboard import (
+    SHAPES_MIME,
     paste_offset,
     shapes_from_mime,
     shapes_to_mime,
@@ -1523,6 +1524,44 @@ class SlideCanvasView(QGraphicsView):
             return
         if text:
             self._add_pasted([self._text_box_for(text)])
+
+    def paste_formats(self) -> list[str]:
+        """How the clipboard can be pasted here (``paste_special_dialog.FORMATS``), best first."""
+        from atboffice.modules.writer.dialogs.paste_special_dialog import available_formats
+
+        cb = QGuiApplication.clipboard()
+        mime = cb.mimeData() if cb is not None else None
+        if self._scene is None or self._scene.slide is None:
+            return []
+        own = mime is not None and mime.hasFormat(SHAPES_MIME)
+        formats = available_formats(mime, own, "lectern")
+        if self._active_text_editor() is None and "html" in formats:
+            formats.remove("html")  # formatted text needs a text to go into
+        return formats
+
+    def paste_as(self, fmt: str) -> bool:
+        """Paste the clipboard as ``fmt``, one of :meth:`paste_formats`."""
+        cb = QGuiApplication.clipboard()
+        if cb is None or fmt not in self.paste_formats():
+            return False
+        ed = self._active_text_editor()
+        if fmt == "html":
+            ed.paste()
+        elif fmt == "text" and ed is not None:
+            cursor = ed.textCursor()
+            cursor.insertText(cb.text().replace("\r\n", "\n"))
+            ed.setTextCursor(cursor)
+            ed.formatChanged.emit()
+        elif fmt == "text":
+            self._add_pasted([self._text_box_for(cb.text())])
+        else:
+            if ed is not None:
+                ed.commit_and_finish()
+            if fmt == "picture":
+                self._paste_image(cb.image())
+            else:
+                self.paste()
+        return True
 
     def _add_pasted(self, shapes: list[Shape]) -> None:
         """Add pasted shapes to the slide, select them and record one edit."""

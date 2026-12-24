@@ -14,13 +14,8 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QButtonGroup,
-    QCheckBox,
-    QColorDialog,
     QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
@@ -29,14 +24,27 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMenu,
     QPushButton,
-    QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
 from atboffice.core.fault_guard import is_alive, safe_single_shot
 from atboffice.core.i18n import safe_tr
-from atboffice.modules.presentation.tools.picture_effects import ARTISTIC_EFFECTS
+from atboffice.drawing.object_styles import (
+    EFFECTS,
+    PICTURE_STYLES,
+    PictureStyle,
+    ShapeStyle,
+    effect_of,
+)
+from atboffice.modules.presentation.tools.picture_effects import effects_of
+from atboffice.ui.components import object_menus
+from atboffice.ui.components.object_menus import (
+    NONE,
+    ROTATE_ITEMS,
+    CompressPicturesDialog,
+    ObjectLook,
+)
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell.lectern_deck_tools import (
     add_item,
@@ -53,60 +61,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PT_PER_CM = 72.0 / 2.54
-
-#: Quick styles for shapes: (Chinese name, fill, outline, text)
-SHAPE_STYLES = (
-    ("彩色轮廓 - 蓝色", "#FFFFFF", "#4F81BD", "#000000"),
-    ("彩色填充 - 蓝色", "#4F81BD", "#385D8A", "#FFFFFF"),
-    ("彩色填充 - 红色", "#C0504D", "#8C3836", "#FFFFFF"),
-    ("彩色填充 - 绿色", "#9BBB59", "#71893F", "#FFFFFF"),
-    ("彩色填充 - 紫色", "#8064A2", "#5C4776", "#FFFFFF"),
-    ("彩色填充 - 橙色", "#F79646", "#B66D31", "#FFFFFF"),
-    ("浅色 1 轮廓", "#F2F2F2", "#7F7F7F", "#000000"),
-)
-
-_NO_LINE = {"type": "none", "color": ""}
-_SOFT = {"blur": 8.0, "dist": 4.0, "alpha": 0.4, "color": "#000000", "angle": 45.0}
-
-#: Quick styles for pictures: (Chinese name, ``lectern.shape.format`` values)
-PICTURE_STYLES: tuple[tuple[str, dict[str, Any]], ...] = (
-    ("无样式", {"geom": "rect", "line": _NO_LINE, "shadow": {}, "glow": {}}),
-    (
-        "简单框架，白色",
-        {"geom": "rect", "line": {"color": "#FFFFFF", "width": 7.0}, "shadow": _SOFT},
-    ),
-    ("简单框架，黑色", {"geom": "rect", "line": {"color": "#000000", "width": 6.0}, "shadow": {}}),
-    ("矩形投影", {"geom": "rect", "line": _NO_LINE, "shadow": _SOFT}),
-    ("圆角矩形", {"geom": "roundRect", "line": _NO_LINE, "shadow": _SOFT}),
-    ("柔化椭圆", {"geom": "ellipse", "line": _NO_LINE, "shadow": {}}),
-    (
-        "椭圆，黑色边框",
-        {"geom": "ellipse", "line": {"color": "#000000", "width": 4.0}, "shadow": {}},
-    ),
-)
-
-#: Shadow and glow choices: (Chinese name, ``lectern.shape.format`` values)
-EFFECTS: tuple[tuple[str, dict[str, Any]], ...] = (
-    ("无效果", {"shadow": {}, "glow": {}}),
-    ("右下斜偏移投影", {"shadow": _SOFT}),
-    ("居中投影", {"shadow": {**_SOFT, "dist": 0.0, "blur": 10.0}}),
-    ("向下偏移投影", {"shadow": {**_SOFT, "angle": 90.0}}),
-    ("蓝色发光", {"glow": {"rad": 8.0, "color": "#4F81BD", "alpha": 0.6}}),
-    ("橙色发光", {"glow": {"rad": 8.0, "color": "#F79646", "alpha": 0.6}}),
-)
-
-LINE_WEIGHTS = (0.5, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0)
-
-_THEME_COLORS = (
-    ("白色", "#FFFFFF"),
-    ("黑色", "#000000"),
-    ("红色", "#C00000"),
-    ("橙色", "#F79646"),
-    ("黄色", "#FFC000"),
-    ("绿色", "#00B050"),
-    ("蓝色", "#0070C0"),
-    ("紫色", "#7030A0"),
-)
 
 #: Theme fonts: heading and body face.
 THEME_FONTS = (
@@ -160,28 +114,32 @@ def run_on(window: LecternWindow, command: str, pictures: bool = False, **values
     return result
 
 
-def pick_color(window: LecternWindow, start: str = "#000000") -> str | None:
-    color = QColorDialog.getColor(QColor(start), window, safe_tr("颜色"))
-    return color.name().upper() if color.isValid() else None
+def look_of(window: LecternWindow) -> ObjectLook:
+    """What the first selected shape looks like, for the checks in the Format menus."""
+    shape = next(iter(window.lectern_commands.selected_shapes()), None)
+    if shape is None:
+        return ObjectLook()
+    picture = is_picture(shape)
+    fill, line = shape.fill, shape.line
+    return ObjectLook(
+        fill=None if fill is None else fill.color if fill.type == "solid" else _none(fill.type),
+        line=None if line is None else NONE if line.type == "none" else line.color,
+        line_width=getattr(line, "width", None),
+        line_dash=getattr(line, "dash", None),
+        effect=effect_of(shape.shadow, shape.glow),
+        brightness=shape.brightness if picture else None,
+        contrast=shape.contrast if picture else None,
+        artistic=(effects_of(window.presentation, shape)["effect"] or NONE) if picture else None,
+    )
+
+
+def _none(fill_type: str) -> str | None:
+    return NONE if fill_type == "none" else None
 
 
 def _color_menu(menu: QMenu, window: LecternWindow, apply: Callable[[str], Any]) -> None:
     """Colours to pick from, and More Colors."""
-    from PySide6.QtGui import QIcon, QPixmap
-
-    for name, code in _THEME_COLORS:
-        act = add_item(menu, name, lambda c=code: apply(c))
-        swatch = QPixmap(14, 14)
-        swatch.fill(QColor(code))
-        act.setIcon(QIcon(swatch))
-
-    def more() -> None:
-        color = pick_color(window)
-        if color:
-            apply(color)
-
-    menu.addSeparator()
-    add_item(menu, "其他颜色(&M)...", more)
+    object_menus.add_colors(menu, window, apply)
 
 
 # -- Picture Tools ---------------------------------------------------------------------
@@ -189,47 +147,22 @@ def _color_menu(menu: QMenu, window: LecternWindow, apply: Callable[[str], Any])
 
 def build_corrections_menu(window: LecternWindow) -> QMenu:
     """Brightness and contrast presets."""
-    menu = QMenu(window)
 
-    def correct(brightness: float, contrast: float) -> None:
-        shapes = [s for s in window.lectern_commands.selected_shapes() if is_picture(s)]
-        if not selected(window, True):
-            return
-        for shape in shapes:
-            shape.brightness, shape.contrast = brightness, contrast
-        window.lectern_commands.refresh([s.id for s in shapes])
+    def apply(brightness: float, contrast: float) -> Any:
+        values = {"brightness": brightness, "contrast": contrast}
+        return run_on(window, "lectern.picture.correct", True, **values)
 
-    for brightness, contrast in (
-        (0.0, 0.0),
-        (0.2, 0.0),
-        (0.4, 0.0),
-        (-0.2, 0.0),
-        (-0.4, 0.0),
-        (0.0, 0.2),
-        (0.0, 0.4),
-        (0.0, -0.2),
-        (0.2, 0.2),
-        (-0.2, 0.2),
-    ):
-        label = safe_tr("亮度: {0}  对比度: {1}").format(f"{brightness:+.0%}", f"{contrast:+.0%}")
-        act = menu.addAction(label)
-        act.triggered.connect(lambda _c=False, b=brightness, c=contrast: correct(b, c))
-    menu.addSeparator()
-    add_item(
-        menu, "柔化", lambda: run_on(window, "lectern.picture.apply_effect", True, effect="soften")
+    return object_menus.corrections_menu(
+        window, look_of(window), apply, window.lectern_commands.format_object
     )
-    return menu
 
 
 def build_artistic_menu(window: LecternWindow) -> QMenu:
-    menu = QMenu(window)
-    for key, (name, _fn) in ARTISTIC_EFFECTS.items():
-        add_item(
-            menu,
-            name,
-            lambda k=key: run_on(window, "lectern.picture.apply_effect", True, effect=k),
-        )
-    return menu
+    return object_menus.artistic_menu(
+        window,
+        look_of(window),
+        lambda key: run_on(window, "lectern.picture.apply_effect", True, effect=key),
+    )
 
 
 def change_picture(window: LecternWindow, path: str | None = None) -> Any:
@@ -249,42 +182,6 @@ def change_picture(window: LecternWindow, path: str | None = None) -> Any:
     result = window.run_command("lectern.picture.change", params)
     reselect(window, ids[:1])
     return result
-
-
-class CompressPicturesDialog(QDialog):
-    """Which pictures to compress, and to what resolution."""
-
-    TARGETS = ((220, "打印(220 ppi)(&P)"), (150, "屏幕(150 ppi)(&S)"), (96, "电子邮件(96 ppi)(&E)"))
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.only_selected = QCheckBox(self)
-        self.only_selected.setChecked(True)
-        self.delete_cropped = QCheckBox(self)
-        self.delete_cropped.setChecked(True)
-        self.group = QButtonGroup(self)
-        root = QVBoxLayout(self)
-        root.addWidget(self.only_selected)
-        root.addWidget(self.delete_cropped)
-        for ppi, _label in self.TARGETS:
-            radio = QRadioButton(self)
-            self.group.addButton(radio, ppi)
-            root.addWidget(radio)
-        self.group.button(150).setChecked(True)
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        root.addWidget(self.buttons)
-        self.retranslate_ui()
-
-    def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("压缩图片"))
-        self.only_selected.setText(safe_tr("仅应用于此图片(&A)"))
-        self.delete_cropped.setText(safe_tr("删除图片的剪裁区域(&D)"))
-        for ppi, label in self.TARGETS:
-            self.group.button(ppi).setText(safe_tr(label))
 
 
 def compress_pictures(window: LecternWindow) -> Any:
@@ -312,44 +209,67 @@ def compress_pictures(window: LecternWindow) -> Any:
     return result
 
 
+def _effect_values(key: str) -> dict[str, Any]:
+    _label, shadow, glow = EFFECTS[key]
+    return {"shadow": dict(shadow or {}), "glow": dict(glow or {})}
+
+
 def build_picture_styles_menu(window: LecternWindow) -> QMenu:
-    menu = QMenu(window)
-    for name, values in PICTURE_STYLES:
-        add_item(menu, name, lambda v=values: run_on(window, "lectern.shape.format", True, **v))
-    return menu
+    def apply(style: PictureStyle) -> Any:
+        values: dict[str, Any] = {"geom": style.geom, "line_color": style.line}
+        if style.line != NONE:
+            values |= {"line_width": style.width, "line_dash": "solid"}
+        values |= _effect_values(style.effect)
+        return run_on(window, "lectern.shape.format", True, **values)
+
+    geometries = {style.geom for style in PICTURE_STYLES}
+    return object_menus.picture_styles_menu(window, apply, geometries)
+
+
+def build_fill_menu(window: LecternWindow) -> QMenu:
+    """Shape Fill."""
+
+    def apply(color: str) -> Any:
+        fill = {"type": "none"} if color == NONE else {"type": "solid", "color": color}
+        return run_on(window, "lectern.shape.set_fill", fill=fill)
+
+    return object_menus.fill_menu(window, look_of(window), apply)
 
 
 def build_border_menu(window: LecternWindow) -> QMenu:
-    """Picture Border: colour, none, weight."""
-    menu = QMenu(window)
+    """Shape Outline and Picture Border: colour, weight and dashes."""
 
-    def line(**change: Any) -> None:
-        shape = next(iter(window.lectern_commands.selected_shapes()), None)
-        old = shape.line if shape is not None and shape.line.type != "none" else None
-        values = {
-            "color": old.color if old else "#000000",
-            "width": old.width if old else 1.0,
-            "dash": old.dash if old and old.dash != "custom" else "solid",
-            **change,
-        }
-        run_on(window, "lectern.shape.format", line=values)
+    def apply(line: str | None = None, **values: Any) -> Any:
+        if line is not None:
+            values["line_color"] = line
+        return run_on(window, "lectern.shape.format", **values)
 
-    add_item(menu, "无轮廓(&N)", lambda: run_on(window, "lectern.shape.format", line=_NO_LINE))
-    menu.addSeparator()
-    _color_menu(menu, window, lambda c: line(color=c))
-    weights = menu.addMenu(safe_tr("粗细(&W)"))
-    for points in LINE_WEIGHTS:
-        act = weights.addAction(safe_tr("{0} 磅").format(f"{points:g}"))
-        act.triggered.connect(lambda _c=False, w=points: line(width=w))
-    return menu
+    return object_menus.outline_menu(window, look_of(window), apply)
 
 
 def build_effects_menu(window: LecternWindow) -> QMenu:
-    """Picture Effects: shadow and glow."""
-    menu = QMenu(window)
-    for name, values in EFFECTS:
-        add_item(menu, name, lambda v=values: run_on(window, "lectern.shape.format", **v))
-    return menu
+    """Shape Effects and Picture Effects: shadow and glow."""
+    return object_menus.effects_menu(
+        window,
+        look_of(window),
+        lambda key: run_on(window, "lectern.shape.format", **_effect_values(key)),
+    )
+
+
+def turn(window: LecternWindow, how: int | str) -> Any:
+    """Turn the selected shapes ``how`` degrees, or flip them ("h" / "v")."""
+    change: dict[str, Any] = (
+        {"by": how}
+        if isinstance(how, int)
+        else {"flip": "horizontal" if how == "h" else "vertical"}
+    )
+    return run_on(window, "lectern.shape.turn", **change)
+
+
+def build_rotate_menu(window: LecternWindow) -> QMenu:
+    """Arrange > Rotate."""
+    ids = (*(item[0] for item in ROTATE_ITEMS), None, "sizeAndPosition")
+    return object_menus.action_menu(window, window.action_registry, ids)
 
 
 def build_picture_layout_menu(window: LecternWindow) -> QMenu:
@@ -370,16 +290,11 @@ def build_picture_layout_menu(window: LecternWindow) -> QMenu:
 
 
 def build_shape_styles_menu(window: LecternWindow) -> QMenu:
-    menu = QMenu(window)
-    for name, fill, line, text in SHAPE_STYLES:
-        add_item(
-            menu,
-            name,
-            lambda f=fill, ln=line, t=text: run_on(
-                window, "lectern.shape.quick_style", fill=f, line=ln, text=t
-            ),
-        )
-    return menu
+    def apply(style: ShapeStyle) -> Any:
+        values = {"fill": style.fill, "line": style.line, "text": style.text}
+        return run_on(window, "lectern.shape.quick_style", **values)
+
+    return object_menus.shape_styles_menu(window, look_of(window), apply)
 
 
 def _text(window: LecternWindow, **values: Any) -> Any:
@@ -908,6 +823,10 @@ def install_format_tools(window: LecternWindow) -> None:
         ("picArtistic", "艺术效果", build_artistic_menu),
         ("picQuickStyles", "快速样式", build_picture_styles_menu),
         ("picBorder", "图片边框", build_border_menu),
+        ("shapeFill", "形状填充", build_fill_menu),
+        ("shapeOutline", "形状轮廓", build_border_menu),
+        ("shapeEffects", "形状效果", build_effects_menu),
+        ("objectRotate", "旋转", build_rotate_menu),
         ("picEffects", "图片效果", build_effects_menu),
         ("picLayout", "图片版式", build_picture_layout_menu),
         ("shapeQuickStyles", "快速样式", build_shape_styles_menu),
@@ -948,6 +867,8 @@ def install_format_tools(window: LecternWindow) -> None:
         lambda: insert_layout(window),
         tip="在幻灯片母版中添加自定义版式",
     )
+    for aid, label, icon, how in ROTATE_ITEMS:
+        register(window, aid, label, lambda h=how: turn(window, h), icon=get_office_icon(icon))
     painter = AnimationPainter(window)
     window.animation_painter = painter
     register(

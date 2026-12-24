@@ -169,24 +169,48 @@ def group_outline(group: FloatingObject, rect: QRect) -> QPainterPath:
     return out
 
 
+def object_pen(obj: FloatingObject) -> QPen:
+    """The pen for the object's outline: colour, weight, dashes, cap and join."""
+    if not obj.line_visible:
+        return QPen(Qt.PenStyle.NoPen)
+    return build_dml_pen(
+        _color(obj.line_color, getattr(obj, "line_alpha", 1.0)),
+        max(0.5, obj.line_width),
+        dash=getattr(obj, "line_dash", "solid") or "solid",
+        custom_dash=getattr(obj, "line_custom_dash", None),
+        cap=getattr(obj, "line_cap", "flat") or "flat",
+        join=getattr(obj, "line_join", "miter") or "miter",
+    )
+
+
+def simple_path(obj: FloatingObject, rect: QRect) -> QPainterPath | None:
+    """The outline of a shape drawn here, which has a kind but no preset geometry yet."""
+    path = QPainterPath()
+    box = QRectF(rect)
+    if obj.kind in ("rect", "textbox"):
+        path.addRect(box)
+    elif obj.kind == "roundRect":
+        path.addRoundedRect(box, 8.0, 8.0)
+    elif obj.kind == "oval":
+        path.addEllipse(box)
+    elif obj.kind in ("line", "arrow"):
+        # Flips choose which corners the line joins.
+        x1, x2 = (box.right(), box.left()) if obj.flip_h else (box.left(), box.right())
+        y1, y2 = (box.bottom(), box.top()) if obj.flip_v else (box.top(), box.bottom())
+        path.moveTo(x1, y1)
+        path.lineTo(x2, y2)
+    else:
+        return None
+    return path
+
+
 def paint_geometry(painter: QPainter, obj: FloatingObject, rect: QRect) -> None:
     """Paint a preset or custom geometry shape with its fill, outline, effects and line ends."""
     path = shape_path(obj, rect)
     is_open = obj.geometry in OPEN_GEOMETRIES or obj.kind == "line"
     painter.save()
 
-    pen = (
-        build_dml_pen(
-            _color(obj.line_color, getattr(obj, "line_alpha", 1.0)),
-            max(0.5, obj.line_width),
-            dash=getattr(obj, "line_dash", "solid") or "solid",
-            custom_dash=getattr(obj, "line_custom_dash", None),
-            cap=getattr(obj, "line_cap", "flat") or "flat",
-            join=getattr(obj, "line_join", "miter") or "miter",
-        )
-        if obj.line_visible
-        else QPen(Qt.PenStyle.NoPen)
-    )
+    pen = object_pen(obj)
 
     paint_outer_effects(
         painter, obj, path, is_open=is_open, pen_width=pen.widthF() if obj.line_visible else 1.0

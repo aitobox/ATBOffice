@@ -31,7 +31,10 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import clean_asian_mnemonic, safe_tr
+from atboffice.drawing.shape_gallery import toolbar_items
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.table_grid_picker import add_table_grid
+from atboffice.ui.components.table_tools import INSERT_TABLE_LABEL
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
@@ -493,7 +496,7 @@ class LecternToolBarCluster:
             or "更改颜色" in label
             or "样式" in label
             or "艺术字" in label
-        ) and plain_lbl not in ("箭头样式", "阴影样式")
+        ) and plain_lbl not in ("箭头样式", "阴影样式", "插入表格")
         raw_btn_text = label if not resolved_icon or keep_text else ""
         btn = tb.add_drop_button(raw_btn_text, resolved_icon, menu, tooltip=label)
         return btn
@@ -563,7 +566,18 @@ class LecternToolBarCluster:
         tb.add_office_separator()
 
         self._add(tb, "insertChart", "插入图表(&H)...", "插入统计图表")
-        self._add(tb, "insertTable", "插入表格(&B)...", "插入表格")
+        table_btn = self._add_drop(
+            tb,
+            "插入表格",
+            [
+                ("insertTable", INSERT_TABLE_LABEL, True, False),
+                "在左侧插入列",
+                "在上方插入行",
+            ],
+            icon="table",
+            aid="tb_table_drop",
+        )
+        add_table_grid(table_btn.menu(), lambda r, c: self.window.insert_table(r, c))
         self._add(tb, "tb_tables", "表格和边框(&T)", "显示或隐藏表格和边框工具栏")
         self._add(tb, "hyperlink", "插入超链接(&I)...", "插入超链接 (Ctrl+K)", "Ctrl+K")
 
@@ -918,6 +932,7 @@ class LecternToolBarCluster:
                 "-",
                 "删除列(&C)",
                 "删除行(&R)",
+                ("tbl_delete_table", "删除表格(&T)", True, False),
                 "-",
                 "合并单元格(&M)",
                 "拆分单元格(&P)...",
@@ -1104,86 +1119,7 @@ class LecternToolBarCluster:
         self._add_drop(
             tb,
             "自选图形(&U)",
-            [
-                (
-                    "submenu",
-                    "ashape_lines",
-                    "线条",
-                    [
-                        ("ashape_lines", "直线", True, False),
-                        ("ashape_line_arrow", "箭头", True, False),
-                        ("ashape_line_double_arrow", "双箭头", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_connectors",
-                    "连接符",
-                    [
-                        ("ashape_conn_straight", "直接连接符", True, False),
-                        ("ashape_connectors", "肘形连接符", True, False),
-                        ("ashape_conn_elbow", "双肘形连接符", True, False),
-                        ("ashape_conn_curved", "曲线连接符", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_basic",
-                    "基本形状",
-                    [
-                        ("ashape_basic", "矩形", True, False),
-                        ("ashape_basic_roundrect", "圆角矩形", True, False),
-                        ("ashape_basic_oval", "椭圆", True, False),
-                        ("ashape_basic_triangle", "等腰三角形", True, False),
-                        ("ashape_basic_diamond", "菱形", True, False),
-                        ("ashape_basic_parallelogram", "平行四边形", True, False),
-                        ("ashape_basic_trapezoid", "梯形", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_arrows",
-                    "箭头总汇",
-                    [
-                        ("ashape_arrows", "右箭头", True, False),
-                        ("ashape_arrow_left", "左箭头", True, False),
-                        ("ashape_arrow_up", "上箭头", True, False),
-                        ("ashape_arrow_down", "下箭头", True, False),
-                        ("ashape_arrow_leftright", "左右箭头", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_flowchart",
-                    "流程图",
-                    [
-                        ("ashape_flowchart", "流程图: 过程", True, False),
-                        ("ashape_fc_decision", "流程图: 决策", True, False),
-                        ("ashape_fc_terminator", "流程图: 终止", True, False),
-                        ("ashape_fc_data", "流程图: 数据", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_stars",
-                    "星与旗帜",
-                    [
-                        ("ashape_stars", "五角星", True, False),
-                        ("ashape_star_4", "四角星", True, False),
-                        ("ashape_star_8", "八角星", True, False),
-                    ],
-                ),
-                (
-                    "submenu",
-                    "ashape_callouts",
-                    "标注",
-                    [
-                        ("ashape_callouts", "矩形标注", True, False),
-                        ("ashape_callout_round", "圆角矩形标注", True, False),
-                        ("ashape_callout_cloud", "云形标注", True, False),
-                    ],
-                ),
-            ],
+            toolbar_items(),
         )
 
         self._add(tb, "drawLine", "线条(&L)", "自由绘制直线段", checkable=True)

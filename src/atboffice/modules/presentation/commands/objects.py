@@ -15,6 +15,7 @@ from atboffice.modules.presentation.commands._common import (
     invalid,
     lectern,
     new_shape_id,
+    shape_of,
     shape_summary,
     slide_of,
     spec_factory,
@@ -106,9 +107,63 @@ def insert_equation(session: DocumentSession, params: InsertEquationParams) -> d
     return shape_summary(shape)
 
 
+@dataclass
+class SetLinkParams:
+    """Make a click on shapes open ``url`` or go to slide ``slide_id``; neither: no link.
+
+    What the shapes do when the pointer is over them stays.
+    """
+
+    slide: int
+    shape_ids: list[str]
+    url: str = ""
+    slide_id: str = ""
+    tooltip: str = ""
+
+
+def set_link(session: DocumentSession, params: SetLinkParams) -> dict[str, Any]:
+    s = lectern(session)
+    slide = slide_of(s.presentation, params.slide)
+    shapes = [shape_of(slide, sid) for sid in params.shape_ids]
+    ids = [str(sl.id) for sl in s.presentation.slides]
+    if params.slide_id and params.slide_id not in ids:
+        raise invalid(f"no slide {params.slide_id!r}", slide_id=params.slide_id, slides=ids)
+    if params.slide_id and params.url:
+        raise invalid("a link goes to a url or to a slide, not to both")
+    with s.edit(kind="canvas"):
+        for shape in shapes:
+            link = {
+                k: v
+                for k, v in (shape.link or {}).items()
+                if k not in ("url", "kind", "tooltip", "actions")
+            }
+            actions = {k: v for k, v in _actions(shape).items() if k != "click"}
+            if params.slide_id:
+                jump = {"none": False, "action": "slide", "slide": params.slide_id}
+                actions["click"] = {**jump, "tooltip": params.tooltip}
+            elif params.url:
+                kind = "email" if params.url.lower().startswith("mailto:") else "external"
+                link |= {"url": params.url, "kind": kind, "tooltip": params.tooltip}
+            if actions:
+                link["actions"] = actions
+            shape.link = link or None
+    return {"shapes": [shape.id for shape in shapes]}
+
+
+def _actions(shape: Shape) -> dict[str, Any]:
+    return dict((shape.link or {}).get("actions") or {})
+
+
 def commands() -> list[CommandSpec]:
     spec = spec_factory(SCOPE_SHAPES)
     return [
+        spec(
+            "lectern.shape.set_link",
+            "超链接",
+            set_link,
+            SetLinkParams,
+            "Link shapes to a URL or a slide, or remove their link.",
+        ),
         spec(
             "lectern.object.insert",
             "插入对象",

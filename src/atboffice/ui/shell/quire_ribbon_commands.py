@@ -23,7 +23,9 @@ from PySide6.QtWidgets import QDialog, QMenu
 
 from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.components.table_tools import TABLE_OPTION_TIP, TABLE_OPTIONS
 from atboffice.ui.icons import get_office_icon
+from atboffice.ui.shell.quire_comment_tools import install_comment_tools
 from atboffice.ui.shell.quire_layout_tools import install_layout_tools
 from atboffice.ui.shell.quire_object_tools import install_object_tools
 from atboffice.ui.shell.quire_reference_tools import install_reference_tools
@@ -42,16 +44,6 @@ LINE_NUMBER_CHOICES: tuple[tuple[str, str, str | None], ...] = (
     ("lineNumbersContinuous", "连续", "continuous"),
     ("lineNumbersRestartPage", "每页重编行号", "newPage"),
     ("lineNumbersRestartSection", "每节重编行号", "newSection"),
-)
-
-#: Table Tools > Design > Table Style Options: action id, label, command parameter.
-TABLE_OPTIONS: tuple[tuple[str, str, str], ...] = (
-    ("tableHeaderRow", "标题行", "header_row"),
-    ("tableTotalRow", "汇总行", "total_row"),
-    ("tableBandedRows", "镶边行", "banded_rows"),
-    ("tableFirstColumn", "第一列", "first_column"),
-    ("tableLastColumn", "最后一列", "last_column"),
-    ("tableBandedColumns", "镶边列", "banded_columns"),
 )
 
 #: File > Save & Send entries: action id, label.
@@ -265,7 +257,7 @@ def _register_table_options(window: QuireWindow) -> None:
             aid,
             label,
             lambda p=param: toggle(p),
-            tip="选择表格样式的哪些部分应用于此表格",
+            tip=TABLE_OPTION_TIP,
             checkable=True,
             icon=get_office_icon("insertTable"),
         )
@@ -430,6 +422,7 @@ def install_quire_ribbon_commands(window: QuireWindow) -> SideBySide:
     install_table_tools(window)
     install_layout_tools(window)
     install_object_tools(window)
+    install_comment_tools(window)
     install_reference_tools(window)
 
     canvas_of: Callable[[Any], Any] = lambda w: w.writer_view.canvas_view  # noqa: E731

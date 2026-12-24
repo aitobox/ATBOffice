@@ -397,6 +397,35 @@ def split_table(session: DocumentSession, params: SplitTableParams) -> dict[str,
 
 
 @dataclass
+class DeleteTableParams:
+    """Delete a whole table; ``table`` left out means the table the caret is in."""
+
+    table: int | None = None
+
+
+def delete_table(session: DocumentSession, params: DeleteTableParams) -> dict[str, Any]:
+    q = quire(session)
+    doc = q.document
+    table = _caret_table(q) if params.table is None else table_of(doc, params.table)
+    blocks = blocks_holding(doc, table)
+    if blocks is None:
+        raise CommandError(ERROR_INVALID_PARAMS, "the table is not in the document")
+
+    def mutate() -> None:
+        at = next(i for i, b in enumerate(blocks) if b is table)
+        del blocks[at]
+        after = blocks[at] if at < len(blocks) else None
+        if not isinstance(after, Paragraph):  # a cell or a page keeps a paragraph to type in
+            after = Paragraph()
+            blocks.insert(at, after)
+        reindex(doc)
+        q.set_selection(DocPos(after.id, 0))
+
+    q.edit(mutate, "删除表格")
+    return {"tables": len(main_tables(doc))}
+
+
+@dataclass
 class HeaderRowsParams:
     """Repeat the first ``rows`` rows of a table at the top of each page (0 = none).
 
@@ -490,6 +519,13 @@ def commands() -> list[CommandSpec]:
             split_table,
             SplitTableParams,
             "Split a table in two above a row.",
+        ),
+        spec(
+            "quire.table.delete",
+            "删除表格",
+            delete_table,
+            DeleteTableParams,
+            "Delete a whole table.",
         ),
         spec(
             "quire.table.header_rows",

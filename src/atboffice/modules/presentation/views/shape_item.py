@@ -1191,6 +1191,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 new_cols[idx] = round(new_left, 2)
                 new_cols[idx + 1] = round(new_right, 2)
                 tbl["cols"] = new_cols
+                tbl.pop("fit", None)  # widths set by hand no longer follow the text
                 self.update()
             elif kind == "row" and idx < len(orig_rows):
                 dy = event.pos().y() - start_pos.y()
@@ -2573,7 +2574,10 @@ def _draw_crisp_rule(
     scale = abs(tf.m11()) if horizontal else abs(tf.m22())
     px = max(1, int(round(width * scale)))
     painter.save()
+    # What is left after a reset is the place of the widget in its window and the screen's
+    # scale. ``a`` and ``b`` have both already, so take them out as well.
     painter.resetTransform()
+    painter.setTransform(painter.deviceTransform().inverted()[0])
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(color)

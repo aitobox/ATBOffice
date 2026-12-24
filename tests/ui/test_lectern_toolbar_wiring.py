@@ -252,14 +252,14 @@ def test_lectern_table_and_picture_actions(qtbot, monkeypatch) -> None:
     """Verify table insertion, picture manipulation, and toolbar toggling."""
     from PySide6.QtWidgets import QDialog
 
-    from atboffice.modules.presentation.dialogs import insert_table_dialog
+    from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 
     def _accept_2x2(dlg) -> int:
         dlg.spin_cols.setValue(2)
         dlg.spin_rows.setValue(2)
         return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(insert_table_dialog.LecternInsertTableDialog, "exec", _accept_2x2)
+    monkeypatch.setattr(InsertTableDialog, "exec", _accept_2x2)
     win = LecternWindow()
     qtbot.addWidget(win)
     win.set_ui_style("classic")

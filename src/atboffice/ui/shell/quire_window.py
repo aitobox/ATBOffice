@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCursor
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import QComboBox, QDialog, QMenu, QMessageBox, QWidget
 
@@ -19,7 +20,10 @@ from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import guard_qt_slot, safe_single_shot
 from atboffice.core.i18n import get_i18n_manager, safe_tr
 from atboffice.core.search import SearchController, WriterSearchAdapter
-from atboffice.modules.writer.commands._common import run_props_at
+from atboffice.drawing.shape_gallery import GALLERY_SHAPES
+from atboffice.modules.writer.commands._common import doc_range, run_props_at
+from atboffice.modules.writer.commands.insert import bookmark_names
+from atboffice.modules.writer.commands.links import link_at
 from atboffice.modules.writer.dialogs import (
     AutoCorrectDialog,
     AutoSummarizeDialog,
@@ -65,6 +69,7 @@ from atboffice.modules.writer.views import (
     doc_actions,
 )
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.object_menus import shape_gallery_menu
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
 from atboffice.ui.components.ribbon_bar import refresh_mirrored_combos
 from atboffice.ui.components.toolbar import OfficeToolBar
@@ -79,6 +84,7 @@ from atboffice.ui.shell.quire_ribbon_commands import (
 )
 from atboffice.ui.shell.quire_table_tools import run_ribbon_syncs, sync_cell_alignment
 from atboffice.ui.shell.quire_toolbars import (
+    ZOOM_FIT_ITEMS,
     build_quire_toolbars,
     retranslate_quire_toolbars,
 )
@@ -504,6 +510,15 @@ class QuireWindow(BaseOfficeWindow):
                 self.toggle_gridlines,
                 True,
             ),
+            (
+                "zoomDialog",
+                "显示比例",
+                "设置文档的显示比例",
+                "",
+                "zoom",
+                self.show_zoom_dialog,
+                False,
+            ),
             ("zoom100", "100%", "将文档显示比例重置为 100%", "", "zoom", self.zoom_reset, False),
             (
                 "zoomOnePage",
@@ -619,7 +634,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("wordartEdit", self.edit_selected_wordart)
 
         # Standard toolbar dropdowns
-        self.action_registry.set_handler("tb_table_drop", lambda: canvas.insert_table(2, 2))
+        self.action_registry.set_handler("tb_table_drop", self.open_insert_table_dialog)
         self.action_registry.set_handler("insertTable_dialog", self.open_insert_table_dialog)
         self.action_registry.set_handler(
             "insertTable_col_left", lambda: canvas.insert_table_col(left=True)
@@ -662,7 +677,7 @@ class QuireWindow(BaseOfficeWindow):
         self.action_registry.set_handler("border_right", lambda: self.apply_border_preset("right"))
 
         # Tables toolbar dropdowns and split actions
-        self.action_registry.set_handler("tbl_insert_table", lambda: canvas.insert_table(2, 2))
+        self.action_registry.set_handler("tbl_insert_table", self.open_insert_table_dialog)
         self.action_registry.set_handler(
             "tbl_insert_col_left", lambda: canvas.insert_table_col(left=True)
         )
@@ -715,6 +730,12 @@ class QuireWindow(BaseOfficeWindow):
         )
         self.action_registry.set_handler(
             "draw_order_back", lambda: self.reorder_selected_object("back")
+        )
+        self.action_registry.set_handler(
+            "draw_order_forward", lambda: self.reorder_selected_object("forward")
+        )
+        self.action_registry.set_handler(
+            "draw_order_backward", lambda: self.reorder_selected_object("backward")
         )
         self.action_registry.set_handler("draw_nudge_up", lambda: self.nudge_selected_object(0, -1))
         self.action_registry.set_handler(
@@ -793,19 +814,17 @@ class QuireWindow(BaseOfficeWindow):
                 )
             self.action_registry.set_handler(aid, handler)
         # AutoShapes are drawn by click-drag on the page, as in Word (#569).
-        self.action_registry.set_handler("as_lines", lambda: self.draw_shape("line"))
-        self.action_registry.set_handler("as_connectors", lambda: self.draw_shape("connector"))
-        self.action_registry.set_handler("as_basic", lambda: self.draw_shape("basic"))
-        self.action_registry.set_handler("as_arrows", lambda: self.draw_shape("arrow"))
-        self.action_registry.set_handler("as_flowchart", lambda: self.draw_shape("flowchart"))
-        self.action_registry.set_handler("as_stars", lambda: self.draw_shape("star"))
-        self.action_registry.set_handler("as_callouts", lambda: self.draw_shape("callout"))
+        for gallery_shape in GALLERY_SHAPES:
+            self.action_registry.set_handler(
+                gallery_shape.aid,
+                lambda g=gallery_shape: self.draw_shape(g.geom, arrows=g.arrows),
+            )
         self.action_registry.set_handler("drawLine", lambda: self.draw_shape("line"))
-        self.action_registry.set_handler("drawArrow", lambda: self.draw_shape("arrow"))
+        self.action_registry.set_handler("drawArrow", lambda: self.draw_shape("line", arrows=1))
         self.action_registry.set_handler("drawRect", lambda: self.draw_shape("rect"))
         self.action_registry.set_handler("drawOval", lambda: self.draw_shape("oval"))
         self.action_registry.set_handler("textBox", lambda: self.draw_shape("textbox"))
-        self.action_registry.set_handler("insert_shape", lambda: self.draw_shape("rect"))
+        self.action_registry.set_handler("insert_shape", self.choose_shape)
         self.action_registry.set_handler("insertClipArt", self.open_clipart_dialog)
 
         # Missing Quire dialog clusters (Phase 6)
@@ -1572,9 +1591,47 @@ class QuireWindow(BaseOfficeWindow):
         return dlg
 
     def open_hyperlink_dialog(self) -> HyperlinkDialog:
-        dlg = HyperlinkDialog(parent=self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
+        """Insert > Hyperlink: link the selected text, or edit or remove the link it is in."""
+        canvas = self.writer_view.canvas_view
+        doc = canvas.doc
+        start, end = canvas.controller.selection.ordered_range(doc)
+        found = link_at(doc, start)
+        if found is not None:
+            start, end = found.start, found.end
+        link = found.link if found is not None else {}
+        one_paragraph = start.para_id == end.para_id
+        text = found.text if found is not None else canvas.controller.get_selected_text()
+        bookmarks = [(n, f"#{n}") for n in bookmark_names(doc) if not n.startswith("_")]
+        anchor = str(link.get("anchor") or "")
+        dlg = HyperlinkDialog(
+            initial_text=text if one_paragraph else "",
+            initial_address=f"#{anchor}" if anchor else str(link.get("url") or ""),
+            parent=self,
+            places=[(safe_tr("书签"), bookmarks)],
+            screentip=str(link.get("tooltip") or ""),
+            existing=found is not None,
+            with_text=one_paragraph,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return dlg
+        if start == end:
             self._insert_hyperlink(dlg.get_hyperlink_data())
+            return dlg
+        where = {"range": doc_range(doc, start, end)}
+        if dlg.is_removed:
+            self.run_command("quire.hyperlink.remove", where)
+            return dlg
+        data = dlg.get_hyperlink_data()
+        shown = (data.get("text") or "").strip()
+        if target := (data.get("target") or "").strip():
+            values = {
+                "target": target,
+                "kind": "email" if data.get("kind") == "email" else "url",
+                "tooltip": data.get("screentip") or "",
+            }
+            if one_paragraph and shown and shown != text:
+                values["text"] = shown
+            self.run_command("quire.hyperlink.set", {**values, **where})
         return dlg
 
     def _insert_hyperlink(self, data: dict[str, Any]) -> None:
@@ -2761,9 +2818,17 @@ class QuireWindow(BaseOfficeWindow):
         self.show_status_message(message if done else safe_tr("请先在文档中选择图片或图形对象"))
 
     def reorder_selected_object(self, direction: str) -> None:
-        """Reorder selected drawing object ('front' or 'back')."""
-        done = bool(self.writer_view.canvas_view.reorder_selected_object(direction))
+        """Stack the selected objects: 'front', 'back', 'forward' or 'backward'."""
         name = safe_tr(self._STATUS_NAMES.get(direction, "叠放次序"))
+        if numbers := selected_objects(self):
+            result = self.run_command(
+                "quire.object.reorder", {"objects": numbers, "where": direction}
+            )
+            if result is not None and result.ok:
+                self._object_status(True, safe_tr("已调整对象叠放次序: {0}", name))
+            return
+        # Nothing, or objects of a header, which commands do not number.
+        done = bool(self.writer_view.canvas_view.reorder_selected_object(direction))
         self._object_status(done, safe_tr("已调整对象叠放次序: {0}", name))
 
     def nudge_selected_object(self, dx: int, dy: int) -> None:
@@ -2801,9 +2866,19 @@ class QuireWindow(BaseOfficeWindow):
         done = bool(self.writer_view.canvas_view.rotate_selected_object(angle))
         self._object_status(done, safe_tr("旋转对象: {0}°", f"{angle:g}"))
 
-    def draw_shape(self, shape_type: str) -> None:
-        """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...)."""
-        self.writer_view.canvas_view.start_shape_tool(shape_type)
+    def choose_shape(self) -> None:
+        """Insert > Picture > AutoShapes: pick from the gallery at the mouse position."""
+        self._shape_menu = shape_gallery_menu(
+            self, lambda shape: self.draw_shape(shape.geom, arrows=shape.arrows)
+        )
+        self._shape_menu.popup(QCursor.pos())
+
+    def draw_shape(self, shape_type: str, arrows: int = 0) -> None:
+        """Let the next click-drag on the page draw an AutoShape ('rect', 'line', ...).
+
+        ``arrows`` is how many ends of a line get an arrow head.
+        """
+        self.writer_view.canvas_view.start_shape_tool(shape_type, arrows)
         self.show_status_message(safe_tr("在页面上拖动以绘制图形，按 Esc 取消"))
 
     def insert_shape(self, shape_type: str) -> None:
@@ -3085,6 +3160,10 @@ class QuireWindow(BaseOfficeWindow):
                 "tbl_insert_col_right",
                 "tbl_insert_row_above",
                 "tbl_insert_row_below",
+                "tbl_delete_col",
+                "tbl_delete_row",
+                "tbl_delete_table",
+                "tableDelete",
                 "tbl_align_top",
                 "tbl_align_center",
                 "tbl_align_bottom",
@@ -3267,34 +3346,27 @@ class QuireWindow(BaseOfficeWindow):
         self.writer_view.canvas_view.set_zoom(1.0)
 
     def show_zoom_dialog(self) -> None:
-        """Status bar % button: pick a document zoom percentage or page fit."""
-        from PySide6.QtWidgets import QInputDialog
+        """View > Zoom and the status bar % button: a percentage or a page fit."""
+        from atboffice.ui.dialogs.zoom_dialog import ZoomDialog
 
         canvas = self.writer_view.canvas_view
-        presets = ["200%", "150%", "100%", "75%", "50%", safe_tr("页宽"), safe_tr("整页")]
-        current = f"{round(float(canvas.zoom) * 100)}%"
-        if current not in presets:
-            presets.insert(0, current)
-        text, ok = QInputDialog.getItem(
-            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        dialog = ZoomDialog(
+            float(canvas.zoom) * 100,
+            minimum=round(canvas._min_zoom * 100),
+            maximum=round(canvas._max_zoom * 100),
+            fits=ZOOM_FIT_ITEMS,
+            fit=self._zoom_fit,
+            parent=self,
         )
-        if not ok or not text:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        choice = text.strip()
-        if choice in ("页宽", safe_tr("页宽")):
-            self._zoom_fit = "page_width"
+        choice = dialog.choice()
+        if isinstance(choice, str):
+            self._zoom_fit = choice
             self._reapply_zoom_fit()
-            return
-        if choice in ("整页", safe_tr("整页")):
-            self._zoom_fit = "whole_page"
-            self._reapply_zoom_fit()
-            return
-        self._zoom_fit = None
-        clean = choice.replace("%", "").strip()
-        try:
-            canvas.set_zoom(float(clean) / 100.0)
-        except ValueError:
-            logger.debug("Ignoring invalid zoom input: %r", choice)
+        else:
+            self._zoom_fit = None
+            canvas.set_zoom(choice / 100.0)
 
     def render_to_printer(self, printer: QPrinter) -> None:
         """Render paginated Quire document in full vector fidelity onto target printer."""

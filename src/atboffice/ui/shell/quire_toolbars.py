@@ -31,8 +31,10 @@ from PySide6.QtWidgets import (
 
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.shape_gallery import toolbar_items
 from atboffice.ui.components.color_picker import ColorPickerButton
 from atboffice.ui.components.table_grid_picker import add_table_grid
+from atboffice.ui.components.table_tools import DELETE_ITEMS
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.components.toolbar_buttons import (
     OfficeDropDownButton,
@@ -184,13 +186,6 @@ _QUIRE_KNOWN_ITEM_AIDS: Final[dict[str, tuple[str, str, bool, bool]]] = {
     "对齐或分布(&A)": ("draw_align_left", "左对齐", True, False),
     "旋转或翻转(&R)": ("draw_rotate_right", "向右旋转 90°", True, False),
     # Drawing: AutoShapes Drop
-    "线条": ("as_lines", "线条", True, False),
-    "连接符": ("as_connectors", "连接符", True, False),
-    "基本形状": ("as_basic", "基本形状", True, False),
-    "箭头总汇": ("as_arrows", "箭头总汇", True, False),
-    "流程图": ("as_flowchart", "流程图", True, False),
-    "星与旗帜": ("as_stars", "星与旗帜", True, False),
-    "标注": ("as_callouts", "标注", True, False),
     # Drawing: Line Style, Dash Style, Arrow Style, Shadow Style
     "0.75 磅": ("draw_weight_075", "0.75 磅", True, False),
     "短划线": ("draw_dash_dash", "短划线", True, False),
@@ -337,6 +332,13 @@ class QuireToolBarCluster:
         icon: QIcon | str | None = None
 
         if isinstance(item, tuple):
+            if len(item) == 4 and item[0] == "submenu":
+                _kind, sub_aid, sub_label, sub_items = item
+                sub_menu = menu.addMenu(safe_tr(str(sub_label)))
+                sub_menu.setProperty("drop_aid", str(sub_aid))
+                for sub_item in sub_items:
+                    self._add_menu_item(sub_menu, sub_item, parent_aid=str(sub_aid))
+                return sub_menu.menuAction()
             aid = item[0]
             label = item[1]
             if len(item) > 2:
@@ -654,6 +656,8 @@ class QuireToolBarCluster:
                 "在右侧插入列",
                 "在上方插入行",
                 "在下方插入行",
+                "-",
+                *DELETE_ITEMS,
             ],
         )
         self._add(tb, "mergeCells", "合并单元格(&M)", "合并选定单元格")
@@ -810,6 +814,8 @@ class QuireToolBarCluster:
             [
                 "置于顶层(&F)",
                 "置于底层(&B)",
+                ("draw_order_forward", "上移一层(&U)"),
+                ("draw_order_backward", "下移一层(&D)"),
                 "-",
                 "微移向上",
                 "微移向下",
@@ -822,7 +828,7 @@ class QuireToolBarCluster:
         self._add_drop(
             tb,
             "自选图形(&U)",
-            ["线条", "连接符", "基本形状", "箭头总汇", "流程图", "星与旗帜", "标注"],
+            toolbar_items(),
         )
 
         self._add(tb, "drawLine", "线条(&L)", "绘制直线")

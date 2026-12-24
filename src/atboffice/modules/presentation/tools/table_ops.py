@@ -21,6 +21,7 @@ A *range* is ``(r1, c1, r2, c2)`` inclusive, in grid coordinates.
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from atboffice.modules.presentation.io import pptx_table_styles
@@ -33,6 +34,11 @@ Rect = tuple[int, int, int, int]
 
 MIN_ROW_H = 12.0
 MIN_COL_W = 12.0
+#: Width AutoFit to Contents gives a column without text, wide enough to click into.
+EMPTY_COL_W = 36.0
+#: ``tbl["fit"]`` while the columns follow their text (AutoFit to Contents). PPTX has no
+#: such property: it lasts for the editing session, and the widths are what is saved.
+FIT_CONTENTS = "contents"
 #: Space the editor draws around the text of a cell that sets no margins of its own.
 CELL_INSETS = (6.0, 3.0, 6.0, 3.0)
 
@@ -247,6 +253,114 @@ def split(tbl: dict[str, Any], r: int, c: int) -> bool:
     return True
 
 
+def split_into(tbl: dict[str, Any], r: int, c: int, rows: int, cols: int) -> Rect:
+    """Split the cell at (``r``, ``c``) into ``rows`` x ``cols``; returns the new block.
+
+    The table keeps its size: the parts share the cell's width and height. The text
+    stays in the first part. Grid lines the split needs and the cell does not have yet
+    are added, and the cells beside it are merged across them, as PowerPoint does.
+    """
+    normalize(tbl)
+    r1, c1, r2, c2 = span_of(tbl, r, c)
+    split(tbl, r1, c1)
+    r2 = _split_axis(tbl, "rows", (r1, c1, r2, c2), rows)
+    c2 = _split_axis(tbl, "cols", (r1, c1, r2, c2), cols)
+    _join_parts(tbl, (r1, c1, r2, c2), rows, cols)
+    _restyle(tbl)
+    return r1, c1, r2, c2
+
+
+def _split_axis(tbl: dict[str, Any], axis: str, rect: Rect, parts: int) -> int:
+    """Give ``rect`` a multiple of ``parts`` grid lines along ``axis``; returns its new end."""
+    r1, c1, r2, c2 = rect
+    first, last = (r1, r2) if axis == "rows" else (c1, c2)
+    have = last - first + 1
+    if have % parts == 0:
+        return last
+    each = math.lcm(have, parts) // have  # grid lines every present one is cut into
+    for at in range(last, first - 1, -1):
+        if axis == "rows":
+            _cut_row(tbl, at, each, (c1, c2))
+        else:
+            _cut_col(tbl, at, each, (r1, r2))
+    return first + have * each - 1
+
+
+def _cut_row(tbl: dict[str, Any], at: int, count: int, inside: tuple[int, int]) -> None:
+    """Cut row ``at`` into ``count`` rows; cells outside columns ``inside`` span them all."""
+    row = tbl["rows"][at]
+    row["h"] = float(row["h"]) / count
+    spans = {}
+    for c in range(dims(tbl)[1]):
+        r0, c0, _re, _ce = span_of(tbl, at, c)
+        if not inside[0] <= c <= inside[1] and c == c0:
+            spans[c0] = r0
+    for origin_col, origin_row in spans.items():
+        origin = cell(tbl, origin_row, origin_col)
+        origin["rs"] = max(1, int(origin.get("rs") or 1)) + count - 1
+    for _ in range(count - 1):
+        cells = []
+        for c in range(dims(tbl)[1]):
+            source = cell(tbl, at, c)
+            new = {k: copy.deepcopy(v) for k, v in source.items() if k in _LOOK}
+            new["tx"] = _blank_like(source)
+            if not inside[0] <= c <= inside[1]:
+                new["vm"] = True
+                if source.get("hm"):
+                    new["hm"] = True
+            cells.append(new)
+        tbl["rows"].insert(at + 1, {"h": row["h"], "cells": cells})
+
+
+def _cut_col(tbl: dict[str, Any], at: int, count: int, inside: tuple[int, int]) -> None:
+    """Cut column ``at`` into ``count`` columns; cells outside rows ``inside`` span them all."""
+    tbl.pop("fit", None)
+    origins = {
+        span_of(tbl, r, at)[:2] for r in range(dims(tbl)[0]) if not inside[0] <= r <= inside[1]
+    }
+    for r0, c0 in origins:
+        origin = cell(tbl, r0, c0)
+        origin["gs"] = max(1, int(origin.get("gs") or 1)) + count - 1
+    width = float(tbl["cols"][at]) / count
+    tbl["cols"][at : at + 1] = [width] * count
+    for r, row in enumerate(tbl["rows"]):
+        source = row["cells"][at]
+        for _ in range(count - 1):
+            new = {k: copy.deepcopy(v) for k, v in source.items() if k in _LOOK}
+            new["tx"] = _blank_like(source)
+            if not inside[0] <= r <= inside[1]:
+                new["hm"] = True
+                if source.get("vm"):
+                    new["vm"] = True
+            row["cells"].insert(at + 1, new)
+
+
+#: What a cell cut from another one takes over: its look, never its text or spans.
+_LOOK = ("bd", "fill", "own", "mar")
+
+
+def _blank_like(source: dict[str, Any]) -> TextBody:
+    """An empty body with the anchor, insets and first paragraph properties of ``source``."""
+    body = ensure_tx(source)
+    new = TextBody.create_empty()
+    new.anchor, new.insets = body.anchor, body.insets
+    if body.paragraphs and new.paragraphs:
+        new.paragraphs[0].props = copy.deepcopy(body.paragraphs[0].props)
+    return new
+
+
+def _join_parts(tbl: dict[str, Any], rect: Rect, rows: int, cols: int) -> None:
+    """Merge the grid cells of ``rect`` into ``rows`` x ``cols`` equal blocks."""
+    r1, c1, r2, c2 = rect
+    high, wide = (r2 - r1 + 1) // rows, (c2 - c1 + 1) // cols
+    if high == 1 and wide == 1:
+        return
+    for i in range(rows):
+        for j in range(cols):
+            top, left = r1 + i * high, c1 + j * wide
+            merge(tbl, (top, left, top + high - 1, left + wide - 1))
+
+
 # ------------------------------------------------------------------ rows / cols
 def _unmerge_crossing_row(tbl: dict[str, Any], at: int) -> None:
     """Split merges that span across the boundary above row ``at``."""
@@ -456,10 +570,63 @@ def set_row_height(tbl: dict[str, Any], width: float, r1: int, r2: int, height: 
 def set_col_width(tbl: dict[str, Any], width: float, c1: int, c2: int, col_w: float) -> float:
     """Make columns ``c1``..``c2`` ``col_w`` wide; returns the table's new width."""
     normalize(tbl)
+    tbl.pop("fit", None)
     cols = scaled_cols(tbl, width)
     cols[c1 : c2 + 1] = [max(MIN_COL_W, col_w)] * (c2 - c1 + 1)
     tbl["cols"] = [round(c, 2) for c in cols]
     return float(sum(tbl["cols"]))
+
+
+def _text_width(cl: dict[str, Any]) -> float:
+    """Width the longest line of ``cl`` needs with its margins, by estimate; 0 without text."""
+    body = copy.copy(ensure_tx(cl))
+    left, _top, right, _bottom = cell_insets(cl)
+    body.insets = (0.0, 0.0, 0.0, 0.0)
+    box = text_box(Shape(id="", type="text", w=1e6, h=0.0, text=body))
+    # The estimate runs a little narrow for wide letters and bold text.
+    return box[2] * 1.1 + left + right if box is not None else 0.0
+
+
+def fit_to_contents(tbl: dict[str, Any], max_width: float) -> float:
+    """Make each column as wide as its text needs; returns the table's new width.
+
+    A table that would be wider than ``max_width`` shrinks its columns to fit, and
+    the text wraps. Text of merged columns does not widen them.
+    """
+    normalize(tbl)
+    n_rows, n_cols = dims(tbl)
+    widths = [EMPTY_COL_W] * n_cols
+    for r in range(n_rows):
+        for c in range(n_cols):
+            r1, c1, _r2, c2 = span_of(tbl, r, c)
+            if (r1, c1) == (r, c) and c2 == c:
+                widths[c] = max(widths[c], _text_width(cell(tbl, r, c)))
+    total = sum(widths)
+    if total > max_width:
+        widths = [max(MIN_COL_W, w * max_width / total) for w in widths]
+    tbl["cols"] = [round(w, 2) for w in widths]
+    tbl["fit"] = FIT_CONTENTS
+    width = float(sum(tbl["cols"]))
+    fit_rows(tbl, width)
+    return width
+
+
+def fit_to_width(tbl: dict[str, Any], old_width: float, width: float) -> float:
+    """Make the table ``width`` wide, its columns in the same proportions."""
+    normalize(tbl)
+    tbl.pop("fit", None)
+    cols = scaled_cols(tbl, old_width)
+    total = sum(cols)
+    tbl["cols"] = [round(max(MIN_COL_W, c * width / total), 2) for c in cols]
+    new_width = float(sum(tbl["cols"]))
+    fit_rows(tbl, new_width)
+    return new_width
+
+
+def fit_rows(tbl: dict[str, Any], width: float) -> None:
+    """Let every row grow to the height its text needs at ``width``; none shrinks."""
+    for r in range(dims(tbl)[0]):
+        set_row_height(tbl, width, r, r, float(tbl["rows"][r]["h"]))
 
 
 VALIGN_CODES = {"top": "t", "middle": "ctr", "bottom": "b"}
@@ -473,6 +640,14 @@ def apply_valign(tbl: dict[str, Any], rect: Rect, valign: str) -> None:
     normalize(tbl)
     for r, c in _origins(tbl, expand_to_merges(tbl, rect)):
         ensure_tx(cell(tbl, r, c)).anchor = code
+
+
+def apply_halign(tbl: dict[str, Any], rect: Rect, align: str) -> None:
+    """Paragraph alignment for cells in ``rect`` ("l", "ctr", "r" or "just")."""
+    normalize(tbl)
+    for r, c in _origins(tbl, expand_to_merges(tbl, rect)):
+        for para in ensure_tx(cell(tbl, r, c)).paragraphs:
+            para.props = {**(para.props or {}), "algn": align}
 
 
 def cell_plain_text(tbl: dict[str, Any], r: int, c: int) -> str:

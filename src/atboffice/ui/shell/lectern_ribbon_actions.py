@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtGui import QAction, QGuiApplication
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from atboffice.core.action_registry import ActionSpec
 from atboffice.core.i18n import safe_tr
+from atboffice.ui.components.object_menus import ROTATE_ITEMS, add_choice
 
 if TYPE_CHECKING:
     from atboffice.ui.shell.lectern_window import LecternWindow
@@ -29,7 +31,7 @@ logger = logging.getLogger(__name__)
 #: (id, Chinese label, Chinese tooltip, checkable, drop menu)
 _ACTIONS: tuple[tuple[str, str, str, bool, bool], ...] = (
     ("actionSettings", "动作", "为所选对象添加单击或鼠标移过时执行的动作", False, False),
-    ("shapeEffectsMenu", "形状效果", "对所选形状应用阴影等视觉效果", False, True),
+    ("alignObjects", "对齐", "将所选对象的边缘对齐，或均匀分布它们", False, True),
     ("arrangeMenu", "排列", "排列、组合、对齐和分布对象", False, True),
     ("textColumnsMenu", "分栏", "将文本拆分为两栏或更多栏", False, True),
     ("alignTextMenu", "对齐文本", "更改文本在文本框中的垂直对齐方式", False, True),
@@ -72,7 +74,7 @@ def register_lectern_ribbon_actions(window: LecternWindow) -> None:
         "slideshow_presenter_view": lambda: _toggle_show_option(window, "presenter_view"),
         "window_arrange_all": lambda: arrange_windows(window, cascade=False),
         "window_cascade": lambda: arrange_windows(window, cascade=True),
-        "shapeEffectsMenu": lambda: _popup(window, build_shape_effects_menu(window)),
+        "alignObjects": lambda: _popup(window, build_align_menu(window)),
         "arrangeMenu": lambda: _popup(window, build_arrange_menu(window)),
         "textColumnsMenu": lambda: _popup(window, build_columns_menu(window)),
         "alignTextMenu": lambda: _popup(window, build_align_text_menu(window)),
@@ -204,20 +206,6 @@ def build_columns_menu(window: LecternWindow) -> QMenu:
     return menu
 
 
-def build_shape_effects_menu(window: LecternWindow) -> QMenu:
-    """Home > Drawing > Shape Effects: shadow styles and Format Shape."""
-    from atboffice.ui.components.ribbon_bar import find_toolbar_menu
-
-    menu = QMenu(window)
-    shadow = find_toolbar_menu(window, "drawing", cmd_id="draw_shadow_style")
-    if shadow is not None:
-        sub = menu.addMenu(safe_tr("阴影"))
-        for act in shadow.actions():
-            sub.addAction(act)
-    _registry_action(menu, window, "formatObject")
-    return menu
-
-
 #: Home > Drawing > Arrange, as PowerPoint 2010 groups it: order, group, then the
 #: Align or Distribute submenu. ``None`` is a separator. The commands are the Draw
 #: menu's, registered by the classic Drawing toolbar in both toolbar and ribbon mode.
@@ -257,6 +245,32 @@ def _add_actions(menu: QMenu, window: LecternWindow, ids: tuple[str | None, ...]
             menu.addAction(act)
 
 
+#: Line Spacing, as in Quire.
+LINE_SPACINGS = (1.0, 1.5, 2.0, 2.5, 3.0)
+
+
+def build_line_spacing_menu(window: LecternWindow) -> QMenu:
+    """Home > Paragraph > Line Spacing: the presets, and the Paragraph dialog."""
+    shape = next(iter(window.lectern_commands.selected_shapes()), None)
+    paragraphs = shape.text.paragraphs if shape is not None and shape.text is not None else []
+    now = (paragraphs[0].props.get("lnSpc") or {}).get("pct", 100.0) if paragraphs else None
+    menu = QMenu(window)
+    for factor in LINE_SPACINGS:
+        checked = now is not None and abs(now - factor * 100) < 0.05
+        run = partial(window.set_line_spacing, factor)
+        add_choice(menu, f"{factor:.1f}", run, checked=checked)
+    menu.addSeparator()
+    add_choice(menu, safe_tr("更多(&M)..."), window.lectern_commands.format_paragraph)
+    return menu
+
+
+def build_align_menu(window: LecternWindow) -> QMenu:
+    """Drawing Tools > Arrange > Align: align or distribute the selected objects."""
+    menu = QMenu(window)
+    _add_actions(menu, window, _ARRANGE_ALIGN)
+    return menu
+
+
 def build_arrange_menu(window: LecternWindow) -> QMenu:
     """Home > Drawing > Arrange: order, group, and align or distribute objects."""
     menu = QMenu(window)
@@ -264,6 +278,8 @@ def build_arrange_menu(window: LecternWindow) -> QMenu:
     menu.addSeparator()
     align = menu.addMenu(safe_tr("对齐或分布(&A)"))
     _add_actions(align, window, _ARRANGE_ALIGN)
+    rotate = menu.addMenu(safe_tr("旋转"))
+    _add_actions(rotate, window, tuple(item[0] for item in ROTATE_ITEMS))
     return menu
 
 

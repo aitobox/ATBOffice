@@ -36,7 +36,7 @@ _DASHES = {
     "dot": "dot",
     "sysDot": "dot",
     "dash": "dash",
-    "sysDash": "dash",
+    "sysDash": "sysDash",
     "lgDash": "lgDash",
     "dashDot": "dashDot",
     "sysDashDot": "sysDashDot",

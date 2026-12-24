@@ -125,12 +125,14 @@ def test_table_double_dashed_borders_roundtrip_and_formatting(
     assert abs(sh.y - (540.0 - sh.h) / 2.0) < 0.1
 
     # Select table, set cell text, test table-wide formatting outside editor
+    ws.scene.finish_active_text_editing(commit=True)  # a new table opens its first cell
     table_ops.ensure_tx(sh.tbl["rows"][0]["cells"][0])
     sh.tbl["rows"][0]["cells"][0]["tx"] = sh.tbl["rows"][0]["cells"][0]["tx"].from_plain_text("A")
     table_ops.ensure_tx(sh.tbl["rows"][1]["cells"][1])
     sh.tbl["rows"][1]["cells"][1]["tx"] = sh.tbl["rows"][1]["cells"][1]["tx"].from_plain_text("B")
     item = ws.scene.get_shape_item(sh.id)
     item.setSelected(True)
+    item.table_sel = None  # the whole table, not the cell that was open
     win._toggle_bold()
     assert sh.tbl["rows"][0]["cells"][0]["tx"].paragraphs[0].runs[0].bold is True
     assert sh.tbl["rows"][1]["cells"][1]["tx"].paragraphs[0].runs[0].bold is True

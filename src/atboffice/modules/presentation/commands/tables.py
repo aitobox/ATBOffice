@@ -9,9 +9,10 @@ and columns are counted from 0.
 
 from __future__ import annotations
 
+import copy
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
@@ -37,6 +38,9 @@ from atboffice.modules.presentation.tools import placement, table_ops
 MAX_ROWS = 75  # PowerPoint's Insert Table limits
 MAX_COLS = 75
 MAX_MARGIN = 144.0
+MIN_COL_WIDTH = 9.0  # what the Insert Table dialog offers as a fixed column width
+MAX_COL_WIDTH = 1500.0
+Fit = Literal["fixed", "contents", "window"]
 _GUID = re.compile(r"^\{[0-9A-Fa-f-]{36}\}$")
 
 
@@ -69,6 +73,10 @@ class InsertTableParams:
     """A ``rows`` x ``cols`` table on slide ``slide``, filled from ``data`` (rows of text).
 
     Without a position it goes to the content area, clear of the slide's text.
+
+    ``fit`` is the AutoFit behaviour of the Insert Table dialog: ``window`` spreads the
+    columns over the content area, ``fixed`` makes each ``col_width`` points wide and
+    ``contents`` as wide as its text. A table never gets wider than the slide.
     """
 
     slide: int
@@ -79,6 +87,13 @@ class InsertTableParams:
     y: float | None = None
     w: float | None = None
     h: float | None = None
+    fit: Fit = "window"
+    col_width: float | None = None
+
+
+def _check_col_width(width: float | None) -> None:
+    if width is not None and not MIN_COL_WIDTH <= width <= MAX_COL_WIDTH:
+        raise invalid(f"col_width is {MIN_COL_WIDTH:g}..{MAX_COL_WIDTH:g} points", width=width)
 
 
 def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[str, Any]:
@@ -92,13 +107,22 @@ def insert_table(session: DocumentSession, params: InsertTableParams) -> dict[st
             cols=cols,
         )
     pres = s.presentation
+    _check_col_width(params.col_width)
     slide = slide_of(pres, params.slide)
-    x, y, w, h = placement.table_box(pres, slide, rows, params.w, params.h)
+    want_w = params.w
+    if params.fit == "fixed" and params.col_width is not None:
+        want_w = min(params.col_width * cols, float(pres.w))
+    x, y, w, h = placement.table_box(pres, slide, rows, want_w, params.h)
     with s.edit(kind="canvas"):
         tbl = table_ops.new_table(rows, cols, w, h, pres.get_design_for_slide(slide))
         for r, values in enumerate(params.data):
             for c, value in enumerate(values):
                 set_cell_text(tbl, r, c, value)
+        if params.fit == "contents":
+            area_w = w
+            w = table_ops.fit_to_contents(tbl, area_w)
+            x += (area_w - w) / 2.0
+            h = table_ops.table_height(tbl)
         shape = Shape(
             id=new_shape_id(slide, "tbl"),
             type="table",
@@ -344,6 +368,132 @@ def set_margins(session: DocumentSession, params: CellMarginsParams) -> dict[str
     return {"shape_id": shape.id, "cells": changed}
 
 
+@dataclass
+class AutofitTableParams:
+    """Set how wide the columns of a table are.
+
+    ``contents`` makes them as wide as their text, and they follow it while the deck is
+    open; ``window`` spreads the table over the content area of the slide; ``fixed``
+    keeps the present widths.
+    """
+
+    slide: int
+    shape_id: str
+    mode: Fit
+
+
+def autofit_table(session: DocumentSession, params: AutofitTableParams) -> dict[str, Any]:
+    s = lectern(session)
+    slide = slide_of(s.presentation, params.slide)
+    shape = table_of(slide, params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    zone = placement.content_zone(s.presentation, slide)
+    slide_w = float(s.presentation.w)
+    left, area_w = (zone[0], zone[2]) if zone is not None else (slide_w * 0.1, slide_w * 0.8)
+    with s.edit(kind="canvas"):
+        if params.mode == "contents":
+            shape.w = table_ops.fit_to_contents(tbl, max(area_w, shape.w))
+        elif params.mode == "window":
+            shape.w = table_ops.fit_to_width(tbl, shape.w, area_w)
+            shape.x = left
+        else:
+            tbl["cols"] = [round(c, 2) for c in table_ops.scaled_cols(tbl, shape.w)]
+            tbl.pop("fit", None)
+        shape.h = table_ops.table_height(tbl)
+    return {**shape_summary(shape), "mode": params.mode}
+
+
+@dataclass
+class AlignCellsParams:
+    """Align the text of cells: ``horizontal``, ``vertical`` or both.
+
+    ``rows`` and ``cols`` are ``[first, last]``; the whole table when left out.
+    """
+
+    slide: int
+    shape_id: str
+    horizontal: Literal["left", "center", "right", "justify"] | None = None
+    vertical: Literal["top", "middle", "bottom"] | None = None
+    rows: list[int] = field(default_factory=list)
+    cols: list[int] = field(default_factory=list)
+
+
+HALIGN_CODES = {"left": "l", "center": "ctr", "right": "r", "justify": "just"}
+
+
+def align_cells(session: DocumentSession, params: AlignCellsParams) -> dict[str, Any]:
+    s = lectern(session)
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    tbl = shape.tbl
+    assert tbl is not None
+    if params.horizontal is None and params.vertical is None:
+        raise invalid("give a horizontal alignment, a vertical one or both")
+    n_rows, n_cols = table_ops.dims(tbl)
+    r1, r2 = _span(params.rows, n_rows, "rows")
+    c1, c2 = _span(params.cols, n_cols, "cols")
+    with s.edit(kind="canvas"):
+        if params.vertical is not None:
+            table_ops.apply_valign(tbl, (r1, c1, r2, c2), params.vertical)
+        if params.horizontal is not None:
+            table_ops.apply_halign(tbl, (r1, c1, r2, c2), HALIGN_CODES[params.horizontal])
+    return {"shape_id": shape.id, "horizontal": params.horizontal, "vertical": params.vertical}
+
+
+@dataclass
+class SplitCellsParams:
+    """Split cells into ``into_rows`` x ``into_cols`` parts each.
+
+    ``rows`` and ``cols`` pick the cells as ``[first, last]``. With ``merge_first`` they
+    become one cell that is then split. The table keeps its width, and the text stays in
+    the first part.
+    """
+
+    slide: int
+    shape_id: str
+    rows: list[int]
+    cols: list[int]
+    into_rows: int = 1
+    into_cols: int = 2
+    merge_first: bool = False
+
+
+def split_cells(session: DocumentSession, params: SplitCellsParams) -> dict[str, Any]:
+    s = lectern(session)
+    shape = table_of(slide_of(s.presentation, params.slide), params.shape_id)
+    now = shape.tbl
+    assert now is not None
+    if params.into_rows < 1 or params.into_cols < 1:
+        raise invalid("a cell is split into at least one row and one column")
+    n_rows, n_cols = table_ops.dims(now)
+    r1, r2 = _span(params.rows, n_rows, "rows")
+    c1, c2 = _span(params.cols, n_cols, "cols")
+    tbl = copy.deepcopy(now)
+    tbl["cols"] = table_ops.scaled_cols(tbl, shape.w)
+    rect = table_ops.expand_to_merges(tbl, (r1, c1, r2, c2))
+    if params.merge_first:
+        rect = table_ops.merge(tbl, rect)
+    origins = {
+        table_ops.origin_of(tbl, r, c)
+        for r in range(rect[0], rect[2] + 1)
+        for c in range(rect[1], rect[3] + 1)
+    }
+    # From the last cell on: the grid lines a split adds do not move the cells before it.
+    for r, c in sorted(origins, reverse=True):
+        table_ops.split_into(tbl, r, c, params.into_rows, params.into_cols)
+        rows, cols = table_ops.dims(tbl)
+        if rows > MAX_ROWS or cols > MAX_COLS:
+            raise invalid(
+                f"a table has at most {MAX_ROWS} rows and {MAX_COLS} columns", rows=rows, cols=cols
+            )
+    table_ops.fit_rows(tbl, shape.w)
+    with s.edit(kind="canvas"):
+        now.clear()
+        now.update(tbl)
+        shape.h = table_ops.table_height(now)
+    return {"shape_id": shape.id, "rows": rows, "cols": cols}
+
+
 def commands() -> list[CommandSpec]:
     spec = spec_factory(SCOPE_SHAPES)
     return [
@@ -409,5 +559,26 @@ def commands() -> list[CommandSpec]:
             set_margins,
             CellMarginsParams,
             "Set the margins around the text of cells.",
+        ),
+        spec(
+            "lectern.table.autofit",
+            "自动调整",
+            autofit_table,
+            AutofitTableParams,
+            "Fit the columns to their contents or to the slide, or fix their widths.",
+        ),
+        spec(
+            "lectern.table.align_cells",
+            "对齐方式",
+            align_cells,
+            AlignCellsParams,
+            "Align the text of cells horizontally and vertically.",
+        ),
+        spec(
+            "lectern.table.split",
+            "拆分单元格",
+            split_cells,
+            SplitCellsParams,
+            "Split cells into rows and columns.",
         ),
     ]

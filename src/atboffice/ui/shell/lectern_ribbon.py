@@ -21,6 +21,7 @@ from atboffice.ui.components.ribbon_bar import (
 from atboffice.ui.components.ribbon_bar import (
     toolbar_menu_builder as _menu_from,
 )
+from atboffice.ui.components.table_tools import CELL_ALIGNMENTS, TABLE_OPTION_ORDER
 from atboffice.ui.shell.lectern_deck_tools import (
     build_custom_show_menu,
     build_effects_menu,
@@ -34,9 +35,11 @@ from atboffice.ui.shell.lectern_format_tools import (
     build_artistic_menu,
     build_border_menu,
     build_corrections_menu,
+    build_fill_menu,
     build_picture_layout_menu,
     build_picture_styles_menu,
     build_placeholder_menu,
+    build_rotate_menu,
     build_shape_styles_menu,
     build_text_effects_menu,
     build_text_fill_menu,
@@ -49,14 +52,21 @@ from atboffice.ui.shell.lectern_format_tools import (
     build_effects_menu as build_picture_effects_menu,
 )
 from atboffice.ui.shell.lectern_layout_tools import build_cell_margins_menu, cell_size_box
-from atboffice.ui.shell.lectern_review_tools import build_accept_menu, build_convert_menu
+from atboffice.ui.shell.lectern_review_tools import (
+    build_accept_menu,
+    build_comment_delete_menu,
+    build_convert_menu,
+    build_reject_menu,
+)
 from atboffice.ui.shell.lectern_ribbon_actions import (
+    build_align_menu,
     build_align_text_menu,
     build_arrange_menu,
     build_columns_menu,
-    build_shape_effects_menu,
+    build_line_spacing_menu,
     build_switch_windows_menu,
 )
+from atboffice.ui.shell.lectern_table_tools import build_autofit_menu, build_delete_menu
 from atboffice.ui.shell.lectern_timing_tools import (
     advance_after_box,
     animation_delay_box,
@@ -65,6 +75,7 @@ from atboffice.ui.shell.lectern_timing_tools import (
     transition_duration_box,
     transition_sound_combo,
 )
+from atboffice.ui.shell.ribbon_items import paste_item
 
 
 def _lectern_selected_kind(window: Any) -> str | None:
@@ -165,7 +176,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "view_ruler": "ruler",
         "view_fullscreen": "fullScreen",
         "taskPane": "taskpane",
-        "window_zoom": "zoom",
+        "zoomDialog": "zoom",
+        "zoom100": "zoom",
         "window_bring_all": "arrangeAll",
         "window_minimize": "collapse",
         "view_color": "colorPic",
@@ -196,6 +208,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "tbl_insert_col_right": "colRight",
         "tbl_delete_row": "deleteRow",
         "tbl_delete_col": "deleteCol",
+        "tb_table_drop": "table",
+        "tbl_dash_style": "dashStyle",
+        "tbl_line_weight": "lineStyle",
+        "tbl_line_color": "lineColor",
         "tableMergeCells": "mergeCells",
         "tableSplitCell": "splitCells",
         "wa_shape_menu": "waShape",
@@ -203,7 +219,12 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
         "thesaurus": "thesaurus",
         # PowerPoint 2010 parity controls (#727)
         "actionSettings": "actionSettings",
-        "shapeEffectsMenu": "shadowStyle",
+        "shapeFill": "fillColor",
+        "tbl_borders_and_shading": "tableBorderBtn",
+        "shapeOutline": "lineColor",
+        "shapeEffects": "shadowStyle",
+        "objectRotate": "rotateL",
+        "alignObjects": "alignL",
         "arrangeMenu": "bringFront",
         "textColumnsMenu": "columns",
         "alignTextMenu": "alignMiddle",
@@ -303,16 +324,6 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
             "font", "#FF0000", "字体颜色", window._on_font_color_selected, parent
         )
 
-    def _draw_fill_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
-            "fill", "#CFE0FB", "形状填充", window._on_shape_fill_color_selected, parent
-        )
-
-    def _draw_line_btn(parent: QWidget) -> QWidget:
-        return make_ribbon_color_button(
-            "line", "#1D4F9E", "形状轮廓", window._on_shape_line_color_selected, parent
-        )
-
     def _size_group(*first: RibbonItemSpec) -> RibbonGroupSpec:
         return RibbonGroupSpec(
             label="大小",
@@ -380,7 +391,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     label="剪贴板",
                     launcher="officeClipboard",
                     items=(
-                        RibbonItemSpec(cmd="paste", size="large"),
+                        paste_item(window),
                         "cut",
                         "copy",
                         "formatPainter",
@@ -440,7 +451,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "|",
                                 "promote",
                                 "demote",
-                                "lineSpacing",
+                                _drop(
+                                    "lineSpacing", "行距", build_line_spacing_menu, "small", True
+                                ),
                                 _drop("textColumnsMenu", "分栏", build_columns_menu, "small", True),
                                 "convertToSmartArt",
                             )
@@ -479,9 +492,9 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         "drawOval",
                         "textBox",
                         _drop("arrangeMenu", "排列", build_arrange_menu, "small"),
-                        RibbonItemSpec(widget_factory=_draw_fill_btn),
-                        RibbonItemSpec(widget_factory=_draw_line_btn),
-                        _drop("shapeEffectsMenu", "形状效果", build_shape_effects_menu, "small"),
+                        _drop("shapeFill", "形状填充", build_fill_menu, "small"),
+                        _drop("shapeOutline", "形状轮廓", build_border_menu, "small"),
+                        _drop("shapeEffects", "形状效果", build_picture_effects_menu, "small"),
                     ),
                 ),
                 RibbonGroupSpec(
@@ -503,7 +516,15 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="表格",
-                    items=(RibbonItemSpec(cmd="insertTable", size="large", label="表格"),),
+                    items=(
+                        RibbonItemSpec(
+                            cmd="tb_table_drop",
+                            size="large",
+                            label="表格",
+                            drop=True,
+                            menu_builder=_menu_from(window, "standard", tooltip_src="插入表格"),
+                        ),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="图像",
@@ -707,7 +728,11 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonItemSpec(cmd="insertComment", size="large", label="批注"),
                         "showMarkup",
                         "commentEdit",
-                        "commentDelete",
+                        RibbonItemSpec(
+                            cmd="commentDelete",
+                            split=True,
+                            menu_builder=lambda: build_comment_delete_menu(window),
+                        ),
                         "commentPrevious",
                         "commentNext",
                     ),
@@ -731,7 +756,11 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             split=True,
                             menu_builder=lambda: build_accept_menu(window),
                         ),
-                        "revReject",
+                        RibbonItemSpec(
+                            cmd="revReject",
+                            split=True,
+                            menu_builder=lambda: build_reject_menu(window),
+                        ),
                         "revPrevious",
                         "revNext",
                         "revPane",
@@ -769,7 +798,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                 RibbonGroupSpec(
                     label="显示比例",
                     items=(
-                        RibbonItemSpec(cmd="window_zoom", size="large", label="显示比例"),
+                        RibbonItemSpec(cmd="zoomDialog", size="large", label="显示比例"),
+                        "zoom100",
                         "zoomFit",
                         RibbonItemSpec(widget_factory=_zoom_combo),
                     ),
@@ -1000,25 +1030,21 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                             label="形状样式",
                             launcher="formatObject",
                             items=(
-                                RibbonItemSpec(widget_factory=_draw_fill_btn),
-                                RibbonItemSpec(widget_factory=_draw_line_btn),
-                                RibbonItemSpec(
-                                    cmd="draw_shadow_style",
-                                    drop=True,
-                                    menu_builder=_menu_from(
-                                        window, "drawing", tooltip_src="阴影样式"
-                                    ),
-                                ),
+                                _drop("shapeFill", "形状填充", build_fill_menu),
+                                _drop("shapeOutline", "形状轮廓", build_border_menu),
+                                _drop("shapeEffects", "形状效果", build_picture_effects_menu),
                             ),
                         ),
                         RibbonGroupSpec(
                             label="排列",
                             items=(
                                 "bringFront",
+                                "bringForward",
+                                "sendBackward",
                                 "sendBack",
-                                "draw_align_left",
-                                "draw_align_center",
-                                "draw_align_right",
+                                _drop("alignObjects", "对齐", build_align_menu),
+                                _drop("objectRotate", "旋转", build_rotate_menu),
+                                "selectionPane",
                             ),
                         ),
                     ),
@@ -1061,27 +1087,14 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                     build_shape_styles_menu,
                                     "large",
                                 ),
-                                RibbonItemSpec(widget_factory=_draw_fill_btn),
-                                RibbonItemSpec(widget_factory=_draw_line_btn),
-                                RibbonItemSpec(
-                                    cmd="draw_dash_style",
-                                    drop=True,
-                                    menu_builder=_menu_from(
-                                        window, "drawing", tooltip_src="虚线线型"
-                                    ),
-                                ),
+                                _drop("shapeFill", "形状填充", build_fill_menu),
+                                _drop("shapeOutline", "形状轮廓", build_border_menu),
+                                _drop("shapeEffects", "形状效果", build_picture_effects_menu),
                                 RibbonItemSpec(
                                     cmd="draw_arrow_style",
                                     drop=True,
                                     menu_builder=_menu_from(
                                         window, "drawing", tooltip_src="箭头样式"
-                                    ),
-                                ),
-                                RibbonItemSpec(
-                                    cmd="draw_shadow_style",
-                                    drop=True,
-                                    menu_builder=_menu_from(
-                                        window, "drawing", tooltip_src="阴影样式"
                                     ),
                                 ),
                             ),
@@ -1102,12 +1115,10 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "bringForward",
                                 "sendBackward",
                                 "sendBack",
+                                _drop("alignObjects", "对齐", build_align_menu),
                                 "group",
                                 "ungroup",
-                                "draw_align_left",
-                                "draw_align_center",
-                                "draw_align_right",
-                                "rotateLeft",
+                                _drop("objectRotate", "旋转", build_rotate_menu),
                                 "selectionPane",
                             ),
                         ),
@@ -1181,7 +1192,8 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "bringForward",
                                 "sendBackward",
                                 "sendBack",
-                                "rotateLeft",
+                                _drop("alignObjects", "对齐", build_align_menu),
+                                _drop("objectRotate", "旋转", build_rotate_menu),
                                 "selectionPane",
                             ),
                         ),
@@ -1201,6 +1213,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                     tab_id="tableDesign",
                     label="设计",
                     groups=(
+                        RibbonGroupSpec(label="表格样式选项", items=TABLE_OPTION_ORDER),
                         RibbonGroupSpec(
                             label="表格样式",
                             items=(
@@ -1211,6 +1224,32 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                     drop=True,
                                     menu_builder=_menu_from(
                                         window, "tables", tooltip_src="底纹颜色"
+                                    ),
+                                ),
+                            ),
+                        ),
+                        RibbonGroupSpec(
+                            label="边框",
+                            launcher="tbl_borders_and_shading",
+                            items=(
+                                RibbonItemSpec(
+                                    cmd="tbl_dash_style",
+                                    label="笔样式",
+                                    drop=True,
+                                    menu_builder=_menu_from(window, "tables", tooltip_src="线型"),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="tbl_line_weight",
+                                    label="笔划粗细",
+                                    drop=True,
+                                    menu_builder=_menu_from(window, "tables", tooltip_src="粗细"),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="tbl_line_color",
+                                    label="笔颜色",
+                                    drop=True,
+                                    menu_builder=_menu_from(
+                                        window, "tables", tooltip_src="线条颜色"
                                     ),
                                 ),
                                 RibbonItemSpec(
@@ -1246,8 +1285,7 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                                 "tbl_insert_row_below",
                                 "tbl_insert_col_left",
                                 "tbl_insert_col_right",
-                                "tbl_delete_row",
-                                "tbl_delete_col",
+                                _drop("tableDelete", "删除", build_delete_menu),
                             ),
                         ),
                         RibbonGroupSpec(
@@ -1257,18 +1295,34 @@ def build_lectern_ribbon_spec(window: Any) -> RibbonSpec:
                         RibbonGroupSpec(
                             label="单元格大小",
                             items=(
-                                RibbonItemSpec(widget_factory=cell_size_box(window, "height")),
-                                RibbonItemSpec(widget_factory=cell_size_box(window, "width")),
-                                "distRows",
-                                "distCols",
+                                _drop("tableAutofit", "自动调整", build_autofit_menu, "large"),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "height")
+                                        ),
+                                        "distRows",
+                                    )
+                                ),
+                                RibbonItemSpec(
+                                    row=(
+                                        RibbonItemSpec(
+                                            widget_factory=cell_size_box(window, "width")
+                                        ),
+                                        "distCols",
+                                    )
+                                ),
                             ),
                         ),
                         RibbonGroupSpec(
                             label="对齐方式",
                             items=(
-                                "cellTop",
-                                "cellMiddle",
-                                "cellBottom",
+                                *(
+                                    RibbonItemSpec(
+                                        row=tuple(row[0] for row in CELL_ALIGNMENTS[i : i + 3])
+                                    )
+                                    for i in (0, 3, 6)
+                                ),
                                 _drop("cellMargins", "单元格边距", build_cell_margins_menu),
                             ),
                         ),

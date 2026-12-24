@@ -14,6 +14,7 @@ from PySide6.QtCore import QRectF
 
 from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
+from atboffice.drawing.dml_painter import DASH_PATTERNS
 from atboffice.modules.presentation.commands._common import (
     invalid,
     lectern,
@@ -29,8 +30,10 @@ from atboffice.modules.presentation.models.text import Paragraph, TextBody, Text
 from atboffice.modules.presentation.tools import arrange
 from atboffice.modules.presentation.tools.picture_effects import (
     ARTISTIC_EFFECTS,
+    apply_effects,
     artistic,
     compress,
+    effects_of,
     fit_rect,
     remove_background,
     replace_media,
@@ -55,7 +58,9 @@ class FormatShapesParams:
 
     ``shadow`` holds :class:`Shadow` fields in points and degrees (``blur``, ``dist``,
     ``alpha``, ``color``, ``angle``); ``glow`` holds ``rad``, ``color`` and ``alpha``.
-    An empty object removes the effect.
+    An empty object removes the effect. ``line`` replaces the whole outline, while
+    ``line_color`` ("none" for no outline), ``line_width`` (points) and ``line_dash``
+    change that part of it only.
     """
 
     slide: int
@@ -63,6 +68,9 @@ class FormatShapesParams:
     shadow: dict[str, Any] | None = None
     glow: dict[str, Any] | None = None
     line: dict[str, Any] | None = None
+    line_color: str | None = None
+    line_width: float | None = None
+    line_dash: str | None = None
     geom: str | None = None
     hidden: bool | None = None
     name: str | None = None
@@ -70,6 +78,22 @@ class FormatShapesParams:
 
 _SHADOW_FIELDS = {"blur", "dist", "alpha", "color", "angle", "sx", "sy", "algn"}
 _GLOW_FIELDS = {"rad", "color", "alpha"}
+
+
+def _change_line(shape: Shape, params: FormatShapesParams) -> None:
+    """Set the colour, width or dash of the outline; a hidden outline is shown."""
+    if params.line_color == "none":
+        shape.line = Line.none()
+        return
+    old = shape.line
+    line = copy.deepcopy(old) if old.type != "none" else Line(color="#000000", width=1.0)
+    if params.line_color is not None:
+        line.color = params.line_color
+    if params.line_width is not None:
+        line.width = params.line_width
+    if params.line_dash is not None:
+        line.dash, line.custom_dash = params.line_dash, None
+    shape.line = line
 
 
 def format_shapes(session: DocumentSession, params: FormatShapesParams) -> dict[str, Any]:
@@ -81,7 +105,12 @@ def format_shapes(session: DocumentSession, params: FormatShapesParams) -> dict[
             raise invalid(f"unknown effect field(s) {', '.join(unknown)}", allowed=sorted(allowed))
     if params.name is not None and (len(shapes) != 1 or not params.name.strip()):
         raise invalid("give one shape and a name that is not empty")
+    if params.line_width is not None and params.line_width <= 0:
+        raise invalid("line_width must be more than 0 points")
+    if params.line_dash is not None and params.line_dash not in DASH_PATTERNS:
+        raise invalid(f"unknown dash {params.line_dash!r}", dashes=list(DASH_PATTERNS))
     line = make_line(params.line)
+    part_of_line = (params.line_color, params.line_width, params.line_dash)
     with s.edit(kind="canvas"):
         for shape in shapes:
             if params.shadow is not None:
@@ -91,6 +120,8 @@ def format_shapes(session: DocumentSession, params: FormatShapesParams) -> dict[
                 shape.glow = dict(params.glow) or None
             if line is not None:
                 shape.line = copy.deepcopy(line)
+            if any(v is not None for v in part_of_line):
+                _change_line(shape, params)
             if params.geom is not None:
                 shape.geom, shape.adj, shape.custom_path = params.geom, None, None
             if params.hidden is not None:
@@ -172,7 +203,7 @@ class PictureEffectParams:
     """Change the pixels of pictures.
 
     ``effect`` is ``remove_background`` or an artistic effect: blur, soften, mosaic,
-    pencil or photocopy.
+    pencil, photocopy or none. A picture has one artistic effect at a time.
     """
 
     slide: int
@@ -182,24 +213,56 @@ class PictureEffectParams:
 
 def apply_picture_effect(session: DocumentSession, params: PictureEffectParams) -> dict[str, Any]:
     s = lectern(session)
-    names = ["remove_background", *ARTISTIC_EFFECTS]
+    names = ["remove_background", "none", *ARTISTIC_EFFECTS]
     if params.effect not in names:
         raise invalid(f"unknown picture effect {params.effect!r}", effects=names)
     slide = slide_of(s.presentation, params.slide)
-    shapes = [shape_of(slide, sid) for sid in params.shape_ids]
+    media = s.presentation.props.get("_media_map", {})
     results = []
-    for shape in shapes:
-        data = _picture_bytes(s.presentation, shape)
+    for shape in [shape_of(slide, sid) for sid in params.shape_ids]:
+        shown = _picture_bytes(s.presentation, shape)
+        how = effects_of(s.presentation, shape)
+        if params.effect == "remove_background":
+            how["background"] = True
+        else:
+            how["effect"] = "" if params.effect == "none" else params.effect
+        source = media.get(how["source"] or "") or shown
         try:
-            if params.effect == "remove_background":
-                results.append(remove_background(data))
-            else:
-                results.append(artistic(data, params.effect))
+            data = remove_background(source) if how["background"] else source
+            if how["effect"]:
+                data = artistic(data, how["effect"])
         except ValueError as exc:
             raise invalid(str(exc), shape_id=shape.id) from exc
-    with s.edit(kind="canvas") as pres:
-        for shape, data in zip(shapes, results):
-            replace_media(pres, shape, data)
+        if data != shown:
+            results.append((shape, source, data, how))
+    if results:
+        with s.edit(kind="canvas") as pres:
+            for shape, source, data, how in results:
+                apply_effects(pres, shape, source, data, how)
+    return {"shapes": list(params.shape_ids)}
+
+
+@dataclass
+class CorrectPicturesParams:
+    """Set the ``brightness`` and ``contrast`` of pictures, each from -1 to 1 (0: as it was)."""
+
+    slide: int
+    shape_ids: list[str]
+    brightness: float = 0.0
+    contrast: float = 0.0
+
+
+def correct_pictures(session: DocumentSession, params: CorrectPicturesParams) -> dict[str, Any]:
+    s = lectern(session)
+    slide = slide_of(s.presentation, params.slide)
+    if not (-1 <= params.brightness <= 1 and -1 <= params.contrast <= 1):
+        raise invalid("brightness and contrast must be from -1 to 1")
+    shapes = [shape_of(slide, sid) for sid in params.shape_ids]
+    for shape in shapes:
+        _picture_bytes(s.presentation, shape)
+    with s.edit(kind="canvas"):
+        for shape in shapes:
+            shape.brightness, shape.contrast = params.brightness, params.contrast
     return {"shapes": [sh.id for sh in shapes]}
 
 
@@ -437,6 +500,13 @@ def commands() -> list[CommandSpec]:
             set_text_effects,
             TextEffectsParams,
             "Set the fill colour, outline and shadow of the text in shapes.",
+        ),
+        spec(
+            "lectern.picture.correct",
+            "更正",
+            correct_pictures,
+            CorrectPicturesParams,
+            "Set the brightness and contrast of pictures.",
         ),
         spec(
             "lectern.picture.apply_effect",

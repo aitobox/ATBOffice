@@ -460,6 +460,8 @@ class CanvasPaintMixin:
         col = cache.get(key)
         if col is None:
             col = QColor(key)
+            if not col.isValid():  # "0563C1", as Office files and some importers write it
+                col = QColor(f"#{key}")
             if len(cache) >= 512:
                 cache.clear()
             cache[key] = col

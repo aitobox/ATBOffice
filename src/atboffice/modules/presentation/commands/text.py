@@ -27,7 +27,20 @@ from atboffice.modules.presentation.models.shape import Shape
 from atboffice.modules.presentation.models.text import Paragraph, TextBody, TextRun
 
 #: Run attributes ``lectern.text.format_run`` sets.
-RUN_FIELDS = ("bold", "italic", "underline", "strike", "size", "color", "font", "font_ea")
+RUN_FIELDS = (
+    "bold",
+    "italic",
+    "underline",
+    "u_style",
+    "strike",
+    "size",
+    "color",
+    "font",
+    "font_ea",
+    "baseline",
+    "cap",
+    "spc",
+)
 #: Paragraph alignments.
 ALIGNMENTS = ("l", "ctr", "r", "just", "dist")
 BULLET_TYPES = ("none", "char", "num")
@@ -99,7 +112,9 @@ class FormatRunParams:
 
     ``format`` holds any of ``bold``, ``italic``, ``underline``, ``strike``
     (true/false), ``size`` (points), ``color`` (``#RRGGBB`` or a theme slot),
-    ``font`` and ``font_ea``. ``match`` limits the change to runs that contain
+    ``font``, ``font_ea``, ``u_style`` (``dbl``, ``dotted``, ``dash``, ``wavy``),
+    ``baseline`` (30000 raises, -25000 lowers), ``cap`` (``all``, ``small``,
+    ``none``) and ``spc`` (points between letters). ``match`` limits the change to runs that contain
     that text; it is split out into a run of its own first.
     """
 

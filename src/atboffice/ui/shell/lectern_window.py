@@ -13,12 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QFont, QResizeEvent, QShowEvent
+from PySide6.QtGui import QCursor, QFont, QResizeEvent, QShowEvent
 from PySide6.QtPrintSupport import QPrinter
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
+    QMenu,
     QMessageBox,
     QToolButton,
     QWidget,
@@ -27,13 +28,16 @@ from PySide6.QtWidgets import (
 from atboffice.core.action_registry import ActionRegistry, ActionSpec
 from atboffice.core.fault_guard import is_alive
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.shape_gallery import ARROW_HEAD, GALLERY_SHAPES, GalleryShape
 from atboffice.modules.presentation.view import PresentationView
 from atboffice.ui.components.color_picker import ColorPickerButton
+from atboffice.ui.components.object_menus import shape_gallery_menu
 from atboffice.ui.components.office_status_bar import OfficeStatusBar
 from atboffice.ui.components.toolbar import OfficeToolBar
 from atboffice.ui.icons import get_office_icon
 from atboffice.ui.shell import lectern_window_ops as window_ops
 from atboffice.ui.shell.base_window import BaseOfficeWindow, UnsupportedSaveFormatError
+from atboffice.ui.shell.lectern_ribbon_actions import build_line_spacing_menu
 from atboffice.ui.shell.lectern_toolbars import (
     build_lectern_toolbars,
     retranslate_lectern_toolbars,
@@ -156,12 +160,14 @@ class LecternWindow(BaseOfficeWindow):
             register_lectern_ribbon_actions,
             sync_show_option_checks,
         )
+        from atboffice.ui.shell.lectern_table_tools import install_table_tools
         from atboffice.ui.shell.lectern_timing_tools import install_timing_tools
 
         register_lectern_ribbon_actions(self)
         install_deck_tools(self)
         install_format_tools(self)
         install_layout_tools(self)
+        install_table_tools(self)
         install_object_tools(self)
         install_timing_tools(self)
         install_review_tools(self)
@@ -337,6 +343,7 @@ class LecternWindow(BaseOfficeWindow):
         self.action_registry.set_handler("copy", self.copy)
         self.action_registry.set_handler("edit_copy", self.copy)
         self.action_registry.set_handler("paste", self.paste)
+        self.action_registry.set_handler("pasteSpecial", self.paste_special)
         self.action_registry.set_handler("edit_paste", self.paste)
         self.action_registry.set_handler("undo", self.undo)
         self.action_registry.set_handler("edit_undo", self.undo)
@@ -392,7 +399,7 @@ class LecternWindow(BaseOfficeWindow):
                 "行距",
                 "更改文本行与行之间的间距",
                 "lineSpacing",
-                self._change_line_spacing,
+                lambda: self._popup_menu(build_line_spacing_menu(self)),
                 False,
             ),
             (
@@ -572,6 +579,22 @@ class LecternWindow(BaseOfficeWindow):
                 True,
             ),
             (
+                "zoomDialog",
+                "显示比例",
+                "设置幻灯片的显示比例",
+                "zoom",
+                self.show_zoom_dialog,
+                False,
+            ),
+            (
+                "zoom100",
+                "100%",
+                "将幻灯片显示比例重置为 100%",
+                "zoom",
+                lambda: self.set_zoom(1.0),
+                False,
+            ),
+            (
                 "zoomFit",
                 "适应窗口",
                 "缩放幻灯片使其正好适应当前窗口大小",
@@ -610,77 +633,8 @@ class LecternWindow(BaseOfficeWindow):
             "textBox", lambda: self.set_drawing_tool({"kind": "text", "geom": "rect"})
         )
         self.action_registry.set_handler("selectObjects", lambda: self.set_drawing_tool(None))
-        self.action_registry.set_handler(
-            "ashape_lines", lambda: self.set_drawing_tool({"kind": "line", "geom": "line"})
-        )
-        self.action_registry.set_handler(
-            "ashape_line_arrow",
-            lambda: self.set_drawing_tool(
-                {
-                    "kind": "line",
-                    "geom": "line",
-                    "tail": {"type": "triangle", "w": "med", "len": "med"},
-                }
-            ),
-        )
-        self.action_registry.set_handler(
-            "ashape_line_double_arrow",
-            lambda: self.set_drawing_tool(
-                {
-                    "kind": "line",
-                    "geom": "line",
-                    "head": {"type": "triangle", "w": "med", "len": "med"},
-                    "tail": {"type": "triangle", "w": "med", "len": "med"},
-                }
-            ),
-        )
-        self.action_registry.set_handler(
-            "ashape_conn_straight",
-            lambda: self.set_drawing_tool({"kind": "line", "geom": "straightConnector1"}),
-        )
-        self.action_registry.set_handler(
-            "ashape_connectors",
-            lambda: self.set_drawing_tool({"kind": "line", "geom": "bentConnector2"}),
-        )
-        self.action_registry.set_handler(
-            "ashape_conn_elbow",
-            lambda: self.set_drawing_tool({"kind": "line", "geom": "bentConnector3"}),
-        )
-        self.action_registry.set_handler(
-            "ashape_conn_curved",
-            lambda: self.set_drawing_tool({"kind": "line", "geom": "curvedConnector3"}),
-        )
-        self.action_registry.set_handler(
-            "ashape_basic", lambda: self.set_drawing_tool({"kind": "shape", "geom": "rect"})
-        )
-        for aid, geom in (
-            ("ashape_basic_roundrect", "roundRect"),
-            ("ashape_basic_oval", "ellipse"),
-            ("ashape_basic_triangle", "triangle"),
-            ("ashape_basic_diamond", "diamond"),
-            ("ashape_basic_parallelogram", "parallelogram"),
-            ("ashape_basic_trapezoid", "trapezoid"),
-            ("ashape_arrow_left", "leftArrow"),
-            ("ashape_arrow_up", "upArrow"),
-            ("ashape_arrow_down", "downArrow"),
-            ("ashape_arrow_leftright", "leftRightArrow"),
-            ("ashape_flowchart", "flowChartProcess"),
-            ("ashape_fc_decision", "flowChartDecision"),
-            ("ashape_fc_terminator", "flowChartTerminator"),
-            ("ashape_fc_data", "flowChartData"),
-            ("ashape_stars", "star5"),
-            ("ashape_star_4", "star4"),
-            ("ashape_star_8", "star8"),
-            ("ashape_callouts", "wedgeRectCallout"),
-            ("ashape_callout_round", "wedgeRoundRectCallout"),
-            ("ashape_callout_cloud", "cloudCallout"),
-        ):
-            self.action_registry.set_handler(
-                aid, lambda g=geom: self.set_drawing_tool({"kind": "shape", "geom": g})
-            )
-        self.action_registry.set_handler(
-            "ashape_arrows", lambda: self.set_drawing_tool({"kind": "line", "geom": "rightArrow"})
-        )
+        for shape in GALLERY_SHAPES:
+            self.action_registry.set_handler(shape.aid, lambda s=shape: self.draw_gallery_shape(s))
 
         # 8. Shape z-order & Grouping
         self.action_registry.set_handler("bringFront", self._on_bring_to_front)
@@ -807,6 +761,22 @@ class LecternWindow(BaseOfficeWindow):
             if hasattr(ws, "refresh_thumbnails"):
                 ws.refresh_thumbnails()
         self.set_modified(True)
+
+    def draw_gallery_shape(self, shape: GalleryShape) -> None:
+        """Let the next drag on the slide draw ``shape``."""
+        tool: dict[str, Any] = {
+            "kind": "line" if shape.is_line else "shape",
+            "geom": shape.geom,
+        }
+        if shape.arrows:
+            tool["tail"] = dict(ARROW_HEAD)
+        if shape.arrows == 2:
+            tool["head"] = dict(ARROW_HEAD)
+        self.set_drawing_tool(tool)
+
+    def choose_shape(self) -> None:
+        """Insert > Picture > AutoShapes: pick from the gallery at the mouse position."""
+        self._popup_menu(shape_gallery_menu(self, self.draw_gallery_shape))
 
     def set_drawing_tool(self, tool: dict[str, Any] | None) -> None:
         """Activate drawing tool on canvas and update drawing toolbar check states."""
@@ -1301,20 +1271,27 @@ class LecternWindow(BaseOfficeWindow):
                     touched = True
         self._finish_text_format(touched)
 
-    def _change_line_spacing(self) -> None:
-        """Apply line spacing multiplier preset to selected text paragraphs."""
-        from PySide6.QtWidgets import QInputDialog
+    def paste_special(self) -> None:
+        """Edit > Paste Special: choose how to paste the clipboard."""
+        from atboffice.modules.writer.dialogs.paste_special_dialog import PasteSpecialDialog
 
-        presets = ["1.0", "1.15", "1.5", "2.0", "2.5", "3.0"]
-        choice, ok = QInputDialog.getItem(
-            self, safe_tr("行距"), safe_tr("行距倍数:"), presets, 0, True
-        )
-        if not ok or not choice:
+        ws = getattr(self.presentation_view, "workspace", None)
+        canvas = getattr(ws, "canvas_view", None)
+        formats = canvas.paste_formats() if canvas is not None else []
+        if not formats:
+            self.show_status_message(safe_tr("剪贴板中没有可粘贴的内容"))
             return
-        try:
-            factor = max(0.5, min(10.0, float(choice.strip())))
-        except ValueError:
-            return
+        dialog = PasteSpecialDialog(formats, parent=self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            canvas.paste_as(dialog.selected_format())
+
+    def _popup_menu(self, menu: QMenu) -> None:
+        """Open ``menu`` at the mouse, without blocking."""
+        self._open_menu = menu
+        menu.popup(QCursor.pos())
+
+    def set_line_spacing(self, factor: float) -> None:
+        """Set the line spacing of the selected text to ``factor`` lines."""
         ws = getattr(self.presentation_view, "workspace", None)
         touched = False
         if ws and ws.scene:
@@ -1551,48 +1528,12 @@ class LecternWindow(BaseOfficeWindow):
 
         Without ``rows``/``cols`` the Insert Table dialog asks for them first.
         """
-        from atboffice.modules.presentation.models.shape import Shape
-        from atboffice.modules.presentation.tools import placement, table_ops
+        from atboffice.ui.shell import lectern_table_tools
 
-        ws = getattr(self.presentation_view, "workspace", None)
-        if not ws or not ws.current_slide:
-            return
         if rows is None or cols is None:
-            from atboffice.modules.presentation.dialogs.insert_table_dialog import (
-                LecternInsertTableDialog,
-            )
-
-            dlg = LecternInsertTableDialog(parent=self)
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                return
-            cols, rows = dlg.dimensions()
-        slide = ws.current_slide
-        from atboffice.modules.presentation.tools.pictures import unique_shape_id
-
-        pres = getattr(self.presentation_view, "presentation", None)
-        tid = unique_shape_id(slide, "tbl")
-        x, y, w, h = placement.table_box(pres, slide, rows)
-        tbl_shape = Shape(
-            id=tid,
-            type="table",
-            name=f"Table {tid}",
-            x=x,
-            y=y,
-            w=w,
-            h=h,
-            tbl=table_ops.new_table(rows, cols, w, h, pres.get_design_for_slide(slide)),
-        )
-        slide.shapes.append(tbl_shape)
-        ws.scene.load_slide(slide)
-        item = ws.scene.get_shape_item(tid)
-        if item:
-            ws.scene.clearSelection()
-            item.setSelected(True)
-        if ws.view_mode != "master" and hasattr(ws, "_refresh_current_thumbnail"):
-            ws._refresh_current_thumbnail()
-        ws.content_edited.emit("table")
-        self.set_modified(True)
-        self.show_status_message(safe_tr("已插入表格"))
+            lectern_table_tools.open_insert_table_dialog(self)
+        else:
+            lectern_table_tools.insert_table(self, rows, cols)
 
     def insert_chart(self, edit_data: bool = True) -> None:
         """Insert > Chart: a sample column chart, then its datasheet (PowerPoint 2003)."""
@@ -3346,29 +3287,24 @@ class LecternWindow(BaseOfficeWindow):
             ws.set_zoom(zoom)
 
     def show_zoom_dialog(self) -> None:
-        """Status bar % button: pick a slide zoom percentage or Fit to Window."""
-        from PySide6.QtWidgets import QInputDialog
+        """View > Zoom and the status bar % button: a percentage or Fit to Window."""
+        from atboffice.ui.dialogs.zoom_dialog import ZoomDialog
 
         ws = getattr(self.presentation_view, "workspace", None)
-        current_zoom = float(getattr(getattr(ws, "canvas_view", None), "zoom", 1.0) or 1.0)
-        presets = ["200%", "150%", "100%", "75%", "66%", "50%", "33%", safe_tr("适合比例")]
-        current = f"{round(current_zoom * 100)}%"
-        if current not in presets:
-            presets.insert(0, current)
-        text, ok = QInputDialog.getItem(
-            self, safe_tr("显示比例"), safe_tr("缩放到:"), presets, presets.index(current), True
+        now = float(getattr(getattr(ws, "canvas_view", None), "zoom", 1.0) or 1.0)
+        dialog = ZoomDialog(
+            now * 100,
+            fits=(("fit", "适合比例"),),
+            fit="fit" if getattr(ws, "is_auto_fit", False) else None,
+            parent=self,
         )
-        if not ok or not text:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        choice = text.strip()
-        if choice in ("适合比例", safe_tr("适合比例")):
+        choice = dialog.choice()
+        if isinstance(choice, str):
             self.fit_to_window()
-            return
-        clean = choice.replace("%", "").strip()
-        try:
-            self.set_zoom(float(clean) / 100.0)
-        except ValueError:
-            logger.debug("Ignoring invalid zoom input: %r", choice)
+        else:
+            self.set_zoom(choice / 100.0)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

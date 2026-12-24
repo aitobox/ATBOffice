@@ -26,6 +26,10 @@ FORMATS: dict[str, tuple[str, str]] = {
         "Quire 文档对象",
         "粘贴文字、图片、表格和段落格式。",
     ),
+    "lectern": (
+        "Lectern 幻灯片对象",
+        "粘贴形状、图片、表格及其格式。",
+    ),
     "html": (
         "HTML 格式",
         "粘贴带字符和段落格式的文字、图片和表格。",
@@ -35,11 +39,14 @@ FORMATS: dict[str, tuple[str, str]] = {
 }
 
 
-def available_formats(mime: Any, has_fragment: bool) -> list[str]:
-    """The format keys the clipboard ``mime`` can be pasted as, best first."""
+def available_formats(mime: Any, has_fragment: bool, own: str = "quire") -> list[str]:
+    """The format keys the clipboard ``mime`` can be pasted as, best first.
+
+    ``own`` is the editor's own format, there when ``has_fragment`` is set.
+    """
     out: list[str] = []
     if has_fragment:
-        out.append("quire")
+        out.append(own)
     if mime is None:
         return out
     if mime.hasHtml():

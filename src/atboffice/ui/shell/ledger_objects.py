@@ -13,6 +13,7 @@ from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
 from atboffice.core.i18n import safe_tr
+from atboffice.drawing.shape_gallery import GalleryShape
 from atboffice.modules.spreadsheet.calc.references import cell_name
 from atboffice.modules.spreadsheet.models.floating_object import set_object_sheet_rect
 from atboffice.modules.spreadsheet.models.sheet_model import (
@@ -23,6 +24,7 @@ from atboffice.modules.spreadsheet.views.object_layer import (
     CellAnchorPoint,
     FloatingObject,
 )
+from atboffice.ui.components import object_menus
 
 
 class LedgerObjectsMixin:
@@ -122,12 +124,13 @@ class LedgerObjectsMixin:
             "textbox", "", CellAnchorPoint(col=c, row=r), CellAnchorPoint(col=c + 2, row=r + 3)
         )
 
-    def _arm_insert(self, kind: str, geometry: str) -> None:
+    def _arm_insert(self, kind: str, geometry: str, arrows: int = 0) -> None:
         layer = self.spreadsheet_view.object_layer
         if not getattr(self, "_insert_drawn_connected", False):
             layer.insert_drawn.connect(self._on_insert_drawn)
             self._insert_drawn_connected = True
         layer.arm_insert(kind, geometry)
+        self._insert_arrows = arrows
         layer.setFocus()
         self.statusBar().showMessage(safe_tr("在工作表上拖动以绘制对象"), 5000)
 
@@ -142,9 +145,11 @@ class LedgerObjectsMixin:
         start, end = rect_to_anchor(
             on_sheet, sheet.geometry, row_header_width=0, col_header_height=0
         )
-        self._insert_drawing(kind, geometry, start, end)
+        self._insert_drawing(kind, geometry, start, end, self._insert_arrows)
 
-    def _insert_drawing(self, kind: str, geometry: str, start: Any, end: Any) -> None:
+    def _insert_drawing(
+        self, kind: str, geometry: str, start: Any, end: Any, arrows: int = 0
+    ) -> None:
         layer = self.spreadsheet_view.object_layer
         obj_id, z_idx = self._next_object_id_and_z()
         obj = FloatingObject(
@@ -156,6 +161,8 @@ class LedgerObjectsMixin:
             from_point=start,
             to_point=end,
             z_index=z_idx,
+            head_end="triangle" if arrows == 2 else "",
+            tail_end="triangle" if arrows else "",
         )
 
         def _add() -> None:
@@ -165,30 +172,22 @@ class LedgerObjectsMixin:
         self._record_drawing_edit("插入文本框" if kind == "textbox" else "插入图形", _add)
         self.set_modified(True)
 
-    # Insert > Picture > AutoShapes gallery: (label, object kind, DrawingML preset)
-    SHAPE_GALLERY: tuple[tuple[str, str, str], ...] = (
-        ("矩形", "rect", ""),
-        ("圆角矩形", "roundRect", ""),
-        ("椭圆", "oval", ""),
-        ("直线", "line", ""),
-        ("箭头", "arrow", ""),
-        ("文本框", "textbox", ""),
-        ("三角形", "shape", "triangle"),
-        ("菱形", "shape", "diamond"),
-        ("右箭头", "shape", "rightArrow"),
-        ("星形", "shape", "star5"),
-        ("六边形", "shape", "hexagon"),
-    )
+    #: Object kinds of the presets that have one; the others are of kind "shape".
+    _GEOMETRY_KINDS = {"rect": "rect", "roundRect": "roundRect", "ellipse": "oval"}
 
     def shape_gallery_menu(self) -> QMenu:
-        """The AutoShapes menu: one entry per preset shape."""
-        menu = QMenu(self)
-        for label, kind, preset in self.SHAPE_GALLERY:
-            act = menu.addAction(safe_tr(label))
-            act.triggered.connect(
-                lambda _=False, k=kind, p=preset: self.insert_shape(k, geometry=p, draw=True)
-            )
+        """The AutoShapes menu: the categories, each with its shapes, and the text box."""
+        menu = object_menus.shape_gallery_menu(self, self.draw_gallery_shape)
+        menu.addSeparator()
+        act = menu.addAction(safe_tr("文本框"))
+        act.triggered.connect(lambda _=False: self.insert_shape("textbox", draw=True))
         return menu
+
+    def draw_gallery_shape(self, shape: GalleryShape) -> None:
+        """Let the next drag on the sheet draw ``shape``."""
+        kind = "line" if shape.is_line else self._GEOMETRY_KINDS.get(shape.geom, "shape")
+        geometry = "" if kind in self._GEOMETRY_KINDS.values() else shape.geom
+        self._arm_insert(kind, geometry, shape.arrows)
 
     def choose_shape(self) -> None:
         """Insert > Shape: pick a shape from the gallery at the mouse position.

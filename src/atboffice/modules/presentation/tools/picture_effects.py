@@ -242,6 +242,30 @@ def replace_media(pres: Any, shape: Shape, data: bytes, ext: str = "png") -> Non
     shape.clr_change = None
 
 
+#: ``Presentation.props`` key: picture shown -> the one it was made from and how.
+PICTURE_SOURCES = "_picture_sources"
+
+
+def effects_of(pres: Any, shape: Shape) -> dict[str, Any]:
+    """The picture's artistic ``effect`` ("" for none), ``background`` and ``source``.
+
+    Known while the presentation is open: the file holds the changed pixels only.
+    """
+    made = pres.props.get(PICTURE_SOURCES, {}).get(shape.media or "")
+    return dict(made) if made else {"source": shape.media, "effect": "", "background": False}
+
+
+def apply_effects(
+    pres: Any, shape: Shape, data: bytes, rendered: bytes, how: dict[str, Any]
+) -> None:
+    """Show ``rendered``, made as ``how`` says from the picture ``data``."""
+    source = how["source"] or media_key(pres, "png")
+    pres.props["_media_map"].setdefault(source, data)
+    replace_media(pres, shape, rendered)
+    if how["effect"] or how["background"]:
+        pres.props.setdefault(PICTURE_SOURCES, {})[shape.media] = {**how, "source": source}
+
+
 def fit_rect(old: QRectF, px_w: int, px_h: int) -> QRectF:
     """The largest rectangle of the new picture's shape, centred in the old one."""
     scale = min(old.width() / max(1, px_w), old.height() / max(1, px_h))
@@ -251,6 +275,8 @@ def fit_rect(old: QRectF, px_w: int, px_h: int) -> QRectF:
 
 __all__ = [
     "ARTISTIC_EFFECTS",
+    "apply_effects",
+    "effects_of",
     "artistic",
     "compress",
     "fit_rect",

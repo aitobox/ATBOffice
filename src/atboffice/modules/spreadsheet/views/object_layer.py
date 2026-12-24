@@ -52,10 +52,13 @@ from atboffice.modules.spreadsheet.views.object_menu import build_object_menu
 from atboffice.modules.spreadsheet.views.object_painting import (
     child_rect,
     fill_brush,
+    object_pen,
     paint_form_control,
     paint_geometry,
     paint_image,
+    paint_outer_effects,
     paint_slicer,
+    simple_path,
 )
 from atboffice.modules.spreadsheet.views.shape_text_painting import natural_width, paint_text_lines
 from atboffice.platform.cursors import get_safe_cursor
@@ -765,10 +768,7 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
         """Render a single floating object on canvas."""
         if obj.kind == "group":
             if obj.glow or obj.shadow:
-                from atboffice.modules.spreadsheet.views.object_painting import (
-                    group_outline,
-                    paint_outer_effects,
-                )
+                from atboffice.modules.spreadsheet.views.object_painting import group_outline
 
                 painter.save()
                 paint_outer_effects(painter, obj, group_outline(obj, rect))
@@ -789,14 +789,20 @@ class SpreadsheetObjectLayer(ObjectInteractionMixin, QWidget):
                     self._paint_object(painter, sub, sub_rect)
             return
 
-        line_col = QColor(obj.line_color)
         # fill_brush honours no fill, gradients, patterns and transparency.
         brush = fill_brush(obj, QRectF(rect))
-        pen = (
-            QPen(line_col, max(0.5, obj.line_width))
-            if obj.line_visible
-            else QPen(Qt.PenStyle.NoPen)
-        )
+        pen = object_pen(obj)
+        outline = None if obj.geometry else simple_path(obj, rect)
+        if outline is not None:
+            painter.save()
+            paint_outer_effects(
+                painter,
+                obj,
+                outline,
+                is_open=obj.kind in ("line", "arrow"),
+                pen_width=pen.widthF() if obj.line_visible else 1.0,
+            )
+            painter.restore()
         painter.setPen(pen)
         painter.setBrush(brush)
 

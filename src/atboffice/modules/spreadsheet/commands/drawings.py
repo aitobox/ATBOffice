@@ -162,13 +162,16 @@ class CompressPictureParams:
     """Compress Pictures: store no more pixels than the picture's size needs.
 
     Attributes:
-        object_id: The picture's id on its sheet.
+        object_id: The picture's id on its sheet; every picture of the sheet when omitted.
         ppi: Pixels per inch to keep (220 print, 150 screen, 96 e-mail).
+        delete_cropped: Also forget the picture as it was, so that what is cropped away
+            cannot be brought back.
         sheet: Sheet name; the active sheet when omitted.
     """
 
-    object_id: int
+    object_id: int | None = None
     ppi: int = 150
+    delete_cropped: bool = True
     sheet: str | None = None
 
 
@@ -219,27 +222,37 @@ def _drawing(sheet: Any, object_id: int) -> Any:
 def _record(
     session: DocumentSession, sheet: Any, object_id: int, label: str, attrs: dict[str, Any]
 ) -> None:
-    """Set ``attrs`` on the object as one undo step.
+    """Set ``attrs`` on the object as one undo step."""
+    record_all(session, sheet, label, {object_id: attrs})
+
+
+def record_all(
+    session: DocumentSession, sheet: Any, label: str, values: dict[int, dict[str, Any]]
+) -> None:
+    """Set the attributes of objects (id -> name -> value) as one undo step.
 
     Undo of another step may put copies of the drawings back, so each run looks the
-    object up again.
+    objects up again.
     """
-    obj = _drawing(sheet, object_id)
-    before = {name: getattr(obj, name) for name in attrs}
+    before = {
+        object_id: {name: getattr(_drawing(sheet, object_id), name) for name in attrs}
+        for object_id, attrs in values.items()
+    }
 
-    def put(values: dict[str, Any]) -> Callable[[], None]:
+    def put(state: dict[int, dict[str, Any]]) -> Callable[[], None]:
         def run() -> None:
-            target = _drawing(sheet, object_id)
-            for name, value in values.items():
-                setattr(target, name, value)
+            for object_id, attrs in state.items():
+                target = _drawing(sheet, object_id)
+                for name, value in attrs.items():
+                    setattr(target, name, value)
             sheet.dirty = True
 
         return run
 
-    if before == attrs:
+    if before == values:
         return
-    put(attrs)()
-    ledger(session).record_change("drawing", put(before), put(attrs), label=safe_tr(label))
+    put(values)()
+    ledger(session).record_change("drawing", put(before), put(values), label=safe_tr(label))
 
 
 def _picture(session: DocumentSession, object_id: int, sheet_name: str | None) -> tuple[Any, Any]:
@@ -516,31 +529,43 @@ def compress_picture(session: DocumentSession, params: CompressPictureParams) ->
     """Body of ``ledger.picture.compress``."""
     from atboffice.modules.presentation.tools.picture_effects import compress
 
-    sheet, obj = _picture(session, params.object_id, params.sheet)
     if not 36 <= params.ppi <= 1200:
         raise CommandError(
             ERROR_INVALID_PARAMS, "ppi must be from 36 to 1200", detail={"ppi": params.ppi}
         )
-    _x, _y, w, h = object_sheet_rect(obj, sheet.geometry)
-    before = len(obj.image_data)
-    try:
-        smaller = compress(obj.image_data, w * 0.75, h * 0.75, params.ppi, None)
-    except ValueError:
-        raise _unreadable(obj.id) from None
-    if smaller is not None:
+    if params.object_id is not None:
+        sheet, one = _picture(session, params.object_id, params.sheet)
+        pictures = [one]
+    else:
+        sheet = sheet_of(session, params.sheet)
+        check_sheet(sheet, "objects")
+        pictures = [o for o in sheet.drawings if o.kind == "image" and o.image_data]
+    before = sum(len(o.image_data) for o in pictures)
+    values: dict[int, dict[str, Any]] = {}
+    for obj in pictures:
+        _x, _y, w, h = object_sheet_rect(obj, sheet.geometry)
+        try:
+            smaller = compress(obj.image_data, w * 0.75, h * 0.75, params.ppi, None)
+        except ValueError:
+            if params.object_id is None:
+                continue  # leave a picture that cannot be decoded, such as an EMF
+            raise _unreadable(obj.id) from None
+        if smaller is None:
+            continue
         data, ext = smaller
-        values = {
+        values[obj.id] = {
             "image_data": data,
             "image_mime": "image/jpeg" if ext == "jpg" else "image/png",
-            "image_original": None,  # what compressing leaves out is gone, as in Excel
-            "image_adjust": {},
         }
-        _record(session, sheet, obj.id, "压缩图片", values)
+        if params.delete_cropped:  # what compressing leaves out is gone, as in Excel
+            values[obj.id] |= {"image_original": None, "image_adjust": {}}
+    if values:
+        record_all(session, sheet, "压缩图片", values)
     return {
         "sheet": sheet.name,
-        "object_id": obj.id,
+        "object_id": params.object_id,
         "bytes_before": before,
-        "bytes_after": len(obj.image_data),
+        "bytes_after": sum(len(o.image_data) for o in pictures),
     }
 
 

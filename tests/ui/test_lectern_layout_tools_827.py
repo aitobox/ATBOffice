@@ -136,7 +136,9 @@ def test_cell_margins_are_set_shown_and_saved(win, tmp_path) -> None:
 def test_custom_margins_change_only_the_edited_side(win, monkeypatch) -> None:
     from atboffice.modules.presentation.dialogs.cell_margins_dialog import CellMarginsDialog
 
-    _table(win)
+    item, _shape = _table(win)
+    item.finish_text_editing()  # the caret is in the first cell; pick the whole table
+    item.table_sel = None
 
     def edit(dialog) -> int:
         dialog.spins[1].setValue(1.0)

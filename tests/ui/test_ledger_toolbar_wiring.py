@@ -237,7 +237,7 @@ def test_drawing_toolbar_and_floating_objects(qtbot) -> None:
     assert any(o.kind == "textbox" for o in objs)
 
     # Insert shape
-    win.action_registry.trigger_action("insertShape")
+    win.insert_shape("rect", draw=True)
     _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert any(o.kind == "rect" for o in objs)
@@ -538,7 +538,7 @@ def test_drawing_z_order_actions(qtbot) -> None:
     # Insert two shapes
     win.action_registry.trigger_action("insertTextBox")
     _click_to_draw(win)
-    win.action_registry.trigger_action("insertShape")
+    win.insert_shape("rect", draw=True)
     _click_to_draw(win)
     objs = win.spreadsheet_view.object_layer.objects
     assert len(objs) >= 2

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AiToBox
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-ATBOffice-Commercial
 
-"""``quire.object.align`` and ``quire.object.distribute``: Arrange > Align (#894).
+"""Arrange: align, distribute, turn, flip and reorder drawing objects (#894).
 
 Objects are named by number, as in :mod:`atboffice.modules.writer.commands.objects`. The
 functions on boxes are what the canvas uses for the objects selected on it.
@@ -16,7 +16,13 @@ from atboffice.control.commands import CommandSpec
 from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.writer.commands._common import fresh, quire
-from atboffice.modules.writer.commands.objects import _boxes, _invalid, _pick
+from atboffice.modules.writer.commands.objects import (
+    _boxes,
+    _invalid,
+    _pick,
+    anchored_objects,
+    object_kind,
+)
 from atboffice.modules.writer.commands.session import WRITER, QuireSession
 from atboffice.modules.writer.models.groups import move_object
 
@@ -140,8 +146,130 @@ def distribute_objects(session: DocumentSession, params: DistributeObjectsParams
     return {"distributed": len(boxes), "axis": params.axis}
 
 
+@dataclass
+class TurnObjectsParams:
+    """Turn objects ``by`` degrees clockwise, or ``flip`` them as in a mirror."""
+
+    objects: list[int]
+    by: float = 0.0
+    flip: Axis | None = None
+
+
+def turn_objects(session: DocumentSession, params: TurnObjectsParams) -> dict[str, Any]:
+    from atboffice.modules.writer.io.drawing_patch import FLIP, mark_raw_edit
+    from atboffice.modules.writer.models.drawing import PictureItem, WrapDist
+
+    q = quire(session)
+    items = [item for _p, item in _pick(fresh(q.document), params.objects)]
+    if not params.by % 360.0 and params.flip is None:
+        raise _invalid("say how far to turn the objects, or which way to flip them")
+    if any(object_kind(i) in ("chart", "embedded") for i in items):
+        raise _invalid("a chart or an embedded object cannot be turned")
+    if params.flip is not None and not all(isinstance(i, PictureItem) for i in items):
+        raise _invalid("a text box cannot be flipped")
+
+    def mutate() -> None:
+        for item in items:
+            if params.flip is not None:
+                name = "flip_h" if params.flip == "horizontal" else "flip_v"
+                setattr(item, name, not getattr(item, name))
+                item.rotation = -item.rotation % 360.0  # a mirror turns the other way
+                mark_raw_edit(item, FLIP)
+                if item.raw_xml and "xfrm" not in item.raw_xml:
+                    item.raw_xml = None  # VML has no place for the flip
+            item.rotation = round((item.rotation + params.by) % 360.0, 1)
+            if item.float_pr is not None:  # the stored extent was for the old angle
+                item.float_pr.effect_extent = WrapDist(0.0, 0.0, 0.0, 0.0)
+
+    q.edit(mutate, "旋转对象" if params.flip is None else "翻转")
+    return {"rotation": [i.rotation for i in items]}
+
+
+@dataclass
+class ReorderObjectsParams:
+    """Stack floating objects in front of or behind others.
+
+    ``front`` and ``back`` pass every other object, ``forward`` and ``backward`` only
+    the next one on the same page.
+    """
+
+    objects: list[int]
+    where: Literal["front", "back", "forward", "backward"]
+
+
+def reorder_objects(session: DocumentSession, params: ReorderObjectsParams) -> dict[str, Any]:
+    q = quire(session)
+    doc = fresh(q.document)
+    chosen = [i for _p, i in _pick(doc, params.objects) if i.float_pr is not None]
+    if not chosen:
+        raise _invalid(safe_tr("嵌入型对象无法更改叠放次序，请先更改文字环绕方式"))
+    ids = {id(i) for i in chosen}
+    pages = {key: page for key, (page, _box) in _boxes(q).items()}
+    order = [i for _p, i in anchored_objects(doc) if i.float_pr is not None]
+    order.sort(key=lambda i: (not i.float_pr.behind, i.float_pr.z_index))
+
+    def step(items: list[Any]) -> list[Any]:
+        """Each chosen item passes the next one of its page and layer, towards the end."""
+        out = list(items)
+        for item in [i for i in reversed(items) if id(i) in ids]:
+            at = next(n for n, other in enumerate(out) if other is item)
+            for n in range(at + 1, len(out)):
+                other = out[n]
+                if (
+                    pages.get(id(other)) == pages.get(id(item))
+                    and other.float_pr.behind == item.float_pr.behind
+                ):
+                    if id(other) not in ids:
+                        out.insert(n, out.pop(at))
+                    break
+        return out
+
+    def mutate() -> bool:
+        rest = [i for i in order if id(i) not in ids]
+        moved = [i for i in order if id(i) in ids]
+        if params.where == "front":
+            new = rest + moved
+        elif params.where == "back":
+            new = moved + rest
+        elif params.where == "forward":
+            new = step(order)
+        else:
+            new = step(order[::-1])[::-1]
+        in_front = [i for i in moved if i.float_pr.behind] if params.where == "front" else []
+        for item in in_front:
+            item.float_pr.behind = False
+        if not in_front and all(a is b for a, b in zip(order, new, strict=True)):
+            return False
+        last = -1
+        for item, z in zip(new, sorted(i.float_pr.z_index for i in order), strict=True):
+            last = max(last + 1, z)
+            item.float_pr.z_index = last
+        return True
+
+    changed = q.edit(mutate, "叠放次序")
+    return {"changed": bool(changed)}
+
+
 def commands() -> list[CommandSpec]:
     return [
+        CommandSpec(
+            name="quire.object.turn",
+            label="旋转对象",
+            run=turn_objects,
+            params_model=TurnObjectsParams,
+            kind=WRITER,
+            summary="Turn objects by an angle, or flip them.",
+            scope="blocks",
+        ),
+        CommandSpec(
+            name="quire.object.reorder",
+            label="叠放次序",
+            run=reorder_objects,
+            params_model=ReorderObjectsParams,
+            kind=WRITER,
+            summary="Bring floating objects forward or send them back.",
+            scope="blocks",
+        ),
         CommandSpec(
             name="quire.object.align",
             label="对齐对象",

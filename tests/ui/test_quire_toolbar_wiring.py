@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from PySide6.QtWidgets import QDialog
+
+from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 from atboffice.modules.writer.models.document import Document
 from atboffice.modules.writer.views.canvas_view import WriterCanvasView
 from atboffice.modules.writer.views.caret_controller import DocPos, Selection
@@ -320,15 +323,17 @@ def test_quire_toolbar_dropdown_and_split_wiring(qtbot) -> None:
         "rev_reject_all",
         "draw_order_front",
         "draw_order_back",
-        "as_lines",
-        "as_basic",
-        "as_arrows",
+        "draw_order_forward",
+        "draw_order_backward",
+        "ashape_lines",
+        "ashape_basic",
+        "ashape_arrows",
     ]
     for aid in expected_actions:
         assert win.action_registry.has_action(aid), f"Missing action {aid} in action_registry"
 
 
-def test_quire_toolbar_actions_trigger_and_state(qtbot) -> None:
+def test_quire_toolbar_actions_trigger_and_state(qtbot, monkeypatch) -> None:
     """Verify triggering dropdown/split actions mutates document/canvas state."""
     from atboffice.ui.shell.quire_window import QuireWindow
 
@@ -353,6 +358,7 @@ def test_quire_toolbar_actions_trigger_and_state(qtbot) -> None:
     assert p.p_pr.borders == {}
 
     # 3. Test table insertion and table cell alignment via dropdown actions
+    monkeypatch.setattr(InsertTableDialog, "exec", lambda _d: QDialog.DialogCode.Accepted)
     win.action_registry.trigger_action("tbl_insert_table")
     ctx = canvas.get_current_table_context()
     assert ctx is not None
@@ -367,7 +373,7 @@ def test_quire_toolbar_actions_trigger_and_state(qtbot) -> None:
     assert len(ctx["tbl"].grid) == initial_cols + 1
 
     # 5. Test autoshapes trigger
-    win.action_registry.trigger_action("as_basic")
+    win.action_registry.trigger_action("ashape_basic")
     win.action_registry.trigger_action("draw_order_front")
 
 

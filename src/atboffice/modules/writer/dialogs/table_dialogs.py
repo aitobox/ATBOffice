@@ -168,6 +168,8 @@ class SplitCellsDialog(QDialog):
 
         f_layout.addRow(self.lbl_cols, self.spin_cols)
         f_layout.addRow(self.lbl_rows, self.spin_rows)
+        self.lbl_cols.setBuddy(self.spin_cols)
+        self.lbl_rows.setBuddy(self.spin_rows)
         f_layout.addRow("", self.chk_merge_before_split)
         layout.addLayout(f_layout)
 

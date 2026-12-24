@@ -17,7 +17,9 @@ Includes:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
+from urllib.parse import parse_qsl, quote, unquote
 
 from PySide6.QtCore import QDateTime, Qt
 from PySide6.QtWidgets import (
@@ -616,27 +618,40 @@ class HyperlinkScreenTipDialog(QDialog):
 
 
 class HyperlinkDialog(QDialog):
-    """Insert Hyperlink dialog with 3 tabs (插入超链接)."""
+    """Insert or Edit Hyperlink, for Quire and Lectern (插入超链接).
+
+    ``existing`` is for a link that is there already: the dialog shows where it goes and
+    can remove it (``is_removed``). ``places`` are the places in the document to link to,
+    by heading: each a name to show and the target it stands for. ``with_text`` is off
+    where the link belongs to an object, which has no text to display.
+    """
 
     def __init__(
         self,
         initial_text: str = "",
         initial_address: str = "",
         parent: QWidget | None = None,
+        *,
+        places: Sequence[tuple[str, Sequence[tuple[str, str]]]] = (),
+        screentip: str = "",
+        existing: bool = False,
+        with_text: bool = True,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(safe_tr("插入超链接"))
+        self._existing = existing
+        self.is_removed = False
         self.resize(480, 360)
 
         main_layout = QVBoxLayout(self)
 
         # Header fields: Text to display & ScreenTip
-        self.screentip: str = ""
+        self.screentip: str = screentip
         h_top = QHBoxLayout()
         self.lbl_text = QLabel(safe_tr("要显示的文字(&T):"), self)
         self.edit_text = QLineEdit(initial_text, self)
         self.btn_tip = QPushButton(safe_tr("屏幕提示(&P)..."), self)
         self.btn_tip.clicked.connect(self._on_screentip)
+        self.lbl_text.setBuddy(self.edit_text)
         h_top.addWidget(self.lbl_text)
         h_top.addWidget(self.edit_text)
         h_top.addWidget(self.btn_tip)
@@ -654,7 +669,9 @@ class HyperlinkDialog(QDialog):
         h_addr = QHBoxLayout()
         h_addr.addWidget(self.edit_address)
         h_addr.addWidget(self.btn_browse_file)
-        f_file.addRow(safe_tr("地址(&E):"), h_addr)
+        self.lbl_address = QLabel(safe_tr("地址(&E):"), self.tab_file)
+        self.lbl_address.setBuddy(self.edit_address)
+        f_file.addRow(self.lbl_address, h_addr)
         l_file.addLayout(f_file)
         self.tab_widget.addTab(self.tab_file, safe_tr("原有文件或网页"))
 
@@ -663,13 +680,10 @@ class HyperlinkDialog(QDialog):
         l_doc = QVBoxLayout(self.tab_doc)
         self.tree_places = QTreeWidget(self.tab_doc)
         self.tree_places.setHeaderHidden(True)
-        QTreeWidgetItem(self.tree_places, [safe_tr("文档顶端")])
-        headings_item = QTreeWidgetItem(self.tree_places, [safe_tr("标题")])
-        for h in ["Heading 1", "Heading 2", "Heading 3"]:
-            QTreeWidgetItem(headings_item, [h])
-        bookmarks_item = QTreeWidgetItem(self.tree_places, [safe_tr("书签")])
-        for b in ["Bookmark1", "Bookmark2"]:
-            QTreeWidgetItem(bookmarks_item, [b])
+        for heading, entries in places:
+            group = QTreeWidgetItem(self.tree_places, [heading])
+            for name, target in entries:
+                QTreeWidgetItem(group, [name]).setData(0, Qt.ItemDataRole.UserRole, target)
         self.tree_places.expandAll()
         l_doc.addWidget(self.tree_places)
         self.tab_widget.addTab(self.tab_doc, safe_tr("本文档中的位置"))
@@ -691,9 +705,42 @@ class HyperlinkDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
+        self.btn_remove = QPushButton(self)
+        self.btn_remove.setAutoDefault(False)
+        self.btn_remove.clicked.connect(self._remove)
+        self.button_box.addButton(self.btn_remove, QDialogButtonBox.ButtonRole.ActionRole)
+        self.btn_remove.setVisible(existing)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
+        self.lbl_text.setVisible(with_text)
+        self.edit_text.setVisible(with_text)
+        self._show_target(initial_address)
+        self.retranslate_ui()
+
+    def _show_target(self, target: str) -> None:
+        """Open the tab ``target`` belongs to, filled in."""
+        if target.lower().startswith("mailto:"):
+            address, _, query = target[len("mailto:") :].partition("?")
+            fields = {k.lower(): v for k, v in parse_qsl(query)}
+            self.edit_address.clear()
+            self.edit_email.setText(unquote(address))
+            self.edit_subject.setText(fields.get("subject", ""))
+            self.tab_widget.setCurrentWidget(self.tab_mail)
+            return
+        for i in range(self.tree_places.topLevelItemCount()):
+            group = self.tree_places.topLevelItem(i)
+            for k in range(group.childCount() if group is not None else 0):
+                item = group.child(k)
+                if target and item.data(0, Qt.ItemDataRole.UserRole) == target:
+                    self.edit_address.clear()
+                    self.tree_places.setCurrentItem(item)
+                    self.tab_widget.setCurrentWidget(self.tab_doc)
+                    return
+
+    def _remove(self) -> None:
+        self.is_removed = True
+        self.accept()
 
     def _browse_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, safe_tr("选择目标文件"))
@@ -712,10 +759,13 @@ class HyperlinkDialog(QDialog):
             kind = "external"
         elif cur_tab == 1:
             sel = self.tree_places.currentItem()
-            target = sel.text(0) if sel else ""
+            target = str(sel.data(0, Qt.ItemDataRole.UserRole) or "") if sel else ""
             kind = "internal"
         else:
-            target = f"mailto:{self.edit_email.text()}?subject={self.edit_subject.text()}"
+            address, subject = self.edit_email.text().strip(), self.edit_subject.text().strip()
+            target = f"mailto:{address}" if address else ""
+            if target and subject:
+                target += f"?subject={quote(subject)}"
             kind = "email"
 
         return {
@@ -726,7 +776,8 @@ class HyperlinkDialog(QDialog):
         }
 
     def retranslate_ui(self) -> None:
-        self.setWindowTitle(safe_tr("插入超链接"))
+        self.setWindowTitle(safe_tr("编辑超链接" if self._existing else "插入超链接"))
+        self.btn_remove.setText(safe_tr("删除链接(&R)"))
         self.lbl_text.setText(safe_tr("要显示的文字(&T):"))
         self.btn_tip.setText(safe_tr("屏幕提示(&P)..."))
         self.tab_widget.setTabText(0, safe_tr("原有文件或网页"))

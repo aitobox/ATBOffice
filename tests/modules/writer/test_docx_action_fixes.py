@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QDialog
 
+from atboffice.modules.writer.dialogs.insert_table import InsertTableDialog
 from atboffice.modules.writer.dialogs.page_setup import PageSetupDialog
 from atboffice.modules.writer.io.docx_reader import read_docx
 from atboffice.modules.writer.io.docx_writer import write_docx
@@ -69,11 +70,12 @@ def test_quire_outline_commands_work_with_caret_fallback(qtbot) -> None:
     win.set_modified(False)
 
 
-def test_quire_table_border_and_valign_use_typed_models(qtbot) -> None:
+def test_quire_table_border_and_valign_use_typed_models(qtbot, monkeypatch) -> None:
     """Verify table border uses BorderProperties and vertical align sets v_align."""
     win = QuireWindow()
     qtbot.addWidget(win)
     canvas = win.writer_view.canvas_view
+    monkeypatch.setattr(InsertTableDialog, "exec", lambda _d: QDialog.DialogCode.Accepted)
     win.action_registry.trigger_action("tbl_insert_table")
 
     win.apply_table_border("all")
