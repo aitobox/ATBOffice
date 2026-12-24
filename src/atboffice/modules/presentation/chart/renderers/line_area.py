@@ -11,6 +11,7 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 from atboffice.modules.presentation.chart.model import ChartData, SeriesData
 from atboffice.modules.presentation.chart.point_format import label_for
 from atboffice.modules.presentation.chart.renderers.common import (
+    PX_PER_PT,
     draw_label,
     draw_marker,
     get_series_color,
@@ -106,7 +107,7 @@ def draw_lines(
         # Draw markers if lineMarkers or custom marker
         sym = line_marker(chart, s)
         show_marker = sym != "none"
-        m_size = (
+        m_size = PX_PER_PT * (
             max(3.0, min(10.0, float(s.marker.get("size", 6.0) or 6.0)))
             if isinstance(s.marker, dict)
             else 6.0

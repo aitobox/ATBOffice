@@ -12,6 +12,7 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 
 from atboffice.modules.presentation.chart.model import ChartData
 from atboffice.modules.presentation.chart.renderers.common import (
+    AUTO_MARKER_PX,
     draw_marker,
     get_series_color,
     smooth_path,
@@ -117,4 +118,6 @@ def draw_scatter_bubble(
 
             sym = scatter_marker(s, si)
             for pt in pts:
-                draw_marker(painter, sym, pt.x(), pt.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))
+                draw_marker(
+                    painter, sym, pt.x(), pt.y(), AUTO_MARKER_PX, col, stroke_col=QColor("#FFFFFF")
+                )

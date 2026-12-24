@@ -23,6 +23,11 @@ from atboffice.modules.presentation.chart.model import CH_PALETTE, SeriesData
 from atboffice.modules.presentation.chart.scale import format_val
 from atboffice.utils.font_registry import with_glyph_fallbacks
 
+# Charts are laid out in pixels, and sizes in points become pixels at this rate (96 dpi).
+PX_PER_PT = 96.0 / 72.0
+# Office's automatic marker is 7 points wide.
+AUTO_MARKER_PX = 7.0 * PX_PER_PT
+
 
 def chart_font() -> QFont:
     """The chart text face: Calibri, Office's body font (Carlito where it is missing), with
@@ -195,12 +200,15 @@ def _draw_swatch(painter: QPainter, rect: QRectF, col: QColor, sym: list[str]) -
         painter.setPen(QPen(col, 2.5))
         painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
         marker = sym[0].removeprefix(LINE_KEY)
-        draw_marker(painter, marker, rect.center().x(), y, 7.0, col, stroke_col=None)
+        draw_marker(painter, marker, rect.center().x(), y, AUTO_MARKER_PX, col, stroke_col=None)
         return
-    rect = QRectF(rect.center().x() - 5.0, rect.top(), 10.0, rect.height())
+    side = rect.height()
+    rect = QRectF(rect.center().x() - side / 2.0, rect.top(), side, side)
     if sym and sym[0] not in ("", "none"):
         c = rect.center()
-        draw_marker(painter, sym[0], c.x(), c.y(), 7.0, col, stroke_col=QColor("#FFFFFF"))
+        draw_marker(
+            painter, sym[0], c.x(), c.y(), AUTO_MARKER_PX, col, stroke_col=QColor("#FFFFFF")
+        )
         return
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(col))
@@ -270,8 +278,8 @@ def draw_legend(
 
     pad = 8.0
     text_h = max(14.0, fm.height())
-    sw_size = 10.0
-    sw_w = _swatch_width(items)
+    sw_size = max(10.0, font_size * 0.75)  # the key grows with larger text
+    sw_w = max(sw_size, _swatch_width(items))
     gap = 4.0
     item_spacing = 12.0
 

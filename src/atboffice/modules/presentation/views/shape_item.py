@@ -569,7 +569,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                 if isinstance(self.model.chart, ChartData)
                 else ChartData.from_dict(self.model.chart)
             )
-            ChartPainter.paint_chart(painter, c_data, QRectF(0.0, 0.0, w, h))
+            ChartPainter.paint_chart_in_points(painter, c_data, QRectF(0.0, 0.0, w, h))
             return
 
         # 0.1 Multimedia / Picture rendering
@@ -1796,7 +1796,7 @@ class ShapeGraphicsItem(QGraphicsObject):
                     if isinstance(kid.chart, ChartData)
                     else ChartData.from_dict(kid.chart)
                 )
-                ChartPainter.paint_chart(painter, c_data, QRectF(0.0, 0.0, kw, kh))
+                ChartPainter.paint_chart_in_points(painter, c_data, QRectF(0.0, 0.0, kw, kh))
             elif kid.type == "table" or bool(kid.tbl):
                 self._paint_table(painter, kw, kh, tbl_data=kid.tbl)
             elif kid.type == "image" or kid.media_item:

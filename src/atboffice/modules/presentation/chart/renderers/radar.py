@@ -70,7 +70,7 @@ def draw_radar(
     # Draw radial spokes & category labels
     painter.setPen(QPen(QColor("#CCCCCC"), 1.0))
     cat_font = chart_font()
-    cat_font.setPointSizeF(max(7.0, chart.fsz * 0.9))
+    cat_font.setPointSizeF(max(1.0, chart.fsz))
     painter.setFont(cat_font)
 
     for ci, cat in enumerate(cats):

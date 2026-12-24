@@ -78,14 +78,21 @@ def _spec_fill_xml(spec: dict[str, Any] | None) -> str:
 
 
 def _chart_space_props_xml(c: ChartData) -> str:
-    """``c:spPr`` of the chart area: its fill and border."""
+    """The chart area's fill and border (``c:spPr``) and the size of all text (``c:txPr``)."""
     fill = _spec_fill_xml(c.bg)
     line = ""
     if c.border:
         # Only charts read from a worksheet name their border, and there no fill is "no fill".
         fill = fill or "<a:noFill/>"
         line = f"<a:ln>{_spec_fill_xml(c.border)}</a:ln>"
-    return f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+    sp_pr = f"<c:spPr>{fill}{line}</c:spPr>" if fill or line else ""
+    if not c.fsz_own:
+        return sp_pr
+    return (
+        f"{sp_pr}<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>"
+        f'<a:defRPr sz="{int(round(c.fsz * 100))}"/></a:pPr><a:endParaRPr lang="en-US"/></a:p>'
+        "</c:txPr>"
+    )
 
 
 def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None = None) -> str:
@@ -108,13 +115,15 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     # Title XML
     title_xml = ""
     if c.title:
+        title_sz = int(round(c.title_size() * 100))
+        title_b = int(bool(c.title_tx.get("b", True)))
         title_lines = c.title.split("\n")
         para_xmls = []
         for line in title_lines:
             escaped = html.escape(line)
             para_xmls.append(
-                f'<a:p><a:pPr><a:defRPr sz="{int(c.fsz * 120)}" b="1"/></a:pPr>'
-                f'<a:r><a:rPr lang="en-US" sz="{int(c.fsz * 120)}" b="1"/>'
+                f'<a:p><a:pPr><a:defRPr sz="{title_sz}" b="{title_b}"/></a:pPr>'
+                f'<a:r><a:rPr lang="en-US" sz="{title_sz}" b="{title_b}"/>'
                 f"<a:t>{escaped}</a:t></a:r></a:p>"
             )
         title_xml = (
@@ -1085,6 +1094,9 @@ def parse_chart_xml(
         view3d=view3d,
         cat_groups=cat_groups,
     )
+    own_size = _text_size(root, ns)
+    if own_size is not None:
+        chart.fsz, chart.fsz_own = own_size, True
     for name, tag in (("floor", "c:floor"), ("wall", "c:backWall"), ("wall", "c:sideWall")):
         if getattr(chart, name) is None and view3d is not None:
             wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
