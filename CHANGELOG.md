@@ -8,9 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Quire (word processor)**: Word parity round 5 (Epic #925, #929):
+  - Home: Phonetic Guide, Enclose Characters, and Asian Layout with Combine Characters, Two Lines in One and Fit Text. Files that already have them now show them.
+  - Review: Traditional to Simplified, Simplified to Traditional and Chinese Conversion for the selection or the whole document.
+  - Review: Compare shows the differences between two files as tracked changes in a new document. Text and table cells are compared; formatting, headers, footers and notes are not.
+  - Drawing Tools: Text Fill, Text Outline and Format Text Effects (shadow, glow and reflection) for the text in shapes.
 - **Ledger (spreadsheets)**: Text Fill, Text Outline and Text Effects for shapes and text boxes. Share Workbook explains that a workbook has one editor at a time and offers Track Changes instead.
 
 ### Fixed
+- **Quire (word processor)**: Word parity round 5 (Epic #925, fixes #926–#928):
+  - Saving keeps the document grid, so line spacing and table rows no longer shrink when Word opens the file.
+  - Paragraph spacing set to 0 stays 0 instead of falling back to the style.
+  - Table rows that start further in or end earlier keep their offset, and automatic cell widths are kept.
+  - Character borders are drawn as one whole box, also around text that has no other formatting.
+  - Shaded table cells and shaded text no longer show faint light lines.
+  - Text effects of Word 2010 survive a save.
+  - A phonetic guide wider than its text no longer overlaps the text beside it.
+  - Rejecting an inserted paragraph no longer gives its formatting to the next one.
 - **Ledger (spreadsheets)**: Excel parity round 5 (Epic #918, fixes #919–#924):
   - Excel 2010 opens workbooks that came without a theme again after Ledger saved them, and new workbooks have a valid theme.
   - Columns nobody resized keep their exact width in the file, and hidden columns keep the width they are shown at again.
