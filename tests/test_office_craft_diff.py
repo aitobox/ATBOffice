@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import zipfile
@@ -14,13 +15,15 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from lxml import etree as LET
 
-from scripts.office_diff import freshness
+from scripts.office_diff import freshness, paired_actions
 from scripts.office_diff import office_craft_diff as craft
 from scripts.office_diff.paired_actions import (
     _COM_HELPER,
     SCENARIOS_DIR,
     _apply_atb_ops_and_save,
+    comment_mark_drops,
     inspect_ooxml_semantics,
     load_scenarios,
     paired_reopen_failures,
@@ -273,6 +276,94 @@ def test_round4_word_scenario_keeps_every_critical_part(scenario, tmp_path) -> N
         assert all(before.read(n) == after.read(n) for n in kept)
         body = after.read("word/document.xml")
     assert scenario["atb_ops"][0]["params"]["text"].strip().encode() in body
+
+
+WORD_R5 = json.loads((SCENARIOS_DIR / "word_round5.json").read_text(encoding="utf-8"))
+
+
+def test_round5_word_covers_the_four_topics() -> None:
+    topics = ("track_changes", "omml_math", "smartart", "comments")
+    assert [s["topic"] for s in WORD_R5] == list(topics)
+    for scenario in WORD_R5:
+        assert scenario in load_scenarios("word", tier=f"focus:{scenario['topic']}")
+        assert (craft.REPO_ROOT / scenario["fixture"]).is_file()
+    assert all(op["params"]["at_end"] is True for s in WORD_R5 for op in s["atb_ops"])
+    assert {s["id"] for s in WORD_R5} <= {s["id"] for s in load_scenarios("word", tier="all")}
+
+
+@pytest.mark.parametrize("scenario", WORD_R5, ids=[s["id"] for s in WORD_R5])
+def test_round5_word_scenario_keeps_its_topic(scenario, tmp_path) -> None:
+    src, dst = craft.REPO_ROOT / scenario["fixture"], tmp_path / "out.docx"
+    res = _apply_atb_ops_and_save(craft.get_app_profile("word"), src, dst, scenario["atb_ops"])
+    assert res["ok"], res
+    assert inspect_ooxml_semantics("word", dst, scenario["verify"]["xml_checks"])["ok"]
+    assert comment_mark_drops(src, dst) == []
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst) as after:
+        critical = {n for n in before.namelist() if craft.is_critical_part("word", n)}
+        assert critical <= set(after.namelist())
+        diagrams = [n for n in before.namelist() if n.startswith("word/diagrams/")]
+        assert all(before.read(n) == after.read(n) for n in diagrams)
+        old, new = (LET.fromstring(z.read("word/document.xml")) for z in (before, after))
+    marks = {
+        # The document holds a tracked move, which Quire saves as an insertion and a deletion.
+        "track_changes": ("ins|moveTo", "del|moveFrom"),
+        "omml_math": ("oMath", "groupChr", "limUpp", "limLow"),
+        "smartart": ("relIds",),
+        "comments": ("commentRangeStart", "commentRangeEnd", "commentReference"),
+    }[scenario["topic"]]
+    count = {
+        m: [sum(1 for _ in root.iter(*(f"{{*}}{t}" for t in m.split("|")))) for root in (old, new)]
+        for m in marks
+    }
+    assert any(before for before, _after in count.values())
+    assert all(before == after for before, after in count.values()), count
+    text = scenario["atb_ops"][0]["params"]["text"].strip()
+    assert text in "".join(new.itertext())
+
+
+def _without(src: Path, dst: Path, part: str, pattern: bytes) -> Path:
+    with zipfile.ZipFile(src) as before, zipfile.ZipFile(dst, "w") as after:
+        for name in before.namelist():
+            data = before.read(name)
+            if name == part:
+                data, changed = re.subn(pattern, b"", data, count=1)
+                assert changed
+            after.writestr(name, data)
+    return dst
+
+
+def test_a_dropped_comment_mark_is_named(tmp_path) -> None:
+    src = craft.REPO_ROOT / WORD_R5[3]["fixture"]
+    assert comment_mark_drops(src, src) == []
+    end = rb"<w:commentRangeEnd [^>]*/>"
+    broken = _without(src, tmp_path / "broken.docx", "word/document.xml", end)
+    assert comment_mark_drops(src, broken) == ["word/document.xml:commentRangeEnd:2 -> 1"]
+    assert comment_mark_drops(broken, src) == []  # more marks than before is no loss
+
+
+def test_a_dropped_comment_mark_fails_the_scenario(tmp_path, monkeypatch) -> None:
+    scenario = {**WORD_R5[3], "verify": {"compare_saved_archives": False}}
+
+    def run(name: str) -> dict:
+        return run_paired_scenarios(
+            "word",
+            [scenario],
+            work_root=tmp_path / name,
+            office_exe=tmp_path / "none.exe",
+            skip_ms_live=True,
+        )
+
+    assert run("good")["passed"] == 1
+    end = rb"<w:commentRangeEnd [^>]*/>"
+
+    def save_without_end(_profile, src, dst, _ops) -> dict:
+        _without(src, dst, "word/document.xml", end)
+        return {"ok": True}
+
+    monkeypatch.setattr(paired_actions, "_apply_atb_ops_and_save", save_without_end)
+    summary = run("bad")
+    assert summary["failed"] == 1
+    assert "comment_marks_dropped" in summary["scenarios"][0]["xml_semantics"]["issues"]
 
 
 def test_suite_counts_come_from_the_result_lists() -> None:

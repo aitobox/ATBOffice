@@ -1,0 +1,121 @@
+[
+  {
+    "id": "wd-focus-r5-01-tracked-changes-insert",
+    "tier": "focus:track_changes",
+    "topic": "track_changes",
+    "title": "Text after a document with tracked changes",
+    "fixture": "tests/docs/word/craft/libreoffice__f4333eb00714__tdf149711.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Tracked change round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Tracked change round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r5-02-overbrace-formula-insert",
+    "tier": "focus:omml_math",
+    "topic": "omml_math",
+    "title": "Text after formulas with braces above and below",
+    "fixture": "tests/docs/word/craft/libreoffice__0f863bd20774__math-overbrace_underbrace.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Formula round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Formula round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r5-03-smartart-insert",
+    "tier": "focus:smartart",
+    "topic": "smartart",
+    "title": "Text after a SmartArt graphic with a background",
+    "fixture": "tests/docs/word/craft/libreoffice__29c21b956cb4__tdf149840_SmartArtBackground.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " SmartArt round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " SmartArt round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/diagrams/data1.xml",
+        "word/diagrams/drawing1.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  },
+  {
+    "id": "wd-focus-r5-04-cross-table-comment-insert",
+    "tier": "focus:comments",
+    "topic": "comments",
+    "title": "Text after a comment that spans table rows",
+    "fixture": "tests/docs/word/craft/openxml-sdk__14121c8fe842__crossTableComment.docx",
+    "office_ops": [
+      {
+        "op": "insert_after",
+        "text": " Comment range round-trip check."
+      }
+    ],
+    "atb_ops": [
+      {
+        "cmd": "quire.text.insert",
+        "params": {
+          "text": " Comment range round-trip check.",
+          "at_end": true
+        }
+      }
+    ],
+    "verify": {
+      "xml_checks": [
+        "word/document.xml",
+        "word/comments.xml"
+      ],
+      "pixel_compare": true,
+      "compare_saved_archives": true
+    }
+  }
+]
