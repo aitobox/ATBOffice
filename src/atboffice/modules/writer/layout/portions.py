@@ -23,7 +23,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import Any, NamedTuple
 
 from atboffice.modules.writer.layout import revisions
 from atboffice.modules.writer.layout.composed_text import (
@@ -1020,6 +1020,14 @@ class LayoutLine:
         return self.baseline - self.top
 
 
+class AnchorPlace(NamedTuple):
+    """Place of an object's anchor from the paragraph's text corner, and its line."""
+
+    x: float
+    y: float
+    line: int
+
+
 @dataclass
 class ParagraphLayout:
     """Complete layout result for a single paragraph."""
@@ -1037,6 +1045,8 @@ class ParagraphLayout:
     # w:contextualSpacing and the paragraph's own style id, for same-style spacing suppression
     contextual: bool = False
     style_id: str = "Normal"
+    # In a table cell: where the paragraph's floating objects are anchored, by id(item).
+    float_places: dict[int, AnchorPlace] = field(default_factory=dict)
 
 
 # Word's "Auto" paragraph spacing (HTML-style autospacing) in points

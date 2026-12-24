@@ -240,3 +240,31 @@ def test_a_moved_object_no_longer_uses_its_simple_position(tmp_path) -> None:
     )
     assert not fp.use_simple_pos
     assert (fp.pos_h.rel, fp.pos_h.offset, fp.pos_v.offset) == ("page", 43.0, 44.0)
+
+
+@pytest.mark.parametrize(
+    ("wrap", "h", "v"),
+    [
+        (WrapMode.SQUARE, "character", "paragraph"),
+        (WrapMode.SQUARE, "character", "line"),
+        (WrapMode.TOP_BOTTOM, "column", "line"),
+    ],
+)
+def test_text_in_a_cell_avoids_an_object_that_follows_it(wrap, h, v) -> None:
+    shape = _shape(PositionH(rel=h), PositionV(rel=v), wrap)
+    doc, _table = _cell_doc(shape, more=1)
+    result = paginate_document(doc)
+    _box(result, shape)
+    assert _hits(result) == 0
+
+
+def test_an_object_in_a_split_cell_is_on_the_page_its_text_makes_room() -> None:
+    shape = _shape(PositionH(offset=120.0), PositionV(offset=0.0), size=(40.0, 20.0))
+    table = create_simple_table(1, 1, width=400.0)
+    runs = [TextItem(TEXT * 20), shape, TextItem(TEXT * 30)]
+    table.rows[0].cells[0].blocks = [Paragraph(runs=runs)]
+    lead = [Paragraph(runs=[TextItem(TEXT)]) for _ in range(30)]
+    result = paginate_document(_doc(*lead, table, Paragraph()))
+    assert len(result.pages) > 1
+    assert _box(result, shape) in result.pages[0].float_boxes  # and on no other
+    assert _hits(result) == 0

@@ -24,7 +24,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atboffice.modules.writer.layout.float_anchor import (
-    TEXT_WRAPS,
     anchor_place,
     follows_text,
     keep_apart,
@@ -36,6 +35,7 @@ from atboffice.modules.writer.layout.portions import (
     PortionType,
     compute_lists,
     layout_paragraph,
+    resolved_paragraph_spacing,
     spacing_between,
 )
 from atboffice.modules.writer.layout.table_layout import (
@@ -264,6 +264,12 @@ def _floating_table_width(table: Table) -> float:
     return float(sum(table.grid)) if table.grid else 0.0
 
 
+def _body_margins(page: Page, sect: SectionProperties) -> tuple[float, float, float, float]:
+    """(left, right, top, bottom) margins of ``page``: its sides include the gutter and
+    are swapped on mirrored pages."""
+    return page.body_left, page.body_right, sect.mt, sect.mb
+
+
 def _place_floating_table(
     ctx: _PaginationContext,
     col: ColumnFrame,
@@ -309,7 +315,7 @@ def _place_floating_table(
         fb.x,
         fb.y,
         sect,
-        (sect.ml, sect.mr, sect.mt, sect.mb),
+        _body_margins(page, sect),
         odd_page=page.page_number % 2 == 1,
     ):
         if not any(e.item is cell_fb.item for e in page.float_boxes):
@@ -637,10 +643,10 @@ def _move_anchored_floats(
         moved = resolve_float_box(
             item=fb.item,
             page_dims=(sect.pg_w, sect.pg_h),
-            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
-            col_dims=(col.left + sect.ml, col.width),
+            margin_dims=_body_margins(new_page, sect),
+            col_dims=(col.left + new_page.body_left, col.width),
             para_top=para_top,
-            anchor_x=col.left + sect.ml,
+            anchor_x=col.left + new_page.body_left,
             anchor_y=para_top,
             odd_page=new_page.page_number % 2 == 1,
         )
@@ -768,7 +774,7 @@ def table_float_boxes(
         for run in getattr(para, "runs", ()):
             if not isinstance(run, (PictureItem, ShapeItem)) or not _is_floating_run(run):
                 continue
-            place = anchor_place(pl, para, run)
+            place = pl.float_places.get(id(run))
             if place is None:
                 continue  # it is on the page where this paragraph began
             item = item_filter(run) if item_filter is not None else run
@@ -779,8 +785,8 @@ def table_float_boxes(
                     margin_dims=margin_dims,
                     col_dims=(inner_x, inner_w),
                     para_top=p_top,
-                    anchor_x=inner_x + place[0],
-                    anchor_y=p_top + place[1],
+                    anchor_x=inner_x + place.x,
+                    anchor_y=p_top + place.y,
                     odd_page=odd_page,
                 )
             )
@@ -2210,39 +2216,28 @@ def _apply_widow_orphan_rules(
     widow_control: bool,
     column_has_fragments: bool,
     line_slack_fn: Callable[[LayoutLine], float] | None = None,
+    first_top: float = 0.0,
 ) -> int:
-    """Calculate line cutoff k respecting widow/orphan rules and bottom-margin slack."""
+    """Calculate line cutoff k respecting widow/orphan rules and bottom-margin slack.
+
+    ``first_top`` is the ``top`` that lands at the start of the space left.
+    """
     nl = len(lines)
     limit = space_left + 0.5
-    accum_h = 0.0
     k = 0
-    if line_slack_fn is None:
-        while k < nl:
-            lh = lines[k].height
-            if accum_h + lh > limit:
-                break
-            accum_h += lh
-            k += 1
-    elif line_slack_fn is _grid_slack:
-        while k < nl:
-            ln = lines[k]
-            lh = ln.height
-            slack = lh - ((ln.baseline - ln.top) + ln.descent)
-            if slack < 0.0:
-                slack = 0.0
-            if accum_h + lh - slack > limit:
-                break
-            accum_h += lh
-            k += 1
-    else:
-        while k < nl:
-            ln = lines[k]
-            lh = ln.height
+    while k < nl:
+        ln = lines[k]
+        if line_slack_fn is None:
+            slack = 0.0
+        elif line_slack_fn is _grid_slack:
+            slack = max(0.0, ln.height - ((ln.baseline - ln.top) + ln.descent))
+        else:
             slack = line_slack_fn(ln)
-            if accum_h + lh - slack > limit:
-                break
-            accum_h += lh
-            k += 1
+        # Lines pushed down by an object end lower than their heights add up to, and
+        # lines side by side higher.
+        if ln.top - first_top + ln.height - slack > limit:
+            break
+        k += 1
 
     if widow_control and nl > 1:
         if k == 1 and column_has_fragments:
@@ -2635,7 +2630,7 @@ def _flow_section_blocks(
                     page_now.body_left + col.left + sliced_tbl.x,
                     page_now.body_top + col.top + col.used_height,
                     sect,
-                    (sect.ml, sect.mr, sect.mt, sect.mb),
+                    _body_margins(ctx.current_page, sect),
                     odd_page=page_now.page_number % 2 == 1,
                 )
                 if cell_floats and sync_fn is not None:
@@ -2725,7 +2720,7 @@ def _flow_section_blocks(
                     p=p_seg,
                     fp=p_pr.frame_pr,
                     page_dims=(sect.pg_w, sect.pg_h),
-                    margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+                    margin_dims=_body_margins(ctx.current_page, sect),
                     col_dims=(cl, cw),
                     para_top=para_top_y,
                 )
@@ -2755,7 +2750,27 @@ def _flow_section_blocks(
             def _para_origin_y(c: ColumnFrame | None) -> float:
                 if c is None:
                     return ctx.current_page.body_top
-                before = 0.0 if c.used_height == 0.0 else float(p_pr.sp.before or 0.0)
+                before = 0.0
+                if c.used_height > 0.0:
+                    before = resolved_paragraph_spacing(p_pr.sp)[0]
+                    above = c.fragments[-1] if c.fragments else None
+                    if above is not None and above.table_layout is None:
+                        # The larger space separates them, as when the lines are placed.
+                        if above.p_layout is None:
+                            before = max(before, above.space_after)
+                        else:
+                            this = ParagraphLayout(
+                                space_before=before,
+                                before_auto=bool(p_pr.sp.before_auto),
+                                contextual=bool(p_pr.contextual),
+                                style_id=(p_seg.p_pr.style if p_seg.p_pr else None) or "Normal",
+                            )
+                            before = spacing_between(
+                                above.p_layout,
+                                this,
+                                prev_after=above.space_after,
+                                cur_before=before,
+                            )
                 return ctx.current_page.body_top + c.top + c.used_height + before
 
             anchored_boxes: list[FloatBox] = []
@@ -2773,13 +2788,13 @@ def _flow_section_blocks(
                         if sync_fn is not None:
                             return True, None
                         # Page coordinates: the column origin includes the left margin.
-                        cl = (col.left if col else 0.0) + sect.ml
+                        cl = (col.left if col else 0.0) + ctx.current_page.body_left
                         cw = col.width if col else ctx.current_page.body_width
                         para_top_y = _para_origin_y(col)
                         fb = resolve_float_box(
                             item=run_item,
                             page_dims=(sect.pg_w, sect.pg_h),
-                            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
+                            margin_dims=_body_margins(ctx.current_page, sect),
                             col_dims=(cl, cw),
                             para_top=para_top_y,
                             anchor_x=cl,
@@ -2812,45 +2827,18 @@ def _flow_section_blocks(
                 anchor_page, anchor_col = ctx.current_page, c
 
             def _settle_anchors(c: ColumnFrame, laid: ParagraphLayout) -> ParagraphLayout:
-                """Place the floats that follow a character or line of ``laid``.
+                """Place the floats that follow a character or line, and wrap the text around.
 
-                Wrapping around them moves the text again, so this repeats a few times.
+                Their places are those in the text before it wraps around them: an object
+                that pushes its own line away would follow it for ever.
                 """
                 if not any(follows_text(fb.item) for fb in anchored_boxes):
                     return laid
                 page = ctx.current_page
-                left, top = c.left + sect.ml, _para_origin_y(c)
-                for _ in range(3):
-                    moved = False
-                    for i, fb in enumerate(anchored_boxes):
-                        if not follows_text(fb.item):
-                            continue
-                        ax, ay = anchor_place(laid, p_seg, fb.item) or (0.0, 0.0)
-                        new = resolve_float_box(
-                            item=fb.item,
-                            page_dims=(sect.pg_w, sect.pg_h),
-                            margin_dims=(sect.ml, sect.mr, sect.mt, sect.mb),
-                            col_dims=(left, c.width),
-                            para_top=top,
-                            anchor_x=left + ax,
-                            anchor_y=top + ay,
-                            odd_page=page.page_number % 2 == 1,
-                        )
-                        keep_apart(new, ctx.settled_obstacles(), page.height)
-                        if ctx.early_floats is not None:
-                            ctx.early_floats.wanted[id(fb.item)] = new
-                            if ctx.early_floats.holds(fb.item):
-                                continue  # its place on this page is given
-                        if abs(new.x - fb.x) > 0.5 or abs(new.y - fb.y) > 0.5:
-                            moved = moved or new.wrap_mode in TEXT_WRAPS
-                            page.float_boxes = [
-                                new if other.item is fb.item else other
-                                for other in page.float_boxes
-                            ]
-                            anchored_boxes[i] = new
-                    if not moved:
-                        break
-                    laid = layout_paragraph(
+                left, top = c.left + page.body_left, _para_origin_y(c)
+
+                def _lay_out() -> ParagraphLayout:
+                    return layout_paragraph(
                         p=p_seg,
                         container_width=c.width,
                         section_props=sect,
@@ -2861,7 +2849,33 @@ def _flow_section_blocks(
                         col_left=left,
                         _p_pr=p_pr,
                     )
-                return laid
+
+                early = ctx.early_floats
+                following = [fb.item for fb in anchored_boxes if follows_text(fb.item)]
+                kept = [fb for fb in page.float_boxes if early is not None and early.holds(fb.item)]
+                _remove_floats(page, following)
+                laid = _lay_out()
+                for i, fb in enumerate(anchored_boxes):
+                    if not follows_text(fb.item):
+                        continue
+                    ax, ay = anchor_place(laid, p_seg, fb.item) or (0.0, 0.0)
+                    new = resolve_float_box(
+                        item=fb.item,
+                        page_dims=(sect.pg_w, sect.pg_h),
+                        margin_dims=_body_margins(page, sect),
+                        col_dims=(left, c.width),
+                        para_top=top,
+                        anchor_x=left + ax,
+                        anchor_y=top + ay,
+                        odd_page=page.page_number % 2 == 1,
+                    )
+                    keep_apart(new, ctx.settled_obstacles(), page.height)
+                    given = next((k for k in kept if k.item is fb.item), None)
+                    if early is not None:
+                        early.wanted[id(fb.item)] = new
+                    anchored_boxes[i] = given or new  # an early one stays where it was put
+                    page.float_boxes.append(anchored_boxes[i])
+                return _lay_out()
 
             wrap_obs = ctx.current_page.wrap_obstacles()
             if block_cache is not None and p_seg is block:
@@ -2873,7 +2887,7 @@ def _flow_section_blocks(
                     is_page_top=is_top,
                     float_boxes=wrap_obs,
                     y_offset=_para_origin_y(col) if wrap_obs else 0.0,
-                    col_left=(col.left if col else 0.0) + sect.ml,
+                    col_left=(col.left if col else 0.0) + ctx.current_page.body_left,
                     p_pr=p_pr,
                     trust_cached_content=trust_untouched_cache,
                     readonly_layout=True,
@@ -2888,7 +2902,7 @@ def _flow_section_blocks(
                     is_page_top=is_top,
                     float_boxes=wrap_obs,
                     y_offset=_para_origin_y(col),
-                    col_left=(col.left if col else 0.0) + sect.ml,
+                    col_left=(col.left if col else 0.0) + ctx.current_page.body_left,
                     _p_pr=p_pr,
                 )
 
@@ -2952,7 +2966,7 @@ def _flow_section_blocks(
                             is_page_top=is_top,
                             float_boxes=ctx.current_page.wrap_obstacles(),
                             y_offset=_para_origin_y(col),
-                            col_left=(col.left if col else 0.0) + sect.ml,
+                            col_left=(col.left if col else 0.0) + ctx.current_page.body_left,
                             p_pr=p_pr,
                         )
                     else:
@@ -2964,7 +2978,7 @@ def _flow_section_blocks(
                             is_page_top=is_top,
                             float_boxes=ctx.current_page.wrap_obstacles(),
                             y_offset=_para_origin_y(col),
-                            col_left=(col.left if col else 0.0) + sect.ml,
+                            col_left=(col.left if col else 0.0) + ctx.current_page.body_left,
                             _p_pr=p_pr,
                         )
                     if anchored_boxes and col is not None:
@@ -2974,6 +2988,7 @@ def _flow_section_blocks(
             line_offset = 0
             layout_width = col.width if col else col_w
             layout_col = col
+            full_columns = 0
             around_floats = bool(ctx.current_page.wrap_obstacles())
             line_slack_fn = _make_line_slack_fn(p_pr, sect)
 
@@ -3012,7 +3027,7 @@ def _flow_section_blocks(
                         is_page_top=col.used_height == 0.0,
                         float_boxes=ctx.current_page.wrap_obstacles(),
                         y_offset=ctx.current_page.body_top + col.top + col.used_height,
-                        col_left=col.left + sect.ml,
+                        col_left=col.left + ctx.current_page.body_left,
                         start_char_offset=start_char,
                         _p_pr=p_pr,
                     )
@@ -3043,10 +3058,13 @@ def _flow_section_blocks(
                         sp_before = max(sp_before, prev_frag.space_after)
 
                 avail_h = space_left - sp_before
+                # The rest of a paragraph starts at the column's top, unless its lines were
+                # just broken for this column.
+                first_top = lines_to_place[0].top if line_offset > 0 and not fresh_layout else 0.0
 
                 # keep_lines rule
                 if p_pr.keep_lines and col.fragments:
-                    total_p_h = sum(ln.height for ln in lines_to_place)
+                    total_p_h = max(ln.top + ln.height for ln in lines_to_place) - first_top
                     last_slack = (
                         line_slack_fn(lines_to_place[-1])
                         if (line_slack_fn is not None and lines_to_place)
@@ -3075,7 +3093,20 @@ def _flow_section_blocks(
                     p_pr.widow_control,
                     bool(col.fragments),
                     line_slack_fn=line_slack_fn,
+                    first_top=first_top,
                 )
+
+                if (
+                    k == 0
+                    and not col.fragments
+                    and lines_to_place[0].top - first_top > 0.0
+                    and not anchored_boxes
+                    and sync_fn is None
+                    and full_columns < 3
+                ):
+                    full_columns += 1  # objects take up this whole column
+                    ctx.advance_column_or_page(si, sect)
+                    continue
 
                 if k == 0:
                     is_last_col = ctx.current_region is None or ctx.current_col_idx + 1 >= len(

@@ -186,3 +186,70 @@ def test_an_empty_last_line_moves_on_without_repeating_the_text() -> None:
         for p in ln.portions
     )
     assert text.strip() == "one"
+
+
+def _bottoms(result) -> list[float]:
+    """How far below the body's end each column reaches (negative: above it)."""
+    return [
+        col.top + frag.top + line.top + line.height - page.body_height
+        for page in result.pages
+        for region in page.regions
+        for col in region.columns
+        for frag in col.fragments
+        for line in frag.lines
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "wrap", "size", "offset"),
+    [
+        (22, WrapMode.TOP_BOTTOM, (430.0, 150.0), 0.0),
+        (24, WrapMode.SQUARE, (200.0, 200.0), 200.0),
+        (0, WrapMode.TOP_BOTTOM, (200.0, 300.0), 0.0),
+    ],
+)
+def test_text_pushed_down_by_an_object_stays_on_the_page(before, wrap, size, offset) -> None:
+    shape = _shape("margin", offset, wrap, *size)
+    shape.float_pr.pos_h = PositionH(rel="margin", offset=0.0)
+    lead = [_para(before)] if before else []
+    doc = _doc(*lead, _para(40, shape))
+    if before:
+        doc.sect.cols.num, doc.sect.cols.space = 2, 20.0
+    result = paginate_document(doc)
+    assert max(_bottoms(result)) <= 3.0  # the last line's leading may hang
+    text = "".join(
+        p.text or ""
+        for page in result.pages
+        for col in page.regions[0].columns
+        for frag in col.fragments
+        for ln in frag.lines
+        for p in ln.portions
+    )
+    assert text == TEXT * (before + 40)
+
+
+def test_a_column_beside_a_narrow_object_is_filled() -> None:
+    shape = _shape("paragraph", 0.0, w=100.0, h=500.0)
+    shape.float_pr.pos_h = PositionH(rel="column", align="center")
+    result = paginate_document(_doc(_para(80, shape)))
+    first = [b for b in _bottoms(result) if b <= 3.0]
+    assert max(first) > -40.0
+    assert max(_bottoms(result)) <= 3.0
+
+
+def test_an_object_starts_level_with_its_paragraph_after_space() -> None:
+    above, shape = _para(1), _shape("paragraph", 0.0)
+    above.p_pr.sp.after = 24.0
+    result = paginate_document(_doc(above, _para(3, shape)))
+    page = result.pages[0]
+    frag = page.regions[0].columns[0].fragments[1]
+    (fb,) = page.float_boxes
+    assert fb.y == pytest.approx(page.body_top + frag.top)
+
+
+def test_objects_and_text_agree_on_a_page_with_a_gutter() -> None:
+    doc = _doc(_para(), _para(), _para(3, _shape("paragraph", -60.0)))
+    doc.sect.gutter = 60.0
+    result = paginate_document(doc)
+    assert _overlaps(result) == []
+    assert result.pages[0].float_boxes[0].x == pytest.approx(result.pages[0].body_left + 100.0)

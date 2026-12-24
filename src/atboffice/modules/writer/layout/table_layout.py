@@ -14,7 +14,11 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from atboffice.modules.writer.layout.float_anchor import anchor_place
+from atboffice.modules.writer.layout.float_anchor import (
+    anchor_place,
+    anchor_places,
+    follows_text,
+)
 from atboffice.modules.writer.layout.portions import (
     LayoutLine,
     ParagraphLayout,
@@ -674,7 +678,23 @@ def _layout_table_impl(
                     own_floats = _cell_float_boxes(
                         block, playout, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
                     )
+                    flat = playout
                     if own_floats or cell_floats:
+                        if cell_floats and any(follows_text(fb.item) for fb in own_floats):
+                            # Objects of the paragraphs above move this anchor.
+                            flat = layout_p(
+                                p=block,
+                                container_width=inner_w,
+                                section_props=doc.sect,
+                                doc=doc,
+                                table_context=cell_ctx,
+                                float_boxes=cell_floats,
+                                y_offset=cur_p_y + sp_b,
+                                col_left=c_mar_l,
+                            )
+                            own_floats = _cell_float_boxes(
+                                block, flat, (c_mar_l, inner_w), cur_p_y + sp_b, doc.sect
+                            )
                         cell_floats.extend(own_floats)
                         playout = layout_p(
                             p=block,
@@ -686,6 +706,9 @@ def _layout_table_impl(
                             y_offset=cur_p_y + sp_b,
                             col_left=c_mar_l,
                         )
+                    places = anchor_places(flat, playout, block)
+                    if places:  # a paragraph with floating objects is never a cached one
+                        playout.float_places = places
                     playout.effective_space_before = sp_b
                     playout.effective_space_after = sp_a
                     prev_pl = playout
@@ -983,6 +1006,12 @@ def _slice_para_layout(
         after_auto=pl.after_auto,
         contextual=pl.contextual,
         style_id=pl.style_id,
+        # An object is on the page its anchor is on.
+        float_places={
+            key: place._replace(y=place.y - first_top, line=place.line - start_line)
+            for key, place in pl.float_places.items()
+            if start_line <= place.line < end_line
+        },
     )
 
 

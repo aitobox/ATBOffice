@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from atboffice.modules.writer.layout.portions import ParagraphLayout, measure_text_width
+from atboffice.modules.writer.layout.portions import (
+    AnchorPlace,
+    ParagraphLayout,
+    measure_text_width,
+)
 from atboffice.modules.writer.layout.wrap import FloatBox
 from atboffice.modules.writer.models.document import Paragraph, ilen
 from atboffice.modules.writer.models.drawing import WrapMode
@@ -68,6 +72,30 @@ def anchor_place(layout: ParagraphLayout, para: Paragraph, item: Any) -> tuple[f
             )
         break
     return x, line.top
+
+
+def anchor_places(
+    flat: ParagraphLayout, wrapped: ParagraphLayout, para: Paragraph
+) -> dict[int, AnchorPlace]:
+    """Where the objects of a cell's paragraph are anchored, by id(item).
+
+    ``flat`` is the paragraph before its text wraps around them, which gives the place, and
+    ``wrapped`` the one shown, which says what line the anchor is in.
+    """
+    out: dict[int, AnchorPlace] = {}
+    for run in para.runs:
+        if not _is_floating(run):
+            continue
+        x, y = anchor_place(flat, para, run) or (0.0, 0.0)
+        if run.float_pr.pos_v.rel != "line":
+            # Counted from the paragraph's top, it is on the page where that is, and so is
+            # the room its text leaves for it.
+            out[id(run)] = AnchorPlace(x, y, 0)
+            continue
+        shown_y = (anchor_place(wrapped, para, run) or (0.0, 0.0))[1]
+        line = next((i for i, ln in enumerate(wrapped.lines) if ln.top >= shown_y - 0.01), 0)
+        out[id(run)] = AnchorPlace(x, y, line)
+    return out
 
 
 def keep_apart(fb: FloatBox, others: list[FloatBox], page_height: float) -> None:
