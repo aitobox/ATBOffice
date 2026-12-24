@@ -2877,7 +2877,14 @@ def _serialize_app_props(sheet_names: list[str]) -> bytes:
 
 
 def _serialize_theme() -> bytes:
-    """Serialize standard Office Theme 1 xml."""
+    """Serialize standard Office Theme 1 xml.
+
+    Every ``a:fmtScheme`` list holds three entries (subtle, moderate, intense), the least
+    ECMA-376 allows: Excel 2010 refuses to open a workbook whose lists are shorter (#919).
+    """
+    solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    lines = "".join(f'<a:ln w="{w}">{solid}</a:ln>' for w in (9525, 25400, 38100))
+    effect = "<a:effectStyle><a:effectLst/></a:effectStyle>"
     return (
         f"{XML_HEADER}"
         f'<a:theme xmlns:a="{NS_A}" name="Office Theme">\n'
@@ -2905,18 +2912,10 @@ def _serialize_theme() -> bytes:
         f"      </a:minorFont>\n"
         f"    </a:fontScheme>\n"
         f'    <a:fmtScheme name="Office">\n'
-        f"      <a:fillStyleLst>\n"
-        f'        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>\n'
-        f"      </a:fillStyleLst>\n"
-        f"      <a:lnStyleLst>\n"
-        f'        <a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>\n'
-        f"      </a:lnStyleLst>\n"
-        f"      <a:effectStyleLst>\n"
-        f"        <a:effectStyle><a:effectLst/></a:effectStyle>\n"
-        f"      </a:effectStyleLst>\n"
-        f"      <a:bgFillStyleLst>\n"
-        f'        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>\n'
-        f"      </a:bgFillStyleLst>\n"
+        f"      <a:fillStyleLst>{solid * 3}</a:fillStyleLst>\n"
+        f"      <a:lnStyleLst>{lines}</a:lnStyleLst>\n"
+        f"      <a:effectStyleLst>{effect * 3}</a:effectStyleLst>\n"
+        f"      <a:bgFillStyleLst>{solid * 3}</a:bgFillStyleLst>\n"
         f"    </a:fmtScheme>\n"
         f"  </a:themeElements>\n"
         f"</a:theme>"
@@ -3822,12 +3821,18 @@ def write_xlsx(
     else:
         pkg_writer.add_part(styles_part, style_manager.to_styles_xml(), CT_STYLES)
 
-    # 4. Theme: only generated for workbooks that have none.
+    # 4. Theme: generated for new workbooks. A file that came without one stays without,
+    # unless theme effects were chosen, which need a theme to be stored in (#919).
+    chosen_effects = workbook.extra.get(theme_effects.KEY)
     if not theme_part or not (source_pkg and source_pkg.has_part(theme_part)):
-        theme_part = "xl/theme/theme1.xml"
-        if not (source_pkg and source_pkg.has_part(theme_part)):
+        if source_pkg and source_pkg.has_part("xl/theme/theme1.xml"):
+            theme_part = "xl/theme/theme1.xml"
+        elif wb_from_source and not theme_part and not chosen_effects:
+            theme_part = None
+        else:
+            theme_part = "xl/theme/theme1.xml"
             pkg_writer.add_part(theme_part, _serialize_theme(), CT_THEME)
-    if chosen_effects := workbook.extra.get(theme_effects.KEY):
+    if chosen_effects and theme_part:
         theme_xml = theme_effects.patch_theme(pkg_writer.read_part(theme_part), chosen_effects)
         pkg_writer.add_part(theme_part, theme_xml, CT_THEME)
 
@@ -3890,7 +3895,7 @@ def write_xlsx(
         wb_rels.append(
             (_unique_id(have_ids), REL_STYLES, relative_part_uri(wb_part, styles_part), "")
         )
-    if "theme" not in have_types:
+    if theme_part and "theme" not in have_types:
         wb_rels.append(
             (_unique_id(have_ids), REL_THEME, relative_part_uri(wb_part, theme_part), "")
         )
