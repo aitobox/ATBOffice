@@ -33,6 +33,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
+    QInputDialog,
+    QLineEdit,
     QMessageBox,
     QToolTip,
     QWidget,
@@ -1785,12 +1787,38 @@ class GridViewport(
         if cell_edit:
             rects = [(rg.min_r, rg.min_c, rg.max_r, rg.max_c) for rg in self.selection.ranges]
         error = protection_error(self.model, allow_key, rects)
+        while error is not None and rects and self._open_edit_range(rects):
+            error = protection_error(self.model, allow_key, rects)
         if error is None:
             return False
         if error.detail.get("reason") == "sheet":
             QMessageBox.information(self, safe_tr(PROTECTED_TITLE), error.message)
         else:
             QMessageBox.warning(self, safe_tr(PROTECTED_TITLE), error.message)
+        return True
+
+    def _open_edit_range(self, rects: list[tuple[int, int, int, int]]) -> bool:
+        """Ask for the password of the edit range the cells are in; whether it was right."""
+        from atboffice.modules.spreadsheet.models.edit_ranges import OPENED, closed_at
+        from atboffice.modules.spreadsheet.protection_hash import verify_password
+
+        if getattr(self.model, "protected", False):
+            return False
+        er = next((er for rect in rects if (er := closed_at(self.model, *rect[:2]))), None)
+        if er is None:
+            return False
+        text, ok = QInputDialog.getText(
+            self,
+            safe_tr("取消锁定区域"),
+            safe_tr("要更改的单元格有密码保护。请输入密码:"),
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok:
+            return False
+        if not verify_password(er.attrs, text):
+            QMessageBox.warning(self, safe_tr("取消锁定区域"), safe_tr("密码不正确。"))
+            return False
+        self.model.extra.setdefault(OPENED, set()).add(er.name)
         return True
 
     # -------------------------------------------------------------------------

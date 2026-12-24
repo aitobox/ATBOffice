@@ -44,6 +44,50 @@ class ChangePictureParams:
     sheet: str | None = None
 
 
+@dataclass
+class ChangeShapeParams:
+    """Edit Shape: give a shape another outline. Its place, text and format stay.
+
+    Attributes:
+        object_id: The shape's id on its sheet.
+        shape: The DrawingML preset, such as ``ellipse``, ``diamond`` or ``star5``.
+        sheet: Sheet name; the active sheet when omitted.
+    """
+
+    object_id: int
+    shape: str
+    sheet: str | None = None
+
+
+#: Shapes Edit Shape offers.
+SHAPES = (
+    "rect",
+    "roundRect",
+    "ellipse",
+    "triangle",
+    "rtTriangle",
+    "diamond",
+    "parallelogram",
+    "trapezoid",
+    "pentagon",
+    "hexagon",
+    "octagon",
+    "plus",
+    "star5",
+    "rightArrow",
+    "leftArrow",
+    "upArrow",
+    "downArrow",
+    "chevron",
+    "wedgeRectCallout",
+    "wedgeEllipseCallout",
+    "cloud",
+    "heart",
+)
+#: Object kinds that are drawn as a closed outline.
+SHAPE_KINDS = ("rect", "roundRect", "oval", "arrow", "textbox", "shape")
+
+
 #: Colour choices of Picture Tools > Color.
 RECOLORS = ("grayscale", "sepia", "washout", "black_white")
 
@@ -226,6 +270,29 @@ def _fitted_frame(sheet: Any, obj: Any, data: bytes) -> dict[str, Any]:
         fitted, sheet.geometry, x, y, round(image.width() * scale), round(image.height() * scale)
     )
     return _anchors(fitted)
+
+
+def change_shape(session: DocumentSession, params: ChangeShapeParams) -> dict[str, Any]:
+    """Body of ``ledger.object.change_shape``."""
+    sheet = sheet_of(session, params.sheet)
+    check_sheet(sheet, "objects")
+    obj = _drawing(sheet, params.object_id)
+    if params.shape not in SHAPES:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            f"shape must be one of {', '.join(SHAPES)}, not {params.shape!r}",
+            detail={"shape": params.shape},
+        )
+    if obj.kind not in SHAPE_KINDS:
+        raise CommandError(
+            ERROR_INVALID_PARAMS,
+            safe_tr("此对象没有可以更改的形状。"),
+            detail={"object_id": obj.id, "kind": obj.kind},
+        )
+    kind = "textbox" if obj.kind == "textbox" else "shape"
+    attrs = {"kind": kind, "geometry": params.shape, "geometry_adj": {}, "custom_path": None}
+    _record(session, sheet, obj.id, "编辑形状", attrs)
+    return {"sheet": sheet.name, "object_id": obj.id, "shape": params.shape}
 
 
 def change_picture(session: DocumentSession, params: ChangePictureParams) -> dict[str, Any]:
@@ -542,6 +609,14 @@ def commands() -> list[CommandSpec]:
             params_model=PictureParams,
             kind=SPREADSHEET,
             summary="取消对图片的调整、边框、效果、旋转和翻转",
+        ),
+        CommandSpec(
+            name="ledger.object.change_shape",
+            label="编辑形状",
+            run=change_shape,
+            params_model=ChangeShapeParams,
+            kind=SPREADSHEET,
+            summary="把形状改为另一种形状，位置、文字和格式不变",
         ),
         CommandSpec(
             name="ledger.object.set_hyperlink",

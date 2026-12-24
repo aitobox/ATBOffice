@@ -51,6 +51,7 @@ from atboffice.modules.spreadsheet.io.xlsx_tables import (
     parse_table_styles,
     parse_worksheet_tables,
 )
+from atboffice.modules.spreadsheet.models import edit_ranges
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -1416,6 +1417,13 @@ def _parse_worksheet(
             sheet.code_name = c_name
             sheet.extra["code_name"] = c_name
 
+    ranges_el = _find_child(root, "protectedRanges")
+    if ranges_el is not None:
+        sheet.edit_ranges = edit_ranges.from_attributes(
+            {_clean_tag(k): v for k, v in el.attrib.items()}
+            for el in _find_children(ranges_el, "protectedRange")
+        )
+        sheet.extra["edit_ranges_loaded"] = edit_ranges.to_xml(sheet.edit_ranges)
     sp = _find_child(root, "sheetProtection")
     if sp is not None:
         raw_sp = dict(sp.attrib)

@@ -819,6 +819,12 @@ class GridPaintMixin:
                 painter, pane_clip, pr_start, pr_end, pc_start, pc_end, psx, psy
             )
 
+        # 5.77 Track Changes: a frame round each changed cell
+        if self.model.change_base is not None and not printing:
+            self._paint_tracked_changes(
+                painter, pane_clip, (pr_start, pc_start, pr_end, pc_end), psx, psy
+            )
+
         # 5.8 Draw Comment Red Triangle Indicators
         comments = getattr(self.model, "comments", {})
         if comments:
@@ -970,6 +976,35 @@ class GridPaintMixin:
             if seg.kind in ("text", "pad"):
                 total += cell_fm.horizontalAdvance(seg.value)
         return total
+
+    def _paint_tracked_changes(
+        self,
+        painter: QPainter,
+        clip: QRect,
+        cells: tuple[int, int, int, int],
+        psx: int,
+        psy: int,
+    ) -> None:
+        """Track Changes: a thin frame and a corner mark on the changed cells in view."""
+        from atboffice.modules.spreadsheet.models.tracked_changes import changes
+
+        r1, c1, r2, c2 = cells
+        geo = self.geometry_mapper
+        color = QColor(current_theme_tokens(self).highlight)
+        painter.save()
+        painter.setClipRect(clip)
+        for r, c, _old, _new in changes(self.model, lambda r, c: r1 <= r <= r2 and c1 <= c <= c2):
+            w, h = geo.col_size(c), geo.row_size(r)
+            if w <= 0 or h <= 0:
+                continue
+            x = self.row_header_width + geo.col_pos(c) - psx
+            y = self.col_header_height + geo.row_pos(r) - psy
+            painter.setPen(QPen(color, 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(x, y, w, h)
+            painter.setBrush(QBrush(color))
+            painter.drawPolygon([QPoint(x, y), QPoint(x + 5, y), QPoint(x, y + 5)])
+        painter.restore()
 
     def _paint_error_indicators(
         self,

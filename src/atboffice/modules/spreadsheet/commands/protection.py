@@ -34,6 +34,7 @@ from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.spreadsheet.commands._common import Rect, ledger, sheet_of
 from atboffice.modules.spreadsheet.commands.session import SPREADSHEET
+from atboffice.modules.spreadsheet.models.edit_ranges import is_open
 from atboffice.modules.spreadsheet.protection_hash import hash_password, verify_password
 
 #: Protect Sheet dialog permission ids and the worksheet XML attribute each maps to.
@@ -118,7 +119,7 @@ def _has_locked_cell(sheet: Any, rect: Rect) -> bool:
     for r in range(r1, min(r2 + 1, r1 + _SCAN_ROWS)):
         for c in range(c1, min(c2 + 1, c1 + _SCAN_COLS)):
             cell = sheet.get_cell(r, c)
-            if cell is None or getattr(cell, "locked", True):
+            if (cell is None or getattr(cell, "locked", True)) and not is_open(sheet, r, c):
                 return True
     return False
 

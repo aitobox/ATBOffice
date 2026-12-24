@@ -579,6 +579,11 @@ class SheetDataModel:
         self.invalid_circles: list[tuple[int, int]] = []
         self.show_all_comments: bool = False
         self.protection: dict[str, Any] | None = None
+        #: Ranges people may edit while the sheet is protected (models.edit_ranges)
+        self.edit_ranges: list[Any] = []
+        #: Track Changes: (value, formula) of each cell when tracking began, or when its
+        #: change was accepted; None while changes are not tracked (models.tracked_changes)
+        self.change_base: dict[tuple[int, int], tuple[Any, str | None]] | None = None
         self.links: list[Any] = []
         self.freeze_rows: int = 0
         self.freeze_cols: int = 0

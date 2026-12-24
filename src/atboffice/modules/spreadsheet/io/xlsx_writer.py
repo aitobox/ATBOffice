@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
+from urllib.parse import quote
 
 from atboffice.modules.spreadsheet.calc.errors import ExcelError
 from atboffice.modules.spreadsheet.calc.formula_checks import formula_missing_argument
@@ -38,6 +39,7 @@ from atboffice.modules.spreadsheet.io.xlsx_strict import (
 )
 from atboffice.modules.spreadsheet.io.xlsx_tables import patch_table_part, table_part_xml
 from atboffice.modules.spreadsheet.models import custom_views as cviews
+from atboffice.modules.spreadsheet.models import edit_ranges, theme_effects, workbook_links
 from atboffice.modules.spreadsheet.models.color_utils import (
     DEFAULT_INDEXED_PALETTE,
     DEFAULT_THEME_COLORS,
@@ -1824,6 +1826,7 @@ def _serialize_worksheet(
     sp_xml = _sheet_protection_xml(sheet)
     if sp_xml:
         parts.append(sp_xml)
+    parts.append(edit_ranges.to_xml(sheet.edit_ranges))
     sc_xml = _scenarios_xml(sheet)
     if sc_xml:
         parts.append(sc_xml)
@@ -2916,6 +2919,48 @@ def _serialize_theme() -> bytes:
     ).encode()
 
 
+def _write_links(
+    writer: PackageWriter, workbook_xml: bytes, workbook: WorkbookModel, links: list[Any]
+) -> bytes:
+    """Write the external links that are left, and give workbook.xml their references."""
+    kept = {link.rel_id for link in links}
+    for old in workbook_links.file_links(workbook):
+        if old.rel_id in kept or not old.part:
+            continue
+        writer.delete_part(old.part)
+        writer.delete_part(get_rels_path(old.part))
+    before = {link.rel_id: link for link in workbook_links.file_links(workbook)}
+    for link in links:
+        rels_part = get_rels_path(link.part) if link.part else ""
+        if not rels_part or before.get(link.rel_id) == link:
+            continue
+        root = parse_lxml(writer.read_part(rels_part))
+        for rel in find_all_local(root, "Relationship"):
+            if rel.get("TargetMode") == "External":
+                rel.set("Target", _link_uri(link.target))
+        writer.replace_part(rels_part, serialize_lxml(root), CT_RELATIONSHIPS)
+    root = parse_lxml(workbook_xml)
+    listed = find_local(root, "externalReferences")
+    if listed is not None:
+        for el in find_all_local(listed, "externalReference"):
+            if next((v for k, v in el.attrib.items() if k.endswith("}id")), "") not in kept:
+                listed.remove(el)
+        if len(listed) == 0:
+            root.remove(listed)
+    return serialize_lxml(root)
+
+
+def _link_uri(target: str) -> str:
+    """The relationship target for a workbook's path: absolute paths are file: addresses."""
+    if re.match(r"[A-Za-z]:[\\/]", target):
+        return "file:///" + quote(target.replace("\\", "/"), safe="/:")
+    if target.startswith("/"):
+        return "file://" + quote(target, safe="/:")
+    if "://" in target:
+        return target
+    return quote(target.replace("\\", "/"), safe="/:")
+
+
 _WORKSHEET_ORDER = [
     "sheetPr",
     "dimension",
@@ -3036,6 +3081,9 @@ def _splice_dirty_worksheet_extras(
     _replace_worksheet_section(root, "sheetViews", _sheet_views_xml(sheet, is_active), ns)
     _replace_worksheet_section(root, "cols", _cols_xml(sheet, style_manager), ns)
     _replace_worksheet_section(root, "sheetProtection", _sheet_protection_xml(sheet), ns)
+    edit_ranges_xml = edit_ranges.to_xml(sheet.edit_ranges)
+    if edit_ranges_xml != sheet.extra.get("edit_ranges_loaded", ""):
+        _replace_worksheet_section(root, "protectedRanges", edit_ranges_xml, ns)
     if "scenarios" in sheet.extra:
         _replace_worksheet_section(root, "scenarios", _scenarios_xml(sheet), ns)
     _replace_worksheet_section(root, "autoFilter", _auto_filter_xml(sheet), ns)
@@ -3740,6 +3788,9 @@ def write_xlsx(
         theme_part = "xl/theme/theme1.xml"
         if not (source_pkg and source_pkg.has_part(theme_part)):
             pkg_writer.add_part(theme_part, _serialize_theme(), CT_THEME)
+    if chosen_effects := workbook.extra.get(theme_effects.KEY):
+        theme_xml = theme_effects.patch_theme(pkg_writer.read_part(theme_part), chosen_effects)
+        pkg_writer.add_part(theme_part, theme_xml, CT_THEME)
 
     # 5. workbook.xml and its relationships
     if wb_from_source:
@@ -3753,6 +3804,9 @@ def write_xlsx(
                 ),
                 _WORKBOOK_ORDER,
             )
+        new_links = workbook.extra.get(workbook_links.KEY)
+        if new_links is not None:
+            wb_bytes = _write_links(pkg_writer, wb_bytes, workbook, new_links)
         if (
             wb_bytes is not source_pkg.read_part(wb_part)
             or source_pkg.get_content_type(wb_part) != ct_workbook
@@ -3771,6 +3825,10 @@ def write_xlsx(
             )
         pkg_writer.add_part(wb_part, wb_bytes, ct_workbook)
 
+    broken_link_ids: set[str] = set()
+    if wb_from_source and workbook_links.KEY in workbook.extra:
+        kept_ids = {link.rel_id for link in workbook.extra[workbook_links.KEY]}
+        broken_link_ids = {link.rel_id for link in workbook_links.file_links(workbook)} - kept_ids
     wb_rels: list[tuple[str, str, str, str]] = []
     sheet_rel_ids = {e.rel_id for e in entries}
     for r in orig_wb_rels:
@@ -3778,6 +3836,8 @@ def write_xlsx(
             continue  # deleted sheet
         if _rel_type_is(r.type, "pivotCacheDefinition") and pivots:
             continue  # re-added from the model below
+        if r.id in broken_link_ids:
+            continue
         if _rel_type_is(r.type, "sharedStrings") and not sst_present:
             continue
         wb_rels.append((r.id, r.type, r.target, r.target_mode))

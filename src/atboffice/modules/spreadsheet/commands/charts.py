@@ -15,6 +15,7 @@ from atboffice.control.session import DocumentSession
 from atboffice.core.i18n import safe_tr
 from atboffice.modules.presentation.chart.analysis_xml import can_analyse
 from atboffice.modules.presentation.chart.model import ChartData
+from atboffice.modules.presentation.chart.series_lines import AREA_KINDS, LINE_KINDS
 from atboffice.modules.spreadsheet.commands._common import ledger, sheet_of
 from atboffice.modules.spreadsheet.commands.drawings import _drawing, _record
 from atboffice.modules.spreadsheet.commands.protection import check_sheet, check_workbook_structure
@@ -53,6 +54,9 @@ class ChartFormatParams:
             ``polynomial``, ``power``, ``moving_average``, or ``none``.
         error_bars: Error bars of every series: ``standard_error``, ``percentage`` (5%),
             ``standard_deviation`` (1), or ``none``.
+        drop_lines: Line and area charts: lines from the highest points to the axis.
+        high_low_lines: Line charts: lines from the highest to the lowest points.
+        up_down_bars: Line charts: bars from the first series to the last one.
         wall_fill: 3-D charts: colour of the walls ``#RRGGBB``, ``none``, or ``auto``.
         floor_fill: 3-D charts: colour of the floor ``#RRGGBB``, ``none``, or ``auto``.
         reset: Reset to Match Style: drop the colours given to the chart's parts first.
@@ -72,6 +76,9 @@ class ChartFormatParams:
     rotation_y: int | None = None
     trendline: str | None = None
     error_bars: str | None = None
+    drop_lines: bool | None = None
+    high_low_lines: bool | None = None
+    up_down_bars: bool | None = None
     wall_fill: str | None = None
     floor_fill: str | None = None
     reset: bool = False
@@ -108,6 +115,13 @@ ERROR_BARS: dict[str, dict[str, Any] | None] = {
     "standard_error": {"type": "stdErr"},
     "percentage": {"type": "percentage", "val": 5.0},
     "standard_deviation": {"type": "stdDev", "val": 1.0},
+}
+
+
+_SERIES_LINES = {
+    "drop_lines": "dropLines",
+    "high_low_lines": "hiLowLines",
+    "up_down_bars": "upDownBars",
 }
 
 
@@ -159,6 +173,9 @@ def _apply(data: dict[str, Any], settings: dict[str, Any]) -> None:
         data["labels"] = bool(settings["labels"])
         if data["labels"] and not data.get("lblKind"):
             data["lblKind"] = "value"
+    for name, key in _SERIES_LINES.items():
+        if settings.get(name) is not None:
+            data[key] = bool(settings[name])
     if settings.get("legend") is not None:
         data["legend"] = settings["legend"]
     for name, key in (("plot_fill", "plotBg"), ("chart_fill", "bg")):
@@ -209,6 +226,11 @@ def format_chart(session: DocumentSession, params: ChartFormatParams) -> dict[st
             raise _bad(field, value, f"one of {', '.join(table)}")
         if value != "none" and not can_analyse(ChartData.from_dict(data)):
             raise _needs("此图表类型不支持趋势线和误差线。", obj.id)
+    kind = str(data.get("kind") or "")
+    if params.drop_lines and kind not in LINE_KINDS | AREA_KINDS:
+        raise _needs("只有折线图和面积图才有垂直线。", obj.id)
+    if (params.high_low_lines or params.up_down_bars) and kind not in LINE_KINDS:
+        raise _needs("只有折线图才有高低点连线和涨/跌柱线。", obj.id)
     if params.reset:
         _reset(data)
     if params.layout is not None:
@@ -269,7 +291,7 @@ def commands() -> list[CommandSpec]:
             run=format_chart,
             params_model=ChartFormatParams,
             kind=SPREADSHEET,
-            summary="设置图表的布局、坐标轴、图例、数据标签、趋势线、误差线、填充和三维旋转",
+            summary="设置图表的布局、坐标轴、图例、数据标签、趋势线、误差线、折线、涨/跌柱线、填充和三维旋转",
         ),
         CommandSpec(
             name="ledger.chart.move",

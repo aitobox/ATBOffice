@@ -183,8 +183,10 @@ class LedgerWindow(
 
         install_ledger_object_tools(self)
         from atboffice.ui.shell.ledger_design_tools import install_ledger_design_tools
+        from atboffice.ui.shell.ledger_workbook_tools import install_ledger_workbook_tools
 
         install_ledger_design_tools(self)
+        install_ledger_workbook_tools(self)
         self.action_registry.set_session_provider(self._command_session_id)
         self.action_registry.action_triggered.connect(self._after_command_action)
         # Tools > Options re-apply in every new window (issue 603).

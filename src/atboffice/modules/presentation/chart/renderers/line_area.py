@@ -19,6 +19,7 @@ from atboffice.modules.presentation.chart.renderers.common import (
     smooth_path,
 )
 from atboffice.modules.presentation.chart.scale import scale
+from atboffice.modules.presentation.chart.series_lines import draw_series_lines
 
 
 def line_on_edges(chart: ChartData) -> bool:
@@ -78,6 +79,7 @@ def draw_lines(
         ratio = (v - min_v) / val_range
         return plot_rect.bottom() - ratio * plot_rect.height()
 
+    draw_series_lines(painter, chart, plot_rect, stacked, cat_x, val_y)
     for si, s in enumerate(series):
         col = get_series_color(s, si)
         spec = s.line or {}

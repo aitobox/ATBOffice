@@ -61,6 +61,13 @@ from atboffice.ui.shell.ledger_ribbon_tools import (
     shape_outline_button,
     shape_width_box,
 )
+from atboffice.ui.shell.ledger_workbook_tools import (
+    chart_lines_menu,
+    edit_shape_menu,
+    theme_effects_menu,
+    track_changes_menu,
+    up_down_bars_menu,
+)
 from atboffice.ui.shell.window_arrange import switch_windows_menu
 
 
@@ -623,7 +630,15 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
             groups=(
                 RibbonGroupSpec(
                     label="主题",
-                    items=(RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),),
+                    items=(
+                        RibbonItemSpec(cmd="theme_selector", size="large", label="主题"),
+                        RibbonItemSpec(
+                            cmd="themeEffects",
+                            label="效果",
+                            drop=True,
+                            menu_builder=theme_effects_menu(window),
+                        ),
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="页面设置",
@@ -765,7 +780,11 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                 ),
                 RibbonGroupSpec(
                     label="连接",
-                    items=(RibbonItemSpec(cmd="refreshAll", size="large", label="全部刷新"),),
+                    items=(
+                        RibbonItemSpec(cmd="refreshAll", size="large", label="全部刷新"),
+                        "dataConnections",
+                        "editLinks",
+                    ),
                 ),
                 RibbonGroupSpec(
                     label="排序和筛选",
@@ -839,6 +858,13 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                     items=(
                         RibbonItemSpec(cmd="protectSheet", size="large", label="保护工作表"),
                         RibbonItemSpec(cmd="protectWorkbook", size="large", label="保护工作簿"),
+                        "allowEditRanges",
+                        RibbonItemSpec(
+                            cmd="trackChangesMenu",
+                            label="修订",
+                            drop=True,
+                            menu_builder=track_changes_menu(window),
+                        ),
                     ),
                 ),
             ),
@@ -937,6 +963,8 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     cmd="chartSwitchRowCol", size="large", label="切换行/列"
                                 ),
                                 RibbonItemSpec(cmd="chartSelectData", label="选择数据..."),
+                                "chartSaveTemplate",
+                                "chartApplyTemplate",
                                 "chart_by_row",
                                 "chart_by_col",
                                 "chart_legend",
@@ -1033,6 +1061,18 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                                     label="误差线",
                                     drop=True,
                                     menu_builder=error_bars_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="chartLines",
+                                    label="折线",
+                                    drop=True,
+                                    menu_builder=chart_lines_menu(window),
+                                ),
+                                RibbonItemSpec(
+                                    cmd="chartUpDownBars",
+                                    label="涨/跌柱线",
+                                    drop=True,
+                                    menu_builder=up_down_bars_menu(window),
                                 ),
                             ),
                         ),
@@ -1151,6 +1191,12 @@ def build_ledger_ribbon_spec(window: Any) -> RibbonSpec:
                             label="插入形状",
                             items=(
                                 RibbonItemSpec(cmd="insertShape", size="large", label="自选图形"),
+                                RibbonItemSpec(
+                                    cmd="editShape",
+                                    label="编辑形状",
+                                    drop=True,
+                                    menu_builder=edit_shape_menu(window),
+                                ),
                                 "insertTextBox",
                             ),
                         ),

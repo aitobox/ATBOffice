@@ -29,6 +29,7 @@ from atboffice.modules.presentation.chart.point_format import (
     parse_point_colors,
     point_colors_xml,
 )
+from atboffice.modules.presentation.chart.series_lines import parse_series_lines, series_lines_xml
 from atboffice.modules.presentation.io.xml_utils import NS_A, NS_R, XML_DECL
 from atboffice.vfs import etree as ET
 
@@ -292,7 +293,7 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
     elif kind in ("line", "lineMarkers"):
         plot_type = (
             f'<c:lineChart><c:grouping val="standard"/>'
-            f'{all_ser}<c:marker val="1"/>{ax_ids}</c:lineChart>'
+            f'{all_ser}{series_lines_xml(c)}<c:marker val="1"/>{ax_ids}</c:lineChart>'
         )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind in ("area", "areaStacked", "areaPct"):
@@ -303,7 +304,10 @@ def chart_to_xml(chart: ChartData | dict[str, Any], refs: dict[str, Any] | None 
             if kind == "areaStacked"
             else "standard"
         )
-        plot_type = f'<c:areaChart><c:grouping val="{grp}"/>{all_ser}{ax_ids}</c:areaChart>'
+        plot_type = (
+            f'<c:areaChart><c:grouping val="{grp}"/>{all_ser}{series_lines_xml(c)}'
+            f"{ax_ids}</c:areaChart>"
+        )
         plot_area = f"<c:plotArea><c:layout/>{plot_type}{cat_ax}{val_ax}</c:plotArea>"
     elif kind == "pie":
         plot_type = f'<c:pieChart><c:varyColors val="1"/>{all_ser}</c:pieChart>'
@@ -1101,6 +1105,7 @@ def parse_chart_xml(
         if getattr(chart, name) is None and view3d is not None:
             wall_el = chart_elem.find(f"{tag}/c:spPr", ns)
             setattr(chart, name, _wall_fill(wall_el, ns, dml_theme))
+    parse_series_lines(chart, plot_elem, ns)
     lift_common_labels(chart)
     if shape_el is not None and shape_el.get("val") in ("cone", "cylinder", "pyramid"):
         chart.bar_shape = str(shape_el.get("val"))
